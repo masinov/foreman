@@ -1175,17 +1175,37 @@ A write scope is about the task's branch, so a role with `run_scope = "none"`
 or `"sandbox"` may only declare `"none"`: any other is refused when the role
 is loaded or saved.
 
-After each step that ran on the branch, Foreman lists the paths the step's own
-commits changed: from the branch's head when the step began to its head when it
-ended. A rename counts both its paths. Merge commits and commits the default
-branch already has do not count, so what the engine's branch refresh or the
-agent's merge of the default branch brought in is not checked. A path outside
-the role's scope blocks the task at that step, as a branch violation does. The
-reason names the role, its scope and up to ten of the paths; the
-`engine.write_scope_violation` event lists them all, and the task's Activity has
-a line for it. Look at the commits, then clear the block as any other, with
-`foreman task unblock` or from the task page: the step runs again. Only the
-step's committed work is checked, not files it left uncommitted. The shipped
+After each step whose role's scope is not `"all"`, Foreman checks three things:
+
+- **Commits.** The paths the step's own commits changed, from the branch's head
+  when the step began to its head when it ended. A rename counts both its
+  paths. Commits the default branch already has do not count, so what the
+  engine's branch refresh or the agent's merge of the default branch brought in
+  is not checked. A merge commit counts only its own changes, the paths whose
+  result differs from every parent: a clean merge adds nothing, a conflict
+  resolution or an edit made inside the merge counts.
+- **History.** The branch must still hold the head the step began at. A step
+  that rewinds or rewrites it (`reset --hard`, `commit --amend`, a rebase)
+  blocks the task with its own reason, "the step rewrote the branch's history",
+  because the commits it made or lost cannot be told.
+- **Uncommitted files.** Paths left uncommitted in the task's worktree
+  (untracked ones included, ignored ones not) outside the scope, so a role
+  cannot leave files for the next step's `git add -A`.
+
+The head the step began at is kept on the task until the check has run, so a
+step that was cut off (a quota pause, an engine stop or restart, a Stop or
+steer, a lost lease, a git error) is checked from the same head when it runs
+again. A path outside the role's scope blocks the task at that step, as a branch
+violation does. The reason names the role, its scope and up to ten of the paths;
+the `engine.write_scope_violation` event lists them all (`paths`, with
+`committed_paths` and `uncommitted_paths`), and the task's Activity has a line
+for it.
+
+Look at the branch and its worktree, then clear the block as any other, with
+`foreman task unblock` or from the task page. **Unblocking accepts those commits
+and files**: they are not checked again, and the unblock event records them in
+`accepted_write_scope`. The workflow then starts over, as for any other block;
+the step does not run again on its own. The shipped
 `developer` is `"all"`, and the four reviewers (`code_reviewer`,
 `triage_reviewer`, `frontier_reviewer`, `security_reviewer`) are `"none"`.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -110,7 +111,7 @@ class OwnCommitPathsTests(OrchestratorTestCase):
 
 
 class WriteScopeEngineTests(OrchestratorTestCase):
-    def run_task(self, scope, handler, *, prepare=None, seed=None, handlers=None):
+    def run_task(self, scope, handler, *, prepare=None, seed=None, handlers=None, interrupts=()):
         repo_path, db_path = self.create_workspace()
         self.initialize_repo(repo_path)
         if prepare is not None:
@@ -134,9 +135,17 @@ class WriteScopeEngineTests(OrchestratorTestCase):
                 **(handlers or {}),
             }
         )
-        ForemanOrchestrator(
+        orchestrator = ForemanOrchestrator(
             store, roles=roles, workflows=self.workflows, agent_executor=executor
-        ).run_project(project.id)
+        )
+        self.project_id = project.id
+        self.repo_path = repo_path
+        self.again = lambda: orchestrator.run_project(project.id)
+        try:
+            orchestrator.run_project(project.id)
+        except BaseException as exc:  # noqa: BLE001 - a test stops the engine on purpose
+            if not isinstance(exc, interrupts):
+                raise
         return store, task, executor
 
     def violations(self, store, task):
@@ -201,15 +210,53 @@ class WriteScopeEngineTests(OrchestratorTestCase):
         self.assertEqual(store.get_task(task.id).status, "blocked")
         self.assertEqual(self.violations(store, task)[0].payload["paths"], ["ready.txt"])
 
-    def test_unblocking_runs_the_step_again(self) -> None:
+    def test_unblocking_accepts_the_commits_and_starts_the_workflow_over(self) -> None:
+        from foreman.mutations.tasks import TaskMutations
+
         def developer(repo_path):
             def run(*, task, prompt, carried_output):
                 self.commit_in(repo_path, task, {"ready.txt": "ok\n", "src/a.py": "x\n"})
                 return AgentExecutionResult(outcome="done", detail="Done.")
             return run
 
-        store, task, _ = self.run_task(("*.txt",), developer)
-        self.assertEqual(store.get_task(task.id).workflow_current_step, "develop")
+        def second(*, task, prompt, carried_output):
+            self.commit_in(self.repo_path, task, {"more.txt": "ok\n"}, message="feat: more")
+            return AgentExecutionResult(outcome="done", detail="Done.")
+
+        store, task, executor = self.run_task(("*.txt",), developer, handlers={
+            ("developer", 2): second,
+            ("code_reviewer", 1): lambda **_: AgentExecutionResult(outcome="error", detail="stop here"),
+        })
+        blocked = store.get_task(task.id)
+        self.assertEqual(blocked.status, "blocked")
+        self.assertIn("accepts those commits and files and starts the workflow over", blocked.blocked_reason)
+        self.assertIsNotNone(blocked.step_start_head)
+        (violation,) = self.violations(store, task)
+
+        TaskMutations(store, via="cli").unblock_task(blocked)
+        fresh = store.get_task(task.id)
+        # The workflow starts over; the commits are accepted, not checked again.
+        self.assertIsNone(fresh.workflow_current_step)
+        self.assertIsNone(fresh.step_start_head)
+        self.assertIsNone(fresh.step_start_step)
+        (event,) = [e for e in store.list_events(task_id=task.id) if e.event_type == "human.task_unblocked"]
+        accepted = event.payload["accepted_write_scope"]
+        self.assertEqual(accepted["paths"], ["src/a.py"])
+        self.assertEqual(accepted["to_sha"], violation.payload["to_sha"])
+
+        self.again()
+        self.assertEqual(len(self.violations(store, task)), 1)
+        self.assertEqual(executor.call_counts["developer"], 2)
+        self.assertGreaterEqual(executor.call_counts.get("code_reviewer", 0), 1)
+
+    def test_the_words_say_what_unblocking_does(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        base = (root / "foreman/engine/workflow_runner/base.py").read_text()
+        self.assertIn("Unblocking accepts the commits and files and starts the", base)
+        manual = (root / "docs/MANUAL.md").read_text()
+        self.assertIn("**Unblocking accepts those commits\nand files**", manual)
+        self.assertIn("the step does not run again on its own", manual)
+        self.assertNotIn("Merge commits and commits the default", manual)
 
     def test_commits_the_engines_branch_sync_brings_in_are_not_counted(self) -> None:
         for name, own_commit_first in (("a merge commit", True), ("a fast-forward", False)):
@@ -280,6 +327,272 @@ class WriteScopeEngineTests(OrchestratorTestCase):
                 self.assertEqual(store.get_task(task.id).status, "blocked")
                 (event,) = self.violations(store, task)
                 self.assertEqual(event.payload["paths"], [offending])
+
+
+
+class WriteScopeReviewTests(WriteScopeEngineTests):
+    """The FOR-114 review: merges, a cut-off step, rewritten history, loose files."""
+
+    def seed_branch(self, *files: tuple[str, str]):
+        def seed(repo_path, store, project, task):
+            self.git(repo_path, "checkout", "-q", "-b", task.branch_name)
+            for name, text in files:
+                self.write_text(repo_path / name, text)
+                self.commit_all(repo_path, f"feat: {name}")
+            self.git(repo_path, "checkout", "-q", "--detach", "main")
+        return seed
+
+    def test_an_edit_inside_a_merge_of_a_side_branch_is_caught(self) -> None:
+        def developer(repo_path):
+            def run(*, task, prompt, carried_output):
+                tree = self.work_dir(task, repo_path)
+                self.git(tree, "checkout", "-q", "-b", "side")
+                self.commit_in(repo_path, task, {"side.txt": "side\n"}, message="feat: side")
+                self.git(tree, "checkout", "-q", task.branch_name)
+                self.git(tree, "merge", "--no-commit", "--no-ff", "side")
+                self.write_text(tree / "src/evil.py", "evil\n")
+                self.commit_all(tree, "Merge side")
+                return AgentExecutionResult(outcome="done", detail="Done.")
+            return run
+
+        store, task, _ = self.run_task(("*.txt",), developer, seed=self.seed_branch())
+        self.assertEqual(store.get_task(task.id).status, "blocked")
+        (event,) = self.violations(store, task)
+        self.assertEqual(event.payload["paths"], ["src/evil.py"])
+
+    def test_a_conflict_resolution_in_a_merge_is_caught(self) -> None:
+        def prepare(repo_path):
+            self.write_text(repo_path / "src/c.py", "base\n")
+            self.commit_all(repo_path, "feat: base")
+
+        def developer(repo_path):
+            def run(*, task, prompt, carried_output):
+                tree = self.work_dir(task, repo_path)
+                self.git(tree, "switch", "-q", "-c", "side", "main")
+                self.write_text(tree / "src/c.py", "side\n")
+                self.commit_all(tree, "chore: side")
+                self.git(tree, "switch", "-q", task.branch_name)
+                merged = subprocess.run(["git", "merge", "side"], cwd=tree, capture_output=True)
+                assert merged.returncode != 0, merged.stdout
+                self.write_text(tree / "src/c.py", "resolved\n")
+                self.commit_all(tree, "Merge side")
+                return AgentExecutionResult(outcome="done", detail="Done.")
+            return run
+
+        seed = self.seed_branch(("src/c.py", "branch\n"))
+        store, task, _ = self.run_task(("docs/**",), developer, prepare=prepare, seed=seed)
+        self.assertEqual(store.get_task(task.id).status, "blocked")
+        (event,) = self.violations(store, task)
+        # The branch's own earlier commit is not this step's; the side branch's commit
+        # and the merge's resolution are.
+        self.assertEqual(event.payload["paths"], ["src/c.py"])
+
+    def test_a_conflict_resolution_in_a_merge_of_the_default_branch_counts(self) -> None:
+        from foreman.repo.git import head_sha, own_commit_changes
+
+        repo_path, _ = self.create_workspace()
+        self.initialize_repo(repo_path)
+        self.write_text(repo_path / "src/c.py", "base\n")
+        self.commit_all(repo_path, "feat: base")
+        self.git(repo_path, "checkout", "-q", "-b", "feat/x")
+        self.write_text(repo_path / "src/c.py", "branch\n")
+        self.commit_all(repo_path, "feat: branch edit")
+        before = head_sha(str(repo_path), "HEAD")
+        self.git(repo_path, "checkout", "-q", "main")
+        self.write_text(repo_path / "src/c.py", "main\n")
+        self.write_text(repo_path / "ops/ops.py", "ops\n")
+        self.commit_all(repo_path, "chore: main moves")
+        self.git(repo_path, "checkout", "-q", "feat/x")
+        merged = subprocess.run(["git", "merge", "main"], cwd=repo_path, capture_output=True)
+        self.assertNotEqual(merged.returncode, 0)
+        self.write_text(repo_path / "src/c.py", "resolved\n")
+        self.commit_all(repo_path, "Merge main")
+        after = head_sha(str(repo_path), "HEAD")
+        changes = own_commit_changes(str(repo_path), before=before, after=after, default_branch="main")
+        self.assertEqual([(c.path, c.status) for c in changes], [("src/c.py", "modified")])
+
+    def test_a_clean_merge_of_the_default_branch_adds_nothing(self) -> None:
+        from foreman.repo.git import head_sha, own_commit_changes
+
+        repo_path, _ = self.create_workspace()
+        self.initialize_repo(repo_path)
+        self.git(repo_path, "checkout", "-q", "-b", "feat/x")
+        before = head_sha(str(repo_path), "HEAD")
+        self.git(repo_path, "checkout", "-q", "main")
+        self.write_text(repo_path / "ops/ops.py", "ops\n")
+        self.commit_all(repo_path, "chore: main moves")
+        self.git(repo_path, "checkout", "-q", "feat/x")
+        self.write_text(repo_path / "own.txt", "own\n")
+        self.commit_all(repo_path, "feat: own")
+        self.git(repo_path, "merge", "--no-edit", "main")
+        after = head_sha(str(repo_path), "HEAD")
+        changes = own_commit_changes(str(repo_path), before=before, after=after, default_branch="main")
+        self.assertEqual([(c.path, c.status) for c in changes], [("own.txt", "added")])
+
+    def test_the_default_branch_is_resolved_as_a_branch_not_a_tag(self) -> None:
+        from foreman.repo.git import head_sha, own_commit_changes
+
+        repo_path, _ = self.create_workspace()
+        self.initialize_repo(repo_path)
+        self.git(repo_path, "checkout", "-q", "-b", "feat/x")
+        self.write_text(repo_path / "own.txt", "own\n")
+        self.commit_all(repo_path, "feat: own")
+        self.git(repo_path, "tag", "main", "HEAD")  # `main` is ambiguous now
+        after = head_sha(str(repo_path), "refs/heads/feat/x")
+        changes = own_commit_changes(str(repo_path), before=None, after=after, default_branch="main")
+        self.assertEqual([c.path for c in changes], ["own.txt"])
+
+    def test_the_changes_keep_added_modified_and_deleted(self) -> None:
+        from foreman.repo.git import head_sha, own_commit_changes
+
+        repo_path, _ = self.create_workspace()
+        self.initialize_repo(repo_path)
+        self.write_text(repo_path / "gone.txt", "gone\n")
+        self.write_text(repo_path / "edit.txt", "one\n")
+        self.commit_all(repo_path, "chore: seed")
+        self.git(repo_path, "checkout", "-q", "-b", "feat/x")
+        before = head_sha(str(repo_path), "HEAD")
+        self.write_text(repo_path / "new.txt", "new\n")
+        self.write_text(repo_path / "edit.txt", "two\n")
+        (repo_path / "gone.txt").unlink()
+        self.commit_all(repo_path, "feat: all three")
+        after = head_sha(str(repo_path), "HEAD")
+        changes = own_commit_changes(str(repo_path), before=before, after=after, default_branch="main")
+        self.assertEqual(
+            {c.path: c.status for c in changes},
+            {"new.txt": "added", "edit.txt": "modified", "gone.txt": "deleted"},
+        )
+
+    def test_a_step_cut_off_before_its_check_is_checked_when_it_resumes(self) -> None:
+        from foreman.runner.process import EngineShutdown
+
+        def developer(repo_path):
+            def run(*, task, prompt, carried_output):
+                self.commit_in(repo_path, task, {"src/a.py": "x\n"})
+                raise EngineShutdown("stop")
+            return run
+
+        def again(*, task, prompt, carried_output):
+            return AgentExecutionResult(outcome="done", detail="Done.")
+
+        store, task, executor = self.run_task(
+            ("*.txt",), developer, handlers={("developer", 2): again}, interrupts=(EngineShutdown,)
+        )
+        stopped = store.get_task(task.id)
+        self.assertEqual(stopped.step_start_step, "develop")
+        self.assertEqual(self.violations(store, task), [])
+        self.again()
+        self.assertEqual(store.get_task(task.id).status, "blocked")
+        (event,) = self.violations(store, task)
+        self.assertEqual(event.payload["paths"], ["src/a.py"])
+
+    def test_a_step_that_passes_its_check_leaves_no_start_head(self) -> None:
+        def developer(repo_path):
+            def run(*, task, prompt, carried_output):
+                self.commit_in(repo_path, task, {"ready.txt": "ok\n"})
+                return AgentExecutionResult(outcome="done", detail="Done.")
+            return run
+
+        store, task, _ = self.run_task(("*.txt",), developer)
+        self.assertIsNone(store.get_task(task.id).step_start_head)
+
+    def test_a_reset_to_an_older_commit_is_blocked_as_a_rewrite(self) -> None:
+        def developer(repo_path):
+            def run(*, task, prompt, carried_output):
+                tree = self.work_dir(task, repo_path)
+                self.git(tree, "reset", "--hard", "HEAD~1")
+                return AgentExecutionResult(outcome="done", detail="Done.")
+            return run
+
+        store, task, executor = self.run_task(
+            ("*.txt",), developer, seed=self.seed_branch(("e1.txt", "1\n"), ("e2.txt", "2\n"))
+        )
+        self.assertEqual(store.get_task(task.id).status, "blocked")
+        self.assertEqual(executor.call_counts.get("code_reviewer", 0), 0)
+        (event,) = self.violations(store, task)
+        self.assertEqual(event.payload["kind"], "history")
+        self.assertEqual(event.payload["paths"], [])
+        self.assertIn("rewrote the branch's history", store.get_task(task.id).blocked_reason)
+
+    def test_an_amend_of_an_earlier_commit_is_blocked_as_a_rewrite(self) -> None:
+        def developer(repo_path):
+            def run(*, task, prompt, carried_output):
+                tree = self.work_dir(task, repo_path)
+                self.write_text(tree / "e1.txt", "amended\n")
+                self.git(tree, "add", "-A")
+                self.git(tree, "commit", "-q", "--amend", "-m", "feat: amended")
+                return AgentExecutionResult(outcome="done", detail="Done.")
+            return run
+
+        store, task, _ = self.run_task(
+            ("*.txt",), developer, seed=self.seed_branch(("e1.txt", "1\n"))
+        )
+        self.assertEqual(store.get_task(task.id).status, "blocked")
+        self.assertIn("rewrote the branch's history", store.get_task(task.id).blocked_reason)
+        self.assertNotIn("paths outside", store.get_task(task.id).blocked_reason)
+
+    def test_a_rewrite_by_a_role_with_scope_all_is_not_checked(self) -> None:
+        def developer(repo_path):
+            def run(*, task, prompt, carried_output):
+                tree = self.work_dir(task, repo_path)
+                self.git(tree, "reset", "--hard", "HEAD~1")
+                return AgentExecutionResult(outcome="done", detail="Done.")
+            return run
+
+        store, task, _ = self.run_task(
+            "all", developer, seed=self.seed_branch(("e1.txt", "1\n"), ("e2.txt", "2\n"))
+        )
+        self.assertEqual(self.violations(store, task), [])
+
+    def test_an_uncommitted_file_out_of_scope_blocks_the_task(self) -> None:
+        def developer(repo_path):
+            def run(*, task, prompt, carried_output):
+                tree = self.work_dir(task, repo_path)
+                self.commit_in(repo_path, task, {"ready.txt": "ok\n"})
+                self.write_text(tree / "src/loose.py", "loose\n")
+                self.write_text(tree / "ignored.log", "ignored\n")
+                self.write_text(tree / "also.txt", "in scope\n")
+                return AgentExecutionResult(outcome="done", detail="Done.")
+            return run
+
+        def prepare(repo_path):
+            ignore = repo_path / ".gitignore"
+            self.write_text(ignore, ignore.read_text() + "*.log\n")
+            self.commit_all(repo_path, "chore: ignore logs")
+
+        store, task, executor = self.run_task(("*.txt",), developer, prepare=prepare)
+        self.assertEqual(store.get_task(task.id).status, "blocked")
+        self.assertEqual(executor.call_counts.get("code_reviewer", 0), 0)
+        (event,) = self.violations(store, task)
+        self.assertEqual(event.payload["uncommitted_paths"], ["src/loose.py"])
+        self.assertEqual(event.payload["committed_paths"], [])
+        self.assertIn("uncommitted", store.get_task(task.id).blocked_reason)
+
+    def test_uncommitted_paths_name_untracked_files_one_by_one(self) -> None:
+        from foreman.repo.git import uncommitted_paths
+
+        repo_path, _ = self.create_workspace()
+        self.initialize_repo(repo_path)
+        self.write_text(repo_path / "a dir/new file.py", "x\n")
+        self.write_text(repo_path / "README.md", "changed\n")
+        self.assertEqual(sorted(uncommitted_paths(str(repo_path))), ["README.md", "a dir/new file.py"])
+
+
+class WriteScopeSmallerFixesTests(unittest.TestCase):
+    def test_a_write_scope_outside_agent_is_refused(self) -> None:
+        text = shipped_role("developer")
+        text = "\n".join(l for l in text.splitlines() if not l.startswith("write_scope")) + "\n"
+        for table in ("[role]", "[completion]", "[prompt]"):
+            broken = text.replace(table + "\n", table + '\nwrite_scope = "none"\n', 1)
+            self.assertNotEqual(broken, text, table)
+            with self.subTest(table), self.assertRaisesRegex(RoleLoadError, "write_scope is set in .*belongs in \\[agent\\]"):
+                load_role_text(broken, Path("r.toml"))
+        with self.assertRaisesRegex(RoleLoadError, "belongs in \\[agent\\]"):
+            load_role_text('write_scope = "none"\n' + text, Path("r.toml"))
+
+    def test_a_path_with_surrounding_whitespace_is_matched_as_written(self) -> None:
+        self.assertEqual(paths_outside_scope(("docs/**",), [" docs/a.md", "docs/b.md "]), [" docs/a.md"])
+        self.assertEqual(paths_outside_scope(("docs/**",), ["docs/b.md"]), [])
 
 
 if __name__ == "__main__":

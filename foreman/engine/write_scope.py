@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..definitions.roles import RoleDefinition, paths_outside_scope, write_scope_text
-from ..repo.git import branch_exists, head_sha, own_commit_paths
+from ..repo.git import branch_exists, head_sha, is_ancestor, own_commit_paths, uncommitted_paths
 
 #: How many offending paths the reason names; the event lists them all.
 REASON_PATHS = 10
@@ -46,46 +46,89 @@ def check_write_scope(
     branch: str,
     default_branch: str,
     before: str | None,
+    worktree_path: str | None = None,
 ) -> WriteScopeViolation | None:
-    """What the step's own commits changed outside ``role``'s write scope, if anything.
+    """What the step did outside ``role``'s write scope, if anything.
 
-    ``before`` is the branch head when the step began. Raises ``GitError``
-    when git cannot list the commits' paths.
+    ``before`` is the branch head when the step began (kept on the task until
+    the check has run, so a step that was cut off is checked when it resumes).
+    Three things are checked: that the branch still holds ``before`` (a reset,
+    an amend or a rebase rewrote it, and its commits cannot be told), the
+    paths the step's own commits changed (a merge counts only what it changed
+    itself), and the paths left uncommitted in the task's worktree. Raises
+    ``GitError`` when git cannot say.
     """
 
     scope = role.write_scope
     if scope is None or scope == "all":
         return None
     after = branch_head(repo_path, branch)
-    if after is None or after == before:
-        return None
-    changed = own_commit_paths(
-        repo_path, before=before, after=after, default_branch=default_branch
+    base_payload: dict[str, object] = {
+        "step": step,
+        "role": role.id,
+        "write_scope": scope if isinstance(scope, str) else list(scope),
+        "branch": branch,
+        "from_sha": before,
+        "to_sha": after,
+    }
+    prefix = f"Step {step!r} ran role {role.id!r}, whose write scope is {write_scope_text(scope)!r}"
+    unblock = (
+        "Unblocking the task accepts them and starts the workflow over."
     )
-    outside = paths_outside_scope(scope, changed)
-    if not outside:
+
+    if before is not None and after != before and (
+        after is None or not is_ancestor(repo_path, before, after)
+    ):
+        now = after[:12] if after else "none"
+        reason = (
+            f"{prefix}, and the step rewrote the branch's history: the branch {branch!r} "
+            f"was at {before[:12]} when the step began and is at {now} now, which does not "
+            "contain it (a reset, an amend or a rebase). Which commits the step made cannot "
+            "be told, so none was checked. Look at the branch; unblocking the task accepts "
+            "its state and starts the workflow over."
+        )
+        return WriteScopeViolation(
+            reason=reason, payload={**base_payload, "kind": "history", "paths": [], "detail": reason}
+        )
+
+    committed: list[str] = []
+    if after is not None and after != before:
+        committed = paths_outside_scope(
+            scope,
+            own_commit_paths(repo_path, before=before, after=after, default_branch=default_branch),
+        )
+    loose: list[str] = []
+    if worktree_path:
+        loose = paths_outside_scope(scope, uncommitted_paths(worktree_path))
+    if not committed and not loose:
         return None
-    shown = ", ".join(outside[:REASON_PATHS])
-    more = f" and {len(outside) - REASON_PATHS} more" if len(outside) > REASON_PATHS else ""
+
+    parts: list[str] = []
+    if committed:
+        parts.append(f"its commits changed {len(committed)} path(s) outside it: {_shown(committed)}")
+    if loose:
+        parts.append(f"it left {len(loose)} uncommitted path(s) outside it: {_shown(loose)}")
     reason = (
-        f"Step {step!r} ran role {role.id!r}, whose write scope is "
-        f"{write_scope_text(scope)!r}, and its commits changed {len(outside)} path(s) "
-        f"outside it: {shown}{more}. Look at the commits on branch {branch!r}; "
-        "unblock the task to carry on."
+        f"{prefix}, and {' and '.join(parts)}. Look at branch {branch!r} and its worktree. "
+        f"{unblock.replace('them', 'those commits and files')}"
     )
     return WriteScopeViolation(
         reason=reason,
         payload={
-            "step": step,
-            "role": role.id,
-            "write_scope": scope if isinstance(scope, str) else list(scope),
-            "branch": branch,
-            "from_sha": before,
-            "to_sha": after,
-            "paths": outside,
+            **base_payload,
+            "kind": "paths",
+            "paths": committed + [p for p in loose if p not in committed],
+            "committed_paths": committed,
+            "uncommitted_paths": loose,
             "detail": reason,
         },
     )
+
+
+def _shown(paths: list[str]) -> str:
+    shown = ", ".join(paths[:REASON_PATHS])
+    more = f" and {len(paths) - REASON_PATHS} more" if len(paths) > REASON_PATHS else ""
+    return f"{shown}{more}"
 
 
 __all__ = ["WriteScopeViolation", "branch_head", "check_write_scope", "needs_check"]

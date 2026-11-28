@@ -193,3 +193,23 @@ def step_cap(store: ForemanStore, project: Project | None, step_id: str) -> int 
     workflow = project_definitions(store, project.id).workflows.get(project.workflow_id)
     step = workflow.get_step(step_id) if workflow is not None else None
     return step.max_visits if step is not None else None
+
+
+def write_scope_block(store: ForemanStore, task: Task) -> dict[str, object] | None:
+    """The payload of the write-scope violation that blocks a task, or None.
+
+    Told by the block itself: the task's latest ``engine.write_scope_violation``
+    event carries the reason the task is blocked with. A person's block or any
+    other limit is not a write-scope block.
+    """
+
+    if task.status != "blocked" or not task.blocked_reason:
+        return None
+    events = [
+        event
+        for event in store.list_events(task_id=task.id)
+        if event.event_type == "engine.write_scope_violation"
+    ]
+    if not events or events[-1].payload.get("detail") != task.blocked_reason:
+        return None
+    return events[-1].payload

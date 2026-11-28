@@ -306,9 +306,12 @@ The current runtime supports:
   validated by `_write_scope` in `foreman/definitions/roles.py` with
   `check_pattern`; `None` when undeclared) is checked by
   `foreman/engine/write_scope.py` after every agent step that ran on the
-  branch: `own_commit_paths` (`foreman/repo/git.py`) lists the paths of the
-  commits from the branch head the step started at to its head, without merge
-  commits and without commits the default branch has, and
+  branch: `own_commit_changes` (`foreman/repo/git.py`) lists the files of the
+  commits from the branch head the step started at (kept on the task as
+  `step_start_head` until the check has run) to its head, without commits the
+  default branch has and counting a merge commit's own changes only
+  (`diff-tree --cc`); a branch that lost that head, or out-of-scope
+  `uncommitted_paths` in the worktree, block the task as well; and
   `paths_outside_scope` matches them with `matches_pattern`. A violation blocks
   the task (`engine.write_scope_violation`), as the branch-leak check does.
 

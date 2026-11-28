@@ -362,9 +362,22 @@ class WorkflowRunnerBase:
                 else None
             )
             checks_scope = needs_check(scoped_role)
-            scope_before = (
-                branch_head(project.repo_path, current_task.branch_name) if checks_scope else None
-            )
+            scope_before = None
+            if checks_scope:
+                if (
+                    current_task.step_start_step == current_step
+                    and current_task.step_start_head is not None
+                ):
+                    # The same step again: an earlier attempt was cut off
+                    # before its check (a pause, a restart, a lost lease, a
+                    # git error), so its commits are this step's too.
+                    scope_before = current_task.step_start_head or None
+                else:
+                    scope_before = branch_head(project.repo_path, current_task.branch_name)
+                    current_task.step_start_step = current_step
+                    # "" is a branch that had no head yet.
+                    current_task.step_start_head = scope_before or ""
+                    self.tasks.save(current_task)
 
             # A step's own cap is checked first, before the step is entered
             # and counted: a person decides (ADR-0041 section 3). A step that
@@ -523,9 +536,12 @@ class WorkflowRunnerBase:
                     branch=current_task.branch_name,
                     default_branch=default_branch,
                     before=scope_before,
+                    worktree_path=current_task.worktree_path,
                 )
                 if violation is not None:
-                    # The step's resume point stays: unblocking runs it again.
+                    # Unblocking accepts the commits and files and starts the
+                    # workflow over, as for other blocks (the start head is
+                    # dropped then, see Mutations.unblock_task).
                     self._block_at_step(
                         current_task,
                         current_step,
@@ -534,6 +550,11 @@ class WorkflowRunnerBase:
                         payload=violation.payload,
                     )
                     break
+            if checks_scope and current_task.step_start_step is not None:
+                # The check has run: the step's commits are accounted for.
+                current_task.step_start_step = None
+                current_task.step_start_head = None
+                self.tasks.save(current_task)
 
             if outcome == ASK:
                 # The step asked a person: the task waits, and the step runs

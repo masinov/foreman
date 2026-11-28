@@ -1181,6 +1181,17 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         ALTER TABLE tasks ADD COLUMN labels_json TEXT NOT NULL DEFAULT '[]';
         """,
     ),
+    (
+        38,
+        "tasks: the branch head a scoped step started from",
+        """
+        -- Set when a step whose role has a write scope starts, and cleared once
+        -- the step's check has run, so a step that is cut off is checked when
+        -- it resumes (ADR-0041 section 5).
+        ALTER TABLE tasks ADD COLUMN step_start_step TEXT;
+        ALTER TABLE tasks ADD COLUMN step_start_head TEXT;
+        """,
+    ),
 ]
 
 

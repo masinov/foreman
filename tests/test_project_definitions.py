@@ -382,6 +382,11 @@ def fields_of(described: dict) -> dict:
 class FormTests(_Workspace):
     """The editor's form and the stored text say the same thing, both ways."""
 
+    def test_the_form_says_where_each_role_runs(self) -> None:
+        by_id = {role["id"]: role for role in describe_project_definitions(self.store, "p1")["roles"]}
+        self.assertEqual(by_id["code_reviewer"]["run_scope"], "sandbox")
+        self.assertEqual(by_id["developer"]["run_scope"], "branch")
+
     def test_every_shipped_role_survives_the_form_unchanged(self) -> None:
         described = describe_project_definitions(self.store, "p1")
         shipped = load_roles()
