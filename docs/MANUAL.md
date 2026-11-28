@@ -906,7 +906,7 @@ changed").
 
 | Fact | Holds when |
 |---|---|
-| `frozen_touched` | after a step froze files (`freeze = true`, below), a later step's own commits changed one of them |
+| `frozen_touched` | after a step froze files (`freeze = true`, below), one of them no longer has the content it was frozen with (judged by content, below) |
 
 `frozen_touched` is a fact like the others and can be used with `not:`.
 
@@ -1307,22 +1307,30 @@ freeze = true
 
 When a freezing step ends with any outcome but `error`, the files its own
 commits added or changed (renames count both paths; the same list the write
-scope check uses) are frozen for the task, kept on the task with the commit
-they were frozen at. A step that is blocked by its write scope, or ends in
-`error`, freezes nothing. A later visit of the same step freezes again: its
-files join the frozen set, the commit moves to the new head, and the changes
-other steps made to frozen files before it are let go (the step that froze
-them has seen them). Each freeze is an `engine.files_frozen` event and a line
-in the task's Activity ("Froze 3 files"); the task page's Overview lists the
-frozen files, the step and the commit, in a muted list.
+scope check uses) are frozen for the task: each is kept on the task as the
+content it was frozen at (a hidden reference keeps it in the repository), with
+the commit and the step. A step that is blocked by its write scope, or ends in
+`error`, freezes nothing, and is not a touch either. Each freeze is an
+`engine.files_frozen` event and a line in the task's Activity ("Froze 3
+files"). The task page lists the frozen files, the step and the commit, in a
+muted list inside the acceptance criteria area, with the touched ones marked.
 
-`frozen_touched` holds when, after the freeze, a step's own commits changed a
-frozen file. A change that comes from the default branch (the engine's branch
-refresh, or a merge of the default branch the agent made) does not count, even
-when the merge combines the default branch's edit with the branch's own in a
-file both changed; a conflict resolution or an edit made inside a merge does. The
-step that changed it is not blocked by its write scope for that file; the
-change is an `engine.frozen_touched` event and a line in the Activity, and a
+**Whether a frozen file was touched is judged by its content, whenever it is
+asked**, never from who committed what. A frozen file is untouched when its
+content at the branch head (or uncommitted in the task's worktree) equals what
+was frozen, or equals the clean three-way merge of what was frozen with the
+default branch's change to that file since the freeze (`git merge-file`). So a
+branch that takes the default branch's edit to a frozen file, by merge or by
+rebase, is untouched. Anything else is touched: an edit, a deletion, and a
+conflict resolved to either side. A rewritten branch, a step blocked before it
+was accounted, an unblock that starts the workflow over and a merge resolved to
+one side cannot hide a change, because nothing depends on the commits' history.
+`frozen_touched` is computed this way when a route asks and when the merge step
+runs; the task keeps the step that was running when a file was first seen
+touched, only to name it in messages. An uncommitted change counts like a
+committed one (it makes the file touched, and is not a write-scope violation).
+The step that changed it is not blocked by its write scope for that file; a new
+touch is an `engine.frozen_touched` event and a line in the Activity, and a
 route on the fact can send the task back or to a question:
 
 ```toml
@@ -1338,26 +1346,52 @@ trigger = "completion:done"
 to = "test"
 ```
 
-A workflow is refused when a step after a freezing step has a role whose write
-scope can cover the freezing role's scope (`"all"`, a role that declares none,
-or patterns that may overlap) and the workflow has no route on `frozen_touched`
-from that step. The message names the steps. Giving the later role a scope
-that cannot overlap (`["src/**"]` against `["docs/**"]`), or `"none"`, needs no
-route.
+**Freezing again.** A later visit of the freezing step freezes the files its
+own commits changed, at their new content, and joins them to the set. It does
+not accept a touch it did not itself commit again: a frozen file another step
+changed stays touched, and the Activity line says so ("Froze again 1 file:
+b.md; touched files stay touched: a.md"). The freezing step's prompt carries
+the touched files with the diff since the freeze (the `{frozen_changes}`
+placeholder; a role template without it gets the text appended), so a task sent
+back to it can judge each change: commit the version it stands by, or leave it
+for a person.
 
-**The merge refuses a branch where `frozen_touched` holds**, as it refuses one
-without completion proof: the task is blocked at the merge with the files and
-the step that changed them named (`engine.completion_guard`, with the touched
-files in the event). To clear it, send the task back to the step that froze
-them (its next freeze lets the change go), or, when the change is right, waive
-the check for the branch's current commit the way other merge checks are
-waived (section 14) and unblock the task:
+**A person accepts a change.** When a change to a frozen file is right:
 
 ```bash
-foreman waive-merge <task-id> --project <project> --type frozen_files_touched --reason "why"
+foreman task accept-frozen <task> [--path P ...]
 ```
 
-The waiver names the commit: a later commit is refused again.
+(or the API, `POST /api/v1/tasks/<id>/accept-frozen` with `{"paths": [...]}`, or
+Accept on the file in the task page's frozen list) makes the current content of
+the touched files, or of the `--path` ones, what is frozen, recorded with who
+and when (an `human.frozen_accepted` event and an Activity line naming the
+files). It does not depend on the head staying where it was, so it survives an
+unblock; a later change is touched again. Unblock a task blocked at the merge
+afterwards. This replaces the merge waiver as the way to clear the merge refusal
+for frozen files (a `frozen_files_touched` waiver still clears the commit it
+names).
+
+A workflow is refused when:
+
+- a step after a freezing step has a role whose write scope can cover the
+  freezing role's scope (`"all"`, a role that declares none, or patterns that
+  may overlap) and the workflow has no route on `frozen_touched` from that step.
+  Steps before the freezing step count as after it too, since every unblock
+  restarts the workflow at its first step. The message names the steps. Giving
+  the later role a scope that cannot overlap (`["src/**"]` against
+  `["docs/**"]`), or `"none"`, needs no route;
+- a route on `frozen_touched` leads to the merge or a step after it, unless it
+  goes to a human gate: the merge's refusal is not what decides;
+- a route on `frozen_touched` is from a step no freezing step can precede.
+
+**The merge refuses a branch where `frozen_touched` holds**, whether or not the
+completion guard is on, as it refuses one without completion proof: the task is
+blocked at the merge with the files and the step that changed them named
+(`engine.completion_guard`, with the touched files in the event). To clear it,
+send the task back to the step that froze them (its next freeze, with the files
+committed again, lets the change go), or accept the change as above and unblock
+the task.
 
 ### Moving up a role's models
 
@@ -1724,7 +1758,7 @@ gates endpoints.
 
 **Merge waivers** let a human override a *criteria-based* completion-guard block
 (missing/incomplete criteria, docs-only-on-impl-task), or a merge refused for
-a frozen file a later step changed (`--type frozen_files_touched`), but never a
+a frozen file a later step changed (`--type frozen_files_touched`; for frozen files `foreman task accept-frozen` is the documented way), but never a
 test-failure or reviewer-denial block:
 
 ```bash

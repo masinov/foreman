@@ -210,8 +210,11 @@ class ParsingAndValidationTests(unittest.TestCase):
             self.assertIn(repr(bad), message)
 
     def test_frozen_touched_is_a_fact_usable_with_not(self) -> None:
-        for fact in ("frozen_touched", "not:frozen_touched"):
-            workflow(ROUTE_PLAN.replace("no_criteria", fact) + ROUTE_DEFAULT + DEVELOP)
+        workflow(ROUTE_PLAN.replace("no_criteria", "not:frozen_touched") + ROUTE_DEFAULT + DEVELOP)
+        # The fact is a fact, but it is only ever true after a step that freezes: none does here.
+        message = refusal(ROUTE_PLAN.replace("no_criteria", "frozen_touched") + ROUTE_DEFAULT + DEVELOP)
+        self.assertIn("no freezing step before it", message)
+        self.assertNotIn("unknown fact", message)
 
     def test_when_must_be_a_list_of_facts(self) -> None:
         for bad in ('"no_criteria"', "[]", "[1]"):

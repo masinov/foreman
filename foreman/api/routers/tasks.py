@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from ..schemas import DocumentRestamp, GuidanceNote, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskDenial, TaskUnblock, body_as
+from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskDenial, TaskUnblock, body_as
 from ...services.task_reads import TaskReads
 from ...services.task_models import FileDiff, RunOutput, TaskDocument, TaskDocumentChange, TaskChanges, TaskChecks, TaskRuns
 from ..context import (
@@ -53,6 +53,16 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 note=body.note,
                 reset_visits=body.reset_visits,
                 requested_by=body.requested_by,
+            )
+        )
+
+    @router.post("/tasks/{task_id}/accept-frozen")
+    def accept_frozen(
+        task_id: str, body: FrozenAcceptance = Depends(body_as(FrozenAcceptance))
+    ) -> dict[str, Any]:
+        return with_api(
+            lambda api: api.tasks.accept_frozen(
+                task_id, paths=body.paths or None, requested_by=body.requested_by
             )
         )
 

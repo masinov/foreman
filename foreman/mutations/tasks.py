@@ -22,7 +22,10 @@ from ..domain.models import (
     Task,
     validate_executor_overrides,
 )
+from ..domain.frozen import FROZEN_ACCEPTED_EVENT
 from ..repo import rests_on as rests_on_repo
+from ..repo.frozen import accept_frozen as accept_frozen_files
+from ..repo.git import GitError
 from .backlog import PLANNABLE_SPRINT_STATUSES
 from .base import _RESOLVED_TASK_STATUSES, MutationBase, MutationError, slug_id
 
@@ -241,6 +244,53 @@ class TaskMutations(MutationBase):
             **extra,
         )
         return task
+
+    def accept_frozen(self, task: Task, *, paths: Sequence[str] | None = None) -> Task:
+        """A person accepts a change to frozen files: what is at the branch head is frozen now.
+
+        The touched files (all of them, or the ``paths`` given) are frozen at
+        their current content, so ``frozen_touched`` no longer holds for them
+        and the merge no longer refuses them. It does not depend on the head
+        staying where it was, so it survives an unblock. Recorded with who and
+        when, and listed in the Activity.
+        """
+
+        self._refuse_if_running(task, "accept the frozen change of")
+        fresh = self.store.get_task(task.id) or task
+        if not fresh.frozen:
+            raise MutationError(f"Task {fresh.id} has no frozen files.")
+        project = self.store.get_project(fresh.project_id)
+        if project is None:
+            raise MutationError(f"Project not found: {fresh.project_id}")
+        try:
+            accepted = accept_frozen_files(
+                project.repo_path,
+                fresh,
+                default_branch=project.default_branch,
+                paths=list(paths) if paths else None,
+            )
+        except (ValueError, GitError) as exc:
+            raise MutationError(str(exc)) from exc
+        if not accepted:
+            raise MutationError(f"Task {fresh.id} has no touched frozen files to accept.")
+        self.store.update_task_engine_state(fresh)
+        now = self._now().isoformat()
+        line = (
+            f"Accepted the change to {len(accepted)} frozen file{'s' if len(accepted) != 1 else ''}: "
+            + ", ".join(accepted)
+        )
+        self._audit(
+            fresh,
+            FROZEN_ACCEPTED_EVENT,
+            step="accept_frozen",
+            files=accepted,
+            count=len(accepted),
+            commit=fresh.frozen.commit,
+            accepted_at=now,
+            still_touched=[touch.path for touch in fresh.frozen.touched],
+            reason=line,
+        )
+        return fresh
 
     def cancel_task(self, task: Task) -> TaskRemoval:
         """Cancel a task and remove its worktree. Cancelling twice changes nothing."""

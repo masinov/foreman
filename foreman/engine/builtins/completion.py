@@ -12,6 +12,7 @@ from typing import Any, Callable
 from ...definitions.layers import project_definitions
 from ...domain.frozen import touched_text
 from ...domain.models import CompletionEvidence, Project, Task
+from ...repo.frozen import refresh_touched
 from ...store import ForemanStore
 from ..evidence import EvidenceBuilder
 from .base import BuiltinExecutorBase
@@ -121,8 +122,8 @@ def frozen_refusal_text(task: Task) -> str:
         f"Not merged: {count} file{'s' if count != 1 else ''} frozen by step {task.frozen.step!r} "
         f"{'was' if count == 1 else 'were'} changed after the freeze: "
         f"{touched_text(task.frozen.touched)}. Send the task back to the step that froze them, "
-        "or, if the change is right, waive the check for this commit "
-        "(foreman waive-merge <task> --project <project> --type frozen_files_touched --reason <why>) "
+        "or, if the change is right, accept it "
+        "(foreman task accept-frozen <task>, or the control on the task page) "
         "and unblock the task."
     )
 
@@ -184,12 +185,11 @@ class CompletionGuard(BuiltinExecutorBase):
         reviewer denial, or security reviewer denial.
         """
 
-        # A frozen file a later step changed: refused as a lack of proof is, for
-        # every kind of task. A person clears it for this commit (ADR-0041 section 3).
-        if task.frozen.touched and not self._active_waiver_applies(
-            store, task, evidence, "frozen_files_touched"
-        ):
-            return frozen_refusal_text(task)
+        # A frozen file whose content changed: refused as a lack of proof is, for
+        # every kind of task. A person accepts the change (ADR-0041 section 3).
+        frozen = self._frozen_block_reason(project, task, store, evidence.head_sha)
+        if frozen is not None:
+            return frozen
 
         if task.task_type not in {"feature", "fix", "refactor"}:
             return None
@@ -229,6 +229,25 @@ class CompletionGuard(BuiltinExecutorBase):
                 )
         return None
 
+    def _frozen_block_reason(
+        self, project: Project, task: Task, store: ForemanStore | None, head_sha: str | None
+    ) -> str | None:
+        """Why the merge is refused for a frozen file changed after the freeze, or ``None``.
+
+        Judged now, by content (``repo/frozen.py``), whatever the guard's
+        setting says. An older waiver of this kind for this very commit still
+        clears it.
+        """
+
+        if not task.frozen:
+            return None
+        refresh_touched(project.repo_path, task, project.default_branch)
+        if not task.frozen.touched:
+            return None
+        if self._waiver_applies(store, task, head_sha, "frozen_files_touched"):
+            return None
+        return frozen_refusal_text(task)
+
     def _waiver_type_for_proof_failure(self, failure_reasons: tuple[str, ...]) -> str | None:
         """Determine the waiver type that could apply given failure reasons.
 
@@ -267,10 +286,18 @@ class CompletionGuard(BuiltinExecutorBase):
         waiver_type: str,
     ) -> bool:
         """Return True if an active waiver of the given type exists for the task/branch."""
-        if not store or not task.branch_name or not evidence.head_sha:
+        return self._waiver_applies(store, task, evidence.head_sha, waiver_type)
+
+    def _waiver_applies(
+        self, store: ForemanStore | None, task: Task, head_sha: str | None, waiver_type: str
+    ) -> bool:
+        if not store or not task.branch_name or not head_sha:
             return False
-        waiver = store.get_active_merge_waiver(task.id, task.branch_name, evidence.head_sha)
-        return waiver is not None and waiver.waiver_type == waiver_type
+        # Of its own type: another waiver on the same commit must not hide it.
+        return (
+            store.get_active_merge_waiver(task.id, task.branch_name, head_sha, waiver_type)
+            is not None
+        )
 
     def _changes_are_docs_or_tests_only(self, changed_files: tuple[str, ...]) -> bool:
         """Return True when every changed path is documentation or test-only."""

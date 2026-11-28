@@ -286,7 +286,7 @@ class TaskService(Service):
             "rests_on": self._rests_on(task),
             "labels": list(task.labels),
             # What a freezing step froze, and the frozen files later steps changed.
-            "frozen": task.frozen.as_dict(),
+            "frozen": {key: value for key, value in task.frozen.as_dict().items() if key != "pins"},
             # Labels the project no longer names (or whose setting is unreadable).
             "unknown_labels": self._unknown_labels(task, project),
             "workflow_current_step": task.workflow_current_step,
@@ -490,6 +490,22 @@ class TaskService(Service):
             raise InvalidRequestError(str(exc)) from exc
         if note and note.strip():
             self.create_human_message(task.id, text=note)
+        return self.get_task(task.id)
+
+    def accept_frozen(
+        self,
+        task_id: str,
+        *,
+        paths: list[str] | None = None,
+        requested_by: str | None = None,
+    ) -> dict[str, Any]:
+        """Accept a change to frozen files (see ``Mutations.accept_frozen``)."""
+
+        task = self._require_task(task_id)
+        try:
+            self._mutations(requested_by).accept_frozen(task, paths=paths)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
         return self.get_task(task.id)
 
     def complete_task(

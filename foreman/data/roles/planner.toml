@@ -57,6 +57,8 @@ The full project specification is at: {spec_path}
 
 {previous_feedback}
 
+{frozen_changes}
+
 ### Structured Signals
 {signal_format}
 

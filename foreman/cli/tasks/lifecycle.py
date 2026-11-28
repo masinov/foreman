@@ -82,6 +82,40 @@ def handle_task_unblock(args: argparse.Namespace) -> int:
     return 0
 
 
+def handle_task_accept_frozen(args: argparse.Namespace) -> int:
+    """Handle ``foreman task accept-frozen``: accept a change to frozen files."""
+
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        task = resolve_task_or_print(store, args.task_id)
+        if task is None:
+            return 1
+        try:
+            accepted = cli_mutations(store).accept_frozen(task, paths=args.path or None)
+        except MutationError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        db_path = store.db_path
+
+    print_lines(
+        "Accepted the change to frozen files",
+        f"Database: {db_path}",
+        f"Task: {accepted.id} | {accepted.title}",
+        f"Frozen at: {accepted.frozen.commit[:7]}",
+        (
+            "Still touched: " + ", ".join(touch.path for touch in accepted.frozen.touched)
+            if accepted.frozen.touched
+            else "Still touched: none"
+        ),
+        f"Status: {accepted.status} (unblock a blocked task to run it again)",
+    )
+    return 0
+
+
 def handle_task_answer(args: argparse.Namespace) -> int:
     """Handle ``foreman task answer``: answer the question an agent asked."""
 

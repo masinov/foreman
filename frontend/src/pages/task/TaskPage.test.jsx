@@ -899,7 +899,7 @@ describe("the documents a task rests on", () => {
     expect(screen.queryByRole("heading", { name: "Plan" })).toBeNull();
   });
 
-  it("lists the files a step froze, with the commit and the step, and marks one a later step changed", async () => {
+  it("lists the files a step froze inside the criteria area, without a section of its own, and marks one a later step changed", async () => {
     const frozen = {
       files: ["docs/plan.md", "checks/a.sh", "checks/b.sh"],
       commit: "c0ffee1" + "0".repeat(33),
@@ -907,16 +907,42 @@ describe("the documents a task rests on", () => {
       touched: [{ path: "docs/plan.md", step: "develop", commit: "d00d123" + "0".repeat(33) }],
     };
     const { unmount } = await renderTask(BASE, taskRoutes({ task: taskDetail({ frozen }) }));
-    const section = (await screen.findByRole("heading", { name: "Frozen files" })).closest("section");
-    expect(within(section).getByText(/3 files frozen by Plan at/)).toHaveTextContent("c0ffee1");
-    expect(within(section).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "docs/plan.md changed by Develop",
+    const section = (await screen.findByRole("heading", { name: "Acceptance criteria" })).closest("section");
+    const list = within(section).getByLabelText("Frozen files");
+    expect(within(list).getByText(/3 files frozen by Plan at/)).toHaveTextContent("c0ffee1");
+    expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "docs/plan.md changed by Develop Accept",
       "checks/a.sh",
       "checks/b.sh",
     ]);
+    expect(screen.queryByRole("heading", { name: "Frozen files" })).toBeNull();
     unmount();
     await renderTask(BASE, taskRoutes({ task: taskDetail({ frozen: { files: [], commit: "", step: "", touched: [] } }) }));
-    expect(screen.queryByRole("heading", { name: "Frozen files" })).toBeNull();
+    expect(screen.queryByLabelText("Frozen files")).toBeNull();
+  });
+
+  it("accepts a change to frozen files, one or all, and reads the task again", async () => {
+    const frozen = {
+      files: ["docs/plan.md", "checks/a.sh"],
+      commit: "c0ffee1" + "0".repeat(33),
+      step: "plan",
+      touched: [
+        { path: "docs/plan.md", step: "develop", commit: "d00d123" + "0".repeat(33) },
+        { path: "checks/a.sh", step: "develop", commit: "d00d123" + "0".repeat(33) },
+      ],
+    };
+    const routes = taskRoutes({ task: taskDetail({ frozen }) });
+    routes[`POST /api/v1/tasks/${TASK_ID}/accept-frozen`] = taskDetail({ frozen: { ...frozen, touched: [] } });
+    const { fetchImpl } = await renderTask(BASE, routes);
+    const list = await screen.findByLabelText("Frozen files");
+    const before = taskReads(fetchImpl);
+    fireEvent.click(within(list).getAllByRole("button", { name: "Accept" })[0]);
+    expect(await screen.findByRole("status")).toHaveTextContent("Accepted the change to 1 frozen file.");
+    expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/accept-frozen`)[0].body).toEqual({ paths: ["docs/plan.md"] });
+    await waitFor(() => expect(taskReads(fetchImpl)).toBeGreaterThan(before));
+    fireEvent.click(within(list).getByRole("button", { name: "Accept all 2 changes" }));
+    await waitFor(() => expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/accept-frozen`)).toHaveLength(2));
+    expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/accept-frozen`)[1].body).toEqual({ paths: [] });
   });
 
   it("shows the task's labels as one muted line, and marks one the project no longer names", async () => {

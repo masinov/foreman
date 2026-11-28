@@ -71,8 +71,8 @@ def check_write_scope(
     step's. A role that never works in the worktree (``run_scope`` ``sandbox``
     or ``none``) has no uncommitted files to check. Raises ``GitError`` when
     git cannot say. ``exempt`` are paths the scope does not
-    judge: the task's frozen files, whose change is ``frozen_touched``
-    instead (ADR-0041 section 3).
+    judge, committed or not: the task's frozen files, whose change is
+    ``frozen_touched`` instead (ADR-0041 section 3).
     """
 
     scope = role.write_scope
@@ -110,9 +110,9 @@ def check_write_scope(
             payload={**base_payload, "kind": "history", "paths": [], "path_count": 0, "detail": reason},
         )
 
+    skipped = set(exempt)
     committed: list[str] = []
     if after is not None and after != before:
-        skipped = set(exempt)
         committed = paths_outside_scope(
             scope,
             [
@@ -128,7 +128,12 @@ def check_write_scope(
         earlier = dirty_before or {}
         now = uncommitted_snapshot(worktree_path)
         loose = paths_outside_scope(
-            scope, [path for path, digest in now.items() if earlier.get(path) != digest]
+            scope,
+            [
+                path
+                for path, digest in now.items()
+                if earlier.get(path) != digest and path not in skipped
+            ],
         )
     if not committed and not loose:
         return None

@@ -491,3 +491,44 @@ Decided here (Claude, 2026-11-28):
   onto the task.
 - `development_planned` routes on `label:unclear`, so a project must name that
   label (ADR-0041 amendment, FOR-108) before it can use the workflow.
+
+
+## Amendment (2026-11-28, FOR-120): a frozen file is touched by its content
+
+An independent review of the freeze (FOR-115) found that `frozen_touched`,
+accounted commit by commit and step by step, was lost by every path around the
+accounting: a rewritten branch, a merge resolved to one side, a step blocked
+before the accounting, an unblock restarting the workflow, and a freezing step
+that accepted a touch by freezing again.
+
+Decided here (Claude, 2026-11-28): **whether a frozen file was touched is
+judged by its content, whenever it is asked.**
+
+- A frozen file is untouched when its content at the branch head (or
+  uncommitted in the task's worktree) equals its content at the freeze, or
+  equals the clean three-way merge of the frozen content with the default
+  branch's change to that file since the freeze's merge base. Anything else is
+  touched, including a deletion and a conflict resolved to either side. The
+  freeze keeps each file's content and the merge base; `frozen_touched` is
+  computed this way when a route asks and when the merge step runs. The
+  per-step record of which step touched a file stays only to name a step in
+  messages.
+- **Re-freezing.** A later visit of the freezing step freezes the files its own
+  commits changed, at their new content. It does not accept a touch it did not
+  itself re-commit: a frozen file another step changed stays touched. The
+  freezing step's prompt gets the touched files with the diff since the freeze,
+  so a send-back to it can judge them. A freezing step that ends in error is
+  neither a freeze nor a touch.
+- **A person accepts a change.** `foreman task accept-frozen <task> [--path P
+  ...]`, the API and a control on the task page set the frozen content of the
+  touched files to the current head's, recorded with who and when. This
+  replaces the merge waiver as the documented way to clear the merge refusal
+  for frozen files, and does not depend on the head staying where it was, so it
+  survives an unblock.
+- **The merge refuses regardless of `completion_guard_enabled`.**
+- **Validation.** A `frozen_touched` route must not lead to the merge or a step
+  after it unless it goes to a human gate; a `frozen_touched` route from a step
+  no freezing step can precede is refused; steps before the freezing step count
+  as after it when the workflow can restart (every unblock restarts at the first
+  step).
+

@@ -35,6 +35,7 @@ INTERVENTION_EVENTS: tuple[str, ...] = (
     "human.task_edited",
     "human.task_blocked",
     "human.task_unblocked",
+    "human.frozen_accepted",
     "human.task_cancelled",
     CLOSED_BY_HAND,
     "human.task_reopened",

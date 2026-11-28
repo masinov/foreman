@@ -64,6 +64,7 @@ const BY_HAND = {
   "human.task_blocked": "Blocked",
   "human.task_unblocked": "Unblocked",
   "human.task_accepted": "Accepted",
+  "human.frozen_accepted": "Accepted a change to frozen files",
   "human.task_declined": "Declined",
   "human.task_planned": "Planned into a sprint",
   "human.task_unplanned": "Moved back to the backlog",
@@ -247,9 +248,11 @@ export function sayEntry(entry) {
       return { says: d.reason || `Took the route to ${humanize(d.to_step)}` };
     case "engine.files_frozen":
       return {
-        says: d.count ? `Froze ${plural(d.count, "file")}` : `Froze again at ${shortSha(d.commit)}`,
+        says: d.reason || (d.count ? `Froze ${plural(d.count, "file")}` : `Froze again at ${shortSha(d.commit)}`),
         body: (d.files || []).join("\n"),
       };
+    case "human.frozen_accepted":
+      return { says: d.reason || `Accepted the change to ${plural(d.count, "frozen file")}`, body: (d.files || []).join("\n") };
     case "engine.plan_recorded":
       return {
         says: d.reason || `Planned: ${plural(d.criteria, "criterion", "criteria")}, ${plural(d.checks, "check")}, ${plural(d.expected_files, "expected file")}`,

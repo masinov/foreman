@@ -35,6 +35,14 @@ describe("what a run recorded, in words", () => {
       body: "a\nb",
       tone: "attention",
     });
+    // A visit that froze again says which files, and that touched files stay touched.
+    expect(sayEntry(entry("engine.files_frozen", { count: 1, reason: "Froze again 1 file: b; touched files stay touched: a" })).says).toBe(
+      "Froze again 1 file: b; touched files stay touched: a",
+    );
+    expect(sayEntry(entry("human.frozen_accepted", { count: 1, files: ["a"], reason: "Accepted the change to 1 frozen file: a" }))).toEqual({
+      says: "Accepted the change to 1 frozen file: a",
+      body: "a",
+    });
   });
 
   it("says what the planner planned", () => {

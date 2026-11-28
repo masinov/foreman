@@ -34,6 +34,7 @@ HAND_EVENTS: dict[str, str] = {
     "human.task_completed": "closed",
     "human.task_cancelled": "cancelled",
     "human.task_unblocked": "unblocked",
+    "human.frozen_accepted": "accepted a frozen change",
 }
 
 #: Outcomes that send a task back or stop it.
