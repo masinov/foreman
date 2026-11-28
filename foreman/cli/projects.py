@@ -12,7 +12,8 @@ from ..definitions.workflows import WorkflowLoadError
 from ..domain.models import Project
 from ..domain.policy import POLICY_DECISIONS, PolicyMatrix
 from ..domain.settings import ProjectSettings, settings_of
-from ..mutations.projects import SettingError
+from ..mutations import MutationError
+from ..mutations.projects import PROJECT_EDIT_FIELDS, SettingError
 from ..repo.scaffold import (
     DEFAULT_DB_FILENAME,
     DEFAULT_DEFAULT_BRANCH,
@@ -252,12 +253,21 @@ def handle_config(args: argparse.Namespace) -> int:
             except CliResolutionError as exc:
                 print(str(exc), file=sys.stderr)
                 return 1
+            # The project's own fields (its workflow, default branch, spec path
+            # and autonomy level) are columns of the project, not settings:
+            # stored as a setting, one would be shown and never used.
+            change = (
+                {"fields": {key: value}}
+                if key in PROJECT_EDIT_FIELDS
+                else {"settings": {key: value}}
+            )
             try:
-                cli_mutations(store).change_project(
-                    project, settings={key: value}, host_level=True
-                )
+                project = cli_mutations(store).change_project(project, host_level=True, **change)
             except SettingError as exc:
                 print(f"Invalid setting {key}: {exc.detail}", file=sys.stderr)
+                return 1
+            except MutationError as exc:
+                print(f"Invalid setting {key}: {exc}", file=sys.stderr)
                 return 1
             assignment_summary = f"{key}={format_setting_value(value)}"
         db_path = store.db_path
@@ -377,7 +387,10 @@ def register_config(subparsers: argparse._SubParsersAction) -> None:
     config_parser.add_argument(
         "--set",
         dest="config_set",
-        help="Configuration assignment in key=value form.",
+        help=(
+            "Configuration assignment in key=value form: a setting, or one of the "
+            f"project's own fields ({', '.join(PROJECT_EDIT_FIELDS)})."
+        ),
     )
     add_db_option(
         config_parser,

@@ -1890,6 +1890,12 @@ rejected at `--set` time and by the dashboard endpoint, and `foreman run`
 refuses to start a project whose stored settings fail validation, naming the
 offending value, rather than running on silent defaults.
 
+The same command sets the project's own fields, which are not settings:
+`workflow_id`, `default_branch`, `spec_path` and `autonomy_level`
+(`foreman config <project-id> --set workflow_id=development_planned`). A workflow
+that does not exist, or whose routes name a label or path group the project does
+not name, is refused.
+
 | Setting | Default | Meaning |
 |---|---|---|
 | `task_selection_mode` | `directed` | `directed` / `autonomous` task pickup |

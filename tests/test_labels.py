@@ -376,6 +376,42 @@ class CliTests(_Project):
         self.assertEqual(code, 1)
         self.assertIn("Invalid setting labels", err)
 
+    def test_config_sets_the_workflow_as_the_manual_says(self) -> None:
+        # The MANUAL turns the planned workflow on with `foreman config <id>
+        # --set workflow_id=development_planned`; it stored a setting of that
+        # name, shown and never used, and the project kept its workflow.
+        code, _, err = self.run_cli("config", "p1", "--set", "workflow_id=development_planned")
+        self.assertEqual(code, 1)
+        self.assertIn("unclear", err)
+        self.assertEqual(self.store.get_project("p1").workflow_id, "development")
+
+        self.name_labels({**LABELS, "unclear": "needs planning"})
+        code, out, err = self.run_cli("config", "p1", "--set", "workflow_id=development_planned")
+
+        self.assertEqual(code, 0, err)
+        self.assertIn("Workflow: development_planned", out)
+        project = self.store.get_project("p1")
+        self.assertEqual(project.workflow_id, "development_planned")
+        self.assertNotIn("workflow_id", project.settings)
+        code, _, err = self.run_cli("config", "p1", "--set", "workflow_id=nope")
+        self.assertEqual(code, 1)
+        self.assertIn("There is no workflow 'nope'", err)
+
+    def test_a_project_field_stored_as_a_setting_is_dropped_by_the_next_change(self) -> None:
+        project = self.store.get_project("p1")
+        project.settings = {**project.settings, "workflow_id": "development_planned"}
+        self.store.save_project(project)
+
+        self.mutations.change_project(
+            self.store.get_project("p1"),
+            settings={"max_step_visits": 4, "workflow_id": "x"},
+            host_level=False,
+        )
+
+        stored = self.store.get_project("p1")
+        self.assertNotIn("workflow_id", stored.settings)
+        self.assertEqual((stored.workflow_id, stored.settings["max_step_visits"]), ("development", 4))
+
     def test_neither_setting_is_host_level(self) -> None:
         from foreman.domain.settings import HOST_LEVEL_SETTINGS
 
