@@ -1,6 +1,7 @@
 """Tests for the Foreman runner module."""
 
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -297,6 +298,30 @@ class RunWithRetryTests(unittest.TestCase):
         self.assertEqual(infra[0].payload["next_attempt"], "session_dropped")
         self.assertEqual(infra[0].payload["dropped_session_id"], "stale")
         self.assertEqual(events[-1].event_type, "agent.completed")
+
+    def test_a_resumed_session_the_backend_refuses_starts_fresh_with_the_whole_prompt(self) -> None:
+        seen: list[AgentRunConfig] = []
+
+        class _Runner:
+            def run(self, config):
+                seen.append(config)
+                if config.session_id == "stale":
+                    raise InfrastructureError("No conversation found with session ID: stale")
+                yield AgentEvent("agent.completed", payload={})
+
+        # Resumed with only the answer as its message; the whole prompt rides along.
+        config = replace(
+            self._config("stale"),
+            prompt="You asked: Q?\nA person answered: yes",
+            fallback_prompt="Implement the whole task.\n\nYou asked: Q?\nA person answered: yes",
+        )
+        list(run_with_retry(_Runner(), config, sleep=lambda _: None))
+
+        self.assertEqual(seen[0].prompt, "You asked: Q?\nA person answered: yes")
+        self.assertIsNone(seen[1].session_id)
+        self.assertEqual(
+            seen[1].prompt, "Implement the whole task.\n\nYou asked: Q?\nA person answered: yes"
+        )
 
     def test_a_session_that_fails_twice_before_starting_is_dropped(self) -> None:
         seen: list[AgentRunConfig] = []

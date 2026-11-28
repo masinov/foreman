@@ -16,7 +16,7 @@ from ...domain.guidance import (
     prompt_with_guidance_as_context,
 )
 from ...domain.models import Project, Run, Task
-from ...definitions.question import ANSWER_ROLE, answer_message
+from ...definitions.question import ANSWER_ROLE, answer_message, earlier_answers_section
 from ...domain.outcomes import (
     ASK,
     ERROR,
@@ -49,6 +49,39 @@ class _Attempt:
     step: str
     carried_output: str | None
     model: str | None
+
+
+def _answers(
+    runs: list[Run], *, except_run_id: str | None = None, except_step: str | None = None
+) -> list[dict[str, Any]]:
+    """The fields of every answer a person gave on a task, oldest first."""
+
+    found: list[dict[str, Any]] = []
+    for run in runs:
+        if run.role_id != ANSWER_ROLE or run.id == except_run_id or run.workflow_step == except_step:
+            continue
+        fields = dict((run.record or {}).get("fields") or {})
+        if fields:
+            found.append({**fields, "step": run.workflow_step})
+    return found
+
+
+def _pending_answer(runs: list[Run], step: str) -> Run | None:
+    """The answer at *step* its agent has not used yet, or None."""
+
+    for earlier in reversed(runs):
+        if earlier.workflow_step != step:
+            continue
+        if earlier.role_id == ANSWER_ROLE:
+            return earlier
+        if (
+            not earlier.role_id.startswith("_builtin:")
+            and earlier.status == "completed"
+            and earlier.outcome not in (None, "", "error")
+        ):
+            # The step's agent already ran on whatever answer came before.
+            return None
+    return None
 
 
 class AgentSteps(WorkflowRunnerBase):
@@ -90,7 +123,20 @@ class AgentSteps(WorkflowRunnerBase):
         )
         session_key = (role.id, role.agent.backend)
         session_id = self._step_session(role, task, session_ids, session_key)
-        prompt = self._prompt_with_answer(prompt, guidance, task, step, resumes=bool(session_id))
+        runs = self.store.list_runs(task_id=task.id)
+        # What other rounds and steps were answered: every task context, so a
+        # reviewer or a round after a send-back does not ask it again.
+        full_prompt = self._prompt_with_earlier_answers(prompt, runs, step)
+        prompt = self._prompt_with_answer(
+            full_prompt, guidance, task, step, resumes=bool(session_id), carried_output=carried_output
+        )
+        # A resumed session the backend refuses starts fresh: with the whole
+        # prompt, not only the answer it was resumed with.
+        fallback_prompt = (
+            self._prompt_with_answer(full_prompt, guidance, task, step, resumes=False)
+            if session_id and prompt != full_prompt
+            else None
+        )
         model_selection = resolve_step_model_selection(
             task=task,
             role=role,
@@ -117,7 +163,9 @@ class AgentSteps(WorkflowRunnerBase):
             carried_output=carried_output,
             model=model_selection.model,
         )
-        result = self._execute_and_record(attempt, run, prompt, session_id)
+        result = self._execute_and_record(
+            attempt, run, prompt, session_id, fallback_prompt=fallback_prompt
+        )
         run, result = self._corrective_retry(
             attempt,
             run,
@@ -146,7 +194,14 @@ class AgentSteps(WorkflowRunnerBase):
         return run, self._settled_outcome(role, project, task, run, result), result.detail
 
     def _prompt_with_answer(
-        self, prompt: str, guidance: list[Any], task: Task, step: str, *, resumes: bool
+        self,
+        prompt: str,
+        guidance: list[Any],
+        task: Task,
+        step: str,
+        *,
+        resumes: bool,
+        carried_output: str | None = None,
     ) -> str:
         """The prompt of a step that runs again with a person's answer to its question.
 
@@ -157,31 +212,38 @@ class AgentSteps(WorkflowRunnerBase):
         killed or failed do not use it (sprint 69 review: the answer was lost
         when it was not the task's very latest run). One that resumes its
         session receives the question and the answer as the next message, the
-        session holding the rest; one that does not receives them as a
+        session holding the rest, with what the task carried while it waited
+        (a refreshed branch's notice); one that does not receives them as a
         section of its prompt (ADR-0041 section 4).
         """
 
-        answer_run = None
-        for earlier in reversed(self.store.list_runs(task_id=task.id)):
-            if earlier.workflow_step != step:
-                continue
-            if earlier.role_id == ANSWER_ROLE:
-                answer_run = earlier
-                break
-            if (
-                not earlier.role_id.startswith("_builtin:")
-                and earlier.status == "completed"
-                and earlier.outcome not in (None, "", "error")
-            ):
-                # The step's agent already ran on whatever answer came before.
-                return prompt
+        runs = self.store.list_runs(task_id=task.id)
+        answer_run = _pending_answer(runs, step)
         if answer_run is None:
             return prompt
         fields = (answer_run.record or {}).get("fields") or {}
         message = answer_message({"question": fields.get("question", "")}, fields)
         if resumes:
-            return prompt_with_guidance(message, guidance)
+            parts = [message]
+            if carried_output and carried_output.strip():
+                parts.append("### Carried while you waited\n" + carried_output.strip())
+            # The session holds this step's own answers; the others it never saw.
+            others = earlier_answers_section(_answers(runs, except_step=step))
+            if others:
+                parts.append(others)
+            return prompt_with_guidance("\n\n".join(parts), guidance)
         return f"{prompt}\n\n{message}"
+
+    def _prompt_with_earlier_answers(self, prompt: str, runs: list[Run], step: str) -> str:
+        """The prompt with every question a person answered on the task, but the one now delivered.
+
+        The one being delivered goes in its own section; the rest are the
+        task's context for any later round of the step or step after it.
+        """
+
+        pending = _pending_answer(runs, step)
+        section = earlier_answers_section(_answers(runs, except_run_id=pending.id if pending else None))
+        return f"{prompt}\n\n{section}" if section else prompt
 
     def _prompt_with_notes(
         self,
@@ -332,6 +394,7 @@ class AgentSteps(WorkflowRunnerBase):
         session_id: str | None,
         *,
         reread_prompt: str | None = None,
+        fallback_prompt: str | None = None,
     ) -> AgentExecutionResult:
         """Run the role once under *run* and complete the run with what it did.
 
@@ -352,6 +415,7 @@ class AgentSteps(WorkflowRunnerBase):
             workflow_step=attempt.step,
             prompt=prompt,
             session_id=session_id,
+            fallback_prompt=fallback_prompt,
             carried_output=attempt.carried_output,
             model=attempt.model,
             event_recorder=lambda event_record: self.signals.persist_agent_event(

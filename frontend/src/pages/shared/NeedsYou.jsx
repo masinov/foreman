@@ -114,8 +114,8 @@ function QuestionFacts({ question }) {
   if (!question) return <span className="quiet">A question</span>;
   const recommended = question.recommendation?.option;
   return (
-    <span className="needs-you__blocked" title={question.question}>
-      <span className="needs-you__reason">{question.question}</span>
+    <span className="needs-you__question" title={question.question}>
+      <span className="needs-you__asked">{question.question}</span>
       <span className="quiet">
         {`${question.options.length} options`}
         {recommended ? ` · recommends ${recommended}` : ""}

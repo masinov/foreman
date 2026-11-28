@@ -41,6 +41,10 @@ class AgentRunConfig:
     #: Set for a ``run_scope = "sandbox"`` step: what it may reach, enforced
     #: by the backend's own sandbox (see ``runner.sandbox``).
     sandbox: SandboxPolicy | None = None
+    #: The whole prompt, when ``prompt`` is only a message into a session being
+    #: resumed (a person's answer). A session the backend refuses starts fresh
+    #: with this instead, so the step is not left with the message alone.
+    fallback_prompt: str | None = None
 
 
 @dataclass(slots=True)
@@ -146,7 +150,7 @@ def _next_attempt_config(
         # backend said it does not know it, or it failed twice running. Asking
         # for the same id again fails the same way, so start a fresh session
         # with the full prompt.
-        return replace(current, session_id=None, prompt=original.prompt), "session_dropped"
+        return replace(current, session_id=None, prompt=original.fallback_prompt or original.prompt), "session_dropped"
     return current, "replay"
 
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import unittest
 from dataclasses import replace
-
 from foreman.definitions.roles import load_roles, load_role_text, render_prompt
 from foreman.definitions.gate_steps import blocked_kind, resolve_gate_steps
 from foreman.definitions.question import (
@@ -332,6 +331,98 @@ class AskedAndAnsweredTests(OrchestratorTestCase):
             resumes=False,
         )
         self.assertEqual(prompt, "PROMPT")
+
+    def test_the_resume_message_carries_what_the_task_carried_while_it_waited(self) -> None:
+        store, project, task = self._ask(True)
+        Mutations(store, via="cli", actor="mario").answer_question(store.get_task(task.id), option=2)
+        waiting = store.get_task(task.id)
+        waiting.workflow_carried_output = "The branch was brought up to date with main."
+        store.save_task(waiting)
+        self._run_after_answer(store, project)
+        resumed = self.executor.capture("developer", 1)
+        self.assertIn("The branch was brought up to date with main.", resumed.prompt)
+        self.assertNotIn("### Acceptance Criteria", resumed.prompt)
+
+    def test_a_dropped_session_gets_the_whole_prompt_with_the_answer(self) -> None:
+        store, project, task = self._ask(True)
+        Mutations(store, via="cli", actor="mario").answer_question(store.get_task(task.id), option=2)
+        from foreman.engine.workflow_runner.agent_steps import AgentSteps
+
+        steps = type("S", (), {"store": store})()
+        runs = store.list_runs(task_id=task.id)
+        full = "### Acceptance Criteria\n- x"
+        resumed = AgentSteps._prompt_with_answer(
+            steps, full, [], store.get_task(task.id), "develop", resumes=True
+        )
+        fallback = AgentSteps._prompt_with_answer(
+            steps, full, [], store.get_task(task.id), "develop", resumes=False
+        )
+        self.assertNotIn("Acceptance Criteria", resumed)
+        self.assertIn("### Acceptance Criteria", fallback)
+        self.assertIn('option 2 ("A file")', fallback)
+        self.assertTrue(runs)
+
+    def test_repeated_asks_without_work_block_the_step_and_name_it(self) -> None:
+        from foreman.definitions.question import ASKS_EXCEEDED_EVENT, MAX_ASKS_IN_A_ROW
+
+        store, project, task = self._start(keeps_session=False)
+        handlers = {("developer", 1): self._developer_asks}
+        self._run(store, project, handlers)
+        mutations = Mutations(store, via="cli", actor="mario")
+        for call in range(2, MAX_ASKS_IN_A_ROW + 2):
+            waiting = store.get_task(task.id)
+            self.assertEqual(waiting.blocked_reason, QUESTION_BLOCKED_REASON)
+            mutations.answer_question(waiting, option=1)
+            handlers[("developer", call)] = self._developer_asks
+            self._run(store, project, handlers)
+        blocked = store.get_task(task.id)
+        self.assertEqual(blocked.status, "blocked")
+        self.assertNotEqual(blocked.blocked_reason, QUESTION_BLOCKED_REASON)
+        self.assertIn(f"asked {MAX_ASKS_IN_A_ROW + 1} questions in a row", blocked.blocked_reason)
+        self.assertIn("'develop'", blocked.blocked_reason)
+        events = [e for e in store.list_events(task_id=task.id) if e.event_type == ASKS_EXCEEDED_EVENT]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].payload["asks"], MAX_ASKS_IN_A_ROW + 1)
+
+    def test_a_later_step_and_round_are_given_the_questions_and_their_answers(self) -> None:
+        store, project, task = self._ask(False)
+        Mutations(store, via="cli", actor="mario").answer_question(store.get_task(task.id), text="Use SQLite.")
+        sent_back = {"n": 0}
+
+        def review(**_):
+            sent_back["n"] += 1
+            if sent_back["n"] == 1:
+                return AgentExecutionResult(outcome="deny", detail="Redo it.")
+            return AgentExecutionResult(outcome="approve", detail="ok")
+
+        self.sessions.clear()
+        self._run(
+            store,
+            project,
+            {
+                ("developer", 1): self._developer_finishes,
+                ("code_reviewer", 1): review,
+                ("developer", 2): self._developer_finishes_again,
+                ("code_reviewer", 2): review,
+            },
+        )
+        context = "Questions already asked of a person on this task"
+        # The step that was sent back is told the answer it already used, as context ...
+        round_two = self.executor.capture("developer", 2).prompt
+        self.assertIn(context, round_two)
+        self.assertIn("answered: Use SQLite.", round_two)
+        # ... and so is the reviewer, another step.
+        for call in (1, 2):
+            prompt = self.executor.capture("code_reviewer", call).prompt
+            self.assertIn(context, prompt)
+            self.assertIn("Which store holds it?", prompt)
+            self.assertIn("answered: Use SQLite.", prompt)
+
+    def _developer_finishes_again(self, *, task, prompt, carried_output):
+        tree = self.work_dir(task, self.repo_path)
+        self.write_text(tree / "ready2.txt", "y\n")
+        self.commit_all(tree, "feat: more work")
+        return AgentExecutionResult(outcome="done", detail="Done.", session_id="session-1")
 
     def test_two_answers_at_once_record_only_one(self) -> None:
         from unittest import mock

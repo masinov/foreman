@@ -172,6 +172,7 @@ class AgentStepRunner:
         carried_output: str | None,
         model: str | None = None,
         event_recorder: Callable[[AgentEventRecord], None] | None = None,
+        fallback_prompt: str | None = None,
     ) -> AgentExecutionResult:
         try:
             if role.run_scope == "sandbox":
@@ -185,6 +186,7 @@ class AgentStepRunner:
                     carried_output=carried_output,
                     model=model,
                     event_recorder=event_recorder,
+                    fallback_prompt=fallback_prompt,
                 )
             return self._execute_in(
                 role=role,
@@ -196,6 +198,7 @@ class AgentStepRunner:
                 carried_output=carried_output,
                 model=model,
                 event_recorder=event_recorder,
+                fallback_prompt=fallback_prompt,
             )
         except LeaseLostError:
             raise
@@ -227,6 +230,7 @@ class AgentStepRunner:
         carried_output: str | None,
         model: str | None,
         event_recorder: Callable[[AgentEventRecord], None] | None,
+        fallback_prompt: str | None = None,
     ) -> AgentExecutionResult:
         """Run a ``run_scope = "sandbox"`` role in a throwaway worktree (ADR-0041).
 
@@ -251,6 +255,7 @@ class AgentStepRunner:
                     event_recorder=event_recorder,
                     working_dir=box.path,
                     sandbox=box.policy,
+                    fallback_prompt=fallback_prompt,
                 )
                 violation = box.check()
         except WorktreeError as exc:
@@ -327,6 +332,7 @@ class AgentStepRunner:
         event_recorder: Callable[[AgentEventRecord], None] | None,
         working_dir: Path | None = None,
         sandbox: SandboxPolicy | None = None,
+        fallback_prompt: str | None = None,
     ) -> AgentExecutionResult:
         """One run of the role, in ``working_dir`` when given, else the task's worktree."""
 
@@ -351,6 +357,7 @@ class AgentStepRunner:
             event_recorder=event_recorder,
             working_dir=working_dir,
             sandbox=sandbox,
+            fallback_prompt=fallback_prompt,
         )
 
     def execute_native(
@@ -366,6 +373,7 @@ class AgentStepRunner:
         event_recorder: Callable[[AgentEventRecord], None] | None = None,
         working_dir: Path | None = None,
         sandbox: SandboxPolicy | None = None,
+        fallback_prompt: str | None = None,
     ) -> AgentExecutionResult:
         runner = self.agent_runners.get(role.agent.backend)
         if runner is None:
@@ -390,6 +398,7 @@ class AgentStepRunner:
             model=model,
             working_dir=working_dir,
             sandbox=sandbox,
+            fallback_prompt=fallback_prompt,
         )
         if isinstance(config, AgentExecutionResult):
             return config
@@ -476,6 +485,7 @@ class AgentStepRunner:
         model: str,
         working_dir: Path | None = None,
         sandbox: SandboxPolicy | None = None,
+        fallback_prompt: str | None = None,
     ) -> AgentRunConfig | AgentExecutionResult:
         """What the runner is started with, or the failed result of a role that cannot start."""
 
@@ -536,6 +546,7 @@ class AgentStepRunner:
             max_cost_usd=run_cost_ceiling(project, role.completion.max_cost_usd),
             session_cost_baseline_usd=session_baseline_usd,
             sandbox=sandbox,
+            fallback_prompt=fallback_prompt,
         )
 
 
