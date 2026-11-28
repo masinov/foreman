@@ -11,6 +11,7 @@ model = ""
 # model_ladder = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
 # escalate_after = 2
 session_persistence = true
+write_scope = "all"
 permission_mode = "bypassPermissions"
 
 [agent.flags]

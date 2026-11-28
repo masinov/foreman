@@ -32,6 +32,7 @@ from ..definitions.roles import (
     APPROVE_NEEDS,
     DEFAULT_ESCALATE_AFTER,
     KNOWN_TOOLS,
+    WRITE_SCOPE_WORDS,
     RoleDefinition,
     branch_role_ids,
     load_role_text,
@@ -224,6 +225,9 @@ def _describe_role(role: RoleDefinition, definitions: ProjectDefinitions) -> dic
         # Its models, cheapest first; none means the project's default.
         "models": list(role.agent.model_ladder) or ([role.agent.model] if role.agent.model else []),
         "escalate_after": role.agent.escalate_after,
+        # What the role may change on the task's branch: "none", "all", its
+        # path patterns, or null when it does not say (not checked).
+        "write_scope": list(role.write_scope) if isinstance(role.write_scope, tuple) else role.write_scope,
         "tools": _tools(role),
         "ends": "decides" if decides else "done",
         "decisions": [word for word in DECISIONS if decides and word in role.completion.outcomes],
@@ -428,6 +432,20 @@ def role_text_from_fields(base_text: str, role_id: str, fields: Mapping[str, Any
         )
     if len(models) > 1 or "escalate_after" in agent:
         agent["escalate_after"] = escalate_after
+
+    # Absent in the form: what the role already says stays. Null: it says nothing.
+    if "write_scope" in fields:
+        scope = fields["write_scope"]
+        if scope is None:
+            agent.pop("write_scope", None)
+        elif scope in WRITE_SCOPE_WORDS or (
+            isinstance(scope, list) and scope and all(isinstance(item, str) for item in scope)
+        ):
+            agent["write_scope"] = scope
+        else:
+            raise DefinitionError(
+                "'write_scope' must be \"none\", \"all\", or a list of path patterns."
+            )
 
     tools = fields.get("tools") or {}
     known = KNOWN_TOOLS.get(str(agent.get("backend", "")), ())

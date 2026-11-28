@@ -561,6 +561,51 @@ def commit_changes(repo_path: str | Path, from_sha: str, to_sha: str) -> list[Fi
     return _diff_changes(repo_path, [from_sha, to_sha])
 
 
+def own_commit_paths(
+    repo_path: str | Path,
+    *,
+    before: str | None,
+    after: str,
+    default_branch: str,
+) -> list[str]:
+    """Return the paths the commits from ``before`` to ``after`` changed, in order.
+
+    Only a step's own work counts: a merge commit is skipped, and so is every
+    commit the default branch already has (what a branch refresh or an agent's
+    merge of the default branch brought in, fast-forwarded or not). A rename
+    or copy counts both its paths. ``before`` is the branch head when the
+    step began; ``None`` for a branch that did not exist then (everything on
+    it that the default branch lacks). Raises ``GitError`` when git cannot
+    list them.
+    """
+
+    spec = [f"{before}..{after}"] if before else [after]
+    listed = run_git(
+        repo_path, "rev-list", "--no-merges", "--reverse", *spec, f"^{default_branch}", "--"
+    )
+    paths: dict[str, None] = {}
+    for sha in listed.stdout.split():
+        code, raw = _git_bytes(
+            repo_path,
+            ["diff-tree", "--root", "-r", "-M", "--name-status", "-z", "--no-commit-id", sha],
+        )
+        if code != 0:
+            raise GitError(f"git could not list the paths commit {sha} changed in {repo_path}")
+        tokens = _decode(raw).split("\0")
+        i = 0
+        while i < len(tokens):
+            status = tokens[i]
+            i += 1
+            if not status:
+                continue
+            count = 2 if status[0] in ("R", "C") else 1
+            for path in tokens[i : i + count]:
+                if path:
+                    paths.setdefault(path, None)
+            i += count
+    return list(paths)
+
+
 def _diff_changes(repo_path: str | Path, revisions: list[str]) -> list[FileChange]:
     """The files one ``git diff`` of ``revisions`` changes, with counts and kinds."""
 

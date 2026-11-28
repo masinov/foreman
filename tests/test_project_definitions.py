@@ -372,7 +372,7 @@ class CliTests(_Workspace):
         self.assertFalse({"role set", "role reset", "workflow set", "workflow reset"} & MANAGER_SESSION_COMMANDS)
 
 
-ROLE_FIELDS = ("name", "description", "models", "escalate_after", "tools", "ends", "decisions", "timeout_minutes", "max_cost_usd", "prompt", "approve_needs")
+ROLE_FIELDS = ("name", "description", "models", "escalate_after", "tools", "ends", "decisions", "timeout_minutes", "max_cost_usd", "prompt", "approve_needs", "write_scope")
 
 
 def fields_of(described: dict) -> dict:
@@ -398,6 +398,7 @@ class FormTests(_Workspace):
                 self.assertEqual(again.agent.escalate_after, before.agent.escalate_after)
                 self.assertEqual(again.agent.flags, before.agent.flags)
                 self.assertEqual(again.signals, before.signals)
+                self.assertEqual(again.write_scope, before.write_scope)
 
     def test_a_role_with_no_tool_stays_without_tools(self) -> None:
         described = describe_project_definitions(self.store, "p1")
@@ -527,6 +528,45 @@ class ApiTests(_Workspace):
         )
         saved = project_definitions(self.store, "p1").roles["developer"]
         self.assertEqual(saved.completion.output.approve_needs, "checked")
+
+    def test_write_scope_round_trips_through_the_role_api(self) -> None:
+        self.assertEqual(self.role("developer")["write_scope"], "all")
+        self.assertEqual(self.role("code_reviewer")["write_scope"], "none")
+        fields = fields_of(self.role("developer"))
+        for scope in (["docs/**", "*.md"], "none", "all"):
+            fields["write_scope"] = scope
+            response = self.request("PUT", "/projects/p1/roles/developer", json={"fields": fields})
+            self.assertEqual(response.status_code, 200, response.text)
+            saved = project_definitions(self.store, "p1").roles["developer"]
+            self.assertEqual(saved.write_scope, tuple(scope) if isinstance(scope, list) else scope)
+            self.assertEqual(self.role("developer")["write_scope"], scope)
+            # Another project keeps the shipped developer.
+            self.assertEqual(self.role("developer", "p2")["write_scope"], "all")
+
+    def test_a_form_that_does_not_mention_write_scope_keeps_the_roles_and_null_removes_it(self) -> None:
+        fields = fields_of(self.role("developer"))
+        fields["write_scope"] = ["docs/**"]
+        self.assertEqual(self.request("PUT", "/projects/p1/roles/developer", json={"fields": fields}).status_code, 200)
+        del fields["write_scope"]
+        self.assertEqual(self.request("PUT", "/projects/p1/roles/developer", json={"fields": fields}).status_code, 200)
+        self.assertEqual(self.role("developer")["write_scope"], ["docs/**"])
+        fields["write_scope"] = None
+        self.assertEqual(self.request("PUT", "/projects/p1/roles/developer", json={"fields": fields}).status_code, 200)
+        self.assertIsNone(self.role("developer")["write_scope"])
+        self.assertIsNone(project_definitions(self.store, "p1").roles["developer"].write_scope)
+
+    def test_a_write_scope_the_role_cannot_have_is_refused_on_save(self) -> None:
+        fields = fields_of(self.role("code_reviewer"))
+        fields["write_scope"] = ["docs/**"]
+        response = self.request("PUT", "/projects/p1/roles/code_reviewer", json={"fields": fields})
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn("run_scope", response.text)
+        for bad in ("docs", [], ["/abs"], 3):
+            fields = fields_of(self.role("developer"))
+            fields["write_scope"] = bad
+            response = self.request("PUT", "/projects/p1/roles/developer", json={"fields": fields})
+            self.assertEqual(response.status_code, 400, (bad, response.text))
+        self.assertEqual(self.role("developer")["write_scope"], "all")
 
     def test_models_cheapest_first_and_failures_before_moving_up_are_saved_for_a_project(self) -> None:
         fields = fields_of(self.role("developer"))

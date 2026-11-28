@@ -7,6 +7,7 @@ description = "Cheap-model first-pass reviewer that approves, denies, or escalat
 backend = "claude_code"
 model = "claude-haiku-5-5"
 session_persistence = false
+write_scope = "none"
 permission_mode = "bypassPermissions"
 
 [agent.tools]
