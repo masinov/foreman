@@ -16,7 +16,14 @@ from ...domain.outcomes import (
     ERROR,
 )
 from ...history.routes import record_route_taken, resolve_route
-from ...definitions.question import ASKED_EVENT, QUESTION_BLOCKED_REASON, question_of
+from ...definitions.question import (
+    ANSWER_ROLE,
+    ASKED_EVENT,
+    ASKS_EXCEEDED_EVENT,
+    MAX_ASKS_IN_A_ROW,
+    QUESTION_BLOCKED_REASON,
+    question_of,
+)
 from ...history.records import RunRecords
 from ...repo.context import ProjectContextProjection, relative_project_path
 from ...repo.git import (
@@ -129,6 +136,32 @@ class WorkflowRunnerBase:
             },
         )
         self.leases.release(task, project)
+
+    def _asks_in_a_row(self, task: Task, step: str) -> int:
+        """How many questions the step's agent has asked in a row without work in between.
+
+        Answers do not break the row; a run of the agent that ended with an
+        outcome other than a question does, and so does a question asked from
+        a different head of the branch than the one before it (it committed
+        in between).
+        """
+
+        count = 0
+        later_head: str | None = None
+        for earlier in reversed(self.store.list_runs(task_id=task.id)):
+            if earlier.workflow_step != step or earlier.role_id == ANSWER_ROLE:
+                continue
+            if earlier.role_id.startswith("_builtin:") or earlier.status != "completed":
+                continue
+            if earlier.outcome != ASK:
+                if earlier.outcome not in (None, "", ERROR):
+                    break
+                continue
+            if count and later_head and earlier.commit_sha and earlier.commit_sha != later_head:
+                break
+            count += 1
+            later_head = earlier.commit_sha or later_head
+        return count
 
     def _wait_for_answer(
         self,
@@ -695,6 +728,29 @@ class WorkflowRunnerBase:
                 # branch-leak check: a step that asked is checked like any other,
                 # or its leaked commits would look like the default branch
                 # merely moving once it runs again (sprint 69 review).
+                asked = self._asks_in_a_row(current_task, current_step)
+                if asked > MAX_ASKS_IN_A_ROW:
+                    # Each ask gives its visit back, so no cap on visits would
+                    # ever stop an agent that only asks.
+                    reason = (
+                        f"Step {current_step!r} asked {asked} questions in a row without "
+                        f"doing any work (at most {MAX_ASKS_IN_A_ROW} are allowed). "
+                        "Answer in guidance and unblock the task, or take it over."
+                    )
+                    self._block_at_step(
+                        current_task,
+                        current_step,
+                        detail=reason,
+                        event_type=ASKS_EXCEEDED_EVENT,
+                        payload={
+                            "step": current_step,
+                            "asks": asked,
+                            "max_asks": MAX_ASKS_IN_A_ROW,
+                            "reason": reason,
+                        },
+                        step_ran=True,
+                    )
+                    break
                 return self._wait_for_answer(
                     project, current_task, run, step=current_step, carried_output=carried_output
                 )

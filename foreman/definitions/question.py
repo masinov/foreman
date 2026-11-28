@@ -221,3 +221,30 @@ def answer_message(question: Mapping[str, Any], answer: Mapping[str, Any]) -> st
             "Go on with your step using this answer. Do not ask it again.",
         ]
     )
+
+
+def earlier_answers_section(answers: list[Mapping[str, Any]]) -> str:
+    """The questions already put to a person on a task, and their answers, as context.
+
+    Empty when there are none. A later round of a step, or another step (the
+    reviewer), is given them so that it does not deny work that follows an
+    answer, or ask it again.
+    """
+
+    if not answers:
+        return ""
+    lines = ["### Questions already asked of a person on this task, and their answers"]
+    for answer in answers:
+        who = str(answer.get("answered_by") or "").strip() or "a person"
+        step = f" (step {answer['step']})" if answer.get("step") else ""
+        lines.append(f"- Asked{step}: {answer.get('question', '')}")
+        lines.append(f"  {who} answered: {answer_words(answer)}")
+    lines.append("Treat these as decided: do not ask them again, and do not fault work that follows them.")
+    return "\n".join(lines)
+
+
+#: How many questions in a row one step may ask without doing work in between.
+MAX_ASKS_IN_A_ROW = 3
+
+#: The event of a step blocked for asking too often.
+ASKS_EXCEEDED_EVENT = "workflow.questions_exceeded"
