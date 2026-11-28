@@ -17,7 +17,7 @@ import { useProjectEngine } from "../shared/useProjectEngine";
 import { stageOf } from "../sprint/taskStage";
 import { Overrides } from "./Overrides";
 import { FrozenFiles } from "./FrozenFiles";
-import { Plan } from "./Plan";
+import { Plan, PlannedCriteria, planCoversCriteria } from "./Plan";
 import { RestsOn } from "./RestsOn";
 import { filedBy, stepRows, whoDecides } from "./taskWords";
 
@@ -110,7 +110,9 @@ function Filed({ task, onChanged }) {
       </section>
       <section className="task-section" aria-labelledby="task-criteria">
         <SectionHeading id="task-criteria" title="Acceptance criteria" />
-        {task.acceptance_criteria ? (
+        {task.plan && planCoversCriteria(task) ? (
+          <PlannedCriteria task={task} />
+        ) : task.acceptance_criteria ? (
           <LongText className="task-text">
             <Markdown text={task.acceptance_criteria} />
           </LongText>

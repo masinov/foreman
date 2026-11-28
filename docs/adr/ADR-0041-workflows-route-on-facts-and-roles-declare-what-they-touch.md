@@ -532,3 +532,25 @@ judged by its content, whenever it is asked.**
   as after it when the workflow can restart (every unblock restarts at the first
   step).
 
+### The planned workflow's frozen loop (FOR-121, decided 2026-11-28)
+
+An independent review of FOR-116 found the loop blind: nothing told the
+developer its checks were frozen, and the planner was not shown the change.
+As built:
+
+- **The planner judges.** On `frozen_touched` the planner, a separate mind, is
+  shown the touched files and their diff. It restores its check (untouched
+  again by content) or rewrites it (its own commit freezes the new version), or
+  asks a person. Its optional `decision` in the plan record is what `plan →
+  develop` carries (`carry_output`); its summary and reasoning are still never
+  an input.
+- **The developer is told.** `{plan}` lists the frozen files: do not edit
+  them; say so in the report or ask if a check is wrong. The cap
+  (`max_visits = 3` on `plan`) ends a loop in a person's hands.
+- **Checks the planner cannot trap.** Its scope is anchored (`tests/**`,
+  `frontend/src/**/*.test.*`, `frontend/src/testing/**`), its checks fail now
+  and sit in new files, and a plan whose `test` check names a file its commits
+  did not add, or a not-added criterion the task does not list, is refused.
+- **An applied plan answers `unclear`.** The `label:unclear` fact does not
+  hold once a plan was applied, so a restart does not plan again.
+

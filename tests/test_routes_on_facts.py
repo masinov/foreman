@@ -182,10 +182,13 @@ class ParsingAndValidationTests(unittest.TestCase):
 
         self.assertTrue(workflows)
         for each in workflows.values():
-            if each.id == "development_planned":
-                continue  # the shipped workflow that routes on facts
-            self.assertTrue(all(t.when == () for t in each.transitions), each.id)
             for t in each.transitions:
+                if t.when:
+                    # Only the shipped workflow that routes on facts has fact-carrying transitions.
+                    self.assertEqual(each.id, "development_planned")
+                    continue
+                if each.id == "development_planned" and len(each.routes_from(t.from_step, t.trigger)) > 1:
+                    continue  # the default of a choice among routes
                 self.assertEqual(each.find_transition(t.from_step, t.trigger.removeprefix("completion:")), t)
 
     def test_routes_without_a_default_are_refused(self) -> None:

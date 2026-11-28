@@ -6,10 +6,47 @@ import { plural } from "../../ui/format";
 
 const CHECK_WORDS = { test: "Test", command: "Command", judgement: "Reviewer's judgement" };
 
+const squash = (text) => String(text ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
 /**
- * The plan a planner wrote before the developer started: each criterion with
- * how it is checked, and the files the developer is expected to change, each
- * with why. Shown beside the criteria; nothing when the task was not planned.
+ * Whether the plan's list is the task's criteria list: every criterion of the
+ * plan is in the task's text. A person who edited the criteria since leaves
+ * the plan's list out of date, and the criteria are then shown as written.
+ */
+export function planCoversCriteria(task) {
+  const criteria = task.plan?.criteria ?? [];
+  const text = squash(task.acceptance_criteria);
+  return criteria.length > 0 && criteria.every((item) => text.includes(squash(item.criterion)));
+}
+
+/**
+ * The criteria with each one's check inline and, in a muted word, who wrote
+ * it (the filer or the planner). Replaces the criteria text when the task was
+ * planned (the plan's list is the criteria, as filed and as added).
+ */
+export function PlannedCriteria({ task }) {
+  const criteria = task.plan?.criteria ?? [];
+  return (
+    <ol className="run-report__criteria" aria-label="Criteria and their checks">
+      {criteria.map((item, index) => (
+        <li key={index}>
+          <div>
+            {item.criterion}
+            <span className="secondary"> · {item.origin === "planner" ? "planner" : "filed"}</span>
+          </div>
+          <div className="secondary plan-check">
+            {CHECK_WORDS[item.check] ?? item.check}: {item.check === "judgement" ? item.how : <Mono quiet>{item.how}</Mono>}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * The files the planner expects the developer to change, each with why. The
+ * criteria and their checks are in the criteria list. Nothing when the task
+ * was not planned.
  */
 export function Plan({ task }) {
   const plan = task.plan;
@@ -23,20 +60,6 @@ export function Plan({ task }) {
         {plural(criteria.length, "criterion", "criteria")}, {plural(criteria.filter((item) => item.check !== "judgement").length, "check")},{" "}
         {plural(files.length, "expected file")}.
       </p>
-      <h4 className="run-report__heading">How each criterion is checked</h4>
-      <ol className="run-report__criteria" aria-label="Criteria and their checks">
-        {criteria.map((item, index) => (
-          <li key={index}>
-            <div>
-              {item.criterion}
-              {item.added ? <span className="secondary"> (added by the planner)</span> : null}
-            </div>
-            <div className="secondary plan-check">
-              {CHECK_WORDS[item.check] ?? item.check}: {item.check === "judgement" ? item.how : <Mono quiet>{item.how}</Mono>}
-            </div>
-          </li>
-        ))}
-      </ol>
       <h4 className="run-report__heading">Expected files</h4>
       {files.length ? (
         <ul className="task-details__list quiet plan-check" aria-label="Expected files">

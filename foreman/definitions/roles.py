@@ -450,6 +450,16 @@ def paths_outside_scope(scope: WriteScope, paths: Iterable[str]) -> list[str]:
     return list(seen)
 
 
+def write_scope_lines(scope: WriteScope | None) -> str:
+    """A role's write scope in words, for its prompt; empty when it may change anything."""
+
+    if scope is None or scope == "all":
+        return ""
+    if scope == "none":
+        return "No path: a commit that changes any file is refused."
+    return "\n".join(f"- `{pattern}`" for pattern in scope)
+
+
 def scopes_may_overlap(first: WriteScope | None, second: WriteScope | None) -> bool:
     """Whether a role with one write scope could change what a role with the other may.
 
@@ -547,6 +557,7 @@ def render_prompt(role: RoleDefinition, context: Mapping[str, Any]) -> str:
     record = role.completion.record
     values["record_format"] = record.instructions(role.completion.marker.strip()) if record else ""
     # A role that may ask is told how, where its template puts it.
+    values["write_scope"] = write_scope_lines(role.write_scope)
     values["ask_format"] = question_instructions(role.completion.marker.strip()) if ASK in role.completion.outcomes else ""
     values["approve_needs_rule"] = (
         APPROVE_NEEDS_RULES[effective_approve_needs(record, role.completion.output.approve_needs)]

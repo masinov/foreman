@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from ..repo.context import ProjectContextProjection, build_project_context
@@ -134,6 +135,22 @@ def safe_recent_commits(repo_path: str, branch_name: str | None) -> str:
         return recent_commits(repo_path, branch_name=branch_name)
     except GitError:
         return ""
+
+
+_COMPLETION_ANCHORS = ("{signal_format}", "{completion_marker}", "{record_format}", "{ask_format}")
+
+
+def _with_plan_before_completion(template: str) -> str:
+    """``template`` with ``{plan}`` placed before its signal, completion and record instructions (or last)."""
+
+    found = [template.find(anchor) for anchor in _COMPLETION_ANCHORS if anchor in template]
+    if not found:
+        return f"{template.rstrip()}\n\n{{plan}}\n"
+    at = template.rfind("\n", 0, min(found)) + 1
+    before = template.rfind("\n", 0, max(at - 1, 0)) + 1
+    if template[before:at].lstrip().startswith("#"):
+        at = before  # keep a heading with the text under it
+    return f"{template[:at]}{{plan}}\n\n{template[at:]}"
 
 
 class PromptBuilder:
@@ -287,8 +304,10 @@ class PromptBuilder:
         record = role.completion.record
         plan = ""
         if record is None or record.kind != PLAN_KIND:
-            found = latest_plan(self.store.list_runs(task_id=task.id))
-            plan = plan_text(found[1]) if found else ""
+            found = latest_plan(
+                self.store.list_runs(task_id=task.id), self.store.list_events(task_id=task.id)
+            )
+            plan = plan_text(found[1], task.frozen.files) if found else ""
         context["plan"] = plan
         # What changed in the files this task froze since, for the step that froze
         # them: it is the one to judge those changes (ADR-0041 section 3).
@@ -298,10 +317,11 @@ class PromptBuilder:
             else ""
         )
         context["frozen_changes"] = frozen_changes
-        rendered = role.render_prompt(context)
         if plan and "{plan}" not in role.prompt_template:
-            # A project's own copy of a role gets it too.
-            rendered = f"{rendered.rstrip()}\n\n{plan}\n"
+            # A project's own copy of a role gets it too, before the
+            # instructions for finishing, which are what the agent reads last.
+            role = replace(role, prompt_template=_with_plan_before_completion(role.prompt_template))
+        rendered = role.render_prompt(context)
         if frozen_changes and "{frozen_changes}" not in role.prompt_template:
             # A project's own copy of the role gets it too.
             rendered = f"{rendered.rstrip()}\n\n{frozen_changes}\n"

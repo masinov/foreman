@@ -282,7 +282,9 @@ class TaskService(Service):
             "step_running": bool(self.store.list_runs(task_id=task.id, status="running")),
             "acceptance_criteria": task.acceptance_criteria,
             # The planner's plan: each criterion with its check, and the expected files.
-            "plan": plan_payload(self.store.list_runs(task_id=task.id)),
+            "plan": plan_payload(
+                self.store.list_runs(task_id=task.id), self.store.list_events(task_id=task.id)
+            ),
             "rests_on": self._rests_on(task),
             "labels": list(task.labels),
             # What a freezing step froze, and the frozen files later steps changed.

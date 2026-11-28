@@ -293,12 +293,15 @@ class PlannedWorkflowEngineTests(OrchestratorTestCase):
 
     def test_a_plan_is_read_back_for_the_task_page(self) -> None:
         def planner(*, task, prompt, carried_output):
-            self.commit(task, {"tests/test_t.py": "x\n"})
+            self.commit(task, {"tests/test_titles.py": "x\n"})
             return AgentExecutionResult(outcome="done", detail="Planned.", record={"kind": "plan", "fields": good_plan()})
 
         self.run_engine({("planner", 1): planner})
-        payload = plan_payload(self.store.list_runs(task_id=self.task.id))
+        payload = plan_payload(
+            self.store.list_runs(task_id=self.task.id), self.store.list_events(task_id=self.task.id)
+        )
         self.assertEqual(payload["step"], "plan")
+        self.assertEqual({c["origin"] for c in payload["criteria"]}, {"planner"})
         self.assertEqual(payload["criteria"][0]["check"], "test")
         self.assertEqual(payload["expected_files"][1], {"path": "docs/MANUAL.md", "why": "The rule is documented."})
 
