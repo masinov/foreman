@@ -13,15 +13,13 @@ session_persistence = false
 # It runs on the task's branch and commits the checks it writes. A project
 # adjusts this list for its own test locations (ADR-0041 section 5).
 run_scope = "branch"
+# Anchored to the test locations: `**/test_*.py` would also match product
+# modules named test_*.py (foreman/engine/builtins/test_report.py is one).
+# No shared conftest.py or setup file: a frozen shared file would trap the developer.
 write_scope = [
   "tests/**",
-  "**/test_*.py",
-  "**/*_test.py",
-  "**/conftest.py",
-  "frontend/**/*.test.js",
-  "frontend/**/*.test.jsx",
-  "frontend/**/*.test.ts",
-  "frontend/**/*.test.tsx",
+  "frontend/src/**/*.test.*",
+  "frontend/src/testing/**",
 ]
 permission_mode = "bypassPermissions"
 
@@ -36,8 +34,10 @@ disallowed = []
 template = """
 You are planning the following task. A developer starts after you, in another
 session, and receives only your plan record and the checks you commit. Never
-write product code: you may write test files only, and Foreman refuses the
-step when a commit changes any other path.
+write product code. Foreman refuses the step when a commit changes a path
+outside the paths you may change:
+
+{write_scope}
 
 ## Task: {task_title}
 Type: {task_type}
@@ -69,13 +69,25 @@ The full project specification is at: {spec_path}
    them: each one observable and checkable. Add a criterion to a task that has
    criteria (`added` true) only when the list leaves something the task needs
    unchecked.
-3. For each criterion that can be checked by a test, write one failing or
-   pending check and say which in `how` (`check` is `test`, `how` is the test
-   path and name). A criterion a command settles has `check` `command` and the
+3. For each criterion that can be checked by a test, write one check that
+   fails now, and say which in `how` (`check` is `test`, `how` is the test
+   path, then `::` and the test name). A check that is skipped, xfail or todo
+   does not count: it must fail until the developer's change makes it pass.
+   Write every check in a new test file of your own (a file that did not exist
+   before), and never edit an existing test file or a shared `conftest.py`:
+   Foreman freezes your files, so the developer cannot change them, and Foreman
+   refuses a plan whose `test` check names a file you did not add.
+   A criterion a command settles has `check` `command` and the
    command in `how`. A criterion only a reader can judge has `check`
    `judgement`, and `how` says why it cannot be checked.
 4. Name the files the developer will most likely change, each with why.
-5. Commit the checks, with conventional commit messages
+5. When "Frozen files changed" is shown above, the developer changed a check
+   of yours. Judge it as a separate mind: if the change weakens or removes the
+   check, restore the file to what you froze and commit that; if your check
+   was wrong, rewrite it and commit (that freezes the new version); if you
+   cannot tell, ask. Say what you decided and why in `decision`: the developer
+   is given that text, and nothing else of yours.
+6. Commit the checks, with conventional commit messages
    (`test: ...`) on the branch `{branch_name}`. Do not commit anything else.
 {environment_rules}
 - Interactive programs are not available, and nobody will type input. A
@@ -146,6 +158,12 @@ name = "how"
 type = "text"
 required = true
 description = "For test the test path and name; for command the command; for judgement why it cannot be checked."
+
+[[completion.record.fields]]
+name = "decision"
+type = "text"
+required = false
+description = "Only when a frozen file was changed: restored or rewritten, and why. The developer is given this."
 
 [[completion.record.fields]]
 name = "expected_files"

@@ -38,6 +38,9 @@ from ..domain.settings import settings_of
 from ..repo.frozen import judge_touched
 from ..repo.git import GitError, branch_changes, branch_exists
 
+#: The label that asks for a plan; it stops holding once a plan was applied.
+UNCLEAR_LABEL = "unclear"
+
 #: The event a route chosen by facts is recorded with.
 ROUTE_TAKEN_EVENT = "workflow.route_taken"
 
@@ -45,9 +48,12 @@ ROUTE_TAKEN_EVENT = "workflow.route_taken"
 class TaskFacts:
     """The facts of one task, read when a route asks."""
 
-    def __init__(self, project: Project, task: Task) -> None:
+    def __init__(self, project: Project, task: Task, *, plan_applied: bool = False) -> None:
         self.project = project
         self.task = task
+        #: Whether a planner's plan was applied to the task: the label `unclear`
+        #: asks for one, and an applied plan is its answer (the plan is not made twice).
+        self.plan_applied = plan_applied
         self._groups_of_paths: dict[str, frozenset[str]] | None = None
 
     def holds(self, fact: Fact) -> bool:
@@ -59,6 +65,8 @@ class TaskFacts:
         if fact.kind == NO_CRITERIA:
             return not (self.task.acceptance_criteria or "").strip()
         if fact.kind == LABEL:
+            if fact.names[0] == UNCLEAR_LABEL and self.plan_applied:
+                return False
             return fact.names[0] in (self.task.labels or [])
         if fact.kind == VISITS:
             return int(self.task.step_visit_counts.get(fact.names[0], 0)) >= fact.count
@@ -158,6 +166,8 @@ def resolve_route(
     task: Task,
     step: str,
     trigger: str,
+    *,
+    plan_applied: bool = False,
 ) -> tuple[WorkflowTransition | None, RouteChoice | None]:
     """The transition a task takes from a step on a trigger, and the choice when facts decided it.
 
@@ -170,7 +180,9 @@ def resolve_route(
         return None, None
     if not any(route.when for route in routes):
         return routes[0], None
-    choice = choose_route(workflow, step, trigger, TaskFacts(project, task))
+    choice = choose_route(
+        workflow, step, trigger, TaskFacts(project, task, plan_applied=plan_applied)
+    )
     return (choice.transition if choice is not None else None), choice
 
 

@@ -873,28 +873,36 @@ describe("the documents a task rests on", () => {
     expect(screen.queryByRole("heading", { name: "Rests on" })).toBeNull();
   });
 
-  it("shows the planner's plan beside the criteria: each check, and the expected files with why", async () => {
+  it("shows each criterion's check inline in the criteria list, says who wrote it, and lists the expected files", async () => {
     const plan = {
       run_id: "run-plan",
       step: "plan",
       completed_at: "2026-11-28T10:00:00Z",
       summary: "Two checks.",
       criteria: [
-        { criterion: "Duration is reported", check: "test", how: "tests/test_report.py::test_duration", added: false },
-        { criterion: "The wording is plain", check: "judgement", how: "Plainness is a reading, not a test.", added: true },
+        { criterion: "Duration is reported", check: "test", how: "tests/test_report.py::test_duration", added: false, origin: "filed" },
+        { criterion: "The wording is plain", check: "judgement", how: "Plainness is a reading, not a test.", added: true, origin: "planner" },
       ],
       expected_files: [{ path: "foreman/report.py", why: "It builds the result line." }],
     };
-    const { unmount } = await renderTask(BASE, taskRoutes({ task: taskDetail({ plan }) }));
+    const acceptance_criteria = "- Duration is reported\n- The wording is plain";
+    const { unmount } = await renderTask(BASE, taskRoutes({ task: taskDetail({ plan, acceptance_criteria }) }));
     const section = (await screen.findByRole("heading", { name: "Plan" })).closest("section");
     expect(within(section).getByText("2 criteria, 1 check, 1 expected file.")).toBeTruthy();
-    const checks = within(section).getByRole("list", { name: "Criteria and their checks" });
+    // The checks are in the criteria list, not in a second section repeating them.
+    expect(within(section).queryByRole("list", { name: "Criteria and their checks" })).toBeNull();
+    const checks = screen.getByRole("list", { name: "Criteria and their checks" });
     expect(within(checks).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Duration is reportedTest: tests/test_report.py::test_duration",
-      "The wording is plain (added by the planner)Reviewer's judgement: Plainness is a reading, not a test.",
+      "Duration is reported · filedTest: tests/test_report.py::test_duration",
+      "The wording is plain · plannerReviewer's judgement: Plainness is a reading, not a test.",
     ]);
     expect(within(section).getByRole("list", { name: "Expected files" })).toHaveTextContent("foreman/report.py It builds the result line.");
     unmount();
+    // Criteria a person changed since the plan are shown as written.
+    const edited = await renderTask(BASE, taskRoutes({ task: taskDetail({ plan, acceptance_criteria: "- Something else entirely" }) }));
+    await screen.findByText("Something else entirely");
+    expect(screen.queryByRole("list", { name: "Criteria and their checks" })).toBeNull();
+    edited.unmount();
     await renderTask();
     expect(screen.queryByRole("heading", { name: "Plan" })).toBeNull();
   });

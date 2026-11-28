@@ -75,12 +75,12 @@ def count_criteria(text: str | None) -> int:
     return len(criteria_items(text))
 
 
-def _normal_text(text: str) -> str:
+def normal_text(text: str) -> str:
     return " ".join(re.sub(r"[`*_\"'.,;:()\[\]]", " ", text.lower()).split())
 
 
 def same_criterion(listed: str, task: str) -> bool:
-    a, b = _normal_text(listed), _normal_text(task)
+    a, b = normal_text(listed), normal_text(task)
     if not a or not b:
         return False
     return a == b or a in b or b in a or SequenceMatcher(None, a, b).ratio() >= 0.6

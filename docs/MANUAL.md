@@ -1237,20 +1237,36 @@ in `development_planned` is the `development` workflow, which is unchanged.
 
 **The workflow.** Its first step, `route`, is a `_builtin:route` step: it runs
 no agent and goes to `plan` when the task has no acceptance criteria
-(`no_criteria`) or carries the label `unclear`, and to `develop` otherwise. The
-`plan` step has `freeze = true` and `max_visits = 3`. A developer change to a
-file the plan froze (`frozen_touched`) routes `develop` back to `plan`, where
-the planner sees the change and decides what was wrong, or asks.
+(`no_criteria`) or carries the label `unclear` and has no applied plan yet (an
+applied plan answers the label, so a workflow restart, such as an unblock, does
+not plan again), and to `develop` otherwise. The `plan` step has `freeze =
+true` and `max_visits = 3`.
+
+**The frozen loop.** The developer's `{plan}` lists the frozen files with "do
+not edit these; if a check is wrong, say so in your report or ask". When it
+edits one anyway (`frozen_touched`), `develop` routes back to `plan`, and the
+planner, a separate mind, is shown the touched files and their diff. It
+restores its check (the file is then untouched again by content) or rewrites
+it because it was wrong (its own commit freezes the new version), or asks a
+person, and says which and why in the plan's optional `decision`. `plan` then
+goes to `develop` carrying that `decision` and nothing else of the planner's.
+A planner that changes nothing leaves the file touched, and the merge refuses
+it; each round costs a visit of `plan`, and the fourth is refused by the cap,
+so a person decides (`foreman task accept-frozen` accepts the change).
 
 **The role.** `planner` has `run_scope = "branch"`, no session (a separate mind
 from the developer), and the outcomes `done`, `blocked`, `error` and `ask`
-(it asks when the task cannot be planned). Its `write_scope` is the test
-locations: `tests/**`, `**/test_*.py`, `**/*_test.py`, `**/conftest.py` and the
-frontend's `frontend/**/*.test.{js,jsx,ts,tsx}`. A project whose tests live
+(it asks when the task cannot be planned). Its `write_scope` is anchored to the
+test locations: `tests/**`, `frontend/src/**/*.test.*` and
+`frontend/src/testing/**` (a pattern such as `**/test_*.py` would also match a
+product module like `foreman/engine/builtins/test_report.py`). The prompt shows
+the scope. A project whose tests live
 elsewhere edits its own copy of the role (Settings › Roles, or `foreman role`)
 and lists its paths. A planner commit outside the scope blocks the task, as any
-write-scope violation does (see Write scope). It writes one failing or pending
-check per checkable criterion, commits them, and writes no product code.
+write-scope violation does (see Write scope). It writes one check that fails now per checkable criterion (not skipped, xfail
+or todo), each in a new test file of its own, never editing an existing test
+file or a shared `conftest.py` (a frozen shared file would trap the developer),
+commits them, and writes no product code.
 
 **The `plan` record.** The planner returns a `foreman-record` block of kind
 `plan`: `summary`; `criteria`, each with `criterion`, `added` (true when the
@@ -1258,15 +1274,22 @@ task did not list it), `check` (`test`, `command` or `judgement`) and `how`
 (the test path and name, the command, or why the reviewer's judgement is the
 only check); and `expected_files`, each with `path` and `why`. A plan with no
 criterion, a check outside the three, a blank `how`, a missing field or an
-absolute or `..` path is an error outcome, routed like any step error.
+absolute, backslash, `..` or repeated path, a criterion with a line break, or a
+plan over the size bounds (40 criteria, 60 files, 600 characters a field) is an
+error outcome, routed like any step error. After the step Foreman also refuses
+(blocks the task, with an `engine.plan_refused` event, applying and freezing
+nothing) a plan with a `test` check naming a file the planner's commits did not
+add, and a criterion marked not `added` that is not, as normalised text, one the
+task lists.
 
 **What Foreman does when the planner step completes.**
 - A task **without** criteria takes the plan's as its acceptance criteria, so
   `no_criteria` stops holding.
 - A task **with** criteria keeps them exactly as filed. The plan adds a
   criterion only when the planner marks it `added` (the filer's list left
-  something the task needs unchecked) and it is not already listed; those lines
-  are appended. A person can edit the criteria afterwards.
+  something the task needs unchecked) and it is not already listed (equal as
+  normalised text); those lines are appended in the style the criteria were
+  filed in (bulleted or one per line). A person can edit the criteria afterwards.
 - It records an `engine.plan_recorded` event (counts, whether it set the
   criteria, the criteria it added) and a line in the Activity: "Planned: 4
   criteria, 3 checks, 5 expected files" (a check is a criterion checked by a
@@ -1275,10 +1298,13 @@ absolute or `..` path is an error outcome, routed like any step error.
   prompts receive it as the `{plan}` placeholder (the checks and the expected
   files, with why each will change): the shipped `developer` and
   `code_reviewer` have it, and a project's own copy of a role that lacks the
-  placeholder has the text appended. The planner's summary and reasoning are
+  placeholder has the text added before its completion instructions. The planner's summary and reasoning are
   never an input, and the planner is not given a plan.
-- The task page's Overview shows the plan under the acceptance criteria, each
-  criterion with how it is checked, and the expected files.
+- Only an applied plan (one with an `engine.plan_recorded` event) is read back
+  as the plan, for prompts and the task page; a refused one is not.
+- The task page's criteria list shows each criterion with its check inline and
+  a muted word for who wrote it (filed or planner); a Plan section lists the
+  expected files.
 
 **Turning it on for a project.** The route names the label `unclear`, and a
 project may only run a workflow whose routes name labels it has, so name it
@@ -1289,9 +1315,7 @@ foreman config <project-id> --set labels='{"unclear": "needs planning before it 
 foreman config <project-id> --set workflow_id=development_planned
 ```
 
-(Keep any labels the project already names in the first command.) A task can
-be given a workflow of its own the same way; a task that is sent back from
-review goes to `develop`, not to `plan`.
+(Keep any labels the project already names in the first command.) A task that is sent back from review goes to `develop`, not to `plan`.
 
 ### Freezing what a step committed
 

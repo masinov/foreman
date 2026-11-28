@@ -45,7 +45,7 @@ from ..step_failures import step_cap_reason
 from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
 from ..frozen import needs_head, settle_frozen
-from ..plan import PLAN_EVENT, apply_plan, plan_fields
+from ..plan import PLAN_EVENT, apply_plan, plan_decision, plan_fields, plan_problems
 from ..write_scope import NO_WORKTREE_SCOPES, branch_head, check_write_scope, needs_check
 
 
@@ -559,6 +559,29 @@ class WorkflowRunnerBase:
                     )
                     break
 
+            planned = plan_fields(run.record) if outcome == "done" else None
+            if planned is not None:
+                # Judged against the criteria as a person may have changed them during the step.
+                self.tasks.adopt_operator_changes(current_task)
+                problems = plan_problems(
+                    project.repo_path,
+                    current_task,
+                    planned,
+                    before=scope_before,
+                    after=branch_head(project.repo_path, current_task.branch_name),
+                    default_branch=default_branch,
+                )
+                if problems:
+                    # Not applied, so it is not "the plan" for any prompt or page.
+                    reason = "The plan was refused, and the task blocked: " + "; ".join(problems)
+                    self._block_at_step(
+                        current_task,
+                        current_step,
+                        detail=reason,
+                        event_type="engine.plan_refused",
+                        payload={"problems": problems, "plan_run_id": run.id},
+                    )
+                    break
             if tracks_frozen and current_task.branch_name:
                 # After the write-scope check: a step that was blocked there
                 # froze nothing. The change is stored before a route is chosen,
@@ -583,13 +606,11 @@ class WorkflowRunnerBase:
                 if changed is not None or step_def.freeze:
                     self.tasks.save(current_task)
 
-            planned = plan_fields(run.record) if outcome == "done" else None
             if planned is not None:
                 # The planner wrote the criteria: the task has them now, so
                 # ``no_criteria`` no longer holds for the routes after it.
-                # Criteria are a person's column too: read what they changed
-                # during the step before adding to it, and write it whole.
-                self.tasks.adopt_operator_changes(current_task)
+                # Criteria are a person's column too: written whole, after the
+                # check above read what they changed during the step.
                 summary = apply_plan(current_task, planned)
                 recorded = self.records.create_system_run(
                     current_task, workflow_step=current_step, outcome="success", detail=summary.line
@@ -600,6 +621,9 @@ class WorkflowRunnerBase:
                     {**summary.payload(step=current_step), "plan_run_id": run.id, "reason": summary.line},
                 )
                 self.tasks.save(current_task, include_definition=True)
+                # What goes on to the developer is the planner's decision about a
+                # frozen change, never its summary or reasoning (ADR-0040 principle 3).
+                detail = plan_decision(planned)
 
             if keeps_start and current_task.step_start_step is not None:
                 # The checks have run: the step's commits are accounted for.

@@ -4,14 +4,20 @@ name = "Planned Development"
 methodology = "development"
 
 # The first step chooses without an agent: a task with no acceptance criteria,
-# or one labelled unclear, is planned first; any other goes straight to develop.
+# or one labelled unclear that has no applied plan yet (an applied plan answers
+# the label, so a restart does not plan again), is planned first; any other
+# goes straight to develop.
 [[steps]]
 id = "route"
 role = "_builtin:route"
 
 # A separate mind from the developer writes the criteria and the checks, and
-# its commits are frozen: the developer makes them pass and may not edit them.
-# Going round again (frozen_touched) costs a visit; the third is a person's.
+# its commits are frozen: the developer makes them pass and is told not to edit
+# them. When it does anyway (frozen_touched) the planner judges the change,
+# shown the touched files and their diff: it restores its check, or rewrites it
+# (its own commit freezes the new version), or asks a person. What it decided
+# is what the developer is given back (carry_output). Each round costs a visit
+# of the plan step; the third is a person's.
 [[steps]]
 id = "plan"
 role = "planner"
@@ -64,8 +70,11 @@ to = "develop"
 from = "plan"
 trigger = "completion:done"
 to = "develop"
+# The plan record's `decision`, when the planner judged a change to a frozen
+# file; nothing else of the planner's is carried.
+carry_output = true
 
-# A change to a file the plan froze goes back to the planner, who sees the
+# A change to a file the plan froze goes back to the planner, who is shown the
 # change and decides whether the check or the code was wrong, or asks.
 [[transitions]]
 from = "develop"
