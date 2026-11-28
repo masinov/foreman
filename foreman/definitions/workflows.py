@@ -269,6 +269,14 @@ class WorkflowDefinition:
                     continue
                 if fact.kind == VISITS and fact.names[0] not in step_ids:
                     errors.append(f"{where} tests visits to unknown step {fact.names[0]!r}.")
+                elif fact.kind == VISITS and not fact.negated:
+                    cap = self.get_step(fact.names[0]).max_visits
+                    if cap is not None and fact.count > cap:
+                        errors.append(
+                            f"{where} tests {text!r}, but step {fact.names[0]!r} has max_visits = {cap}: "
+                            "the cap blocks the task before it can enter the step a "
+                            f"{fact.count}th time, so the route can never be taken."
+                        )
                 if fact.kind in CHANGE_FACTS and transition.from_step in reached_without_commit:
                     errors.append(
                         f"{where} tests {text!r} from step {transition.from_step!r}, which a task can "

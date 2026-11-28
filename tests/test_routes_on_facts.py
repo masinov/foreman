@@ -899,3 +899,93 @@ class SettingsAfterTheWorkflowTests(ProjectCheckTests):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GitErrorWhileChoosingARouteTests(_Repo):
+    """FOR-113: git failing while a route is chosen leaves the finished step finished."""
+
+    def _start(self):
+        store, repo = self._store()
+        project, _, task = self.seed_project(
+            store, repo_path=repo, acceptance_criteria="It works.", test_command="true"
+        )
+        self._name_groups(store, project)
+        project.workflow_id = "routed"
+        store.save_project(project)
+        self.wf = workflow()
+        self.developed = 0
+
+        def developer(*, task, prompt, carried_output):
+            self.developed += 1
+            tree = self.work_dir(task, repo)
+            self.write_text(tree / "docs" / f"a{self.developed}.md", "x\n")
+            self.commit_all(tree, "feat: work")
+            return AgentExecutionResult(outcome="done", detail="Done.")
+
+        self.executor = ScriptedAgentExecutor({("developer", n): developer for n in range(1, 6)})
+        return store, project, task
+
+    def _run(self, store, project):
+        ForemanOrchestrator(
+            store,
+            roles=self.roles,
+            workflows={**self.workflows, "routed": self.wf},
+            agent_executor=self.executor,
+        ).run_project(project.id)
+
+    def test_the_task_blocks_and_unblocking_chooses_the_route_without_rerunning_the_step(self) -> None:
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from foreman.mutations.tasks import TaskMutations
+        from foreman.repo.git import GitError
+
+        store, project, task = self._start()
+        with mock.patch("foreman.history.routes.branch_changes", side_effect=GitError("boom")):
+            self._run(store, project)
+
+        blocked = store.get_task(task.id)
+        self.assertEqual(blocked.status, "blocked")
+        self.assertIn("route after step 'develop' could not be chosen", blocked.blocked_reason)
+        self.assertIn("boom", blocked.blocked_reason)
+        self.assertEqual(blocked.workflow_current_step, "develop")
+        self.assertEqual(blocked.step_failures, {})
+        self.assertEqual(self.developed, 1)
+
+        fake = SimpleNamespace(workflows={**self.workflows, "routed": self.wf})
+        with mock.patch("foreman.definitions.gate_steps.project_definitions", return_value=fake), mock.patch(
+            "foreman.mutations.tasks.project_definitions", return_value=fake
+        ):
+            # Git still failing: the task stays blocked, and says so.
+            with mock.patch("foreman.history.routes.branch_changes", side_effect=GitError("still")):
+                TaskMutations(store, via="cli").unblock_task(store.get_task(task.id))
+            still = store.get_task(task.id)
+            self.assertEqual(still.status, "blocked")
+            self.assertIn("still", still.blocked_reason)
+
+            TaskMutations(store, via="cli").unblock_task(store.get_task(task.id))
+        resumed = store.get_task(task.id)
+        self.assertEqual(resumed.status, "todo")
+        self.assertEqual(resumed.workflow_current_step, "docs_test")
+
+        self._run(store, project)
+        self.assertEqual(self.developed, 1, "the finished step must not run again")
+        self.assertEqual(store.get_task(task.id).status, "done")
+
+
+class UnreachableVisitsRouteTests(unittest.TestCase):
+    def _capped(self, fact: str):
+        text = (HEAD + ROUTE_PLAN.replace("no_criteria", fact) + ROUTE_DEFAULT + DEVELOP + TAIL).replace(
+            'id = "develop"\nrole = "developer"', 'id = "develop"\nrole = "developer"\nmax_visits = 2'
+        )
+        return load_workflow_text(text, "routed.toml", role_outcomes=OUTCOMES, branch_roles=BRANCH_ROLES)
+
+    def test_a_visits_route_above_the_steps_own_cap_is_refused(self) -> None:
+        with self.assertRaises(WorkflowLoadError) as caught:
+            self._capped("visits:develop>=3")
+        self.assertIn("max_visits = 2", str(caught.exception))
+        self.assertIn("can never be taken", str(caught.exception))
+
+    def test_a_visits_route_within_the_cap_loads(self) -> None:
+        self._capped("visits:develop>=2")
+        self._capped("not:visits:develop>=3")
