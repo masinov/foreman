@@ -9,12 +9,16 @@ models-exhausted block, an unblock, a cancel, a mark done, a reopen, and the
 block for an error. If they find something, the task is blocked with that
 reason, added to any other; if a check cannot run, the task is blocked saying
 so and the start is kept, so the next attempt checks it again. Never a silent
-pass.
+pass, and never a trap: a worktree that is gone has no loose files, so its
+commits are checked alone, and a person may accept a range that still cannot
+be checked (an Unblock that tries again, a cancel, a mark done or a reopen), which is
+recorded as accepted unchecked (sprint 70 review).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from ..definitions.layers import project_definitions
 from ..definitions.roles import RoleDefinition
@@ -28,6 +32,9 @@ from .write_scope import check_write_scope, needs_check
 #: The event a check that could not run is recorded as.
 UNCHECKED_EVENT = "engine.step_start_unchecked"
 VIOLATION_EVENT = "engine.write_scope_violation"
+
+#: The words a reason for a range that could not be checked carries.
+UNCHECKED_WORDS = "its range could not be checked"
 
 #: The outcome a step that was cut off is accounted with: not an error, so it freezes.
 CUT_OFF_OUTCOME = "cut_off"
@@ -43,6 +50,8 @@ class StartAccount:
     events: tuple[tuple[str, dict[str, object]], ...] = ()
     #: Freezes the range made: recorded in the Activity, not a reason to block.
     recorded: tuple[FrozenChange, ...] = field(default_factory=tuple)
+    #: True when a check could not run (the start is kept), not when it found something.
+    unchecked: bool = False
 
 
 def account_for_step_start(
@@ -71,11 +80,13 @@ def account_for_step_start(
         return _account(store, project, task, step, roles, workflows, freeze)
     except Exception as exc:  # noqa: BLE001 - whatever stops a check is a block, not a pass
         reason = (
-            f"Step {step!r} was cut off and its range could not be checked ({exc}); "
-            "the task is blocked until it can be. Unblocking tries the check again."
+            f"Step {step!r} was cut off and {UNCHECKED_WORDS} ({exc}); "
+            "the task is blocked until it can be. Unblocking tries the check again and, "
+            "if it still cannot run, accepts the range unchecked."
         )
         return StartAccount(
             reason=reason,
+            unchecked=True,
             events=((UNCHECKED_EVENT, {"step": step, "detail": reason, "error": str(exc)}),),
         )
 
@@ -117,7 +128,8 @@ def _account(
             branch=task.branch_name,
             default_branch=project.default_branch,
             before=before,
-            worktree_path=task.worktree_path,
+            # A worktree that is gone holds no loose files: the commits are checked alone.
+            worktree_path=task.worktree_path if task.worktree_path and Path(task.worktree_path).is_dir() else None,
             dirty_before=task.step_start_dirty,
             exempt=task.frozen.files,
         )
@@ -173,6 +185,7 @@ def with_reason(reason: str | None, account: StartAccount) -> str | None:
 __all__ = [
     "CUT_OFF_OUTCOME",
     "UNCHECKED_EVENT",
+    "UNCHECKED_WORDS",
     "VIOLATION_EVENT",
     "StartAccount",
     "account_for_step_start",
