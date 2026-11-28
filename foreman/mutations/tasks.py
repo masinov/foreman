@@ -13,6 +13,7 @@ from ..definitions.gate_steps import (
     capped_step_block,
     resolve_gate_steps,
     step_cap,
+    unreadable_route_block,
 )
 from ..domain.rests_on import RestsOnError, parse_entry
 from ..domain.models import (
@@ -26,6 +27,8 @@ from ..domain.frozen import FROZEN_ACCEPTED_EVENT
 from ..repo import rests_on as rests_on_repo
 from ..repo.frozen import accept_frozen as accept_frozen_files, forget_frozen
 from ..history.step_start import StartAccount, account_for_step_start, with_reason
+from ..definitions.layers import project_definitions
+from ..history.routes import resolve_route
 from ..repo.git import GitError
 from .backlog import PLANNABLE_SPRINT_STATUSES
 from .base import _RESOLVED_TASK_STATUSES, MutationBase, MutationError, slug_id
@@ -273,6 +276,7 @@ class TaskMutations(MutationBase):
             )
         reason = task.blocked_reason
         capped = capped_step_block(self.store, project, task)
+        unreadable = unreadable_route_block(self.store, task)
         accepted = self._write_scope_block(task)
         # The workflow starts over (or the capped step runs again): nothing is
         # cut off any more, so a later visit starts from its own head. What a
@@ -285,9 +289,18 @@ class TaskMutations(MutationBase):
             task.blocked_reason = with_reason(reason, StartAccount(reason=found))
             self.store.save_task(task)
             return self.store.get_task(task.id) or task
+        if unreadable is not None:
+            resumed = self._resume_at_route(project, task, unreadable)
+            if resumed is not None:
+                task.blocked_reason = with_reason(reason, StartAccount(reason=resumed))
+                self.store.save_task(task)
+                return self.store.get_task(task.id) or task
         task.status = "todo"
         task.blocked_reason = None
-        if capped is not None:
+        if unreadable is not None:
+            # The step finished: resume at the step its route chose, counts kept.
+            task.step_failures = {}
+        elif capped is not None:
             # Resume at the capped step; its count is kept (see above).
             if reset_visits:
                 task.step_visit_counts = {}
@@ -317,6 +330,31 @@ class TaskMutations(MutationBase):
             **extra,
         )
         return task
+
+    def _resume_at_route(self, project: Any, task: Task, recorded: Mapping[str, object]) -> str | None:
+        """Choose again the route git could not read, and set the task to resume at its step.
+
+        Returns None once ``task`` resumes at the step the route chose, or the
+        reason it could not (git still fails, or the route ends the workflow
+        or none holds): the task then stays blocked.
+        """
+
+        workflow = project_definitions(self.store, project.id).workflows.get(project.workflow_id)
+        if workflow is None:
+            return "The workflow is not defined any more."
+        step = str(recorded.get("step"))
+        try:
+            transition, _ = resolve_route(
+                workflow, project, task, step, str(recorded.get("trigger")), store=self.store
+            )
+        except (GitError, ValueError) as exc:
+            return f"The route after step {step!r} still could not be chosen: {exc}"
+        if transition is None or transition.to_step is None or workflow.get_step(transition.to_step) is None:
+            return f"No route from step {step!r} leads to another step; edit the task or its workflow."
+        carried = recorded.get("carried_output")
+        task.workflow_current_step = transition.to_step
+        task.workflow_carried_output = str(carried) if transition.carry_output and carried else None
+        return None
 
     def accept_frozen(
         self,

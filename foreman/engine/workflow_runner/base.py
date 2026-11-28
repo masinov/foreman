@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from ...definitions.roles import RoleDefinition
+from ...definitions.gate_steps import ROUTE_UNREADABLE_EVENT
 from ...definitions.workflows import WorkflowDefinition
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.models import CompletionEvidence, Project, Run, Task
@@ -698,6 +699,30 @@ class WorkflowRunnerBase:
                     project, current_task, run, step=current_step, carried_output=carried_output
                 )
 
+            # Choose the route before anything is charged or saved: a route on
+            # change facts reads git, and a failure there must leave the step
+            # that finished as finished (unblocking resumes at the route).
+            try:
+                resolve_route(
+                    workflow, project, current_task, current_step, f"completion:{outcome}", store=self.store
+                )
+            except GitError as exc:
+                reason = f"The route after step {current_step!r} could not be chosen: {exc}"
+                self._block_at_step(
+                    current_task,
+                    current_step,
+                    detail=reason,
+                    event_type=ROUTE_UNREADABLE_EVENT,
+                    payload={
+                        "step": current_step,
+                        "outcome": outcome,
+                        "trigger": f"completion:{outcome}",
+                        "reason": reason,
+                        "carried_output": detail,
+                    },
+                    step_ran=True,
+                )
+                break
             failed_step = self._charge_failure(
                 project, workflow, current_task, run, step_def, current_step, outcome
             )

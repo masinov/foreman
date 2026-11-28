@@ -193,3 +193,29 @@ def step_cap(store: ForemanStore, project: Project | None, step_id: str) -> int 
     workflow = project_definitions(store, project.id).workflows.get(project.workflow_id)
     step = workflow.get_step(step_id) if workflow is not None else None
     return step.max_visits if step is not None else None
+
+
+#: The event a task's block carries when git failed while its route was chosen.
+ROUTE_UNREADABLE_EVENT = "workflow.route_unreadable"
+
+
+def unreadable_route_block(store: ForemanStore, task: Task) -> Mapping[str, object] | None:
+    """What a block for a route that could not be chosen recorded, or None.
+
+    Told by the block itself, as for a cap: the latest ``route_unreadable``
+    event names the step the task is parked at and the reason it is blocked
+    with. The step finished; unblocking chooses its route again instead of
+    running the step once more.
+    """
+
+    if task.status != "blocked" or not task.workflow_current_step:
+        return None
+    events = [e for e in store.list_events(task_id=task.id) if e.event_type == ROUTE_UNREADABLE_EVENT]
+    if not events:
+        return None
+    latest = events[-1].payload
+    # An unblock that found the route still unreadable adds to the reason.
+    reason = str(latest.get("reason") or "")
+    if latest.get("step") != task.workflow_current_step or not reason or not (task.blocked_reason or "").startswith(reason):
+        return None
+    return latest
