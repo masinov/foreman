@@ -460,9 +460,12 @@ role's write scope. It means this, decided here (Claude, 2026-11-28):
   that waited for the step, an unblock, a cancel, a mark done, a reopen, the
   block for an error) it first runs the step's checks on that range, the write
   scope and the freeze accounting (`settle_frozen`). A finding blocks the task
-  with its reason added to any other (a cancel, mark done or reopen is refused,
-  the task blocked); a check that cannot run blocks the task saying so and keeps
-  the start. An unknown start head (reset, then garbage collected) is reported as
+  with its reason added to any other (a mark done or reopen is refused, the
+  task blocked; a cancel goes ahead and records it); a check that cannot run
+  blocks the task saying so and keeps the start, and a person's next Unblock,
+  cancel, mark done or reopen accepts a range that still cannot be checked,
+  recorded as `accepted_unchecked` (sprint 70 review: an uncheckable range must
+  not trap a task). A task whose worktree is gone has its commits checked alone. An unknown start head (reset, then garbage collected) is reported as
   a rewrite of history. A branch that no longer holds that head (a reset, an
   amend, a rebase) blocks the task with its own reason, since the step's commits
   cannot be told. Out-of-scope paths the step left uncommitted in the task's

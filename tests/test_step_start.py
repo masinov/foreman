@@ -169,11 +169,15 @@ class CutOffScopedStepTests(WriteScopeEngineTests):
         self.assert_clean()
 
     # Cancel, complete, reopen
-    def test_a_cancel_checks_the_range_and_blocks_instead(self) -> None:
+    def test_a_cancel_checks_the_range_records_what_it_found_and_cancels(self) -> None:
+        """A cancelled task merges nothing: a finding is recorded, never a reason to refuse."""
+
         self.cut(EVIL)
-        with self.assertRaisesRegex(MutationError, "was blocked, not cancelled"):
-            self.mutations().cancel_task(self.current())
-        self.assert_found(self.current().blocked_reason)
+        self.mutations().cancel_task(self.current())
+        task = self.current()
+        self.assertEqual(task.status, "cancelled")
+        self.assertIsNone(task.step_start_step)
+        self.assertEqual(len(self.violations(self.store, task)), 1)
 
     def test_a_cancel_of_a_clean_range_passes(self) -> None:
         self.cut(CLEAN)
@@ -230,6 +234,69 @@ class CutOffScopedStepTests(WriteScopeEngineTests):
         self.orchestrator.block_task_for_error(self.task_id, "The engine failed.")
         self.assertIn("could not be checked", self.current().blocked_reason)
         self.assertEqual(self.current().step_start_step, "develop")
+
+    # A range that cannot be checked never traps a task (sprint 70 review)
+    def _uncheckable(self) -> None:
+        project = self.store.get_project(self.project_id)
+        project.repo_path = str(self.repo_path / "missing")
+        self.store.save_project(project)
+
+    def _person_event(self, event_type):
+        (event,) = [e for e in self.store.list_events(task_id=self.task_id) if e.event_type == event_type]
+        return event
+
+    def test_an_unblock_tries_the_check_again_then_accepts_the_range_unchecked(self) -> None:
+        self.cut(EVIL)
+        self._uncheckable()
+        self.mutations().block_task(self.current(), "let me look")
+        unblocked = self.mutations().unblock_task(self.current())
+        self.assertNotEqual(unblocked.status, "blocked", unblocked.blocked_reason)
+        self.assertIsNone(self.current().step_start_step)
+        accepted = self._person_event("human.task_unblocked").payload["accepted_unchecked"]
+        self.assertEqual(accepted["step"], "develop")
+        self.assertIn("could not be checked", accepted["detail"])
+
+    def test_an_unblock_whose_check_runs_again_does_not_accept_unchecked(self) -> None:
+        self.cut(EVIL)
+        repo_path = self.store.get_project(self.project_id).repo_path
+        self._uncheckable()
+        self.mutations().block_task(self.current(), "let me look")
+        project = self.store.get_project(self.project_id)
+        project.repo_path = repo_path
+        self.store.save_project(project)
+        # The check runs now and finds the out-of-scope commit: the task stays blocked.
+        still = self.mutations().unblock_task(self.current())
+        self.assertEqual(still.status, "blocked")
+        self.assertIn("src/evil.py", still.blocked_reason)
+
+    def test_a_cancel_accepts_a_range_that_cannot_be_checked(self) -> None:
+        self.cut(CLEAN)
+        self._uncheckable()
+        self.mutations().cancel_task(self.current())
+        self.assertEqual(self.current().status, "cancelled")
+        self.assertIn("accepted_unchecked", self._person_event("human.task_cancelled").payload)
+
+    def test_a_mark_done_accepts_a_range_that_cannot_be_checked(self) -> None:
+        self.cut(CLEAN)
+        self._uncheckable()
+        done = self.mutations().complete_task(self.current(), "merged by hand")
+        self.assertEqual(done.status, "done")
+        self.assertIn("accepted_unchecked", self._person_event("human.task_completed").payload)
+
+    def test_a_task_whose_worktree_is_gone_has_its_commits_checked_alone(self) -> None:
+        import shutil
+        from pathlib import Path
+
+        self.cut(EVIL)
+        shutil.rmtree(Path(self.current().worktree_path))
+        blocked = self.mutations().block_task(self.current(), "let me look")
+        self.assertIn("src/evil.py", blocked.blocked_reason)
+        self.assertNotIn("could not be checked", blocked.blocked_reason)
+        self.assertIsNone(blocked.step_start_step)
+        # And then it can be unblocked and cancelled.
+        self.mutations().unblock_task(self.current())
+        self.mutations().cancel_task(self.current())
+        self.assertEqual(self.current().status, "cancelled")
 
 
 class CutOffFreezingStepTests(_Engine):
@@ -292,9 +359,16 @@ class CutOffFreezingStepTests(_Engine):
         self.assertEqual(blocked.blocked_reason, "let me look")
         self.assertEqual(self.stored().frozen.touched, ())
 
-    def test_a_cancel_and_a_mark_done_check_the_frozen_files_too(self) -> None:
+    def test_a_mark_done_checks_the_frozen_files_and_a_cancel_records_them(self) -> None:
         self.cut_off({"plan.md": "changed\n"})
-        with self.assertRaisesRegex(MutationError, "was blocked, not cancelled"):
-            Mutations(self.store, via="cli").cancel_task(self.stored())
+        with self.assertRaisesRegex(MutationError, "was blocked, not marked done"):
+            Mutations(self.store, via="cli").complete_task(self.stored(), "merged by hand")
         self.assertEqual(self.stored().status, "blocked")
         self.assertIn("plan.md", self.stored().blocked_reason)
+
+    def test_a_cancel_of_a_step_that_touched_a_frozen_file_records_it_and_cancels(self) -> None:
+        self.cut_off({"plan.md": "changed\n"})
+        Mutations(self.store, via="cli").cancel_task(self.stored())
+        self.assertEqual(self.stored().status, "cancelled")
+        touched = [e for e in self.store.list_events(task_id=self.stored().id) if e.event_type == "engine.frozen_touched"]
+        self.assertEqual(len(touched), 1)

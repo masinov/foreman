@@ -1217,9 +1217,13 @@ the step, an unblock, a cancel, a mark done, a reopen, the block for an error),
 it first runs the step's checks on that range: the write scope, and the frozen
 files (a step that freezes freezes what it committed; a change to a frozen file
 is named). If they find something, the task is blocked with that reason, added
-to any other, and a cancel, mark done or reopen is refused with the task
-blocked instead; if a check cannot run (a git error), the task is blocked saying
-so and the start is kept, so the next attempt checks it again. A later visit of
+to any other, and a mark done or reopen is refused with the task blocked
+instead (a cancel goes ahead: a cancelled task merges nothing, and the finding
+is recorded); if a check cannot run (a git error), the task is blocked saying
+so and the start is kept, so the next attempt checks it again. A range that
+still cannot be checked never traps a task: the next Unblock, a cancel, a mark
+done or a reopen accepts it, recorded as `accepted_unchecked` on the person's
+event. A task whose worktree is gone has its commits checked alone. A later visit of
 the step then starts from its own head, not an old one. A start with no note of
 the loose files (from before the note existed) takes one at its next check, and
 blames none of them. A submodule or nested repository is named as one that
