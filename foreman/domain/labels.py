@@ -246,7 +246,7 @@ def _has_wildcard(part: str) -> bool:
 
 
 def _normal(path: str) -> str:
-    text = path.strip()
+    text = path
     while text.startswith("./"):
         text = text[2:]
     return text.lstrip("/")

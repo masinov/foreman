@@ -11,6 +11,7 @@ from typing import Any
 from ..definitions.gate_steps import (
     blocked_kind,
     capped_step_block,
+    write_scope_block,
     resolve_gate_steps,
     step_cap,
 )
@@ -148,6 +149,11 @@ class TaskMutations(MutationBase):
         blocks again. ``reset_visits`` is a person saying the counts start
         over: all of them reset, and the task resumes at the step.
 
+        Unblocking a write-scope block (a step committed, or left uncommitted,
+        paths outside its role's scope) accepts those commits and files: the
+        event records them in ``accepted_write_scope`` and the workflow starts
+        over as for any other block.
+
         A Block still waiting for the task's step to end is withdrawn
         instead, and the task carries on where it is.
         """
@@ -182,6 +188,12 @@ class TaskMutations(MutationBase):
             )
         reason = task.blocked_reason
         capped = capped_step_block(self.store, project, task)
+        accepted = write_scope_block(self.store, task)
+        if accepted is not None:
+            # Unblocking accepts what the step committed or left in the
+            # worktree: the check will not look at it again.
+            task.step_start_step = None
+            task.step_start_head = None
         task.status = "todo"
         task.blocked_reason = None
         if capped is not None:
@@ -199,8 +211,19 @@ class TaskMutations(MutationBase):
         task.step_failures = {}
         task.completed_at = None
         self.store.save_task(task)
+        extra: dict[str, object] = {}
+        if accepted is not None:
+            extra["accepted_write_scope"] = {
+                key: accepted.get(key)
+                for key in ("step", "role", "kind", "from_sha", "to_sha", "paths")
+            }
         self._audit(
-            task, "human.task_unblocked", step="unblock", from_status="blocked", reason=reason
+            task,
+            "human.task_unblocked",
+            step="unblock",
+            from_status="blocked",
+            reason=reason,
+            **extra,
         )
         return task
 

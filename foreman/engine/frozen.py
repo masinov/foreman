@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from ..domain.frozen import FrozenTouch
 from ..domain.models import Task
-from ..repo.git import own_commit_paths
+from ..repo.git import is_ancestor, own_commit_paths
 from .write_scope import branch_head
 
 #: The events: a freeze and a change to a frozen file.
@@ -64,10 +64,22 @@ def settle_frozen(
     after = branch_head(repo_path, task.branch_name)
     if after is None:
         return None
+    if before is not None and after != before and not is_ancestor(repo_path, before, after):
+        # The step rewrote the branch (a reset, an amend, a rebase): its commits
+        # cannot be told from the branch's older ones, so nothing is counted.
+        # A step with a write scope is blocked for it (engine/write_scope.py).
+        return None
     changed = (
         []
         if after == before
-        else own_commit_paths(repo_path, before=before, after=after, default_branch=default_branch)
+        else own_commit_paths(
+            repo_path,
+            before=before,
+            after=after,
+            default_branch=default_branch,
+            # A merge of the default branch that both sides edited a file for is not a touch.
+            edited_merges_only=True,
+        )
     )
     if freezes and outcome != ERROR_OUTCOME:
         previous = task.frozen

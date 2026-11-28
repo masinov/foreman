@@ -119,6 +119,8 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
   const [decisions, setDecisions] = useState([]);
   const [approveNeeds, setApproveNeeds] = useState("checked");
   const [scopeKind, setScopeKind] = useState("unset");
+  // A role run in a sandbox or with no command never works on the branch: it changes nothing.
+  const branchless = role?.run_scope === "none" || role?.run_scope === "sandbox";
   const [scopePaths, setScopePaths] = useState("");
   const [minutes, setMinutes] = useState("");
   const [cost, setCost] = useState("");
@@ -135,7 +137,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
     setEnds(role.ends);
     setDecisions(role.decisions);
     setApproveNeeds(role.approve_needs ?? "checked");
-    setScopeKind(scopeMode(role.write_scope));
+    setScopeKind(role.run_scope === "none" || role.run_scope === "sandbox" ? "none" : scopeMode(role.write_scope));
     setScopePaths(Array.isArray(role.write_scope) ? role.write_scope.join("\n") : "");
     setMinutes(String(role.timeout_minutes));
     setCost(String(role.max_cost_usd));
@@ -303,7 +305,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
           Files it may change on the task's branch
         </label>
         <select id={scopeId} className="field__input" value={scopeKind} onChange={(event) => setScopeKind(event.target.value)}>
-          {WRITE_SCOPES.map(([value, words]) => (
+          {WRITE_SCOPES.filter(([value]) => !branchless || value === "none").map(([value, words]) => (
             <option key={value} value={value}>
               {words}
             </option>
