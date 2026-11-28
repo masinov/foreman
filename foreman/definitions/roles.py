@@ -228,18 +228,12 @@ def parse_role(data: Mapping[str, Any], role_path: Path) -> RoleDefinition:
         raise RoleLoadError(f"{role_path}: missing required section {exc.args[0]!r}.") from exc
 
     tools_data = _as_mapping(agent_data.get("tools"), default={})
-    for table, content in (
-        ("the top level", data),
-        ("[role]", role_data),
-        ("[prompt]", prompt_data),
-        ("[completion]", completion_data),
-        ("[agent.tools]", tools_data),
-    ):
-        if "write_scope" in content:
-            raise RoleLoadError(
-                f"{role_path}: write_scope is set in {table}, where it is ignored; "
-                "it belongs in [agent]."
-            )
+    misplaced = _misplaced_write_scope(data)
+    if misplaced is not None:
+        raise RoleLoadError(
+            f"{role_path}: write_scope is set in {misplaced}, where it is ignored; "
+            "it belongs in [agent]."
+        )
     output_data = _as_mapping(completion_data.get("output"), default={})
     signals_data = _as_mapping(data.get("signals"), default={})
     prompt_template = _require_string(prompt_data, "template", role_path)
@@ -383,6 +377,19 @@ def parse_role(data: Mapping[str, Any], role_path: Path) -> RoleDefinition:
             "\"stated\", or give it a tool that runs commands."
         )
     return role
+
+
+def _misplaced_write_scope(data: Mapping[str, Any], path: tuple[str, ...] = ()) -> str | None:
+    """The table (as written in TOML) that holds ``write_scope`` anywhere but ``[agent]``, or None."""
+
+    if "write_scope" in data and path != ("agent",):
+        return f"[{'.'.join(path)}]" if path else "the top level"
+    for key, value in data.items():
+        if isinstance(value, Mapping):
+            found = _misplaced_write_scope(value, (*path, str(key)))
+            if found is not None:
+                return found
+    return None
 
 
 def _write_scope(

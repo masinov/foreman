@@ -442,16 +442,29 @@ role's write scope. It means this, decided here (Claude, 2026-11-28):
   branch) are not the step's own and are not checked. A merge commit counts only
   its own changes, the paths whose result differs from every parent (`git
   diff-tree --cc`): a clean merge adds nothing, a conflict resolution or an
-  edit made inside the merge counts (FOR-117).
+  edit made inside the merge counts (FOR-117). A merge of the default branch
+  that keeps none of its change to a path (`-s ours`, a conflict resolved to the
+  branch's side) counts that path, since merging the branch back would revert
+  the change; a rename counts its source path even when a later commit edits
+  the destination (FOR-119).
 - The head the step began at is stored on the task (`step_start_step`,
-  `step_start_head`) and cleared once the check has run, so a step that is cut
-  off is checked from it when it runs again. A branch that no longer holds that
-  head (a reset, an amend, a rebase) blocks the task with its own reason, since
-  the step's commits cannot be told. Out-of-scope paths left uncommitted in the
-  task's worktree (untracked included, ignored not) block it the same way.
+  `step_start_head`, and `step_start_dirty`, the uncommitted files with a hash
+  of each) right before the step runs. It is cleared once the step's checks have
+  run, and wherever the resume point is cleared (every block and unblock), so a
+  step that is cut off is checked from it when it runs again but a later,
+  unrelated visit never reuses it. An error that blocks a cut-off step runs the
+  check at that block. A branch that no longer holds that head (a reset, an
+  amend, a rebase) blocks the task with its own reason, since the step's commits
+  cannot be told. Out-of-scope paths the step left uncommitted in the task's
+  worktree (untracked included, ignored not) block it the same way: only files
+  that are new or changed since the step began, and none for a role with
+  `run_scope` `sandbox` or `none`, which never works there (FOR-119).
 - Unblocking a write-scope block **accepts** those commits and files: the
-  unblock event records them (`accepted_write_scope`) and the workflow starts
-  over as for any block; the step is not run again by the unblock.
+  unblock event records the paths (`accepted_write_scope`; the first 200 and a
+  count, as the violation event) and the workflow starts over as for any block;
+  the step is not run again by the unblock. Accepted uncommitted files are not
+  blamed on a later step, because that step's own start note holds them; they
+  stay in the worktree until committed or removed.
 - A path outside the scope **blocks the task** at that step, as the branch
   violation does (a reason naming the role, the scope and up to ten paths; an
   `engine.write_scope_violation` event with all of them; a line in the

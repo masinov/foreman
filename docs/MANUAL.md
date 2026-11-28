@@ -1189,29 +1189,43 @@ After each step whose role's scope is not `"all"`, Foreman checks three things:
   engine's branch refresh or the agent's merge of the default branch brought in
   is not checked. A merge commit counts only its own changes, the paths whose
   result differs from every parent: a clean merge adds nothing, a conflict
-  resolution or an edit made inside the merge counts.
+  resolution or an edit made inside the merge counts. So does a merge of the
+  default branch that keeps none of its change to a path (`git merge -s ours`,
+  or a conflict resolved to the branch's side): merging the branch back would
+  revert that change, so the path counts. A rename counts its source path even
+  when a later commit edits the destination.
 - **History.** The branch must still hold the head the step began at. A step
   that rewinds or rewrites it (`reset --hard`, `commit --amend`, a rebase)
   blocks the task with its own reason, "the step rewrote the branch's history",
   because the commits it made or lost cannot be told.
-- **Uncommitted files.** Paths left uncommitted in the task's worktree
-  (untracked ones included, ignored ones not) outside the scope, so a role
-  cannot leave files for the next step's `git add -A`.
+- **Uncommitted files.** Paths the step left uncommitted in the task's
+  worktree (untracked ones included, ignored ones not) outside the scope, so a
+  role cannot leave files for the next step's `git add -A`. Foreman notes the
+  uncommitted files, with a hash of each, when the step starts, and blames the
+  step only for files that are new or whose content changed since. A file an
+  earlier step left is not its, and a role with `run_scope` `sandbox` or `none`
+  (the reviewers) never works in the worktree, so it has none to check.
 
-The head the step began at is kept on the task until the check has run, so a
-step that was cut off (a quota pause, an engine stop or restart, a Stop or
-steer, a lost lease, a git error) is checked from the same head when it runs
-again. A path outside the role's scope blocks the task at that step, as a branch
+The head the step began at (and those files) is written right before the step
+runs, and kept on the task until the check has run, so a step that was cut off
+(a quota pause, an engine stop or restart, a Stop or steer, a lost lease) is
+checked from the same head when it runs again. It is dropped wherever the
+resume point is: every block and every unblock, so a later visit of the step
+starts from its own head, not an old one. When an error that blocks the task
+(a git error, say) cuts the step off, the check runs at that block, so the
+commits it made are named in the block and not lost. A path outside the role's scope blocks the task at that step, as a branch
 violation does. The reason names the role, its scope and up to ten of the paths;
-the `engine.write_scope_violation` event lists them all (`paths`, with
-`committed_paths` and `uncommitted_paths`), and the task's Activity has a line
-for it.
+the `engine.write_scope_violation` event lists the first 200 (`paths`, with
+`committed_paths` and `uncommitted_paths`) and counts them all (`path_count`),
+and the task's Activity has a line for it.
 
 Look at the branch and its worktree, then clear the block as any other, with
 `foreman task unblock` or from the task page. **Unblocking accepts those commits
-and files**: they are not checked again, and the unblock event records them in
-`accepted_write_scope`. The workflow then starts over, as for any other block;
-the step does not run again on its own. The shipped
+and files**: the commits are not checked again, and the unblock event records
+the paths in `accepted_write_scope`. Files left uncommitted stay in the worktree,
+but the next step starts with them in its note and is not blamed for them; commit
+or remove them if they should not stay (a later change to one counts again). The
+workflow starts over, as for any other block; the step does not run again on its own. The shipped
 `developer` is `"all"`, and the four reviewers (`code_reviewer`,
 `triage_reviewer`, `frontier_reviewer`, `security_reviewer`) are `"none"`.
 

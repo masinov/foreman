@@ -21,6 +21,7 @@ from ...repo.context import ProjectContextProjection, relative_project_path
 from ...repo.git import (
     head_sha,
     task_commits_on_default_branch,
+    uncommitted_snapshot,
 )
 from ...runner.process import EngineShutdown
 from ...store import ForemanStore
@@ -45,7 +46,7 @@ from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
 from ..frozen import needs_head, settle_frozen
 from ..plan import PLAN_EVENT, apply_plan, plan_fields
-from ..write_scope import branch_head, check_write_scope, needs_check
+from ..write_scope import NO_WORKTREE_SCOPES, branch_head, check_write_scope, needs_check
 
 
 class WorkflowRunnerBase:
@@ -369,22 +370,8 @@ class WorkflowRunnerBase:
                 current_task, freezes=step_def.freeze
             )
             keeps_start = checks_scope or tracks_frozen
-            scope_before = None
-            if keeps_start:
-                if (
-                    current_task.step_start_step == current_step
-                    and current_task.step_start_head is not None
-                ):
-                    # The same step again: an earlier attempt was cut off
-                    # before its check (a pause, a restart, a lost lease, a
-                    # git error), so its commits are this step's too.
-                    scope_before = current_task.step_start_head or None
-                else:
-                    scope_before = branch_head(project.repo_path, current_task.branch_name)
-                    current_task.step_start_step = current_step
-                    # "" is a branch that had no head yet.
-                    current_task.step_start_head = scope_before or ""
-                    self.tasks.save(current_task)
+            scope_before: str | None = None
+            dirty_before: dict[str, str] | None = None
 
             # A step's own cap is checked first, before the step is entered
             # and counted: a person decides (ADR-0041 section 3). A step that
@@ -461,6 +448,18 @@ class WorkflowRunnerBase:
             # must leave the task resumable at the step it was about to run,
             # not at the one it already finished.
             self._poll_commands(current_task.id)
+
+            if keeps_start:
+                # Written only now, right before the step runs: a block before
+                # this point (a cap, a limit, no model left) leaves none.
+                scope_before, dirty_before = self._note_step_start(
+                    project, current_task, current_step, scoped_role if checks_scope else None
+                )
+            elif current_task.step_start_step is not None:
+                # A start noted while the role had a scope (or the task had
+                # frozen files) that it no longer has: nothing is checked from it.
+                current_task.clear_step_start()
+                self.tasks.save(current_task)
 
             if step_def.role == "_builtin:human_gate":
                 executed = self._run_human_gate_step(
@@ -544,6 +543,7 @@ class WorkflowRunnerBase:
                     default_branch=default_branch,
                     before=scope_before,
                     worktree_path=current_task.worktree_path,
+                    dirty_before=dirty_before,
                     exempt=current_task.frozen.files,
                 )
                 if violation is not None:
@@ -603,8 +603,7 @@ class WorkflowRunnerBase:
 
             if keeps_start and current_task.step_start_step is not None:
                 # The checks have run: the step's commits are accounted for.
-                current_task.step_start_step = None
-                current_task.step_start_head = None
+                current_task.clear_step_start()
                 self.tasks.save(current_task)
 
             if outcome == ASK:
@@ -703,7 +702,38 @@ class WorkflowRunnerBase:
         if clear_resume_point:
             task.workflow_current_step = None
             task.workflow_carried_output = None
+            # The workflow starts over from here, not from this step.
+            task.clear_step_start()
         self.tasks.save(task)
+
+    def _note_step_start(
+        self, project: Project, task: Task, step: str, scoped: RoleDefinition | None
+    ) -> tuple[str | None, dict[str, str] | None]:
+        """The branch head (and loose files) a step starts from, kept on the task.
+
+        The same step again keeps what an earlier attempt noted: that attempt
+        was cut off before its check (a pause, a restart, a lost lease), so
+        its commits and files are this step's too. Returns the head (``None``
+        for a branch with none yet) and, for a role that works in the
+        worktree, its uncommitted files with their hashes.
+        """
+
+        if task.step_start_step == step and task.step_start_head is not None:
+            return task.step_start_head or None, task.step_start_dirty
+        head = branch_head(project.repo_path, task.branch_name)
+        dirty: dict[str, str] | None = None
+        if (
+            scoped is not None
+            and task.worktree_path
+            and scoped.run_scope not in NO_WORKTREE_SCOPES
+        ):
+            dirty = uncommitted_snapshot(task.worktree_path)
+        task.step_start_step = step
+        # "" is a branch that had no head yet.
+        task.step_start_head = head or ""
+        task.step_start_dirty = dirty
+        self.tasks.save(task)
+        return head, dirty
 
     def write_runtime_context(
         self,

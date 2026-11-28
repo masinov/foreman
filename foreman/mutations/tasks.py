@@ -11,7 +11,6 @@ from typing import Any
 from ..definitions.gate_steps import (
     blocked_kind,
     capped_step_block,
-    write_scope_block,
     resolve_gate_steps,
     step_cap,
 )
@@ -135,10 +134,26 @@ class TaskMutations(MutationBase):
         # read as a gate waiting for a decision.
         task.workflow_current_step = None
         task.workflow_carried_output = None
+        task.clear_step_start()
         self.store.save_task(task)
         self.store.clear_task_hold(task.id)
         self._audit(task, "human.task_blocked", step="block", from_status=from_status, reason=reason)
         return self.store.get_task(task.id) or task
+
+    def _write_scope_block(self, task: Task) -> dict[str, object] | None:
+        """The payload of the write-scope violation that blocks a task, or None.
+
+        Told by the block itself: the task's latest ``engine.write_scope_violation``
+        event carries the reason the task is blocked with. A person's block or
+        any other limit is not a write-scope block.
+        """
+
+        if task.status != "blocked" or not task.blocked_reason:
+            return None
+        event = self.store.latest_task_event(task.id, "engine.write_scope_violation")
+        if event is None or event.payload.get("detail") != task.blocked_reason:
+            return None
+        return event.payload
 
     def unblock_task(self, task: Task, *, reset_visits: bool = False) -> Task:
         """Return a blocked task to the queue, starting its workflow over.
@@ -188,12 +203,12 @@ class TaskMutations(MutationBase):
             )
         reason = task.blocked_reason
         capped = capped_step_block(self.store, project, task)
-        accepted = write_scope_block(self.store, task)
-        if accepted is not None:
-            # Unblocking accepts what the step committed or left in the
-            # worktree: the check will not look at it again.
-            task.step_start_step = None
-            task.step_start_head = None
+        accepted = self._write_scope_block(task)
+        # The workflow starts over (or the capped step runs again): nothing is
+        # cut off any more, so a later visit starts from its own head. What a
+        # write-scope block named is accepted: the files left loose now are in
+        # the snapshot the next step starts from.
+        task.clear_step_start()
         task.status = "todo"
         task.blocked_reason = None
         if capped is not None:
@@ -215,7 +230,7 @@ class TaskMutations(MutationBase):
         if accepted is not None:
             extra["accepted_write_scope"] = {
                 key: accepted.get(key)
-                for key in ("step", "role", "kind", "from_sha", "to_sha", "paths")
+                for key in ("step", "role", "kind", "from_sha", "to_sha", "paths", "path_count")
             }
         self._audit(
             task,

@@ -137,7 +137,9 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
     setEnds(role.ends);
     setDecisions(role.decisions);
     setApproveNeeds(role.approve_needs ?? "checked");
-    setScopeKind(role.run_scope === "none" || role.run_scope === "sandbox" ? "none" : scopeMode(role.write_scope));
+    // A role with no branch to change keeps what it says: "not said" stays, so saving an
+    // unrelated field does not turn the check on.
+    setScopeKind(scopeMode(role.write_scope));
     setScopePaths(Array.isArray(role.write_scope) ? role.write_scope.join("\n") : "");
     setMinutes(String(role.timeout_minutes));
     setCost(String(role.max_cost_usd));
@@ -305,7 +307,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
           Files it may change on the task's branch
         </label>
         <select id={scopeId} className="field__input" value={scopeKind} onChange={(event) => setScopeKind(event.target.value)}>
-          {WRITE_SCOPES.filter(([value]) => !branchless || value === "none").map(([value, words]) => (
+          {WRITE_SCOPES.filter(([value]) => !branchless || value === "none" || value === "unset").map(([value, words]) => (
             <option key={value} value={value}>
               {words}
             </option>

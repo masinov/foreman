@@ -270,10 +270,13 @@ class Task:
     workflow_current_step: str | None = None
     workflow_carried_output: str | None = None
     #: The step a write-scoped role is running and the task branch's head when
-    #: it began; set at the start, cleared once the step's write-scope check
-    #: has run, kept when the step is cut off so its resume is checked from it.
+    #: it began; set right before the step runs, cleared once its checks have
+    #: run and wherever the resume point is cleared (every block and unblock),
+    #: kept when the step is cut off so its resume is checked from it.
     step_start_step: str | None = None
     step_start_head: str | None = None
+    #: The uncommitted files (path to content hash) the worktree held when that step began.
+    step_start_dirty: dict[str, str] | None = None
     step_visit_counts: dict[str, int] = field(default_factory=dict)
     #: Failures of a step's own work, per step and model:
     #: ``{"develop": {"claude-sonnet-5-5": 2}}``. Decides when the step moves
@@ -302,6 +305,17 @@ class Task:
     #: A user's Block of a task whose step was running: the reason, kept
     #: until the step ends and the engine blocks the task with it.
     block_requested: str | None = None
+
+    def clear_step_start(self) -> None:
+        """Forget where the last scoped step began (its head and loose files).
+
+        Done wherever the resume point is cleared: nothing resumes that step,
+        so a later visit of the same step must start from its own head.
+        """
+
+        self.step_start_step = None
+        self.step_start_head = None
+        self.step_start_dirty = None
 
 
 @dataclass(slots=True, frozen=True)

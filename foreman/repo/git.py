@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -160,6 +161,34 @@ def uncommitted_paths(repo_path: str | Path) -> list[str]:
                 paths.setdefault(tokens[i], None)
             i += 1
     return list(paths)
+
+
+def uncommitted_snapshot(repo_path: str | Path) -> dict[str, str]:
+    """The uncommitted paths of a worktree, each with a hash of its content now.
+
+    A file that is gone (a deletion) hashes as ``gone``; a directory or
+    symlink hashes what it points at. Two snapshots tell which paths a step
+    left or changed: a path in the later one that is missing from the earlier
+    one, or whose hash differs. Raises ``GitError`` when git cannot say.
+    """
+
+    root = Path(repo_path)
+    snapshot: dict[str, str] = {}
+    for path in uncommitted_paths(root):
+        target = root / path
+        try:
+            if target.is_symlink():
+                digest = hashlib.sha256(os.readlink(target).encode("utf-8", "surrogateescape"))
+            elif target.is_file():
+                digest = hashlib.sha256(target.read_bytes())
+            else:
+                snapshot[path] = "gone"
+                continue
+        except OSError:
+            snapshot[path] = "unreadable"
+            continue
+        snapshot[path] = digest.hexdigest()
+    return snapshot
 
 
 #: How long a push may take before it is given up on.
@@ -629,6 +658,9 @@ def own_commit_changes(
         "--",
     )
     changes: dict[str, FileChange] = {}
+    # Every path a rename left, kept even when a later commit touches the
+    # destination again (the dict below keeps one change per path).
+    sources: dict[str, None] = {}
     for line in listed.stdout.splitlines():
         shas = line.split()
         if not shas:
@@ -643,14 +675,71 @@ def own_commit_changes(
             found = _parse_name_status(_decode(raw), {})
             if edited_merges_only:
                 found = _with_combined_hunks(repo_path, sha, found)
+            else:
+                found = _with_dropped_default_changes(
+                    repo_path, sha, shas[1:], default_branch, found
+                )
         else:
             found = _diff_changes(
                 repo_path, [sha], tree_command=["diff-tree", "--root", "--no-commit-id"]
             )
         for change in found:
+            if change.old_path:
+                sources.setdefault(change.old_path, None)
             # A dict keeps the first position and takes the last status.
             changes[change.path] = change
+    for source in sources:
+        if source not in changes:
+            changes[source] = FileChange(path=source, status="deleted")
     return list(changes.values())
+
+
+def _diff_names(repo_path: str | Path, left: str, right: str) -> set[str]:
+    """The paths whose content differs between two commits (renames are not followed)."""
+
+    code, raw = _git_bytes(
+        repo_path, ["diff", "--name-only", "-z", "--no-renames", left, right, "--"]
+    )
+    if code != 0:
+        raise GitError(f"git could not compare {left} and {right} in {repo_path}")
+    return {path for path in _decode(raw).split("\0") if path}
+
+
+def _with_dropped_default_changes(
+    repo_path: str | Path,
+    sha: str,
+    parents: list[str],
+    default_branch: str,
+    found: list[FileChange],
+) -> list[FileChange]:
+    """Add the paths a merge of the default branch left at the branch's version.
+
+    A merge that keeps none of the default branch's change to a path (``-s
+    ours``, a conflict resolved to the branch's side) lists nothing for it
+    under ``--cc``, yet merging the branch back would revert that change. For
+    each other parent that the default branch has, the paths the default
+    branch changed since the merge base whose result equals the first parent's
+    count as changes of the merge.
+    """
+
+    if len(parents) < 2:
+        return found
+    first = parents[0]
+    known = {change.path for change in found}
+    added: list[FileChange] = []
+    for other in parents[1:]:
+        if not is_ancestor(repo_path, other, f"refs/heads/{default_branch}"):
+            continue
+        base = run_git(repo_path, "merge-base", first, other, check=False)
+        if base.returncode != 0 or not base.stdout.strip():
+            continue
+        changed_by_default = _diff_names(repo_path, base.stdout.strip(), other)
+        kept_from_first = changed_by_default - _diff_names(repo_path, first, sha)
+        for path in sorted(kept_from_first & _diff_names(repo_path, sha, other)):
+            if path not in known:
+                known.add(path)
+                added.append(FileChange(path=path, status="modified"))
+    return [*found, *added]
 
 
 def _with_combined_hunks(
@@ -817,9 +906,20 @@ def commits_between(repo_path: str | Path, from_sha: str, to_ref: str) -> list[C
 
 
 def is_ancestor(repo_path: str | Path, ancestor: str, descendant: str) -> bool:
-    """Return whether ``ancestor`` is in the history of ``descendant``."""
+    """Return whether ``ancestor`` is in the history of ``descendant``.
 
-    return run_git(repo_path, "merge-base", "--is-ancestor", ancestor, descendant, check=False).returncode == 0
+    Raises ``GitError`` when git cannot say (exit 1 is "no"; anything else is
+    an error, such as an unknown revision).
+    """
+
+    code = run_git(
+        repo_path, "merge-base", "--is-ancestor", ancestor, descendant, check=False
+    ).returncode
+    if code == 0:
+        return True
+    if code == 1:
+        return False
+    raise GitError(f"git could not tell whether {ancestor} is in the history of {descendant} in {repo_path}")
 
 
 def file_diff(

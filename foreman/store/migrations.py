@@ -1201,6 +1201,16 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         ALTER TABLE tasks ADD COLUMN frozen_json TEXT NOT NULL DEFAULT '{}';
         """,
     ),
+    (
+        40,
+        "tasks: the uncommitted files a scoped step found when it started",
+        """
+        -- A JSON object, path to content hash, written with step_start_head
+        -- and cleared with it: the files already loose in the worktree, which
+        -- the step's write-scope check does not blame on it.
+        ALTER TABLE tasks ADD COLUMN step_start_dirty TEXT;
+        """,
+    ),
 ]
 
 
