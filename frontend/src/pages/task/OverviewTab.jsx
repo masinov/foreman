@@ -17,6 +17,7 @@ import { useProjectEngine } from "../shared/useProjectEngine";
 import { stageOf } from "../sprint/taskStage";
 import { Overrides } from "./Overrides";
 import { FrozenFiles } from "./FrozenFiles";
+import { Plan } from "./Plan";
 import { RestsOn } from "./RestsOn";
 import { filedBy, stepRows, whoDecides } from "./taskWords";
 
@@ -117,6 +118,7 @@ function Filed({ task }) {
           <p className="empty">No acceptance criteria were filed.</p>
         )}
       </section>
+      <Plan task={task} />
     </>
   );
 }

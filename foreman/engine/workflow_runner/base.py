@@ -44,6 +44,7 @@ from ..step_failures import step_cap_reason
 from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
 from ..frozen import needs_head, settle_frozen
+from ..plan import PLAN_EVENT, apply_plan, plan_fields
 from ..write_scope import branch_head, check_write_scope, needs_check
 
 
@@ -581,6 +582,24 @@ class WorkflowRunnerBase:
                     )
                 if changed is not None or step_def.freeze:
                     self.tasks.save(current_task)
+
+            planned = plan_fields(run.record) if outcome == "done" else None
+            if planned is not None:
+                # The planner wrote the criteria: the task has them now, so
+                # ``no_criteria`` no longer holds for the routes after it.
+                # Criteria are a person's column too: read what they changed
+                # during the step before adding to it, and write it whole.
+                self.tasks.adopt_operator_changes(current_task)
+                summary = apply_plan(current_task, planned)
+                recorded = self.records.create_system_run(
+                    current_task, workflow_step=current_step, outcome="success", detail=summary.line
+                )
+                self.records.emit_event(
+                    recorded,
+                    PLAN_EVENT,
+                    {**summary.payload(step=current_step), "plan_run_id": run.id, "reason": summary.line},
+                )
+                self.tasks.save(current_task, include_definition=True)
 
             if keeps_start and current_task.step_start_step is not None:
                 # The checks have run: the step's commits are accounted for.

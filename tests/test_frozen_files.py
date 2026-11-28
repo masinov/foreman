@@ -229,7 +229,8 @@ to = "test"
             available_role_ids=set(roles),
             write_scopes=write_scopes_of(roles),
         )
-        self.assertFalse([w.id for w in shipped.values() if any(s.freeze for s in w.steps)])
+        # Only the planned workflow freezes (its plan step).
+        self.assertEqual([w.id for w in shipped.values() if any(s.freeze for s in w.steps)], ["development_planned"])
 
 
 class FrozenRecordTests(unittest.TestCase):

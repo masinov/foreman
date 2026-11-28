@@ -79,7 +79,7 @@ def _normal_text(text: str) -> str:
     return " ".join(re.sub(r"[`*_\"'.,;:()\[\]]", " ", text.lower()).split())
 
 
-def _same_criterion(listed: str, task: str) -> bool:
+def same_criterion(listed: str, task: str) -> bool:
     a, b = _normal_text(listed), _normal_text(task)
     if not a or not b:
         return False
@@ -99,7 +99,7 @@ def missing_criteria(fields: Mapping[str, Any], task_items: Sequence[str]) -> li
     missing: list[str] = []
     for item in task_items:
         match = next(
-            (index for index, text in enumerate(listed) if index not in used and _same_criterion(text, item)),
+            (index for index, text in enumerate(listed) if index not in used and same_criterion(text, item)),
             None,
         )
         if match is None:

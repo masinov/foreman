@@ -25,6 +25,7 @@ from ..domain.policy import PolicyMatrix, describe_resolution
 from ..domain.rests_on import RestsOnError
 from ..domain.settings import SettingsError, settings_of
 from ..engine.document_changes import changes_by_document
+from ..engine.plan import plan_payload
 from ..mutations import MutationError
 from ..mutations.gates import GateVersionChanged, GateVersionInvalid
 from ..repo.rests_on import default_branch_commit
@@ -280,6 +281,8 @@ class TaskService(Service):
             "hold": HoldReader(self.store).hold(task),
             "step_running": bool(self.store.list_runs(task_id=task.id, status="running")),
             "acceptance_criteria": task.acceptance_criteria,
+            # The planner's plan: each criterion with its check, and the expected files.
+            "plan": plan_payload(self.store.list_runs(task_id=task.id)),
             "rests_on": self._rests_on(task),
             "labels": list(task.labels),
             # What a freezing step froze, and the frozen files later steps changed.

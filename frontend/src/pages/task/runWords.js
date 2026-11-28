@@ -250,6 +250,11 @@ export function sayEntry(entry) {
         says: d.count ? `Froze ${plural(d.count, "file")}` : `Froze again at ${shortSha(d.commit)}`,
         body: (d.files || []).join("\n"),
       };
+    case "engine.plan_recorded":
+      return {
+        says: d.reason || `Planned: ${plural(d.criteria, "criterion", "criteria")}, ${plural(d.checks, "check")}, ${plural(d.expected_files, "expected file")}`,
+        body: (d.added || []).length ? `Added by the planner:\n${d.added.join("\n")}` : "",
+      };
     case "engine.frozen_touched":
       return {
         says: `Changed ${plural(d.count, "frozen file")}, frozen by ${humanize(d.frozen_step)}`,

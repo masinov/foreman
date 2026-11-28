@@ -35,6 +35,8 @@ Branch: {branch_name}
 ### Acceptance Criteria
 {acceptance_criteria}
 
+{plan}
+
 ### Sprint Context
 {sprint_context}
 

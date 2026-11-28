@@ -45,7 +45,8 @@ class ShippedWorkflowShapeTests(unittest.TestCase):
             self.assertTrue(review_steps, workflow_id)
             self.assertLess(order.index("test"), min(order.index(r) for r in review_steps), workflow_id)
             develop_to = [t.to_step for t in workflow.transitions if t.from_step == "develop" and t.trigger == "completion:done"]
-            self.assertEqual(develop_to, ["test"], workflow_id)
+            # The planned workflow sends a change to a frozen file back to plan first.
+            self.assertEqual(develop_to, ["plan", "test"] if workflow_id == "development_planned" else ["test"], workflow_id)
 
     def test_every_workflow_gates_the_merge_behind_a_policy(self) -> None:
         for workflow_id, workflow in _shipped_workflows().items():

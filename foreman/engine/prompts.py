@@ -16,6 +16,7 @@ from ..store import ForemanStore
 from .branch_sync import task_working_dir
 from .evidence import EvidenceBuilder, branch_diff_content
 from .limits import resolve_project_settings
+from .plan import PLAN_KIND, latest_plan, plan_text
 from .report_words import record_text
 from .task_writes import TaskWrites
 
@@ -279,7 +280,19 @@ class PromptBuilder:
             })
         documents = pointers_text(task.rests_on, changes_by_document(self.store, task) if task.rests_on else None)
         context["task_documents"] = documents
+        # The planner's plan (the checks and the expected files) for the roles
+        # that build on it; never the planner's reasoning, and never to the
+        # planner itself.
+        record = role.completion.record
+        plan = ""
+        if record is None or record.kind != PLAN_KIND:
+            found = latest_plan(self.store.list_runs(task_id=task.id))
+            plan = plan_text(found[1]) if found else ""
+        context["plan"] = plan
         rendered = role.render_prompt(context)
+        if plan and "{plan}" not in role.prompt_template:
+            # A project's own copy of a role gets it too.
+            rendered = f"{rendered.rstrip()}\n\n{plan}\n"
         if documents and "{task_documents}" not in role.prompt_template:
             # Every role is given them, a project's own template included.
             rendered = f"{rendered.rstrip()}\n\n{documents}\n"
