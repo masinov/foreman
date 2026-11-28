@@ -49,6 +49,18 @@ def listed_count(fields: Mapping[str, Any]) -> int:
 _ITEM_START = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 
 
+def has_item_start(line: str) -> bool:
+    """Whether a line starts a list item (a bullet or a number)."""
+
+    return bool(_ITEM_START.match(line))
+
+
+def bullet_free(text: str) -> str:
+    """A line without its bullet or number."""
+
+    return _ITEM_START.sub("", text)
+
+
 def criteria_items(text: str | None) -> list[str]:
     """A task's acceptance criteria, one item each.
 

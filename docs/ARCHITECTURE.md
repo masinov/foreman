@@ -695,6 +695,11 @@ whoever writes. A backlog task is `triage` (filed), `todo` (accepted) or
 
 ### Routes on facts (ADR-0041 section 1)
 
+- `history/plans.py` — whether a plan was applied to a task (`PLAN_EVENT`,
+  `applied_plan_run_ids`): the fact `planned` reads it through
+  `history/routes.py`, whose `resolve_route` takes the store, so the engine, a
+  gate decision and a proposal's card give one answer.
+
 - `definitions/routes.py` — the facts a transition's `when` may name: parsing
   (`parse_fact`), their words for the Activity, and the check of a workflow's
   routes against the labels and path groups a project names.

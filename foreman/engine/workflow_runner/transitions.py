@@ -17,7 +17,6 @@ from ..step_failures import (
     own_failure_type,
 )
 from ...history.routes import record_route_taken, resolve_route
-from ..plan import applied_plan_run_ids
 from .base import WorkflowRunnerBase
 
 STEP_FAILED_EVENT = "workflow.step_failed"
@@ -136,7 +135,7 @@ class Transitions(WorkflowRunnerBase):
         """
 
         if project is not None and task is not None:
-            transition, _ = resolve_route(workflow, project, task, step, f"completion:{outcome}")
+            transition, _ = resolve_route(workflow, project, task, step, f"completion:{outcome}", store=self.store)
         else:
             transition = workflow.find_transition(step, outcome)
         target = workflow.get_step(transition.to_step) if transition and transition.to_step else None
@@ -245,12 +244,7 @@ class Transitions(WorkflowRunnerBase):
 
         # Where the routes depend on facts, the first whose facts all hold.
         trigger = f"completion:{outcome}"
-        applied = (
-            bool(applied_plan_run_ids(self.store.list_events(task_id=task.id)))
-            if any(route.when for route in workflow.routes_from(step, trigger))
-            else False
-        )
-        transition, choice = resolve_route(workflow, project, task, step, trigger, plan_applied=applied)
+        transition, choice = resolve_route(workflow, project, task, step, trigger, store=self.store)
         if transition is None and failed_step == step and self._has_models_to_move_up(task, step, workflow):
             self.records.emit_event(
                 run, "workflow.step_retried", {"step": step, "outcome": outcome}

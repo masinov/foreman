@@ -103,6 +103,11 @@ function list(items, start, depth, key) {
   return [element, index];
 }
 
+/** One line of text with its `code` and **bold**, as a fragment (no block around it). */
+export function InlineMarkdown({ text }) {
+  return <>{inline(String(text ?? ""), "i")}</>;
+}
+
 /** An agent's words, formatted as they wrote them. */
 export function Markdown({ text, className = "" }) {
   const blocks = blocksOf(text);

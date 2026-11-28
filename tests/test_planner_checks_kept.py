@@ -9,7 +9,6 @@ from __future__ import annotations
 import unittest
 
 from foreman.definitions.roles import load_roles, paths_outside_scope
-from foreman.definitions.routes import parse_fact
 from foreman.domain.models import Task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.plan import (
@@ -23,7 +22,6 @@ from foreman.engine.plan import (
 from foreman.engine.prompts import _with_plan_before_completion
 from foreman.engine.results import AgentExecutionResult
 from foreman.engine.verdict import criteria_items
-from foreman.history.routes import TaskFacts
 from foreman.store import ForemanStore
 
 from engine_support import OrchestratorTestCase, ScriptedAgentExecutor
@@ -132,7 +130,7 @@ class PlanUnitTests(unittest.TestCase):
         text = plan_text(plan([("A", False)]), ["tests/test_titles.py"])
         self.assertIn("Do not edit these files", text)
         self.assertIn("`tests/test_titles.py`", text)
-        self.assertIn("say so in your report or ask", text)
+        self.assertIn("ask a person", text)
         self.assertNotIn("Frozen files", plan_text(plan([("A", False)])))
 
     def test_a_role_copy_without_the_plan_gets_it_before_the_completion_instructions(self):
@@ -141,16 +139,6 @@ class PlanUnitTests(unittest.TestCase):
         self.assertLess(out.index("{plan}"), out.index("### Structured Signals"))
         self.assertTrue(out.index("{plan}") > out.index("## Task"))
         self.assertTrue(_with_plan_before_completion("just text").endswith("{plan}\n"))
-
-    def test_unclear_does_not_hold_once_a_plan_was_applied(self):
-        from foreman.domain.models import Project
-
-        project = Project(id="p", name="P", repo_path="/x", workflow_id="development_planned")
-        task = task_with("- A")
-        task.labels = ["unclear"]
-        fact = parse_fact("label:unclear")
-        self.assertTrue(TaskFacts(project, task).holds(fact))
-        self.assertFalse(TaskFacts(project, task, plan_applied=True).holds(fact))
 
 
 class PlannedEngineTests(OrchestratorTestCase):

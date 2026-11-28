@@ -251,6 +251,7 @@ export function sayEntry(entry) {
         says: d.reason || (d.count ? `Froze ${plural(d.count, "file")}` : `Froze again at ${shortSha(d.commit)}`),
         body: (d.files || []).join("\n"),
       };
+    case "engine.frozen_accepted":
     case "human.frozen_accepted":
       return { says: d.reason || `Accepted the change to ${plural(d.count, "frozen file")}`, body: (d.files || []).join("\n") };
     case "engine.plan_recorded":

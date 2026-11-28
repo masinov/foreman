@@ -15,18 +15,19 @@ applies a finished plan to the task:
 
 from __future__ import annotations
 
+import posixpath
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 from ..domain.models import Event, Run, Task
-from ..repo.git import GitError, own_commit_changes
-from .verdict import _ITEM_START, criteria_items, normal_text
+from ..history.plans import PLAN_EVENT, applied_plan_run_ids
+from ..repo.git import GitError, own_commit_changes, tree_entry_at
+from .verdict import bullet_free, criteria_items, has_item_start, normal_text
 
 #: The kind of record the planner role declares.
 PLAN_KIND = "plan"
-#: The event a finished plan is recorded with.
-PLAN_EVENT = "engine.plan_recorded"
 #: How a criterion is checked: a test, a command, or the reviewer's judgement.
 CHECK_KINDS = ("test", "command", "judgement")
 #: A check that is a thing to run; the others are a reviewer's reading.
@@ -37,20 +38,39 @@ _RUNNABLE = ("test", "command")
 MAX_CRITERIA = 40
 MAX_EXPECTED_FILES = 60
 MAX_FIELD_CHARS = 600
+#: The planner's summary and its decision about a frozen change are prose.
+MAX_PROSE_CHARS = 2000
 MAX_PLAN_TEXT_CHARS = 16000
 
 
 def _norm(text: str) -> str:
     """A criterion's text for telling whether two are the same: case, spacing, punctuation and a bullet ignored."""
 
-    return normal_text(_ITEM_START.sub("", text))
+    return normal_text(bullet_free(text))
+
+
+def normal_path(path: str) -> str:
+    """A repository path for comparing: ``./a`` and ``a`` and ``a//b`` are the same file."""
+
+    text = path.strip().replace("\\", "/")
+    return posixpath.normpath(text) if text else ""
+
+
+_QUOTES = re.compile(r"[`'\"]")
 
 
 def named_test_file(how: str) -> str:
-    """The file a ``test`` check's ``how`` names: its first word, before ``::``."""
+    """The file a ``test`` check's ``how`` names: its first word, before ``::``.
+
+    Written as a model writes it: in backticks or quotes, with a ``./``, or
+    followed by a colon (``tests/test_a.py: test_x``); all name the same file.
+    """
 
     words = how.strip().split()
-    return words[0].split("::")[0] if words else ""
+    if not words:
+        return ""
+    word = _QUOTES.sub("", words[0]).split("::")[0].rstrip(":,;")
+    return normal_path(word)
 
 
 def check_plan(
@@ -58,14 +78,16 @@ def check_plan(
     *,
     filed: Sequence[str] | None = None,
     new_files: Collection[str] | None = None,
+    touched: Collection[str] | None = None,
 ) -> list[str]:
     """What a well-formed record's shape cannot say, in words: empty when the plan is usable.
 
     ``filed`` is the task's own criteria, when it has any: a criterion the plan
     does not mark ``added`` must be one of them, as written. ``new_files`` is
-    what the planner's commits added (and what earlier plans froze): a ``test``
+    the planner's own check files (see :func:`plan_problems`): a ``test``
     check must name one of them, so the developer is never handed a check in a
-    file that already existed. Both are checked only when given.
+    file that already existed. ``touched`` are the frozen files a developer
+    changed: each path in ``accept`` must be one. All are checked only when given.
     """
 
     criteria = fields.get("criteria")
@@ -79,6 +101,19 @@ def check_plan(
     if len(files) > MAX_EXPECTED_FILES:
         problems.append(f"`expected_files` lists {len(files)} files: a plan has at most {MAX_EXPECTED_FILES}")
     filed_norm = {_norm(item) for item in filed or ()}
+    own = {normal_path(path) for path in new_files} if new_files is not None else None
+    for name in ("summary", "decision"):
+        if len(str(fields.get(name) or "")) > MAX_PROSE_CHARS:
+            problems.append(f"`{name}` is over {MAX_PROSE_CHARS} characters")
+    accepted = fields.get("accept")
+    if isinstance(accepted, list) and touched is not None:
+        changed = {normal_path(path) for path in touched}
+        for path in accepted:
+            if normal_path(str(path)) not in changed:
+                problems.append(
+                    f"`accept` names {str(path)[:80]!r}, which is not a frozen file the developer changed "
+                    f"({', '.join(sorted(changed)) or 'none'})"
+                )
     for entry in entries:
         text = str(entry.get("criterion") or "").strip()
         if "\n" in text or "\r" in text:
@@ -91,24 +126,47 @@ def check_plan(
                 f"criterion {text[:80]!r} is marked not added but is not one the task lists: "
                 "keep a filed criterion exactly as written, or mark a new one `added`"
             )
-        if new_files is not None and entry.get("check") == "test":
+        if own is not None and entry.get("check") == "test":
             named = named_test_file(str(entry.get("how") or ""))
-            if named not in new_files:
+            if named not in own:
                 problems.append(
                     f"the check for {text[:60]!r} names {named!r}, which your commits did not add: "
-                    "write each check in a new test file of your own"
+                    "write each check in a new test file of your own, or name one your earlier commits wrote"
                 )
     seen: set[str] = set()
     for entry in files:
         path = str(entry.get("path") or "").strip()
+        for name in ("path", "why"):
+            if len(str(entry.get(name) or "")) > MAX_FIELD_CHARS:
+                problems.append(f"an expected file's `{name}` is over {MAX_FIELD_CHARS} characters: {path[:40]!r}")
         if path.startswith(("/", "~")) or ".." in path.replace("\\", "/").split("/"):
             problems.append(f"`expected_files` path {path!r} must be relative to the repository")
         elif "\\" in path:
             problems.append(f"`expected_files` path {path!r} must use `/`, not a backslash")
-        if path in seen:
+        if normal_path(path) in seen:
             problems.append(f"`expected_files` names {path!r} twice")
-        seen.add(path)
+        seen.add(normal_path(path))
     return problems
+
+
+def _planner_ranges(runs: Sequence[Run], run: Run | None) -> list[tuple[str | None, str]]:
+    """The commits each earlier planner step left: the branch head before it, and when it ended.
+
+    The head before a step is where the step ran before it ended (any role's),
+    so a developer's commits between two planner steps are not a planner's.
+    """
+
+    if run is None:
+        return []
+    ranges: list[tuple[str | None, str]] = []
+    previous: str | None = None
+    for other in runs:
+        if other.id == run.id or not other.commit_sha:
+            continue
+        if other.role_id == run.role_id:
+            ranges.append((previous, other.commit_sha))
+        previous = other.commit_sha
+    return ranges
 
 
 def plan_problems(
@@ -119,24 +177,66 @@ def plan_problems(
     before: str | None,
     after: str | None,
     default_branch: str,
+    runs: Sequence[Run] = (),
+    run: Run | None = None,
 ) -> list[str]:
     """What is wrong with a finished plan, given the task and what the planner committed.
 
     The checks :func:`check_plan` makes with the task's own criteria and the
-    files the step's commits added (or an earlier plan froze). When git cannot
-    say what was added, only the criteria are checked.
+    planner's own check files: a file the commits of this task's planner steps
+    wrote (``run`` is the step, ``runs`` the task's earlier ones, oldest first;
+    in however many commits, refused plans included) that is not on the default
+    branch's head, or one an earlier plan of this task froze. A step whose commits modified a
+    file that was on the default branch's head before the task is refused too,
+    unless an earlier plan froze it: a shared file is not the planner's to
+    change, and freezing it would trap the developer. When git cannot say what
+    was committed, only the criteria are checked.
     """
 
     new_files: set[str] | None = None
+    problems: list[str] = []
     if after is not None:
         try:
             changes = own_commit_changes(
                 repo_path, before=before, after=after, default_branch=default_branch
             ) if after != before else []
-            new_files = {c.path for c in changes if c.status == "added"} | set(task.frozen.files)
+            frozen = {normal_path(path) for path in task.frozen.files}
+            default_ref = f"refs/heads/{default_branch}"
+            new_files = set(task.frozen.files)
+            shared: dict[str, None] = {}
+            for change in changes:
+                for path in dict.fromkeys(p for p in (change.old_path, change.path) if p):
+                    if tree_entry_at(repo_path, default_ref, path) is not None:
+                        if normal_path(path) not in frozen:
+                            shared[path] = None
+            # What the planner's earlier steps wrote counts as its own: a re-plan
+            # after a refusal names the check it already committed.
+            for step_before, step_after in _planner_ranges(runs, run):
+                for change in own_commit_changes(
+                    repo_path, before=step_before, after=step_after, default_branch=default_branch
+                ) if step_after != step_before else []:
+                    changes.append(change)
+            for change in changes:
+                if change.status != "deleted" and change.path and (
+                    tree_entry_at(repo_path, default_ref, change.path) is None
+                ):
+                    new_files.add(change.path)
+            for path in shared:
+                problems.append(
+                    f"your commits modified {path!r}, a file that existed before this task: "
+                    "a shared file is not yours to change; write each check in a new test file of your own"
+                )
         except GitError:
             new_files = None
-    return check_plan(fields, filed=criteria_items(task.acceptance_criteria), new_files=new_files)
+    return [
+        *problems,
+        *check_plan(
+            fields,
+            filed=criteria_items(task.acceptance_criteria),
+            new_files=new_files,
+            touched=[touch.path for touch in task.frozen.touched],
+        ),
+    ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,7 +304,7 @@ def apply_plan(task: Task, fields: Mapping[str, Any]) -> PlanSummary:
         # In the style the criteria were filed in: a person's lines without
         # bullets stay one criterion each, and a bulleted list gets bullets.
         kept = (task.acceptance_criteria or "").rstrip()
-        bulleted = any(_ITEM_START.match(line) for line in kept.splitlines() if line.strip())
+        bulleted = any(has_item_start(line) for line in kept.splitlines() if line.strip())
         task.acceptance_criteria = kept + "".join(
             f"\n{'- ' if bulleted else ''}{text}" for text in added
         )
@@ -219,20 +319,10 @@ def plan_fields(record: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return record["fields"]
 
 
-def applied_plan_run_ids(events: Sequence[Event]) -> set[str]:
-    """The runs whose plan was applied to the task: a refused plan has no such event."""
-
-    return {
-        str(event.payload["plan_run_id"])
-        for event in events
-        if event.event_type == PLAN_EVENT and event.payload.get("plan_run_id")
-    }
-
-
 def plan_decision(fields: Mapping[str, Any] | None) -> str:
     """What the planner decided about a change to a frozen file, for the developer; empty when nothing."""
 
-    text = _clip((fields or {}).get("decision"), 4000) if fields else ""
+    text = _clip((fields or {}).get("decision"), MAX_PROSE_CHARS) if fields else ""
     return f"The planner judged your change to its frozen checks:\n\n{text}" if text else ""
 
 
@@ -255,19 +345,38 @@ def _clip(text: Any, limit: int = MAX_FIELD_CHARS) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def plan_text(fields: Mapping[str, Any] | None, frozen_files: Sequence[str] = ()) -> str:
+def plan_text(
+    fields: Mapping[str, Any] | None, frozen_files: Sequence[str] = (), *, reader: str = "developer"
+) -> str:
     """The plan as the developer and the reviewer are given it: checks and expected files.
 
     The planner's own summary and reasoning are left out: another mind's
     reasoning is never an input (ADR-0040 principle 3). ``frozen_files`` are
-    the checks the plan froze: the developer makes them pass and does not edit
-    them. The text is bounded, whatever the plan holds.
+    the checks the plan froze, and come first and whole, whatever the plan
+    holds: the rest is bounded. The developer (``reader``) is told to make
+    them pass and not to edit them, and that a wrong check is a question for a
+    person; the reviewer is told only which files are frozen.
     """
 
     if not fields:
         return ""
-    parts = ["### The plan (written by the planner before the developer started)"]
-    parts.append("#### Criteria and how each is checked")
+    head = ["### The plan (written by the planner before the developer started)"]
+    if frozen_files:
+        if reader == "developer":
+            head.append(
+                "#### Frozen files\n"
+                "The planner's checks are frozen. Do not edit these files: make them pass by changing "
+                "the code. If a check is wrong, ask a person (finish with the `ask` outcome): a change "
+                "to a frozen file goes back to the planner, and the merge refuses it until the planner "
+                "or a person accepts it.\n"
+                + "\n".join(f"- `{path}`" for path in frozen_files)
+            )
+        else:
+            head.append(
+                "#### Frozen files\nThe planner's checks, frozen when the plan was made:\n"
+                + "\n".join(f"- `{path}`" for path in frozen_files)
+            )
+    parts = ["#### Criteria and how each is checked"]
     for number, entry in enumerate(fields.get("criteria") or [], start=1):
         if number > MAX_CRITERIA:
             parts.append(f"... and {len(fields['criteria']) - MAX_CRITERIA} more (cut)")
@@ -285,16 +394,33 @@ def plan_text(fields: Mapping[str, Any] | None, frozen_files: Sequence[str] = ()
         if files
         else "None named."
     )
-    if frozen_files:
-        parts.append(
-            "#### Frozen files\n"
-            "The planner's checks are frozen. Do not edit these files: make them pass by changing the "
-            "code. If a check is wrong, say so in your report or ask a person; the planner then judges "
-            "it, and a change to a frozen file is refused at the merge until it does.\n"
-            + "\n".join(f"- `{path}`" for path in frozen_files)
-        )
-    text = "\n\n".join(parts)
-    return text if len(text) <= MAX_PLAN_TEXT_CHARS else text[:MAX_PLAN_TEXT_CHARS] + "\n... (cut)"
+    first = "\n\n".join(head)
+    rest = "\n\n".join(parts)
+    room = max(MAX_PLAN_TEXT_CHARS - len(first), 2000)
+    if len(rest) > room:
+        rest = rest[:room] + "\n... (cut)"
+    return f"{first}\n\n{rest}"
+
+
+def _planner_written(runs: Sequence[Run], events: Sequence[Event]) -> set[str]:
+    """The criteria (as normalised text) the planner wrote, whichever plan is the latest.
+
+    The criteria the first applied plan set when the task had none, and every
+    criterion any applied plan added: a later plan that merely keeps them does
+    not make them the filer's.
+    """
+
+    applied = [e for e in events if e.event_type == PLAN_EVENT and e.payload.get("plan_run_id")]
+    by_run = {run.id: run for run in runs}
+    written: set[str] = set()
+    for event in applied:
+        written.update(_norm(str(text)) for text in event.payload.get("added") or [])
+    for event in applied:
+        if event.payload.get("set_criteria") is True:
+            fields = plan_fields(by_run[event.payload["plan_run_id"]].record) if event.payload["plan_run_id"] in by_run else None
+            written.update(_norm(str(e.get("criterion") or "")) for e in (fields or {}).get("criteria") or [] if isinstance(e, Mapping))
+            break
+    return written
 
 
 def plan_payload(runs: Sequence[Run], events: Sequence[Event]) -> dict[str, Any] | None:
@@ -308,24 +434,19 @@ def plan_payload(runs: Sequence[Run], events: Sequence[Event]) -> dict[str, Any]
     if found is None:
         return None
     run, fields = found
-    wrote_all = any(
-        event.event_type == PLAN_EVENT
-        and event.payload.get("plan_run_id") == run.id
-        and event.payload.get("set_criteria") is True
-        for event in events
-    )
+    written = _planner_written(runs, events)
     return {
         "run_id": run.id,
         "step": run.workflow_step,
         "completed_at": run.completed_at,
-        "summary": _clip(fields.get("summary"), 2000),
+        "summary": _clip(fields.get("summary"), MAX_PROSE_CHARS),
         "criteria": [
             {
                 "criterion": _clip(e.get("criterion")),
                 "check": e.get("check"),
                 "how": _clip(e.get("how")),
                 "added": e.get("added") is True,
-                "origin": "planner" if wrote_all or e.get("added") is True else "filed",
+                "origin": "planner" if e.get("added") is True or _norm(str(e.get("criterion") or "")) in written else "filed",
             }
             for e in (fields.get("criteria") or [])[:MAX_CRITERIA]
             if isinstance(e, Mapping)

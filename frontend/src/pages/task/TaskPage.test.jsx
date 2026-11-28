@@ -898,10 +898,14 @@ describe("the documents a task rests on", () => {
     ]);
     expect(within(section).getByRole("list", { name: "Expected files" })).toHaveTextContent("foreman/report.py It builds the result line.");
     unmount();
-    // Criteria a person changed since the plan are shown as written.
-    const edited = await renderTask(BASE, taskRoutes({ task: taskDetail({ plan, acceptance_criteria: "- Something else entirely" }) }));
+    // Criteria a person changed since the plan are the task's own: each is shown, and the one with no check shows none.
+    const edited = await renderTask(BASE, taskRoutes({ task: taskDetail({ plan, acceptance_criteria: "- Something else entirely\n- Duration is reported." }) }));
     await screen.findByText("Something else entirely");
-    expect(screen.queryByRole("list", { name: "Criteria and their checks" })).toBeNull();
+    const after = screen.getByRole("list", { name: "Criteria and their checks" });
+    expect(within(after).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Something else entirely",
+      "Duration is reported. · filedTest: tests/test_report.py::test_duration",
+    ]);
     edited.unmount();
     await renderTask();
     expect(screen.queryByRole("heading", { name: "Plan" })).toBeNull();

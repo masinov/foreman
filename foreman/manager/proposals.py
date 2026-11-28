@@ -579,8 +579,8 @@ def _gate_of(store: ForemanStore, project: Project, task: Any) -> dict[str, Any]
         return None
     # Where a decision leads for this task: the route its facts choose.
     try:
-        approve, _ = resolve_route(workflow, project, task, step.id, "completion:approve")
-        deny, _ = resolve_route(workflow, project, task, step.id, "completion:deny")
+        approve, _ = resolve_route(workflow, project, task, step.id, "completion:approve", store=store)
+        deny, _ = resolve_route(workflow, project, task, step.id, "completion:deny", store=store)
     except Exception:  # noqa: BLE001 - git out of reach only costs the card its detail
         return None
     return {

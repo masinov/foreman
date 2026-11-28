@@ -147,9 +147,13 @@ def _with_plan_before_completion(template: str) -> str:
     if not found:
         return f"{template.rstrip()}\n\n{{plan}}\n"
     at = template.rfind("\n", 0, min(found)) + 1
-    before = template.rfind("\n", 0, max(at - 1, 0)) + 1
-    if template[before:at].lstrip().startswith("#"):
-        at = before  # keep a heading with the text under it
+    # Keep a heading with the text under it, even across blank lines.
+    lines = template[:at].splitlines(keepends=True)
+    index = len(lines)
+    while index and not lines[index - 1].strip():
+        index -= 1
+    if index and lines[index - 1].lstrip().startswith("#"):
+        at = len("".join(lines[: index - 1]))
     return f"{template[:at]}{{plan}}\n\n{template[at:]}"
 
 
@@ -310,7 +314,17 @@ class PromptBuilder:
             found = latest_plan(
                 self.store.list_runs(task_id=task.id), self.store.list_events(task_id=task.id)
             )
-            plan = plan_text(found[1], task.frozen.files) if found else ""
+            # The one who builds is told not to edit the frozen files; the
+            # one who judges the work is told which they are.
+            plan = (
+                plan_text(
+                    found[1],
+                    task.frozen.files,
+                    reader="developer" if role.run_scope == "branch" else "reviewer",
+                )
+                if found
+                else ""
+            )
         context["plan"] = plan
         # What changed in the files this task froze since, for a step that freezes:
         # it is the one to judge those changes (ADR-0041 section 3). Another role

@@ -9,6 +9,7 @@ are no expressions:
 - ``changed:<group>``: a changed path is in the path group,
 - ``changed_only:<group>[,<group>]``: every changed path is in one of the groups,
 - ``visits:<step>>=<n>``: the step has been visited ``n`` times or more,
+- ``planned``: a planner's plan was applied to the task,
 - ``frozen_touched``: after a step froze files (``freeze = true``), a later step's own
   commits changed one of them (ADR-0041 section 3).
 
@@ -32,13 +33,14 @@ CHANGED = "changed"
 CHANGED_ONLY = "changed_only"
 VISITS = "visits"
 FROZEN_TOUCHED = "frozen_touched"
+PLANNED = "planned"
 
 #: Facts that read what a branch changed.
 CHANGE_FACTS: frozenset[str] = frozenset({CHANGED, CHANGED_ONLY})
 
 FACT_FORMS = (
     "label:<name>, no_criteria, changed:<group>, changed_only:<group>[,<group>], "
-    "visits:<step>>=<n>, frozen_touched"
+    "visits:<step>>=<n>, planned, frozen_touched"
 )
 
 _VISITS = re.compile(r"(?P<step>[^\s>]+)>=(?P<count>\d+)")
@@ -73,6 +75,8 @@ def parse_fact(text: object) -> Fact:
     kind, _, argument = body.partition(":")
     if kind == FROZEN_TOUCHED and not argument:
         return Fact(original, FROZEN_TOUCHED, negated)
+    if kind == PLANNED and not argument:
+        return Fact(original, PLANNED, negated)
     if kind == NO_CRITERIA and not argument:
         return Fact(original, NO_CRITERIA, negated)
     try:
@@ -114,6 +118,8 @@ def fact_words(fact: Fact) -> str:
         return f"{names} not changed" if no else f"{names} changed"
     if fact.kind == CHANGED_ONLY:
         return f"not only {names} changed" if no else f"only {names} changed"
+    if fact.kind == PLANNED:
+        return "no plan applied" if no else "a plan applied"
     if fact.kind == FROZEN_TOUCHED:
         return "no frozen file changed" if no else "a frozen file changed"
     if fact.kind == VISITS:

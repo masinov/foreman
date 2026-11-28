@@ -26,6 +26,7 @@ from ..definitions.routes import (
     FROZEN_TOUCHED,
     LABEL,
     NO_CRITERIA,
+    PLANNED,
     VISITS,
     Fact,
     parse_fact,
@@ -37,9 +38,7 @@ from ..domain.models import Project, Task
 from ..domain.settings import settings_of
 from ..repo.frozen import judge_touched
 from ..repo.git import GitError, branch_changes, branch_exists
-
-#: The label that asks for a plan; it stops holding once a plan was applied.
-UNCLEAR_LABEL = "unclear"
+from .plans import applied_plan_run_ids
 
 #: The event a route chosen by facts is recorded with.
 ROUTE_TAKEN_EVENT = "workflow.route_taken"
@@ -48,12 +47,15 @@ ROUTE_TAKEN_EVENT = "workflow.route_taken"
 class TaskFacts:
     """The facts of one task, read when a route asks."""
 
-    def __init__(self, project: Project, task: Task, *, plan_applied: bool = False) -> None:
+    def __init__(
+        self, project: Project, task: Task, *, store: Any = None, plan_applied: bool | None = None
+    ) -> None:
         self.project = project
         self.task = task
-        #: Whether a planner's plan was applied to the task: the label `unclear`
-        #: asks for one, and an applied plan is its answer (the plan is not made twice).
-        self.plan_applied = plan_applied
+        #: The store the ``planned`` fact reads the task's events from; or the
+        #: answer itself, when a caller already has it (``plan_applied``).
+        self.store = store
+        self._plan_applied = plan_applied
         self._groups_of_paths: dict[str, frozenset[str]] | None = None
 
     def holds(self, fact: Fact) -> bool:
@@ -65,9 +67,9 @@ class TaskFacts:
         if fact.kind == NO_CRITERIA:
             return not (self.task.acceptance_criteria or "").strip()
         if fact.kind == LABEL:
-            if fact.names[0] == UNCLEAR_LABEL and self.plan_applied:
-                return False
             return fact.names[0] in (self.task.labels or [])
+        if fact.kind == PLANNED:
+            return self._planned()
         if fact.kind == VISITS:
             return int(self.task.step_visit_counts.get(fact.names[0], 0)) >= fact.count
         if fact.kind == FROZEN_TOUCHED:
@@ -78,6 +80,15 @@ class TaskFacts:
         if fact.kind == CHANGED_ONLY:
             return changed_only_in(self._changed(), fact.names)
         raise ValueError(f"Unsupported fact {fact.text!r}.")
+
+    def _planned(self) -> bool:
+        """Whether a plan was applied to the task: an event, read once."""
+
+        if self._plan_applied is None:
+            if self.store is None:
+                raise ValueError("The fact `planned` is read from the task's events: give the facts a store.")
+            self._plan_applied = bool(applied_plan_run_ids(self.store.list_events(task_id=self.task.id)))
+        return self._plan_applied
 
     def _frozen_touched(self) -> bool:
         if not self.task.frozen:
@@ -167,12 +178,13 @@ def resolve_route(
     step: str,
     trigger: str,
     *,
-    plan_applied: bool = False,
+    store: Any,
 ) -> tuple[WorkflowTransition | None, RouteChoice | None]:
     """The transition a task takes from a step on a trigger, and the choice when facts decided it.
 
     Where the routes name no facts, the one route is taken and there is no
-    choice to record; where they do, the first whose facts all hold.
+    choice to record; where they do, the first whose facts all hold. ``store``
+    is where facts that read the task's history (``planned``) look.
     """
 
     routes = workflow.routes_from(step, trigger)
@@ -181,7 +193,7 @@ def resolve_route(
     if not any(route.when for route in routes):
         return routes[0], None
     choice = choose_route(
-        workflow, step, trigger, TaskFacts(project, task, plan_applied=plan_applied)
+        workflow, step, trigger, TaskFacts(project, task, store=store)
     )
     return (choice.transition if choice is not None else None), choice
 

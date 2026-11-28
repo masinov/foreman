@@ -17,6 +17,8 @@ from typing import Any
 
 #: The event a person's acceptance of a change to frozen files is recorded with.
 FROZEN_ACCEPTED_EVENT = "human.frozen_accepted"
+#: The same, when the freezing step's own record accepted it (a planner's `accept`).
+FROZEN_ACCEPTED_BY_STEP_EVENT = "engine.frozen_accepted"
 
 
 @dataclass(frozen=True, slots=True)
