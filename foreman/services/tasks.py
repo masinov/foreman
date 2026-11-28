@@ -28,6 +28,8 @@ from ..engine.document_changes import changes_by_document
 from ..engine.plan import plan_payload
 from ..mutations import MutationError
 from ..mutations.gates import GateVersionChanged, GateVersionInvalid
+from ..repo.frozen import branch_head
+from ..repo.git import GitError
 from ..repo.rests_on import default_branch_commit
 from .base import Service
 from .errors import (
@@ -150,6 +152,24 @@ class TaskService(Service):
             )
             items.append(item)
         return items
+
+    @staticmethod
+    def _frozen_payload(task: Task, project: Project | None) -> dict[str, Any]:
+        """What a task froze, the files changed since, and the branch head a person looks at.
+
+        ``head`` is what an acceptance names (``expected_head``), so that it
+        accepts the content that was shown and nothing newer.
+        """
+
+        payload = {key: value for key, value in task.frozen.as_dict().items() if key != "pins"}
+        head = ""
+        if task.frozen and project is not None and task.branch_name:
+            try:
+                head = branch_head(project.repo_path, task.branch_name) or ""
+            except GitError:
+                head = ""
+        payload["head"] = head
+        return payload
 
     @staticmethod
     def _unknown_labels(task: Task, project: Project | None) -> list[str]:
@@ -288,7 +308,7 @@ class TaskService(Service):
             "rests_on": self._rests_on(task),
             "labels": list(task.labels),
             # What a freezing step froze, and the frozen files later steps changed.
-            "frozen": {key: value for key, value in task.frozen.as_dict().items() if key != "pins"},
+            "frozen": self._frozen_payload(task, project),
             # Labels the project no longer names (or whose setting is unreadable).
             "unknown_labels": self._unknown_labels(task, project),
             "workflow_current_step": task.workflow_current_step,
@@ -499,13 +519,16 @@ class TaskService(Service):
         task_id: str,
         *,
         paths: list[str] | None = None,
+        expected_head: str | None = None,
         requested_by: str | None = None,
     ) -> dict[str, Any]:
         """Accept a change to frozen files (see ``Mutations.accept_frozen``)."""
 
         task = self._require_task(task_id)
         try:
-            self._mutations(requested_by).accept_frozen(task, paths=paths)
+            self._mutations(requested_by).accept_frozen(
+                task, paths=paths, expected_head=expected_head or ""
+            )
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
         return self.get_task(task.id)

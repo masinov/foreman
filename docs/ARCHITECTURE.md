@@ -320,10 +320,12 @@ The current runtime supports:
   same `own_commit_paths`: the files its commits changed are pinned
   (`foreman/domain/frozen.py`: `Frozen.pins`, each file's content as an object
   name kept by a `refs/foreman/frozen/<task>/<blob>` reference, and the merge
-  base). Whether a file is touched is judged by content
-  (`foreman/repo/frozen.py`, `judge_touched`: equal to the pin, or the clean
-  three-way merge of the pin with what the branch has taken from the default
-  branch; uncommitted files in the worktree count), whenever asked: by
+  base, and the git mode). Whether a file is touched is judged by content
+  (`foreman/repo/frozen.py`, `judge_files` / `judge_touched`: equal to the pin
+  when the default branch did not change the file as far as the branch took it,
+  else equal to the clean three-way merge of the pin with that change, mode
+  included; the head's content and the worktree's uncommitted content are each
+  judged, and the merge judges the commit it lands), whenever asked: by
   `foreman/history/routes.py` for the `frozen_touched` fact, by
   `settle_frozen` after a step, and by the completion guard
   (`foreman/engine/builtins/completion.py`), which the merge step runs whatever
@@ -331,14 +333,20 @@ The current runtime supports:
   (files, commit, step, pins and the touched files as last read, for naming
   the step) is stored in `tasks.frozen_json` (migration 39) and written by the
   engine, and by `Mutations.accept_frozen` (`foreman task accept-frozen`, the
-  API, the task page), which re-pins the touched files at the head. The
-  write-scope check exempts frozen files, committed or not. The freezing step's
-  prompt gets `{frozen_changes}` (`repo.frozen.frozen_changes_text`).
+  API, the task page), which re-pins the touched files at the head the person
+  named (`expected_head`), refuses an uncommitted-only touch, and writes the
+  frozen record alone through a compare-and-set (`store.replace_frozen`); the
+  engine adopts the stored record between steps (`TaskWrites.adopt_operator_changes`).
+  Reading writes no keep-ref, and `forget_frozen` deletes a task's refs when it
+  is done or cancelled. The write-scope check exempts frozen files, committed or
+  not. Only a step that sets `freeze` gets `{frozen_changes}`
+  (`repo.frozen.frozen_changes_text`).
   `WorkflowDefinition._freeze_errors` and `_frozen_route_errors` refuse a
   freezing step whose later steps (steps before it count, as every unblock
   restarts the workflow) can cover its scope without a `frozen_touched` route,
-  a `frozen_touched` route to the merge or past it, and one from a step no
-  freezing step precedes.
+  a `frozen_touched` route to the merge or past it (or one that reaches the
+  merge through built-in steps alone), and one from a step no freezing step
+  precedes.
 - The checks of a step that was cut off run before its stored start is dropped
   (`foreman/history/step_start.py`, FOR-122); the write-scope and freeze
   modules live in `history` so `mutations` can run them too (ADR-0032).

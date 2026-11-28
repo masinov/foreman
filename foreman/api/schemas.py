@@ -151,6 +151,8 @@ class TaskUnblock(_Body):
 class FrozenAcceptance(_Body):
     #: The touched frozen files to accept; every touched file when empty.
     paths: list[str] = []
+    #: The branch head the person looked at; a branch that moved since is refused.
+    expected_head: str | None = None
     requested_by: str | None = None
 
 

@@ -210,7 +210,10 @@ class PromptBuilder:
         carried_output: str | None,
         *,
         context_projection: ProjectContextProjection | None = None,
+        freezes: bool = False,
     ) -> str:
+        """The prompt of one agent step; ``freezes`` is whether the step sets ``freeze``."""
+
         latest_run = self.latest_agent_run(task.id)
         previous_output = latest_run.outcome_detail if latest_run else ""
         developer_report = self.developer_report(task.id, previous_output)
@@ -309,11 +312,12 @@ class PromptBuilder:
             )
             plan = plan_text(found[1], task.frozen.files) if found else ""
         context["plan"] = plan
-        # What changed in the files this task froze since, for the step that froze
-        # them: it is the one to judge those changes (ADR-0041 section 3).
+        # What changed in the files this task froze since, for a step that freezes:
+        # it is the one to judge those changes (ADR-0041 section 3). Another role
+        # is told only which files are frozen (the plan's list), never the diff.
         frozen_changes = (
             frozen_changes_text(project.repo_path, task, project.default_branch)
-            if task.frozen
+            if task.frozen and freezes
             else ""
         )
         context["frozen_changes"] = frozen_changes

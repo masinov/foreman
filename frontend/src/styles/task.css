@@ -684,3 +684,12 @@
 .plan-check {
   overflow-wrap: anywhere;
 }
+
+/* The files a step froze, inside the criteria area: a muted list. */
+.task-frozen {
+  margin-top: var(--space-2);
+}
+
+.task-frozen > .notice + .task-details__list {
+  margin-top: var(--space-1);
+}

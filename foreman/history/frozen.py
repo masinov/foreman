@@ -11,9 +11,11 @@ asked, never from who committed what: a rewritten branch, a conflict resolved
 to one side, a step blocked before it was accounted and an unblock that starts
 the workflow over cannot hide a change. A frozen file is untouched when its
 content at the branch head (or uncommitted in the task's worktree) equals what
-was frozen, or equals the clean three-way merge of what was frozen with what
-the branch has taken from the default branch since. Anything else is touched,
-a deletion and a conflict resolved to either side included.
+was frozen, unless the default branch changed that file since the freeze (as
+far as the branch took it): then it is untouched only when it equals the clean
+three-way merge of what was frozen with the default branch's change. Anything
+else is touched, a deletion, a change of mode and a conflict resolved to either
+side included (``repo/frozen.py`` has the rule).
 """
 
 from __future__ import annotations
@@ -140,8 +142,8 @@ def settle_frozen(
             "from_sha": before,
         },
         line=(
-            f"Changed {len(new)} frozen file{'s' if len(new) != 1 else ''}, "
-            f"frozen by {task.frozen.step}: " + ", ".join(touch.path for touch in new)
+            f"Found {len(new)} frozen file{'s' if len(new) != 1 else ''} changed after the freeze "
+            f"(noticed after {step}; frozen by {task.frozen.step}): " + ", ".join(touch.path for touch in new)
         ),
     )
 

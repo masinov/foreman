@@ -7,7 +7,10 @@ import argparse
 import sys
 
 from ...definitions.question import answer_words
+from ...domain.models import Task
 from ...mutations import MutationError
+from ...repo.frozen import branch_head, judge_touched
+from ...repo.git import GitError
 from ...store import ForemanStore
 from ..common import (
     format_step_visits,
@@ -94,8 +97,12 @@ def handle_task_accept_frozen(args: argparse.Namespace) -> int:
         task = resolve_task_or_print(store, args.task_id)
         if task is None:
             return 1
+        if not args.head:
+            return _show_touched_frozen(store, task)
         try:
-            accepted = cli_mutations(store).accept_frozen(task, paths=args.path or None)
+            accepted = cli_mutations(store).accept_frozen(
+                task, paths=args.path or None, expected_head=args.head
+            )
         except MutationError as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -114,6 +121,34 @@ def handle_task_accept_frozen(args: argparse.Namespace) -> int:
         f"Status: {accepted.status} (unblock a blocked task to run it again)",
     )
     return 0
+
+
+def _show_touched_frozen(store: ForemanStore, task: Task) -> int:
+    """Show what accepting would accept, and the head to name: a person accepts what they have seen."""
+
+    fresh = store.get_task(task.id) or task
+    project = store.get_project(fresh.project_id)
+    head = ""
+    touched: list[str] = []
+    if fresh.frozen and project is not None and fresh.branch_name:
+        try:
+            head = branch_head(project.repo_path, fresh.branch_name) or ""
+            touched = judge_touched(project.repo_path, fresh, project.default_branch)
+        except GitError as exc:
+            print(f"Git could not say what is touched: {exc}", file=sys.stderr)
+            return 1
+    if not touched:
+        print(f"Task {fresh.id} has no touched frozen files to accept.", file=sys.stderr)
+        return 1
+    print_lines(
+        f"Touched frozen files of {fresh.id} | {fresh.title}",
+        f"Branch: {fresh.branch_name} at {head}",
+        *(f"  {path}" for path in touched),
+        f"Look at the changes (git diff {fresh.frozen.commit[:7]} {head[:7]} -- <file>), "
+        "then accept exactly this with: "
+        f"foreman task accept-frozen {fresh.task_key or fresh.id} --head {head}",
+    )
+    return 1
 
 
 def handle_task_answer(args: argparse.Namespace) -> int:

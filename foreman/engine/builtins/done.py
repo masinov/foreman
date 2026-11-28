@@ -9,6 +9,7 @@ from typing import Callable
 from ...domain.models import CompletionEvidence, Project, Task, utc_now_text
 from ...domain.settings import settings_of
 from ...notifications.policy import resolve_notification_policy
+from ...repo.frozen import forget_frozen
 from ...repo.git import (
     is_worktree_clean,
 )
@@ -101,6 +102,8 @@ class MarkDoneStep(BuiltinExecutorBase):
         task.workflow_current_step = None
         task.workflow_carried_output = None
         task.completed_at = task.completed_at or utc_now_text()
+        if task.frozen:
+            forget_frozen(project.repo_path, task)
         removal_events = self._remove_task_worktree(project, task)
         return BuiltinResult(
             outcome="success",

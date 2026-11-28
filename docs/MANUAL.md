@@ -1350,18 +1350,27 @@ muted list inside the acceptance criteria area, with the touched ones marked.
 
 **Whether a frozen file was touched is judged by its content, whenever it is
 asked**, never from who committed what. A frozen file is untouched when its
-content at the branch head (or uncommitted in the task's worktree) equals what
-was frozen, or equals the clean three-way merge of what was frozen with the
-default branch's change to that file since the freeze (`git merge-file`). So a
-branch that takes the default branch's edit to a frozen file, by merge or by
-rebase, is untouched. Anything else is touched: an edit, a deletion, and a
-conflict resolved to either side. A rewritten branch, a step blocked before it
+content equals what was frozen when the default branch has not changed that file
+since the freeze. When it has, the file is untouched only if it equals the clean
+three-way merge of what was frozen with the default branch's change
+(`git merge-file`): so a branch that takes the default branch's edit to a frozen
+file, by merge or by rebase, is untouched, and one that keeps its own frozen
+version over that edit is touched (the merge would revert the default branch's
+change unseen). Anything else is touched: an edit, a deletion, a change of the
+file's mode, a conflict resolved to either side, and a file the default branch
+renamed or deleted (a rename counts, so a person accepts it or the freezing step
+freezes again). A rewritten branch, a step blocked before it
 was accounted, an unblock that starts the workflow over and a merge resolved to
 one side cannot hide a change, because nothing depends on the commits' history.
 `frozen_touched` is computed this way when a route asks and when the merge step
 runs; the task keeps the step that was running when a file was first seen
-touched, only to name it in messages. An uncommitted change counts like a
-committed one (it makes the file touched, and is not a write-scope violation).
+touched, only to name it in messages. Both the content at the branch head and the
+uncommitted content in the task's worktree are judged, and a file is touched if
+either fails the rule: an uncommitted restore does not hide a committed change,
+and an uncommitted change counts like a committed one (it is not a write-scope
+violation). The merge judges the commit it lands (the approved one, when a gate
+approved one). A touch is named "noticed after step X": the step running when it
+was seen, not always the step that changed it.
 The step that changed it is not blocked by its write scope for that file; a new
 touch is an `engine.frozen_touched` event and a line in the Activity, and a
 route on the fact can send the task back or to a question:
@@ -1387,20 +1396,27 @@ b.md; touched files stay touched: a.md"). The freezing step's prompt carries
 the touched files with the diff since the freeze (the `{frozen_changes}`
 placeholder; a role template without it gets the text appended), so a task sent
 back to it can judge each change: commit the version it stands by, or leave it
-for a person.
+for a person. Only a step that sets `freeze` is given this; another role gets at
+most the list of frozen files in `{plan}`.
 
 **A person accepts a change.** When a change to a frozen file is right:
 
 ```bash
-foreman task accept-frozen <task> [--path P ...]
+foreman task accept-frozen <task> [--path P ...]            # shows the touched files and the head
+foreman task accept-frozen <task> [--path P ...] --head <sha>   # accepts what that head holds
 ```
 
-(or the API, `POST /api/v1/tasks/<id>/accept-frozen` with `{"paths": [...]}`, or
-Accept on the file in the task page's frozen list) makes the current content of
-the touched files, or of the `--path` ones, what is frozen, recorded with who
+(or the API, `POST /api/v1/tasks/<id>/accept-frozen` with `{"paths": [...],
+"expected_head": "<sha>"}`, or Accept on the file in the task page's frozen list,
+which sends the head it showed) makes the content the branch head holds of the
+touched files, or of the `--path` ones, what is frozen, recorded with who
 and when (an `human.frozen_accepted` event and an Activity line naming the
-files). It does not depend on the head staying where it was, so it survives an
-unblock; a later change is touched again. Unblock a task blocked at the merge
+files). It names the head the person looked at: a branch that moved since is
+refused ("the branch moved since you looked"), so nobody accepts content they
+did not see. A change that is only in the worktree, not committed, is refused
+("commit it first"). Only the frozen record is written, and only if it is as it
+was read, so an acceptance cannot write over the engine. It survives an unblock;
+a later change is touched again. Unblock a task blocked at the merge
 afterwards. This replaces the merge waiver as the way to clear the merge refusal
 for frozen files (a `frozen_files_touched` waiver still clears the commit it
 names).
@@ -1415,7 +1431,10 @@ A workflow is refused when:
   the later role a scope that cannot overlap (`["src/**"]` against
   `["docs/**"]`), or `"none"`, needs no route;
 - a route on `frozen_touched` leads to the merge or a step after it, unless it
-  goes to a human gate: the merge's refusal is not what decides;
+  goes to a human gate: the merge's refusal is not what decides. Walking forward
+  from its target through built-in steps and their routes counts: a route to a
+  test step whose success goes on to the merge is refused, unless an agent step
+  or a human gate comes first;
 - a route on `frozen_touched` is from a step no freezing step can precede.
 
 **The merge refuses a branch where `frozen_touched` holds**, whether or not the

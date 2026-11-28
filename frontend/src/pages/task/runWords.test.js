@@ -31,7 +31,7 @@ describe("what a run recorded, in words", () => {
     expect(sayEntry(entry("engine.files_frozen", { step: "plan", count: 1, files: ["a"], commit: "abc1234def" })).says).toBe("Froze 1 file");
     expect(sayEntry(entry("engine.files_frozen", { step: "plan", count: 0, files: [], commit: "abc1234def" })).says).toBe("Froze again at abc1234");
     expect(sayEntry(entry("engine.frozen_touched", { step: "develop", frozen_step: "plan", count: 2, files: ["a", "b"] }))).toEqual({
-      says: "Changed 2 frozen files, frozen by Plan",
+      says: "Found 2 frozen files changed after the freeze, noticed after Develop",
       body: "a\nb",
       tone: "attention",
     });

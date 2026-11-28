@@ -6,6 +6,7 @@ import sqlite3
 from typing import Any, Sequence
 
 from ..domain.errors import FencedWriteError
+from ..domain.frozen import Frozen
 from ..domain.models import (
     TASK_STATUSES,
     Task,
@@ -127,6 +128,30 @@ class TaskStore(StoreBase):
         if self._write(_write) > 0:
             return True
         return False if self.get_task(task.id) is not None else None
+
+    def frozen_record(self, task_id: str) -> str | None:
+        """The stored text of a task's frozen record, as it is now (``None``: no such task)."""
+
+        row = self._connection.execute("SELECT frozen_json FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        return None if row is None else (row["frozen_json"] or "")
+
+    def replace_frozen(self, task_id: str, *, expected: str | None, frozen: Frozen) -> bool:
+        """Write the frozen record alone, if it is still the text ``expected`` (a compare-and-set).
+
+        A person's acceptance changes nothing else of a task, so it cannot
+        write over what the engine moved meanwhile. Returns False when the
+        record changed since it was read, or the task is cancelled.
+        """
+
+        def _write(connection: sqlite3.Connection) -> int:
+            cursor = connection.execute(
+                "UPDATE tasks SET frozen_json = ? WHERE id = ? AND status != 'cancelled' "
+                "AND COALESCE(frozen_json, '') = ?",
+                (_json_dumps(frozen.as_dict()), task_id, expected or ""),
+            )
+            return cursor.rowcount
+
+        return self._write(_write) > 0
 
     def save_task(self, task: Task) -> Task:
         """Insert or update a task record.
