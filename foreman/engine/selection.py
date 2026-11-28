@@ -156,6 +156,8 @@ class TaskSelector:
         }
         for task in self.store.list_tasks(sprint_id=sprint.id):
             if task.block_requested and task.id not in running:
+                # The cut step's range is checked before the Block is applied.
+                Mutations(self.store, via="engine").settle_requested_block(task)
                 self.store.apply_requested_block(task.id)
 
     def pull_from_backlog(self, project: Project, sprint: Sprint) -> Task | None:

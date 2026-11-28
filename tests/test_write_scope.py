@@ -6,10 +6,13 @@ import subprocess
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from foreman.definitions.roles import RoleLoadError, load_roles, load_role_text, paths_outside_scope
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentExecutionResult
+from foreman.runner.process import EngineShutdown
 from foreman.store import ForemanStore
 
 from engine_support import OrchestratorTestCase, ScriptedAgentExecutor
@@ -231,7 +234,8 @@ class WriteScopeEngineTests(OrchestratorTestCase):
         blocked = store.get_task(task.id)
         self.assertEqual(blocked.status, "blocked")
         self.assertIn("accepts those commits and files and starts the workflow over", blocked.blocked_reason)
-        self.assertIsNotNone(blocked.step_start_head)
+        # The check that blocked it consumed the start.
+        self.assertIsNone(blocked.step_start_head)
         (violation,) = self.violations(store, task)
 
         TaskMutations(store, via="cli").unblock_task(blocked)
@@ -598,3 +602,225 @@ class WriteScopeSmallerFixesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StartHeadAndMergeTests(WriteScopeEngineTests):
+    """The FOR-119 review (repros D and E, FOR-122): a clean merge, and a start head git lost."""
+
+    for _name in [n for n in dir(WriteScopeEngineTests) if n.startswith("test_")]:
+        locals()[_name] = None
+    del _name
+
+    def setUp(self) -> None:
+        super().setUp()
+        # A person's change loads the project's definitions; the test's roles carry the scope.
+        patcher = mock.patch(
+            "foreman.engine.step_start.project_definitions",
+            lambda store, project_id: SimpleNamespace(
+                roles=self.orchestrator.roles, workflows=self.workflows
+            ),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def cut_off_developer(self, files):
+        def developer(repo_path):
+            def run(*, task, prompt, carried_output):
+                self.commit_in(repo_path, task, files)
+                raise EngineShutdown("quota pause / engine stop")
+            return run
+        return developer
+
+    def test_a_cut_off_steps_commit_is_checked_after_a_person_blocks_and_unblocks(self) -> None:
+        from foreman.mutations import Mutations
+
+        store, task, executor = self.run_task(
+            ("*.txt",), self.cut_off_developer({"src/evil.py": "x\n"}), interrupts=(EngineShutdown,)
+        )
+        cut = store.get_task(task.id)
+        self.assertEqual(cut.step_start_step, "develop")
+        blocked = Mutations(store, via="cli").block_task(cut, "let me look")
+        self.assertEqual(blocked.status, "blocked")
+        self.assertIn("src/evil.py", blocked.blocked_reason)
+        Mutations(store, via="cli").unblock_task(store.get_task(task.id))
+
+        def in_scope(*, task, prompt, carried_output):
+            self.commit_in(self.repo_path, task, {"ready.txt": "ok\n"})
+            return AgentExecutionResult(outcome="done", detail="Done.")
+
+        executor.handlers[("developer", 2)] = in_scope
+        executor.handlers[("code_reviewer", 1)] = lambda **_: AgentExecutionResult(outcome="approved", detail="ok")
+        self.again()
+        paths = [p for e in self.violations(store, task) for p in e.payload["paths"]]
+        self.assertIn("src/evil.py", paths, "the cut-off step's out-of-scope commit was never checked")
+
+    def test_a_cut_off_steps_commit_is_checked_when_its_resume_hits_the_step_cap(self) -> None:
+        from foreman.mutations import Mutations
+
+        self.workflows = dict(self.workflows)
+        base = self.workflows["development"]
+        self.workflows["development"] = replace(
+            base,
+            steps=tuple(replace(s, max_visits=1) if s.id == "develop" else s for s in base.steps),
+        )
+        store, task, executor = self.run_task(
+            ("*.txt",), self.cut_off_developer({"src/evil.py": "x\n"}), interrupts=(EngineShutdown,)
+        )
+        self.again()  # the resume: develop is at its cap and the task blocks
+        capped = store.get_task(task.id)
+        self.assertEqual(capped.status, "blocked", capped.blocked_reason)
+        Mutations(store, via="cli").unblock_task(capped)
+
+        def in_scope(*, task, prompt, carried_output):
+            self.commit_in(self.repo_path, task, {"ready.txt": "ok\n"})
+            return AgentExecutionResult(outcome="done", detail="Done.")
+
+        executor.handlers[("developer", 2)] = in_scope
+        executor.handlers[("developer", 3)] = in_scope
+        executor.handlers[("code_reviewer", 1)] = lambda **_: AgentExecutionResult(outcome="approved", detail="ok")
+        self.again()
+        paths = [p for e in self.violations(store, task) for p in e.payload["paths"]]
+        self.assertIn("src/evil.py", paths, "the cut-off attempt's commit escaped through the cap block")
+
+    def test_mark_done_then_reopen_drops_the_start_head(self) -> None:
+        from foreman.mutations import Mutations
+
+        store, task, _ = self.run_task(
+            ("*.txt",), self.cut_off_developer({"ready.txt": "x\n"}), interrupts=(EngineShutdown,)
+        )
+        cut = store.get_task(task.id)
+        self.assertEqual(cut.step_start_step, "develop")
+        done = Mutations(store, via="cli").complete_task(cut, "merged by hand")
+        reopened = Mutations(store, via="cli").reopen_task(done)
+        self.assertIsNone(store.get_task(reopened.id).step_start_head, "a reopened task keeps an old start head")
+
+    def test_a_clean_merge_whose_result_already_holds_mains_change_is_not_blamed(self) -> None:
+        from foreman.repo.git import head_sha, own_commit_paths
+
+        repo_path, _ = self.create_workspace()
+        self.initialize_repo(repo_path)
+        self.write_text(repo_path / "src/x.py", "a\nb\nc\nd\ne\n")
+        self.commit_all(repo_path, "seed")
+        self.git(repo_path, "checkout", "-q", "-b", "feat/x")
+        # An earlier step (scope all) made the same fix main will get, and more.
+        self.write_text(repo_path / "src/x.py", "A\nb\nc\nd\nE\n")
+        self.commit_all(repo_path, "developer: fix and more")
+        before = head_sha(str(repo_path), "HEAD")
+        self.git(repo_path, "checkout", "-q", "main")
+        self.write_text(repo_path / "src/x.py", "A\nb\nc\nd\ne\n")
+        self.commit_all(repo_path, "main: the same fix")
+        self.git(repo_path, "checkout", "-q", "feat/x")
+        self.git(repo_path, "merge", "--no-edit", "main")  # clean
+        after = head_sha(str(repo_path), "HEAD")
+        self.assertEqual(self.git(repo_path, "show", "HEAD:src/x.py").stdout, "A\nb\nc\nd\nE\n")
+        paths = own_commit_paths(str(repo_path), before=before, after=after, default_branch="main")
+        self.assertEqual(paths, [], "a clean merge of main is blamed on the step")
+
+    def merged(self, branch_text: str, merge_text: str | None):
+        """A branch edited ``x.py`` to ``branch_text`` while main changed it; the merge has ``merge_text``."""
+        from foreman.repo.git import head_sha, own_commit_paths
+
+        repo_path, _ = self.create_workspace()
+        self.initialize_repo(repo_path)
+        self.write_text(repo_path / "src/x.py", "a\nb\nc\nd\ne\n")
+        self.commit_all(repo_path, "seed")
+        self.git(repo_path, "checkout", "-q", "-b", "feat/x")
+        self.write_text(repo_path / "src/x.py", branch_text)
+        self.commit_all(repo_path, "developer")
+        before = head_sha(str(repo_path), "HEAD")
+        self.git(repo_path, "checkout", "-q", "main")
+        self.write_text(repo_path / "src/x.py", "a\nb\nc\nd\nE\n")
+        self.commit_all(repo_path, "main change")
+        self.git(repo_path, "checkout", "-q", "feat/x")
+        subprocess.run(["git", "merge", "--no-commit", "--no-ff", "main"], cwd=repo_path, capture_output=True, check=False)
+        self.write_text(repo_path / "src/x.py", merge_text)
+        self.commit_all(repo_path, "Merge main")
+        after = head_sha(str(repo_path), "HEAD")
+        return own_commit_paths(str(repo_path), before=before, after=after, default_branch="main")
+
+    def test_a_conflict_resolved_to_the_branchs_side_is_blamed(self) -> None:
+        # Both sides changed line 5; the result keeps the branch's: main's change is dropped.
+        self.assertEqual(self.merged("a\nb\nc\nd\nX\n", "a\nb\nc\nd\nX\n"), ["src/x.py"])
+
+    def test_a_merge_that_drops_mains_change_without_a_conflict_is_blamed(self) -> None:
+        self.assertEqual(self.merged("A\nb\nc\nd\ne\n", "A\nb\nc\nd\ne\n"), ["src/x.py"])
+
+    def test_an_unknown_start_head_is_a_history_violation(self) -> None:
+        from foreman.engine.write_scope import check_write_scope
+
+        def developer(repo_path):
+            def run(*, task, prompt, carried_output):
+                self.commit_in(repo_path, task, {"ready.txt": "ok\n"})
+                return AgentExecutionResult(outcome="done", detail="Done.")
+            return run
+
+        store, task, _ = self.run_task("all", developer)
+        stored = store.get_task(task.id)
+        role = replace(self.roles["developer"], write_scope=("*.txt",))
+        violation = check_write_scope(
+            str(self.repo_path),
+            role=role,
+            step="develop",
+            branch=stored.branch_name,
+            default_branch="main",
+            before="1" * 40,
+        )
+        self.assertIsNotNone(violation)
+        self.assertEqual(violation.payload["kind"], "history")
+
+
+class SnapshotGapTests(OrchestratorTestCase):
+    """The snapshot of loose files (FOR-122): staged content, big files, nested repositories."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.repo, _ = self.create_workspace()
+        self.initialize_repo(self.repo)
+
+    def test_staging_a_different_version_changes_the_snapshot(self) -> None:
+        from foreman.repo.git import uncommitted_snapshot
+
+        self.write_text(self.repo / "a.txt", "one\n")
+        self.git(self.repo, "add", "a.txt")
+        first = uncommitted_snapshot(str(self.repo))
+        # The worktree content is the same one the index had; only the index changes.
+        self.write_text(self.repo / "a.txt", "two\n")
+        self.git(self.repo, "add", "a.txt")
+        self.write_text(self.repo / "a.txt", "one\n")
+        second = uncommitted_snapshot(str(self.repo))
+        self.assertNotEqual(first["a.txt"], second["a.txt"])
+
+    def test_a_large_file_is_hashed_in_chunks(self) -> None:
+        from foreman.repo import git as repo_git
+
+        self.write_text(self.repo / "big.bin", "x" * 3_000_000)
+        before = repo_git.uncommitted_snapshot(str(self.repo))
+        self.write_text(self.repo / "big.bin", "x" * 2_999_999 + "y")
+        self.assertNotEqual(before["big.bin"], repo_git.uncommitted_snapshot(str(self.repo))["big.bin"])
+
+    def test_a_nested_repository_is_named_not_recorded_as_gone(self) -> None:
+        from foreman.repo.git import NESTED_REPOSITORY, uncommitted_snapshot
+
+        nested = self.repo / "vendor/lib"
+        nested.mkdir(parents=True)
+        self.git(nested, "init", "-q")
+        self.write_text(nested / "f.txt", "x\n")
+        snapshot = uncommitted_snapshot(str(self.repo))
+        self.assertEqual(snapshot, {"vendor/lib/": NESTED_REPOSITORY})
+
+    def test_a_start_without_a_snapshot_blames_no_loose_file(self) -> None:
+        from foreman.engine.write_scope import check_write_scope
+
+        self.write_text(self.repo / "old.py", "left by an earlier step\n")
+        role = replace(self.roles["developer"], write_scope=("*.txt",))
+        found = check_write_scope(
+            str(self.repo), role=role, step="develop", branch="main", default_branch="main",
+            before=None, worktree_path=str(self.repo), dirty_before=None,
+        )
+        self.assertIsNone(found)
+        # With a snapshot, a new file is blamed.
+        found = check_write_scope(
+            str(self.repo), role=role, step="develop", branch="main", default_branch="main",
+            before=None, worktree_path=str(self.repo), dirty_before={},
+        )
+        self.assertIn("old.py", found.reason)

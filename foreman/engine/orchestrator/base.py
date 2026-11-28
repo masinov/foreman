@@ -198,6 +198,7 @@ class OrchestratorBase:
         self.runner = WorkflowRunner(
             store,
             roles=self.roles,
+            workflows=self.workflows,
             records=self.records,
             leases=self.leases,
             tasks=self.tasks,

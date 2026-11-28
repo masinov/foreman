@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -204,7 +204,15 @@ class MutationBase:
             )
         return None
 
-    def _audit(self, task: Task, event_type: str, *, step: str, **payload: object) -> Event:
+    def _audit(
+        self,
+        task: Task,
+        event_type: str,
+        *,
+        step: str,
+        extra: Mapping[str, object] | None = None,
+        **payload: object,
+    ) -> Event:
         """Record who changed a task, on a run that names the surface."""
 
         now = self._now()
@@ -246,6 +254,7 @@ class MutationBase:
                 "by": self.actor,
                 **({"proposal_id": self.proposal_id} if self.proposal_id else {}),
                 **{key: value for key, value in payload.items() if value is not None},
+                **(extra or {}),
             },
         )
         self.store.save_event(event)
