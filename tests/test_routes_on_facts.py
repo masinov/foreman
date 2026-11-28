@@ -207,11 +207,9 @@ class ParsingAndValidationTests(unittest.TestCase):
             message = refusal(ROUTE_PLAN.replace("no_criteria", bad) + ROUTE_DEFAULT + DEVELOP_DEFAULT)
             self.assertIn(repr(bad), message)
 
-    def test_frozen_touched_is_refused_by_name_saying_why(self) -> None:
-        message = refusal(ROUTE_PLAN.replace("no_criteria", "frozen_touched") + ROUTE_DEFAULT + DEVELOP_DEFAULT)
-
-        self.assertIn("frozen_touched", message)
-        self.assertIn("write scope and frozen checks", message)
+    def test_frozen_touched_is_a_fact_usable_with_not(self) -> None:
+        for fact in ("frozen_touched", "not:frozen_touched"):
+            workflow(ROUTE_PLAN.replace("no_criteria", fact) + ROUTE_DEFAULT + DEVELOP)
 
     def test_when_must_be_a_list_of_facts(self) -> None:
         for bad in ('"no_criteria"', "[]", "[1]"):

@@ -67,6 +67,7 @@ class TaskStore(StoreBase):
             "workflow_carried_output = ?",
             "step_visit_counts = ?",
             "step_failures = ?",
+            "frozen_json = ?",
             "completion_evidence_json = ?",
             "started_at = ?",
             "completed_at = ?",
@@ -81,6 +82,7 @@ class TaskStore(StoreBase):
             task.workflow_carried_output,
             _json_dumps(task.step_visit_counts),
             _json_dumps(task.step_failures),
+            _json_dumps(task.frozen.as_dict()),
             _serialize_evidence(getattr(task, "completion_evidence", None)),
             task.started_at,
             task.completed_at,
@@ -138,12 +140,12 @@ class TaskStore(StoreBase):
                     acceptance_criteria, blocked_reason, created_by,
                     depends_on_task_ids, workflow_current_step,
                     workflow_carried_output, step_visit_counts, step_failures, completion_evidence_json,
-                    executor_overrides_json, rests_on_json, labels_json,
+                    executor_overrides_json, rests_on_json, labels_json, frozen_json,
                     source_system, source_ref, source_url, reporter,
                     created_at, started_at, completed_at,
                     paused_at, paused_by, pause_mode, block_requested
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     sprint_id = excluded.sprint_id,
                     project_id = excluded.project_id,
@@ -202,6 +204,7 @@ class TaskStore(StoreBase):
                     _json_dumps(getattr(task, "executor_overrides", {}) or {}),
                     _json_dumps([ref.as_dict() for ref in task.rests_on]),
                     _json_dumps(list(task.labels)),
+                    _json_dumps(task.frozen.as_dict()),
                     getattr(task, "source_system", None),
                     getattr(task, "source_ref", None),
                     getattr(task, "source_url", None),

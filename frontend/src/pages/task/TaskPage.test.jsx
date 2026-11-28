@@ -873,6 +873,26 @@ describe("the documents a task rests on", () => {
     expect(screen.queryByRole("heading", { name: "Rests on" })).toBeNull();
   });
 
+  it("lists the files a step froze, with the commit and the step, and marks one a later step changed", async () => {
+    const frozen = {
+      files: ["docs/plan.md", "checks/a.sh", "checks/b.sh"],
+      commit: "c0ffee1" + "0".repeat(33),
+      step: "plan",
+      touched: [{ path: "docs/plan.md", step: "develop", commit: "d00d123" + "0".repeat(33) }],
+    };
+    const { unmount } = await renderTask(BASE, taskRoutes({ task: taskDetail({ frozen }) }));
+    const section = (await screen.findByRole("heading", { name: "Frozen files" })).closest("section");
+    expect(within(section).getByText(/3 files frozen by Plan at/)).toHaveTextContent("c0ffee1");
+    expect(within(section).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "docs/plan.md changed by Develop",
+      "checks/a.sh",
+      "checks/b.sh",
+    ]);
+    unmount();
+    await renderTask(BASE, taskRoutes({ task: taskDetail({ frozen: { files: [], commit: "", step: "", touched: [] } }) }));
+    expect(screen.queryByRole("heading", { name: "Frozen files" })).toBeNull();
+  });
+
   it("shows the task's labels as one muted line, and marks one the project no longer names", async () => {
     const { unmount } = await renderTask(
       BASE,

@@ -245,6 +245,17 @@ export function sayEntry(entry) {
       return { says: `Nothing follows "${d.outcome}" at ${humanize(d.step)}. The task stopped.`, tone: "failed" };
     case "workflow.route_taken":
       return { says: d.reason || `Took the route to ${humanize(d.to_step)}` };
+    case "engine.files_frozen":
+      return {
+        says: d.count ? `Froze ${plural(d.count, "file")}` : `Froze again at ${shortSha(d.commit)}`,
+        body: (d.files || []).join("\n"),
+      };
+    case "engine.frozen_touched":
+      return {
+        says: `Changed ${plural(d.count, "frozen file")}, frozen by ${humanize(d.frozen_step)}`,
+        body: (d.files || []).join("\n"),
+        tone: "attention",
+      };
     case "workflow.step_visit_reset":
       return { says: `Attempts at ${humanize(d.to_step)} are counted from the start again` };
     case "engine.output_contract_retry":

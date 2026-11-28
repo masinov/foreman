@@ -32,7 +32,7 @@ from ...repo.worktrees import WorktreeError, WorktreeManager
 from ...store import ForemanStore
 from ..repo_facts import merge_facts
 from .base import BuiltinEventRecord, BuiltinExecutorBase, BuiltinResult, _task_worktree
-from .completion import _completion_guard_payload, only_stale
+from .completion import _completion_guard_payload, _frozen_payload, only_stale
 
 
 def _follow_operator_checkout(project: Project, sha: str | None) -> BuiltinEventRecord | None:
@@ -420,7 +420,7 @@ class MergeStep(BuiltinExecutorBase):
                 events=(
                     BuiltinEventRecord(
                         event_type="engine.completion_guard",
-                        payload=_completion_guard_payload(evidence),
+                        payload={**_completion_guard_payload(evidence), **_frozen_payload(task)},
                     ),
                 ),
             )

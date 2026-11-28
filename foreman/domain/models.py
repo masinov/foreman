@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
 from typing import Any, Literal
 
+from .frozen import Frozen
 from .rests_on import DocumentRef
 from .policy import GATE_DECISIONS, POLICY_DECISIONS, POLICY_VALUES, is_valid_value
 
@@ -260,6 +261,9 @@ class Task:
     #: names the labels a task may be given; a task keeps one the project
     #: stops naming (ADR-0041 section 1).
     labels: list[str] = field(default_factory=list)
+    #: The files a freezing step froze, and what changed of them since
+    #: (ADR-0041 section 3). Owned by the engine.
+    frozen: Frozen = field(default_factory=Frozen)
     blocked_reason: str | None = None
     created_by: str = "human"
     depends_on_task_ids: list[str] = field(default_factory=list)

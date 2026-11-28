@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .routes import CHANGE_FACTS, VISITS, FactError, parse_fact, project_route_errors
+from .roles import WriteScope, scopes_may_overlap, write_scope_text
+from .routes import CHANGE_FACTS, FROZEN_TOUCHED, VISITS, FactError, parse_fact, project_route_errors
 from ._toml import TOMLDecodeError, load_toml_file, load_toml_text
 from ..domain.errors import ForemanError
 from ..data import WORKFLOWS_DIR
@@ -49,6 +50,9 @@ class WorkflowStep:
     #: A cap on visits: the task is blocked instead of entering the step a
     #: further time (ADR-0041 section 3). ``None`` is no cap of its own.
     max_visits: int | None = None
+    #: The step freezes the files its own commits changed when it completes
+    #: without an error (ADR-0041 section 3).
+    freeze: bool = False
 
 
 @dataclass(slots=True)
@@ -118,6 +122,7 @@ class WorkflowDefinition:
         *,
         role_outcomes: Mapping[str, Collection[str]] | None = None,
         branch_roles: Collection[str] | None = None,
+        write_scopes: Mapping[str, WriteScope | None] | None = None,
     ) -> list[str]:
         """Validate the workflow definition and return a list of error messages.
 
@@ -125,6 +130,8 @@ class WorkflowDefinition:
         steps using those roles may only transition on declared outcomes.
         ``branch_roles`` are the roles that commit (``run_scope = "branch"``):
         a route that reads what changed must come after one of them.
+        ``write_scopes`` maps role ids to their write scope: a freezing step
+        is checked against the roles of the steps after it.
 
         Validation checks:
         - builtin role steps support listed outcomes
@@ -149,6 +156,7 @@ class WorkflowDefinition:
                 errors.append(f"Transition to unknown step {transition.to_step!r}.")
 
         errors.extend(self._route_errors(step_ids, branch_roles))
+        errors.extend(self._freeze_errors(branch_roles, write_scopes))
 
         # Group transitions by from_step for coverage checks
         outgoing: dict[str, list[WorkflowTransition]] = {}
@@ -273,6 +281,81 @@ class WorkflowDefinition:
                         "default branch, so nothing reads as changed and the fact never holds."
                     )
         return errors
+
+    def _freeze_errors(
+        self,
+        branch_roles: Collection[str] | None,
+        write_scopes: Mapping[str, WriteScope | None] | None,
+    ) -> list[str]:
+        """What is wrong with the steps that freeze (ADR-0041 section 3).
+
+        A freezing step is an agent step that commits. A step after it whose
+        role may change what the freezing role may (its write scope is ``all``
+        or overlaps; a role that declares none is not checked, so it counts
+        as ``all``) needs a route on ``frozen_touched``, or a change to a
+        frozen file would go on to the merge with nothing deciding what to do.
+        """
+
+        errors: list[str] = []
+        freezing = [step for step in self.steps if step.freeze]
+        for step in freezing:
+            if step.role.startswith("_builtin:"):
+                errors.append(
+                    f"Step {step.id!r} sets `freeze`, but its role {step.role!r} is not an agent: "
+                    "only a step whose role commits can freeze what it committed."
+                )
+            elif branch_roles is not None and step.role not in set(branch_roles):
+                errors.append(
+                    f"Step {step.id!r} sets `freeze`, but its role {step.role!r} does not commit "
+                    "(run_scope = \"branch\" and a tool that changes a file): nothing would be frozen."
+                )
+        if write_scopes is None:
+            return errors
+        committing = set(branch_roles) if branch_roles is not None else None
+        routed = {
+            transition.from_step
+            for transition in self.transitions
+            if any(_is_frozen_touched(text) for text in transition.when)
+        }
+        for freezer in freezing:
+            if freezer.role.startswith("_builtin:"):
+                continue
+            frozen_scope = write_scopes.get(freezer.role)
+            unrouted: list[str] = []
+            for later in self._steps_after(freezer.id):
+                if later.id in routed:
+                    continue
+                if later.role.startswith("_builtin:") or later.role not in write_scopes:
+                    continue
+                if committing is not None and later.role not in committing:
+                    continue
+                if scopes_may_overlap(write_scopes[later.role], frozen_scope):
+                    unrouted.append(later.id)
+            if unrouted:
+                names = ", ".join(repr(step) for step in unrouted)
+                scope = "any file" if frozen_scope in (None, "all") else write_scope_text(frozen_scope)
+                errors.append(
+                    f"Step {freezer.id!r} freezes what it commits ({scope}), and the later step(s) "
+                    f"{names} have a role whose write scope can cover it, but the workflow has no "
+                    f"route with `when = [\"frozen_touched\"]` from {'it' if len(unrouted) == 1 else 'them'}: "
+                    "a change to a frozen file would reach the merge with nothing deciding. Add a "
+                    "route on frozen_touched from each, to send the task back or to a question "
+                    "(`ask`), or narrow the role's write_scope."
+                )
+        return errors
+
+    def _steps_after(self, step_id: str) -> list[WorkflowStep]:
+        """The steps a task can reach from ``step_id``, in the file's order (not itself)."""
+
+        reached: set[str] = set()
+        queue = [step_id]
+        while queue:
+            here = queue.pop()
+            for transition in self.transitions:
+                if transition.from_step == here and transition.to_step not in reached:
+                    reached.add(transition.to_step)
+                    queue.append(transition.to_step)
+        return [step for step in self.steps if step.id in reached and step.id != step_id]
 
     def _route_steps_loop(self) -> list[str]:
         """A cycle made only of ``_builtin:route`` steps, as a path, or [] when there is none."""
@@ -484,6 +567,16 @@ class WorkflowDefinition:
         )
 
 
+def _is_frozen_touched(text: object) -> bool:
+    """Whether a fact says ``frozen_touched``, not negated (``not:`` is the other way round)."""
+
+    try:
+        fact = parse_fact(text)
+    except FactError:
+        return False
+    return fact.kind == FROZEN_TOUCHED and not fact.negated
+
+
 GATE_POLICIES: tuple[str, ...] = ("merge_approval", "plan_approval")
 
 
@@ -521,6 +614,16 @@ def _optional_max_visits(step_data: Mapping[str, Any], workflow_path: Path) -> i
     return value
 
 
+def _optional_freeze(step_data: Mapping[str, Any], workflow_path: Path) -> bool:
+    value = step_data.get("freeze", False)
+    if not isinstance(value, bool):
+        raise WorkflowLoadError(
+            f"{workflow_path}: step {step_data.get('id')!r}: freeze must be true or false, "
+            f"got {value!r}."
+        )
+    return value
+
+
 def default_workflows_dir() -> Path:
     """Return the shipped workflows directory."""
 
@@ -533,6 +636,7 @@ def load_workflow(
     available_role_ids: Collection[str] | None = None,
     role_outcomes: Mapping[str, Collection[str]] | None = None,
     branch_roles: Collection[str] | None = None,
+    write_scopes: Mapping[str, WriteScope | None] | None = None,
 ) -> WorkflowDefinition:
     """Load one workflow definition from disk."""
 
@@ -543,6 +647,7 @@ def load_workflow(
         available_role_ids=available_role_ids,
         role_outcomes=role_outcomes,
         branch_roles=branch_roles,
+        write_scopes=write_scopes,
     )
 
 
@@ -553,6 +658,7 @@ def load_workflow_text(
     available_role_ids: Collection[str] | None = None,
     role_outcomes: Mapping[str, Collection[str]] | None = None,
     branch_roles: Collection[str] | None = None,
+    write_scopes: Mapping[str, WriteScope | None] | None = None,
 ) -> WorkflowDefinition:
     """Load one workflow definition from TOML text; ``source`` names it in errors."""
 
@@ -566,6 +672,7 @@ def load_workflow_text(
         available_role_ids=available_role_ids,
         role_outcomes=role_outcomes,
         branch_roles=branch_roles,
+        write_scopes=write_scopes,
     )
 
 
@@ -576,6 +683,7 @@ def parse_workflow(
     available_role_ids: Collection[str] | None = None,
     role_outcomes: Mapping[str, Collection[str]] | None = None,
     branch_roles: Collection[str] | None = None,
+    write_scopes: Mapping[str, WriteScope | None] | None = None,
 ) -> WorkflowDefinition:
     """Build one workflow definition from decoded TOML."""
 
@@ -602,6 +710,7 @@ def parse_workflow(
             role=_require_string(step_data, "role", workflow_path),
             policy=_optional_policy(step_data, workflow_path),
             max_visits=_optional_max_visits(step_data, workflow_path),
+            freeze=_optional_freeze(step_data, workflow_path),
         )
         for step_data in steps_data
     )
@@ -686,7 +795,9 @@ def parse_workflow(
         source_path=workflow_path,
     )
 
-    validation_errors = definition.validate(role_outcomes=role_outcomes, branch_roles=branch_roles)
+    validation_errors = definition.validate(
+        role_outcomes=role_outcomes, branch_roles=branch_roles, write_scopes=write_scopes
+    )
     if validation_errors:
         raise WorkflowLoadError(
             f"{workflow_path}: validation errors: {'; '.join(validation_errors)}"
@@ -701,6 +812,7 @@ def load_workflows(
     available_role_ids: Collection[str] | None = None,
     role_outcomes: Mapping[str, Collection[str]] | None = None,
     branch_roles: Collection[str] | None = None,
+    write_scopes: Mapping[str, WriteScope | None] | None = None,
 ) -> dict[str, WorkflowDefinition]:
     """Load all workflow definitions from one directory."""
 

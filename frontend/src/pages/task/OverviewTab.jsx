@@ -16,6 +16,7 @@ import { Spend } from "../../ui/Spend";
 import { useProjectEngine } from "../shared/useProjectEngine";
 import { stageOf } from "../sprint/taskStage";
 import { Overrides } from "./Overrides";
+import { FrozenFiles } from "./FrozenFiles";
 import { RestsOn } from "./RestsOn";
 import { filedBy, stepRows, whoDecides } from "./taskWords";
 
@@ -260,6 +261,7 @@ export function OverviewTab({ task, changed }) {
         <Steps task={task} workflow={workflow} />
         <Filed task={task} />
         <RestsOn task={task} onChanged={changed} />
+        <FrozenFiles task={task} />
       </div>
       <aside className="page-overview__aside" aria-label="Details and overrides">
         <Details task={task} workflow={workflow} />

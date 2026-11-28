@@ -400,9 +400,8 @@ to = "develop"                  # no `when`: the default
 - The facts are written `label:<name>`, `no_criteria`, `changed:<group>`,
   `changed_only:<group>[,<group>]` and `visits:<step>>=<n>`, matched by
   these forms and nothing else. `not:` before a fact holds when the fact does
-  not (`not:label:ui`). `frozen_touched` comes with write scope and frozen
-  checks (ADR-0040 build item 8); until then the validator refuses it by name,
-  saying so.
+  not (`not:label:ui`). `frozen_touched` is a fact too, with `freeze` on a
+  step (ADR-0040 build item 8).
 - What a change is: the paths changed between the merge base of the task's
   branch with the default branch and the branch's head. A task with no branch
   has changed nothing; `changed_only` is false for a change that touched

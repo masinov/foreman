@@ -9,7 +9,8 @@ are no expressions:
 - ``changed:<group>``: a changed path is in the path group,
 - ``changed_only:<group>[,<group>]``: every changed path is in one of the groups,
 - ``visits:<step>>=<n>``: the step has been visited ``n`` times or more,
-- ``frozen_touched``: not yet (write scope and frozen checks, ADR-0040 item 8).
+- ``frozen_touched``: after a step froze files (``freeze = true``), a later step's own
+  commits changed one of them (ADR-0041 section 3).
 
 A fact prefixed ``not:`` holds when the fact does not. This module parses a
 fact, says it in words, and checks a workflow's routes against what a project
@@ -37,7 +38,7 @@ CHANGE_FACTS: frozenset[str] = frozenset({CHANGED, CHANGED_ONLY})
 
 FACT_FORMS = (
     "label:<name>, no_criteria, changed:<group>, changed_only:<group>[,<group>], "
-    "visits:<step>>=<n>"
+    "visits:<step>>=<n>, frozen_touched"
 )
 
 _VISITS = re.compile(r"(?P<step>[^\s>]+)>=(?P<count>\d+)")
@@ -71,10 +72,7 @@ def parse_fact(text: object) -> Fact:
             raise FactError(f"Fact {original!r}: 'not:' is used once.")
     kind, _, argument = body.partition(":")
     if kind == FROZEN_TOUCHED and not argument:
-        raise FactError(
-            f"Fact {original!r} is not available yet: it needs write scope and frozen "
-            "checks (ADR-0040 build item 8), which Foreman does not have."
-        )
+        return Fact(original, FROZEN_TOUCHED, negated)
     if kind == NO_CRITERIA and not argument:
         return Fact(original, NO_CRITERIA, negated)
     try:
@@ -116,6 +114,8 @@ def fact_words(fact: Fact) -> str:
         return f"{names} not changed" if no else f"{names} changed"
     if fact.kind == CHANGED_ONLY:
         return f"not only {names} changed" if no else f"only {names} changed"
+    if fact.kind == FROZEN_TOUCHED:
+        return "no frozen file changed" if no else "a frozen file changed"
     if fact.kind == VISITS:
         return (
             f"{names} visited fewer than {fact.count} times"

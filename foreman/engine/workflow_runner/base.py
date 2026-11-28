@@ -43,6 +43,7 @@ from ..signals import SignalHandler
 from ..step_failures import step_cap_reason
 from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
+from ..frozen import needs_head, settle_frozen
 from ..write_scope import branch_head, check_write_scope, needs_check
 
 
@@ -362,8 +363,14 @@ class WorkflowRunnerBase:
                 else None
             )
             checks_scope = needs_check(scoped_role)
+            # The same head is where a freeze, or a change to a frozen file, is counted from.
+            tracks_frozen = uses_task_tree and not step_def.role.startswith("_builtin:") and needs_head(
+                current_task, freezes=step_def.freeze
+            )
             scope_before = (
-                branch_head(project.repo_path, current_task.branch_name) if checks_scope else None
+                branch_head(project.repo_path, current_task.branch_name)
+                if checks_scope or tracks_frozen
+                else None
             )
 
             # A step's own cap is checked first, before the step is entered
@@ -523,6 +530,7 @@ class WorkflowRunnerBase:
                     branch=current_task.branch_name,
                     default_branch=default_branch,
                     before=scope_before,
+                    exempt=current_task.frozen.files,
                 )
                 if violation is not None:
                     # The step's resume point stays: unblocking runs it again.
@@ -534,6 +542,30 @@ class WorkflowRunnerBase:
                         payload=violation.payload,
                     )
                     break
+
+            if tracks_frozen and current_task.branch_name:
+                # After the write-scope check: a step that was blocked there
+                # froze nothing. The change is stored before a route is chosen,
+                # so a route on ``frozen_touched`` sees it.
+                changed = settle_frozen(
+                    project.repo_path,
+                    current_task,
+                    step=current_step,
+                    freezes=step_def.freeze,
+                    outcome=outcome,
+                    before=scope_before,
+                    default_branch=default_branch,
+                )
+                if changed is not None:
+                    # A line of its own in the Activity, as a route taken is.
+                    recorded = self.records.create_system_run(
+                        current_task, workflow_step=current_step, outcome="success", detail=changed.line
+                    )
+                    self.records.emit_event(
+                        recorded, changed.event_type, {**changed.payload, "reason": changed.line}
+                    )
+                if changed is not None or step_def.freeze:
+                    self.tasks.save(current_task)
 
             if outcome == ASK:
                 # The step asked a person: the task waits, and the step runs

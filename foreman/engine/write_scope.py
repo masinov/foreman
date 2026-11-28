@@ -7,6 +7,7 @@ the ones outside the scope blocks the task, as the branch-leak check does.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from ..definitions.roles import RoleDefinition, paths_outside_scope, write_scope_text
@@ -46,11 +47,14 @@ def check_write_scope(
     branch: str,
     default_branch: str,
     before: str | None,
+    exempt: Collection[str] = (),
 ) -> WriteScopeViolation | None:
     """What the step's own commits changed outside ``role``'s write scope, if anything.
 
-    ``before`` is the branch head when the step began. Raises ``GitError``
-    when git cannot list the commits' paths.
+    ``before`` is the branch head when the step began. ``exempt`` are paths
+    the scope does not judge: the task's frozen files, whose change is
+    ``frozen_touched`` instead (ADR-0041 section 3). Raises ``GitError`` when
+    git cannot list the commits' paths.
     """
 
     scope = role.write_scope
@@ -62,7 +66,8 @@ def check_write_scope(
     changed = own_commit_paths(
         repo_path, before=before, after=after, default_branch=default_branch
     )
-    outside = paths_outside_scope(scope, changed)
+    skipped = set(exempt)
+    outside = paths_outside_scope(scope, [path for path in changed if path not in skipped])
     if not outside:
         return None
     shown = ", ".join(outside[:REASON_PATHS])

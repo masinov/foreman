@@ -900,9 +900,13 @@ default, and every step and trigger that has routes needs exactly one.
 other expressions. A change is the paths changed between the merge base of the
 task's branch with the default branch and the branch's head; a rename counts
 as both its paths (moving code out of `src` into `docs` is not "only docs
-changed"). `frozen_touched`
-is not available yet (it comes with write scope and frozen checks) and is
-refused by name.
+changed").
+
+| Fact | Holds when |
+|---|---|
+| `frozen_touched` | after a step froze files (`freeze = true`, below), a later step's own commits changed one of them |
+
+`frozen_touched` is a fact like the others and can be used with `not:`.
 
 `_builtin:route` is a step with no agent whose outcome is always `go`, so a
 workflow can choose a path before any agent has run:
@@ -1188,6 +1192,70 @@ a line for it. Look at the commits, then clear the block as any other, with
 step's committed work is checked, not files it left uncommitted. The shipped
 `developer` is `"all"`, and the four reviewers (`code_reviewer`,
 `triage_reviewer`, `frontier_reviewer`, `security_reviewer`) are `"none"`.
+
+### Freezing what a step committed
+
+A workflow step may set `freeze = true`. Only a step whose role commits can
+(an agent role with `run_scope = "branch"` and a tool that changes a file).
+
+```toml
+[[steps]]
+id = "plan"
+role = "planner"
+freeze = true
+```
+
+When a freezing step ends with any outcome but `error`, the files its own
+commits added or changed (renames count both paths; the same list the write
+scope check uses) are frozen for the task, kept on the task with the commit
+they were frozen at. A step that is blocked by its write scope, or ends in
+`error`, freezes nothing. A later visit of the same step freezes again: its
+files join the frozen set, the commit moves to the new head, and the changes
+other steps made to frozen files before it are let go (the step that froze
+them has seen them). Each freeze is an `engine.files_frozen` event and a line
+in the task's Activity ("Froze 3 files"); the task page's Overview lists the
+frozen files, the step and the commit, in a muted list.
+
+`frozen_touched` holds when, after the freeze, a step's own commits changed a
+frozen file. A change that comes from the default branch (the engine's branch
+refresh, or a merge of the default branch the agent made) does not count. The
+step that changed it is not blocked by its write scope for that file; the
+change is an `engine.frozen_touched` event and a line in the Activity, and a
+route on the fact can send the task back or to a question:
+
+```toml
+[[transitions]]
+from = "develop"
+trigger = "completion:done"
+to = "plan"
+when = ["frozen_touched"]
+
+[[transitions]]
+from = "develop"
+trigger = "completion:done"
+to = "test"
+```
+
+A workflow is refused when a step after a freezing step has a role whose write
+scope can cover the freezing role's scope (`"all"`, a role that declares none,
+or patterns that may overlap) and the workflow has no route on `frozen_touched`
+from that step. The message names the steps. Giving the later role a scope
+that cannot overlap (`["src/**"]` against `["docs/**"]`), or `"none"`, needs no
+route.
+
+**The merge refuses a branch where `frozen_touched` holds**, as it refuses one
+without completion proof: the task is blocked at the merge with the files and
+the step that changed them named (`engine.completion_guard`, with the touched
+files in the event). To clear it, send the task back to the step that froze
+them (its next freeze lets the change go), or, when the change is right, waive
+the check for the branch's current commit the way other merge checks are
+waived (section 14) and unblock the task:
+
+```bash
+foreman waive-merge <task-id> --project <project> --type frozen_files_touched --reason "why"
+```
+
+The waiver names the commit: a later commit is refused again.
 
 ### Moving up a role's models
 
@@ -1553,7 +1621,8 @@ The dashboard exposes the same via `POST /api/tasks/{id}/approve|deny` and the
 gates endpoints.
 
 **Merge waivers** let a human override a *criteria-based* completion-guard block
-(missing/incomplete criteria, or docs-only-on-impl-task) — but never a
+(missing/incomplete criteria, docs-only-on-impl-task), or a merge refused for
+a frozen file a later step changed (`--type frozen_files_touched`), but never a
 test-failure or reviewer-denial block:
 
 ```bash
