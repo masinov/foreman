@@ -18,7 +18,7 @@ from ...repo.context import (
 from ..branch_sync import (
     context_mirror_dirs,
 )
-from ..write_scope import WriteScopeViolation, check_write_scope, needs_check
+from ...history.step_start import account_for_step_start, record_account, with_reason
 from ..errors import (
     OrchestratorError,
 )
@@ -53,12 +53,14 @@ class TaskRun(OrchestratorBase):
             self.leases.release(task, project)
 
         workflow_step = task.workflow_current_step or "orchestrator"
-        violation = self._cut_off_step_violation(project, task)
-        # Whatever the step did is accounted for now, or accepted by the
-        # person who unblocks; the next visit starts from its own head.
-        task.clear_step_start()
-        if violation is not None:
-            reason = f"{reason} {violation.reason}"
+        self.use_project_definitions(project.id) if project is not None else None
+        # Whatever the step did is accounted for now (or the block says it
+        # could not be): a stored start is never dropped unchecked.
+        account = account_for_step_start(
+            self.store, project, task, roles=self.roles, workflows=self.workflows
+        )
+        if account is not None:
+            reason = with_reason(reason, account) or reason
         if task.status not in {"done", "cancelled"}:
             task.status = "blocked"
             task.blocked_reason = reason
@@ -70,44 +72,9 @@ class TaskRun(OrchestratorBase):
             detail=reason,
             attention_trigger=attention_trigger,
         )
-        if violation is not None:
-            # The block names the commits the cut-off step made, so they are
-            # not lost: ``detail`` is the block's reason, as for any violation.
-            self.records.emit_event(
-                run, "engine.write_scope_violation", {**violation.payload, "detail": reason}
-            )
+        if account is not None:
+            record_account(self.records, task, run, account, reason)
         return task
-
-    def _cut_off_step_violation(self, project: Project | None, task: Task) -> WriteScopeViolation | None:
-        """What a scoped step did outside its role's write scope before an error cut it off.
-
-        ``None`` when the task has no noted step start, the step's role has no
-        scope, or git cannot say (the block for the error stands on its own).
-        """
-
-        step = task.step_start_step
-        if project is None or step is None or task.step_start_head is None or not task.branch_name:
-            return None
-        try:
-            self.use_project_definitions(project.id)
-            workflow = self.workflows.get(project.workflow_id)
-            step_def = workflow.get_step(step) if workflow is not None else None
-            role = self.roles.get(step_def.role) if step_def is not None else None
-            if role is None or not needs_check(role):
-                return None
-            return check_write_scope(
-                project.repo_path,
-                role=role,
-                step=step,
-                branch=task.branch_name,
-                default_branch=project.default_branch,
-                before=task.step_start_head or None,
-                worktree_path=task.worktree_path,
-                dirty_before=task.step_start_dirty,
-                exempt=task.frozen.files,
-            )
-        except Exception:  # noqa: BLE001 - the error block must not fail on a failed check
-            return None
 
     def release_task(self, task_id: str) -> None:
         """Drop this engine's lease on one task without changing its status.

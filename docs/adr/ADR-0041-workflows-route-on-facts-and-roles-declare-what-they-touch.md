@@ -445,15 +445,24 @@ role's write scope. It means this, decided here (Claude, 2026-11-28):
   edit made inside the merge counts (FOR-117). A merge of the default branch
   that keeps none of its change to a path (`-s ours`, a conflict resolved to the
   branch's side) counts that path, since merging the branch back would revert
-  the change; a rename counts its source path even when a later commit edits
+  the change: the result differs from git's clean three-way merge of the file
+  (or the merge conflicts and the result is the first parent's), so a branch
+  that already held the change is not blamed (FOR-122); a rename counts its source path even when a later commit edits
   the destination (FOR-119).
 - The head the step began at is stored on the task (`step_start_step`,
   `step_start_head`, and `step_start_dirty`, the uncommitted files with a hash
   of each) right before the step runs. It is cleared once the step's checks have
-  run, and wherever the resume point is cleared (every block and unblock), so a
-  step that is cut off is checked from it when it runs again but a later,
-  unrelated visit never reuses it. An error that blocks a cut-off step runs the
-  check at that block. A branch that no longer holds that head (a reset, an
+  run, so a step that is cut off is checked from it when it runs again but a
+  later, unrelated visit never reuses it. **A stored start is never dropped
+  unchecked** (FOR-122): wherever Foreman would clear one that no check has
+  consumed (a person's Block, a cap, limit or models-exhausted block, a Block
+  that waited for the step, an unblock, a cancel, a mark done, a reopen, the
+  block for an error) it first runs the step's checks on that range, the write
+  scope and the freeze accounting (`settle_frozen`). A finding blocks the task
+  with its reason added to any other (a cancel, mark done or reopen is refused,
+  the task blocked); a check that cannot run blocks the task saying so and keeps
+  the start. An unknown start head (reset, then garbage collected) is reported as
+  a rewrite of history. A branch that no longer holds that head (a reset, an
   amend, a rebase) blocks the task with its own reason, since the step's commits
   cannot be told. Out-of-scope paths the step left uncommitted in the task's
   worktree (untracked included, ignored not) block it the same way: only files

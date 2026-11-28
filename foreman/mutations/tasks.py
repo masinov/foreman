@@ -25,6 +25,7 @@ from ..domain.models import (
 from ..domain.frozen import FROZEN_ACCEPTED_EVENT
 from ..repo import rests_on as rests_on_repo
 from ..repo.frozen import accept_frozen as accept_frozen_files
+from ..history.step_start import StartAccount, account_for_step_start, with_reason
 from ..repo.git import GitError
 from .backlog import PLANNABLE_SPRINT_STATUSES
 from .base import _RESOLVED_TASK_STATUSES, MutationBase, MutationError, slug_id
@@ -137,11 +138,77 @@ class TaskMutations(MutationBase):
         # read as a gate waiting for a decision.
         task.workflow_current_step = None
         task.workflow_carried_output = None
-        task.clear_step_start()
+        # What a cut-off step did is checked before its start goes; what the
+        # check finds is added to the person's reason.
+        found = self._account_step_start(task)
+        if found is not None:
+            task.blocked_reason = reason = f"{reason} {found}"
         self.store.save_task(task)
         self.store.clear_task_hold(task.id)
         self._audit(task, "human.task_blocked", step="block", from_status=from_status, reason=reason)
         return self.store.get_task(task.id) or task
+
+    def _account_step_start(self, task: Task) -> str | None:
+        """Run the checks of a cut-off step's range before its start is dropped.
+
+        A stored step start is never dropped unchecked (ADR-0041 section 5):
+        the write-scope check and the freeze accounting run on the range, what
+        they find is recorded on the task, and the reason is returned. ``None``
+        when the task has no start or the range is clean. ``task`` is changed
+        in place (the start is gone unless a check could not run); the caller
+        saves it and blocks the task with the reason.
+        """
+
+        if task.step_start_step is None:
+            return None
+        step = task.step_start_step
+        project = self.store.get_project(task.project_id)
+        account = account_for_step_start(self.store, project, task)
+        if account is None:
+            return None
+        # ``save_task`` does not write the frozen files, the engine's own state does.
+        self.store.update_task_engine_state(task)
+        for event_type, payload in account.events:
+            self._audit(
+                task,
+                event_type,
+                step=step,
+                extra={**payload, "detail": account.reason},
+            )
+        for change in account.recorded:
+            self._audit(
+                task, change.event_type, step=step, extra={**change.payload, "reason": change.line}
+            )
+        return account.reason
+
+    def _refuse_unchecked_start(self, task: Task, reason: str, verb: str) -> None:
+        """Block the task with what the check of its cut-off step found, and refuse ``verb``."""
+
+        task.status = "blocked"
+        task.blocked_reason = with_reason(task.blocked_reason, StartAccount(reason=reason))
+        task.completed_at = None
+        task.workflow_current_step = None
+        task.workflow_carried_output = None
+        self.store.save_task(task)
+        self.store.clear_task_hold(task.id)
+        raise MutationError(f"Task {task.id} was blocked, not {verb}: {reason}")
+
+    def settle_requested_block(self, task: Task) -> None:
+        """Check a cut-off step's range before a Block that waited for it is applied.
+
+        The reason of the waiting Block gets what the checks found added to it.
+        """
+
+        fresh = self.store.get_task(task.id)
+        if fresh is None or not fresh.block_requested:
+            return
+        reason = self._account_step_start(fresh)
+        if fresh.step_start_step is None or reason is not None:
+            self.store.save_task(fresh)
+        if reason is not None:
+            self.store.request_task_block(
+                fresh.id, reason=with_reason(fresh.block_requested, StartAccount(reason=reason)) or reason
+            )
 
     def _write_scope_block(self, task: Task) -> dict[str, object] | None:
         """The payload of the write-scope violation that blocks a task, or None.
@@ -211,7 +278,13 @@ class TaskMutations(MutationBase):
         # cut off any more, so a later visit starts from its own head. What a
         # write-scope block named is accepted: the files left loose now are in
         # the snapshot the next step starts from.
-        task.clear_step_start()
+        found = self._account_step_start(task)
+        if found is not None:
+            # The checks found something (or could not run): the task stays
+            # blocked, with that added to its reason; unblocking again accepts it.
+            task.blocked_reason = with_reason(reason, StartAccount(reason=found))
+            self.store.save_task(task)
+            return self.store.get_task(task.id) or task
         task.status = "todo"
         task.blocked_reason = None
         if capped is not None:
@@ -300,6 +373,9 @@ class TaskMutations(MutationBase):
         if task.status == "cancelled":
             return TaskRemoval(task=task, changed=False)
         self._refuse_if_running(task, "cancel")
+        found = self._account_step_start(task)
+        if found is not None:
+            self._refuse_unchecked_start(task, found, "cancelled")
         from_status = task.status
         task.status = "cancelled"
         task.blocked_reason = None
@@ -333,6 +409,9 @@ class TaskMutations(MutationBase):
                 "or decline it."
             )
         self._refuse_if_running(task, "mark done")
+        found = self._account_step_start(task)
+        if found is not None:
+            self._refuse_unchecked_start(task, found, "marked done")
         from_status = task.status
         from_step = task.workflow_current_step
         task.status = "done"
@@ -370,6 +449,9 @@ class TaskMutations(MutationBase):
                 f"Sprint '{sprint.title}' is {sprint.status}, so nothing in it runs "
                 "again. File a new task for the remaining work."
             )
+        found = self._account_step_start(task)
+        if found is not None:
+            self._refuse_unchecked_start(task, found, "reopened")
         from_status = task.status
         task.status = "todo"
         task.blocked_reason = None

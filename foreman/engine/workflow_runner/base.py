@@ -44,9 +44,10 @@ from ..signals import SignalHandler
 from ..step_failures import step_cap_reason
 from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
-from ..frozen import needs_head, settle_frozen
+from ...history.frozen import needs_head, settle_frozen
+from ...history.step_start import account_for_step_start, record_account, with_reason
 from ..plan import PLAN_EVENT, apply_plan, plan_decision, plan_fields, plan_problems
-from ..write_scope import NO_WORKTREE_SCOPES, branch_head, check_write_scope, needs_check
+from ...history.write_scope import NO_WORKTREE_SCOPES, branch_head, check_write_scope, needs_check
 
 
 class WorkflowRunnerBase:
@@ -57,6 +58,7 @@ class WorkflowRunnerBase:
         store: ForemanStore,
         *,
         roles: Mapping[str, RoleDefinition],
+        workflows: Mapping[str, WorkflowDefinition],
         records: RunRecords,
         leases: TaskLeases,
         tasks: TaskWrites,
@@ -71,6 +73,7 @@ class WorkflowRunnerBase:
     ) -> None:
         self.store = store
         self.roles = roles
+        self.workflows = workflows
         self.records = records
         self.leases = leases
         self.tasks = tasks
@@ -531,6 +534,7 @@ class WorkflowRunnerBase:
                         "commits": list(leaked_commits[:20]),
                     },
                     clear_resume_point=True,
+                    step_ran=True,
                 )
                 break
 
@@ -556,6 +560,7 @@ class WorkflowRunnerBase:
                         detail=violation.reason,
                         event_type="engine.write_scope_violation",
                         payload=violation.payload,
+                        start_checked=True,
                     )
                     break
 
@@ -580,6 +585,7 @@ class WorkflowRunnerBase:
                         detail=reason,
                         event_type="engine.plan_refused",
                         payload={"problems": problems, "plan_run_id": run.id},
+                        step_ran=True,
                     )
                     break
             if tracks_frozen and current_task.branch_name:
@@ -682,6 +688,7 @@ class WorkflowRunnerBase:
         visit counted, so Resume (or Unblock) carries on from there.
         """
 
+        self._settle_requested_block(project, task)
         reason = self.store.apply_requested_block(task.id)
         if reason is not None:
             self.leases.release(task, project)
@@ -705,14 +712,37 @@ class WorkflowRunnerBase:
         payload: dict[str, Any],
         attention_trigger: str | None = None,
         clear_resume_point: bool = False,
+        start_checked: bool = False,
+        step_ran: bool = False,
     ) -> None:
         """Park a task as blocked at a step, with a system run saying why.
 
         ``clear_resume_point`` is for a state the task cannot simply be
         resumed from (its branch or worktree is wrong); a limit leaves the
         resume point so raising the limit lets the task carry on.
+
+        A stored step start is never dropped unchecked: whatever the reason,
+        a start that no check has consumed (a step that was cut off) has its
+        checks run first, and what they find is added to the reason.
+        ``start_checked`` is for the block of the write-scope check itself,
+        which has just run them. ``step_ran`` is for a block of a step that
+        ended and was refused (a leak, a refused plan): it freezes nothing.
         """
 
+        account = None
+        if start_checked:
+            task.clear_step_start()
+        else:
+            account = account_for_step_start(
+                self.store,
+                self.store.get_project(task.project_id),
+                task,
+                roles=self.roles,
+                workflows=self.workflows,
+                freeze=not step_ran,
+            )
+            if account is not None:
+                detail = with_reason(detail, account) or detail
         run = self.records.create_system_run(
             task,
             workflow_step=step,
@@ -721,14 +751,34 @@ class WorkflowRunnerBase:
             attention_trigger=attention_trigger,
         )
         self.records.emit_event(run, event_type, payload)
+        if account is not None:
+            record_account(self.records, task, run, account, detail)
         task.status = "blocked"
         task.blocked_reason = detail
         if clear_resume_point:
             task.workflow_current_step = None
             task.workflow_carried_output = None
-            # The workflow starts over from here, not from this step.
-            task.clear_step_start()
         self.tasks.save(task)
+
+    def _settle_requested_block(self, project: Project, task: Task) -> None:
+        """Check a cut-off step's range before a waiting Block is applied (never dropped unchecked)."""
+
+        fresh = self.store.get_task(task.id)
+        if fresh is None or not fresh.block_requested:
+            return
+        step = fresh.step_start_step or fresh.workflow_current_step or "orchestrator"
+        account = account_for_step_start(
+            self.store, project, fresh, roles=self.roles, workflows=self.workflows
+        )
+        if account is None:
+            return
+        reason = with_reason(fresh.block_requested, account) or fresh.block_requested
+        self.tasks.save(fresh)
+        self.store.request_task_block(fresh.id, reason=reason)
+        run = self.records.create_system_run(
+            fresh, workflow_step=step, outcome="blocked", detail=reason
+        )
+        record_account(self.records, fresh, run, account, reason)
 
     def _note_step_start(
         self, project: Project, task: Task, step: str, scoped: RoleDefinition | None
@@ -742,15 +792,22 @@ class WorkflowRunnerBase:
         worktree, its uncommitted files with their hashes.
         """
 
+        takes_snapshot = (
+            scoped is not None
+            and bool(task.worktree_path)
+            and scoped.run_scope not in NO_WORKTREE_SCOPES
+        )
         if task.step_start_step == step and task.step_start_head is not None:
+            if task.step_start_dirty is None and takes_snapshot:
+                # A start noted before snapshots existed, or while the role had
+                # no scope: the loose files now are the ones it starts with, not
+                # the step's (blaming every one of them would be wrong).
+                task.step_start_dirty = uncommitted_snapshot(task.worktree_path)
+                self.tasks.save(task)
             return task.step_start_head or None, task.step_start_dirty
         head = branch_head(project.repo_path, task.branch_name)
         dirty: dict[str, str] | None = None
-        if (
-            scoped is not None
-            and task.worktree_path
-            and scoped.run_scope not in NO_WORKTREE_SCOPES
-        ):
+        if takes_snapshot:
             dirty = uncommitted_snapshot(task.worktree_path)
         task.step_start_step = step
         # "" is a branch that had no head yet.

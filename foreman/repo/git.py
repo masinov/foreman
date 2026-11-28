@@ -136,12 +136,8 @@ def is_worktree_clean(repo_path: str | Path) -> bool:
     return result.stdout == ""
 
 
-def uncommitted_paths(repo_path: str | Path) -> list[str]:
-    """Return the paths with staged, unstaged or untracked changes in a worktree.
-
-    Untracked files count (each one, not just its directory); ignored files do
-    not. A rename lists both paths. Raises ``GitError`` when git cannot say.
-    """
+def _status_entries(repo_path: str | Path) -> list[tuple[str, str]]:
+    """The ``git status`` entries of a worktree: each path with its two status letters."""
 
     code, raw = _git_bytes(
         repo_path, ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=no"]
@@ -149,46 +145,99 @@ def uncommitted_paths(repo_path: str | Path) -> list[str]:
     if code != 0:
         raise GitError(f"git could not list the uncommitted files in {repo_path}")
     tokens = _decode(raw).split("\0")
-    paths: dict[str, None] = {}
+    entries: dict[str, str] = {}
     i = 0
     while i < len(tokens):
         entry = tokens[i]
         i += 1
         if len(entry) < 4:
             continue
-        paths.setdefault(entry[3:], None)
+        entries.setdefault(entry[3:], entry[:2])
         if entry[0] in ("R", "C") or entry[1] in ("R", "C"):
             if i < len(tokens) and tokens[i]:
-                paths.setdefault(tokens[i], None)
+                entries.setdefault(tokens[i], entry[:2])
             i += 1
-    return list(paths)
+    return list(entries.items())
+
+
+def uncommitted_paths(repo_path: str | Path) -> list[str]:
+    """Return the paths with staged, unstaged or untracked changes in a worktree.
+
+    Untracked files count (each one, not just its directory); ignored files do
+    not. A rename lists both paths. Raises ``GitError`` when git cannot say.
+    """
+
+    return [path for path, _ in _status_entries(repo_path)]
+
+
+#: What a snapshot records for a path git does not read as one file: a
+#: submodule or a nested repository. Its content is not hashed, so the
+#: write-scope check names it as one it cannot check.
+NESTED_REPOSITORY = "nested-repository"
+
+#: How much of a file is read at a time when hashing it.
+_HASH_CHUNK = 1024 * 1024
+
+
+def _hash_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(_HASH_CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _index_blobs(repo_path: str | Path) -> dict[str, str]:
+    """The object each staged path has in the index (stage 0)."""
+
+    code, raw = _git_bytes(repo_path, ["ls-files", "-s", "-z"])
+    if code != 0:
+        raise GitError(f"git could not read the index of {repo_path}")
+    blobs: dict[str, str] = {}
+    for entry in _decode(raw).split("\0"):
+        meta, _, name = entry.partition("\t")
+        fields = meta.split()
+        if len(fields) == 3 and fields[2] == "0":
+            blobs[name] = fields[1]
+    return blobs
 
 
 def uncommitted_snapshot(repo_path: str | Path) -> dict[str, str]:
     """The uncommitted paths of a worktree, each with a hash of its content now.
 
-    A file that is gone (a deletion) hashes as ``gone``; a directory or
-    symlink hashes what it points at. Two snapshots tell which paths a step
-    left or changed: a path in the later one that is missing from the earlier
-    one, or whose hash differs. Raises ``GitError`` when git cannot say.
+    A file that is gone (a deletion) hashes as ``gone``; a symlink hashes what
+    it points at; a submodule or nested repository is recorded as
+    ``NESTED_REPOSITORY`` (its content is not read). A path with a staged
+    change also carries the staged content (``<worktree hash>+staged:<object>``),
+    so staging a different version of a file whose worktree content is the same
+    is a change too. Two snapshots tell which paths a step left or changed: a
+    path in the later one that is missing from the earlier one, or whose hash
+    differs. Raises ``GitError`` when git cannot say.
     """
 
     root = Path(repo_path)
+    entries = _status_entries(root)
+    staged = _index_blobs(root) if any(code[0] not in " ?" for _, code in entries) else {}
     snapshot: dict[str, str] = {}
-    for path in uncommitted_paths(root):
+    for path, code in entries:
         target = root / path
         try:
             if target.is_symlink():
-                digest = hashlib.sha256(os.readlink(target).encode("utf-8", "surrogateescape"))
+                text = hashlib.sha256(
+                    os.readlink(target).encode("utf-8", "surrogateescape")
+                ).hexdigest()
             elif target.is_file():
-                digest = hashlib.sha256(target.read_bytes())
-            else:
-                snapshot[path] = "gone"
+                text = _hash_file(target)
+            elif target.is_dir() and (target / ".git").exists() or path.endswith("/"):
+                snapshot[path] = NESTED_REPOSITORY
                 continue
+            else:
+                text = "gone"
         except OSError:
-            snapshot[path] = "unreadable"
-            continue
-        snapshot[path] = digest.hexdigest()
+            text = "unreadable"
+        if code[0] not in " ?" and path in staged:
+            text = f"{text}+staged:{staged[path]}"
+        snapshot[path] = text
     return snapshot
 
 
@@ -706,6 +755,13 @@ def _diff_names(repo_path: str | Path, left: str, right: str) -> set[str]:
     return {path for path in _decode(raw).split("\0") if path}
 
 
+def _blob_bytes(repo_path: str | Path, revision: str, path: str) -> bytes | None:
+    """One file as a commit has it, or None when the commit has no such file."""
+
+    code, raw = _git_bytes(repo_path, ["cat-file", "blob", f"{revision}:{path}"])
+    return raw if code == 0 else None
+
+
 def _with_dropped_default_changes(
     repo_path: str | Path,
     sha: str,
@@ -713,14 +769,18 @@ def _with_dropped_default_changes(
     default_branch: str,
     found: list[FileChange],
 ) -> list[FileChange]:
-    """Add the paths a merge of the default branch left at the branch's version.
+    """Add the paths a merge of the default branch left without the default branch's change.
 
     A merge that keeps none of the default branch's change to a path (``-s
     ours``, a conflict resolved to the branch's side) lists nothing for it
     under ``--cc``, yet merging the branch back would revert that change. For
-    each other parent that the default branch has, the paths the default
-    branch changed since the merge base whose result equals the first parent's
-    count as changes of the merge.
+    each other parent that the default branch has, a path the default branch
+    changed since the merge base, and whose result is not the default
+    branch's, counts as a change of the merge when its result differs from git's
+    clean three-way merge of that file (first parent, merge base, other
+    parent); or, when that merge conflicts, when the result is the first
+    parent's. A branch that already held the default branch's change keeps its
+    file in a clean merge, which reverts nothing and is not blamed.
     """
 
     if len(parents) < 2:
@@ -734,10 +794,24 @@ def _with_dropped_default_changes(
         base = run_git(repo_path, "merge-base", first, other, check=False)
         if base.returncode != 0 or not base.stdout.strip():
             continue
-        changed_by_default = _diff_names(repo_path, base.stdout.strip(), other)
-        kept_from_first = changed_by_default - _diff_names(repo_path, first, sha)
-        for path in sorted(kept_from_first & _diff_names(repo_path, sha, other)):
-            if path not in known:
+        base_sha = base.stdout.strip()
+        changed_by_default = _diff_names(repo_path, base_sha, other)
+        differs_from_other = _diff_names(repo_path, sha, other)
+        for path in sorted(changed_by_default & differs_from_other):
+            if path in known:
+                continue
+            result = _blob_bytes(repo_path, sha, path)
+            ours = _blob_bytes(repo_path, first, path)
+            merged = merge_file_bytes(
+                ours or b"",
+                _blob_bytes(repo_path, base_sha, path) or b"",
+                _blob_bytes(repo_path, other, path) or b"",
+            )
+            if merged is None:
+                dropped = result == ours
+            else:
+                dropped = result != merged
+            if dropped:
                 known.add(path)
                 added.append(FileChange(path=path, status="modified"))
     return [*found, *added]
@@ -904,6 +978,14 @@ def commits_between(repo_path: str | Path, from_sha: str, to_ref: str) -> list[C
         if sha:
             lines.append(CommitLine(sha=sha, subject=subject))
     return lines
+
+
+def commit_exists(repo_path: str | Path, sha: str) -> bool:
+    """Whether the repository still has the commit (a reset and a garbage collection lose one)."""
+
+    return (
+        run_git(repo_path, "cat-file", "-e", f"{sha}^{{commit}}", check=False).returncode == 0
+    )
 
 
 def is_ancestor(repo_path: str | Path, ancestor: str, descendant: str) -> bool:

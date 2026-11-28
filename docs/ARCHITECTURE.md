@@ -305,7 +305,7 @@ The current runtime supports:
 - A role's `[agent] write_scope` (`none`, `all` or path patterns, parsed and
   validated by `_write_scope` in `foreman/definitions/roles.py` with
   `check_pattern`; `None` when undeclared) is checked by
-  `foreman/engine/write_scope.py` after every agent step that ran on the
+  `foreman/history/write_scope.py` after every agent step that ran on the
   branch: `own_commit_changes` (`foreman/repo/git.py`) lists the files of the
   commits from the branch head the step started at (kept on the task as
   `step_start_head`, written right before the step runs and cleared with
@@ -316,7 +316,7 @@ The current runtime supports:
   `paths_outside_scope` matches them with `matches_pattern`. A violation blocks
   the task (`engine.write_scope_violation`), as the branch-leak check does.
 - A workflow step's `freeze = true` (`WorkflowStep.freeze`) is applied by
-  `foreman/engine/frozen.py` (`settle_frozen`) after the same check, from the
+  `foreman/history/frozen.py` (`settle_frozen`) after the same check, from the
   same `own_commit_paths`: the files its commits changed are pinned
   (`foreman/domain/frozen.py`: `Frozen.pins`, each file's content as an object
   name kept by a `refs/foreman/frozen/<task>/<blob>` reference, and the merge
@@ -339,6 +339,9 @@ The current runtime supports:
   restarts the workflow) can cover its scope without a `frozen_touched` route,
   a `frozen_touched` route to the merge or past it, and one from a step no
   freezing step precedes.
+- The checks of a step that was cut off run before its stored start is dropped
+  (`foreman/history/step_start.py`, FOR-122); the write-scope and freeze
+  modules live in `history` so `mutations` can run them too (ADR-0032).
 
 - The planner (`foreman/data/roles/planner.toml`, workflow
   `development_planned.toml`) produces a record of kind `plan`. The engine

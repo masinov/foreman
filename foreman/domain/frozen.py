@@ -2,7 +2,7 @@
 
 A step that sets ``freeze = true`` freezes the files its own commits added or
 changed. Whether a frozen file was touched is judged by its content, whenever
-it is asked (``engine/frozen.py``): the record keeps, for each file, the
+it is asked (``history/frozen.py``): the record keeps, for each file, the
 version it was frozen at and the commit of the default branch it was frozen
 beside. ``touched`` is the answer last read, with the step it was noticed at,
 kept to name that step in messages.

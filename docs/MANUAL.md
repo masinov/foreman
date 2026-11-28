@@ -1209,11 +1209,20 @@ After each step whose role's scope is not `"all"`, Foreman checks three things:
 The head the step began at (and those files) is written right before the step
 runs, and kept on the task until the check has run, so a step that was cut off
 (a quota pause, an engine stop or restart, a Stop or steer, a lost lease) is
-checked from the same head when it runs again. It is dropped wherever the
-resume point is: every block and every unblock, so a later visit of the step
-starts from its own head, not an old one. When an error that blocks the task
-(a git error, say) cuts the step off, the check runs at that block, so the
-commits it made are named in the block and not lost. A path outside the role's scope blocks the task at that step, as a branch
+checked from the same head when it runs again. **A stored start is never
+dropped unchecked.** Wherever Foreman would clear one that no check has used (a
+person's Block, a cap, limit or models-exhausted block, a Block that waited for
+the step, an unblock, a cancel, a mark done, a reopen, the block for an error),
+it first runs the step's checks on that range: the write scope, and the frozen
+files (a step that freezes freezes what it committed; a change to a frozen file
+is named). If they find something, the task is blocked with that reason, added
+to any other, and a cancel, mark done or reopen is refused with the task
+blocked instead; if a check cannot run (a git error), the task is blocked saying
+so and the start is kept, so the next attempt checks it again. A later visit of
+the step then starts from its own head, not an old one. A start with no note of
+the loose files (from before the note existed) takes one at its next check, and
+blames none of them. A submodule or nested repository is named as one that
+cannot be checked. A path outside the role's scope blocks the task at that step, as a branch
 violation does. The reason names the role, its scope and up to ten of the paths;
 the `engine.write_scope_violation` event lists the first 200 (`paths`, with
 `committed_paths` and `uncommitted_paths`) and counts them all (`path_count`),

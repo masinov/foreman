@@ -11,7 +11,15 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 from ..definitions.roles import RoleDefinition, paths_outside_scope, write_scope_text
-from ..repo.git import branch_exists, head_sha, is_ancestor, own_commit_paths, uncommitted_snapshot
+from ..repo.git import (
+    NESTED_REPOSITORY,
+    branch_exists,
+    commit_exists,
+    head_sha,
+    is_ancestor,
+    own_commit_paths,
+    uncommitted_snapshot,
+)
 
 #: How many offending paths the reason names.
 REASON_PATHS = 10
@@ -95,7 +103,11 @@ def check_write_scope(
     )
 
     if before is not None and after != before and (
-        after is None or not is_ancestor(repo_path, before, after)
+        after is None
+        # A start head git no longer knows (a reset, then a garbage collection)
+        # is no ancestor of anything: history was rewritten, not a git error.
+        or not commit_exists(repo_path, before)
+        or not is_ancestor(repo_path, before, after)
     ):
         now = after[:12] if after else "none"
         reason = (
@@ -124,8 +136,12 @@ def check_write_scope(
             ],
         )
     loose: list[str] = []
-    if worktree_path and role.run_scope not in NO_WORKTREE_SCOPES:
-        earlier = dirty_before or {}
+    nested: list[str] = []
+    if worktree_path and role.run_scope not in NO_WORKTREE_SCOPES and dirty_before is not None:
+        # No snapshot of the start (a start noted before snapshots, or while the
+        # role was unscoped) cannot tell which loose files are the step's: none
+        # is blamed on it; the next start takes one (``_note_step_start``).
+        earlier = dirty_before
         now = uncommitted_snapshot(worktree_path)
         loose = paths_outside_scope(
             scope,
@@ -137,6 +153,8 @@ def check_write_scope(
         )
     if not committed and not loose:
         return None
+    if loose:
+        nested = [path for path in loose if now.get(path) == NESTED_REPOSITORY]
 
     everything = committed + [p for p in loose if p not in committed]
     parts: list[str] = []
@@ -144,6 +162,11 @@ def check_write_scope(
         parts.append(f"its commits changed {len(committed)} path(s) outside it: {_shown(committed)}")
     if loose:
         parts.append(f"it left {len(loose)} uncommitted path(s) outside it: {_shown(loose)}")
+    if nested:
+        parts.append(
+            f"{_shown(nested)} is a submodule or nested repository, which is named and not "
+            "checked: its content cannot be read"
+        )
     reason = (
         f"{prefix}, and {' and '.join(parts)}. Look at branch {branch!r} and its worktree. "
         f"{unblock.replace('accepts them', 'accepts those commits and files')}"

@@ -8,7 +8,7 @@ from dataclasses import replace
 import test_write_scope as base
 from foreman.definitions import gate_steps
 from foreman.engine.results import AgentExecutionResult
-from foreman.engine.write_scope import PAYLOAD_PATHS
+from foreman.history.write_scope import PAYLOAD_PATHS
 from foreman.mutations import Mutations
 from foreman.repo.git import (
     GitError,
