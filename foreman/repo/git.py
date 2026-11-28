@@ -134,6 +134,34 @@ def is_worktree_clean(repo_path: str | Path) -> bool:
     return result.stdout == ""
 
 
+def uncommitted_paths(repo_path: str | Path) -> list[str]:
+    """Return the paths with staged, unstaged or untracked changes in a worktree.
+
+    Untracked files count (each one, not just its directory); ignored files do
+    not. A rename lists both paths. Raises ``GitError`` when git cannot say.
+    """
+
+    code, raw = _git_bytes(
+        repo_path, ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=no"]
+    )
+    if code != 0:
+        raise GitError(f"git could not list the uncommitted files in {repo_path}")
+    tokens = _decode(raw).split("\0")
+    paths: dict[str, None] = {}
+    i = 0
+    while i < len(tokens):
+        entry = tokens[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        paths.setdefault(entry[3:], None)
+        if entry[0] in ("R", "C") or entry[1] in ("R", "C"):
+            if i < len(tokens) and tokens[i]:
+                paths.setdefault(tokens[i], None)
+            i += 1
+    return list(paths)
+
+
 #: How long a push may take before it is given up on.
 PUSH_TIMEOUT_SECONDS = 120
 
@@ -561,6 +589,61 @@ def commit_changes(repo_path: str | Path, from_sha: str, to_sha: str) -> list[Fi
     return _diff_changes(repo_path, [from_sha, to_sha])
 
 
+def own_commit_changes(
+    repo_path: str | Path,
+    *,
+    before: str | None,
+    after: str,
+    default_branch: str,
+) -> list[FileChange]:
+    """Return the files the commits from ``before`` to ``after`` changed, in order.
+
+    Only a step's own work counts. A commit the default branch already has
+    does not (what a branch refresh or an agent's merge of the default branch
+    brought in, fast-forwarded or not). A merge commit counts only its own
+    changes: the paths whose result differs from every parent, so a clean
+    merge adds nothing while a conflict resolution or an edit made inside the
+    merge does. A rename or copy counts both its paths (``path`` and
+    ``old_path``). A path several commits touch is listed once, at its first
+    position, with its last status. ``before`` is the branch head when the
+    step began; ``None`` for a branch that did not exist then (everything on
+    it that the default branch lacks). The default branch is resolved as
+    ``refs/heads/<name>``. Raises ``GitError`` when git cannot list them.
+    """
+
+    spec = [f"{before}..{after}"] if before else [after]
+    listed = run_git(
+        repo_path,
+        "rev-list",
+        "--reverse",
+        "--parents",
+        *spec,
+        f"^refs/heads/{default_branch}",
+        "--",
+    )
+    changes: dict[str, FileChange] = {}
+    for line in listed.stdout.splitlines():
+        shas = line.split()
+        if not shas:
+            continue
+        sha, merge = shas[0], len(shas) > 2
+        if merge:
+            code, raw = _git_bytes(
+                repo_path, ["diff-tree", "-r", "--cc", "--name-status", "-z", "--no-commit-id", sha]
+            )
+            if code != 0:
+                raise GitError(f"git could not list the paths merge {sha} changed in {repo_path}")
+            found = _parse_name_status(_decode(raw), {})
+        else:
+            found = _diff_changes(
+                repo_path, [sha], tree_command=["diff-tree", "--root", "--no-commit-id"]
+            )
+        for change in found:
+            # A dict keeps the first position and takes the last status.
+            changes[change.path] = change
+    return list(changes.values())
+
+
 def own_commit_paths(
     repo_path: str | Path,
     *,
@@ -568,52 +651,38 @@ def own_commit_paths(
     after: str,
     default_branch: str,
 ) -> list[str]:
-    """Return the paths the commits from ``before`` to ``after`` changed, in order.
+    """The paths of ``own_commit_changes``, in order (a rename lists both)."""
 
-    Only a step's own work counts: a merge commit is skipped, and so is every
-    commit the default branch already has (what a branch refresh or an agent's
-    merge of the default branch brought in, fast-forwarded or not). A rename
-    or copy counts both its paths. ``before`` is the branch head when the
-    step began; ``None`` for a branch that did not exist then (everything on
-    it that the default branch lacks). Raises ``GitError`` when git cannot
-    list them.
-    """
-
-    spec = [f"{before}..{after}"] if before else [after]
-    listed = run_git(
-        repo_path, "rev-list", "--no-merges", "--reverse", *spec, f"^{default_branch}", "--"
-    )
     paths: dict[str, None] = {}
-    for sha in listed.stdout.split():
-        code, raw = _git_bytes(
-            repo_path,
-            ["diff-tree", "--root", "-r", "-M", "--name-status", "-z", "--no-commit-id", sha],
-        )
-        if code != 0:
-            raise GitError(f"git could not list the paths commit {sha} changed in {repo_path}")
-        tokens = _decode(raw).split("\0")
-        i = 0
-        while i < len(tokens):
-            status = tokens[i]
-            i += 1
-            if not status:
-                continue
-            count = 2 if status[0] in ("R", "C") else 1
-            for path in tokens[i : i + count]:
-                if path:
-                    paths.setdefault(path, None)
-            i += count
+    for change in own_commit_changes(
+        repo_path, before=before, after=after, default_branch=default_branch
+    ):
+        if change.old_path:
+            paths.setdefault(change.old_path, None)
+        paths.setdefault(change.path, None)
     return list(paths)
 
 
-def _diff_changes(repo_path: str | Path, revisions: list[str]) -> list[FileChange]:
-    """The files one ``git diff`` of ``revisions`` changes, with counts and kinds."""
+def _diff_changes(
+    repo_path: str | Path,
+    revisions: list[str],
+    *,
+    tree_command: list[str] | None = None,
+) -> list[FileChange]:
+    """The files one ``git diff`` of ``revisions`` changes, with counts and kinds.
 
+    ``tree_command`` replaces ``diff`` with a ``diff-tree`` form (with its own
+    flags) to read one commit's changes.
+    """
+
+    base = tree_command or ["diff"]
     range_arg = " ".join(revisions)
-    code, numstat = _git_bytes(repo_path, ["diff", "--numstat", "-z", "-M", *revisions, "--"])
+    code, numstat = _git_bytes(repo_path, [*base, "-r", "--numstat", "-z", "-M", *revisions, "--"])
     if code != 0:
         raise GitError(f"git could not compare {range_arg} in {repo_path}")
-    code, name_status = _git_bytes(repo_path, ["diff", "--name-status", "-z", "-M", *revisions, "--"])
+    code, name_status = _git_bytes(
+        repo_path, [*base, "-r", "--name-status", "-z", "-M", *revisions, "--"]
+    )
     if code != 0:
         raise GitError(f"git could not compare {range_arg} in {repo_path}")
 
@@ -638,9 +707,21 @@ def _diff_changes(repo_path: str | Path, revisions: list[str]) -> list[FileChang
             int(deleted) if deleted.isdigit() else 0,
             binary,
         )
+    return _parse_name_status(_decode(name_status), counts)
+
+
+def _parse_name_status(
+    text: str, counts: dict[str, tuple[int, int, bool]]
+) -> list[FileChange]:
+    """The ``FileChange`` records of ``--name-status -z`` output.
+
+    A combined diff (a merge) writes one status letter per parent (``MM``):
+    the change is ``added`` when every letter is ``A``, ``deleted`` when
+    every one is ``D``, otherwise ``modified``.
+    """
 
     changes: list[FileChange] = []
-    tokens = _decode(name_status).split("\0")
+    tokens = text.split("\0")
     i = 0
     while i < len(tokens):
         code_text = tokens[i]
@@ -648,7 +729,7 @@ def _diff_changes(repo_path: str | Path, revisions: list[str]) -> list[FileChang
         if not code_text:
             continue
         kind = code_text[0]
-        if kind in ("R", "C"):
+        if kind in ("R", "C") and len(code_text) <= 4 and code_text[1:].isdigit():
             old_path = tokens[i] if i < len(tokens) else ""
             path = tokens[i + 1] if i + 1 < len(tokens) else ""
             i += 2
@@ -658,6 +739,9 @@ def _diff_changes(repo_path: str | Path, revisions: list[str]) -> list[FileChang
             i += 1
         if not path:
             continue
+        if len(code_text) > 1 and not code_text[1:].isdigit():
+            letters = set(code_text)
+            kind = "A" if letters == {"A"} else "D" if letters == {"D"} else "M"
         added_n, deleted_n, binary = counts.get(path, (0, 0, False))
         changes.append(
             FileChange(

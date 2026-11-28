@@ -228,6 +228,9 @@ def _describe_role(role: RoleDefinition, definitions: ProjectDefinitions) -> dic
         # What the role may change on the task's branch: "none", "all", its
         # path patterns, or null when it does not say (not checked).
         "write_scope": list(role.write_scope) if isinstance(role.write_scope, tuple) else role.write_scope,
+        # Where the role runs: a role run in a sandbox or with no command never
+        # works on the branch, so its write scope can only be "none".
+        "run_scope": role.run_scope,
         "tools": _tools(role),
         "ends": "decides" if decides else "done",
         "decisions": [word for word in DECISIONS if decides and word in role.completion.outcomes],

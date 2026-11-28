@@ -438,9 +438,21 @@ role's write scope. It means this, decided here (Claude, 2026-11-28):
   may declare only `"none"`, and the loader and the editor refuse any other.
 - After every agent step that ran on the branch, the paths changed by the step's
   own commits (the branch head when it started to its head when it ended;
-  renames count both paths) are matched with the scope. Merge commits and
-  commits the default branch already has (the engine's branch sync, the agent
-  merging the default branch) are not the step's own and are not checked.
+  renames count both paths) are matched with the scope. Commits the default
+  branch already has (the engine's branch sync, the agent merging the default
+  branch) are not the step's own and are not checked. A merge commit counts only
+  its own changes, the paths whose result differs from every parent (`git
+  diff-tree --cc`): a clean merge adds nothing, a conflict resolution or an
+  edit made inside the merge counts (FOR-117).
+- The head the step began at is stored on the task (`step_start_step`,
+  `step_start_head`) and cleared once the check has run, so a step that is cut
+  off is checked from it when it runs again. A branch that no longer holds that
+  head (a reset, an amend, a rebase) blocks the task with its own reason, since
+  the step's commits cannot be told. Out-of-scope paths left uncommitted in the
+  task's worktree (untracked included, ignored not) block it the same way.
+- Unblocking a write-scope block **accepts** those commits and files: the
+  unblock event records them (`accepted_write_scope`) and the workflow starts
+  over as for any block; the step is not run again by the unblock.
 - A path outside the scope **blocks the task** at that step, as the branch
   violation does (a reason naming the role, the scope and up to ten paths; an
   `engine.write_scope_violation` event with all of them; a line in the

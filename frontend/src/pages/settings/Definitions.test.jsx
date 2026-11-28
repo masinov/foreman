@@ -308,6 +308,20 @@ describe("A role's write scope", () => {
     expect(sent(fetchImpl, "PUT")[0].body.fields.write_scope).toEqual(["docs/**", "tests/**"]);
   });
 
+  it("offers only Nothing to a role that runs in a sandbox or runs no command", async () => {
+    for (const run_scope of ["sandbox", "none"]) {
+      const routes = settingsRoutes();
+      routes[DEFINITIONS_URL] = definitionsPayload({ roles: [editableRole({ write_scope: null, run_scope })] });
+      const { dialog } = await openRole("Code Reviewer", routes);
+      const select = within(dialog).getByLabelText("Files it may change on the task's branch");
+      expect([...select.options].map((option) => option.value)).toEqual(["none"]);
+      cleanup();
+    }
+    const { dialog } = await openRole("Code Reviewer", withScope("all"));
+    const select = within(dialog).getByLabelText("Files it may change on the task's branch");
+    expect(select.options.length).toBe(4);
+  });
+
   it("asks for a path when paths are chosen and none is listed", async () => {
     const { fetchImpl, dialog } = await openRole("Code Reviewer", withScope("all"));
     fireEvent.change(within(dialog).getByLabelText("Files it may change on the task's branch"), {
