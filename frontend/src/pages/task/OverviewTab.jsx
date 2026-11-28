@@ -95,7 +95,7 @@ function Dependencies({ items, engine }) {
  * until asked for.
  */
 /** What was filed: the description and the acceptance criteria, as written. */
-function Filed({ task }) {
+function Filed({ task, onChanged }) {
   return (
     <>
       <section className="task-section" aria-labelledby="task-description">
@@ -117,6 +117,7 @@ function Filed({ task }) {
         ) : (
           <p className="empty">No acceptance criteria were filed.</p>
         )}
+        <FrozenFiles task={task} onChanged={onChanged} />
       </section>
       <Plan task={task} />
     </>
@@ -261,9 +262,8 @@ export function OverviewTab({ task, changed }) {
     <div className="page-overview">
       <div className="page-overview__main">
         <Steps task={task} workflow={workflow} />
-        <Filed task={task} />
+        <Filed task={task} onChanged={changed} />
         <RestsOn task={task} onChanged={changed} />
-        <FrozenFiles task={task} />
       </div>
       <aside className="page-overview__aside" aria-label="Details and overrides">
         <Details task={task} workflow={workflow} />

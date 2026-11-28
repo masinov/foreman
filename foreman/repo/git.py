@@ -7,6 +7,7 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 from typing import Callable
 
 from ..domain.errors import ForemanError
@@ -1099,4 +1100,39 @@ def read_file_at(repo_path: str | Path, ref: str, path: str) -> str | None:
     """A file as it is at ``ref``, or None when there is no such file there."""
 
     result = run_git(repo_path, "show", f"{ref}:{path}", check=False)
+    return result.stdout if result.returncode == 0 else None
+
+
+def blob_at(repo_path: str | Path, ref: str, path: str) -> str | None:
+    """The object name of a file as it is at ``ref``, or None when there is no such file there."""
+
+    result = run_git(repo_path, "--literal-pathspecs", "rev-parse", "--verify", "--quiet", f"{ref}:{path}", check=False)
+    return result.stdout if result.returncode == 0 and result.stdout else None
+
+
+def read_blob(repo_path: str | Path, blob: str) -> bytes | None:
+    """The bytes of one stored file version, or None when the repository no longer has it."""
+
+    code, output = _git_bytes(repo_path, ["cat-file", "blob", blob])
+    return output if code == 0 else None
+
+
+def keep_object(repo_path: str | Path, ref: str, sha: str) -> None:
+    """Point ``ref`` at an object so that a garbage collection keeps it."""
+
+    run_git(repo_path, "update-ref", ref, sha)
+
+
+def merge_file_bytes(ours: bytes, base: bytes, theirs: bytes) -> bytes | None:
+    """The three-way merge of one file's versions, or None when the merge conflicts."""
+
+    with tempfile.TemporaryDirectory() as tmp:
+        names = []
+        for label, data in (("ours", ours), ("base", base), ("theirs", theirs)):
+            target = Path(tmp) / label
+            target.write_bytes(data)
+            names.append(str(target))
+        result = subprocess.run(
+            ["git", "merge-file", "-p", *names], capture_output=True, check=False
+        )
     return result.stdout if result.returncode == 0 else None

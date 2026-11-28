@@ -302,6 +302,12 @@ class MergeStep(BuiltinExecutorBase):
             )
             if refused is not None:
                 return refused
+        else:
+            # A frozen file changed after the freeze is refused whatever the
+            # completion guard's setting says (ADR-0041 section 3).
+            refused = self._guard_frozen(project=project, task=task, store=store)
+            if refused is not None:
+                return refused
 
         # The merge lands in Foreman's own integration worktree. A person's
         # checkout sitting on the default branch is then brought along, the
@@ -365,6 +371,30 @@ class MergeStep(BuiltinExecutorBase):
                 settlements=tuple(settled),
             )
         return _not_landed(project, task, result)
+
+    def _guard_frozen(
+        self, *, project: Project, task: Task, store: ForemanStore | None
+    ) -> BuiltinResult | None:
+        """Refuse the merge when a frozen file's content changed after the freeze."""
+
+        head = _read_head(project.repo_path, f"refs/heads/{task.branch_name}") if task.branch_name else None
+        reason = self._frozen_block_reason(project, task, store, head)
+        if reason is None:
+            return None
+        task.status = "blocked"
+        task.blocked_reason = reason
+        task.workflow_current_step = None
+        task.workflow_carried_output = None
+        return BuiltinResult(
+            outcome="blocked",
+            detail=reason,
+            events=(
+                BuiltinEventRecord(
+                    event_type="engine.completion_guard",
+                    payload={"reasons": [reason], "head_sha": head, **_frozen_payload(task)},
+                ),
+            ),
+        )
 
     def _guard_completion(
         self,

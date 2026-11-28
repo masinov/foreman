@@ -15,6 +15,7 @@ from ..common import (
 from .changes import handle_task_add, handle_task_edit, handle_task_override
 from .lifecycle import (
     handle_task_accept,
+    handle_task_accept_frozen,
     handle_task_answer,
     handle_task_block,
     handle_task_cancel,
@@ -43,6 +44,7 @@ def register_task(subparsers: argparse._SubParsersAction) -> None:
     _register_show(task_commands)
     _register_block(task_commands)
     _register_unblock(task_commands)
+    _register_accept_frozen(task_commands)
     _register_answer(task_commands)
     _register_accept(task_commands)
     _register_done(task_commands)
@@ -234,6 +236,31 @@ def _register_unblock(task_commands: argparse._SubParsersAction) -> None:
         help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_unblock, handle_task_unblock, "task unblock")
+
+
+def _register_accept_frozen(task_commands: argparse._SubParsersAction) -> None:
+    """`foreman task accept-frozen`."""
+
+    accept = task_commands.add_parser(
+        "accept-frozen",
+        help="Accept a change to frozen files: their content now is what is frozen.",
+        description=(
+            "A step froze files (ADR-0041 section 3) and a later step changed them, so the merge "
+            "refuses the branch. When the change is right, this makes the files' current content "
+            "the frozen one, recorded with who and when. Unblock the task afterwards."
+        ),
+    )
+    accept.add_argument("task_id", help="Task id or key (FOR-56).")
+    accept.add_argument(
+        "--path",
+        action="append",
+        help="A touched frozen file to accept (repeat it). Without it, every touched file.",
+    )
+    add_db_option(
+        accept,
+        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+    )
+    set_handler(accept, handle_task_accept_frozen, "task accept-frozen")
 
 
 def _register_answer(task_commands: argparse._SubParsersAction) -> None:

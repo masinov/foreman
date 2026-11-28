@@ -317,16 +317,28 @@ The current runtime supports:
   the task (`engine.write_scope_violation`), as the branch-leak check does.
 - A workflow step's `freeze = true` (`WorkflowStep.freeze`) is applied by
   `foreman/engine/frozen.py` (`settle_frozen`) after the same check, from the
-  same `own_commit_paths`. The result is `Task.frozen`
-  (`foreman/domain/frozen.py`: files, commit, step, and the frozen files later
-  steps touched), stored in `tasks.frozen_json` (migration 39) and written by
-  the engine only. `frozen_touched` is read from it by
-  `foreman/history/routes.py`; the write-scope check exempts frozen files; the
-  completion guard (`foreman/engine/builtins/completion.py`) refuses a merge
-  while any is touched, unless a `frozen_files_touched` waiver covers the
-  commit. `WorkflowDefinition._freeze_errors` refuses a freezing step whose
-  later steps can cover its scope without a `frozen_touched` route
-  (`scopes_may_overlap`, `patterns_may_overlap`).
+  same `own_commit_paths`: the files its commits changed are pinned
+  (`foreman/domain/frozen.py`: `Frozen.pins`, each file's content as an object
+  name kept by a `refs/foreman/frozen/<task>/<blob>` reference, and the merge
+  base). Whether a file is touched is judged by content
+  (`foreman/repo/frozen.py`, `judge_touched`: equal to the pin, or the clean
+  three-way merge of the pin with what the branch has taken from the default
+  branch; uncommitted files in the worktree count), whenever asked: by
+  `foreman/history/routes.py` for the `frozen_touched` fact, by
+  `settle_frozen` after a step, and by the completion guard
+  (`foreman/engine/builtins/completion.py`), which the merge step runs whatever
+  `completion_guard_enabled` says (`MergeBuiltin._guard_frozen`). `Task.frozen`
+  (files, commit, step, pins and the touched files as last read, for naming
+  the step) is stored in `tasks.frozen_json` (migration 39) and written by the
+  engine, and by `Mutations.accept_frozen` (`foreman task accept-frozen`, the
+  API, the task page), which re-pins the touched files at the head. The
+  write-scope check exempts frozen files, committed or not. The freezing step's
+  prompt gets `{frozen_changes}` (`repo.frozen.frozen_changes_text`).
+  `WorkflowDefinition._freeze_errors` and `_frozen_route_errors` refuse a
+  freezing step whose later steps (steps before it count, as every unblock
+  restarts the workflow) can cover its scope without a `frozen_touched` route,
+  a `frozen_touched` route to the merge or past it, and one from a step no
+  freezing step precedes.
 
 - The planner (`foreman/data/roles/planner.toml`, workflow
   `development_planned.toml`) produces a record of kind `plan`. The engine

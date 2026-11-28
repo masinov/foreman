@@ -148,6 +148,12 @@ class TaskUnblock(_Body):
     requested_by: str | None = None
 
 
+class FrozenAcceptance(_Body):
+    #: The touched frozen files to accept; every touched file when empty.
+    paths: list[str] = []
+    requested_by: str | None = None
+
+
 class GuidanceNote(_Body):
     text: str = ""
 

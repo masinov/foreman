@@ -35,6 +35,7 @@ from ..definitions.workflows import WorkflowDefinition, WorkflowTransition
 from ..domain.labels import changed_in, changed_only_in, groups_of_paths
 from ..domain.models import Project, Task
 from ..domain.settings import settings_of
+from ..repo.frozen import judge_touched
 from ..repo.git import GitError, branch_changes, branch_exists
 
 #: The event a route chosen by facts is recorded with.
@@ -62,12 +63,23 @@ class TaskFacts:
         if fact.kind == VISITS:
             return int(self.task.step_visit_counts.get(fact.names[0], 0)) >= fact.count
         if fact.kind == FROZEN_TOUCHED:
-            return bool(self.task.frozen.touched)
+            # By content, as the merge judges it, not from a record kept as steps ended.
+            return self._frozen_touched()
         if fact.kind == CHANGED:
             return changed_in(self._changed(), fact.names[0])
         if fact.kind == CHANGED_ONLY:
             return changed_only_in(self._changed(), fact.names)
         raise ValueError(f"Unsupported fact {fact.text!r}.")
+
+    def _frozen_touched(self) -> bool:
+        if not self.task.frozen:
+            return False
+        try:
+            return bool(judge_touched(self.project.repo_path, self.task, self.project.default_branch))
+        except GitError as exc:
+            raise GitError(
+                f"Could not judge the task's frozen files, which a route depends on: {exc}"
+            ) from exc
 
     def _changed(self) -> dict[str, frozenset[str]]:
         if self._groups_of_paths is None:

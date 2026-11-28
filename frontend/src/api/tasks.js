@@ -73,6 +73,11 @@ export function unblockTask(client, taskId, note, options) {
   return client.post(`${task(taskId)}/unblock`, { note: note || null }, options);
 }
 
+/** Accept a change to frozen files: their content now is what is frozen (all the touched ones without `paths`). */
+export function acceptFrozenFiles(client, taskId, paths, options) {
+  return client.post(`${task(taskId)}/accept-frozen`, { paths: paths || [] }, options);
+}
+
 /** Mark a task done by hand, saying why; nothing of its workflow runs. */
 export function completeTask(client, taskId, reason, options) {
   return client.post(`${task(taskId)}/complete`, { reason }, options);

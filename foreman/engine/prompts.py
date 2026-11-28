@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..repo.context import ProjectContextProjection, build_project_context
+from ..repo.frozen import frozen_changes_text
 from ..repo.git import GitError, changed_files, recent_commits, status_text
 from ..domain.models import CompletionEvidence, Project, Run, Task
 from ..domain.rests_on import pointers_text
@@ -289,10 +290,21 @@ class PromptBuilder:
             found = latest_plan(self.store.list_runs(task_id=task.id))
             plan = plan_text(found[1]) if found else ""
         context["plan"] = plan
+        # What changed in the files this task froze since, for the step that froze
+        # them: it is the one to judge those changes (ADR-0041 section 3).
+        frozen_changes = (
+            frozen_changes_text(project.repo_path, task, project.default_branch)
+            if task.frozen
+            else ""
+        )
+        context["frozen_changes"] = frozen_changes
         rendered = role.render_prompt(context)
         if plan and "{plan}" not in role.prompt_template:
             # A project's own copy of a role gets it too.
             rendered = f"{rendered.rstrip()}\n\n{plan}\n"
+        if frozen_changes and "{frozen_changes}" not in role.prompt_template:
+            # A project's own copy of the role gets it too.
+            rendered = f"{rendered.rstrip()}\n\n{frozen_changes}\n"
         if documents and "{task_documents}" not in role.prompt_template:
             # Every role is given them, a project's own template included.
             rendered = f"{rendered.rstrip()}\n\n{documents}\n"

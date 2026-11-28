@@ -309,6 +309,7 @@ class WorkflowDefinition:
                     f"Step {step.id!r} sets `freeze`, but its role {step.role!r} does not commit "
                     "(run_scope = \"branch\" and a tool that changes a file): nothing would be frozen."
                 )
+        errors.extend(self._frozen_route_errors(freezing))
         if write_scopes is None:
             return errors
         committing = set(branch_roles) if branch_roles is not None else None
@@ -322,8 +323,8 @@ class WorkflowDefinition:
                 continue
             frozen_scope = write_scopes.get(freezer.role)
             unrouted: list[str] = []
-            for later in self._steps_after(freezer.id):
-                if later.id in routed:
+            for later in self._steps_after(freezer.id, restart=True):
+                if later.id in routed or later.id == freezer.id:
                     continue
                 if later.role.startswith("_builtin:") or later.role not in write_scopes:
                     continue
@@ -344,18 +345,78 @@ class WorkflowDefinition:
                 )
         return errors
 
-    def _steps_after(self, step_id: str) -> list[WorkflowStep]:
-        """The steps a task can reach from ``step_id``, in the file's order (not itself)."""
+    def _frozen_route_errors(self, freezing: list[WorkflowStep]) -> list[str]:
+        """What is wrong with the routes on ``frozen_touched`` (FOR-115 review).
+
+        The fact is only true after a freeze, so a route on it needs a step
+        that freezes and can come before its step. A route on it must not go
+        straight to the merge or past it: a person or an earlier step is to
+        decide what to do with the change, not the merge's refusal.
+        """
+
+        errors: list[str] = []
+        merges = {step.id for step in self.steps if step.role == "_builtin:merge"}
+        # The merge, and what follows it once it lands (not the steps it sends work back to).
+        past_merge = set(merges)
+        landed = list(merges)
+        while landed:
+            here = landed.pop()
+            for transition in self.transitions:
+                if (
+                    transition.from_step == here
+                    and transition.trigger == "completion:success"
+                    and transition.to_step not in past_merge
+                ):
+                    past_merge.add(transition.to_step)
+                    landed.append(transition.to_step)
+        before_freeze = {
+            step.id for freezer in freezing for step in self._steps_after(freezer.id, restart=True)
+        } | {freezer.id for freezer in freezing}
+        for transition in self.transitions:
+            if not any(_is_frozen_touched(text) for text in transition.when):
+                continue
+            where = f"The route from {transition.from_step!r} to {transition.to_step!r} on `frozen_touched`"
+            if transition.from_step not in before_freeze:
+                errors.append(
+                    f"{where} has no freezing step before it: no step sets `freeze = true` "
+                    f"that {transition.from_step!r} can come after, so the fact is never true there."
+                )
+            target = self.get_step(transition.to_step)
+            if (
+                target is not None
+                and transition.to_step in past_merge
+                and target.role != "_builtin:human_gate"
+            ):
+                errors.append(
+                    f"{where} leads to the merge or a step after it ({transition.to_step!r}) "
+                    "without a human gate: a change to a frozen file must go back to a step or "
+                    "to a person, not on to the merge."
+                )
+        return errors
+
+    def _steps_after(self, step_id: str, *, restart: bool = False) -> list[WorkflowStep]:
+        """The steps a task can reach from ``step_id``, in the file's order (not itself).
+
+        With ``restart`` the steps reachable from the entry step count too, and
+        the step itself when a restart reaches it: every unblock starts the
+        workflow over at the first step, so a step before ``step_id`` can run
+        after it.
+        """
 
         reached: set[str] = set()
         queue = [step_id]
+        if restart:
+            reached.add(self.entry_step)
+            queue.append(self.entry_step)
         while queue:
             here = queue.pop()
             for transition in self.transitions:
                 if transition.from_step == here and transition.to_step not in reached:
                     reached.add(transition.to_step)
                     queue.append(transition.to_step)
-        return [step for step in self.steps if step.id in reached and step.id != step_id]
+        return [
+            step for step in self.steps if step.id in reached and (restart or step.id != step_id)
+        ]
 
     def _route_steps_loop(self) -> list[str]:
         """A cycle made only of ``_builtin:route`` steps, as a path, or [] when there is none."""
@@ -827,6 +888,7 @@ def load_workflows(
             available_role_ids=available_role_ids,
             role_outcomes=role_outcomes,
             branch_roles=branch_roles,
+            write_scopes=write_scopes,
         )
         if workflow.id in workflows:
             raise WorkflowLoadError(
