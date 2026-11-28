@@ -9,7 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from ...definitions.layers import project_definitions
-from ...definitions.roles import RoleDefinition, branch_role_ids, default_roles_dir, load_roles
+from ...definitions.roles import RoleDefinition, branch_role_ids, write_scopes_of, default_roles_dir, load_roles
 from ...definitions.workflows import (
     WorkflowDefinition,
     default_workflows_dir,
@@ -115,7 +115,7 @@ class OrchestratorBase:
                     role_id: role.completion.outcomes
                     for role_id, role in loaded_roles.items()
                 },
-                branch_roles=branch_role_ids(loaded_roles),
+                branch_roles=branch_role_ids(loaded_roles), write_scopes=write_scopes_of(loaded_roles),
             )
         )
         self.store = store

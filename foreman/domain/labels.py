@@ -218,6 +218,33 @@ def matches_pattern(path: str, pattern: str) -> bool:
     return _compile(pattern).fullmatch(_normal(path)) is not None
 
 
+def patterns_may_overlap(first: str, second: str) -> bool:
+    """Whether some path could match both patterns; true when it cannot be told apart.
+
+    Anchored patterns are compared part by part: two parts with no wildcard
+    that differ keep them apart, and ``**`` or any wildcard may match what the
+    other names. A pattern with no ``/`` matches at any depth, so it may
+    overlap any other. Only a clear difference says no, so a validator that
+    asks this errs towards refusing.
+    """
+
+    a, b = first.rstrip("/"), second.rstrip("/")
+    if "/" not in a or "/" not in b:
+        return True
+    for left, right in zip(a.split("/"), b.split("/")):
+        if left == "**" or right == "**":
+            return True
+        if not _has_wildcard(left) and not _has_wildcard(right) and left != right:
+            return False
+    # One pattern is a leading part of the other (a directory and what is under it)
+    # or they agree as far as they go.
+    return True
+
+
+def _has_wildcard(part: str) -> bool:
+    return any(ch in part for ch in "*?[")
+
+
 def _normal(path: str) -> str:
     text = path
     while text.startswith("./"):

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ...definitions.layers import project_definitions
+from ...domain.frozen import touched_text
 from ...domain.models import CompletionEvidence, Project, Task
 from ...store import ForemanStore
 from ..evidence import EvidenceBuilder
@@ -112,6 +113,20 @@ def proof_refusal_text(evidence: CompletionEvidence) -> str:
     return " ".join([heading, *details, step])
 
 
+def frozen_refusal_text(task: Task) -> str:
+    """Say why a merge is refused for a frozen file a later step changed, and what to do."""
+
+    count = len({touch.path for touch in task.frozen.touched})
+    return (
+        f"Not merged: {count} file{'s' if count != 1 else ''} frozen by step {task.frozen.step!r} "
+        f"{'was' if count == 1 else 'were'} changed after the freeze: "
+        f"{touched_text(task.frozen.touched)}. Send the task back to the step that froze them, "
+        "or, if the change is right, waive the check for this commit "
+        "(foreman waive-merge <task> --project <project> --type frozen_files_touched --reason <why>) "
+        "and unblock the task."
+    )
+
+
 def _completion_guard_payload(evidence: CompletionEvidence) -> dict[str, Any]:
     """Return the facts a blocked merge is recorded with."""
 
@@ -122,6 +137,14 @@ def _completion_guard_payload(evidence: CompletionEvidence) -> dict[str, Any]:
         "head_sha": evidence.head_sha,
         "changed_files": list(evidence.changed_files),
         "reasons": [*evidence.failure_reasons, *evidence.outstanding],
+    }
+
+
+def _frozen_payload(task: Task) -> dict[str, Any]:
+    return {
+        "frozen_touched": [touch.as_dict() for touch in task.frozen.touched],
+        "frozen_commit": task.frozen.commit,
+        "frozen_step": task.frozen.step,
     }
 
 
@@ -160,6 +183,13 @@ class CompletionGuard(BuiltinExecutorBase):
         or docs-only-on-impl-task, but not blocks due to test failures,
         reviewer denial, or security reviewer denial.
         """
+
+        # A frozen file a later step changed: refused as a lack of proof is, for
+        # every kind of task. A person clears it for this commit (ADR-0041 section 3).
+        if task.frozen.touched and not self._active_waiver_applies(
+            store, task, evidence, "frozen_files_touched"
+        ):
+            return frozen_refusal_text(task)
 
         if task.task_type not in {"feature", "fix", "refactor"}:
             return None

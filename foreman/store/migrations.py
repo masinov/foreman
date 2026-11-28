@@ -1192,6 +1192,15 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         ALTER TABLE tasks ADD COLUMN step_start_head TEXT;
         """,
     ),
+    (
+        39,
+        "tasks: the files a freezing step froze, and what changed of them",
+        """
+        -- A JSON object: files, the commit and step they were frozen at, and
+        -- the frozen files later steps changed. Existing tasks froze nothing.
+        ALTER TABLE tasks ADD COLUMN frozen_json TEXT NOT NULL DEFAULT '{}';
+        """,
+    ),
 ]
 
 

@@ -23,6 +23,20 @@ describe("what a run recorded, in words", () => {
     });
   });
 
+  it("says what a step froze, and a frozen file a later step changed", () => {
+    expect(sayEntry(entry("engine.files_frozen", { step: "plan", count: 3, files: ["a", "b", "c"], commit: "abc1234def" }))).toEqual({
+      says: "Froze 3 files",
+      body: "a\nb\nc",
+    });
+    expect(sayEntry(entry("engine.files_frozen", { step: "plan", count: 1, files: ["a"], commit: "abc1234def" })).says).toBe("Froze 1 file");
+    expect(sayEntry(entry("engine.files_frozen", { step: "plan", count: 0, files: [], commit: "abc1234def" })).says).toBe("Froze again at abc1234");
+    expect(sayEntry(entry("engine.frozen_touched", { step: "develop", frozen_step: "plan", count: 2, files: ["a", "b"] }))).toEqual({
+      says: "Changed 2 frozen files, frozen by Plan",
+      body: "a\nb",
+      tone: "attention",
+    });
+  });
+
   it("says a document the task rests on changed in a merge", () => {
     expect(
       sayEntry(entry("engine.document_changed", { path: "docs/adr/ADR-0041.md", heading: "", named_commit: "def5678abc", merge_sha: "abc1234def", merged_task_key: "FOR-80" })).says,

@@ -282,6 +282,8 @@ class TaskService(Service):
             "acceptance_criteria": task.acceptance_criteria,
             "rests_on": self._rests_on(task),
             "labels": list(task.labels),
+            # What a freezing step froze, and the frozen files later steps changed.
+            "frozen": task.frozen.as_dict(),
             # Labels the project no longer names (or whose setting is unreadable).
             "unknown_labels": self._unknown_labels(task, project),
             "workflow_current_step": task.workflow_current_step,

@@ -314,6 +314,18 @@ The current runtime supports:
   `uncommitted_paths` in the worktree, block the task as well; and
   `paths_outside_scope` matches them with `matches_pattern`. A violation blocks
   the task (`engine.write_scope_violation`), as the branch-leak check does.
+- A workflow step's `freeze = true` (`WorkflowStep.freeze`) is applied by
+  `foreman/engine/frozen.py` (`settle_frozen`) after the same check, from the
+  same `own_commit_paths`. The result is `Task.frozen`
+  (`foreman/domain/frozen.py`: files, commit, step, and the frozen files later
+  steps touched), stored in `tasks.frozen_json` (migration 39) and written by
+  the engine only. `frozen_touched` is read from it by
+  `foreman/history/routes.py`; the write-scope check exempts frozen files; the
+  completion guard (`foreman/engine/builtins/completion.py`) refuses a merge
+  while any is touched, unless a `frozen_files_touched` waiver covers the
+  commit. `WorkflowDefinition._freeze_errors` refuses a freezing step whose
+  later steps can cover its scope without a `frozen_touched` route
+  (`scopes_may_overlap`, `patterns_may_overlap`).
 
 - A role's `[agent] run_scope` says where it may run commands: `none` (no
   command; the loader refuses `Bash` in its allowlist), `sandbox`, or `branch`.

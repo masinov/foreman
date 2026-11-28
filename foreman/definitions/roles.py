@@ -13,7 +13,7 @@ from ._toml import TOMLDecodeError, load_toml_file, load_toml_text
 from ..domain.outcomes import ASK, CANONICAL_OUTCOMES
 from ..definitions.question import question_instructions
 from ..domain.errors import ForemanError
-from ..domain.labels import LabelError, check_pattern, matches_pattern
+from ..domain.labels import LabelError, check_pattern, matches_pattern, patterns_may_overlap
 from ..domain.sandbox import ACCEPT_OPEN_READS_FLAG
 from ..data import ROLES_DIR
 from .records import RecordDeclaration, RecordDeclarationError, parse_record_declaration
@@ -441,6 +441,28 @@ def paths_outside_scope(scope: WriteScope, paths: Iterable[str]) -> list[str]:
         if scope == "none" or not any(matches_pattern(path, pattern) for pattern in scope):
             seen.setdefault(path, None)
     return list(seen)
+
+
+def scopes_may_overlap(first: WriteScope | None, second: WriteScope | None) -> bool:
+    """Whether a role with one write scope could change what a role with the other may.
+
+    A role that declares no scope is not checked and may change anything, so
+    it counts as ``all``. ``none`` changes nothing.
+    """
+
+    first = "all" if first is None else first
+    second = "all" if second is None else second
+    if first == "none" or second == "none":
+        return False
+    if first == "all" or second == "all":
+        return True
+    return any(patterns_may_overlap(a, b) for a in first for b in second)
+
+
+def write_scopes_of(roles: Mapping[str, "RoleDefinition"]) -> dict[str, WriteScope | None]:
+    """Each role's declared write scope, for a workflow to check its freezes against."""
+
+    return {role_id: role.write_scope for role_id, role in roles.items()}
 
 
 def _can_run_commands(role: RoleDefinition) -> bool:

@@ -7,6 +7,7 @@ the ones outside the scope blocks the task, as the branch-leak check does.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from ..definitions.roles import RoleDefinition, paths_outside_scope, write_scope_text
@@ -47,6 +48,7 @@ def check_write_scope(
     default_branch: str,
     before: str | None,
     worktree_path: str | None = None,
+    exempt: Collection[str] = (),
 ) -> WriteScopeViolation | None:
     """What the step did outside ``role``'s write scope, if anything.
 
@@ -56,7 +58,9 @@ def check_write_scope(
     an amend or a rebase rewrote it, and its commits cannot be told), the
     paths the step's own commits changed (a merge counts only what it changed
     itself), and the paths left uncommitted in the task's worktree. Raises
-    ``GitError`` when git cannot say.
+    ``GitError`` when git cannot say. ``exempt`` are paths the scope does not
+    judge: the task's frozen files, whose change is ``frozen_touched``
+    instead (ADR-0041 section 3).
     """
 
     scope = role.write_scope
@@ -93,9 +97,16 @@ def check_write_scope(
 
     committed: list[str] = []
     if after is not None and after != before:
+        skipped = set(exempt)
         committed = paths_outside_scope(
             scope,
-            own_commit_paths(repo_path, before=before, after=after, default_branch=default_branch),
+            [
+                path
+                for path in own_commit_paths(
+                    repo_path, before=before, after=after, default_branch=default_branch
+                )
+                if path not in skipped
+            ],
         )
     loose: list[str] = []
     if worktree_path:

@@ -23,6 +23,7 @@ from typing import Any
 from ..definitions.routes import (
     CHANGED,
     CHANGED_ONLY,
+    FROZEN_TOUCHED,
     LABEL,
     NO_CRITERIA,
     VISITS,
@@ -60,6 +61,8 @@ class TaskFacts:
             return fact.names[0] in (self.task.labels or [])
         if fact.kind == VISITS:
             return int(self.task.step_visit_counts.get(fact.names[0], 0)) >= fact.count
+        if fact.kind == FROZEN_TOUCHED:
+            return bool(self.task.frozen.touched)
         if fact.kind == CHANGED:
             return changed_in(self._changed(), fact.names[0])
         if fact.kind == CHANGED_ONLY:

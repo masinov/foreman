@@ -595,6 +595,7 @@ def own_commit_changes(
     before: str | None,
     after: str,
     default_branch: str,
+    edited_merges_only: bool = False,
 ) -> list[FileChange]:
     """Return the files the commits from ``before`` to ``after`` changed, in order.
 
@@ -609,6 +610,12 @@ def own_commit_changes(
     step began; ``None`` for a branch that did not exist then (everything on
     it that the default branch lacks). The default branch is resolved as
     ``refs/heads/<name>``. Raises ``GitError`` when git cannot list them.
+
+    ``edited_merges_only`` narrows what a merge counts: a file counts only
+    where the merge has a hunk that no parent has (a conflict resolution or an
+    edit), not when its result merely differs from each parent at file level,
+    as a file both the branch and the default branch edited in different
+    places does. A freeze uses it (ADR-0041 section 3).
     """
 
     spec = [f"{before}..{after}"] if before else [after]
@@ -634,6 +641,8 @@ def own_commit_changes(
             if code != 0:
                 raise GitError(f"git could not list the paths merge {sha} changed in {repo_path}")
             found = _parse_name_status(_decode(raw), {})
+            if edited_merges_only:
+                found = _with_combined_hunks(repo_path, sha, found)
         else:
             found = _diff_changes(
                 repo_path, [sha], tree_command=["diff-tree", "--root", "--no-commit-id"]
@@ -644,18 +653,44 @@ def own_commit_changes(
     return list(changes.values())
 
 
+def _with_combined_hunks(
+    repo_path: str | Path, sha: str, found: list[FileChange]
+) -> list[FileChange]:
+    """The changes of a merge that have a hunk of their own (a combined diff names them)."""
+
+    code, raw = _git_bytes(
+        repo_path, ["diff-tree", "-r", "--cc", "-p", "--no-commit-id", "--no-color", sha]
+    )
+    if code != 0:
+        raise GitError(f"git could not read the combined diff of merge {sha} in {repo_path}")
+    headers = {
+        line[len("diff --cc "):]
+        for line in _decode(raw).splitlines()
+        if line.startswith("diff --cc ")
+    }
+    if any(header.startswith('"') for header in headers):
+        # A path git quotes: it is not matched by name, so none is dropped.
+        return found
+    return [change for change in found if change.path in headers]
+
+
 def own_commit_paths(
     repo_path: str | Path,
     *,
     before: str | None,
     after: str,
     default_branch: str,
+    edited_merges_only: bool = False,
 ) -> list[str]:
     """The paths of ``own_commit_changes``, in order (a rename lists both)."""
 
     paths: dict[str, None] = {}
     for change in own_commit_changes(
-        repo_path, before=before, after=after, default_branch=default_branch
+        repo_path,
+        before=before,
+        after=after,
+        default_branch=default_branch,
+        edited_merges_only=edited_merges_only,
     ):
         if change.old_path:
             paths.setdefault(change.old_path, None)

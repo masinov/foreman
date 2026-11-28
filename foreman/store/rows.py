@@ -10,6 +10,7 @@ from dataclasses import asdict
 from typing import Any
 
 from ..domain.rests_on import documents_from_json
+from ..domain.frozen import Frozen
 from ..domain.models import (
     ApiToken,
     CompletionEvidence,
@@ -155,6 +156,11 @@ def _row_to_task(row: sqlite3.Row) -> Task:
         ),
         labels=(
             _load_json_list(row["labels_json"]) if "labels_json" in row.keys() else []
+        ),
+        frozen=(
+            Frozen.from_mapping(_load_json_dict(row["frozen_json"]))
+            if "frozen_json" in row.keys()
+            else Frozen()
         ),
         blocked_reason=row["blocked_reason"],
         created_by=row["created_by"],
