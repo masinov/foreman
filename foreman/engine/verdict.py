@@ -132,11 +132,54 @@ def command_parts(command: str) -> list[tuple[str, ...]]:
     # names a command "(in parentheses)" does not run it (sprint 69 review).
     inner, _ = _strip_heredocs(_unwrap(command.strip()))
     inner = _REDIRECTION.sub(" ", inner)
-    return [
-        tuple(words)
-        for words in _segments(inner)
-        if words and words[0] != "cd"
-    ]
+    parts = (_without_wrappers(words) for words in _segments(inner))
+    return [tuple(words) for words in parts if words and words[0] != "cd"]
+
+
+#: A variable set for one command: ``FOREMAN_DB= pytest``, ``CI=1 make``.
+_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+
+#: The wrappers that only set how a command runs, and their options that take
+#: the next word as their value.
+_WRAPPERS: dict[str, frozenset[str]] = {
+    "env": frozenset({"-u", "--unset", "-C", "--chdir"}),
+    "timeout": frozenset({"-s", "--signal", "-k", "--kill-after"}),
+    "nice": frozenset({"-n", "--adjustment"}),
+    "time": frozenset({"-f", "--format", "-o", "--output"}),
+    "nohup": frozenset(),
+}
+
+
+def _without_wrappers(words: list[str]) -> list[str]:
+    """A simple command without what only sets how it runs.
+
+    ``timeout 600 npx vitest run x``, ``env -u FOREMAN_DB pytest x``,
+    ``CI=1 pytest x``, ``time pytest x``, ``nice -n 5 pytest x`` and
+    ``nohup pytest x`` ran ``npx vitest run x`` and ``pytest x``, so a review
+    citing the command without its wrapper cites what ran (sprint 70: a
+    reviewer ran its tests under ``timeout 600`` and was refused). ``env -S``
+    splits a string into a command and is left as it is: what it runs is not
+    a word of the line.
+    """
+
+    words = list(words)
+    while words:
+        if _ASSIGNMENT.match(words[0]):
+            words.pop(0)
+            continue
+        name = words[0].rsplit("/", 1)[-1]
+        if name not in _WRAPPERS or any(word in ("-S", "--split-string") for word in words[1:2]):
+            break
+        words.pop(0)
+        while words and words[0].startswith("-") and words[0] != "--":
+            option = words.pop(0)
+            if option in _WRAPPERS[name] and words:
+                words.pop(0)
+        if words and words[0] == "--":
+            words.pop(0)
+        if name == "timeout" and words:
+            words.pop(0)  # the duration
+    return words
 
 
 def command_was_run(command: str, run: Sequence[str]) -> bool:

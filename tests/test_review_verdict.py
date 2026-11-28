@@ -387,6 +387,33 @@ class CommandMatchTests(unittest.TestCase):
         self.assertTrue(command_was_run("a && b", ["a", "b"]))
         self.assertFalse(command_was_run("a && b", ["a"]))
 
+    def test_a_wrapper_that_only_sets_how_it_runs_is_not_part_of_the_command(self) -> None:
+        """Sprint 70: a reviewer ran its tests under ``timeout 600`` and cited them without it."""
+
+        cited = "npx vitest run src/pages/task/TaskPage.test.jsx"
+        for ran in (
+            "cd frontend && timeout 600 npx vitest run src/pages/task/TaskPage.test.jsx 2>&1 | tail -8",
+            "timeout -k 10 --signal=KILL 5m npx vitest run src/pages/task/TaskPage.test.jsx",
+            "env -u FOREMAN_DB CI=1 npx vitest run src/pages/task/TaskPage.test.jsx",
+            "CI=1 FOREMAN_DB= npx vitest run src/pages/task/TaskPage.test.jsx",
+            "time nice -n 5 nohup npx vitest run src/pages/task/TaskPage.test.jsx",
+            "/usr/bin/timeout 60 npx vitest run src/pages/task/TaskPage.test.jsx",
+        ):
+            with self.subTest(ran=ran):
+                self.assertTrue(command_was_run(cited, [ran]))
+        self.assertTrue(command_was_run("timeout 600 " + cited, [cited]))
+
+    def test_a_wrapper_does_not_make_another_command_match(self) -> None:
+        for cited, ran in (
+            ("pytest x", "timeout 600 echo pytest x"),
+            ("pytest x", "timeout pytest x"),
+            ("pytest x", "env -S 'pytest x'"),
+            ("pytest x", "env CI=1 pytest y"),
+            ("timeout 5 pytest x", "timeout 5 pytest y"),
+        ):
+            with self.subTest(cited=cited, ran=ran):
+                self.assertFalse(command_was_run(cited, [ran]))
+
     def test_a_command_inside_a_group_was_run(self) -> None:
         cited = "./venv/bin/python -m pytest tests/test_routes_on_facts.py -q"
         for ran in (
