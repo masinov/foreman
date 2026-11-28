@@ -7,6 +7,105 @@ memory changes rather than versioned product releases.
 
 <!-- foreman:changelog - sprints below, newest first; earlier history follows -->
 
+## Sprint 70: write scope, frozen checks and the planner (2026-11-28)
+
+### fix-sprint-69-routes-review: The independent review of FOR-108: routes are followed everywhere a task moves on
+
+- A person's decision at a human gate takes the route its task's facts choose, and the Activity records it, as the engine's own moves do; it took the first route, so an approval could skip a security review or go round for ever. The branch-moved retest and what a gate card says a decision leads to choose the same way.
+- When a review or the tests send work back through routes, the step charged with the failure (and moved up its models) is the one the task goes to, not the first route's.
+- A project's `labels` or `path_groups` changed, or a workflow's text saved, is refused when a workflow in use would name what the project does not; one such edit stopped the project's engine.
+- A rename counts as both its paths in `changed:` and `changed_only:`; change facts after the merge step are refused (they could never hold); a loop of routing steps alone is refused; a reviewer that can change no file does not count as a step that commits.
+- Facts said together read "only docs or tests changed and labelled ui"; the routing step's run reads "Routed".
+- The route tests run on Python 3.10, as CI does.
+
+### fix-verdict-command-wrappers: A review's cited command matches when it ran under `timeout` or `env`
+
+- A command run as `timeout 600 npx vitest run …`, `env -u X pytest …`, `CI=1 pytest …`, `time`, `nice` or `nohup` now counts as the command a review cites without the wrapper, and the other way round. A reviewer was refused in sprint 70 for citing its tests without the `timeout 600` it ran them under.
+
+### FOR-112: A question's answer reaches a session that was dropped and the rounds that follow, asks are bounded, and Needs you shows the question
+
+- A step resumed with a person's answer whose session the backend refuses starts a fresh session with its whole prompt and the answer, not the answer alone. A resumed session is also given what the task carried while it waited (a refreshed branch's notice) and the answers given at other steps.
+- A step that asks three questions in a row without work in between is blocked, and the reason and a `workflow.questions_exceeded` event name it (`MAX_ASKS_IN_A_ROW`).
+- Every later round of a step, and every other step (the reviewer), is given the task's answered questions as context, so it does not ask them again or fault work that follows them.
+- Needs you shows a question over up to three lines, with its facts on a line below, instead of a few words.
+
+### FOR-113: A git error while choosing a route no longer reruns the step that had finished
+
+- When git cannot be read while a route on change facts is chosen, the task blocks with the reason before the step's failure is charged, and unblocking chooses that route again instead of running the finished step once more.
+- A `visits:<step>>=n` route with n above that step's own `max_visits` is refused when the workflow loads: the cap blocks first, so it could never be taken.
+
+### FOR-114: A role declares its write scope, and a step's commits are checked against it
+
+- A role may set `write_scope` under `[agent]`: `"none"`, `"all"` or a list of path patterns (the form of a project's path groups). A role without it is not checked.
+- After a step that ran on the branch, the paths its own commits changed (renames count both; commits brought in from the default branch do not) must be inside the scope, or the task is blocked with the paths named and an `engine.write_scope_violation` event. `foreman task unblock` clears it.
+- A role with `run_scope` `none` or `sandbox` may declare only `"none"`; the loader and the editor refuse the rest.
+- The shipped `developer` is `all` and the four reviewers `none`. Settings › Roles and the role API show and save the field; the MANUAL documents it (ADR-0041 amendment).
+
+### FOR-115: A step can freeze what it committed, and frozen_touched becomes a fact and a merge check
+
+- A workflow step may set `freeze = true`: when it ends without an error, the files its own commits changed are frozen for the task with the commit they were frozen at (a numbered migration, `tasks.frozen_json`). A later visit freezes again. The Activity says "Froze 3 files" and the task page lists them.
+- `frozen_touched` is now a route fact (usable with `not:`): a later step's own commits changed a frozen file; changes from the default branch do not count. The write-scope check no longer blocks that change.
+- A workflow is refused when a step after a freezing step has a role whose write scope can cover the freezing role's and no route on `frozen_touched` from it.
+- The merge refuses a branch where `frozen_touched` holds, naming the files and the step; `foreman waive-merge --type frozen_files_touched` clears it for that commit. The MANUAL documents all of it.
+
+### FOR-116: A planner role writes a task's criteria and checks before the developer starts
+
+- A shipped `planner` role (write scope: the test locations, no session, may ask) and a `development_planned` workflow: a route step sends a task with no criteria, or labelled `unclear`, to `plan`, which freezes the checks it commits, then on to `develop`. The `development` workflow is unchanged.
+- A `plan` record: criteria each with how it is checked (a test, a command or the reviewer's judgement), and expected files each with why. A malformed plan is an error outcome.
+- When the planner finishes, the task takes the plan's criteria (a task that had its own keeps them, plus any the plan marks as added), with an `engine.plan_recorded` event and the Activity line "Planned: 4 criteria, 3 checks, 5 expected files".
+- The developer's and reviewers' prompts get the plan through a `{plan}` placeholder; the planner's reasoning is never an input. The task page shows the plan under the acceptance criteria. The MANUAL says how to turn it on.
+
+### FOR-117: Write scope: merges, interrupted steps, rewritten history and uncommitted files
+
+- A merge commit counts its own changes (a conflict resolution, an edit made inside the merge); a clean merge of the default branch adds nothing.
+- The head a scoped step began at is kept on the task until its check has run, so a step that was cut off is checked when it resumes.
+- A step that rewinds or rewrites the branch, or leaves out-of-scope files uncommitted in the worktree, blocks the task with its own reason.
+- Unblocking a write-scope block accepts those commits and files (recorded on the unblock event) and starts the workflow over; the block message and the MANUAL say so.
+- The role editor offers only "Nothing" for sandbox and `run_scope none` roles; a `write_scope` key outside `[agent]` is refused; a path's whitespace is matched as written.
+
+### FOR-119: Write scope: a stale start head, a lost rename, and files other steps left
+
+- A scoped step's start head is written right before the step runs and dropped by every block and unblock, so a later visit of a step never inherits another step's commits; an error that blocks a cut-off step runs the check at that block.
+- A rename's source path counts even when a later commit edits the destination, and a merge of the default branch that keeps none of its change to a path counts that path.
+- Uncommitted files are blamed on a step only when new or changed since it started (a content hash is noted at the start); sandbox and `run_scope none` roles skip the worktree check; files accepted by an unblock are not blamed again.
+- The role editor keeps "Not said" for a sandbox or `run_scope none` role with no write scope; a `write_scope` outside `[agent]` is refused in any table; the violation and accepted-scope events list the first 200 paths and a count; `is_ancestor` raises on a git error.
+
+### FOR-120: A change to a frozen file is judged by its content, and a person can accept it
+
+- Whether a frozen file was touched is now read from its content (the frozen content, or its clean merge with the default branch's change), so a rewrite of the branch, a conflict resolved to one side, a blocked step or an unblock cannot hide a change; the merge refuses a touched file whether or not the completion guard is on.
+- A freezing step that visits again freezes only the files it committed again and is shown the changes made to the others, with their diff (`{frozen_changes}`).
+- `foreman task accept-frozen <task> [--path P ...]`, the API and an Accept control in the task page's frozen list accept a change, recorded with who and when; it replaces the merge waiver for frozen files.
+- Workflows are refused for a `frozen_touched` route to the merge or past it without a human gate, or from a step no freezing step precedes; `load_workflows` now runs the freeze rule for shipped workflows.
+
+### FOR-121: The planned workflow keeps the plan's checks: a seeing loop, an anchored scope, criteria kept
+
+- On a change to a frozen check the planner is shown the diff and restores, rewrites or asks; its `decision` goes back to the developer, whose `{plan}` lists the frozen files and says not to edit them.
+- The planner's write scope is anchored to test locations (no more `**/test_*.py`), its prompt shows it and asks for failing checks in new files; a plan naming a file it did not add, a line break, a not-added criterion the task lacks, or an oversized plan is refused.
+- Criteria filed without bullets stay one each after a plan adds one; an added criterion is dropped only when it equals a filed one; only an applied plan is read back; an applied plan answers the `unclear` label.
+- The task page shows each criterion's check inline, with who wrote it.
+
+### FOR-122: A step's start is never dropped unchecked
+
+- A step that was cut off (a pause, a restart, a lost lease) has its write-scope and frozen-file checks run on its range before anything clears its start: a person's Block, a cap, limit or models-exhausted block, an unblock, a cancel, a mark done, a reopen and the block for an error. A finding blocks the task; a check that cannot run blocks it saying so.
+- A clean merge of the default branch into a branch that already held its change is no longer blamed on the step; a start head git no longer knows is reported as a rewrite of history.
+- The snapshot of loose files includes staged content, reads large files in chunks and names a nested repository; a start with no snapshot takes one instead of blaming every loose file.
+
+### FOR-123: Frozen files: the default branch's change is kept, uncommitted touches count, accepting does not race the engine
+
+- A frozen file the default branch changed is untouched only if the branch holds the clean merge of both; keeping the frozen version (a conflict resolved to the branch's side, or a merge then a restore) is touched, so the merge no longer reverts the default branch's change unseen. A change of mode, and a rename or deletion by the default branch, are touches too.
+- A touch is judged on both the branch head and the worktree's uncommitted content, and the merge judges the commit it lands (the approved one).
+- `foreman task accept-frozen` shows the touched files and the head, and accepts with `--head <sha>`; the API takes `expected_head` and the task page sends the head it showed. A moved branch and an uncommitted-only touch are refused; only the frozen record is written, as a compare-and-set.
+- Only a step that sets `freeze` is given the diff of a frozen file's change; a touch is named "noticed after step X". A `frozen_touched` route that reaches the merge through built-in steps is refused when the workflow loads.
+- Reading writes no keep-ref, and a finished task's `refs/foreman/frozen/` refs are deleted.
+
+### FOR-124: Planner: its own check files, every criterion shown, a planned fact, accepting as is
+
+- A planner's check may be in a file it fixed in a second commit, or wrote in a refused step; a `test` check may name its file in backticks, quotes, with `./` or a colon. A plan whose commits modified a file that existed before the task is refused.
+- The task page lists the task's own criteria with each plan check attached, and says who wrote each one correctly after a re-plan.
+- New route fact `planned`; `development_planned` routes `["label:unclear", "not:planned"]`, and every caller of a route gives the same answer. `label:unclear` is no longer a special case.
+- The planner's record may `accept` touched frozen files as they are; Foreman freezes them and records it as the planner's.
+- The developer is told a wrong frozen check is a question to a person; the frozen section of `{plan}` comes first and is never cut, and every field of a plan is bounded.
+
 ## Sprint 69: routes on facts, a cap per step, a question to a person (2026-11-28)
 
 ### fix-sprint-68-review: The independent review of sprint 68: the review sandbox and the database

@@ -6,15 +6,16 @@ The work filed in Foreman's backlog and not yet in a sprint, by priority (a lowe
 
 The owner's directions and the design decisions taken with the owner are not tasks. They are one file each in [`docs/directions/`](../directions/README.md).
 
-Filed 1, accepted 20.
+Filed 2, accepted 21.
 
-## Filed, not accepted (1)
+## Filed, not accepted (2)
 
 | Key | Task | Type | Priority | Filed by | Filed |
 |-----|------|------|----------|----------|-------|
 | FOR-43 | Proposal card: the 'Then' row for a send-back and a summary line for earlier proposals | feature | 0 | agent:developer | 2026-11-12 |
+| FOR-126 | A frozen check skipped by a conftest.py reaches review: the test step passes | fix | 0 | agent:developer | 2026-11-28 |
 
-## Accepted, not planned (20)
+## Accepted, not planned (21)
 
 | Key | Task | Type | Priority | Filed by | Filed |
 |-----|------|------|----------|----------|-------|
@@ -37,4 +38,5 @@ Filed 1, accepted 20.
 | FOR-104 | Reads before the first edit: a heredoc piped into Python, and &> and >\| writes | fix | 0 | masis | 2026-11-27 |
 | FOR-105 | The developer step runs as the operator, unsandboxed | feature | 0 | masis | 2026-11-27 |
 | FOR-106 | foreman db migrate runs while a worker or dashboard is using the database | fix | 0 | masis | 2026-11-27 |
-| FOR-112 | A question's answer: lost on a dropped session, unbounded asks, later rounds unaware | fix | 0 | masis | 2026-11-28 |
+| FOR-118 | The branch-leak check blames a task for the default branch's own new commits after the agent merges it | fix | 0 | masis | 2026-11-28 |
+| FOR-125 | A frozen check can be skipped without editing it: make sure the plan's checks ran and passed | spike | 0 | masis | 2026-11-28 |
