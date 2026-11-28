@@ -674,6 +674,7 @@ A role is a declarative TOML file describing one agent identity. Shipped roles:
 | Role | Model (default) | Session | Purpose |
 |---|---|---|---|
 | `developer` | project default | persistent | Implement the change on the task branch. |
+| `planner` | project default | ephemeral | Write a task's criteria and checks before the developer starts (in `development_planned`; see [Planning a task first](#planning-a-task-first)). |
 | `code_reviewer` | `claude-sonnet-5-5` | ephemeral | Agentic review with repo tools. |
 | `security_reviewer` | `claude-sonnet-5-5` | ephemeral | Security-focused review (in `development_secure`). |
 | `triage_reviewer` | `claude-haiku-5-5` | ephemeral | Cheap payload-only triage; can `ESCALATE`. |
@@ -821,6 +822,7 @@ A workflow is a state machine over steps. Shipped workflows:
 | Workflow | Entry | Shape |
 |---|---|---|
 | `development` | `develop` | develop → test → review → merge_approval → merge → done |
+| `development_planned` | `route` | route → (plan →) develop → test → review → merge_approval → merge → done; see [Planning a task first](#planning-a-task-first) |
 | `development_secure` | `develop` | develop → test → code_review → security_review → merge_approval → merge → done |
 | `development_tiered` | `develop` | develop → test → **triage** → (escalate) **frontier review** → merge_approval → merge → done |
 
@@ -1212,6 +1214,70 @@ and files**: they are not checked again, and the unblock event records them in
 the step does not run again on its own. The shipped
 `developer` is `"all"`, and the four reviewers (`code_reviewer`,
 `triage_reviewer`, `frontier_reviewer`, `security_reviewer`) are `"none"`.
+
+### Planning a task first
+
+The shipped `planner` role and `development_planned` workflow put a plan step
+before the developer (ADR-0040 section 1, ADR-0041 section 2). Everything else
+in `development_planned` is the `development` workflow, which is unchanged.
+
+**The workflow.** Its first step, `route`, is a `_builtin:route` step: it runs
+no agent and goes to `plan` when the task has no acceptance criteria
+(`no_criteria`) or carries the label `unclear`, and to `develop` otherwise. The
+`plan` step has `freeze = true` and `max_visits = 3`. A developer change to a
+file the plan froze (`frozen_touched`) routes `develop` back to `plan`, where
+the planner sees the change and decides what was wrong, or asks.
+
+**The role.** `planner` has `run_scope = "branch"`, no session (a separate mind
+from the developer), and the outcomes `done`, `blocked`, `error` and `ask`
+(it asks when the task cannot be planned). Its `write_scope` is the test
+locations: `tests/**`, `**/test_*.py`, `**/*_test.py`, `**/conftest.py` and the
+frontend's `frontend/**/*.test.{js,jsx,ts,tsx}`. A project whose tests live
+elsewhere edits its own copy of the role (Settings › Roles, or `foreman role`)
+and lists its paths. A planner commit outside the scope blocks the task, as any
+write-scope violation does (see Write scope). It writes one failing or pending
+check per checkable criterion, commits them, and writes no product code.
+
+**The `plan` record.** The planner returns a `foreman-record` block of kind
+`plan`: `summary`; `criteria`, each with `criterion`, `added` (true when the
+task did not list it), `check` (`test`, `command` or `judgement`) and `how`
+(the test path and name, the command, or why the reviewer's judgement is the
+only check); and `expected_files`, each with `path` and `why`. A plan with no
+criterion, a check outside the three, a blank `how`, a missing field or an
+absolute or `..` path is an error outcome, routed like any step error.
+
+**What Foreman does when the planner step completes.**
+- A task **without** criteria takes the plan's as its acceptance criteria, so
+  `no_criteria` stops holding.
+- A task **with** criteria keeps them exactly as filed. The plan adds a
+  criterion only when the planner marks it `added` (the filer's list left
+  something the task needs unchecked) and it is not already listed; those lines
+  are appended. A person can edit the criteria afterwards.
+- It records an `engine.plan_recorded` event (counts, whether it set the
+  criteria, the criteria it added) and a line in the Activity: "Planned: 4
+  criteria, 3 checks, 5 expected files" (a check is a criterion checked by a
+  test or a command).
+- The plan stays with the step's run. The developer's and the reviewers'
+  prompts receive it as the `{plan}` placeholder (the checks and the expected
+  files, with why each will change): the shipped `developer` and
+  `code_reviewer` have it, and a project's own copy of a role that lacks the
+  placeholder has the text appended. The planner's summary and reasoning are
+  never an input, and the planner is not given a plan.
+- The task page's Overview shows the plan under the acceptance criteria, each
+  criterion with how it is checked, and the expected files.
+
+**Turning it on for a project.** The route names the label `unclear`, and a
+project may only run a workflow whose routes name labels it has, so name it
+first, then set the workflow:
+
+```
+foreman config <project-id> --set labels='{"unclear": "needs planning before it is built"}'
+foreman config <project-id> --set workflow_id=development_planned
+```
+
+(Keep any labels the project already names in the first command.) A task can
+be given a workflow of its own the same way; a task that is sent back from
+review goes to `develop`, not to `plan`.
 
 ### Freezing what a step committed
 

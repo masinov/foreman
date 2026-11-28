@@ -680,3 +680,7 @@
 .question__actions {
   margin-top: var(--space-2);
 }
+
+.plan-check {
+  overflow-wrap: anywhere;
+}

@@ -327,6 +327,16 @@ The current runtime supports:
   later steps can cover its scope without a `frozen_touched` route
   (`scopes_may_overlap`, `patterns_may_overlap`).
 
+- The planner (`foreman/data/roles/planner.toml`, workflow
+  `development_planned.toml`) produces a record of kind `plan`. The engine
+  checks its shape with the generic record reader plus `check_plan`
+  (`foreman/engine/plan.py`, called from `output_contract.read_completion`);
+  after a `done` planner step `WorkflowRunner` calls `apply_plan` (sets or adds
+  to the task's acceptance criteria, an `engine.plan_recorded` event and an
+  Activity line). The plan is read back from the run (`latest_plan`), not
+  stored on the task: `PromptBuilder` renders it into the `{plan}` placeholder
+  and `services/tasks.py` into the task payload's `plan`.
+
 - A role's `[agent] run_scope` says where it may run commands: `none` (no
   command; the loader refuses `Bash` in its allowlist), `sandbox`, or `branch`.
   A role that does not set it is `branch`: it works in the task's own worktree,

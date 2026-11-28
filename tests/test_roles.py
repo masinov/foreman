@@ -30,6 +30,7 @@ class RoleLoaderTests(unittest.TestCase):
             set(roles),
             {
                 "code_reviewer",
+                "planner",
                 "developer",
                 "frontier_reviewer",
                 "security_reviewer",

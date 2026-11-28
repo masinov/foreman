@@ -182,6 +182,8 @@ class ParsingAndValidationTests(unittest.TestCase):
 
         self.assertTrue(workflows)
         for each in workflows.values():
+            if each.id == "development_planned":
+                continue  # the shipped workflow that routes on facts
             self.assertTrue(all(t.when == () for t in each.transitions), each.id)
             for t in each.transitions:
                 self.assertEqual(each.find_transition(t.from_step, t.trigger.removeprefix("completion:")), t)

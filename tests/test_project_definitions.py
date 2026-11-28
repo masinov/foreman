@@ -432,6 +432,8 @@ class FormTests(_Workspace):
         outcomes = {role_id: role.completion.outcomes for role_id, role in roles.items()}
 
         for workflow in described["workflows"]:
+            if "when =" in workflow["text"]:
+                continue  # routes on facts: the form cannot show them, so it is edited as text
             with self.subTest(workflow=workflow["id"]):
                 text = workflow_text_from_fields(
                     workflow["text"], workflow["id"], {"name": workflow["name"], "steps": workflow["steps"]}

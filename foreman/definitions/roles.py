@@ -528,7 +528,7 @@ def effective_approve_needs(declaration: Any, configured: str) -> str:
 
 
 #: Variables that sit alone on a line; the line goes when the value is empty.
-OPTIONAL_LINE_VARIABLES = ("environment_rules", "ask_format")
+OPTIONAL_LINE_VARIABLES = ("environment_rules", "ask_format", "plan")
 
 
 def render_prompt(role: RoleDefinition, context: Mapping[str, Any]) -> str:

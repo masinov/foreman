@@ -1,0 +1,154 @@
+[workflow]
+id = "development_planned"
+name = "Planned Development"
+methodology = "development"
+
+# The first step chooses without an agent: a task with no acceptance criteria,
+# or one labelled unclear, is planned first; any other goes straight to develop.
+[[steps]]
+id = "route"
+role = "_builtin:route"
+
+# A separate mind from the developer writes the criteria and the checks, and
+# its commits are frozen: the developer makes them pass and may not edit them.
+# Going round again (frozen_touched) costs a visit; the third is a person's.
+[[steps]]
+id = "plan"
+role = "planner"
+freeze = true
+max_visits = 3
+
+[[steps]]
+id = "develop"
+role = "developer"
+
+[[steps]]
+id = "test"
+role = "_builtin:run_tests"
+
+[[steps]]
+id = "review"
+role = "code_reviewer"
+
+[[steps]]
+id = "merge_approval"
+role = "_builtin:human_gate"
+policy = "merge_approval"
+
+[[steps]]
+id = "merge"
+role = "_builtin:merge"
+
+[[steps]]
+id = "done"
+role = "_builtin:mark_done"
+
+[[transitions]]
+from = "route"
+trigger = "completion:go"
+to = "plan"
+when = ["no_criteria"]
+
+[[transitions]]
+from = "route"
+trigger = "completion:go"
+to = "plan"
+when = ["label:unclear"]
+
+[[transitions]]
+from = "route"
+trigger = "completion:go"
+to = "develop"
+
+[[transitions]]
+from = "plan"
+trigger = "completion:done"
+to = "develop"
+
+# A change to a file the plan froze goes back to the planner, who sees the
+# change and decides whether the check or the code was wrong, or asks.
+[[transitions]]
+from = "develop"
+trigger = "completion:done"
+to = "plan"
+when = ["frozen_touched"]
+
+[[transitions]]
+from = "develop"
+trigger = "completion:done"
+to = "test"
+
+[[transitions]]
+from = "test"
+trigger = "completion:success"
+to = "review"
+
+[[transitions]]
+from = "test"
+trigger = "completion:failure"
+to = "develop"
+carry_output = true
+
+[[transitions]]
+from = "review"
+trigger = "completion:approve"
+to = "merge_approval"
+
+[[transitions]]
+from = "review"
+trigger = "completion:deny"
+to = "develop"
+carry_output = true
+
+[[transitions]]
+from = "review"
+trigger = "completion:steer"
+to = "develop"
+carry_output = true
+
+[[transitions]]
+from = "merge_approval"
+trigger = "completion:approve"
+to = "merge"
+[[transitions]]
+from = "merge_approval"
+trigger = "completion:deny"
+to = "develop"
+carry_output = true
+[[transitions]]
+from = "merge_approval"
+trigger = "completion:steer"
+to = "develop"
+carry_output = true
+[[transitions]]
+from = "merge"
+trigger = "completion:success"
+to = "done"
+[[transitions]]
+from = "merge"
+trigger = "completion:updated"
+to = "test"
+[[transitions]]
+from = "merge"
+trigger = "completion:conflict"
+to = "develop"
+carry_output = true
+[[transitions]]
+from = "merge"
+trigger = "completion:failure"
+to = "develop"
+carry_output = true
+
+[[gates]]
+trigger = "cost_exceeded"
+action = "kill_and_block"
+message = "Cost limit exceeded. Requires human review."
+
+[[gates]]
+trigger = "time_exceeded"
+action = "kill_and_block"
+message = "Time limit exceeded. Requires human review."
+
+[fallback]
+action = "block"
+message = "Unhandled workflow outcome. Requires human review."

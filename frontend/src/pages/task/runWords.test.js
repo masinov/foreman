@@ -37,6 +37,14 @@ describe("what a run recorded, in words", () => {
     });
   });
 
+  it("says what the planner planned", () => {
+    expect(sayEntry(entry("engine.plan_recorded", { step: "plan", criteria: 4, checks: 3, expected_files: 5, added: [] }))).toEqual({
+      says: "Planned: 4 criteria, 3 checks, 5 expected files",
+      body: "",
+    });
+    expect(sayEntry(entry("engine.plan_recorded", { criteria: 1, checks: 1, expected_files: 1, added: ["More"] })).body).toBe("Added by the planner:\nMore");
+  });
+
   it("says a document the task rests on changed in a merge", () => {
     expect(
       sayEntry(entry("engine.document_changed", { path: "docs/adr/ADR-0041.md", heading: "", named_commit: "def5678abc", merge_sha: "abc1234def", merged_task_key: "FOR-80" })).says,

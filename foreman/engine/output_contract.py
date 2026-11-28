@@ -16,6 +16,7 @@ from ..domain.outcomes import APPROVE, ASK, DONE, ERROR
 from ..definitions.question import QUESTION_KIND, QUESTION_PROBLEM_PREFIX, question_instructions, read_question
 from ..definitions.records import RECORD_PROBLEM_PREFIX, read_record, split_record_block
 from ..definitions.roles import effective_approve_needs, RoleDefinition
+from .plan import PLAN_KIND, check_plan
 from .results import AgentExecutionResult
 from .verdict import REVIEW_VERDICT, VERDICT_PROBLEM_PREFIX, check_verdict, findings_text
 
@@ -225,6 +226,10 @@ def read_completion(
         fields, problem = read_record(declaration, text)
         if fields is None:
             return CompletionReading(ERROR, f"{RECORD_PROBLEM_PREFIX}: {problem}")
+        if declaration.kind == PLAN_KIND:
+            unusable = check_plan(fields)
+            if unusable:
+                return CompletionReading(ERROR, f"{RECORD_PROBLEM_PREFIX}: {'; '.join(unusable)}")
         # The words around the block stay the step's summary; the block is the record.
         summary = split_record_block(cleaned_text)[1] or str(fields.get("summary") or "").strip()
         return CompletionReading(

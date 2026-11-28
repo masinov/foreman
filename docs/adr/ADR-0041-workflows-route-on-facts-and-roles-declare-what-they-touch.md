@@ -460,3 +460,21 @@ role's write scope. It means this, decided here (Claude, 2026-11-28):
   definition or of the agent, and a person should see it.
 - Frozen files (section 3) are handled with the freeze, not by this check.
 
+
+## Amendment (2026-11-28, FOR-116): the plan record, and what completing a plan does
+
+Decided here (Claude, 2026-11-28):
+
+- The record `plan` has `summary`, `criteria` (`criterion`, `added`, `check` of
+  `test`, `command` or `judgement`, `how`) and `expected_files` (`path`, `why`).
+  At least one criterion is required, and an expected path is relative to the
+  repository.
+- When a planner step completes with `done`, a task without criteria takes the
+  plan's. A task with criteria keeps them as filed; the plan appends only a
+  criterion it marks `added` that is not already listed ("left a criterion
+  unchecked" means the list lacks something the task needs).
+- The plan is read back from the step's run for later prompts (`{plan}`), which
+  carry the checks and expected files and never the summary. It is not copied
+  onto the task.
+- `development_planned` routes on `label:unclear`, so a project must name that
+  label (ADR-0041 amendment, FOR-108) before it can use the workflow.
