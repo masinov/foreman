@@ -25,7 +25,7 @@ from ..domain.models import (
 from ..domain.frozen import FROZEN_ACCEPTED_EVENT
 from ..repo import rests_on as rests_on_repo
 from ..repo.frozen import accept_frozen as accept_frozen_files
-from ..engine.step_start import StartAccount, account_for_step_start, with_reason
+from ..history.step_start import StartAccount, account_for_step_start, with_reason
 from ..repo.git import GitError
 from .backlog import PLANNABLE_SPRINT_STATUSES
 from .base import _RESOLVED_TASK_STATUSES, MutationBase, MutationError, slug_id

@@ -44,10 +44,10 @@ from ..signals import SignalHandler
 from ..step_failures import step_cap_reason
 from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
-from ..frozen import needs_head, settle_frozen
-from ..step_start import account_for_step_start, record_account, with_reason
+from ...history.frozen import needs_head, settle_frozen
+from ...history.step_start import account_for_step_start, record_account, with_reason
 from ..plan import PLAN_EVENT, apply_plan, plan_decision, plan_fields, plan_problems
-from ..write_scope import NO_WORKTREE_SCOPES, branch_head, check_write_scope, needs_check
+from ...history.write_scope import NO_WORKTREE_SCOPES, branch_head, check_write_scope, needs_check
 
 
 class WorkflowRunnerBase:

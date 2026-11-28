@@ -34,7 +34,7 @@ class CutOffScopedStepTests(WriteScopeEngineTests):
         super().setUp()
         # A person's change loads the project's definitions; the test's roles carry the scope.
         patcher = mock.patch(
-            "foreman.engine.step_start.project_definitions",
+            "foreman.history.step_start.project_definitions",
             lambda store, project_id: SimpleNamespace(
                 roles=self.orchestrator.roles, workflows=self.workflows
             ),
@@ -236,7 +236,7 @@ class CutOffFreezingStepTests(_Engine):
     def setUp(self) -> None:
         super().setUp()
         patcher = mock.patch(
-            "foreman.engine.step_start.project_definitions",
+            "foreman.history.step_start.project_definitions",
             lambda store, project_id: SimpleNamespace(
                 roles=self.roles, workflows={**self.workflows, "frozen": workflow()}
             ),

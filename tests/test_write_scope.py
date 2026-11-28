@@ -615,7 +615,7 @@ class StartHeadAndMergeTests(WriteScopeEngineTests):
         super().setUp()
         # A person's change loads the project's definitions; the test's roles carry the scope.
         patcher = mock.patch(
-            "foreman.engine.step_start.project_definitions",
+            "foreman.history.step_start.project_definitions",
             lambda store, project_id: SimpleNamespace(
                 roles=self.orchestrator.roles, workflows=self.workflows
             ),
@@ -746,7 +746,7 @@ class StartHeadAndMergeTests(WriteScopeEngineTests):
         self.assertEqual(self.merged("A\nb\nc\nd\ne\n", "A\nb\nc\nd\ne\n"), ["src/x.py"])
 
     def test_an_unknown_start_head_is_a_history_violation(self) -> None:
-        from foreman.engine.write_scope import check_write_scope
+        from foreman.history.write_scope import check_write_scope
 
         def developer(repo_path):
             def run(*, task, prompt, carried_output):
@@ -809,7 +809,7 @@ class SnapshotGapTests(OrchestratorTestCase):
         self.assertEqual(snapshot, {"vendor/lib/": NESTED_REPOSITORY})
 
     def test_a_start_without_a_snapshot_blames_no_loose_file(self) -> None:
-        from foreman.engine.write_scope import check_write_scope
+        from foreman.history.write_scope import check_write_scope
 
         self.write_text(self.repo / "old.py", "left by an earlier step\n")
         role = replace(self.roles["developer"], write_scope=("*.txt",))
