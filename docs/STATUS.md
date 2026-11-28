@@ -6,7 +6,11 @@ Project: Foreman. Default branch: main. Schema version: 37.
 
 ## Active sprint
 
-None is active.
+Sprint 70: write scope, frozen checks and the planner (started 2026-11-28): 5 todo.
+
+ADR-0040 build item 8, from ADR-0041 sections 2, 3 and 5: a role declares the paths it may change and a step's commits are checked against them; a step can freeze what it committed, frozen_touched is a route fact and a merge check; a planner role writes a task's criteria and checks before the developer starts, in a shipped planned workflow. With two follow-ups of sprint 69 (FOR-112, FOR-113). Roadmap phase 2 (docs/ROADMAP.md), ending stage 3.
+
+The tasks are in `docs/sprints/current.md`.
 
 ## Held or blocked
 
@@ -14,7 +18,7 @@ Nothing is held or blocked.
 
 ## Last finished sprints
 
-- Sprint 69: routes on facts, a cap per step, a question to a person, finished 2026-11-28: 5 of 5 tasks done.
+- Sprint 69: routes on facts, a cap per step, a question to a person, finished 2026-11-28: 5 of 5 tasks done, tag `checkpoint-20261128-sprint-69-routes-on-facts-a-cap-per-step-a-quest`.
 - Sprint 68: the database and the reviewer kept apart, finished 2026-11-27: 2 of 2 tasks done, tag `checkpoint-20261127-sprint-68-the-database-and-the-reviewer-kept-apa`.
 - Sprint 67: the core can be left alone, finished 2026-11-27: 8 of 8 tasks done, tag `checkpoint-20261127-sprint-67-the-core-can-be-left-alone`.
 - Sprint 66: the evidence behind a review, finished 2026-11-26: 6 of 6 tasks done, tag `checkpoint-20261126-sprint-66-the-evidence-behind-a-review`.
