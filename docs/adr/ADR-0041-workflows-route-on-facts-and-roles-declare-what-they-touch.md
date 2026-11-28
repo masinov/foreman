@@ -516,7 +516,9 @@ judged by its content, whenever it is asked.**
 - A frozen file is untouched when its content at the branch head (or
   uncommitted in the task's worktree) equals its content at the freeze, or
   equals the clean three-way merge of the frozen content with the default
-  branch's change to that file since the freeze's merge base. Anything else is
+  branch's change to that file since the freeze's merge base. (Corrected by
+  FOR-123 below: when the default branch changed the file, only the clean merge
+  counts, not the frozen content.) Anything else is
   touched, including a deletion and a conflict resolved to either side. The
   freeze keeps each file's content and the merge base; `frozen_touched` is
   computed this way when a route asks and when the merge step runs. The
@@ -540,6 +542,48 @@ judged by its content, whenever it is asked.**
   no freezing step can precede is refused; steps before the freezing step count
   as after it when the workflow can restart (every unblock restarts at the first
   step).
+
+### The rule, corrected (FOR-123, decided 2026-11-28)
+
+An independent review of FOR-120 found that "head equals the frozen content"
+was judged untouched first, so when the default branch had changed a frozen file
+and the branch kept its frozen version (a conflict resolved to the branch's side,
+or a merge followed by a restore), the task's merge reverted the default
+branch's change unseen. Decided here (Claude, 2026-11-28):
+
+- **The rule.** When the default branch changed a frozen file since the
+  freeze's merge base (as far as the branch has taken the default branch), the
+  file is untouched only if its content equals the clean three-way merge of the
+  frozen content with that change; equal to the frozen content is then touched,
+  as is any conflict, whichever side it was resolved to. When it did not, the
+  file is untouched only if it equals the frozen content. A change of the
+  file's mode is a touch (the freeze keeps the mode with the content). A file
+  the default branch renamed or deleted counts as touched: the frozen path has
+  no clean merge there, so a person accepts or the freezing step freezes again.
+- **Committed and uncommitted.** The content at the branch head and the content
+  uncommitted in the worktree are each judged; a file is touched if either fails
+  the rule, so a restore in the worktree does not hide a committed touch. The
+  merge judges the commit it lands (the approved commit, when a gate approved
+  one), not the head.
+- **Accepting.** Accepting pins what the branch head holds, never worktree
+  content: an uncommitted-only touch is refused with "commit it first". The
+  person names the head they looked at (`expected_head`: the task page sends it,
+  the API takes it, the CLI prints it and takes `--head`); a branch that moved
+  since is refused. Only the frozen record is written, as a compare-and-set on
+  what was read, and the engine adopts the stored record between steps, so an
+  acceptance is not written over by the engine's next save.
+- **Who is told.** Only a step that sets `freeze` gets the touched files with
+  their diff and the "commit the version you stand by" words; another role gets
+  at most the frozen file list in `{plan}`. A diff cut at its limit closes its
+  code fence.
+- **Naming.** A touch is "noticed after step X": the record names the step that
+  was running when it was seen, which is not always the step that changed it.
+- **Validation.** A `frozen_touched` route is also refused when walking forward
+  from its target through built-in steps alone (and the routes between them)
+  reaches the merge before an agent step or a human gate.
+- **Housekeeping.** Reading (a route, a prompt, a judgement) writes no keep-ref;
+  `refs/foreman/frozen/<task>/` is deleted when the task is done or cancelled. A
+  git error while reading a file raises instead of reading as "no such file".
 
 ### The planned workflow's frozen loop (FOR-121, decided 2026-11-28)
 

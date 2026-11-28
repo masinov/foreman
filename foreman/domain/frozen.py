@@ -21,7 +21,7 @@ FROZEN_ACCEPTED_EVENT = "human.frozen_accepted"
 
 @dataclass(frozen=True, slots=True)
 class FrozenTouch:
-    """One frozen file a step's own commits changed after the freeze."""
+    """One frozen file found changed after the freeze, and the step it was noticed after."""
 
     path: str
     step: str
@@ -39,9 +39,11 @@ class FrozenPin:
     blob: str
     #: The commit where the branch left the default branch when the file was frozen.
     base: str = ""
+    #: The file's git mode (100644, 100755, 120000); empty in a record made before modes were kept.
+    mode: str = ""
 
     def as_dict(self) -> dict[str, str]:
-        return {"blob": self.blob, "base": self.base}
+        return {"blob": self.blob, "base": self.base, "mode": self.mode}
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,7 +118,7 @@ class Frozen:
         )
         raw_pins = data.get("pins")
         pins = {
-            str(path): FrozenPin(str(pin.get("blob") or ""), str(pin.get("base") or ""))
+            str(path): FrozenPin(str(pin.get("blob") or ""), str(pin.get("base") or ""), str(pin.get("mode") or ""))
             for path, pin in (raw_pins.items() if isinstance(raw_pins, Mapping) else ())
             if isinstance(pin, Mapping)
         }
@@ -136,6 +138,6 @@ def touched_text(touched: Iterable[FrozenTouch]) -> str:
     for touch in touched:
         by_step.setdefault(touch.step, []).append(touch.path)
     return "; ".join(
-        f"{', '.join(paths)} (changed by step {step!r})" if step else f"{', '.join(paths)} (changed after the freeze)"
+        f"{', '.join(paths)} (noticed after step {step!r})" if step else f"{', '.join(paths)} (changed after the freeze)"
         for step, paths in by_step.items()
     )

@@ -919,7 +919,7 @@ describe("the documents a task rests on", () => {
     const list = within(section).getByLabelText("Frozen files");
     expect(within(list).getByText(/3 files frozen by Plan at/)).toHaveTextContent("c0ffee1");
     expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "docs/plan.md changed by Develop Accept",
+      "docs/plan.md changed, noticed after Develop Accept",
       "checks/a.sh",
       "checks/b.sh",
     ]);
@@ -934,6 +934,7 @@ describe("the documents a task rests on", () => {
       files: ["docs/plan.md", "checks/a.sh"],
       commit: "c0ffee1" + "0".repeat(33),
       step: "plan",
+      head: "d00d123" + "0".repeat(33),
       touched: [
         { path: "docs/plan.md", step: "develop", commit: "d00d123" + "0".repeat(33) },
         { path: "checks/a.sh", step: "develop", commit: "d00d123" + "0".repeat(33) },
@@ -946,11 +947,11 @@ describe("the documents a task rests on", () => {
     const before = taskReads(fetchImpl);
     fireEvent.click(within(list).getAllByRole("button", { name: "Accept" })[0]);
     expect(await screen.findByRole("status")).toHaveTextContent("Accepted the change to 1 frozen file.");
-    expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/accept-frozen`)[0].body).toEqual({ paths: ["docs/plan.md"] });
+    expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/accept-frozen`)[0].body).toEqual({ paths: ["docs/plan.md"], expected_head: frozen.head });
     await waitFor(() => expect(taskReads(fetchImpl)).toBeGreaterThan(before));
     fireEvent.click(within(list).getByRole("button", { name: "Accept all 2 changes" }));
     await waitFor(() => expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/accept-frozen`)).toHaveLength(2));
-    expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/accept-frozen`)[1].body).toEqual({ paths: [] });
+    expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/accept-frozen`)[1].body).toEqual({ paths: [], expected_head: frozen.head });
   });
 
   it("shows the task's labels as one muted line, and marks one the project no longer names", async () => {

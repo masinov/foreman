@@ -260,7 +260,7 @@ export function sayEntry(entry) {
       };
     case "engine.frozen_touched":
       return {
-        says: `Changed ${plural(d.count, "frozen file")}, frozen by ${humanize(d.frozen_step)}`,
+        says: `Found ${plural(d.count, "frozen file")} changed after the freeze, noticed after ${humanize(d.step)}`,
         body: (d.files || []).join("\n"),
         tone: "attention",
       };

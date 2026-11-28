@@ -1185,11 +1185,32 @@ def read_file_at(repo_path: str | Path, ref: str, path: str) -> str | None:
     return result.stdout if result.returncode == 0 else None
 
 
-def blob_at(repo_path: str | Path, ref: str, path: str) -> str | None:
-    """The object name of a file as it is at ``ref``, or None when there is no such file there."""
+def tree_entry_at(repo_path: str | Path, ref: str, path: str) -> tuple[str, str] | None:
+    """The mode and object name of a file as it is at ``ref``, or None when there is no such file there.
 
-    result = run_git(repo_path, "--literal-pathspecs", "rev-parse", "--verify", "--quiet", f"{ref}:{path}", check=False)
-    return result.stdout if result.returncode == 0 and result.stdout else None
+    Raises ``GitError`` when git cannot say (a ref it does not know, a failing
+    repository): that is not the same as the file not being there.
+    """
+
+    code, output = _git_bytes(repo_path, ["ls-tree", "-z", ref, "--", path])
+    if code != 0:
+        raise GitError(f"git could not read {path} at {ref[:12]} in {repo_path}")
+    for entry in output.split(b"\0"):
+        meta, _, name = entry.partition(b"\t")
+        fields = meta.split()
+        if len(fields) == 3 and fields[1] == b"blob" and name.decode("utf-8", "replace") == path:
+            return fields[0].decode(), fields[2].decode()
+    return None
+
+
+def blob_at(repo_path: str | Path, ref: str, path: str) -> str | None:
+    """The object name of a file as it is at ``ref``, or None when there is no such file there.
+
+    Raises ``GitError`` when git cannot say.
+    """
+
+    entry = tree_entry_at(repo_path, ref, path)
+    return entry[1] if entry else None
 
 
 def read_blob(repo_path: str | Path, blob: str) -> bytes | None:
@@ -1203,6 +1224,16 @@ def keep_object(repo_path: str | Path, ref: str, sha: str) -> None:
     """Point ``ref`` at an object so that a garbage collection keeps it."""
 
     run_git(repo_path, "update-ref", ref, sha)
+
+
+def drop_kept_objects(repo_path: str | Path, prefix: str) -> int:
+    """Delete every ref under ``prefix`` (the refs ``keep_object`` made); returns how many."""
+
+    listed = run_git(repo_path, "for-each-ref", "--format=%(refname)", prefix.rstrip("/") + "/", check=False)
+    names = [name for name in listed.stdout.splitlines() if name.strip()]
+    for name in names:
+        run_git(repo_path, "update-ref", "-d", name, check=False)
+    return len(names)
 
 
 def merge_file_bytes(ours: bytes, base: bytes, theirs: bytes) -> bytes | None:

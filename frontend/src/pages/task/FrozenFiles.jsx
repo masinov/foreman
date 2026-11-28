@@ -32,7 +32,7 @@ export function FrozenFiles({ task, onChanged }) {
     setAccepting(paths ? paths[0] : "all");
     setError(null);
     try {
-      await acceptFrozenFiles(client, task.id, paths);
+      await acceptFrozenFiles(client, task.id, paths, frozen.head);
       const count = paths ? paths.length : touchedBy.size;
       onChanged?.(`Accepted the change to ${plural(count, "frozen file")}.`);
     } catch (failure) {
@@ -61,7 +61,7 @@ export function FrozenFiles({ task, onChanged }) {
               <>
                 <span className="tone-attention">
                   {" "}
-                  changed{touchedBy.get(path).length ? ` by ${touchedBy.get(path).map(humanize).join(", ")}` : ""}
+                  changed{touchedBy.get(path).length ? `, noticed after ${touchedBy.get(path).map(humanize).join(", ")}` : ""}
                 </span>
                 {canAccept ? (
                   <>

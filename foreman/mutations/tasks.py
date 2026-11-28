@@ -24,7 +24,7 @@ from ..domain.models import (
 )
 from ..domain.frozen import FROZEN_ACCEPTED_EVENT
 from ..repo import rests_on as rests_on_repo
-from ..repo.frozen import accept_frozen as accept_frozen_files
+from ..repo.frozen import accept_frozen as accept_frozen_files, forget_frozen
 from ..history.step_start import StartAccount, account_for_step_start, with_reason
 from ..repo.git import GitError
 from .backlog import PLANNABLE_SPRINT_STATUSES
@@ -318,35 +318,54 @@ class TaskMutations(MutationBase):
         )
         return task
 
-    def accept_frozen(self, task: Task, *, paths: Sequence[str] | None = None) -> Task:
-        """A person accepts a change to frozen files: what is at the branch head is frozen now.
+    def accept_frozen(
+        self,
+        task: Task,
+        *,
+        expected_head: str,
+        paths: Sequence[str] | None = None,
+    ) -> Task:
+        """A person accepts a change to frozen files: what the branch head holds is frozen now.
 
         The touched files (all of them, or the ``paths`` given) are frozen at
-        their current content, so ``frozen_touched`` no longer holds for them
-        and the merge no longer refuses them. It does not depend on the head
-        staying where it was, so it survives an unblock. Recorded with who and
-        when, and listed in the Activity.
+        the content the branch head holds, so ``frozen_touched`` no longer
+        holds for them and the merge no longer refuses them. ``expected_head``
+        is the head the person looked at: a branch that moved since is refused,
+        so nobody accepts content they did not see. A change that is only in
+        the worktree, not committed, is refused too. Only the frozen record is
+        written, and only if it is as it was read, so it cannot write over what
+        the engine did meanwhile. Recorded with who and when, and listed in the
+        Activity.
         """
 
         self._refuse_if_running(task, "accept the frozen change of")
         fresh = self.store.get_task(task.id) or task
         if not fresh.frozen:
             raise MutationError(f"Task {fresh.id} has no frozen files.")
+        if not (expected_head or "").strip():
+            raise MutationError(
+                "Say which branch head you looked at (expected_head), so that what is accepted is what you saw."
+            )
         project = self.store.get_project(fresh.project_id)
         if project is None:
             raise MutationError(f"Project not found: {fresh.project_id}")
+        read = self.store.frozen_record(fresh.id)
         try:
             accepted = accept_frozen_files(
                 project.repo_path,
                 fresh,
                 default_branch=project.default_branch,
                 paths=list(paths) if paths else None,
+                expected_head=expected_head,
             )
         except (ValueError, GitError) as exc:
             raise MutationError(str(exc)) from exc
         if not accepted:
             raise MutationError(f"Task {fresh.id} has no touched frozen files to accept.")
-        self.store.update_task_engine_state(fresh)
+        if not self.store.replace_frozen(fresh.id, expected=read, frozen=fresh.frozen):
+            raise MutationError(
+                f"Task {fresh.id} changed while the change was being accepted: look at it again, then accept."
+            )
         now = self._now().isoformat()
         line = (
             f"Accepted the change to {len(accepted)} frozen file{'s' if len(accepted) != 1 else ''}: "
@@ -364,6 +383,13 @@ class TaskMutations(MutationBase):
             reason=line,
         )
         return fresh
+
+    def _forget_frozen(self, task: Task) -> None:
+        """A task that is finished keeps no refs for its frozen versions."""
+
+        project = self.store.get_project(task.project_id) if task.frozen else None
+        if project is not None:
+            forget_frozen(project.repo_path, task)
 
     def cancel_task(self, task: Task) -> TaskRemoval:
         """Cancel a task and remove its worktree. Cancelling twice changes nothing."""
@@ -385,6 +411,7 @@ class TaskMutations(MutationBase):
         removed, warning = self._discard_worktree(task)
         self.store.save_task(task)
         self.store.clear_task_hold(task.id)
+        self._forget_frozen(task)
         self._audit(task, "human.task_cancelled", step="cancel", from_status=from_status)
         return TaskRemoval(task=task, removed_worktree=removed, warning=warning)
 
@@ -421,6 +448,7 @@ class TaskMutations(MutationBase):
         task.completed_at = self._now().isoformat()
         self.store.save_task(task)
         self.store.clear_task_hold(task.id)
+        self._forget_frozen(task)
         self._audit(
             task,
             "human.task_completed",

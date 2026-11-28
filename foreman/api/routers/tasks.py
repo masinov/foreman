@@ -62,7 +62,10 @@ def build_router(ctx: ApiContext) -> APIRouter:
     ) -> dict[str, Any]:
         return with_api(
             lambda api: api.tasks.accept_frozen(
-                task_id, paths=body.paths or None, requested_by=body.requested_by
+                task_id,
+                paths=body.paths or None,
+                expected_head=body.expected_head,
+                requested_by=body.requested_by,
             )
         )
 

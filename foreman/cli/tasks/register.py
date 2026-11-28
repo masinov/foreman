@@ -256,6 +256,13 @@ def _register_accept_frozen(task_commands: argparse._SubParsersAction) -> None:
         action="append",
         help="A touched frozen file to accept (repeat it). Without it, every touched file.",
     )
+    accept.add_argument(
+        "--head",
+        help=(
+            "The branch head you looked at (the command prints it with the touched files when "
+            "it is not given, and accepts nothing). A branch that moved since is refused."
+        ),
+    )
     add_db_option(
         accept,
         help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",

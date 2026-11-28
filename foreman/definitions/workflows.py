@@ -382,17 +382,42 @@ class WorkflowDefinition:
                     f"that {transition.from_step!r} can come after, so the fact is never true there."
                 )
             target = self.get_step(transition.to_step)
-            if (
-                target is not None
-                and transition.to_step in past_merge
-                and target.role != "_builtin:human_gate"
-            ):
+            if target is None or target.role == "_builtin:human_gate":
+                continue
+            if transition.to_step in past_merge:
                 errors.append(
                     f"{where} leads to the merge or a step after it ({transition.to_step!r}) "
                     "without a human gate: a change to a frozen file must go back to a step or "
                     "to a person, not on to the merge."
                 )
+            elif self._reaches_merge_unattended(transition.to_step, merges):
+                errors.append(
+                    f"{where} leads to {transition.to_step!r}, from which the merge is reached "
+                    "through built-in steps alone, with no agent step or human gate on the way: "
+                    "a change to a frozen file must go back to a step or to a person, not on to the merge."
+                )
         return errors
+
+    def _reaches_merge_unattended(self, start: str, merges: set[str]) -> bool:
+        """Whether walking forward from ``start`` through built-in steps reaches the merge.
+
+        A human gate or an agent step ends a walk: a person or an agent decides there.
+        """
+
+        seen: set[str] = set()
+        queue = [start]
+        while queue:
+            here = queue.pop()
+            if here in seen:
+                continue
+            seen.add(here)
+            if here in merges:
+                return True
+            step = self.get_step(here)
+            if step is None or step.role == "_builtin:human_gate" or not step.role.startswith("_builtin:"):
+                continue
+            queue.extend(t.to_step for t in self.transitions if t.from_step == here)
+        return False
 
     def _steps_after(self, step_id: str, *, restart: bool = False) -> list[WorkflowStep]:
         """The steps a task can reach from ``step_id``, in the file's order (not itself).

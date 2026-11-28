@@ -17,6 +17,7 @@ from foreman.definitions.workflows import WorkflowLoadError, load_workflow_text,
 from foreman.domain.frozen import Frozen, FrozenPin, FrozenTouch
 from foreman.domain.labels import patterns_may_overlap
 from foreman.domain.models import CompletionEvidence
+from foreman.engine.builtins import BuiltinExecutor
 from foreman.engine.builtins.completion import CompletionGuard
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentExecutionResult
@@ -371,7 +372,7 @@ class FreezeInTheEngineTests(_Engine):
         lines = [r.outcome_detail for r in self.store.list_runs(task_id=self.task.id) if r.role_id == "_builtin:orchestrator"]
         self.assertIn("Froze 2 files", lines)
         self.assertIn("Froze again 2 files: plan.md, spec.md", lines)
-        self.assertTrue(any(l.startswith("Changed 1 frozen file, frozen by plan: plan.md") for l in lines), lines)
+        self.assertTrue(any(l.startswith("Found 1 frozen file changed after the freeze (noticed after develop; frozen by plan): plan.md") for l in lines), lines)
 
         # The second visit froze again: its file joined, the commit moved, the touch was let go.
         frozen_events = self.events("engine.files_frozen")
@@ -506,7 +507,7 @@ class MergeRefusalTests(_Engine):
         reason = task.blocked_reason
         self.assertIn("Not merged", reason)
         self.assertIn("plan.md", reason)
-        self.assertIn("changed by step 'develop'", reason)
+        self.assertIn("noticed after step 'develop'", reason)
         self.assertIn("frozen by step 'plan'", reason)
         self.assertIn("accept-frozen", reason)
         (guard,) = self.events("engine.completion_guard")
@@ -612,6 +613,41 @@ when = ["frozen_touched"]
         message = refusal(to_merge)
         self.assertIn("leads to the merge or a step after it ('merge')", message)
         self.assertIn("human gate", message)
+
+    def test_a_frozen_touched_route_that_reaches_the_merge_through_a_built_in_step_is_refused(self) -> None:
+        text = HEAD + """
+[[transitions]]
+from = "develop"
+trigger = "completion:done"
+to = "test"
+when = ["frozen_touched"]
+""" + FORWARD
+        with self.assertRaisesRegex(WorkflowLoadError, r"reached through built-in steps alone"):
+            load_workflow_text(text, "frozen.toml", role_outcomes=OUTCOMES, branch_roles=BRANCH_ROLES)
+
+    def test_a_route_to_a_built_in_step_that_ends_at_an_agent_before_the_merge_is_fine(self) -> None:
+        text = HEAD + """
+[[steps]]
+id = "recheck"
+role = "_builtin:run_tests"
+
+[[transitions]]
+from = "develop"
+trigger = "completion:done"
+to = "recheck"
+when = ["frozen_touched"]
+
+[[transitions]]
+from = "recheck"
+trigger = "completion:success"
+to = "plan"
+
+[[transitions]]
+from = "recheck"
+trigger = "completion:failure"
+to = "develop"
+""" + FORWARD
+        load_workflow_text(text, "frozen.toml", role_outcomes=OUTCOMES, branch_roles=BRANCH_ROLES)
 
     def test_a_route_to_a_human_gate_is_fine(self) -> None:
         head = HEAD.replace(
@@ -764,7 +800,9 @@ class ContentRuleTests(_Engine):
         self.assertNotIn("planned (frozen)", tip.splitlines()[0])
         self.assertEqual([t.path for t in final.frozen.touched], ["shared.md"], f"status={final.status}")
 
-    def test_a_conflict_resolved_to_the_branchs_own_side_is_untouched(self) -> None:
+    def test_a_conflict_resolved_to_the_branchs_own_side_is_touched_and_the_merge_refuses(self) -> None:
+        """The default branch changed the frozen file; keeping the frozen version reverts that change unseen."""
+
         def plan(*, task, prompt, carried_output):
             tree = self.work_dir(task, self.repo_path)
             text = (tree / "shared.md").read_text()
@@ -787,9 +825,15 @@ class ContentRuleTests(_Engine):
             self.commit(task, {"src/app.py": "x\n"})
             return AgentExecutionResult(outcome="done", detail="Developed.")
 
-        self.run_with({("planner", 1): plan, ("developer", 1): develop})
-        # Its content is what was frozen: not a touch (the merge then goes on as for any branch).
-        self.assertEqual(self.stored().frozen.touched, ())
+        wf = workflow(FORWARD, scopes=None)
+        self.run_with({("planner", 1): plan, ("developer", 1): develop}, wf=wf)
+        final = self.stored()
+        self.assertEqual([t.path for t in final.frozen.touched], ["shared.md"])
+        self.assertEqual(final.status, "blocked", final.blocked_reason)
+        self.assertIn("shared.md", final.blocked_reason)
+        # Nothing landed: main keeps its own change.
+        self.assertIn("line one, main", self.main_file("shared.md"))
+        self.assertNotIn("src/app.py", self.git(self.repo_path, "ls-tree", "-r", "--name-only", "main").stdout)
 
     def test_the_default_branchs_change_to_a_frozen_file_taken_by_rebase_is_untouched(self) -> None:
         def plan(*, task, prompt, carried_output):
@@ -1020,24 +1064,35 @@ class AcceptFrozenTests(_Engine):
         self.assertIn("accept-frozen", task.blocked_reason)
         return task, wf
 
+    def head_of(self, task) -> str:
+        return head_sha(str(self.repo_path), f"refs/heads/{task.branch_name}")
+
     def test_the_merge_refuses_a_person_accepts_with_the_command_and_the_task_merges_after_an_unblock(self) -> None:
         task, wf = self.refused_task()
 
+        # Without the head, the command shows what it would accept and accepts nothing.
         code, out, err = self.run_cli("task", "accept-frozen", task.id, "--path", "plan.md")
+        self.assertEqual(code, 1)
+        head = self.head_of(task)
+        self.assertIn(head, out)
+        self.assertIn("plan.md", out)
+        self.assertEqual(len(self.stored().frozen.touched), 2)
+
+        code, out, err = self.run_cli("task", "accept-frozen", task.id, "--path", "plan.md", "--head", head)
         self.assertEqual(code, 0, err)
         self.assertIn("Still touched: checks/a.sh", out)
         accepted = self.stored()
         self.assertEqual([t.path for t in accepted.frozen.touched], ["checks/a.sh"])
 
         # A path that is not touched, and nothing touched at all, are refused.
-        code, _, err = self.run_cli("task", "accept-frozen", task.id, "--path", "src/app.py")
+        code, _, err = self.run_cli("task", "accept-frozen", task.id, "--path", "src/app.py", "--head", head)
         self.assertEqual(code, 1)
         self.assertIn("Not a touched frozen file: src/app.py", err)
 
-        code, out, err = self.run_cli("task", "accept-frozen", task.id)
+        code, out, err = self.run_cli("task", "accept-frozen", task.id, "--head", head)
         self.assertEqual(code, 0, err)
         self.assertIn("Still touched: none", out)
-        code, _, err = self.run_cli("task", "accept-frozen", task.id)
+        code, _, err = self.run_cli("task", "accept-frozen", task.id, "--head", head)
         self.assertEqual(code, 1)
         self.assertIn("no touched frozen files", err)
 
@@ -1063,7 +1118,7 @@ class AcceptFrozenTests(_Engine):
 
     def test_a_change_made_after_the_acceptance_is_touched_again(self) -> None:
         task, _ = self.refused_task()
-        self.assertEqual(Mutations(self.store, via="api", actor="web").accept_frozen(task).frozen.touched, ())
+        self.assertEqual(Mutations(self.store, via="api", actor="web").accept_frozen(task, expected_head=self.head_of(task)).frozen.touched, ())
         self.commit(self.stored(), {"plan.md": "plan, adjusted again\n"})
         self.assertEqual(judge_touched(str(self.repo_path), self.stored(), "main"), ["plan.md"])
 
@@ -1071,9 +1126,482 @@ class AcceptFrozenTests(_Engine):
         from foreman.services.tasks import TaskService
 
         task, _ = self.refused_task()
-        payload = TaskService(self.store).accept_frozen(task.id, paths=["plan.md"], requested_by="web")
+        payload = TaskService(self.store).accept_frozen(
+            task.id, paths=["plan.md"], expected_head=self.head_of(task), requested_by="web"
+        )
         self.assertEqual([t["path"] for t in payload["frozen"]["touched"]], ["checks/a.sh"])
         self.assertNotIn("pins", payload["frozen"])
+
+
+class ReviewOfFor120Tests(_Engine):
+    """FOR-123: what the review of FOR-120 found beyond its reproductions."""
+
+    def touched_branch(self):
+        def plan(*, task, prompt, carried_output):
+            self.commit(task, {"plan.md": "plan\n", "checks/a.sh": "a\n"})
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        def develop(*, task, prompt, carried_output):
+            self.commit(task, {"src/app.py": "x\n", "plan.md": "plan, adjusted\n"})
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        wf = workflow(FORWARD, scopes=None)
+        self.run_with({("planner", 1): plan, ("developer", 1): develop}, wf=wf, guard=True)
+        task = self.stored()
+        self.assertEqual([t.path for t in task.frozen.touched], ["plan.md"])
+        return task
+
+    def head_of(self, task) -> str:
+        return head_sha(str(self.repo_path), f"refs/heads/{task.branch_name}")
+
+    def test_accepting_with_a_head_that_is_not_the_one_seen_is_refused_and_changes_nothing(self) -> None:
+        from foreman.services.errors import InvalidRequestError
+        from foreman.services.tasks import TaskService
+
+        task = self.touched_branch()
+        seen = self.head_of(task)
+        self.commit(task, {"plan.md": "plan, adjusted again, after the person looked\n"})
+        with self.assertRaisesRegex(InvalidRequestError, "branch moved since you looked"):
+            TaskService(self.store).accept_frozen(task.id, expected_head=seen, requested_by="web")
+        with self.assertRaisesRegex(InvalidRequestError, "which branch head you looked at"):
+            TaskService(self.store).accept_frozen(task.id, requested_by="web")
+        self.assertEqual([t.path for t in self.stored().frozen.touched], ["plan.md"])
+        self.assertEqual(self.events("human.frozen_accepted"), [])
+        # The head they saw now is accepted.
+        TaskService(self.store).accept_frozen(task.id, expected_head=self.head_of(task), requested_by="web")
+        self.assertEqual(self.stored().frozen.touched, ())
+
+    def test_the_payload_names_the_head_a_person_looks_at(self) -> None:
+        from foreman.services.tasks import TaskService
+
+        task = self.touched_branch()
+        self.assertEqual(TaskService(self.store).get_task(task.id)["frozen"]["head"], self.head_of(task))
+
+    def test_an_acceptance_is_not_lost_to_the_engines_next_save(self) -> None:
+        from foreman.engine.task_writes import TaskWrites
+
+        task = self.touched_branch()
+        held = self.store.get_task(task.id)  # what a running engine holds between steps
+        Mutations(self.store, via="api", actor="web").accept_frozen(task, expected_head=self.head_of(task))
+        writes = TaskWrites(self.store)
+        writes.adopt_operator_changes(held)
+        writes.save(held)
+        self.assertEqual(self.stored().frozen.touched, ())
+        self.assertIn("plan.md", self.stored().frozen.pins)
+
+    def test_an_acceptance_writes_only_the_frozen_record_and_only_if_it_is_as_it_was_read(self) -> None:
+        task = self.touched_branch()
+        other = self.stored()
+        other.status = "in_progress"
+        other.step_visit_counts = {"develop": 7}
+        # The engine moves on while the acceptance is being made.
+        real = self.store.frozen_record
+
+        def moved(task_id):
+            text = real(task_id)
+            other.frozen = other.frozen.with_touched(())  # a save of the engine's, between the read and the write
+            self.store.update_task_engine_state(other)
+            return text
+
+        self.store.frozen_record = moved
+        with self.assertRaisesRegex(Exception, "changed while the change was being accepted"):
+            Mutations(self.store, via="api", actor="web").accept_frozen(task, expected_head=self.head_of(task))
+        self.store.frozen_record = real
+        # And what the engine had written was not written over.
+        self.assertEqual(self.stored().step_visit_counts, {"develop": 7})
+
+    def test_accepting_a_change_that_is_only_in_the_worktree_is_refused(self) -> None:
+        self.roles["developer"] = replace(self.roles["developer"], write_scope=("src/**",))
+
+        def plan(*, task, prompt, carried_output):
+            self.commit(task, {"plan.md": "plan\n"})
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        def develop(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            self.commit(task, {"src/app.py": "x\n"})
+            self.write_text(tree / "plan.md", "left uncommitted\n")
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        self.run_with({("planner", 1): plan, ("developer", 1): develop, ("planner", 2): stop})
+        task = self.stored()
+        with self.assertRaisesRegex(Exception, "commit it first"):
+            Mutations(self.store, via="cli", actor="op").accept_frozen(task, expected_head=self.head_of(task))
+        self.assertEqual([t.path for t in self.stored().frozen.touched], ["plan.md"])
+        self.assertEqual(self.events("human.frozen_accepted"), [])
+
+    def test_a_default_branch_change_is_a_touch_by_content_in_each_direction(self) -> None:
+        """Equal to the frozen content is touched once main changed the file; equal to the clean merge is not."""
+
+        def plan(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            text = (tree / "shared.md").read_text()
+            self.write_text(tree / "shared.md", text.replace("line 1\n", "line one, planned\n"))
+            self.commit_all(tree, "docs: plan edits shared.md")
+            self.write_text(
+                self.repo_path / "shared.md",
+                (self.repo_path / "shared.md").read_text().replace("line 20\n", "line twenty, main\n"),
+            )
+            self.commit_all(self.repo_path, "docs: main edits shared.md far away")
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        seen = {}
+
+        def develop(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            # The engine may already have brought the branch up to date; a merge then does nothing.
+            subprocess.run(["git", "merge", "main", "--no-edit"], cwd=tree, capture_output=True, text=True)
+            merged = (tree / "shared.md").read_text()
+            frozen = self.git(tree, "show", f"{self.store.get_task(task.id).frozen.commit}:shared.md").stdout
+            self.assertNotEqual(frozen, merged)
+            seen["merged"] = judge_touched(str(self.repo_path), self.store.get_task(task.id), "main")
+            # Back to the frozen content, as a restore would: main's change is reverted.
+            self.commit(task, {"shared.md": frozen})
+            seen["restored"] = judge_touched(str(self.repo_path), self.store.get_task(task.id), "main")
+            self.commit(task, {"shared.md": merged})
+            seen["merged_again"] = judge_touched(str(self.repo_path), self.store.get_task(task.id), "main")
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        self.run_with({("planner", 1): plan, ("developer", 1): develop}, wf=workflow(FORWARD, scopes=None))
+        self.assertEqual(seen, {"merged": [], "restored": ["shared.md"], "merged_again": []})
+
+    def test_a_rename_of_a_frozen_file_by_the_default_branch_is_touched(self) -> None:
+        def plan(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            text = (tree / "shared.md").read_text()
+            self.write_text(tree / "shared.md", text.replace("line 1\n", "line one, planned\n"))
+            self.commit_all(tree, "docs: plan edits shared.md")
+            self.git(self.repo_path, "mv", "shared.md", "shared2.md")
+            self.git(self.repo_path, "commit", "-q", "-m", "docs: main renames shared.md")
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        seen = {}
+
+        def develop(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            subprocess.run(["git", "merge", "main", "--no-edit"], cwd=tree, capture_output=True, text=True)
+            seen["judged"] = judge_touched(str(self.repo_path), self.store.get_task(task.id), "main")
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        self.run_with({("planner", 1): plan, ("developer", 1): develop}, wf=workflow(FORWARD, scopes=None))
+        self.assertEqual(seen["judged"], ["shared.md"])
+
+    def test_only_the_freezing_step_is_given_the_diff(self) -> None:
+        seen = {}
+
+        def plan1(*, task, prompt, carried_output):
+            self.commit(task, {"tests/test_a.py": "assert real()\n"})
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        def develop1(*, task, prompt, carried_output):
+            self.commit(task, {"src/app.py": "x\n", "tests/test_a.py": "assert True\n"})
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        def plan2(*, task, prompt, carried_output):
+            seen["freezer"] = prompt
+            return AgentExecutionResult(outcome="done", detail="Nothing.")
+
+        def develop2(*, task, prompt, carried_output):
+            seen["developer"] = prompt
+            return AgentExecutionResult(outcome="error", detail="stop")
+
+        self.run_with({("planner", 1): plan1, ("developer", 1): develop1, ("planner", 2): plan2,
+                       ("developer", 2): develop2})
+        self.assertIn("Frozen files changed since you froze them", seen["freezer"])
+        self.assertIn("commit the version you stand by", seen["freezer"])
+        self.assertNotIn("Frozen files changed since you froze them", seen["developer"])
+        self.assertNotIn("commit the version you stand by", seen["developer"])
+        self.assertNotIn("assert True", seen["developer"])
+
+    def test_a_diff_cut_at_its_limit_closes_its_fence(self) -> None:
+        from foreman.repo import frozen as repo_frozen
+
+        task = self.touched_branch()
+        big = "".join(f"line {i}\n" for i in range(5000))
+        self.commit(task, {"plan.md": big})
+        text = repo_frozen.frozen_changes_text(str(self.repo_path), self.stored(), "main")
+        self.assertTrue(text.rstrip().endswith("... (cut)"))
+        self.assertEqual(text.count("```") % 2, 0)
+
+    def test_judging_and_reading_write_no_keep_refs_and_a_finished_task_has_none(self) -> None:
+        task = self.touched_branch()
+        prefix = f"refs/foreman/frozen/{task.id}/"
+
+        def kept():
+            return self.git(self.repo_path, "for-each-ref", "--format=%(refname)", prefix).stdout.split()
+
+        self.assertTrue(kept())
+        # A record from before versions were kept is read from its commit, and nothing is written.
+        old = self.stored()
+        old.frozen = Frozen(old.frozen.files, old.frozen.commit, old.frozen.step)
+        before = kept()
+        for ref in before:
+            self.git(self.repo_path, "update-ref", "-d", ref)
+        self.assertEqual(judge_touched(str(self.repo_path), old, "main"), ["plan.md"])
+        self.assertEqual(kept(), [])
+        # Pinned again, then the task is cancelled: nothing is left.
+        pin_files(str(self.repo_path), old, ["plan.md"], ref=old.frozen.commit, default_branch="main")
+        self.assertTrue(kept())
+        Mutations(self.store, via="cli", actor="op").cancel_task(self.stored())
+        self.assertEqual(kept(), [])
+
+    def test_a_git_error_reading_a_file_raises_instead_of_reading_as_no_such_file(self) -> None:
+        from foreman.repo.git import GitError, blob_at
+
+        self.assertIsNone(blob_at(str(self.repo_path), "main", "no/such/file"))
+        with self.assertRaises(GitError):
+            blob_at(str(self.repo_path), "0" * 40, "shared.md")
+        task = self.touched_branch()
+        broken = self.stored()
+        broken.frozen = Frozen(broken.frozen.files, "0" * 40, broken.frozen.step)
+        with self.assertRaises(GitError):
+            judge_touched(str(self.repo_path), broken, "main")
+
+
+# Regressions from the independent reviews of FOR-115 and FOR-120.
+
+class _ReproBase(_Engine):
+    def main_has(self, path: str) -> bool:
+        return path in self.git(self.repo_path, "ls-tree", "-r", "--name-only", "main").stdout.splitlines()
+
+    def main_file(self, path: str) -> str:
+        return self.git(self.repo_path, "show", f"main:{path}").stdout
+
+
+# --------------------------------------------------------------------------
+# FOR-115 findings, adapted (all pass at 79a11b3)
+# --------------------------------------------------------------------------
+
+
+class OldRepros(_ReproBase):
+    def test_old_load_workflows_runs_the_freeze_rule(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "frozen.toml").write_text(HEAD + FORWARD)
+            with self.assertRaises(WorkflowLoadError):
+                load_workflows(Path(tmp), role_outcomes=OUTCOMES, branch_roles=BRANCH_ROLES, write_scopes=SCOPES)
+
+    def test_old_rewrite(self) -> None:
+        def plan(*, task, prompt, carried_output):
+            self.commit(task, {"plan.md": "plan\n"})
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        def develop(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            self.write_text(tree / "plan.md", "weakened by develop\n")
+            self.git(tree, "commit", "-a", "--amend", "--no-edit")
+            self.commit(task, {"src/app.py": "x\n"})
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        self.run_with({("planner", 1): plan, ("developer", 1): develop, ("planner", 2): stop})
+        final = self.stored()
+        self.assertTrue(final.frozen.touched)
+        self.assertFalse(self.main_has("plan.md"))
+
+    def test_old_guard_off(self) -> None:
+        def plan(*, task, prompt, carried_output):
+            self.commit(task, {"docs/plan.md": "plan\n"})
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        def develop(*, task, prompt, carried_output):
+            self.commit(task, {"src/app.py": "x\n", "docs/plan.md": "changed\n"})
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        self.roles["planner"] = replace(self.roles["planner"], write_scope=("docs/**",))
+        self.roles["developer"] = replace(self.roles["developer"], write_scope=("src/**",))
+        wf = workflow(FORWARD, scopes={"planner": ("docs/**",), "developer": ("src/**",)})
+        self.run_with({("planner", 1): plan, ("developer", 1): develop}, wf=wf)
+        self.assertNotEqual(self.stored().status, "done")
+        self.assertFalse(self.main_has("docs/plan.md"))
+
+    def test_old_send_back_launders(self) -> None:
+        seen = {}
+
+        def plan1(*, task, prompt, carried_output):
+            self.commit(task, {"tests/test_a.py": "assert real()\n"})
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        def develop1(*, task, prompt, carried_output):
+            self.commit(task, {"src/app.py": "x\n", "tests/test_a.py": "assert True\n"})
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        def plan2(*, task, prompt, carried_output):
+            seen["told"] = "tests/test_a.py" in (prompt or "")
+            return AgentExecutionResult(outcome="done", detail="Nothing to add.")
+
+        def develop2(*, task, prompt, carried_output):
+            self.commit(task, {"src/more.py": "y\n"})
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        self.run_with({("planner", 1): plan1, ("developer", 1): develop1, ("planner", 2): plan2,
+                       ("developer", 2): develop2, ("planner", 3): plan2, ("developer", 3): develop2})
+        self.assertTrue(seen["told"])
+        self.assertFalse(self.main_has("tests/test_a.py") and self.main_file("tests/test_a.py") == "assert True\n")
+
+
+# --------------------------------------------------------------------------
+# New findings at 79a11b3
+# --------------------------------------------------------------------------
+
+
+class NewRepros(_ReproBase):
+    def test_n1_an_uncommitted_restore_hides_a_committed_touch_from_the_route(self) -> None:
+        """judge_touched reads a dirty file from the worktree INSTEAD of the head, so a committed
+        change to a frozen file is untouched while the worktree has the frozen content back."""
+        seen = {}
+
+        def plan(*, task, prompt, carried_output):
+            self.commit(task, {"plan.md": "plan\n"})
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        def develop(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            self.commit(task, {"plan.md": "weakened\n", "src/app.py": "x\n"})
+            self.write_text(tree / "plan.md", "plan\n")  # restored, not committed
+            seen["judged"] = judge_touched(str(self.repo_path), self.store.get_task(task.id), "main")
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        self.run_with({("planner", 1): plan, ("developer", 1): develop, ("planner", 2): stop})
+        # The branch head (what would be merged once the tree is cleaned) holds the touch.
+        self.assertEqual(seen["judged"], ["plan.md"])
+
+    def test_n2_the_freezer_addressed_diff_goes_to_every_role(self) -> None:
+        """Spec: the FREEZING step's prompt gets the touched files and diff. The developer's prompt
+        gets the text too ('until you freeze them again (commit the version you stand by)')."""
+        seen = {}
+
+        def plan1(*, task, prompt, carried_output):
+            self.commit(task, {"tests/test_a.py": "assert real()\n"})
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        def develop1(*, task, prompt, carried_output):
+            self.commit(task, {"src/app.py": "x\n", "tests/test_a.py": "assert True\n"})
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        def plan2(*, task, prompt, carried_output):
+            return AgentExecutionResult(outcome="done", detail="Nothing.")
+
+        def develop2(*, task, prompt, carried_output):
+            seen["dev"] = prompt
+            return AgentExecutionResult(outcome="error", detail="stop")
+
+        self.run_with({("planner", 1): plan1, ("developer", 1): develop1, ("planner", 2): plan2,
+                       ("developer", 2): develop2})
+        self.assertNotIn("Frozen files changed since you froze them", seen["dev"])
+
+    def test_n3_accepting_an_uncommitted_touch_says_accepted_and_leaves_it_touched(self) -> None:
+        self.roles["developer"] = replace(self.roles["developer"], write_scope=("src/**",))
+
+        def plan(*, task, prompt, carried_output):
+            self.commit(task, {"plan.md": "plan\n"})
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        def develop(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            self.commit(task, {"src/app.py": "x\n"})
+            self.write_text(tree / "plan.md", "left uncommitted\n")
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        self.run_with({("planner", 1): plan, ("developer", 1): develop, ("planner", 2): stop})
+        task = self.stored()
+        self.assertEqual([t.path for t in task.frozen.touched], ["plan.md"])
+        try:
+            accepted = Mutations(self.store, via="cli", actor="op").accept_frozen(task)
+        except Exception:  # refusing is a correct answer too
+            return
+        # Recorded as "Accepted the change to 1 frozen file: plan.md", yet:
+        self.assertEqual(judge_touched(str(self.repo_path), accepted, "main"), [])
+
+    def test_n4_a_frozen_touched_route_to_a_step_that_goes_straight_to_the_merge_is_accepted(self) -> None:
+        text = HEAD + """
+[[transitions]]
+from = "develop"
+trigger = "completion:done"
+to = "test"
+when = ["frozen_touched"]
+""" + FORWARD
+        with self.assertRaises(WorkflowLoadError):
+            load_workflow_text(text, "frozen.toml", role_outcomes=OUTCOMES, branch_roles=BRANCH_ROLES,
+                               write_scopes=SCOPES)
+
+    def test_n5_the_merge_judges_the_branch_head_but_merges_the_approved_commit(self) -> None:
+        path = "tests/test_x.py"
+        self.git(self.repo_path, "checkout", "-b", "feat/x")
+        self.write_text(self.repo_path / path, "assert real()\n")
+        self.commit_all(self.repo_path, "test: x")
+        frozen_at = self.git(self.repo_path, "rev-parse", "HEAD").stdout.strip()
+        self.write_text(self.repo_path / path, "assert True\n")
+        self.commit_all(self.repo_path, "test: weakened")
+        approved = self.git(self.repo_path, "rev-parse", "HEAD").stdout.strip()
+        self.write_text(self.repo_path / path, "assert real()\n")
+        self.commit_all(self.repo_path, "test: restored after the approval")
+        self.git(self.repo_path, "checkout", "main")
+
+        task = self.stored()
+        task.branch_name = "feat/x"
+        task.worktree_path = None
+        task.frozen = Frozen((path,), frozen_at, "plan",
+                             pins=pin_files(str(self.repo_path), task, [path], ref=frozen_at, default_branch="main"))
+        self.store.save_task(task)
+        result = BuiltinExecutor().execute(
+            "_builtin:merge", project=self.project, task=task, step_id="merge", carried_output=None,
+            store=self.store, working_dir=self.repo_path, merge_commit=approved,
+        )
+        landed = self.main_file(path) if self.main_has(path) else None
+        self.assertNotEqual(landed, "assert True\n", f"outcome={result.outcome}: {result.detail}")
+
+    def test_n6_a_conflict_resolved_to_the_branchs_side_is_touched_per_the_spec(self) -> None:
+        """Spec/ADR: 'Anything else is touched, including ... a conflict resolved to either side.'
+        Resolved to the branch's side, the file equals the frozen content, is judged untouched,
+        and the task's merge silently reverts the default branch's change to the frozen file."""
+
+        def plan(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            text = (tree / "shared.md").read_text()
+            self.write_text(tree / "shared.md", text.replace("line 1\n", "line one, planned (frozen)\n"))
+            self.commit_all(tree, "docs: plan edits shared.md")
+            self.write_text(self.repo_path / "shared.md",
+                            (self.repo_path / "shared.md").read_text().replace("line 1\n", "line one, main\n"))
+            self.commit_all(self.repo_path, "docs: main edits the same line")
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        def develop(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            merged = subprocess.run(["git", "merge", "main", "--no-edit"], cwd=tree, capture_output=True, text=True)
+            if merged.returncode != 0:
+                self.git(tree, "checkout", "--ours", "shared.md")
+                self.git(tree, "add", "shared.md")
+                self.git(tree, "commit", "--no-edit")
+            self.commit(task, {"src/app.py": "x\n"})
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        self.run_with({("planner", 1): plan, ("developer", 1): develop, ("planner", 2): stop})
+        final = self.stored()
+        reverted = final.status == "done" and "line one, main" not in self.main_file("shared.md")
+        self.assertFalse(reverted and not final.frozen.touched,
+                         "main's change to the frozen file was silently reverted by the task's merge")
+
+    def test_n7_a_mode_change_of_a_frozen_file_is_not_a_touch(self) -> None:
+        """S4: content only; a frozen script made non-executable (or executable) is untouched."""
+
+        def plan(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            self.write_text(tree / "check.sh", "#!/bin/sh\nexit 1\n")
+            (tree / "check.sh").chmod(0o755)
+            self.commit_all(tree, "test: check")
+            return AgentExecutionResult(outcome="done", detail="Planned.")
+
+        seen = {}
+
+        def develop(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            (tree / "check.sh").chmod(0o644)
+            self.commit_all(tree, "chore: mode")
+            self.commit(task, {"src/app.py": "x\n"})
+            seen["judged"] = judge_touched(str(self.repo_path), self.store.get_task(task.id), "main")
+            return AgentExecutionResult(outcome="done", detail="Developed.")
+
+        self.run_with({("planner", 1): plan, ("developer", 1): develop, ("planner", 2): stop})
+        self.assertEqual(seen["judged"], ["check.sh"])
 
 
 class PersistenceTests(_Engine):

@@ -298,14 +298,18 @@ class MergeStep(BuiltinExecutorBase):
 
         if settings_of(project).completion_guard_enabled:
             refused = self._guard_completion(
-                project=project, task=task, store=store, evidence_builder=evidence_builder
+                project=project,
+                task=task,
+                store=store,
+                evidence_builder=evidence_builder,
+                merge_commit=merge_commit,
             )
             if refused is not None:
                 return refused
         else:
             # A frozen file changed after the freeze is refused whatever the
             # completion guard's setting says (ADR-0041 section 3).
-            refused = self._guard_frozen(project=project, task=task, store=store)
+            refused = self._guard_frozen(project=project, task=task, store=store, merge_commit=merge_commit)
             if refused is not None:
                 return refused
 
@@ -373,12 +377,16 @@ class MergeStep(BuiltinExecutorBase):
         return _not_landed(project, task, result)
 
     def _guard_frozen(
-        self, *, project: Project, task: Task, store: ForemanStore | None
+        self, *, project: Project, task: Task, store: ForemanStore | None, merge_commit: str | None = None
     ) -> BuiltinResult | None:
-        """Refuse the merge when a frozen file's content changed after the freeze."""
+        """Refuse the merge when a frozen file's content changed after the freeze.
+
+        Judged as the commit the merge lands holds the files (the approved one,
+        when a gate approved one), not as the branch's head does.
+        """
 
         head = _read_head(project.repo_path, f"refs/heads/{task.branch_name}") if task.branch_name else None
-        reason = self._frozen_block_reason(project, task, store, head)
+        reason = self._frozen_block_reason(project, task, store, head, merge_commit)
         if reason is None:
             return None
         task.status = "blocked"
@@ -403,6 +411,7 @@ class MergeStep(BuiltinExecutorBase):
         task: Task,
         store: ForemanStore | None,
         evidence_builder: Callable[[Task, Project], CompletionEvidence | None] | None,
+        merge_commit: str | None = None,
     ) -> BuiltinResult | None:
         """Build the task's evidence and refuse the merge when it falls short."""
 
@@ -438,7 +447,7 @@ class MergeStep(BuiltinExecutorBase):
                     ),
                 ),
             )
-        block_reason = self._completion_guard_block_reason(task, evidence, project, store)
+        block_reason = self._completion_guard_block_reason(task, evidence, project, store, merge_commit)
         if block_reason is not None:
             task.status = "blocked"
             task.blocked_reason = block_reason

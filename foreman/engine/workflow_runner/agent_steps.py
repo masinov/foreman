@@ -85,7 +85,9 @@ class AgentSteps(WorkflowRunnerBase):
             carried_output=carried_output,
             mirror_dirs=context_mirror_dirs(project, task),
         )
-        prompt, guidance = self._prompt_with_notes(role, project, task, carried_output, context_projection)
+        prompt, guidance = self._prompt_with_notes(
+            role, project, task, carried_output, context_projection, freezes=step_def.freeze
+        )
         session_key = (role.id, role.agent.backend)
         session_id = self._step_session(role, task, session_ids, session_key)
         prompt = self._prompt_with_answer(prompt, guidance, task, step, resumes=bool(session_id))
@@ -188,6 +190,8 @@ class AgentSteps(WorkflowRunnerBase):
         task: Task,
         carried_output: str | None,
         context_projection: Any,
+        *,
+        freezes: bool = False,
     ) -> tuple[str, list[Any]]:
         """The step's prompt, and the notes it delivers to the agent.
 
@@ -205,6 +209,7 @@ class AgentSteps(WorkflowRunnerBase):
             task,
             carried_output,
             context_projection=context_projection,
+            freezes=freezes,
         )
         killed = {earlier.id for earlier in self.store.list_runs(task_id=task.id, status="killed")}
         task_events = self.store.list_events(task_id=task.id)

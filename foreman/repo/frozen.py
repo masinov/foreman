@@ -1,39 +1,54 @@
 """Judging by content whether a frozen file was touched (ADR-0041 section 3).
 
 A step that sets ``freeze`` freezes the files its own commits changed: each is
-kept on the task as the version it was frozen at (and the commit of the default
-branch it was frozen beside). Whether a frozen file was touched is judged by
-its content, whenever it is asked, never from who committed what: a rewritten
-branch, a conflict resolved to one side, a step blocked before it was accounted
-and an unblock that starts the workflow over cannot hide a change. A frozen file
-is untouched when its content at the branch head (or uncommitted in the task's
-worktree) equals what was frozen, or equals the clean three-way merge of what
-was frozen with what the branch has taken from the default branch since.
-Anything else is touched, a deletion and a conflict resolved to either side
-included.
+kept on the task as the version it was frozen at (content and mode), and the
+commit of the default branch it was frozen beside. Whether a frozen file was
+touched is judged by its content, whenever it is asked, never from who
+committed what: a rewritten branch, a conflict resolved to one side, a step
+blocked before it was accounted and an unblock that starts the workflow over
+cannot hide a change.
+
+The rule. When the default branch has not changed the file since the freeze's
+merge base (as far as the branch has taken the default branch), the file is
+untouched when its content equals what was frozen. When it has, the file is
+untouched only when it equals the clean three-way merge of what was frozen
+with the default branch's change; equal to the frozen content is then touched,
+because the task's merge would revert the default branch's change unseen. A
+conflict has no clean merge, so a conflict resolved to either side is touched;
+so is a deletion, a change of the file's mode, and a file the default branch
+renamed or deleted. Both the content at the branch head and the content
+uncommitted in the task's worktree are judged: either one failing the rule
+makes the file touched.
 """
 
 from __future__ import annotations
 
 import difflib
+import os
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..domain.frozen import FrozenPin, FrozenTouch
 from ..domain.models import Task
 from .git import (
     GitError,
-    blob_at,
     branch_exists,
     head_sha,
+    drop_kept_objects,
     keep_object,
     merge_base,
     merge_file_bytes,
     read_blob,
+    tree_entry_at,
     uncommitted_paths,
 )
 
 #: How much of the changes since the freeze a step's prompt carries.
 PROMPT_DIFF_CHARS = 12000
+
+#: A file version: its content (``None`` when there is no such file) and its git mode.
+Version = tuple[bytes | None, str]
+ABSENT: Version = (None, "")
 
 
 def branch_head(repo_path: str, branch: str | None) -> str | None:
@@ -52,25 +67,55 @@ def pin_files(
     base = merge_base(repo_path, default_branch, ref) or ""
     pins: dict[str, FrozenPin] = {}
     for path in paths:
-        blob = blob_at(repo_path, ref, path) or ""
+        entry = tree_entry_at(repo_path, ref, path)
+        mode, blob = entry if entry else ("", "")
         if blob:
             # Kept by a ref, so a rewritten branch or a garbage collection cannot lose it.
-            keep_object(repo_path, f"refs/foreman/frozen/{task.id}/{blob}", blob)
-        pins[path] = FrozenPin(blob, base)
+            keep_object(repo_path, f"{kept_prefix(task.id)}/{blob}", blob)
+        pins[path] = FrozenPin(blob, base, mode)
     return pins
 
 
-def _current_bytes(repo_path: str, head: str, path: str, worktree: Path | None, dirty: set[str]) -> bytes | None:
-    """A file as the task has it: uncommitted in its worktree, else at the branch head."""
+def kept_prefix(task_id: str) -> str:
+    """The refs that keep a task's frozen versions, one per version."""
 
-    if worktree is not None and path in dirty:
-        target = worktree / path
-        try:
-            return target.read_bytes() if target.is_file() else None
-        except OSError:
-            return None
-    blob = blob_at(repo_path, head, path)
-    return read_blob(repo_path, blob) if blob else None
+    return f"refs/foreman/frozen/{task_id}"
+
+
+def forget_frozen(repo_path: str, task: Task) -> None:
+    """Let go of the refs that keep a task's frozen versions, once the task is done or cancelled.
+
+    Best effort: a repository that cannot be read keeps its refs, which are small.
+    """
+
+    try:
+        drop_kept_objects(repo_path, kept_prefix(task.id))
+    except (GitError, OSError):
+        pass
+
+
+def _version_at(repo_path: str, ref: str, path: str) -> Version:
+    entry = tree_entry_at(repo_path, ref, path)
+    if entry is None:
+        return ABSENT
+    content = read_blob(repo_path, entry[1])
+    if content is None:
+        raise GitError(f"git could not read {path} at {ref[:12]} in {repo_path}")
+    return content, entry[0]
+
+
+def _worktree_version(worktree: Path, path: str) -> Version:
+    """A file as it is uncommitted in the task's worktree."""
+
+    target = worktree / path
+    try:
+        if target.is_symlink():
+            return os.readlink(target).encode(), "120000"
+        if target.is_file():
+            return target.read_bytes(), "100755" if os.access(target, os.X_OK) else "100644"
+    except OSError:
+        pass
+    return ABSENT
 
 
 def _dirty_paths(task: Task) -> tuple[Path | None, set[str]]:
@@ -83,107 +128,209 @@ def _dirty_paths(task: Task) -> tuple[Path | None, set[str]]:
 
 
 def _pin_of(repo_path: str, task: Task, path: str, default_branch: str) -> FrozenPin | None:
-    """The version a file was frozen at; a record from before they were kept is read from its commit."""
+    """The version a file was frozen at; a record from before they were kept is read from its commit.
+
+    Reading writes nothing: no ref is made for a version here.
+    """
 
     pin = task.frozen.pin_of(path)
     if pin is not None:
         return pin
     commit = task.frozen.commit
-    if commit and blob_at(repo_path, commit, path) is not None:
-        return pin_files(repo_path, task, [path], ref=commit, default_branch=default_branch)[path]
+    entry = tree_entry_at(repo_path, commit, path) if commit else None
+    if entry is None:
+        return None
+    return FrozenPin(entry[1], merge_base(repo_path, default_branch, commit) or "", entry[0])
+
+
+def _pinned_version(repo_path: str, pin: FrozenPin) -> Version | None:
+    """What was frozen, or ``None`` when the repository no longer has it."""
+
+    if not pin.blob:
+        return ABSENT
+    content = read_blob(repo_path, pin.blob)
+    return None if content is None else (content, pin.mode)
+
+
+@dataclass(frozen=True, slots=True)
+class Verdict:
+    """What the rule says of one frozen file."""
+
+    path: str
+    #: Whether the file at the branch head is as the rule allows.
+    committed_ok: bool
+    #: The same for the worktree's uncommitted content; ``None`` when it has none.
+    uncommitted_ok: bool | None = None
+
+    @property
+    def touched(self) -> bool:
+        return not self.committed_ok or self.uncommitted_ok is False
+
+
+def _allowed(repo_path: str, pin: FrozenPin, frozen: Version, path: str, taken: str | None) -> Version | None:
+    """The one version the rule lets the file be (``None``: none, a conflict has no clean merge)."""
+
+    base_entry = tree_entry_at(repo_path, pin.base, path) if pin.base else None
+    taken_entry = tree_entry_at(repo_path, taken, path) if taken and pin.base else base_entry
+    if taken_entry == base_entry:
+        # The default branch did not change it (as far as the branch took it).
+        return frozen
+    base = _entry_version(repo_path, pin.base, path, base_entry)
+    theirs = _entry_version(repo_path, taken or "", path, taken_entry)
+    content = _merged_content(frozen[0], base[0], theirs[0])
+    if content is _CONFLICT:
+        return None
+    mode = _merged_mode(frozen[1], base[1], theirs[1])
+    if mode is None:
+        return None
+    return content, mode  # type: ignore[return-value]
+
+
+_CONFLICT = object()
+
+
+def _entry_version(repo_path: str, ref: str, path: str, entry: tuple[str, str] | None) -> Version:
+    if entry is None:
+        return ABSENT
+    content = read_blob(repo_path, entry[1])
+    if content is None:
+        raise GitError(f"git could not read {path} at {ref[:12]} in {repo_path}")
+    return content, entry[0]
+
+
+def _merged_content(frozen: bytes | None, base: bytes | None, theirs: bytes | None):
+    if frozen == theirs:
+        return frozen
+    if frozen == base:
+        return theirs
+    if frozen is None or base is None or theirs is None:
+        return _CONFLICT
+    merged = merge_file_bytes(frozen, base, theirs)
+    return _CONFLICT if merged is None else merged
+
+
+def _merged_mode(frozen: str, base: str, theirs: str) -> str | None:
+    if not frozen:
+        return ""  # a record that kept no mode: it is not compared
+    if frozen == theirs:
+        return frozen
+    if frozen == base:
+        return theirs
+    if theirs == base:
+        return frozen
     return None
 
 
-def judge_touched(repo_path: str, task: Task, default_branch: str) -> list[str]:
-    """The frozen files whose content is not what was frozen, nor that merged with the default branch's change.
+def _passes(version: Version, allowed: Version | None, *, compare_mode: bool) -> bool:
+    if allowed is None:
+        return False
+    if version[0] != allowed[0]:
+        return False
+    return not compare_mode or version[1] == allowed[1]
 
-    Raises ``GitError`` when git cannot say.
+
+def judge_files(
+    repo_path: str, task: Task, default_branch: str, *, commit: str | None = None
+) -> list[Verdict]:
+    """The rule applied to each frozen file.
+
+    ``commit`` is the version to judge instead of the branch head (what a merge
+    is about to land); the task's worktree is then not read, for it is not what
+    lands. Raises ``GitError`` when git cannot say.
     """
 
     frozen = task.frozen
     if not frozen or not task.branch_name:
         return []
-    head = branch_head(repo_path, task.branch_name)
+    head = commit or branch_head(repo_path, task.branch_name)
     if head is None:
         return []
-    worktree, dirty = _dirty_paths(task)
+    worktree, dirty = (None, set()) if commit else _dirty_paths(task)
     # What the branch holds of the default branch: its change to a file since the
     # freeze counts as far as the branch took it, so a branch that is behind is
     # not touched by what it has not yet taken.
     taken = merge_base(repo_path, default_branch, head)
     stored = {touch.path for touch in frozen.touched}
-    touched: list[str] = []
+    verdicts: list[Verdict] = []
     for path in frozen.files:
         pin = _pin_of(repo_path, task, path, default_branch)
         if pin is None:
             # A record the engine cannot read the frozen version of: what it
             # listed as touched stays so; nothing is guessed.
             if path in stored:
-                touched.append(path)
+                verdicts.append(Verdict(path, False))
             continue
-        current = _current_bytes(repo_path, head, path, worktree, dirty)
-        frozen_bytes = read_blob(repo_path, pin.blob) if pin.blob else None
-        if pin.blob and frozen_bytes is None:
-            touched.append(path)
+        was = _pinned_version(repo_path, pin)
+        if was is None:
+            verdicts.append(Verdict(path, False))
             continue
-        if current == frozen_bytes:
-            continue
-        if _is_clean_merge(repo_path, pin, frozen_bytes, current, path, taken):
-            continue
-        touched.append(path)
-    return touched
+        allowed = _allowed(repo_path, pin, was, path, taken)
+        compare_mode = bool(pin.mode)
+        committed = _passes(_version_at(repo_path, head, path), allowed, compare_mode=compare_mode)
+        uncommitted = None
+        if worktree is not None and path in dirty:
+            uncommitted = _passes(_worktree_version(worktree, path), allowed, compare_mode=compare_mode)
+        verdicts.append(Verdict(path, committed, uncommitted))
+    return verdicts
 
 
-def _is_clean_merge(
-    repo_path: str, pin: FrozenPin, frozen_bytes: bytes | None, current: bytes | None, path: str, taken: str | None
-) -> bool:
-    """Whether ``current`` is what merging the frozen file with the default branch's change gives."""
+def judge_touched(
+    repo_path: str, task: Task, default_branch: str, *, commit: str | None = None
+) -> list[str]:
+    """The frozen files that are not as the rule allows: touched, committed or not.
 
-    if frozen_bytes is None or current is None or not pin.base or not taken:
-        return False
-    base_blob = blob_at(repo_path, pin.base, path)
-    taken_blob = blob_at(repo_path, taken, path)
-    if not base_blob or not taken_blob:
-        return False
-    base_bytes = read_blob(repo_path, base_blob)
-    taken_bytes = read_blob(repo_path, taken_blob)
-    if base_bytes is None or taken_bytes is None:
-        return False
-    if taken_bytes == base_bytes:
-        # The default branch did not change it, so the merge is the frozen content, which it is not.
-        return False
-    merged = merge_file_bytes(frozen_bytes, base_bytes, taken_bytes)
-    return merged is not None and merged == current
+    Raises ``GitError`` when git cannot say.
+    """
+
+    return [verdict.path for verdict in judge_files(repo_path, task, default_branch, commit=commit) if verdict.touched]
 
 
-def refresh_touched(repo_path: str, task: Task, default_branch: str, *, step: str = "") -> list[FrozenTouch]:
+def refresh_touched(
+    repo_path: str, task: Task, default_branch: str, *, step: str = "", commit: str | None = None
+) -> list[FrozenTouch]:
     """Judge the frozen files and store the answer on the task; returns the touches that are new.
 
     A file already listed keeps the step it was listed with; a new one is
     named for ``step`` (empty when no step is at hand, as at the merge).
+    ``commit`` is judged instead of the branch head (see ``judge_files``).
     """
 
     if not task.frozen:
         return []
-    paths = judge_touched(repo_path, task, default_branch)
+    paths = judge_touched(repo_path, task, default_branch, commit=commit)
     known = {touch.path: touch for touch in task.frozen.touched}
-    head = branch_head(repo_path, task.branch_name) or ""
+    head = commit or branch_head(repo_path, task.branch_name) or ""
     touches = [known.get(path) or FrozenTouch(path, step, head) for path in paths]
     task.frozen = task.frozen.with_touched(touches)
     return [touch for touch in touches if touch.path not in known]
 
 
 def accept_frozen(
-    repo_path: str, task: Task, *, default_branch: str, paths: list[str] | None = None
+    repo_path: str,
+    task: Task,
+    *,
+    default_branch: str,
+    paths: list[str] | None = None,
+    expected_head: str | None = None,
 ) -> list[str]:
-    """Make the current content of the touched frozen files what is frozen; returns the files accepted.
+    """Make the committed content of the touched frozen files what is frozen; returns the files accepted.
 
     ``paths`` limits it to some of the touched files (all when ``None``).
-    ``task.frozen`` is changed in place. Raises ``ValueError`` for a path that
-    is not touched, and ``GitError`` when git cannot say.
+    ``expected_head`` is the branch head the person looked at: when the head
+    is elsewhere now, nothing is accepted, for what is there is not what they
+    saw. ``task.frozen`` is changed in place. Raises ``ValueError`` for a path
+    that is not touched, one changed in the worktree and not committed, or a
+    head that moved; ``GitError`` when git cannot say.
     """
 
-    touched = judge_touched(repo_path, task, default_branch)
+    head = branch_head(repo_path, task.branch_name)
+    if expected_head is not None and head is not None and not _same_commit(expected_head, head):
+        raise ValueError(
+            f"The branch moved since you looked: you saw {expected_head[:7]}, it is at {head[:7]} now. "
+            "Look at the changes again, then accept."
+        )
+    verdicts = {v.path: v for v in judge_files(repo_path, task, default_branch)}
+    touched = [path for path, verdict in verdicts.items() if verdict.touched]
     chosen = touched if not paths else list(dict.fromkeys(paths))
     unknown = [path for path in chosen if path not in touched]
     if unknown:
@@ -191,14 +338,31 @@ def accept_frozen(
             f"Not a touched frozen file: {', '.join(unknown)}. "
             f"Touched: {', '.join(touched) if touched else 'none'}."
         )
-    head = branch_head(repo_path, task.branch_name)
     if not chosen or head is None:
         return []
+    worktree, dirty = _dirty_paths(task)
+    uncommitted = [
+        path
+        for path in chosen
+        if worktree is not None
+        and path in dirty
+        and _worktree_version(worktree, path) != _version_at(repo_path, head, path)
+    ]
+    if uncommitted:
+        raise ValueError(
+            f"{', '.join(uncommitted)} {'has' if len(uncommitted) == 1 else 'have'} a change that is not "
+            "committed: commit it first (or discard it), so that what is accepted is what the branch holds."
+        )
     task.frozen = task.frozen.accepted(
         pin_files(repo_path, task, chosen, ref=head, default_branch=default_branch), commit=head
     )
     refresh_touched(repo_path, task, default_branch)
     return chosen
+
+
+def _same_commit(left: str, right: str) -> bool:
+    left, right = left.strip(), right.strip()
+    return bool(left and right) and (left == right or (len(left) >= 7 and right.startswith(left)))
 
 
 def frozen_changes_text(repo_path: str, task: Task, default_branch: str) -> str:
@@ -217,8 +381,16 @@ def frozen_changes_text(repo_path: str, task: Task, default_branch: str) -> str:
     parts: list[str] = []
     for path in paths:
         pin = _pin_of(repo_path, task, path, default_branch)
-        was = read_blob(repo_path, pin.blob) if pin is not None and pin.blob else None
-        now = _current_bytes(repo_path, head, path, worktree, dirty)
+        pinned = _pinned_version(repo_path, pin) if pin is not None else None
+        was = pinned[0] if pinned is not None else None
+        try:
+            now = (
+                _worktree_version(worktree, path)[0]
+                if worktree is not None and path in dirty
+                else _version_at(repo_path, head, path)[0]
+            )
+        except GitError:
+            now = None
         diff = "".join(
             difflib.unified_diff(
                 (was or b"").decode("utf-8", "replace").splitlines(keepends=True),
@@ -227,24 +399,32 @@ def frozen_changes_text(repo_path: str, task: Task, default_branch: str) -> str:
                 tofile=f"b/{path} (now)" if now is not None else "/dev/null",
             )
         )
-        parts.append(f"#### {path}\n```diff\n{diff or '(binary or unreadable content)'}\n```")
+        parts.append(f"#### {path}\n```diff\n{diff or '(a change of mode, or binary or unreadable content)'}\n```")
     text = (
         "### Frozen files changed since you froze them\n"
-        "Another step changed these files after the freeze. They stay touched, and the merge "
+        "These files were changed after the freeze. They stay touched, and the merge "
         "refuses the branch, until you freeze them again (commit the version you stand by) or "
         "a person accepts the change. Judge each change:\n\n" + "\n\n".join(parts)
     )
     if len(text) > PROMPT_DIFF_CHARS:
-        text = text[:PROMPT_DIFF_CHARS] + "\n... (cut)"
+        text = text[:PROMPT_DIFF_CHARS]
+        if text.count("```") % 2:
+            # The cut fell inside a diff: close its fence, so the words after it are not read as code.
+            text = text.rstrip("\n") + "\n```"
+        text += "\n... (cut)"
     return text
 
 
 __all__ = [
     "PROMPT_DIFF_CHARS",
+    "Verdict",
     "accept_frozen",
     "branch_head",
+    "forget_frozen",
     "frozen_changes_text",
+    "judge_files",
     "judge_touched",
+    "kept_prefix",
     "pin_files",
     "refresh_touched",
 ]

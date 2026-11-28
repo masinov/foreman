@@ -177,8 +177,12 @@ class CompletionGuard(BuiltinExecutorBase):
         evidence: CompletionEvidence,
         project: Project,
         store: ForemanStore | None = None,
+        merge_commit: str | None = None,
     ) -> str | None:
         """Return a block reason when merge-time evidence is too weak.
+
+        ``merge_commit`` is the commit a merge is about to land when a gate
+        approved one: the frozen files are judged as that commit holds them.
 
         A MergeWaiver can override blocks due to missing/incomplete acceptance criteria
         or docs-only-on-impl-task, but not blocks due to test failures,
@@ -187,7 +191,7 @@ class CompletionGuard(BuiltinExecutorBase):
 
         # A frozen file whose content changed: refused as a lack of proof is, for
         # every kind of task. A person accepts the change (ADR-0041 section 3).
-        frozen = self._frozen_block_reason(project, task, store, evidence.head_sha)
+        frozen = self._frozen_block_reason(project, task, store, evidence.head_sha, merge_commit)
         if frozen is not None:
             return frozen
 
@@ -230,18 +234,23 @@ class CompletionGuard(BuiltinExecutorBase):
         return None
 
     def _frozen_block_reason(
-        self, project: Project, task: Task, store: ForemanStore | None, head_sha: str | None
+        self,
+        project: Project,
+        task: Task,
+        store: ForemanStore | None,
+        head_sha: str | None,
+        merge_commit: str | None = None,
     ) -> str | None:
         """Why the merge is refused for a frozen file changed after the freeze, or ``None``.
 
         Judged now, by content (``repo/frozen.py``), whatever the guard's
-        setting says. An older waiver of this kind for this very commit still
+        setting says, and as the commit a merge lands holds them. An older waiver of this kind for this very commit still
         clears it.
         """
 
         if not task.frozen:
             return None
-        refresh_touched(project.repo_path, task, project.default_branch)
+        refresh_touched(project.repo_path, task, project.default_branch, commit=merge_commit)
         if not task.frozen.touched:
             return None
         if self._waiver_applies(store, task, head_sha, "frozen_files_touched"):
