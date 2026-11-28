@@ -215,7 +215,7 @@ def find_gate_stop(
     # just the first (sprint 69 review: an approval skipped a security review).
     try:
         transition, route = resolve_route(
-            workflow, project, task, paused_step.id, f"completion:{outcome}"
+            workflow, project, task, paused_step.id, f"completion:{outcome}", store=store
         )
     except GitError as exc:
         raise MutationError(f"The route this decision takes could not be chosen: {exc}") from exc

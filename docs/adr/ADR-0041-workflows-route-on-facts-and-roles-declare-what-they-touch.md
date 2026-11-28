@@ -60,6 +60,7 @@ before it runs (ADR-0027), and every route taken can be explained.
 | `no_criteria` | the task has no acceptance criteria | → plan, or a question to a person |
 | `changed:<group>` | at least one changed path is in the group; path groups are named per project as path patterns | `frontend` → a screenshot check |
 | `changed_only:<group>[,<group>]` | every changed path is in those groups | `docs` → skip the Python suite (a test tier) |
+| `planned` | a planner's plan was applied to the task (an `engine.plan_recorded` event); `not:planned` is the first plan | `label:unclear` and `not:planned` → plan, once |
 | `frozen_touched` | the change modified a file an earlier step froze | → refused, or a question to a person |
 | `visits:<step>>=<n>` | the step has run at least n times for this task | review sent it back twice → ask a person, or a stronger reviewer |
 
@@ -607,3 +608,30 @@ As built:
 - **An applied plan answers `unclear`.** The `label:unclear` fact does not
   hold once a plan was applied, so a restart does not plan again.
 
+
+## Amendment (2026-11-28, FOR-124): `planned` is a fact, and the planner's own files
+An independent review of FOR-121 found these, as built:
+
+- **`unclear` is no longer a special case.** `label:<name>` is only the label.
+  The fact `planned` holds once a plan was applied to the task, read from the
+  task's events by `foreman.history.routes`, so the engine, a gate decision
+  and a proposal's card give the same answer. `development_planned` writes the
+  route `when = ["label:unclear", "not:planned"]` (the amendment above that
+  said an applied plan answers the label is replaced by this).
+- **The planner's own check files** are the files its steps' commits wrote
+  that are not on the default branch's head (several commits, and the steps of
+  a refused plan, count), or that an earlier plan froze. A plan whose step
+  modified a file that existed on the default branch's head, and that no
+  earlier plan froze, is refused as malformed: a shared file is not the
+  planner's to freeze. The file named by a `test` check may be written in
+  backticks, quotes, with `./` or a trailing colon.
+- **The planner can accept.** The plan record's optional `accept` lists touched
+  frozen files whose developer version is right; Foreman pins them as `foreman
+  task accept-frozen` does and records an `engine.frozen_accepted` event naming
+  the planner step. Accepting a file that is not touched refuses the plan.
+- **The developer's words match.** `{plan}` says a wrong frozen check is a
+  question to a person (the `ask` outcome); a report never reaches the
+  planner. The frozen files and those words come first in `{plan}` and are
+  never cut; the reviewer is told only which files are frozen.
+- **Bounds.** Every field of a plan is bounded: 600 characters for a criterion,
+  `how`, `path` and `why`, 2000 for `summary` and `decision`.

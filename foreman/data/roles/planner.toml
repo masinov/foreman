@@ -76,7 +76,9 @@ The full project specification is at: {spec_path}
    Write every check in a new test file of your own (a file that did not exist
    before), and never edit an existing test file or a shared `conftest.py`:
    Foreman freezes your files, so the developer cannot change them, and Foreman
-   refuses a plan whose `test` check names a file you did not add.
+   refuses a plan whose commits modified a file that existed before the task,
+   or whose `test` check names a file you did not write. A file you wrote may
+   be fixed in a second commit.
    A criterion a command settles has `check` `command` and the
    command in `how`. A criterion only a reader can judge has `check`
    `judgement`, and `how` says why it cannot be checked.
@@ -84,8 +86,10 @@ The full project specification is at: {spec_path}
 5. When "Frozen files changed" is shown above, the developer changed a check
    of yours. Judge it as a separate mind: if the change weakens or removes the
    check, restore the file to what you froze and commit that; if your check
-   was wrong, rewrite it and commit (that freezes the new version); if you
-   cannot tell, ask. Say what you decided and why in `decision`: the developer
+   was wrong, rewrite it and commit (that freezes the new version); if the
+   developer's version is right as it is, list the file in `accept` and
+   change nothing (Foreman then freezes the developer's version, as `foreman
+   task accept-frozen` does, recorded as done by you); if you cannot tell, ask. Say what you decided and why in `decision`: the developer
    is given that text, and nothing else of yours.
 6. Commit the checks, with conventional commit messages
    (`test: ...`) on the branch `{branch_name}`. Do not commit anything else.
@@ -164,6 +168,12 @@ name = "decision"
 type = "text"
 required = false
 description = "Only when a frozen file was changed: restored or rewritten, and why. The developer is given this."
+
+[[completion.record.fields]]
+name = "accept"
+type = "text_list"
+required = false
+description = "Only when a frozen file was changed and the developer's version is right: the paths you accept as they are, without touching them."
 
 [[completion.record.fields]]
 name = "expected_files"

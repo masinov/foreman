@@ -1,5 +1,6 @@
 import React from "react";
 
+import { InlineMarkdown } from "../../ui/Markdown";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { plural } from "../../ui/format";
@@ -8,37 +9,61 @@ const CHECK_WORDS = { test: "Test", command: "Command", judgement: "Reviewer's j
 
 const squash = (text) => String(text ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
+const ITEM_START = /^\s*(?:[-*+]|\d+[.)])\s+/;
+
 /**
- * Whether the plan's list is the task's criteria list: every criterion of the
- * plan is in the task's text. A person who edited the criteria since leaves
- * the plan's list out of date, and the criteria are then shown as written.
+ * The task's criteria, one item each, as the engine reads them: a line that
+ * starts with a bullet or a number starts an item and the lines under it
+ * continue it; with no bullets each non-blank line is one.
  */
+export function criteriaItems(text) {
+  const lines = String(text ?? "").split("\n").filter((line) => line.trim());
+  if (!lines.some((line) => ITEM_START.test(line))) return lines.map((line) => line.trim());
+  const items = [];
+  for (const line of lines) {
+    if (ITEM_START.test(line) || !items.length) items.push(line.replace(ITEM_START, "").trim());
+    else items[items.length - 1] = `${items[items.length - 1]} ${line.trim()}`;
+  }
+  return items;
+}
+
+/** Whether the task was planned: the criteria are then listed with their checks. */
 export function planCoversCriteria(task) {
-  const criteria = task.plan?.criteria ?? [];
-  const text = squash(task.acceptance_criteria);
-  return criteria.length > 0 && criteria.every((item) => text.includes(squash(item.criterion)));
+  return (task.plan?.criteria ?? []).length > 0;
 }
 
 /**
- * The criteria with each one's check inline and, in a muted word, who wrote
- * it (the filer or the planner). Replaces the criteria text when the task was
- * planned (the plan's list is the criteria, as filed and as added).
+ * The task's own criteria, as filed and as a person or the plan added them,
+ * each with its check inline (matched to the plan's by its words, case and
+ * punctuation ignored) and, in a muted word, who wrote it. A criterion the
+ * plan has no check for shows none; one only the plan has is not shown, for
+ * the task does not list it.
  */
 export function PlannedCriteria({ task }) {
-  const criteria = task.plan?.criteria ?? [];
+  const checks = new Map();
+  for (const item of task.plan?.criteria ?? []) {
+    if (!checks.has(squash(item.criterion))) checks.set(squash(item.criterion), item);
+  }
+  const own = criteriaItems(task.acceptance_criteria);
+  const items = own.length ? own : (task.plan?.criteria ?? []).map((item) => item.criterion);
   return (
     <ol className="run-report__criteria" aria-label="Criteria and their checks">
-      {criteria.map((item, index) => (
-        <li key={index}>
-          <div>
-            {item.criterion}
-            <span className="secondary"> · {item.origin === "planner" ? "planner" : "filed"}</span>
-          </div>
-          <div className="secondary plan-check">
-            {CHECK_WORDS[item.check] ?? item.check}: {item.check === "judgement" ? item.how : <Mono quiet>{item.how}</Mono>}
-          </div>
-        </li>
-      ))}
+      {items.map((text, index) => {
+        const item = checks.get(squash(text));
+        return (
+          <li key={index}>
+            <div>
+              <InlineMarkdown text={text} />
+              {item ? <span className="secondary"> · {item.origin === "planner" ? "planner" : "filed"}</span> : null}
+            </div>
+            {item ? (
+              <div className="secondary plan-check">
+                {CHECK_WORDS[item.check] ?? item.check}: {item.check === "judgement" ? item.how : <Mono quiet>{item.how}</Mono>}
+              </div>
+            ) : null}
+          </li>
+        );
+      })}
     </ol>
   );
 }

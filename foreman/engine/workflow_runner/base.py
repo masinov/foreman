@@ -19,6 +19,7 @@ from ...definitions.question import ASKED_EVENT, QUESTION_BLOCKED_REASON, questi
 from ...history.records import RunRecords
 from ...repo.context import ProjectContextProjection, relative_project_path
 from ...repo.git import (
+    GitError,
     head_sha,
     task_commits_on_default_branch,
     uncommitted_snapshot,
@@ -44,7 +45,9 @@ from ..signals import SignalHandler
 from ..step_failures import step_cap_reason
 from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
+from ...domain.frozen import FROZEN_ACCEPTED_BY_STEP_EVENT
 from ...history.frozen import needs_head, settle_frozen
+from ...repo.frozen import accept_frozen
 from ...history.step_start import account_for_step_start, record_account, with_reason
 from ..plan import PLAN_EVENT, apply_plan, plan_decision, plan_fields, plan_problems
 from ...history.write_scope import NO_WORKTREE_SCOPES, branch_head, check_write_scope, needs_check
@@ -306,7 +309,7 @@ class WorkflowRunnerBase:
                 }
                 # Where the routes depend on facts, the one they choose.
                 updated, choice = resolve_route(
-                    workflow, project, current_task, current_step, "completion:updated"
+                    workflow, project, current_task, current_step, "completion:updated", store=self.store
                 )
                 retest = updated.to_step if updated is not None else None
                 if retest is not None and workflow.get_step(retest) is not None:
@@ -575,6 +578,8 @@ class WorkflowRunnerBase:
                     before=scope_before,
                     after=branch_head(project.repo_path, current_task.branch_name),
                     default_branch=default_branch,
+                    runs=self.store.list_runs(task_id=current_task.id),
+                    run=run,
                 )
                 if problems:
                     # Not applied, so it is not "the plan" for any prompt or page.
@@ -588,6 +593,53 @@ class WorkflowRunnerBase:
                         step_ran=True,
                     )
                     break
+            if planned is not None and planned.get("accept") and current_task.frozen:
+                # The planner accepts the developer's version of these files as
+                # it is: pinned as ``foreman task accept-frozen`` pins them, and
+                # recorded as the planner step's. Before this step's own commits
+                # are frozen, and before anything is applied.
+                try:
+                    accepted = accept_frozen(
+                        project.repo_path,
+                        current_task,
+                        default_branch=default_branch,
+                        paths=[str(path) for path in planned["accept"]],
+                    )
+                except (ValueError, GitError) as exc:
+                    reason = f"The plan was refused, and the task blocked: it accepts frozen files, but {exc}"
+                    self._block_at_step(
+                        current_task,
+                        current_step,
+                        detail=reason,
+                        event_type="engine.plan_refused",
+                        payload={"problems": [str(exc)], "plan_run_id": run.id},
+                        step_ran=True,
+                    )
+                    break
+                if accepted:
+                    line = (
+                        f"The planner accepted the change to {len(accepted)} frozen "
+                        f"file{'s' if len(accepted) != 1 else ''} as it is: " + ", ".join(accepted)
+                    )
+                    recorded = self.records.create_system_run(
+                        current_task, workflow_step=current_step, outcome="success", detail=line
+                    )
+                    self.records.emit_event(
+                        recorded,
+                        FROZEN_ACCEPTED_BY_STEP_EVENT,
+                        {
+                            "step": current_step,
+                            "role": step_def.role,
+                            "by": step_def.role,
+                            "plan_run_id": run.id,
+                            "files": accepted,
+                            "count": len(accepted),
+                            "commit": current_task.frozen.commit,
+                            "still_touched": [t.path for t in current_task.frozen.touched],
+                            "reason": line,
+                        },
+                    )
+                    self.tasks.save(current_task)
             if tracks_frozen and current_task.branch_name:
                 # After the write-scope check: a step that was blocked there
                 # froze nothing. The change is stored before a route is chosen,

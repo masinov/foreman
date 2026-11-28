@@ -403,8 +403,9 @@ def frozen_changes_text(repo_path: str, task: Task, default_branch: str) -> str:
     text = (
         "### Frozen files changed since you froze them\n"
         "These files were changed after the freeze. They stay touched, and the merge "
-        "refuses the branch, until you freeze them again (commit the version you stand by) or "
-        "a person accepts the change. Judge each change:\n\n" + "\n\n".join(parts)
+        "refuses the branch, until you freeze them again (commit the version you stand by), "
+        "accept the change as it is (list the file in `accept`) or a person accepts it. "
+        "Judge each change:\n\n" + "\n\n".join(parts)
     )
     if len(text) > PROMPT_DIFF_CHARS:
         text = text[:PROMPT_DIFF_CHARS]

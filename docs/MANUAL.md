@@ -894,6 +894,7 @@ default, and every step and trigger that has routes needs exactly one.
 |---|---|
 | `label:<name>` | the task carries the label (the project names its labels, section 16) |
 | `no_criteria` | the task has no acceptance criteria |
+| `planned` | a planner's plan was applied to the task (see Planning a task first) |
 | `changed:<group>` | a changed path is in the path group (the project names its groups, section 16) |
 | `changed_only:<group>[,<group>]` | every changed path is in one of the groups |
 | `visits:<step>>=<n>` | the step has been visited `n` times or more for this task |
@@ -1246,18 +1247,23 @@ in `development_planned` is the `development` workflow, which is unchanged.
 
 **The workflow.** Its first step, `route`, is a `_builtin:route` step: it runs
 no agent and goes to `plan` when the task has no acceptance criteria
-(`no_criteria`) or carries the label `unclear` and has no applied plan yet (an
-applied plan answers the label, so a workflow restart, such as an unblock, does
-not plan again), and to `develop` otherwise. The `plan` step has `freeze =
+(`no_criteria`) or carries the label `unclear` and has no applied plan yet
+(`when = ["label:unclear", "not:planned"]`: the fact `planned` holds once a
+plan was applied, so a workflow restart, such as an unblock, does not plan
+again), and to `develop` otherwise. The `plan` step has `freeze =
 true` and `max_visits = 3`.
 
-**The frozen loop.** The developer's `{plan}` lists the frozen files with "do
-not edit these; if a check is wrong, say so in your report or ask". When it
+**The frozen loop.** The developer's `{plan}` lists the frozen files first, never cut, with "do
+not edit these; if a check is wrong, ask a person" (a report never reaches the
+planner; the `ask` outcome does). The reviewer's `{plan}` only lists them. When the developer
 edits one anyway (`frozen_touched`), `develop` routes back to `plan`, and the
 planner, a separate mind, is shown the touched files and their diff. It
-restores its check (the file is then untouched again by content) or rewrites
-it because it was wrong (its own commit freezes the new version), or asks a
-person, and says which and why in the plan's optional `decision`. `plan` then
+restores its check (the file is then untouched again by content), rewrites
+it because it was wrong (its own commit freezes the new version), accepts the
+developer's version as it is by listing the paths in the plan's optional
+`accept` (Foreman freezes that version as `foreman task accept-frozen` does,
+with an `engine.frozen_accepted` event naming the planner step), or asks a
+person; it says which and why in the plan's optional `decision`. `plan` then
 goes to `develop` carrying that `decision` and nothing else of the planner's.
 A planner that changes nothing leaves the file touched, and the merge refuses
 it; each round costs a visit of `plan`, and the fourth is refused by the cap,
@@ -1283,13 +1289,20 @@ task did not list it), `check` (`test`, `command` or `judgement`) and `how`
 (the test path and name, the command, or why the reviewer's judgement is the
 only check); and `expected_files`, each with `path` and `why`. A plan with no
 criterion, a check outside the three, a blank `how`, a missing field or an
-absolute, backslash, `..` or repeated path, a criterion with a line break, or a
-plan over the size bounds (40 criteria, 60 files, 600 characters a field) is an
-error outcome, routed like any step error. After the step Foreman also refuses
+absolute, backslash, `..` or repeated path (`./a` and `a` are one), a
+criterion with a line break, or a plan over the size bounds (40 criteria, 60
+files, 600 characters for a criterion, `how`, `path` and `why`, 2000 for
+`summary` and `decision`) is an error outcome, routed like any step error.
+`accept` is an optional list of paths. After the step Foreman also refuses
 (blocks the task, with an `engine.plan_refused` event, applying and freezing
-nothing) a plan with a `test` check naming a file the planner's commits did not
-add, and a criterion marked not `added` that is not, as normalised text, one the
-task lists.
+nothing) a plan with a `test` check naming a file that is not the planner's own
+(a file its steps' commits wrote that the default branch's head lacks, in any
+number of commits and including those of a refused plan, or one an earlier plan
+froze; the name may be in backticks or quotes, with `./`, or followed by a
+colon), a step whose commits modified a file that existed on the default
+branch's head before the task unless an earlier plan froze it, an `accept` of a
+file that is not a touched frozen file, and a criterion marked not `added` that
+is not, as normalised text, one the task lists.
 
 **What Foreman does when the planner step completes.**
 - A task **without** criteria takes the plan's as its acceptance criteria, so
@@ -1311,9 +1324,12 @@ task lists.
   never an input, and the planner is not given a plan.
 - Only an applied plan (one with an `engine.plan_recorded` event) is read back
   as the plan, for prompts and the task page; a refused one is not.
-- The task page's criteria list shows each criterion with its check inline and
-  a muted word for who wrote it (filed or planner); a Plan section lists the
-  expected files.
+- The task page's criteria list is the task's own criteria, as filed (so every
+  one is shown, one a person added after the plan too), with the plan's check
+  attached to each by its normalised text and a muted word for who wrote it
+  (filed or planner: the first plan that set the criteria, and every plan's
+  added list, decide, not the latest plan); a criterion the plan has no check
+  for shows none. A Plan section lists the expected files.
 
 **Turning it on for a project.** The route names the label `unclear`, and a
 project may only run a workflow whose routes name labels it has, so name it

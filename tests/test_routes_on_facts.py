@@ -856,7 +856,7 @@ to = "develop"
             role_outcomes=OUTCOMES,
             branch_roles=BRANCH_ROLES,
         )
-        fake = SimpleNamespace(roles={"developer": object()})
+        fake = SimpleNamespace(roles={"developer": object()}, store=store)
         task.step_visit_counts = {"develop": 1}
         self.assertEqual(
             Transitions._agent_step_sent_back_to(fake, wf, "test", "failure", project, task), "develop"

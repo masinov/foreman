@@ -4,9 +4,9 @@ name = "Planned Development"
 methodology = "development"
 
 # The first step chooses without an agent: a task with no acceptance criteria,
-# or one labelled unclear that has no applied plan yet (an applied plan answers
-# the label, so a restart does not plan again), is planned first; any other
-# goes straight to develop.
+# or one labelled unclear that has no applied plan yet (`planned` holds once a
+# plan was applied, so a restart does not plan again), is planned first; any
+# other goes straight to develop.
 [[steps]]
 id = "route"
 role = "_builtin:route"
@@ -14,10 +14,12 @@ role = "_builtin:route"
 # A separate mind from the developer writes the criteria and the checks, and
 # its commits are frozen: the developer makes them pass and is told not to edit
 # them. When it does anyway (frozen_touched) the planner judges the change,
-# shown the touched files and their diff: it restores its check, or rewrites it
-# (its own commit freezes the new version), or asks a person. What it decided
-# is what the developer is given back (carry_output). Each round costs a visit
-# of the plan step; the third is a person's.
+# shown the touched files and their diff: it restores its check, rewrites it
+# (its own commit freezes the new version), accepts the developer's version
+# as it is (`accept`), or asks a person. What it decided is what the developer
+# is given back (carry_output). Each round costs a visit of the plan step, and
+# `max_visits = 3` refuses a fourth visit: the first is the plan itself, so the
+# planner judges a change twice, and the third change is a person's.
 [[steps]]
 id = "plan"
 role = "planner"
@@ -59,7 +61,7 @@ when = ["no_criteria"]
 from = "route"
 trigger = "completion:go"
 to = "plan"
-when = ["label:unclear"]
+when = ["label:unclear", "not:planned"]
 
 [[transitions]]
 from = "route"
