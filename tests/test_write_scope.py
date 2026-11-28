@@ -140,6 +140,7 @@ class WriteScopeEngineTests(OrchestratorTestCase):
         )
         self.project_id = project.id
         self.repo_path = repo_path
+        self.orchestrator = orchestrator
         self.again = lambda: orchestrator.run_project(project.id)
         try:
             orchestrator.run_project(project.id)

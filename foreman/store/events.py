@@ -108,6 +108,16 @@ class EventStore(StoreBase):
         ).fetchone()
         return row is not None
 
+    def latest_task_event(self, task_id: str, event_type: str) -> Event | None:
+        """The task's most recent event of one type, or None."""
+
+        row = self._connection.execute(
+            "SELECT e.* FROM events e WHERE e.task_id = ? AND e.event_type = ? "
+            "ORDER BY e.timestamp DESC, e.rowid DESC LIMIT 1",
+            (task_id, event_type),
+        ).fetchone()
+        return _row_to_event(row) if row is not None else None
+
     def list_events(
         self,
         *,

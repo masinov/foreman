@@ -308,18 +308,34 @@ describe("A role's write scope", () => {
     expect(sent(fetchImpl, "PUT")[0].body.fields.write_scope).toEqual(["docs/**", "tests/**"]);
   });
 
-  it("offers only Nothing to a role that runs in a sandbox or runs no command", async () => {
+  it("offers only Not said and Nothing to a role that runs in a sandbox or runs no command", async () => {
     for (const run_scope of ["sandbox", "none"]) {
       const routes = settingsRoutes();
       routes[DEFINITIONS_URL] = definitionsPayload({ roles: [editableRole({ write_scope: null, run_scope })] });
       const { dialog } = await openRole("Code Reviewer", routes);
       const select = within(dialog).getByLabelText("Files it may change on the task's branch");
-      expect([...select.options].map((option) => option.value)).toEqual(["none"]);
+      expect([...select.options].map((option) => option.value)).toEqual(["unset", "none"]);
       cleanup();
     }
     const { dialog } = await openRole("Code Reviewer", withScope("all"));
     const select = within(dialog).getByLabelText("Files it may change on the task's branch");
     expect(select.options.length).toBe(4);
+  });
+
+  it("keeps Not said for a role with no branch, so an unrelated save does not turn the check on", async () => {
+    for (const run_scope of ["sandbox", "none"]) {
+      const routes = settingsRoutes();
+      routes[DEFINITIONS_URL] = definitionsPayload({ roles: [editableRole({ write_scope: null, run_scope })] });
+      const { fetchImpl, dialog } = await openRole("Code Reviewer", routes);
+      fetchImpl.routes[`PUT ${ROLE_URL}/code_reviewer`] = definitionsPayload();
+      const select = within(dialog).getByLabelText("Files it may change on the task's branch");
+      expect(select).toHaveValue("unset");
+      fireEvent.click(within(dialog).getByLabelText("Escalate"));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
+      expect(sent(fetchImpl, "PUT")[0].body.fields.write_scope).toBeNull();
+      cleanup();
+    }
   });
 
   it("asks for a path when paths are chosen and none is listed", async () => {

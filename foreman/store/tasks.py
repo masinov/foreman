@@ -23,6 +23,12 @@ from .rows import (
 )
 
 
+def _dirty_json(snapshot: dict[str, str] | None) -> str | None:
+    """A step's start snapshot as stored: ``None`` when there is none."""
+
+    return None if snapshot is None else _json_dumps(snapshot)
+
+
 class TaskStore(StoreBase):
     """Tasks, their keys and their dependents."""
 
@@ -67,6 +73,7 @@ class TaskStore(StoreBase):
             "workflow_carried_output = ?",
             "step_start_step = ?",
             "step_start_head = ?",
+            "step_start_dirty = ?",
             "step_visit_counts = ?",
             "step_failures = ?",
             "frozen_json = ?",
@@ -84,6 +91,7 @@ class TaskStore(StoreBase):
             task.workflow_carried_output,
             task.step_start_step,
             task.step_start_head,
+            _dirty_json(task.step_start_dirty),
             _json_dumps(task.step_visit_counts),
             _json_dumps(task.step_failures),
             _json_dumps(task.frozen.as_dict()),
@@ -143,14 +151,14 @@ class TaskStore(StoreBase):
                     priority, order_index, branch_name, worktree_path, assigned_role,
                     acceptance_criteria, blocked_reason, created_by,
                     depends_on_task_ids, workflow_current_step,
-                    workflow_carried_output, step_start_step, step_start_head,
+                    workflow_carried_output, step_start_step, step_start_head, step_start_dirty,
                     step_visit_counts, step_failures, completion_evidence_json,
                     executor_overrides_json, rests_on_json, labels_json, frozen_json,
                     source_system, source_ref, source_url, reporter,
                     created_at, started_at, completed_at,
                     paused_at, paused_by, pause_mode, block_requested
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     sprint_id = excluded.sprint_id,
                     project_id = excluded.project_id,
@@ -171,6 +179,7 @@ class TaskStore(StoreBase):
                     workflow_carried_output = excluded.workflow_carried_output,
                     step_start_step = excluded.step_start_step,
                     step_start_head = excluded.step_start_head,
+                    step_start_dirty = excluded.step_start_dirty,
                     step_visit_counts = excluded.step_visit_counts,
                     step_failures = excluded.step_failures,
                     completion_evidence_json = excluded.completion_evidence_json,
@@ -207,6 +216,7 @@ class TaskStore(StoreBase):
                     task.workflow_carried_output,
                     task.step_start_step,
                     task.step_start_head,
+                    _dirty_json(task.step_start_dirty),
                     _json_dumps(task.step_visit_counts),
                     _json_dumps(task.step_failures),
                     _serialize_evidence(getattr(task, "completion_evidence", None)),
