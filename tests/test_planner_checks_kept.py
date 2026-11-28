@@ -9,7 +9,6 @@ from __future__ import annotations
 import unittest
 
 from foreman.definitions.roles import load_roles, paths_outside_scope
-from foreman.definitions.routes import parse_fact
 from foreman.domain.models import Task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.plan import (
@@ -23,7 +22,6 @@ from foreman.engine.plan import (
 from foreman.engine.prompts import _with_plan_before_completion
 from foreman.engine.results import AgentExecutionResult
 from foreman.engine.verdict import criteria_items
-from foreman.history.routes import TaskFacts
 from foreman.store import ForemanStore
 
 from engine_support import OrchestratorTestCase, ScriptedAgentExecutor
