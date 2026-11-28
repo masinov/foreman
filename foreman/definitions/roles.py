@@ -13,6 +13,7 @@ from ._toml import TOMLDecodeError, load_toml_file, load_toml_text
 from ..domain.outcomes import ASK, CANONICAL_OUTCOMES
 from ..definitions.question import question_instructions
 from ..domain.errors import ForemanError
+from ..domain.labels import LabelError, check_pattern, matches_pattern
 from ..domain.sandbox import ACCEPT_OPEN_READS_FLAG
 from ..data import ROLES_DIR
 from .records import RecordDeclaration, RecordDeclarationError, parse_record_declaration
@@ -40,6 +41,12 @@ _AGENT_DEFAULT_OUTCOMES: tuple[str, ...] = ("done", "blocked", "error")
 #: role that does not say gets this, which is how every role ran before.
 RUN_SCOPES: tuple[str, ...] = ("none", "sandbox", "branch")
 DEFAULT_RUN_SCOPE = "branch"
+
+#: What a role may change on the task's branch (ADR-0041 section 5): ``"none"``,
+#: ``"all"`` or a tuple of path patterns. A role that does not say has no
+#: write scope (``None``) and is not checked, as before.
+WriteScope = str | tuple[str, ...]
+WRITE_SCOPE_WORDS: tuple[str, ...] = ("none", "all")
 
 #: What an approval needs of each criterion of a verdict (ADR-0041 section 2):
 #: ``checked``, a command it ran, a file it read, or its judgement with a
@@ -143,6 +150,9 @@ class RoleDefinition:
     signals: tuple[str, ...] = ALL_SIGNALS
     #: One of ``RUN_SCOPES``.
     run_scope: str = DEFAULT_RUN_SCOPE
+    #: ``"none"``, ``"all"`` or path patterns the role's commits may change;
+    #: ``None`` when the role does not declare one (not checked).
+    write_scope: WriteScope | None = None
 
     def render_prompt(self, context: Mapping[str, Any] | None = None) -> str:
         """Render the role prompt template with the provided context."""
@@ -282,6 +292,7 @@ def parse_role(data: Mapping[str, Any], role_path: Path) -> RoleDefinition:
             f"{role_path}: agent.run_scope must be one of {', '.join(RUN_SCOPES)}; "
             f"got {run_scope!r}."
         )
+    write_scope = _write_scope(agent_data, run_scope, role_path)
     listed_commands = [
         tool
         for tool in _require_string_list(tools_data, "allowed", role_path, default=())
@@ -351,6 +362,7 @@ def parse_role(data: Mapping[str, Any], role_path: Path) -> RoleDefinition:
         template_variables=_extract_template_variables(prompt_template),
         signals=allowed_signals,
         run_scope=run_scope,
+        write_scope=write_scope,
     )
     if role.completion.output.approve_needs == "ran" and not _can_run_commands(role):
         raise RoleLoadError(
@@ -359,6 +371,64 @@ def parse_role(data: Mapping[str, Any], role_path: Path) -> RoleDefinition:
             "\"stated\", or give it a tool that runs commands."
         )
     return role
+
+
+def _write_scope(
+    agent_data: Mapping[str, Any], run_scope: str, role_path: Path
+) -> WriteScope | None:
+    """The role's ``agent.write_scope``: ``none``, ``all`` or a list of path patterns."""
+
+    if "write_scope" not in agent_data:
+        return None
+    value = agent_data["write_scope"]
+    if isinstance(value, str):
+        if value not in WRITE_SCOPE_WORDS:
+            raise RoleLoadError(
+                f"{role_path}: agent.write_scope must be \"none\", \"all\" or a list of "
+                f"path patterns; got {value!r}."
+            )
+        scope: WriteScope = value
+    elif isinstance(value, (list, tuple)):
+        if not value:
+            raise RoleLoadError(
+                f"{role_path}: agent.write_scope lists no path pattern; write \"none\" "
+                "for a role that changes nothing."
+            )
+        try:
+            scope = tuple(check_pattern(item) for item in value)
+        except LabelError as exc:
+            raise RoleLoadError(f"{role_path}: agent.write_scope: {exc}") from exc
+    else:
+        raise RoleLoadError(
+            f"{role_path}: agent.write_scope must be \"none\", \"all\" or a list of "
+            f"path patterns; got {value!r}."
+        )
+    if run_scope in ("none", "sandbox") and scope != "none":
+        raise RoleLoadError(
+            f"{role_path}: agent.write_scope is not none, but agent.run_scope is "
+            f"{run_scope}: a write scope is about the task's branch, and a role run with "
+            f"run_scope {run_scope} never works on it. Use write_scope = \"none\", or "
+            "run_scope = \"branch\"."
+        )
+    return scope
+
+
+def write_scope_text(scope: WriteScope) -> str:
+    """The scope as a person reads it: ``none``, ``all`` or its patterns."""
+
+    return scope if isinstance(scope, str) else ", ".join(scope)
+
+
+def paths_outside_scope(scope: WriteScope, paths: Iterable[str]) -> list[str]:
+    """The paths a role with ``scope`` may not change, in order, each once."""
+
+    if scope == "all":
+        return []
+    seen: dict[str, None] = {}
+    for path in paths:
+        if scope == "none" or not any(matches_pattern(path, pattern) for pattern in scope):
+            seen.setdefault(path, None)
+    return list(seen)
 
 
 def _can_run_commands(role: RoleDefinition) -> bool:

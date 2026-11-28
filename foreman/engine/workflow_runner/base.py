@@ -43,6 +43,7 @@ from ..signals import SignalHandler
 from ..step_failures import step_cap_reason
 from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
+from ..write_scope import branch_head, check_write_scope, needs_check
 
 
 class WorkflowRunnerBase:
@@ -353,6 +354,18 @@ class WorkflowRunnerBase:
                     )
                     break
 
+            # The branch head a step starts from, for the write-scope check
+            # after it: only a role that declares a scope narrower than "all".
+            scoped_role = (
+                self.roles.get(step_def.role)
+                if uses_task_tree and not step_def.role.startswith("_builtin:")
+                else None
+            )
+            checks_scope = needs_check(scoped_role)
+            scope_before = (
+                branch_head(project.repo_path, current_task.branch_name) if checks_scope else None
+            )
+
             # A step's own cap is checked first, before the step is entered
             # and counted: a person decides (ADR-0041 section 3). A step that
             # moves up its models gets room for those failures, as the
@@ -501,6 +514,26 @@ class WorkflowRunnerBase:
                     clear_resume_point=True,
                 )
                 break
+
+            if checks_scope and scoped_role is not None and current_task.branch_name:
+                violation = check_write_scope(
+                    project.repo_path,
+                    role=scoped_role,
+                    step=current_step,
+                    branch=current_task.branch_name,
+                    default_branch=default_branch,
+                    before=scope_before,
+                )
+                if violation is not None:
+                    # The step's resume point stays: unblocking runs it again.
+                    self._block_at_step(
+                        current_task,
+                        current_step,
+                        detail=violation.reason,
+                        event_type="engine.write_scope_violation",
+                        payload=violation.payload,
+                    )
+                    break
 
             if outcome == ASK:
                 # The step asked a person: the task waits, and the step runs

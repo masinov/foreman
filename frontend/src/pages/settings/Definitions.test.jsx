@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import { definitionsPayload, DEFINITIONS_URL, editableRole, settingsRoutes } from "../../testing/settingsFixture";
@@ -94,6 +94,7 @@ describe("Editing a role", () => {
         tools: { every: false, chosen: ["Read", "Grep", "Glob", "Bash"] },
         ends: "decides",
         decisions: ["approve", "deny"],
+        write_scope: null,
         timeout_minutes: 20,
         max_cost_usd: 5,
         prompt: "Review the change.\nAPPROVE\nDENY: <reason>\nSTEER: <what to do>",
@@ -270,6 +271,51 @@ describe("What an approval needs", () => {
     await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
     expect(sent(fetchImpl, "PUT")[0].url).toBe(`${ROLE_URL}/code_reviewer`);
     expect(sent(fetchImpl, "PUT")[0].body.fields.approve_needs).toBe("stated");
+  });
+});
+
+describe("A role's write scope", () => {
+  const withScope = (write_scope) => {
+    const routes = settingsRoutes();
+    routes[DEFINITIONS_URL] = definitionsPayload({ roles: [editableRole({ write_scope })] });
+    return routes;
+  };
+
+  it("is saved as it was opened: none, all or its paths", async () => {
+    for (const scope of ["none", "all", ["docs/**", "*.md"]]) {
+      const { fetchImpl, dialog } = await openRole("Code Reviewer", withScope(scope));
+      fetchImpl.routes[`PUT ${ROLE_URL}/code_reviewer`] = definitionsPayload();
+      if (Array.isArray(scope)) {
+        expect(within(dialog).getByLabelText("Paths it may change")).toHaveValue("docs/**\n*.md");
+      }
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
+      expect(sent(fetchImpl, "PUT")[0].body.fields.write_scope).toEqual(scope);
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      cleanup();
+    }
+  });
+
+  it("is changed to paths, one pattern on each line", async () => {
+    const { fetchImpl, dialog } = await openRole("Code Reviewer", withScope("all"));
+    fetchImpl.routes[`PUT ${ROLE_URL}/code_reviewer`] = definitionsPayload();
+    fireEvent.change(within(dialog).getByLabelText("Files it may change on the task's branch"), {
+      target: { value: "paths" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Paths it may change"), { target: { value: "docs/**\n\n tests/** " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
+    expect(sent(fetchImpl, "PUT")[0].body.fields.write_scope).toEqual(["docs/**", "tests/**"]);
+  });
+
+  it("asks for a path when paths are chosen and none is listed", async () => {
+    const { fetchImpl, dialog } = await openRole("Code Reviewer", withScope("all"));
+    fireEvent.change(within(dialog).getByLabelText("Files it may change on the task's branch"), {
+      target: { value: "paths" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText(/List at least one path/)).toBeInTheDocument();
+    expect(sent(fetchImpl, "PUT")).toHaveLength(0);
   });
 });
 

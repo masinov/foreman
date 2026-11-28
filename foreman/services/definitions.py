@@ -40,6 +40,7 @@ def _serialize_role(role: "Any") -> dict[str, Any]:
         "model": role.agent.model,
         "model_ladder": list(role.agent.model_ladder),
         "escalate_after": role.agent.escalate_after,
+        "write_scope": list(role.write_scope) if isinstance(role.write_scope, tuple) else role.write_scope,
         "permission_mode": role.agent.permission_mode,
         "session_persistence": role.agent.session_persistence,
         "timeout_minutes": role.completion.timeout_minutes,

@@ -693,6 +693,8 @@ permission_mode = "bypassPermissions"
 # Optional: models to move up after failures of the step's own work (see §9):
 model_ladder = ["claude-sonnet-5-5", "claude-opus-5-5"]
 escalate_after = 2                 # failures on one model before the next
+# Optional: what the role may change on the task's branch (see "Write scope"):
+write_scope = "all"                # "none", "all", or ["docs/**", "*.md"]
 
 # What the agent can use (ADR-0023). A non-empty `allowed` is its whole tool
 # set; `disallowed` is taken away on top. Both empty: every tool.
@@ -1150,6 +1152,42 @@ Manual smoke:
 ```bash
 claude --print --model minimax-m3 'Reply with exactly: minimax-ok'
 ```
+
+### Write scope
+
+A role may say which paths its commits may change, under `[agent]`:
+
+```toml
+write_scope = "none"               # a role that changes nothing: a reviewer
+write_scope = "all"                # any path: the developer
+write_scope = ["tests/**", "docs/**", "*.md"]   # only these
+```
+
+A list holds path patterns relative to the repository, in the form a project's
+path groups use (`docs/**`, `*.md`, `src/app.py`; `/`-separated, not absolute,
+no `..`, no `!`). A role that does not say has no write scope and is not
+checked, as before: a project's own copy of a role keeps working without it.
+Settings › Roles shows the field ("Files it may change on the task's branch")
+and saves it, and so does the role API (`write_scope`: `null`, `"none"`,
+`"all"` or a list).
+
+A write scope is about the task's branch, so a role with `run_scope = "none"`
+or `"sandbox"` may only declare `"none"`: any other is refused when the role
+is loaded or saved.
+
+After each step that ran on the branch, Foreman lists the paths the step's own
+commits changed: from the branch's head when the step began to its head when it
+ended. A rename counts both its paths. Merge commits and commits the default
+branch already has do not count, so what the engine's branch refresh or the
+agent's merge of the default branch brought in is not checked. A path outside
+the role's scope blocks the task at that step, as a branch violation does. The
+reason names the role, its scope and up to ten of the paths; the
+`engine.write_scope_violation` event lists them all, and the task's Activity has
+a line for it. Look at the commits, then clear the block as any other, with
+`foreman task unblock` or from the task page: the step runs again. Only the
+step's committed work is checked, not files it left uncommitted. The shipped
+`developer` is `"all"`, and the four reviewers (`code_reviewer`,
+`triage_reviewer`, `frontier_reviewer`, `security_reviewer`) are `"none"`.
 
 ### Moving up a role's models
 

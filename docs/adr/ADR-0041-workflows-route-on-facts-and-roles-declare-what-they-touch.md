@@ -424,3 +424,28 @@ to = "develop"                  # no `when`: the default
   for the default, "No route's facts held: the default, to develop".
 - A workflow with `when` is edited as text: the form has one next step per
   outcome and would drop the routes, so it refuses to save over them.
+
+## Amendment (2026-11-28, FOR-114): a step outside its write scope blocks the task
+
+Section 5 says Foreman "refuses the step" when its commits fall outside the
+role's write scope. It means this, decided here (Claude, 2026-11-28):
+
+- `write_scope` is `[agent] write_scope`: `"none"`, `"all"` or a list of path
+  patterns, in the form and with the validation of a project's path groups
+  (`check_pattern`, `matches_pattern`). A role without it has none and is not
+  checked (section 7).
+- It is about the task's branch: a role with `run_scope` `none` or `sandbox`
+  may declare only `"none"`, and the loader and the editor refuse any other.
+- After every agent step that ran on the branch, the paths changed by the step's
+  own commits (the branch head when it started to its head when it ended;
+  renames count both paths) are matched with the scope. Merge commits and
+  commits the default branch already has (the engine's branch sync, the agent
+  merging the default branch) are not the step's own and are not checked.
+- A path outside the scope **blocks the task** at that step, as the branch
+  violation does (a reason naming the role, the scope and up to ten paths; an
+  `engine.write_scope_violation` event with all of them; a line in the
+  Activity), and a person clears it as any block. It does not send the task back
+  to the step: a step that writes where its role may not is a fault of the
+  definition or of the agent, and a person should see it.
+- Frozen files (section 3) are handled with the freeze, not by this check.
+

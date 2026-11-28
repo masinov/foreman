@@ -89,11 +89,25 @@ const APPROVE_NEEDS = [
   ["stated", "The reviewer's word"],
 ];
 
+/** What a role may change on the task's branch (ADR-0041 section 5): its choices, in words. */
+const WRITE_SCOPES = [
+  ["unset", "Not said: its commits are not checked"],
+  ["none", "Nothing: it changes no file"],
+  ["all", "Any file"],
+  ["paths", "Only these paths"],
+];
+
+function scopeMode(scope) {
+  if (scope === undefined || scope === null) return "unset";
+  return Array.isArray(scope) ? "paths" : scope;
+}
+
 export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, onClose, onSaved }) {
   const escalateId = useId();
   const endsId = useId();
   const everyId = useId();
   const needsId = useId();
+  const scopeId = useId();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   // Its models, cheapest first; the first may be empty (the project's default).
@@ -104,6 +118,8 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
   const [ends, setEnds] = useState("done");
   const [decisions, setDecisions] = useState([]);
   const [approveNeeds, setApproveNeeds] = useState("checked");
+  const [scopeKind, setScopeKind] = useState("unset");
+  const [scopePaths, setScopePaths] = useState("");
   const [minutes, setMinutes] = useState("");
   const [cost, setCost] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -119,6 +135,8 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
     setEnds(role.ends);
     setDecisions(role.decisions);
     setApproveNeeds(role.approve_needs ?? "checked");
+    setScopeKind(scopeMode(role.write_scope));
+    setScopePaths(Array.isArray(role.write_scope) ? role.write_scope.join("\n") : "");
     setMinutes(String(role.timeout_minutes));
     setCost(String(role.max_cost_usd));
     setPrompt(role.prompt);
@@ -142,6 +160,11 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
     if (!Number.isInteger(timeout) || timeout <= 0) throw new Error("The time limit is a whole number of minutes.");
     if (!(limit > 0)) throw new Error("The cost limit is a number above zero.");
     if (ends === "decides" && !decisions.length) throw new Error("Tick at least one decision it may give.");
+    const patterns = scopePaths
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (scopeKind === "paths" && !patterns.length) throw new Error("List at least one path it may change, one on each line.");
     return {
       name: name.trim(),
       description: description.trim(),
@@ -152,6 +175,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
       decisions: ends === "decides" ? decisions : [],
       // Only a role that returns a review verdict has one.
       ...(role.approve_needs && ends === "decides" ? { approve_needs: approveNeeds } : {}),
+      write_scope: scopeKind === "unset" ? null : scopeKind === "paths" ? patterns : scopeKind,
       timeout_minutes: timeout,
       max_cost_usd: limit,
       prompt,
@@ -273,6 +297,33 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
           </select>
         </div>
       ) : null}
+
+      <div className="field">
+        <label className="field__label" htmlFor={scopeId}>
+          Files it may change on the task's branch
+        </label>
+        <select id={scopeId} className="field__input" value={scopeKind} onChange={(event) => setScopeKind(event.target.value)}>
+          {WRITE_SCOPES.map(([value, words]) => (
+            <option key={value} value={value}>
+              {words}
+            </option>
+          ))}
+        </select>
+        {scopeKind === "paths" ? (
+          <Field
+            label="Paths it may change"
+            hint="One pattern on each line, relative to the repository, such as docs/** or *.md."
+            multiline
+            spellCheck={false}
+            value={scopePaths}
+            onChange={(event) => setScopePaths(event.target.value)}
+          />
+        ) : null}
+        <span className="field__hint">
+          After its step, a commit that changes any other path blocks the task for a person to look at. A role that runs in a
+          sandbox or runs no command changes nothing.
+        </span>
+      </div>
 
       <div className="field-pair">
         <Field label="Time limit, minutes" inputMode="numeric" value={minutes} onChange={(event) => setMinutes(event.target.value)} />

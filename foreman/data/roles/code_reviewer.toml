@@ -11,6 +11,7 @@ permission_mode = "bypassPermissions"
 # Runs in a throwaway copy of the commit under review, removed after the step
 # (ADR-0041 section 5). Foreman fails the step if the task's branch moved.
 run_scope = "sandbox"
+write_scope = "none"
 
 [agent.tools]
 # The whole tool set: this role reads and runs commands in its sandbox. It

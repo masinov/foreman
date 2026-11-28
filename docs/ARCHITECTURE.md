@@ -302,6 +302,16 @@ The current runtime supports:
 
 #### Run scope and the sandbox (ADR-0041 section 5, builds on ADR-0023)
 
+- A role's `[agent] write_scope` (`none`, `all` or path patterns, parsed and
+  validated by `_write_scope` in `foreman/definitions/roles.py` with
+  `check_pattern`; `None` when undeclared) is checked by
+  `foreman/engine/write_scope.py` after every agent step that ran on the
+  branch: `own_commit_paths` (`foreman/repo/git.py`) lists the paths of the
+  commits from the branch head the step started at to its head, without merge
+  commits and without commits the default branch has, and
+  `paths_outside_scope` matches them with `matches_pattern`. A violation blocks
+  the task (`engine.write_scope_violation`), as the branch-leak check does.
+
 - A role's `[agent] run_scope` says where it may run commands: `none` (no
   command; the loader refuses `Bash` in its allowlist), `sandbox`, or `branch`.
   A role that does not set it is `branch`: it works in the task's own worktree,
