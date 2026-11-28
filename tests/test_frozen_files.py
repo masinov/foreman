@@ -1351,7 +1351,7 @@ class ReviewOfFor120Tests(_Engine):
         self.assertIsNone(blob_at(str(self.repo_path), "main", "no/such/file"))
         with self.assertRaises(GitError):
             blob_at(str(self.repo_path), "0" * 40, "shared.md")
-        task = self.touched_branch()
+        self.touched_branch()
         broken = self.stored()
         broken.frozen = Frozen(broken.frozen.files, "0" * 40, broken.frozen.step)
         with self.assertRaises(GitError):
