@@ -1218,10 +1218,20 @@ The following items were implemented as hardening before the 1.0 release:
   on the default branch (`task_commits_on_default_branch`). The default branch
   may move on its own (an operator commits, another task merges), and the agent
   may bring those commits into the task branch (merge, fast-forward, reset,
-  rebase): a commit on both branches is the task's only when the task branch's
-  reflog shows it made there, no later than the default branch's reflog names
-  it. Without a reflog on the task branch, every shared commit is the task's
-  (FOR-118).
+  rebase). A commit on both branches is the default branch's own only when
+  there is evidence that the default branch had it first; without that
+  evidence it is the task's (FOR-133, after FOR-118). The evidence is the
+  branches' reflogs: a branch "had" a commit from the first entry whose tip
+  contains it, so commits that arrive several at a time count too, and the
+  earlier branch had it first. On a tie (reflog times are whole seconds) the
+  commit is the task's when the task branch's reflog or its worktree's HEAD
+  reflog records it as made there (HEAD's record of a commit the default
+  branch's reflog shows committed there does not count), and the default
+  branch's otherwise. Only the operation git writes before a reflog entry's
+  message or branch name is compared, and one not known to adopt an existing
+  commit counts as making one. A missing or cut-off reflog on either branch
+  (the default branch's names none of the commits the engine saw), a task
+  branch created already holding the commit, or a git error, is no evidence.
 - `engine.branch_violation` is emitted, and the task blocked, when one is found
 
 **Autonomous contract (Item 5)** (removed by ADR-0028)

@@ -1045,54 +1045,146 @@ def _looks_like_merge_conflict(detail: str) -> bool:
     )
 
 
-def _adopts_existing_commit(sha: str, subject: str) -> bool:
-    """Whether a reflog entry moved its ref to a commit that already existed.
+@dataclass(frozen=True)
+class _ReflogEntry:
+    """One move of a ref, as its reflog records it."""
 
-    A fast-forward (``merge``, ``pull``), a ``reset``, a branch's creation and
-    a rebase that only moved the branch onto its new base make no commit.
+    sha: str
+    """The commit the ref moved to."""
+    moment: int
+    """When it moved (unix seconds: git keeps no finer time)."""
+    operation: str
+    """What git wrote before the first ``": "`` (``commit``, ``reset``...)."""
+    fast_forward: bool
+    """A ``merge`` or ``pull`` that git says was a fast-forward."""
+
+
+# Operations that move a ref to a commit that already exists and never make
+# one. A ``rebase`` start or finish only moves the ref; the commits a rebase
+# makes are its picks, which a worktree's HEAD reflog records (git 2.25 writes
+# both a pick and the start as ``rebase``, which therefore counts as making).
+_ADOPTING_OPERATIONS = frozenset(
+    {
+        "branch",
+        "checkout",
+        "reset",
+        "rebase finished",
+        "rebase (start)",
+        "rebase (finish)",
+        "rebase (abort)",
+        "rebase -i (start)",
+        "rebase -i (finish)",
+        "rebase -i (abort)",
+    }
+)
+
+
+def _makes_commit(entry: _ReflogEntry) -> bool:
+    """Whether the entry records its commit as made where the ref is.
+
+    Only the operation is compared, never the commit message or branch name
+    git writes after it, and an operation not known to adopt counts as making.
     """
 
-    if "fast-forward" in subject.lower():
-        return True
-    if subject.startswith(("reset:", "branch:")):
-        return True
-    if subject.startswith("rebase") and subject.endswith(f" onto {sha}"):
-        return True
-    return False
+    if entry.fast_forward:
+        return False
+    return entry.operation not in _ADOPTING_OPERATIONS
 
 
-def _reflog_first_seen(
-    repo_path: str | Path, ref: str, *, made_here_only: bool = False
-) -> dict[str, int] | None:
-    """When ``ref`` first pointed at each commit its reflog names (unix seconds).
+_COMMITTING_OPERATIONS = frozenset(
+    {"commit", "commit (initial)", "commit (amend)", "commit (merge)", "cherry-pick", "revert"}
+)
 
-    With ``made_here_only``, entries that only adopted an existing commit
-    (``_adopts_existing_commit``) are left out. None when the ref has no reflog
-    (it does not exist, or reflogs are off).
-    """
+
+def _surely_makes_commit(entry: _ReflogEntry) -> bool:
+    """Whether the entry's operation is one known to make the commit it records."""
+
+    if entry.operation in _COMMITTING_OPERATIONS:
+        return True
+    merging = (
+        entry.operation.startswith("merge ")
+        or entry.operation == "pull"
+        or entry.operation.startswith("pull ")
+    )
+    return merging and not entry.fast_forward
+
+
+def _parse_reflog_entry(line: str) -> _ReflogEntry | None:
+    sha, _, rest = line.partition(" ")
+    selector, _, subject = rest.partition(" ")
+    # ``feat/a@{1795968187}``: the time the ref moved to ``sha``.
+    stamp = selector.rpartition("@{")[2].rstrip("}")
+    if len(sha) < 40 or not stamp.isdigit():
+        return None
+    operation = subject.partition(": ")[0]
+    # ``merge <what>: Fast-forward`` and ``pull <args>: Fast-forward``: what
+    # follows the last ``": "`` is git's own account of how it merged (a ref
+    # name has no colon in it; a commit message only follows ``commit:``).
+    fast_forward = (
+        operation.startswith("merge ") or operation == "pull" or operation.startswith("pull ")
+    ) and subject.endswith(": Fast-forward")
+    return _ReflogEntry(sha, int(stamp), operation, fast_forward)
+
+
+def _reflog(repo_path: str | Path, ref: str) -> list[_ReflogEntry] | None:
+    """The ref's reflog, oldest first; None when there is none or it can't be read."""
 
     result = run_git(
         repo_path, "reflog", "show", "--date=unix", "--format=%H %gd %gs", ref, "--", check=False
     )
     if result.returncode != 0:
         return None
-    lines = result.stdout.splitlines()
-    if not lines:
-        return None
+    entries: list[_ReflogEntry] = []
+    for line in result.stdout.splitlines():
+        entry = _parse_reflog_entry(line)
+        if entry is None:
+            return None
+        entries.append(entry)
+    entries.reverse()
+    return entries or None
+
+
+def _first_had(
+    repo_path: str | Path,
+    entries: list[_ReflogEntry],
+    candidates: set[str],
+    exclusions: list[str],
+) -> dict[str, int] | None:
+    """For each candidate, the index of the first entry whose tip contains it.
+
+    "Contains" is reachability from the tip, so commits that arrived several
+    at a time (a merge, a push, a rebase) are found at the entry that brought
+    them. None on a git error.
+    """
+
     first: dict[str, int] = {}
-    for line in lines:
-        sha, _, rest = line.partition(" ")
-        selector, _, subject = rest.partition(" ")
-        # ``refs/heads/x@{1795968187}``: the time the ref moved to ``sha``.
-        stamp = selector.rpartition("@{")[2].rstrip("}")
-        if not sha or not stamp.isdigit():
-            continue
-        if made_here_only and _adopts_existing_commit(sha, subject):
-            continue
-        moment = int(stamp)
-        if sha not in first or moment < first[sha]:
-            first[sha] = moment
+    contents: dict[str, set[str]] = {}
+    for index, entry in enumerate(entries):
+        if len(first) == len(candidates):
+            break
+        if entry.sha not in contents:
+            listed = run_git(repo_path, "rev-list", entry.sha, *exclusions, check=False)
+            if listed.returncode != 0:
+                return None
+            contents[entry.sha] = candidates.intersection(listed.stdout.split())
+        for sha in contents[entry.sha]:
+            first.setdefault(sha, index)
     return first
+
+
+def _worktree_of_branch(repo_path: str | Path, branch: str) -> str | None:
+    """The worktree that has ``branch`` checked out, if any."""
+
+    result = run_git(repo_path, "worktree", "list", "--porcelain", check=False)
+    if result.returncode != 0:
+        return None
+    path: str | None = None
+    for line in result.stdout.splitlines():
+        if line.startswith("worktree "):
+            path = line[len("worktree ") :]
+        elif line == f"branch refs/heads/{branch}":
+            return path
+    return None
 
 
 def task_commits_on_default_branch(
@@ -1101,6 +1193,7 @@ def task_commits_on_default_branch(
     task_branch: str,
     default_branch: str,
     default_shas_seen: tuple[str | None, ...],
+    worktree_path: str | None = None,
 ) -> tuple[str, ...]:
     """Return this task's own commits that are already on the default branch.
 
@@ -1111,20 +1204,31 @@ def task_commits_on_default_branch(
     The candidates are the commits on both branches that were not on the
     default branch at any point the engine looked at it (``default_shas_seen``:
     when the step began and when the engine last refreshed the task branch
-    from it). The default branch moving on is not a violation, and neither is
-    the agent bringing those new commits into the task branch (a merge, a
-    fast-forward, a reset, a rebase): a candidate is the default branch's own
-    unless it was made on the task branch, and before the default branch had
-    it.
+    from it). A candidate is the default branch's own only when there is
+    evidence that the default branch had it first; without that evidence it is
+    the task's. So the agent bringing the default branch's new commits into
+    the task branch (a merge, a fast-forward, a reset, a rebase) is not a
+    leak, and the task's commits reaching the default branch are, wherever
+    they were made.
 
-    Both are read from the two branches' reflogs. A candidate is the task's
-    when the task branch's reflog names it as a commit made there (not a
-    fast-forward, reset or branch creation that adopted it) no later than the
-    default branch's reflog names it, or the default branch's never does (it
-    came in under a merge). A candidate the task branch's reflog does not name
-    is history a merge of the default branch brought in. When the task branch
-    has no reflog at all, every candidate counts as the task's, as before (a
-    block rather than a missed leak).
+    The evidence is the two branches' reflogs. A branch "had" a commit from the
+    first entry whose tip contains it (not only names it, so commits that
+    arrived several at a time count too). The default branch's reflog is read
+    from the first entry at a seen commit; the task branch's whole reflog is,
+    and a commit its oldest entry already contains has no known first time.
+    The default branch had it first when its time is earlier. Times are whole
+    seconds; on a tie the commit is the task's when the task branch's reflog
+    or its worktree's own HEAD reflog (``worktree_path``, else the worktree
+    the branch is checked out in) records it as made there, and the default
+    branch's otherwise. HEAD's reflog does not say which branch a commit was
+    made on, so a commit the default branch's reflog shows made there (a
+    commit, cherry-pick, revert or merge commit) is not taken from HEAD's
+    reflog as made on the task. Only the operation git writes before a reflog
+    entry's commit message or branch name is compared (``_makes_commit``).
+
+    A missing or cut-off reflog on either branch (the default branch's names
+    none of the seen commits), a commit a reflog never shows, or a git error
+    is no evidence: such a candidate is the task's.
     """
 
     current = head_sha(repo_path, f"refs/heads/{default_branch}")
@@ -1150,19 +1254,50 @@ def task_commits_on_default_branch(
     on_both = [sha for sha in own_commits if sha not in off_default]
     if not on_both:
         return ()
-    task_seen = _reflog_first_seen(
-        repo_path, f"refs/heads/{task_branch}", made_here_only=True
-    )
-    if task_seen is None:
+
+    default_log = _reflog(repo_path, f"refs/heads/{default_branch}")
+    task_log = _reflog(repo_path, f"refs/heads/{task_branch}")
+    if default_log is None or task_log is None:
         return tuple(on_both)
-    default_seen = _reflog_first_seen(repo_path, f"refs/heads/{default_branch}") or {}
+    seen_set = set(seen)
+    start = next((i for i, e in enumerate(default_log) if e.sha in seen_set), None)
+    if start is None:
+        return tuple(on_both)
+    candidates = set(on_both)
+    default_first = _first_had(repo_path, default_log[start:], candidates, exclusions)
+    task_first = _first_had(repo_path, task_log, candidates, exclusions)
+    if default_first is None or task_first is None:
+        return tuple(on_both)
+
+    head_log: list[_ReflogEntry] | None = None
+    head_read = False
+
+    def made_on_task(sha: str) -> bool:
+        nonlocal head_log, head_read
+        if any(e.sha == sha and _makes_commit(e) for e in task_log):
+            return True
+        if not head_read:
+            head_read = True
+            tree = worktree_path or _worktree_of_branch(repo_path, task_branch)
+            head_log = _reflog(tree, "HEAD") if tree else None
+        # A commit is made once: one the default branch's reflog shows made
+        # there is the default branch's, whatever HEAD's reflog says of it.
+        if any(e.sha == sha and _surely_makes_commit(e) for e in default_log):
+            return False
+        return any(e.sha == sha and _makes_commit(e) for e in head_log or ())
+
     leaked: list[str] = []
     for sha in on_both:
-        on_task = task_seen.get(sha)
-        if on_task is None:
+        on_default = default_first.get(sha)
+        on_task = task_first.get(sha)
+        if on_default is None or on_task is None or on_task == 0:
+            leaked.append(sha)
             continue
-        on_default = default_seen.get(sha)
-        if on_default is None or on_task <= on_default:
+        default_moment = default_log[start + on_default].moment
+        task_moment = task_log[on_task].moment
+        if default_moment < task_moment:
+            continue
+        if default_moment > task_moment or made_on_task(sha):
             leaked.append(sha)
     return tuple(leaked)
 
