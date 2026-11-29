@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -220,6 +221,73 @@ class GitHelperTests(unittest.TestCase):
             ),
             (),
         )
+
+
+    def _leaked(self, seen: str) -> tuple[str, ...]:
+        return task_commits_on_default_branch(
+            self.repo, task_branch="feat/a", default_branch="main", default_shas_seen=(seen,)
+        )
+
+    def test_the_default_branchs_new_commits_merged_into_the_task_are_not_its_own(self) -> None:
+        seen = head_sha(self.repo, "refs/heads/main")
+        self.branch("feat/a")
+        self.commit("feature.py", "x = 1\n", "feat: a")
+        self.git("checkout", "-q", "main")
+        self.commit("other.py", "y = 2\n", "feat: someone else's work")
+        self.git("checkout", "-q", "feat/a")
+        self.git("merge", "-q", "--no-edit", "main")
+
+        self.assertEqual(self._leaked(seen), ())
+
+    def test_a_fast_forward_reset_or_rebase_onto_the_default_branch_is_not_a_leak(self) -> None:
+        seen = head_sha(self.repo, "refs/heads/main")
+        self.branch("feat/a")
+        self.git("checkout", "-q", "main")
+        first = self.commit("one.py", "1\n", "feat: someone else's work")
+        self.git("checkout", "-q", "feat/a")
+        self.git("merge", "-q", "--ff-only", "main")
+        self.assertEqual(self._leaked(seen), ())
+
+        self.git("checkout", "-q", "main")
+        self.commit("two.py", "2\n", "feat: more of it")
+        self.git("checkout", "-q", "feat/a")
+        self.git("reset", "-q", "--hard", "main")
+        self.assertEqual(self._leaked(seen), ())
+
+        self.git("checkout", "-q", "main")
+        self.commit("three.py", "3\n", "feat: and more")
+        self.git("checkout", "-q", "feat/a")
+        self.git("rebase", "-q", "main")
+        self.assertEqual(self._leaked(seen), ())
+        self.git("merge-base", "--is-ancestor", first, "feat/a")
+
+    def test_the_tasks_commit_on_a_default_branch_that_also_moved_is_found(self) -> None:
+        seen = head_sha(self.repo, "refs/heads/main")
+        self.branch("feat/a")
+        own = self.commit("feature.py", "x = 1\n", "feat: a")
+        self.git("checkout", "-q", "main")
+        other = self.commit("other.py", "y = 2\n", "feat: someone else's work")
+        self.git("checkout", "-q", "feat/a")
+        self.git("merge", "-q", "--no-edit", "main")
+        merge = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--ff-only", "feat/a")
+
+        leaked = self._leaked(seen)
+        self.assertEqual(set(leaked), {own, merge})
+        self.assertNotIn(other, leaked)
+
+    def test_without_a_reflog_every_shared_commit_counts_as_the_tasks(self) -> None:
+        seen = head_sha(self.repo, "refs/heads/main")
+        self.branch("feat/a")
+        self.git("checkout", "-q", "main")
+        other = self.commit("other.py", "y = 2\n", "feat: someone else's work")
+        self.git("checkout", "-q", "feat/a")
+        self.git("merge", "-q", "--ff-only", "main")
+        self.git("reflog", "expire", "--expire=all", "--all")
+        shutil.rmtree(self.repo / ".git" / "logs" / "refs" / "heads", ignore_errors=True)
+
+        self.assertEqual(self._leaked(seen), (other,))
 
 
 if __name__ == "__main__":

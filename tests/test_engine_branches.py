@@ -614,6 +614,115 @@ class BranchAndMergeTests(OrchestratorTestCase):
             self.assertEqual(len(violations), 1)
             self.assertEqual(len(violations[0].payload["commits"]), 1)
 
+    def _operator_commit_on_main(self, repo_path: Path, name: str) -> str:
+        """Somebody else lands a commit on main while the agent works."""
+
+        self.git(repo_path, "checkout", "-q", "--detach", "main")
+        self.write_text(repo_path / name, "unrelated\n")
+        self.git(repo_path, "add", name)
+        self.git(repo_path, "commit", "-q", "-m", f"chore: operator commit {name}")
+        sha = self.git(repo_path, "rev-parse", "HEAD").stdout.strip()
+        self.git(repo_path, "update-ref", "refs/heads/main", sha)
+        return sha
+
+    def _branch_violations(self, store: ForemanStore, task_id: str) -> list:
+        return [
+            e for e in store.list_events(task_id=task_id) if e.event_type == "engine.branch_violation"
+        ]
+
+    def test_merging_the_default_branchs_new_commit_into_the_task_branch_is_not_a_leak(
+        self,
+    ) -> None:
+        """FOR-118: main moves during the step and the agent merges it in."""
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            landed: list[str] = []
+
+            def developer(*, task: Task, prompt: str, carried_output: str | None):
+                tree = self.work_dir(task, repo_path)
+                (tree / "ready.txt").write_text("ok\n")
+                self.commit_all(tree, "feat: implement")
+                landed.append(self._operator_commit_on_main(repo_path, "operator.txt"))
+                self.git(tree, "merge", "-q", "--no-edit", "main")
+                return AgentExecutionResult(outcome="done", detail="Implemented.")
+
+            orchestrator, executor, _ = self._run_with_developer(store, project, developer)
+
+            branch = store.get_task(task.id).branch_name
+            # The merge really brought main's new commit into the task branch.
+            self.git(repo_path, "merge-base", "--is-ancestor", landed[0], branch)
+            self.assertEqual(self._branch_violations(store, task.id), [])
+            self.assertNotIn("before the merge step", store.get_task(task.id).blocked_reason or "")
+
+    def test_fast_forwarding_the_task_branch_to_the_default_branch_is_not_a_leak(self) -> None:
+        """FOR-118: with nothing of its own yet, the agent's merge of main fast-forwards."""
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            landed: list[str] = []
+
+            def developer(*, task: Task, prompt: str, carried_output: str | None):
+                tree = self.work_dir(task, repo_path)
+                landed.append(self._operator_commit_on_main(repo_path, "operator.txt"))
+                self.git(tree, "merge", "-q", "--ff-only", "main")
+                (tree / "ready.txt").write_text("ok\n")
+                self.commit_all(tree, "feat: implement")
+                return AgentExecutionResult(outcome="done", detail="Implemented.")
+
+            self._run_with_developer(store, project, developer)
+
+            branch = store.get_task(task.id).branch_name
+            self.git(repo_path, "merge-base", "--is-ancestor", landed[0], branch)
+            self.assertEqual(self._branch_violations(store, task.id), [])
+            self.assertNotIn("before the merge step", store.get_task(task.id).blocked_reason or "")
+
+    def test_the_tasks_commit_pushed_to_a_default_branch_that_also_moved_is_blocked(
+        self,
+    ) -> None:
+        """FOR-118: merging main in does not hide the task's own commit reaching it."""
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            own: list[str] = []
+            landed: list[str] = []
+
+            def developer(*, task: Task, prompt: str, carried_output: str | None):
+                tree = self.work_dir(task, repo_path)
+                (tree / "ready.txt").write_text("ok\n")
+                self.commit_all(tree, "feat: unreviewed work")
+                own.append(self.git(tree, "rev-parse", "HEAD").stdout.strip())
+                landed.append(self._operator_commit_on_main(repo_path, "operator.txt"))
+                self.git(tree, "merge", "-q", "--no-edit", "main")
+                # The agent then pushes its branch to main, skipping review.
+                self.git(tree, "update-ref", "refs/heads/main", "HEAD")
+                return AgentExecutionResult(outcome="done", detail="Implemented.")
+
+            orchestrator, executor, _ = self._run_with_developer(store, project, developer)
+
+            stored = store.get_task(task.id)
+            self.assertEqual(stored.status, "blocked")
+            self.assertIn("before the merge step", stored.blocked_reason)
+            self.assertEqual(executor.call_counts.get("code_reviewer", 0), 0)
+            violations = self._branch_violations(store, task.id)
+            self.assertEqual(len(violations), 1)
+            commits = violations[0].payload["commits"]
+            self.assertIn(own[0], commits)
+            # The operator's commit is main's own, not blamed on the task.
+            self.assertNotIn(landed[0], commits)
+
     def test_commits_a_refresh_brought_in_from_the_default_branch_are_not_the_tasks_own(self) -> None:
         from foreman.repo.git import head_sha, task_commits_on_default_branch
 

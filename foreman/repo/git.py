@@ -1045,6 +1045,56 @@ def _looks_like_merge_conflict(detail: str) -> bool:
     )
 
 
+def _adopts_existing_commit(sha: str, subject: str) -> bool:
+    """Whether a reflog entry moved its ref to a commit that already existed.
+
+    A fast-forward (``merge``, ``pull``), a ``reset``, a branch's creation and
+    a rebase that only moved the branch onto its new base make no commit.
+    """
+
+    if "fast-forward" in subject.lower():
+        return True
+    if subject.startswith(("reset:", "branch:")):
+        return True
+    if subject.startswith("rebase") and subject.endswith(f" onto {sha}"):
+        return True
+    return False
+
+
+def _reflog_first_seen(
+    repo_path: str | Path, ref: str, *, made_here_only: bool = False
+) -> dict[str, int] | None:
+    """When ``ref`` first pointed at each commit its reflog names (unix seconds).
+
+    With ``made_here_only``, entries that only adopted an existing commit
+    (``_adopts_existing_commit``) are left out. None when the ref has no reflog
+    (it does not exist, or reflogs are off).
+    """
+
+    result = run_git(
+        repo_path, "reflog", "show", "--date=unix", "--format=%H %gd %gs", ref, "--", check=False
+    )
+    if result.returncode != 0:
+        return None
+    lines = result.stdout.splitlines()
+    if not lines:
+        return None
+    first: dict[str, int] = {}
+    for line in lines:
+        sha, _, rest = line.partition(" ")
+        selector, _, subject = rest.partition(" ")
+        # ``refs/heads/x@{1795968187}``: the time the ref moved to ``sha``.
+        stamp = selector.rpartition("@{")[2].rstrip("}")
+        if not sha or not stamp.isdigit():
+            continue
+        if made_here_only and _adopts_existing_commit(sha, subject):
+            continue
+        moment = int(stamp)
+        if sha not in first or moment < first[sha]:
+            first[sha] = moment
+    return first
+
+
 def task_commits_on_default_branch(
     repo_path: str,
     *,
@@ -1058,12 +1108,23 @@ def task_commits_on_default_branch(
     commits to it, another task merges into it. What must not happen is the
     task's own work reaching it before the merge step, unreviewed.
 
-    A task's own commits are those on its branch that were not on the default
-    branch at any point the engine looked at it (``default_shas_seen``: when
-    the step began and when the engine last refreshed the task branch from
-    it). Commits the refresh brought in from the default branch are therefore
-    not the task's own, and a default branch that merely moved on is not a
-    violation.
+    The candidates are the commits on both branches that were not on the
+    default branch at any point the engine looked at it (``default_shas_seen``:
+    when the step began and when the engine last refreshed the task branch
+    from it). The default branch moving on is not a violation, and neither is
+    the agent bringing those new commits into the task branch (a merge, a
+    fast-forward, a reset, a rebase): a candidate is the default branch's own
+    unless it was made on the task branch, and before the default branch had
+    it.
+
+    Both are read from the two branches' reflogs. A candidate is the task's
+    when the task branch's reflog names it as a commit made there (not a
+    fast-forward, reset or branch creation that adopted it) no later than the
+    default branch's reflog names it, or the default branch's never does (it
+    came in under a merge). A candidate the task branch's reflog does not name
+    is history a merge of the default branch brought in. When the task branch
+    has no reflog at all, every candidate counts as the task's, as before (a
+    block rather than a missed leak).
     """
 
     current = head_sha(repo_path, f"refs/heads/{default_branch}")
@@ -1086,7 +1147,24 @@ def task_commits_on_default_branch(
     if still_off.returncode != 0:
         return ()
     off_default = set(still_off.stdout.split())
-    return tuple(sha for sha in own_commits if sha not in off_default)
+    on_both = [sha for sha in own_commits if sha not in off_default]
+    if not on_both:
+        return ()
+    task_seen = _reflog_first_seen(
+        repo_path, f"refs/heads/{task_branch}", made_here_only=True
+    )
+    if task_seen is None:
+        return tuple(on_both)
+    default_seen = _reflog_first_seen(repo_path, f"refs/heads/{default_branch}") or {}
+    leaked: list[str] = []
+    for sha in on_both:
+        on_task = task_seen.get(sha)
+        if on_task is None:
+            continue
+        on_default = default_seen.get(sha)
+        if on_default is None or on_task <= on_default:
+            leaked.append(sha)
+    return tuple(leaked)
 
 
 @dataclass(frozen=True)

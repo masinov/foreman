@@ -289,6 +289,40 @@ class WriteScopeEngineTests(OrchestratorTestCase):
                 self.assertEqual(self.violations(store, task), [])
                 self.assertGreaterEqual(executor.call_counts.get("code_reviewer", 0), 1)
 
+    def test_a_merge_of_a_default_branch_that_moved_during_the_step_is_not_counted(self) -> None:
+        """FOR-118: once not blocked as a leak, the merge reaches the write-scope check."""
+
+        for name, own_commit_first in (("a merge commit", True), ("a fast-forward", False)):
+            with self.subTest(name):
+                def developer(repo_path, own_commit_first=own_commit_first):
+                    def run(*, task, prompt, carried_output):
+                        tree = self.work_dir(task, repo_path)
+                        if own_commit_first:
+                            self.commit_in(repo_path, task, {"ready.txt": "ok\n"})
+                        # main moves during the step, outside the scope.
+                        self.git(repo_path, "checkout", "-q", "--detach", "main")
+                        self.write_text(repo_path / "operator/ops.py", "ops\n")
+                        self.commit_all(repo_path, "chore: main moves, outside the scope")
+                        self.git(repo_path, "update-ref", "refs/heads/main", "HEAD")
+                        self.git(tree, "merge", "-q", "--no-edit", "main")
+                        if not own_commit_first:
+                            self.commit_in(repo_path, task, {"ready.txt": "ok\n"})
+                        self.assertTrue((tree / "operator/ops.py").exists())
+                        return AgentExecutionResult(outcome="done", detail="Done.")
+                    return run
+
+                store, task, executor = self.run_task(("*.txt",), developer)
+                self.assertEqual(self.violations(store, task), [])
+                self.assertEqual(
+                    [
+                        e
+                        for e in store.list_events(task_id=task.id)
+                        if e.event_type == "engine.branch_violation"
+                    ],
+                    [],
+                )
+                self.assertGreaterEqual(executor.call_counts.get("code_reviewer", 0), 1)
+
     def test_a_step_that_changes_what_main_brought_in_is_still_checked(self) -> None:
         def seed(repo_path, store, project, task):
             self.git(repo_path, "checkout", "-q", "-b", task.branch_name)
