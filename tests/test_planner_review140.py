@@ -38,7 +38,6 @@ from foreman.engine.results import AgentExecutionResult  # noqa: E402
 from foreman.history.capped import STEP_CAP_EVENT  # noqa: E402
 from foreman.history.plans import PLAN_EVENT  # noqa: E402
 from foreman.history.write_scope import branch_head  # noqa: E402
-from foreman.mutations import Mutations  # noqa: E402
 from foreman.repo.frozen import pin_files  # noqa: E402
 from foreman.repo.git import GitError, merge_bases, run_git  # noqa: E402
 from foreman.runner.process import EngineShutdown  # noqa: E402
