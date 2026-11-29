@@ -2,7 +2,9 @@
 
 When a step is about to be entered once more past its cap, the task blocks and a
 person decides. The ``workflow.step_cap`` event records which frozen files were
-touched at that moment (``touched``). Unblock then runs the capped step once
+touched at that moment (``touched``), at a step that freezes: it is the step
+that judges a change to them, so a person's acceptance can stand for its
+decision. At any other step the list is empty. Unblock then runs the capped step once
 more, with the text it was carrying, unless every one of these holds:
 
 - the cap's list of touched files is not empty (an older event without one

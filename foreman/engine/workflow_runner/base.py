@@ -434,9 +434,15 @@ class WorkflowRunnerBase:
             if step_def.max_visits is not None and prior_visits >= step_def.max_visits + self._ladder_visits(
                 current_task, current_step, workflow
             ):
-                # Which frozen files are touched now: only an acceptance of
-                # every one of them takes Unblock past the step (history/capped.py).
-                touched = touched_at_cap(project.repo_path, current_task, default_branch)
+                # Which frozen files are touched now, at a step that freezes
+                # (the one whose decision an acceptance stands for): only an
+                # acceptance of every one of them takes Unblock past the step
+                # (history/capped.py). Any other capped step runs once more.
+                touched = (
+                    touched_at_cap(project.repo_path, current_task, default_branch)
+                    if step_def.freeze
+                    else []
+                )
                 reason = step_cap_reason(current_step, step_def.max_visits)
                 if step_def.freeze or current_task.frozen:
                     # Say what Unblock will do where an acceptance may matter.
