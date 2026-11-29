@@ -289,8 +289,9 @@ class EventStore(StoreBase):
         """Delete project events older than one cutoff while preserving active-work history.
 
         A sprint's own records are never pruned: the sprint page reads its
-        tag from them (ADR-0037). Nor are a finding's, or a recorded merge: a
-        finding's state rests on whether its task merged (ADR-0045).
+        tag from them (ADR-0037). Nor are a finding's: it has no run or task,
+        and it is the finding's only history (ADR-0045). Whether a task merged,
+        which a finding's state rests on, is kept on the task (``merged_at``).
         """
 
         with self._connection:
@@ -301,7 +302,6 @@ class EventStore(StoreBase):
                   AND timestamp < ?
                   AND sprint_id IS NULL
                   AND finding_id IS NULL
-                  AND event_type <> 'engine.merge'
                   AND NOT EXISTS (
                       SELECT 1
                       FROM tasks

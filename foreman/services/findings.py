@@ -18,7 +18,9 @@ from ..domain.findings import (
     SEVERITIES,
     STATE_WORDS,
     Finding,
+    TaskLink,
     is_finding_key,
+    task_link,
 )
 from ..domain.models import Event, Project, Task
 from ..mutations import MutationError
@@ -60,14 +62,16 @@ def resolve_finding(
     raise NotFoundError(f"Finding not found: {clean}")
 
 
-def _task_ref(names: dict[str, dict[str, str]], task_id: str | None) -> dict[str, Any] | None:
-    """A linked task as a read shows it; one that is gone is named by its id alone."""
+def _task_ref(
+    names: dict[TaskLink, dict[str, str]], project_id: str, task_key: str | None
+) -> dict[str, Any] | None:
+    """A linked task as a read shows it; one that is gone is named by its key alone."""
 
-    if not task_id:
+    if not task_key:
         return None
-    named = names.get(task_id)
+    named = names.get((project_id, task_key))
     if named is None:
-        return {"id": task_id, "task_key": None, "title": None, "status": None, "exists": False}
+        return {"id": None, "task_key": task_key, "title": None, "status": None, "exists": False}
     return {**named, "exists": True}
 
 
@@ -83,7 +87,7 @@ def serialize_finding(
     finding: Finding,
     state: str,
     *,
-    task_names: dict[str, dict[str, str]],
+    task_names: dict[TaskLink, dict[str, str]],
     findings: dict[str, Finding],
     sightings: int = 0,
 ) -> dict[str, Any]:
@@ -101,7 +105,7 @@ def serialize_finding(
         "source": finding.source,
         "reported_by": finding.reported_by,
         "found_at": {
-            "task": _task_ref(task_names, finding.found_task_id),
+            "task": _task_ref(task_names, finding.project_id, finding.found_task_key),
             "run_id": finding.found_run_id,
             "commit": finding.found_commit,
         },
@@ -111,7 +115,7 @@ def serialize_finding(
         "state": state,
         "state_words": STATE_WORDS[state],
         "decision": finding.decision,
-        "task": _task_ref(task_names, finding.task_id),
+        "task": _task_ref(task_names, finding.project_id, finding.task_key),
         "duplicate_of": _finding_ref(
             findings.get(finding.duplicate_of or ""), finding.duplicate_of
         ),
@@ -138,7 +142,9 @@ def _serialized(store: ForemanStore, chosen: Sequence[Finding], known: Iterable[
     if linked:
         by_id.update(store.findings_by_ids(linked))
     names = store.finding_task_names(
-        value for finding in chosen for value in (finding.task_id, finding.found_task_id) if value
+        task_link(finding.project_id, key)
+        for finding in chosen
+        for key in (finding.task_key, finding.found_task_key)
     )
     sightings = store.sighting_counts(finding.id for finding in chosen)
     return [
@@ -233,7 +239,9 @@ def read_finding(store: ForemanStore, finding: Finding) -> dict[str, Any]:
             "severity": event.payload.get("severity"),
             "title": event.payload.get("title"),
             "path": event.payload.get("path"),
-            "found_task_id": event.payload.get("found_task_id"),
+            "detail": event.payload.get("detail"),
+            "evidence": event.payload.get("evidence"),
+            "found_task_key": event.payload.get("found_task_key"),
             "found_run_id": event.payload.get("found_run_id"),
             "found_commit": event.payload.get("found_commit"),
         }
@@ -248,14 +256,21 @@ def read_finding(store: ForemanStore, finding: Finding) -> dict[str, Any]:
     return payload
 
 
-def findings_of_tasks(store: ForemanStore, task_ids: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
-    """The findings accepted into each task, as a task read names them; two queries for any number."""
+def findings_of_tasks(store: ForemanStore, tasks: Iterable[Task]) -> dict[str, list[dict[str, Any]]]:
+    """The findings accepted into each task, by task id, as a task read names them.
 
-    accepted = store.findings_of_tasks(task_ids)
+    A finding names its task by key, never by id (a deleted task's id is free
+    again for an unrelated one). Two queries for any number of tasks.
+    """
+
+    by_link = {
+        (task.project_id, task.task_key): task.id for task in tasks if task.task_key
+    }
+    accepted = store.findings_of_tasks(by_link)
     flat = [finding for findings in accepted.values() for finding in findings]
     states = store.finding_states(flat) if flat else {}
     return {
-        task_id: [
+        by_link[link]: [
             {
                 "id": finding.id,
                 "finding_key": finding.finding_key,
@@ -265,7 +280,7 @@ def findings_of_tasks(store: ForemanStore, task_ids: Iterable[str]) -> dict[str,
             }
             for finding in findings
         ]
-        for task_id, findings in accepted.items()
+        for link, findings in accepted.items()
     }
 
 
@@ -325,7 +340,7 @@ class FindingService(Service):
         """A person reports a finding; an exact repeat is a sighting on the one there."""
 
         project = self._require_project(project_id)
-        task_id = self._task_in(project_id, found_task).id if found_task else None
+        task = self._task_in(project_id, found_task) if found_task else None
         try:
             reported = self._mutations(requested_by).report_finding(
                 project,
@@ -334,7 +349,7 @@ class FindingService(Service):
                 detail=detail,
                 evidence=evidence,
                 path=path,
-                found_task_id=task_id,
+                found_task=task,
                 found_run_id=found_run_id,
                 found_commit=found_commit,
             )

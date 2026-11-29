@@ -13,10 +13,10 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from ..domain.findings import Finding, TaskFacts, finding_state
-from ..domain.models import Event
+from ..domain.findings import Finding, TaskFacts, TaskLink, finding_state, task_link
+from ..domain.models import Event, Task
 from .base import StoreBase
-from .rows import _row_to_event
+from .rows import _row_to_event, _row_to_task
 
 _FINDING_COLUMNS = (
     "id",
@@ -30,12 +30,12 @@ _FINDING_COLUMNS = (
     "match_key",
     "source",
     "reported_by",
-    "found_task_id",
+    "found_task_key",
     "found_run_id",
     "found_commit",
     "recurrence_of",
     "decision",
-    "task_id",
+    "task_key",
     "duplicate_of",
     "decline_reason",
     "decided_by",
@@ -48,7 +48,7 @@ _FINDING_COLUMNS = (
 _MUTABLE_COLUMNS = (
     "severity",
     "decision",
-    "task_id",
+    "task_key",
     "duplicate_of",
     "decline_reason",
     "decided_by",
@@ -62,6 +62,20 @@ def _row_to_finding(row: sqlite3.Row) -> Finding:
 
 def _ids_json(ids: Iterable[str]) -> str:
     return json.dumps(sorted({value for value in ids if value}))
+
+
+def _links_json(links: Iterable[TaskLink | None]) -> str:
+    return json.dumps(sorted({tuple(link) for link in links if link}))
+
+
+#: The tasks a JSON list of ``[project_id, task_key]`` pairs names, by the
+#: unique (project, key) index; a key is never reused, so a deleted task is
+#: never stood in for by a later one with its id or title.
+_LINKED_TASKS = """
+    FROM json_each(?) AS j
+    JOIN tasks t ON t.project_id = json_extract(j.value, '$[0]')
+                AND t.task_key = json_extract(j.value, '$[1]')
+"""
 
 
 class FindingStore(StoreBase):
@@ -178,33 +192,34 @@ class FindingStore(StoreBase):
         ).fetchall()
         return [_row_to_finding(row) for row in rows]
 
-    def findings_of_tasks(self, task_ids: Iterable[str]) -> dict[str, list[Finding]]:
-        """The findings accepted into each task, by task id, in key order."""
+    def findings_of_tasks(self, links: Iterable[TaskLink]) -> dict[TaskLink, list[Finding]]:
+        """The findings accepted into each task, by ``(project_id, task_key)``, oldest first."""
 
         rows = self._connection.execute(
-            "SELECT * FROM findings WHERE decision = 'accepted' "
-            "AND task_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid",
-            (_ids_json(task_ids),),
+            "SELECT f.* FROM findings f JOIN json_each(?) AS j "
+            "ON f.project_id = json_extract(j.value, '$[0]') "
+            "AND f.task_key = json_extract(j.value, '$[1]') "
+            "WHERE f.decision = 'accepted' ORDER BY f.created_at, f.rowid",
+            (_links_json(links),),
         ).fetchall()
-        found: dict[str, list[Finding]] = {}
+        found: dict[TaskLink, list[Finding]] = {}
         for row in rows:
-            found.setdefault(row["task_id"], []).append(_row_to_finding(row))
+            found.setdefault((row["project_id"], row["task_key"]), []).append(_row_to_finding(row))
         return found
 
-    def finding_task_facts(self, task_ids: Iterable[str]) -> dict[str, TaskFacts]:
-        """Status and recorded merge of each task that exists, in one query."""
+    def finding_task_facts(self, links: Iterable[TaskLink | None]) -> dict[TaskLink, TaskFacts]:
+        """Status and last merge of each linked task that exists, in one query."""
 
         rows = self._connection.execute(
-            """
-            SELECT t.id, t.status,
-                   EXISTS (SELECT 1 FROM events e
-                           WHERE e.task_id = t.id AND e.event_type = 'engine.merge') AS merged
-            FROM tasks t
-            WHERE t.id IN (SELECT value FROM json_each(?))
-            """,
-            (_ids_json(task_ids),),
+            f"SELECT t.project_id, t.task_key, t.status, t.merged_at {_LINKED_TASKS}",
+            (_links_json(links),),
         ).fetchall()
-        return {row["id"]: TaskFacts(status=row["status"], merged=bool(row["merged"])) for row in rows}
+        return {
+            (row["project_id"], row["task_key"]): TaskFacts(
+                status=row["status"], merged_at=row["merged_at"]
+            )
+            for row in rows
+        }
 
     def finding_states(self, findings: Sequence[Finding]) -> dict[str, str]:
         """The worked-out state of each finding, by id, in at most two more queries."""
@@ -218,7 +233,9 @@ class FindingStore(StoreBase):
         if missing:
             known.update(self.findings_by_ids(value for value in missing if value))
         tasks = self.finding_task_facts(
-            finding.task_id for finding in known.values() if finding.decision == "accepted"
+            task_link(finding.project_id, finding.task_key)
+            for finding in known.values()
+            if finding.decision == "accepted"
         )
         return {finding.id: finding_state(finding, tasks, known) for finding in findings}
 
@@ -241,16 +258,15 @@ class FindingStore(StoreBase):
         ).fetchall()
         return [_row_to_event(row) for row in rows]
 
-    def finding_task_names(self, task_ids: Iterable[str]) -> dict[str, dict[str, str]]:
-        """Key, title and status of each task that still exists, by id, in one query."""
+    def finding_task_names(self, links: Iterable[TaskLink | None]) -> dict[TaskLink, dict[str, str]]:
+        """Id, key, title and status of each linked task that exists, in one query."""
 
         rows = self._connection.execute(
-            "SELECT id, task_key, title, status FROM tasks "
-            "WHERE id IN (SELECT value FROM json_each(?))",
-            (_ids_json(task_ids),),
+            f"SELECT t.id, t.project_id, t.task_key, t.title, t.status {_LINKED_TASKS}",
+            (_links_json(links),),
         ).fetchall()
         return {
-            row["id"]: {
+            (row["project_id"], row["task_key"]): {
                 "id": row["id"],
                 "task_key": row["task_key"],
                 "title": row["title"],
@@ -258,3 +274,44 @@ class FindingStore(StoreBase):
             }
             for row in rows
         }
+
+    def task_by_key(self, project_id: str, task_key: str) -> Task | None:
+        """The task of a project carrying ``task_key``, exactly; never another one."""
+
+        row = self._connection.execute(
+            "SELECT * FROM tasks WHERE project_id = ? AND task_key = ? AND task_key <> ''",
+            (project_id, task_key),
+        ).fetchone()
+        return _row_to_task(row) if row is not None else None
+
+    def task_has_started(self, task_id: str) -> bool:
+        """True when the task ever ran a step, merged or was reopened, or an engine holds it now.
+
+        ``started_at`` and ``merged_at`` stay on the task when retention
+        prunes its events; a reopened task has run before (ADR-0045 rule B).
+        """
+
+        row = self._connection.execute(
+            """
+            SELECT
+              EXISTS (SELECT 1 FROM tasks WHERE id = ?
+                      AND (started_at IS NOT NULL OR merged_at IS NOT NULL))
+              OR EXISTS (SELECT 1 FROM events WHERE task_id = ?
+                         AND event_type IN ('workflow.step_started', 'human.task_reopened'))
+              OR EXISTS (SELECT 1 FROM leases WHERE resource_type = 'task'
+                         AND resource_id = ? AND status = 'active') AS started
+            """,
+            (task_id, task_id, task_id),
+        ).fetchone()
+        return bool(row["started"])
+
+    def set_task_findings_text(self, task_id: str, description: str | None, criteria: str | None) -> None:
+        """Write a task's description and criteria alone (findings attached to it)."""
+
+        def _write(connection: sqlite3.Connection) -> None:
+            connection.execute(
+                "UPDATE tasks SET description = ?, acceptance_criteria = ? WHERE id = ?",
+                (description, criteria, task_id),
+            )
+
+        self._write(_write)

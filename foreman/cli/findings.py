@@ -48,7 +48,7 @@ def _task_name(task: dict[str, Any] | None) -> str:
     if task is None:
         return "none"
     if not task["exists"]:
-        return f"{task['id']} (deleted)"
+        return f"{task['task_key']} (deleted)"
     return f"{task['task_key'] or task['id']} | {task['title']} | {task['status']}"
 
 
@@ -113,11 +113,15 @@ def _detail_lines(finding: dict[str, Any]) -> list[str]:
     sightings = finding["sighting_list"]
     lines.append(f"Sightings: {len(sightings)}")
     for sighting in sightings:
-        where = f" at task {sighting['found_task_id']}" if sighting["found_task_id"] else ""
+        where = f" at task {sighting['found_task_key']}" if sighting["found_task_key"] else ""
         lines.append(
             f"  {sighting['timestamp']} | {sighting['source']} | {sighting['reported_by']} | "
             f"{sighting['severity']}{where}"
         )
+        if sighting["detail"]:
+            lines.append(f"    Detail: {sighting['detail']}")
+        if sighting["evidence"]:
+            lines.append(f"    Evidence: {sighting['evidence']}")
     return lines
 
 
@@ -132,12 +136,11 @@ def handle_finding_add(args: argparse.Namespace) -> int:
         project = resolve_project_or_print(store, args.project_id)
         if project is None:
             return 1
-        task_id = None
+        task = None
         if args.task:
             task = resolve_task_or_print(store, args.task, project_id=project.id)
             if task is None:
                 return 1
-            task_id = task.id
         try:
             reported = cli_mutations(store).report_finding(
                 project,
@@ -146,7 +149,7 @@ def handle_finding_add(args: argparse.Namespace) -> int:
                 detail=args.detail,
                 evidence=args.evidence,
                 path=args.path,
-                found_task_id=task_id,
+                found_task=task,
                 found_run_id=args.run,
                 found_commit=args.commit,
             )

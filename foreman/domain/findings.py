@@ -13,10 +13,12 @@ Nothing here reads the database.
 
 from __future__ import annotations
 
+import posixpath
 import re
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 #: Severities, with the reviewers' meanings (ADR-0045 section 1).
 SEVERITIES: tuple[str, ...] = ("S1", "S2", "S3", "S4")
@@ -66,11 +68,13 @@ FINDING_KEY_PATTERN = re.compile(r"^[A-Za-z0-9]+-F\d+$")
 class Finding:
     """One finding: what was reported, and the decision a person took.
 
-    ``found_task_id``, ``found_run_id`` and ``task_id`` are links, not
-    foreign keys: the task or run they name may have been deleted or pruned,
-    and every read copes. ``duplicate_of`` names a finding of the same
-    project that is not itself a duplicate. ``recurrence_of`` names the
-    fixed (or closed by hand) finding this one is a return of.
+    ``found_task_key`` and ``task_key`` name tasks of the finding's project by
+    their key, which is never reused (a task id is a slug, free again once
+    the task is deleted); ``found_run_id`` names a run. They are links, not
+    foreign keys: what they name may have been deleted or pruned, and every
+    read copes. ``duplicate_of`` names a finding of the same project that is
+    not itself a duplicate. ``recurrence_of`` names the fixed (or closed by
+    hand) finding this one is a return of.
     """
 
     id: str
@@ -85,12 +89,12 @@ class Finding:
     detail: str | None = None
     evidence: str | None = None
     path: str | None = None
-    found_task_id: str | None = None
+    found_task_key: str | None = None
     found_run_id: str | None = None
     found_commit: str | None = None
     recurrence_of: str | None = None
     decision: str | None = None
-    task_id: str | None = None
+    task_key: str | None = None
     duplicate_of: str | None = None
     decline_reason: str | None = None
     decided_by: str | None = None
@@ -99,34 +103,64 @@ class Finding:
 
 @dataclass(frozen=True, slots=True)
 class TaskFacts:
-    """What a finding's state needs of a task: its status, and whether it merged."""
+    """What a finding's state needs of a task: its status, and when it last merged."""
 
     status: str
-    merged: bool
+    merged_at: str | None = None
 
 
-def accepted_state(task: TaskFacts | None) -> str:
-    """The state of a finding accepted into a task with these facts (``None``: gone)."""
+def parse_time(text: str | None) -> datetime | None:
+    """An ISO 8601 time as an aware datetime (UTC when it names no zone), or None."""
+
+    if not text:
+        return None
+    try:
+        value = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+def accepted_state(task: TaskFacts | None, accepted_at: str | None = None) -> str:
+    """The state of a finding accepted at ``accepted_at`` into a task with these facts.
+
+    ``None`` is a task that is gone. Only a merge recorded after the
+    acceptance fixes the finding (ADR-0045 section 3, rule C): a task done
+    with none, or with only an older one, closed it by hand.
+    """
 
     if task is None or task.status in _DROPPED_TASK_STATUSES:
         return OPEN_AGAIN
-    if task.status == "done":
-        return FIXED if task.merged else CLOSED_BY_HAND
-    return BEING_FIXED
+    if task.status != "done":
+        return BEING_FIXED
+    merged = parse_time(task.merged_at)
+    accepted = parse_time(accepted_at)
+    if merged is not None and (accepted is None or merged > accepted):
+        return FIXED
+    return CLOSED_BY_HAND
+
+
+TaskLink = tuple[str, str]
+
+
+def task_link(project_id: str, task_key: str | None) -> TaskLink | None:
+    """How a finding names a task: its project and its key."""
+
+    return (project_id, task_key) if task_key else None
 
 
 def finding_state(
     finding: Finding,
-    tasks: Mapping[str, TaskFacts],
+    tasks: Mapping[TaskLink, TaskFacts],
     findings: Mapping[str, Finding] | None = None,
 ) -> str:
     """Work out a finding's state (ADR-0045 section 3's table).
 
     ``tasks`` holds the facts of the tasks findings were accepted into, by
-    id; a task missing from it was deleted. ``findings`` holds the findings
-    duplicates name, by id: a duplicate has the state of the finding it
-    repeats. A duplicate whose original is missing (it never should be) is
-    open, so it is not lost.
+    ``(project_id, task_key)``; a task missing from it was deleted.
+    ``findings`` holds the findings duplicates name, by id: a duplicate has
+    the state of the finding it repeats. A duplicate whose original is
+    missing (it never should be) is open, so it is not lost.
     """
 
     seen: set[str] = set()
@@ -141,7 +175,8 @@ def finding_state(
         return OPEN
     if current.decision == "declined":
         return DECLINED
-    return accepted_state(tasks.get(current.task_id or ""))
+    link = task_link(current.project_id, current.task_key)
+    return accepted_state(tasks.get(link) if link else None, current.decided_at)
 
 
 def normalize_title(title: str) -> str:
@@ -152,18 +187,38 @@ def normalize_title(title: str) -> str:
     return " ".join(text.split())
 
 
-_LINE_SUFFIX = re.compile(r"(?:#L\d+(?:-L?\d+)?|(?::\d+){1,2}|\(\d+(?:,\d+)?\))$")
+_LINES = r"\d+(?:\s*[-\u2013]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-\u2013]\s*\d+)?)*"
+#: A line (and column) written after a path, however it is written: ``:12``,
+#: ``:12:3``, ``:10-20``, ``:10,20``, ``#L12``, ``#L10C1-L20C5``, ``(12)``,
+#: ``(12,3)``. Only digits follow the separator, so a name that merely
+#: holds digits or a colon (``v2.py``, ``a:b.py``) is left whole.
+_LINE_SUFFIX = re.compile(
+    rf"(?:"
+    rf":{_LINES}(?::\d+)?"
+    rf"|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?"
+    rf"|\(\s*\d+(?:\s*,\s*\d+)?\s*\)"
+    rf")$"
+)
 
 
 def path_without_line(path: str | None) -> str:
-    """A path without its line (and column) number: ``a.py:12:3`` and ``a.py#L12`` are ``a.py``."""
+    """A path without its line (and column) numbers, written one way.
 
-    text = (path or "").strip()
+    ``a.py:12``, ``a.py:10-20``, ``a.py#L10C1-L20C5`` and ``./a.py`` are all
+    ``a.py``. The match key is stored, so this decides which reports are one.
+    """
+
+    text = (path or "").strip().replace("\\", "/")
     previous = None
     while previous != text:
         previous = text
-        text = _LINE_SUFFIX.sub("", text).strip()
-    return text.replace("\\", "/")
+        stripped = _LINE_SUFFIX.sub("", text).rstrip()
+        if stripped and not stripped.endswith("/"):
+            text = stripped
+    if not text:
+        return ""
+    normal = posixpath.normpath(text)
+    return "" if normal == "." else normal
 
 
 def match_key(path: str | None, title: str) -> str:

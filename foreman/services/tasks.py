@@ -309,7 +309,7 @@ class TaskService(Service):
             "rests_on": self._rests_on(task),
             "labels": list(task.labels),
             # The findings accepted into it (ADR-0045), each with its state.
-            "findings": findings_of_tasks(self.store, [task.id]).get(task.id, []),
+            "findings": findings_of_tasks(self.store, [task]).get(task.id, []),
             # What a freezing step froze, and the frozen files later steps changed.
             "frozen": self._frozen_payload(task, project),
             # Labels the project no longer names (or whose setting is unreadable).

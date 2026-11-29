@@ -1219,10 +1219,11 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         -- project, never reused: it only goes up.
         ALTER TABLE projects ADD COLUMN finding_key_seq INTEGER NOT NULL DEFAULT 0;
         -- Only the decision is stored; the state is worked out
-        -- (foreman.domain.findings). found_task_id, found_run_id and task_id
-        -- are links without a foreign key: the task or run may be deleted or
-        -- pruned, and the finding stays (a fix task that is gone makes it
-        -- open again).
+        -- (foreman.domain.findings). A link to a task is its key, which is
+        -- never reused (a task id is a slug, free again once the task is
+        -- deleted); a run is named by its id. None is a foreign key: the task
+        -- or run may be deleted or pruned, and the finding stays (a fix task
+        -- that is gone makes it open again).
         CREATE TABLE IF NOT EXISTS findings (
             id              TEXT PRIMARY KEY,
             project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -1235,31 +1236,51 @@ MIGRATIONS: list[tuple[int, str, str]] = [
             match_key       TEXT NOT NULL,
             source          TEXT NOT NULL CHECK (source IN ('agent', 'review', 'person')),
             reported_by     TEXT NOT NULL,
-            found_task_id   TEXT,
+            found_task_key  TEXT,
             found_run_id    TEXT,
             found_commit    TEXT,
             recurrence_of   TEXT REFERENCES findings(id),
             decision        TEXT CHECK (decision IS NULL
                                         OR decision IN ('accepted', 'duplicate', 'declined')),
-            task_id         TEXT,
+            task_key        TEXT,
             duplicate_of    TEXT REFERENCES findings(id),
             decline_reason  TEXT,
             decided_by      TEXT,
             decided_at      TEXT,
             created_at      TEXT NOT NULL,
             UNIQUE (project_id, finding_key),
-            CHECK ((decision IS 'accepted') = (task_id IS NOT NULL)),
+            CHECK ((decision IS 'accepted') = (task_key IS NOT NULL)),
             CHECK ((decision IS 'duplicate') = (duplicate_of IS NOT NULL)),
             CHECK (duplicate_of IS NULL OR duplicate_of <> id)
         );
         CREATE INDEX IF NOT EXISTS idx_findings_project ON findings(project_id, created_at);
         CREATE INDEX IF NOT EXISTS idx_findings_match ON findings(project_id, match_key);
-        CREATE INDEX IF NOT EXISTS idx_findings_task ON findings(task_id);
+        CREATE INDEX IF NOT EXISTS idx_findings_task ON findings(project_id, task_key);
         CREATE INDEX IF NOT EXISTS idx_findings_duplicate ON findings(duplicate_of);
         -- An event of a finding (reported, sighted, decided) names it here
         -- and has no run, task or sprint: it outlives them all.
         ALTER TABLE events ADD COLUMN finding_id TEXT REFERENCES findings(id);
         CREATE INDEX IF NOT EXISTS idx_events_finding ON events(finding_id, timestamp);
+        -- When a task last merged: the fact a finding's state rests on
+        -- (ADR-0045 section 3), kept on the task so retention, which prunes
+        -- the engine.merge event with the rest of the task's history, does
+        -- not take it. Set by the trigger whenever a merge is recorded, and
+        -- filled in from the merges already recorded.
+        ALTER TABLE tasks ADD COLUMN merged_at TEXT;
+        UPDATE tasks SET merged_at = (
+            SELECT e.timestamp FROM events e
+            WHERE e.task_id = tasks.id AND e.event_type = 'engine.merge'
+            ORDER BY julianday(e.timestamp) DESC, e.rowid DESC LIMIT 1
+        );
+        CREATE TRIGGER IF NOT EXISTS events_merge_marks_task
+        AFTER INSERT ON events
+        WHEN NEW.event_type = 'engine.merge' AND NEW.task_id IS NOT NULL
+        BEGIN
+            UPDATE tasks SET merged_at = NEW.timestamp
+            WHERE id = NEW.task_id
+              AND (merged_at IS NULL
+                   OR julianday(NEW.timestamp) >= julianday(merged_at));
+        END;
         """,
     ),
 ]

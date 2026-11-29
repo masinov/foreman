@@ -35,8 +35,8 @@ from ..domain.findings import (
 from ..domain.models import Event, Project, Task
 from .base import MutationBase, MutationError
 
-#: Task statuses a finding can still be attached to: work that has not finished.
-_UNFINISHED_TASK_STATUSES: frozenset[str] = frozenset({"triage", "todo", "in_progress", "blocked"})
+#: Task statuses a finding can be attached to (with no step ever run): work not started.
+_NOT_STARTED_STATUSES: frozenset[str] = frozenset({"triage", "todo"})
 
 #: Surfaces that are never a person, whatever role they carry.
 _NOT_A_PERSON_VIA: frozenset[str] = frozenset({"engine", "policy"})
@@ -105,17 +105,21 @@ class FindingMutations(MutationBase):
         path: str | None = None,
         source: str | None = None,
         reported_by: str | None = None,
-        found_task_id: str | None = None,
+        found_task: Task | None = None,
         found_run_id: str | None = None,
         found_commit: str | None = None,
     ) -> ReportedFinding:
         """Record a finding, or a sighting of one already there (ADR-0045 section 4).
 
         An exact repeat (same project, path without its line, title evened
-        out) is a sighting on the finding that is there, or, when that one
-        is a duplicate, on the finding it repeats. A sighting never changes
-        a decision. Where that finding is fixed or closed by hand, the report
-        is a new finding naming it as the one that came back.
+        out) is a sighting on a matching finding that still stands (each
+        match taken as the finding it repeats; see ``_repeated``). A sighting
+        never changes a decision. Only when every match is fixed or closed
+        by hand is the report a new finding, naming the newest of them as
+        the one that came back.
+
+        ``found_task`` is the task it was found at, recorded by its key; a
+        run given with it must be one of that task's.
         """
 
         clean_title = (title or "").strip()
@@ -132,7 +136,6 @@ class FindingMutations(MutationBase):
             raise MutationError(
                 "A finding's source is `person` exactly when a person reports it."
             )
-        self._check_found_at(project, found_task_id, found_run_id)
         clean_path = (path or "").strip() or None
         key = match_key(clean_path, clean_title)
         reporter = (reported_by or self.actor or self.role or "").strip() or "unknown"
@@ -140,17 +143,17 @@ class FindingMutations(MutationBase):
             "source": source,
             "reported_by": reporter,
             "severity": clean_severity,
-            "found_task_id": found_task_id,
             "found_run_id": found_run_id,
             "found_commit": found_commit,
         }
 
         with self._one_transaction():
-            repeated = self._repeated(project.id, key)
+            found_task_key = self._check_found_at(project, found_task, found_run_id)
+            found_at["found_task_key"] = found_task_key
+            repeated, standing = self._repeated(project.id, key)
             came_back: Finding | None = None
             if repeated is not None:
-                state = self.store.finding_states([repeated])[repeated.id]
-                if state not in RESOLVED_STATES:
+                if standing:
                     self._finding_event(
                         repeated,
                         "finding.sighted",
@@ -176,7 +179,7 @@ class FindingMutations(MutationBase):
                     match_key=key,
                     source=source,
                     reported_by=reporter,
-                    found_task_id=found_task_id,
+                    found_task_key=found_task_key,
                     found_run_id=found_run_id,
                     found_commit=(found_commit or "").strip() or None,
                     recurrence_of=came_back.id if came_back is not None else None,
@@ -197,32 +200,64 @@ class FindingMutations(MutationBase):
             )
         return ReportedFinding(finding=finding, came_back=came_back)
 
-    def _repeated(self, project_id: str, key: str) -> Finding | None:
-        """The finding an exact repeat lands on: the newest match, or the original it repeats."""
+    def _repeated(self, project_id: str, key: str) -> tuple[Finding | None, bool]:
+        """The finding an exact repeat lands on, and whether it still stands (rule F).
+
+        Every match is taken as the finding it repeats. When any of them is
+        neither fixed nor closed by hand, the repeat is a sighting on it:
+        open (or open again) and being fixed before declined, then the
+        newest. Only when all of them are fixed or closed by hand is it a new
+        finding, which names the newest of them. ``(None, False)``: no match.
+        """
 
         matches = self.store.findings_matching(project_id, key)
         if not matches:
-            return None
-        newest = matches[0]
-        if newest.decision == "duplicate" and newest.duplicate_of:
-            return self.store.get_finding(newest.duplicate_of) or newest
-        return newest
+            return None, False
+        originals: dict[str, Finding] = {}
+        missing = [m.duplicate_of for m in matches if m.decision == "duplicate" and m.duplicate_of]
+        found = self.store.findings_by_ids(missing) if missing else {}
+        for match in matches:
+            original = found.get(match.duplicate_of or "") if match.decision == "duplicate" else None
+            chosen = original or match
+            originals.setdefault(chosen.id, chosen)
+        candidates = list(originals.values())
+        states = self.store.finding_states(candidates)
+
+        def newest_first(finding: Finding) -> tuple[str, str]:
+            return (finding.created_at, finding.finding_key)
+
+        standing = [f for f in candidates if states[f.id] not in RESOLVED_STATES]
+        if standing:
+            undeclined = [f for f in standing if states[f.id] != DECLINED]
+            pool = undeclined or standing
+            return max(pool, key=newest_first), True
+        return max(candidates, key=newest_first), False
 
     def _check_found_at(
-        self, project: Project, task_id: str | None, run_id: str | None
-    ) -> None:
-        if task_id:
-            task = self.store.get_task(task_id)
-            if task is None:
-                raise MutationError(f"Unknown task: {task_id}")
-            if task.project_id != project.id:
-                raise MutationError(f"Task {task_id} belongs to another project.")
+        self, project: Project, task: Task | None, run_id: str | None
+    ) -> str | None:
+        """Check where a finding was found; return the task's key. Inside the transaction."""
+
+        task_key = None
+        fresh = None
+        if task is not None:
+            fresh = self.store.task_by_key(task.project_id, task.task_key) if task.task_key else None
+            if fresh is None or fresh.id != task.id:
+                raise MutationError(f"Unknown task: {task.task_key or task.id}")
+            if fresh.project_id != project.id:
+                raise MutationError(f"Task {fresh.task_key} belongs to another project.")
+            task_key = fresh.task_key
         if run_id:
             run = self.store.get_run(run_id)
             if run is None:
                 raise MutationError(f"Unknown run: {run_id}")
             if run.project_id != project.id:
                 raise MutationError(f"Run {run_id} belongs to another project.")
+            if fresh is not None and run.task_id != fresh.id:
+                raise MutationError(
+                    f"Run {run_id} is not one of task {fresh.task_key}'s; give the task it ran for."
+                )
+        return task_key
 
     # ── a person's decisions ─────────────────────────────────────────────
 
@@ -251,13 +286,20 @@ class FindingMutations(MutationBase):
         title: str | None = None,
         labels: object = None,
     ) -> AcceptedFindings:
-        """Accept findings of one project into one new ``fix`` task, or an unfinished one.
+        """Accept findings of one project into one new ``fix`` task, or one that has not started.
 
         All or none: a refusal of any finding leaves no task and no
         decision. A new task is already accepted (ADR-0028), names its
         findings, and has, per finding, the criteria that the defect no
         longer occurs and that a check failing without the fix passes with
         it. ``title`` and ``labels`` are for a new task only.
+
+        ``task`` is a task in ``triage`` or ``todo`` that has never run a
+        step and no engine holds (rule B). It is read again and checked
+        inside the transaction, never trusted from the caller's copy, and in
+        the same transaction its description names each finding and its
+        criteria gain each finding's, exactly as a new task's would: its
+        agents are told what they now have to fix.
         """
 
         self._require_person("accept")
@@ -272,13 +314,6 @@ class FindingMutations(MutationBase):
         if any(finding.project_id != project_id for finding in findings):
             raise MutationError("Findings accepted together must belong to one project.")
         if task is not None:
-            if task.project_id != project_id:
-                raise MutationError(f"Task {task.task_key or task.id} belongs to another project.")
-            if task.status not in _UNFINISHED_TASK_STATUSES:
-                raise MutationError(
-                    f"Task {task.task_key or task.id} is {task.status}; findings can only be "
-                    "attached to a task that has not finished."
-                )
             if title or labels:
                 raise MutationError(
                     "A title and labels are for a new task; edit an existing task with "
@@ -295,8 +330,8 @@ class FindingMutations(MutationBase):
             for finding in findings:
                 self._require_decidable(finding, states[finding.id], "accepted")
             created = task is None
+            ordered = sorted(findings, key=lambda f: (f.created_at, f.finding_key))
             if task is None:
-                ordered = sorted(findings, key=lambda f: (f.created_at, f.finding_key))
                 filed = self.file_task(
                     project,
                     title=(title or "").strip() or _fix_title(ordered),
@@ -310,17 +345,28 @@ class FindingMutations(MutationBase):
                 )
                 task = filed.task
             else:
+                task = self._attachable(task, project_id)
+                description = "\n\n".join(
+                    part for part in ((task.description or "").strip(), description_for(ordered)) if part
+                )
+                criteria = "\n".join(
+                    part
+                    for part in ((task.acceptance_criteria or "").strip(), criteria_for(ordered))
+                    if part
+                )
+                self.store.set_task_findings_text(task.id, description, criteria)
+                task.description, task.acceptance_criteria = description, criteria
                 self._audit(
                     task,
                     "human.findings_attached",
                     step="findings",
-                    findings=[f.finding_key for f in findings],
+                    findings=[f.finding_key for f in ordered],
                 )
             now = self._now().isoformat()
             for finding in findings:
-                previous_task = finding.task_id if finding.decision == "accepted" else None
+                previous_task = finding.task_key if finding.decision == "accepted" else None
                 finding.decision = "accepted"
-                finding.task_id = task.id
+                finding.task_key = task.task_key
                 finding.duplicate_of = None
                 finding.decline_reason = None
                 finding.decided_by = self.actor
@@ -329,10 +375,9 @@ class FindingMutations(MutationBase):
                 self._finding_event(
                     finding,
                     "finding.accepted",
-                    task_id=task.id,
                     task_key=task.task_key,
                     new_task=True if created else None,
-                    previous_task_id=previous_task,
+                    previous_task_key=previous_task,
                 )
         return AcceptedFindings(task=task, findings=tuple(findings), created_task=created)
 
@@ -364,10 +409,10 @@ class FindingMutations(MutationBase):
             state = self.store.finding_states([finding])[finding.id]
             self._require_decidable(finding, state, "marked a duplicate")
             now = self._now().isoformat()
-            previous_task = finding.task_id if finding.decision == "accepted" else None
+            previous_task = finding.task_key if finding.decision == "accepted" else None
             finding.decision = "duplicate"
             finding.duplicate_of = of.id
-            finding.task_id = None
+            finding.task_key = None
             finding.decline_reason = None
             finding.decided_by = self.actor
             finding.decided_at = now
@@ -378,7 +423,7 @@ class FindingMutations(MutationBase):
                 duplicate_of=of.id,
                 duplicate_of_key=of.finding_key,
                 named=named.finding_key if named.id != of.id else None,
-                previous_task_id=previous_task,
+                previous_task_key=previous_task,
             )
             for moved in self.store.duplicates_of(finding.id):
                 moved.duplicate_of = of.id
@@ -403,16 +448,16 @@ class FindingMutations(MutationBase):
             self._refresh(finding)
             state = self.store.finding_states([finding])[finding.id]
             self._require_decidable(finding, state, "declined")
-            previous_task = finding.task_id if finding.decision == "accepted" else None
+            previous_task = finding.task_key if finding.decision == "accepted" else None
             finding.decision = "declined"
             finding.decline_reason = clean
-            finding.task_id = None
+            finding.task_key = None
             finding.duplicate_of = None
             finding.decided_by = self.actor
             finding.decided_at = self._now().isoformat()
             self.store.save_finding(finding)
             self._finding_event(
-                finding, "finding.declined", reason=clean, previous_task_id=previous_task
+                finding, "finding.declined", reason=clean, previous_task_key=previous_task
             )
         return finding
 
@@ -426,14 +471,14 @@ class FindingMutations(MutationBase):
                 raise MutationError(f"{finding.finding_key} has no decision to undo.")
             undone = {
                 "decision": finding.decision,
-                "task_id": finding.task_id,
+                "task_key": finding.task_key,
                 "duplicate_of": finding.duplicate_of,
                 "reason": finding.decline_reason,
                 "decided_by": finding.decided_by,
                 "decided_at": finding.decided_at,
             }
             finding.decision = None
-            finding.task_id = None
+            finding.task_key = None
             finding.duplicate_of = None
             finding.decline_reason = None
             finding.decided_by = None
@@ -448,6 +493,23 @@ class FindingMutations(MutationBase):
 
     # ── shared ───────────────────────────────────────────────────────────
 
+    def _attachable(self, task: Task, project_id: str) -> Task:
+        """The task findings are attached to, read again and checked now (rule B)."""
+
+        name = task.task_key or task.id
+        fresh = self.store.task_by_key(task.project_id, task.task_key) if task.task_key else None
+        if fresh is None or fresh.id != task.id:
+            raise MutationError(f"Task {name} no longer exists; accept the findings into a new task.")
+        if fresh.project_id != project_id:
+            raise MutationError(f"Task {name} belongs to another project.")
+        if fresh.status not in _NOT_STARTED_STATUSES or self.store.task_has_started(fresh.id):
+            raise MutationError(
+                f"Task {name} has started ({fresh.status}); findings are attached only to a "
+                "task that has not started, so its agents are told of them. Accept them into "
+                "a new task instead."
+            )
+        return fresh
+
     def _require_decidable(self, finding: Finding, state: str, verb: str) -> None:
         """Refuse a decision on a finding that already has one standing."""
 
@@ -460,8 +522,7 @@ class FindingMutations(MutationBase):
             )
         if state in UNDECIDED_STATES:
             return
-        task = self.store.get_task(finding.task_id) if finding.task_id else None
-        task_name = (task.task_key or task.id) if task is not None else finding.task_id
+        task_name = finding.task_key
         if state == BEING_FIXED:
             why = f"it is already being fixed in {task_name}"
         elif state == FIXED:

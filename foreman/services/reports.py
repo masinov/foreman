@@ -299,7 +299,7 @@ class ReportService(Service):
                 self.store, self.store.list_events(task_id=task.id)
             ),
             # The findings accepted into it (ADR-0045), each with its state.
-            "findings": findings_of_tasks(self.store, [task.id]).get(task.id, []),
+            "findings": findings_of_tasks(self.store, [task]).get(task.id, []),
             "project": {"id": task.project_id, "name": project.name if project else None},
             "sprint": {"id": task.sprint_id, "title": sprint.title if sprint else None},
             "totals": self.store.run_totals(task_id=task.id),

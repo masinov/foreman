@@ -130,7 +130,7 @@ def read_backlog(
     )
     backlog = store.get_backlog(project.id)
     origins = store.backlog_unplanned_origins(project.id) if tasks else {}
-    found = findings_of_tasks(store, [task.id for task in tasks]) if tasks else {}
+    found = findings_of_tasks(store, tasks) if tasks else {}
     return {
         "project_id": project.id,
         "backlog_id": backlog.id if backlog is not None else None,
