@@ -525,6 +525,228 @@ class LeakEvidenceTests(unittest.TestCase):
             self.assertEqual(self.leaked(), (other,))
 
 
+class OwnWorktreeLeakTests(unittest.TestCase):
+    """FOR-135: a commit the HEAD reflog of the task's own worktree records as
+    made there is the task's, whichever branch had it first. The task has a
+    worktree of its own, and every move is at a different second (no ties).
+    The control, n5 and n6 are the FOR-133 review's reproductions."""
+
+    def setUp(self) -> None:
+        self._t = tempfile.TemporaryDirectory()
+        self.addCleanup(self._t.cleanup)
+        self.repo = Path(self._t.name) / "repo"
+        self.repo.mkdir()
+        self.tree = Path(self._t.name) / "task"
+        self.clock = 1_700_000_000
+        self.git(self.repo, "init", "-q")
+        self.git(self.repo, "symbolic-ref", "HEAD", "refs/heads/main")
+        self.git(self.repo, "config", "user.email", "t@example.com")
+        self.git(self.repo, "config", "user.name", "T")
+        self.commit(self.repo, "README", "chore: first")
+        self.seen = head_sha(str(self.repo), "refs/heads/main")
+        self.git(self.repo, "checkout", "-q", "--detach")
+        self.git(self.repo, "worktree", "add", "-q", "-b", "feat/a", str(self.tree), "main")
+
+    def git(self, cwd: Path, *args: str) -> str:
+        self.clock += 10  # every move at a different second: no ties
+        env = {
+            **os.environ,
+            "GIT_COMMITTER_DATE": f"{self.clock} +0000",
+            "GIT_AUTHOR_DATE": f"{self.clock} +0000",
+        }
+        return subprocess.run(
+            ["git", *args], cwd=cwd, check=True, capture_output=True, text=True, env=env
+        ).stdout.strip()
+
+    def commit(self, cwd: Path, name: str, message: str) -> str:
+        (cwd / name).write_text(name)
+        self.git(cwd, "add", name)
+        self.git(cwd, "commit", "-q", "-m", message)
+        return self.git(cwd, "rev-parse", "HEAD")
+
+    def leaked(self, worktree_path: object = "task") -> tuple[str, ...]:
+        tree = str(self.tree) if worktree_path == "task" else worktree_path
+        return task_commits_on_default_branch(
+            str(self.repo), task_branch="feat/a", default_branch="main",
+            default_shas_seen=(self.seen,), worktree_path=tree,
+        )
+
+    def main_moves(self, name: str = "other.py") -> str:
+        """Somebody else commits in the main checkout and puts it on main."""
+
+        other = self.commit(self.repo, name, f"feat: {name}")
+        self.git(self.repo, "update-ref", "refs/heads/main", other)
+        return other
+
+    # ── the review's reproductions ───────────────────────────────────────
+
+    def test_control_main_moved_by_someone_else_and_merged_in_is_not_a_leak(self) -> None:
+        self.commit(self.tree, "a.py", "feat: a")
+        other = self.commit(self.repo, "other.py", "feat: other")
+        self.git(self.repo, "update-ref", "refs/heads/main", other)
+        self.git(self.tree, "merge", "-q", "--no-edit", "main")
+        self.assertEqual(self.leaked(), ())
+
+    def test_n5_made_detached_in_the_tasks_worktree_put_on_main_then_merged_in(self) -> None:
+        self.git(self.tree, "checkout", "-q", "--detach")
+        own = self.commit(self.tree, "a.py", "feat: a")
+        self.git(self.tree, "update-ref", "refs/heads/main", own)
+        self.git(self.tree, "checkout", "-q", "feat/a")
+        self.git(self.tree, "merge", "-q", "--no-edit", "main")
+        self.assertEqual(self.leaked(), (own,))
+        # The worktree is found from the branch when the engine names none.
+        self.assertEqual(self.leaked(None), (own,))
+
+    def test_n6_made_on_another_branch_in_the_tasks_worktree_pushed_to_main_then_merged_in(
+        self,
+    ) -> None:
+        self.git(self.tree, "checkout", "-q", "-b", "scratch")
+        own = self.commit(self.tree, "a.py", "feat: a")
+        self.git(self.tree, "push", "-q", ".", "scratch:main")
+        self.git(self.tree, "checkout", "-q", "feat/a")
+        self.git(self.tree, "merge", "-q", "--no-edit", "main")
+        self.assertEqual(self.leaked(), (own,))
+
+    def test_made_with_main_checked_out_in_the_tasks_worktree_then_merged_in(self) -> None:
+        # main's own reflog shows it made there too: FOR-133's exception does
+        # not take it from the task in a worktree of its own.
+        self.git(self.tree, "checkout", "-q", "main")
+        own = self.commit(self.tree, "a.py", "feat: a")
+        self.git(self.tree, "checkout", "-q", "feat/a")
+        self.git(self.tree, "merge", "-q", "--no-edit", "main")
+        self.assertEqual(self.leaked(), (own,))
+
+    def test_a_merge_commit_made_detached_in_the_tasks_worktree_put_on_main(self) -> None:
+        self.git(self.tree, "checkout", "-q", "-b", "side")
+        self.commit(self.tree, "b.py", "feat: b")
+        self.git(self.tree, "checkout", "-q", "--detach", "main")
+        self.commit(self.tree, "c.py", "feat: c")
+        self.git(self.tree, "merge", "-q", "--no-edit", "side")
+        merged = self.git(self.tree, "rev-parse", "HEAD")
+        self.git(self.tree, "update-ref", "refs/heads/main", merged)
+        self.git(self.tree, "checkout", "-q", "feat/a")
+        self.git(self.tree, "merge", "-q", "--ff-only", "main")
+        self.assertIn(merged, self.leaked())
+
+    # ── bringing a default branch that moved into the task is not a leak ──
+
+    def test_merging_main_without_commits_of_its_own(self) -> None:
+        other = self.main_moves()
+        self.git(self.tree, "merge", "-q", "--no-ff", "--no-edit", "main")
+        self.assertEqual(self.leaked(), ())
+        self.git(self.tree, "merge-base", "--is-ancestor", other, "feat/a")
+
+    def test_merging_main_with_commits_of_its_own(self) -> None:
+        self.commit(self.tree, "a.py", "feat: a")
+        self.main_moves()
+        self.git(self.tree, "merge", "-q", "--no-edit", "main")
+        self.main_moves("more.py")
+        self.git(self.tree, "merge", "-q", "--no-edit", "main")
+        self.assertEqual(self.leaked(), ())
+
+    def test_fast_forwarding_to_main(self) -> None:
+        self.main_moves()
+        self.git(self.tree, "merge", "-q", "--ff-only", "main")
+        self.commit(self.tree, "a.py", "feat: a")
+        self.assertEqual(self.leaked(), ())
+
+    def test_resetting_onto_main_without_commits_of_its_own(self) -> None:
+        self.main_moves()
+        self.git(self.tree, "reset", "-q", "--hard", "main")
+        self.assertEqual(self.leaked(), ())
+
+    def test_resetting_onto_main_with_commits_of_its_own(self) -> None:
+        own = self.commit(self.tree, "a.py", "feat: a")
+        self.main_moves()
+        self.git(self.tree, "reset", "-q", "--hard", "main")
+        self.git(self.tree, "cherry-pick", own)
+        self.assertEqual(self.leaked(), ())
+
+    def test_rebasing_onto_main_without_commits_of_its_own(self) -> None:
+        self.main_moves()
+        self.git(self.tree, "rebase", "-q", "main")
+        self.assertEqual(self.leaked(), ())
+
+    def test_rebasing_onto_main_with_commits_of_its_own(self) -> None:
+        self.commit(self.tree, "a.py", "feat: a")
+        self.commit(self.tree, "b.py", "feat: b")
+        self.main_moves()
+        self.git(self.tree, "rebase", "-q", "main")
+        self.main_moves("more.py")
+        self.git(self.tree, "rebase", "-q", "-i", "main")  # empty stdin: the default todo
+        self.assertEqual(self.leaked(), ())
+
+    def test_pulling_main_with_rebase_with_commits_of_its_own(self) -> None:
+        # git 2.25 writes the start as ``pull ...: checkout <main's tip>``.
+        self.commit(self.tree, "a.py", "feat: a")
+        self.main_moves()
+        self.git(self.tree, "pull", "-q", "--rebase", ".", "main")
+        self.assertEqual(self.leaked(), ())
+
+    def test_pulling_main_with_a_merge_with_commits_of_its_own(self) -> None:
+        self.commit(self.tree, "a.py", "feat: a")
+        self.main_moves()
+        self.git(self.tree, "pull", "-q", "--no-rebase", "--no-edit", ".", "main")
+        self.assertEqual(self.leaked(), ())
+
+    # ── where the rule does not apply: FOR-133's rule as it is ───────────
+
+    def test_no_worktree_of_its_own_a_commit_made_in_the_main_checkout_by_somebody_else(
+        self,
+    ) -> None:
+        self.git(self.repo, "worktree", "remove", "--force", str(self.tree))
+        self.git(self.repo, "checkout", "-q", "feat/a")
+        self.commit(self.repo, "a.py", "feat: a")
+        # Somebody else commits on main in the same checkout, and the task merges it.
+        self.git(self.repo, "checkout", "-q", "main")
+        other = self.commit(self.repo, "other.py", "chore: operator")
+        self.git(self.repo, "checkout", "-q", "feat/a")
+        self.git(self.repo, "merge", "-q", "--no-edit", "main")
+        self.git(self.repo, "merge-base", "--is-ancestor", other, "feat/a")
+        self.assertEqual(self.leaked(str(self.repo)), ())
+        self.assertEqual(self.leaked(None), ())
+
+    def test_no_worktree_of_its_own_a_leak_is_still_found(self) -> None:
+        self.git(self.repo, "worktree", "remove", "--force", str(self.tree))
+        self.git(self.repo, "checkout", "-q", "feat/a")
+        own = self.commit(self.repo, "a.py", "feat: a")
+        self.git(self.repo, "update-ref", "refs/heads/main", own)
+        self.assertEqual(self.leaked(str(self.repo)), (own,))
+
+    def _drop_head_reflog(self) -> None:
+        log = Path(self.git(self.tree, "rev-parse", "--absolute-git-dir")) / "logs" / "HEAD"
+        self.assertTrue(log.is_file())
+        log.unlink()
+
+    def test_a_worktree_with_no_head_reflog_merging_main_is_not_a_leak(self) -> None:
+        self.commit(self.tree, "a.py", "feat: a")
+        self.main_moves()
+        self.git(self.tree, "merge", "-q", "--no-edit", "main")
+        self._drop_head_reflog()
+        self.assertEqual(self.leaked(), ())
+
+    def test_a_worktree_with_no_head_reflog_falls_back_to_the_times(self) -> None:
+        own = self.commit(self.tree, "a.py", "feat: a")
+        self.git(self.tree, "update-ref", "refs/heads/main", own)
+        self._drop_head_reflog()
+        self.assertEqual(self.leaked(), (own,))
+        # n5 without the evidence: main had it first, so FOR-133's rule
+        # counts it main's own.
+        self.git(self.tree, "checkout", "-q", "--detach")
+        detached = self.commit(self.tree, "b.py", "feat: b")
+        self.git(self.tree, "update-ref", "refs/heads/main", detached)
+        self.git(self.tree, "checkout", "-q", "feat/a")
+        self.git(self.tree, "merge", "-q", "--no-edit", "main")
+        self._drop_head_reflog()
+        self.assertEqual(self.leaked(), (own,))
+
+    def test_a_worktree_path_that_is_gone_falls_back_to_the_times(self) -> None:
+        self.commit(self.tree, "a.py", "feat: a")
+        self.main_moves()
+        self.git(self.tree, "merge", "-q", "--no-edit", "main")
+        self.assertEqual(self.leaked(str(Path(self._t.name) / "gone")), ())
+
+
 if __name__ == "__main__":
     unittest.main()
 

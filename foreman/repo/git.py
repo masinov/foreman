@@ -1057,6 +1057,8 @@ class _ReflogEntry:
     """What git wrote before the first ``": "`` (``commit``, ``reset``...)."""
     fast_forward: bool
     """A ``merge`` or ``pull`` that git says was a fast-forward."""
+    merge_made: bool = False
+    """A ``merge`` or ``pull`` that git says made a merge commit."""
 
 
 # Operations that move a ref to a commit that already exists and never make
@@ -1096,17 +1098,23 @@ _COMMITTING_OPERATIONS = frozenset(
 )
 
 
+def _is_merge_operation(operation: str) -> bool:
+    return operation.startswith("merge ") or operation == "pull" or operation.startswith("pull ")
+
+
 def _surely_makes_commit(entry: _ReflogEntry) -> bool:
-    """Whether the entry's operation is one known to make the commit it records."""
+    """Whether the entry's operation is one known to make the commit it records.
+
+    A commit, an amend, a cherry-pick, a revert, or a merge or pull that git
+    says made a merge commit. A ``rebase`` is not: git 2.25 writes its start
+    (which names the commit it rebases onto) and its picks alike. Nor is a
+    ``pull --rebase``, which git 2.25 writes as ``pull ...: checkout <sha>``
+    at its start and ``pull ...: <message>`` at its picks.
+    """
 
     if entry.operation in _COMMITTING_OPERATIONS:
         return True
-    merging = (
-        entry.operation.startswith("merge ")
-        or entry.operation == "pull"
-        or entry.operation.startswith("pull ")
-    )
-    return merging and not entry.fast_forward
+    return entry.merge_made
 
 
 def _parse_reflog_entry(line: str) -> _ReflogEntry | None:
@@ -1120,10 +1128,10 @@ def _parse_reflog_entry(line: str) -> _ReflogEntry | None:
     # ``merge <what>: Fast-forward`` and ``pull <args>: Fast-forward``: what
     # follows the last ``": "`` is git's own account of how it merged (a ref
     # name has no colon in it; a commit message only follows ``commit:``).
-    fast_forward = (
-        operation.startswith("merge ") or operation == "pull" or operation.startswith("pull ")
-    ) and subject.endswith(": Fast-forward")
-    return _ReflogEntry(sha, int(stamp), operation, fast_forward)
+    merging = _is_merge_operation(operation)
+    fast_forward = merging and subject.endswith(": Fast-forward")
+    merge_made = merging and subject.rpartition(": ")[2].startswith("Merge made by ")
+    return _ReflogEntry(sha, int(stamp), operation, fast_forward, merge_made)
 
 
 def _reflog(repo_path: str | Path, ref: str) -> list[_ReflogEntry] | None:
@@ -1187,6 +1195,38 @@ def _worktree_of_branch(repo_path: str | Path, branch: str) -> str | None:
     return None
 
 
+def _own_worktree(repo_path: str | Path, tree: str | Path) -> bool:
+    """Whether ``tree`` is a linked worktree of ``repo_path``'s repository.
+
+    A linked worktree has a git directory of its own, and with it a HEAD
+    reflog of its own; the repository's main checkout does not count, since
+    an operator may commit there too.
+    """
+
+    def dirs(path: str | Path) -> tuple[Path, Path] | None:
+        result = run_git(
+            path, "rev-parse", "--absolute-git-dir", "--git-common-dir", check=False
+        )
+        lines = result.stdout.splitlines()
+        if result.returncode != 0 or len(lines) != 2:
+            return None
+        git_dir = Path(lines[0]).resolve()
+        common = Path(lines[1])
+        if not common.is_absolute():
+            common = Path(path) / common
+        return git_dir, common.resolve()
+
+    try:
+        mine = dirs(tree)
+        theirs = dirs(repo_path)
+    except (GitError, OSError):
+        return False
+    if mine is None or theirs is None:
+        return False
+    git_dir, common = mine
+    return common == theirs[1] and git_dir != common
+
+
 def task_commits_on_default_branch(
     repo_path: str,
     *,
@@ -1225,6 +1265,19 @@ def task_commits_on_default_branch(
     commit, cherry-pick, revert or merge commit) is not taken from HEAD's
     reflog as made on the task. Only the operation git writes before a reflog
     entry's commit message or branch name is compared (``_makes_commit``).
+
+    Before the times are compared (FOR-135): when the task has a worktree of
+    its own (a linked worktree, not the repository's main checkout, where an
+    operator may commit too) with a HEAD reflog of its own, a commit that
+    reflog records as made there is the task's, whichever branch had it
+    first. So a commit made in the task's worktree with HEAD detached or on
+    another branch, put on the default branch and then merged into the task
+    branch, is a leak. "Records as made there" means only an operation known
+    to make the commit it names (``_surely_makes_commit``: a commit, an amend,
+    a cherry-pick, a revert, a merge that made a merge commit); a ``rebase``
+    entry is not enough, since git 2.25 writes a rebase's start, which names
+    the commit it rebases onto, the same as its picks. Without a worktree of
+    its own, or without its HEAD reflog, the rule above holds as it is.
 
     A missing or cut-off reflog on either branch (the default branch's names
     none of the seen commits), a commit a reflog never shows, or a git error
@@ -1269,17 +1322,19 @@ def task_commits_on_default_branch(
     if default_first is None or task_first is None:
         return tuple(on_both)
 
-    head_log: list[_ReflogEntry] | None = None
-    head_read = False
+    tree = worktree_path or _worktree_of_branch(repo_path, task_branch)
+    if tree and not Path(tree).is_dir():
+        tree = None
+    head_log = _reflog(tree, "HEAD") if tree else None
+    # In a worktree of the task's own, what its HEAD reflog shows made there
+    # is the task's, whichever branch had it first.
+    made_in_own_tree: set[str] = set()
+    if head_log and tree and _own_worktree(repo_path, tree):
+        made_in_own_tree = {e.sha for e in head_log if _surely_makes_commit(e)}
 
     def made_on_task(sha: str) -> bool:
-        nonlocal head_log, head_read
         if any(e.sha == sha and _makes_commit(e) for e in task_log):
             return True
-        if not head_read:
-            head_read = True
-            tree = worktree_path or _worktree_of_branch(repo_path, task_branch)
-            head_log = _reflog(tree, "HEAD") if tree else None
         # A commit is made once: one the default branch's reflog shows made
         # there is the default branch's, whatever HEAD's reflog says of it.
         if any(e.sha == sha and _surely_makes_commit(e) for e in default_log):
@@ -1288,6 +1343,9 @@ def task_commits_on_default_branch(
 
     leaked: list[str] = []
     for sha in on_both:
+        if sha in made_in_own_tree:
+            leaked.append(sha)
+            continue
         on_default = default_first.get(sha)
         on_task = task_first.get(sha)
         if on_default is None or on_task is None or on_task == 0:

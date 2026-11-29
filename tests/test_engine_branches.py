@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import subprocess
+import time
 from pathlib import Path
 import unittest
 from foreman.domain.models import Task
@@ -741,6 +742,44 @@ class BranchAndMergeTests(OrchestratorTestCase):
                 self.commit_all(tree, "fix: fast-forward the queue")
                 own.append(self.git(tree, "rev-parse", "HEAD").stdout.strip())
                 self.git(tree, "update-ref", "refs/heads/main", "HEAD")
+                return AgentExecutionResult(outcome="done", detail="Implemented.")
+
+            orchestrator, executor, _ = self._run_with_developer(store, project, developer)
+
+            stored = store.get_task(task.id)
+            self.assertEqual(stored.status, "blocked")
+            self.assertIn("before the merge step", stored.blocked_reason)
+            self.assertEqual(executor.call_counts.get("code_reviewer", 0), 0)
+            violations = self._branch_violations(store, task.id)
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].payload["commits"], own)
+
+    def test_a_commit_made_detached_in_the_tasks_worktree_put_on_main_and_merged_in_blocks(
+        self,
+    ) -> None:
+        """FOR-135 (n5): main had it first, but the task's own worktree made it."""
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            own: list[str] = []
+
+            def developer(*, task: Task, prompt: str, carried_output: str | None):
+                tree = self.work_dir(task, repo_path)
+                self.assertNotEqual(tree.resolve(), repo_path.resolve())
+                branch = self.git(tree, "branch", "--show-current").stdout.strip()
+                self.git(tree, "checkout", "-q", "--detach")
+                (tree / "ready.txt").write_text("ok\n")
+                self.commit_all(tree, "feat: unreviewed work")
+                own.append(self.git(tree, "rev-parse", "HEAD").stdout.strip())
+                self.git(tree, "update-ref", "refs/heads/main", "HEAD")
+                # A second later, so main had it first by the clock.
+                time.sleep(1.1)
+                self.git(tree, "checkout", "-q", branch)
+                self.git(tree, "merge", "-q", "--no-edit", "main")
                 return AgentExecutionResult(outcome="done", detail="Implemented.")
 
             orchestrator, executor, _ = self._run_with_developer(store, project, developer)
