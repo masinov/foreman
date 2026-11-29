@@ -79,6 +79,22 @@ def installed_foreman_root() -> Path | None:
     return Path(probe.stdout.strip())
 
 
+def suite_runs_in_this_checkouts_venv(
+    prefix: str | None = None, repo_root: Path = REPO_ROOT
+) -> bool:
+    """Whether the running interpreter is this checkout's own ``venv/``.
+
+    Only then is ``venv/bin/pip`` the interpreter's own pip. ``venv/`` is
+    compared unresolved: one that links to another checkout's virtualenv is
+    not this checkout's.
+    """
+
+    venv = repo_root / "venv"
+    if venv.is_symlink() or not venv.is_dir():
+        return False
+    return Path(prefix or sys.prefix).resolve() == venv.resolve()
+
+
 @contextlib.contextmanager
 def _install_lock():
     """Hold an exclusive lock on the virtualenv while the package is installed."""
@@ -92,6 +108,27 @@ def _install_lock():
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+class SuiteInstallGuardTests(unittest.TestCase):
+    """The smoke tests' setup installs only into the interpreter running them."""
+
+    def test_only_this_checkouts_own_venv_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            checkout, operator = root / "checkout", root / "operator"
+            (operator / "venv").mkdir(parents=True)
+            checkout.mkdir()
+            # No venv: the suite runs under another checkout's interpreter.
+            self.assertFalse(suite_runs_in_this_checkouts_venv(str(operator / "venv"), checkout))
+            # A venv linked to the operator's: its pip is the operator's.
+            (checkout / "venv").symlink_to(operator / "venv")
+            self.assertFalse(suite_runs_in_this_checkouts_venv(str(operator / "venv"), checkout))
+            (checkout / "venv").unlink()
+            (checkout / "venv").mkdir()
+            # Its own venv, but the suite runs under a second Python's.
+            self.assertFalse(suite_runs_in_this_checkouts_venv(str(root / "venv310"), checkout))
+            self.assertTrue(suite_runs_in_this_checkouts_venv(str(checkout / "venv"), checkout))
+
+
 class ForemanCLISmokeTests(unittest.TestCase):
     """Verify that the initial CLI shell is wired and runnable."""
 
@@ -100,6 +137,15 @@ class ForemanCLISmokeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        if not suite_runs_in_this_checkouts_venv():
+            # The suite runs under another interpreter (a second Python
+            # version's virtualenv, or the operator's when a worktree has
+            # none). `PIP` is this checkout's `venv/`, which may be a link to
+            # the operator's: the probe below asks the running interpreter,
+            # finds no install, and the install repointed the operator's
+            # virtualenv at this checkout (2026-11-29). Install nothing.
+            cls.reinstall_skipped_for = sys.prefix
+            return
         installed = installed_foreman_root()
         if installed is not None and installed != REPO_ROOT / "foreman":
             # The virtualenv's editable install points at a different
