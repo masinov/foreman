@@ -231,9 +231,10 @@ class FindingMutations(MutationBase):
 
         self._require_person("correct the severity of")
         clean = _severity(severity)
-        if clean == finding.severity:
-            raise MutationError(f"{finding.finding_key} is already {clean}.")
         with self._one_transaction():
+            self._refresh(finding)
+            if clean == finding.severity:
+                raise MutationError(f"{finding.finding_key} is already {clean}.")
             previous = finding.severity
             finding.severity = clean
             self.store.save_finding(finding)
@@ -288,6 +289,8 @@ class FindingMutations(MutationBase):
             raise MutationError(f"Project not found: {project_id}")
 
         with self._one_transaction():
+            for finding in findings:
+                self._refresh(finding)
             states = self.store.finding_states(list(findings))
             for finding in findings:
                 self._require_decidable(finding, states[finding.id], "accepted")
@@ -348,14 +351,16 @@ class FindingMutations(MutationBase):
                 f"{of.finding_key} belongs to another project; a duplicate names a finding "
                 "of its own project."
             )
-        named = of
-        if of.decision == "duplicate" and of.duplicate_of:
-            original = self.store.get_finding(of.duplicate_of)
-            if original is not None:
-                of = original
-        if of.id == finding.id:
-            raise MutationError(f"{finding.finding_key} cannot be a duplicate of itself.")
         with self._one_transaction():
+            self._refresh(finding)
+            self._refresh(of)
+            named = of
+            if of.decision == "duplicate" and of.duplicate_of:
+                original = self.store.get_finding(of.duplicate_of)
+                if original is not None:
+                    of = original
+            if of.id == finding.id:
+                raise MutationError(f"{finding.finding_key} cannot be a duplicate of itself.")
             state = self.store.finding_states([finding])[finding.id]
             self._require_decidable(finding, state, "marked a duplicate")
             now = self._now().isoformat()
@@ -395,6 +400,7 @@ class FindingMutations(MutationBase):
         if not clean:
             raise MutationError("Say why the finding is declined.")
         with self._one_transaction():
+            self._refresh(finding)
             state = self.store.finding_states([finding])[finding.id]
             self._require_decidable(finding, state, "declined")
             previous_task = finding.task_id if finding.decision == "accepted" else None
@@ -414,9 +420,10 @@ class FindingMutations(MutationBase):
         """Take a decision back: the finding is undecided again. Its task is left alone."""
 
         self._require_person("undo the decision on")
-        if finding.decision is None:
-            raise MutationError(f"{finding.finding_key} has no decision to undo.")
         with self._one_transaction():
+            self._refresh(finding)
+            if finding.decision is None:
+                raise MutationError(f"{finding.finding_key} has no decision to undo.")
             undone = {
                 "decision": finding.decision,
                 "task_id": finding.task_id,
@@ -466,6 +473,21 @@ class FindingMutations(MutationBase):
         else:
             why = f"it is {STATE_WORDS.get(state, state)}"
         raise MutationError(f"{key} cannot be {verb}: {why}.")
+
+    def _refresh(self, finding: Finding) -> Finding:
+        """Bring ``finding`` up to date with its row, inside the change's transaction.
+
+        A decision is checked against what is stored now, not against a copy
+        read before another decision landed; the caller's object is updated
+        in place, so it shows the result.
+        """
+
+        fresh = self.store.get_finding(finding.id)
+        if fresh is None:
+            raise MutationError(f"Finding not found: {finding.finding_key or finding.id}")
+        for name in Finding.__slots__:
+            setattr(finding, name, getattr(fresh, name))
+        return finding
 
     @contextmanager
     def _one_transaction(self) -> Iterator[None]:

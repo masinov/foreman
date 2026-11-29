@@ -420,6 +420,16 @@ class AcceptTests(FindingsCase):
             self.person.accept_findings([self.fresh(finding)])
         self.assertIn("fixed", str(caught.exception))
 
+    def test_a_decision_is_checked_against_the_row_not_a_stale_copy(self) -> None:
+        stale = self.report().finding
+        self.person.decline_finding(self.fresh(stale), "no")
+        self.assertIsNone(stale.decision)
+        tasks_before = len(self.store.list_tasks(project_id="p1"))
+        with self.assertRaises(MutationError):
+            self.person.accept_findings([stale])
+        self.assertEqual(len(self.store.list_tasks(project_id="p1")), tasks_before)
+        self.assertEqual(self.state(stale), DECLINED)
+
     def test_declined_and_duplicate_findings_are_not_accepted(self) -> None:
         declined = self.report("a").finding
         self.person.decline_finding(declined, "no")
