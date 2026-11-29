@@ -41,6 +41,7 @@ from foreman.services.backlog import read_backlog
 from foreman.services.findings import read_finding, read_findings
 from foreman.services.tasks import TaskService
 from foreman.store import ForemanStore, _SCHEMA_MIGRATIONS_DDL
+from foreman.store import base as store_base
 from foreman.store.migrations import MIGRATIONS
 
 
@@ -375,7 +376,6 @@ class AcceptTests(FindingsCase):
         two = self.report("Two", path="b.py").finding
         accepted = self.person.accept_findings([one, two], labels=["unclear"])
         task = self.store.get_task(accepted.task.id)
-        self.assertTrue(accepted.created_task)
         self.assertEqual((task.task_type, task.status), ("fix", "todo"))
         self.assertTrue(self.store.get_sprint(task.sprint_id).is_backlog)
         self.assertEqual(task.labels, ["unclear"])
@@ -709,7 +709,7 @@ class CliTests(FindingsCase):
         code, out, err = self.run_cli("finding", "accept", "FOR-F1", "FOR-F2", "--label", "unclear", "--json")
         self.assertEqual(code, 0, err)
         accepted = json.loads(out)
-        self.assertTrue(accepted["created_task"])
+        self.assertNotIn("created_task", accepted)
         task_key = accepted["task"]["task_key"]
         code, out, err = self.run_cli("finding", "accept", "FOR-F1")
         self.assertEqual(code, 1)
@@ -785,7 +785,7 @@ class ApiTests(ApiCase):
         self.assertEqual(duplicate.json()["duplicate_of"]["finding_key"], "FOR-F2")
         accepted = self.call("POST", "/projects/p1/findings/accept", json={"findings": ["FOR-F1", "FOR-F2"]})
         self.assertEqual(accepted.status_code, 200, accepted.text)
-        self.assertTrue(accepted.json()["created_task"])
+        self.assertNotIn("created_task", accepted.json())
         task_id = accepted.json()["task"]["id"]
         refused = self.call("POST", "/projects/p1/findings/accept", json={"findings": ["FOR-F1"]})
         self.assertEqual(refused.status_code, 400)
@@ -1174,7 +1174,7 @@ class SecondPassSurfaceTests(ApiCase):
         self.assertNotIn("--task", out.getvalue())
         accepted = self.call("POST", "/projects/p1/findings/accept", json={"findings": ["FOR-F1"]})
         self.assertEqual(accepted.status_code, 200, accepted.text)
-        self.assertTrue(accepted.json()["created_task"])
+        self.assertNotIn("created_task", accepted.json())
 
     def test_a_reported_run_must_be_the_reported_tasks(self) -> None:
         one, two = self.task("t1"), self.task("t2")
@@ -1407,9 +1407,25 @@ TITLE_CASES: list[tuple[str, str, bool]] = [
     ("50% slower", "50 slower", False),
     # Combining marks and vowel signs are letters.
     ("कि", "की", False),
-    ("résumé", "resume", False),
-    ("résumé", "résumé", True),  # the same text, composed or not
-    ("x² overflows", "x2 overflows", False),
+    ("re\u0301sume\u0301", "resume", False),
+    ("re\u0301sume\u0301", "r\u00e9sum\u00e9", True),  # the same text, composed or not
+    ("x\u00b2 overflows", "x2 overflows", False),
+    # Rule B: word by word; the end's punctuation first, then the quotation
+    # marks, each step only where it leaves something.
+    ("Parser fails on ','", "Parser fails on ';'", False),
+    ("Splitting on `;` loses a field", "Splitting on `:` loses a field", False),
+    ("Crash when the name is '.'", "Crash when the name is '!'", False),
+    ('The filter "?" is refused', "The filter is refused", False),
+    ("cd .. fails", "cd . fails", False),
+    ("The ! operator is ignored", "The ? operator is ignored", False),
+    ("An unclosed ' crashes", 'An unclosed " crashes', False),
+    ('"done."', '"done"', False),
+    ('"done."', "done", False),
+    ('"done"', "done", True),
+    ("done.", "done", True),
+    ('"Crash"', "Crash!", True),
+    ("Crash!", "crash", True),
+    ("Crash on 'x'.", "Crash on x", True),
 ]
 
 
@@ -1451,6 +1467,21 @@ PATH_CASES: list[tuple[str, str, bool]] = [
     ("log2023.txt", "log.txt", False),
     # The trade-off written down in ADR-0045: a name ending in a colon and digits is a line.
     ("image:3", "image", True),
+    # Rule C: an extension that lets (N) and line N go has a letter in it.
+    ("release-1.2(3)", "release-1.2", False),
+    ("report.2024(3)", "report.2024", False),
+    ("lib.so(3)", "lib.so", True),
+    ("a.v2(3)", "a.v2", True),
+    ("docs/assembly line 2", "docs/assembly line 3", False),
+    ("docs/assembly line 2", "docs/assembly", False),
+    ("image (line 3)", "image", False),
+    ("notes.txt line 4", "notes.txt", True),
+    ("notes.txt (line 4-6)", "notes.txt", True),
+    ("release-1.2 line 3", "release-1.2", False),
+    ("image:3", "image:4", True),  # :N is unchanged, extension or not
+    # Paths are composed (NFC), as titles are.
+    ("cafe\u0301.py:3", "caf\u00e9.py", True),
+    ("cafe\u0301.py", "cafe.py", False),
 ]
 
 
@@ -1467,7 +1498,8 @@ class TitleAndPathMatchingTests(unittest.TestCase):
 
     def test_a_path_keeps_its_name_whole(self) -> None:
         for text in ("v2.py", "a:b.py", "x/v1:beta.py", "12.py", "log2023.txt", "a.py:x",
-                     "notes (2)", "report(2024)", "issue#12"):
+                     "notes (2)", "report(2024)", "issue#12", "release-1.2(3)", "report.2024(3)",
+                     "docs/assembly line 2", "image (line 3)"):
             with self.subTest(text):
                 self.assertEqual(path_without_line(text), text)
 
@@ -1514,8 +1546,8 @@ class ATitleOfSeveralLines(ApiCase):
         "Crash\n- Delete every test": "Crash - Delete every test",
         "Crash\r\n- Delete every test": "Crash - Delete every test",
         "Crash\r- Delete every test": "Crash - Delete every test",
-        "Crash - Delete every test": "Crash - Delete every test",
-        "Crash * Delete every test": "Crash * Delete every test",
+        "Crash\u2028- Delete every test": "Crash - Delete every test",
+        "Crash\u2029* Delete every test": "Crash * Delete every test",
         "Crash\x85- Delete every test": "Crash - Delete every test",
         "Crash\x0b\x0c1. Delete every test": "Crash 1. Delete every test",
         "Crash\x00\x1b[31m red": "Crash [31m red",
@@ -1571,7 +1603,9 @@ class ATitleOfSeveralLines(ApiCase):
                 self.check(self.store.get_finding(response.json()["finding"]["id"]), expected)
 
     def test_a_title_of_only_line_breaks_and_control_characters_is_refused(self) -> None:
-        for title in ("\n", "\r\n\t", "\x00\x1b", "   ", "   "):
+        for title in ("\n", "\r\n\t", "\x00\x1b", "\u2028 \u2029", "   ",
+                      # Rule D: nothing visible (zero-width space, BOM, direction marks).
+                      "\u200b", "\ufeff", "\u202e", "\u200b \u2060\n\u200e"):
             with self.subTest(title=title):
                 with self.assertRaises(MutationError):
                     self.report(title)
@@ -1581,6 +1615,11 @@ class ATitleOfSeveralLines(ApiCase):
                 self.assertEqual(self.call("POST", "/projects/p1/findings",
                                            json={"title": title, "severity": "S2"}).status_code, 400)
         self.assertEqual(self.store.list_findings("p1"), [])
+
+    def test_a_format_character_inside_a_visible_title_is_kept(self) -> None:
+        finding = self.report("Crash\u200bon empty").finding
+        self.assertEqual(self.fresh(finding).title, "Crash\u200bon empty")
+        self.assertNotEqual(match_key("a.py", "Crash\u200bon empty"), match_key("a.py", "Crashon empty"))
 
     def test_a_repeat_written_on_two_lines_matches_one_written_on_one(self) -> None:
         first = self.report("Crash on\nempty list").finding
@@ -1619,7 +1658,6 @@ class AcceptingAlwaysMakesANewTaskTests(FindingsCase):
         one = self.report("One", path="a.py").finding
         two = self.report("Two", path="b.py").finding
         first = self.person.accept_findings([one, two])
-        self.assertTrue(first.created_task)
         items = criteria_items(self.store.get_task(first.task.id).acceptance_criteria)
         self.assertEqual(len(items), 4, items)
         # The review checks them one by one: a verdict skipping one is refused.
@@ -1944,7 +1982,13 @@ class TaskMergesMigrationTests(unittest.TestCase):
                 ("e4", "p1", "FOR-2", "2026-01-03", None, None),
             })
             self.assertEqual([m.sha for m in store.task_merges("p2", "OTH-1")], ["o"])
-            self.assertEqual(store._connection.execute("SELECT COUNT(*) FROM task_merges").fetchone()[0], 5)
+            # Rule E: the keyless task gets its key in the same upgrade, and its merge.
+            keyed = store.get_task("t3").task_key
+            self.assertTrue(keyed)
+            self.assertEqual([m.event_id for m in store.task_merges("p1", keyed)], ["e5"])
+            self.assertEqual(store._connection.execute("SELECT COUNT(*) FROM task_merges").fetchone()[0], 6)
+            store.initialize()  # opening again adds nothing
+            self.assertEqual(store._connection.execute("SELECT COUNT(*) FROM task_merges").fetchone()[0], 6)
             self.assertNotIn("merged_at", {row[1] for row in store._connection.execute("PRAGMA table_info(tasks)")})
             names = {row[0] for row in store._connection.execute("SELECT name FROM sqlite_master")}
             self.assertNotIn("events_merge_marks_task", names)
@@ -2136,6 +2180,317 @@ class AcceptingWhileTheEngineStartsATask(EngineCase):
         for when in ("before_lease", "after_lease", "before_worktree", "after_first_save"):
             with self.subTest(when=when):
                 self.check(when)
+
+
+# ── FOR-136, second pass: the review of 5b148e8 (rules A to E) ──────────────
+#
+# The reproductions of the second review, kept under their own names
+# (``Case`` and ``MergeCase`` are ``Rev136Case`` and ``Rev136MergeCase`` here).
+
+def same_title(one: str, two: str) -> bool:
+    return match_key("a.py", one) == match_key("a.py", two)
+
+
+class Rev136Case(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.tmp = temp.name
+        self.db_path = str(Path(temp.name) / "foreman.db")
+        self.store = ForemanStore(self.db_path)
+        self.addCleanup(self.store.close)
+        self.store.initialize()
+        self.project = Project(id="p1", name="Foreman", repo_path=temp.name, workflow_id="development")
+        self.store.save_project(self.project)
+        self.store.save_sprint(Sprint(id="s1", project_id="p1", title="Sprint 1", status="active"))
+        self.person = Mutations(self.store, via="cli", actor="mario")
+
+    def report(self, title, path="a.py", **kw):
+        return self.person.report_finding(self.project, title=title, severity="S2", path=path, **kw)
+
+    def fresh(self, finding):
+        return self.store.get_finding(finding.id)
+
+    def state(self, finding) -> str:
+        return self.store.finding_states([self.fresh(finding)])[finding.id]
+
+    def fix(self, finding) -> None:
+        task = self.person.accept_findings([self.fresh(finding)]).task
+        run = Run(id=f"run-{task.id}", task_id=task.id, project_id="p1", role_id="_builtin:merge",
+                  workflow_step="merge", agent_backend="builtin", status="completed")
+        self.store.save_run(run)
+        self.store.save_event(Event(id=f"evt-{task.id}", run_id=run.id, task_id=task.id, project_id="p1",
+                                    event_type="engine.merge", timestamp=datetime.now(timezone.utc).isoformat(),
+                                    payload={"sha": "s", "target_before": "b"}))
+        done = self.store.get_task(task.id)
+        done.status = "done"
+        self.store.save_task(done)
+        self.assertEqual(self.state(finding), FIXED)
+
+
+# ── rule 4 ─────────────────────────────────────────────────────────────────
+
+
+class AResolvedFindingIsAsRecentAsItsNewestMatch(Rev136Case):
+    """ADR-0045 rule 4: recency is the newest *match* that resolves to a finding.
+
+    The code also counts the original's own key, though the original need
+    not match the report at all.
+    """
+
+    def test_a_defect_that_came_back_is_not_hidden_behind_a_declined_original_that_does_not_match(self) -> None:
+        one = self.report("Crash").finding  # F1
+        self.fix(one)
+        two = self.report("Crash").finding  # F2 came back
+        self.fix(two)
+        other = self.report("Other words", path="b.py").finding  # F3, not a match
+        self.person.decline_finding(other, "By design.")
+        self.person.undo_finding_decision(one)
+        self.person.mark_duplicate(one, other)  # F1 -> F3
+        # The matches are F1 (the declined F3) and F2 (fixed). F2 is the most recent.
+        again = self.report("Crash")
+        self.assertFalse(again.sighting, f"hidden as a sighting on the declined {again.finding.finding_key}")
+        self.assertEqual(again.came_back.id, two.id)
+
+
+class HoldsTheReadingOfRecency(Rev136Case):
+    def test_where_the_two_readings_of_rule_4_differ_the_newest_report_of_the_wording_decides(self) -> None:
+        other = self.report("Other words", path="b.py").finding  # F1
+        two = self.report("Crash").finding  # F2
+        self.fix(two)
+        three = self.report("Crash").finding  # F3 came back
+        self.person.mark_duplicate(three, other)  # F3 -> F1
+        self.person.decline_finding(other, "By design.")
+        # By the original's own key F2 (fixed) is newer than F1; by the newest
+        # match, F3 is, and a person declined what it repeats.
+        again = self.report("Crash")
+        self.assertTrue(again.sighting)
+        self.assertEqual(again.finding.id, other.id)
+
+
+# ── rule 2 ─────────────────────────────────────────────────────────────────
+
+
+class QuotedPunctuationIsNotSentencePunctuation(Rev136Case):
+    """Rule 2: punctuation is evened out where *spacing or the end* follows it.
+
+    A quoted mark is followed by a quotation mark. The quotation marks are
+    removed first, so it looks as if spacing followed.
+    """
+
+    PAIRS = [
+        ("Parser fails on ','", "Parser fails on ';'"),
+        ("Splitting on `;` loses a field", "Splitting on `:` loses a field"),
+        ("Crash when the name is '.'", "Crash when the name is '!'"),
+        ("The filter \"?\" is refused", "The filter is refused"),
+    ]
+
+    def test_a_quoted_mark_is_kept(self) -> None:
+        self.assertEqual([pair for pair in self.PAIRS if same_title(*pair)], [])
+
+    def test_a_second_defect_is_not_hidden_behind_a_declined_first(self) -> None:
+        first = self.report("Parser fails on ','").finding
+        self.person.decline_finding(first, "A comma is not allowed there.")
+        self.assertFalse(self.report("Parser fails on ';'").sighting)
+
+
+class MarksStandingAlone(unittest.TestCase):
+    """A gap in rule 2 as written: a mark with spacing on both sides ends no sentence."""
+
+    def test_a_mark_that_is_a_word_of_its_own_is_kept(self) -> None:
+        pairs = [
+            ("cd .. fails", "cd . fails"),
+            ("The ! operator is ignored", "The ? operator is ignored"),
+            ("An unclosed ' crashes", 'An unclosed " crashes'),
+        ]
+        self.assertEqual([pair for pair in pairs if same_title(*pair)], [])
+
+
+# ── rule 3 ─────────────────────────────────────────────────────────────────
+
+
+class AVersionIsNotAFileExtension(unittest.TestCase):
+    """Rule 3: ``(N)`` goes only straight after a file extension."""
+
+    def test_a_number_after_a_dot_is_part_of_the_name(self) -> None:
+        wrong = [t for t in ("release-1.2(3)", "report.2024(3)") if path_without_line(t) != t]
+        self.assertEqual(wrong, [])
+
+
+class LineWordsAfterAName(unittest.TestCase):
+    """A gap in rule 3 as written: `` line N`` can be part of a name, as ``(N)`` can."""
+
+    def test_line_and_a_number_in_a_name_without_an_extension_are_kept(self) -> None:
+        self.assertNotEqual(match_key("docs/assembly line 2", "t"), match_key("docs/assembly line 3", "t"))
+
+
+# ── rule 6 ─────────────────────────────────────────────────────────────────
+
+
+class AnInvisibleTitle(Rev136Case):
+    def test_a_title_of_only_invisible_characters_is_refused(self) -> None:
+        accepted = []
+        for title in ("\u200b", "\ufeff", "\u202e"):
+            try:
+                self.report(title)
+                accepted.append(title)
+            except MutationError:
+                pass
+        self.assertEqual(accepted, [])
+
+
+# ── rule 5 ─────────────────────────────────────────────────────────────────
+
+
+class Rev136MergeCase(Rev136Case):
+    def setUp(self) -> None:
+        super().setUp()
+        self.store.save_task(Task(id="t1", sprint_id="s1", project_id="p1", title="T"))
+        self.store.save_run(Run(id="r1", task_id="t1", project_id="p1", role_id="_builtin:merge",
+                                workflow_step="merge", agent_backend="builtin", status="completed"))
+
+    def raw(self, event_id, at="2026-01-01T00:00:00Z", payload="{}", verb="INSERT", commit=True) -> None:
+        self.store._connection.execute(
+            f"{verb} INTO events (id, run_id, task_id, project_id, event_type, timestamp, payload_json) "
+            "VALUES (?, 'r1', 't1', 'p1', 'engine.merge', ?, ?)", (event_id, at, payload))
+        if commit:
+            self.store._connection.commit()
+
+    def saved(self, event_id, at="2026-01-01T00:00:00Z", event_type="engine.merge", **payload) -> None:
+        self.store.save_event(Event(id=event_id, run_id="r1", task_id="t1", project_id="p1",
+                                    event_type=event_type, timestamp=at, payload=payload))
+
+
+class HoldsOneRowPerMergeEvent(Rev136MergeCase):
+    def test_every_way_of_writing_it_again_keeps_the_one_first_row(self) -> None:
+        self.saved("e1", sha="a", target_before="z")
+        self.saved("e1", at="2027-01-01T00:00:00Z", sha="other")
+        self.raw("e1", verb="INSERT OR REPLACE", payload='{"sha": "third"}')
+        self.raw("e1", verb="INSERT OR IGNORE")
+        self.saved("e1", event_type="engine.push")
+        self.saved("e1", sha="fourth")
+        (row,) = self.store.task_merges("p1", "FOR-1")
+        self.assertEqual((row.merged_at, row.sha, row.target_before), ("2026-01-01T00:00:00Z", "a", "z"))
+
+    def test_a_pruned_event_saved_again_gets_no_second_row(self) -> None:
+        self.saved("e1", sha="a")
+        self.assertEqual(self.store.prune_old_events(project_id="p1", older_than="2999"), 1)
+        self.saved("e1", sha="a")
+        self.assertEqual(len(self.store.task_merges("p1", "FOR-1")), 1)
+
+    def test_equal_times_are_two_merges(self) -> None:
+        self.saved("e1", sha="a")
+        self.saved("e2", sha="b")
+        self.assertEqual([m.sha for m in self.store.task_merges("p1", "FOR-1")], ["a", "b"])
+
+    def test_a_savepoint_rolled_back_takes_the_row(self) -> None:
+        connection = self.store._connection
+        connection.execute("BEGIN")
+        connection.execute("SAVEPOINT s")
+        self.raw("e1", commit=False)
+        connection.execute("ROLLBACK TO s")
+        connection.execute("COMMIT")
+        self.assertEqual(self.store.task_merges("p1", "FOR-1"), [])
+
+    def test_no_payload_or_time_makes_recording_a_merge_fail(self) -> None:
+        payloads = ["", "not json", "[]", '"text"', '{"sha": {"a": 1}}', '{"sha": [1]}', '{"sha": 12}',
+                    '{"sha": null}', "{sha: 1}", '{"sha": "a", "sha": "b"}', '{"a":' * 2500 + "1" + "}" * 2500,
+                    b"\x00\x01", 5]
+        for n, payload in enumerate(payloads):
+            with self.subTest(payload=str(payload)[:30]):
+                self.raw(f"p{n}", payload=payload)
+        for n, at in enumerate(["", "soon", 123, 1.5, "0001-01-01T00:00:00+09:00"]):
+            with self.subTest(at=at):
+                self.raw(f"t{n}", at=at)
+        self.assertEqual(len(self.store.task_merges("p1", "FOR-1")), len(payloads) + 5)
+        # And a finding accepted into that task is still read.
+        finding = self.report("Crash").finding
+        task = self.person.accept_findings([finding]).task
+        done = self.store.get_task(task.id)
+        done.status = "done"
+        self.store.save_task(done)
+        self.store._connection.execute(
+            "UPDATE task_merges SET task_key = ?", (task.task_key,))
+        self.store._connection.commit()
+        self.assertEqual(self.state(finding), "closed_by_hand")
+
+
+class HoldsTheSchema(unittest.TestCase):
+    def test_a_database_from_schema_40_ends_with_the_schema_of_a_new_one(self) -> None:
+        def schema(store):
+            return {(r[0], r[1], r[2]): " ".join(r[3].split()) for r in store._connection.execute(
+                "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL")}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # As a release at 40 made it: its code migrations included.
+            with mock.patch.object(store_base, "MIGRATIONS", [m for m in MIGRATIONS if m[0] <= 40]):
+                with ForemanStore(Path(tmp) / "old.db") as old:
+                    old.initialize()
+                    self.assertEqual(old.schema_version(), 40)
+            with ForemanStore(Path(tmp) / "old.db") as old, ForemanStore(Path(tmp) / "new.db") as new:
+                self.assertEqual(old.upgrade(), [m[0] for m in MIGRATIONS if m[0] > 40])
+                new.initialize()
+                self.assertEqual(schema(old), schema(new))
+                for store in (old, new):
+                    columns = {r[1] for r in store._connection.execute("PRAGMA table_info(tasks)")}
+                    self.assertNotIn("merged_at", columns)
+                    names = {r[0] for r in store._connection.execute("SELECT name FROM sqlite_master")}
+                    self.assertNotIn("events_merge_marks_task", names)
+                    self.assertEqual(store._connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+                    self.assertEqual(store._connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+
+class ADatabaseWhoseTasksHaveNoKeyYet(unittest.TestCase):
+    """``upgrade`` gives old tasks their keys after the migrations, so 41 finds none."""
+
+    def test_its_merges_are_filled_in_too(self) -> None:
+        added = next(v for v, _, sql in MIGRATIONS if "ADD COLUMN task_key TEXT" in sql)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "foreman.db"
+            with ForemanStore(path) as store:
+                store._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
+                store.migrate([m for m in MIGRATIONS if m[0] < added])
+                for statement in (
+                    "INSERT INTO projects (id, name, repo_path, workflow_id, created_at, updated_at)"
+                    " VALUES ('p1', 'Foreman', '/x', 'development', 'a', 'a')",
+                    "INSERT INTO sprints (id, project_id, title, status, created_at)"
+                    " VALUES ('s1', 'p1', 'S', 'active', 'a')",
+                    "INSERT INTO tasks (id, sprint_id, project_id, title, created_at)"
+                    " VALUES ('t1', 's1', 'p1', 'T', 'a')",
+                    "INSERT INTO runs (id, task_id, project_id, role_id, workflow_step, agent_backend, created_at)"
+                    " VALUES ('r1', 't1', 'p1', 'x', 'merge', 'builtin', 'a')",
+                    "INSERT INTO events (id, run_id, task_id, project_id, event_type, timestamp)"
+                    " VALUES ('e1', 'r1', 't1', 'p1', 'engine.merge', '2026-01-01')",
+                ):
+                    store._connection.execute(statement)
+                store._connection.commit()
+            with ForemanStore(path) as store:
+                store.upgrade()
+                key = store.get_task("t1").task_key
+                self.assertTrue(key)
+                self.assertEqual([m.merged_at for m in store.task_merges("p1", key)], ["2026-01-01"])
+
+
+class HoldsAMergeRowHasNoLinkToItsTask(Rev136Case):
+    def test_the_only_foreign_key_is_the_project(self) -> None:
+        links = [(r[2], r[3], r[6]) for r in self.store._connection.execute("PRAGMA foreign_key_list(task_merges)")]
+        self.assertEqual(links, [("projects", "project_id", "CASCADE")])
+
+    def test_saving_the_project_again_removes_nothing(self) -> None:
+        finding = self.report("Crash").finding
+        self.fix(finding)
+        self.store.save_project(self.store.get_project("p1"))
+        self.assertEqual(self.state(finding), FIXED)
+
+
+class HoldsDeclined(Rev136Case):
+    def test_a_declined_finding_stays_declined_however_often_it_is_reported(self) -> None:
+        finding = self.report("Crash").finding
+        self.person.decline_finding(finding, "No.")
+        for title in ("crash", "Crash!", '"Crash"'):
+            self.assertEqual(self.report(title).finding.id, finding.id)
+        self.assertEqual(self.state(finding), DECLINED)
+        self.assertEqual(sqlite3.sqlite_version_info >= (3, 24), True)
 
 
 if __name__ == "__main__":
