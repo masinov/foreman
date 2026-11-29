@@ -1308,7 +1308,9 @@ class ReviewOfFor120Tests(_Engine):
         self.run_with({("planner", 1): plan1, ("developer", 1): develop1, ("planner", 2): plan2,
                        ("developer", 2): develop2})
         self.assertIn("Frozen files changed since you froze them", seen["freezer"])
-        self.assertIn("commit the version you stand by", seen["freezer"])
+        # Sprint 71 (FOR-140): every touched file is listed, and each must be decided.
+        self.assertIn("restore it to the version you froze and commit that", seen["freezer"])
+        self.assertIn("A plan that leaves a listed file undecided is refused", seen["freezer"])
         self.assertNotIn("Frozen files changed since you froze them", seen["developer"])
         self.assertNotIn("commit the version you stand by", seen["developer"])
         self.assertNotIn("assert True", seen["developer"])
@@ -1320,8 +1322,11 @@ class ReviewOfFor120Tests(_Engine):
         big = "".join(f"line {i}\n" for i in range(5000))
         self.commit(task, {"plan.md": big})
         text = repo_frozen.frozen_changes_text(str(self.repo_path), self.stored(), "main")
-        self.assertTrue(text.rstrip().endswith("... (cut)"))
+        # Sprint 71 (FOR-140): each diff is cut to its share, inside its own fence.
+        self.assertIn("more characters of this diff cut)", text)
+        self.assertTrue(text.rstrip().endswith("```"))
         self.assertEqual(text.count("```") % 2, 0)
+        self.assertLess(len(text), repo_frozen.PROMPT_DIFF_CHARS + 200)
 
     def test_judging_and_reading_write_no_keep_refs_and_a_finished_task_has_none(self) -> None:
         task = self.touched_branch()
