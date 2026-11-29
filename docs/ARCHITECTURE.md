@@ -360,6 +360,26 @@ The current runtime supports:
   Activity line). The plan is read back from the run (`latest_plan`), not
   stored on the task: `PromptBuilder` renders it into the `{plan}` placeholder
   and `services/tasks.py` into the task payload's `plan`.
+  `plan_problems` judges the planner's files against the default branch where
+  the task's branch left it (`merge_base`), not its current head, and refuses
+  a judging round that leaves a touched frozen file undecided (neither
+  restored, rewritten in its own commit, nor named in `accept`). At the plan
+  step's cap, a person who accepts the frozen change and unblocks sends the
+  task where the step's `done` would (`Mutations._after_settled_freeze`), not
+  round the planner again; the cap's reason says so. `PromptBuilder` tells only
+  a role that builds (`builds_on_branch`: runs on the branch, may write, and
+  returns no verdict) not to edit the frozen files.
+- After a step, the route is chosen once, under the guard for a git error, and
+  that choice is passed to `_charge_failure` and `_follow_transition`; it is
+  never read a second time. A route a person's unblock chooses
+  (`_resume_at_route`) is recorded with `record_route_taken` like the
+  engine's. Workflow validation of a `visits:` fact past a step's cap counts
+  the role's model ladder (`ladder_room_of`, the engine's `_ladder_visits`).
+- The bound on questions in a row (`MAX_ASKS_IN_A_ROW`) restarts at a
+  person's unblock; its block reason quotes the last question
+  (`asks_exceeded_reason`). Earlier answers in a prompt are bounded
+  (`MAX_EARLIER_ANSWERS`, each clipped), and a resumed session is given only
+  carried text its asking prompt did not hold.
 
 - A role's `[agent] run_scope` says where it may run commands: `none` (no
   command; the loader refuses `Bash` in its allowlist), `sandbox`, or `branch`.

@@ -25,7 +25,7 @@ from ..domain.errors import ForemanError
 from ..domain.models import utc_now_text
 from ..domain.settings import ProjectSettings, SettingsError
 from ..store import ForemanStore
-from .roles import RoleDefinition, RoleLoadError, branch_role_ids, write_scopes_of, load_role_text, load_roles
+from .roles import RoleDefinition, RoleLoadError, branch_role_ids, write_scopes_of, ladder_room_of, load_role_text, load_roles
 from .workflows import (
     WorkflowDefinition,
     WorkflowLoadError,
@@ -100,7 +100,7 @@ def _assemble(project_id: str | None, own: Texts, default: Texts = ({}, {})) -> 
                 _source(scope, WORKFLOW, workflow_id),
                 available_role_ids=set(roles),
                 role_outcomes=outcomes,
-                branch_roles=branch_role_ids(roles), write_scopes=write_scopes_of(roles),
+                branch_roles=branch_role_ids(roles), write_scopes=write_scopes_of(roles), ladder_room=ladder_room_of(roles),
             )
             if workflow.id != workflow_id:
                 raise WorkflowLoadError(
@@ -115,7 +115,7 @@ def _assemble(project_id: str | None, own: Texts, default: Texts = ({}, {})) -> 
 
     outcomes = _role_outcomes(roles)
     workflows = load_workflows(
-        available_role_ids=set(roles), role_outcomes=outcomes, branch_roles=branch_role_ids(roles), write_scopes=write_scopes_of(roles)
+        available_role_ids=set(roles), role_outcomes=outcomes, branch_roles=branch_role_ids(roles), write_scopes=write_scopes_of(roles), ladder_room=ladder_room_of(roles)
     )
     lay_workflows(None, default_workflows)
     below_workflows = frozenset(workflows)
@@ -342,7 +342,7 @@ def save_workflow(
             "the workflow",
             available_role_ids=set(current.roles),
             role_outcomes=_role_outcomes(current.roles),
-            branch_roles=branch_role_ids(current.roles), write_scopes=write_scopes_of(current.roles),
+            branch_roles=branch_role_ids(current.roles), write_scopes=write_scopes_of(current.roles), ladder_room=ladder_room_of(current.roles),
         )
     except WorkflowLoadError as exc:
         raise DefinitionError(str(exc)) from exc

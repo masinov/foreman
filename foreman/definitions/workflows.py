@@ -123,6 +123,7 @@ class WorkflowDefinition:
         role_outcomes: Mapping[str, Collection[str]] | None = None,
         branch_roles: Collection[str] | None = None,
         write_scopes: Mapping[str, WriteScope | None] | None = None,
+    ladder_room: Mapping[str, int] | None = None,
     ) -> list[str]:
         """Validate the workflow definition and return a list of error messages.
 
@@ -131,7 +132,10 @@ class WorkflowDefinition:
         ``branch_roles`` are the roles that commit (``run_scope = "branch"``):
         a route that reads what changed must come after one of them.
         ``write_scopes`` maps role ids to their write scope: a freezing step
-        is checked against the roles of the steps after it.
+        is checked against the roles of the steps after it. ``ladder_room``
+        maps role ids to the visits their model ladder adds to a step's cap
+        (the engine lets a capped step's failed models retry within it): a
+        ``visits:`` fact past a cap is reachable within that room.
 
         Validation checks:
         - builtin role steps support listed outcomes
@@ -155,7 +159,7 @@ class WorkflowDefinition:
             if transition.to_step not in step_ids:
                 errors.append(f"Transition to unknown step {transition.to_step!r}.")
 
-        errors.extend(self._route_errors(step_ids, branch_roles))
+        errors.extend(self._route_errors(step_ids, branch_roles, ladder_room))
         errors.extend(self._freeze_errors(branch_roles, write_scopes))
 
         # Group transitions by from_step for coverage checks
@@ -207,7 +211,10 @@ class WorkflowDefinition:
         return errors
 
     def _route_errors(
-        self, step_ids: Collection[str], branch_roles: Collection[str] | None
+        self,
+        step_ids: Collection[str],
+        branch_roles: Collection[str] | None,
+        ladder_room: Mapping[str, int] | None = None,
     ) -> list[str]:
         """What is wrong with how routes share a step and trigger (ADR-0041 section 1).
 
@@ -270,10 +277,14 @@ class WorkflowDefinition:
                 if fact.kind == VISITS and fact.names[0] not in step_ids:
                     errors.append(f"{where} tests visits to unknown step {fact.names[0]!r}.")
                 elif fact.kind == VISITS and not fact.negated:
-                    cap = self.get_step(fact.names[0]).max_visits
-                    if cap is not None and fact.count > cap:
+                    capped = self.get_step(fact.names[0])
+                    cap = capped.max_visits
+                    room = (ladder_room or {}).get(capped.role, 0)
+                    if cap is not None and fact.count > cap + room:
                         errors.append(
-                            f"{where} tests {text!r}, but step {fact.names[0]!r} has max_visits = {cap}: "
+                            f"{where} tests {text!r}, but step {fact.names[0]!r} has max_visits = {cap}"
+                            + (f" (and {room} more for its role's models)" if room else "")
+                            + ": "
                             "the cap blocks the task before it can enter the step a "
                             f"{fact.count}th time, so the route can never be taken."
                         )
@@ -731,6 +742,7 @@ def load_workflow(
     role_outcomes: Mapping[str, Collection[str]] | None = None,
     branch_roles: Collection[str] | None = None,
     write_scopes: Mapping[str, WriteScope | None] | None = None,
+    ladder_room: Mapping[str, int] | None = None,
 ) -> WorkflowDefinition:
     """Load one workflow definition from disk."""
 
@@ -742,6 +754,7 @@ def load_workflow(
         role_outcomes=role_outcomes,
         branch_roles=branch_roles,
         write_scopes=write_scopes,
+        ladder_room=ladder_room,
     )
 
 
@@ -753,6 +766,7 @@ def load_workflow_text(
     role_outcomes: Mapping[str, Collection[str]] | None = None,
     branch_roles: Collection[str] | None = None,
     write_scopes: Mapping[str, WriteScope | None] | None = None,
+    ladder_room: Mapping[str, int] | None = None,
 ) -> WorkflowDefinition:
     """Load one workflow definition from TOML text; ``source`` names it in errors."""
 
@@ -767,6 +781,7 @@ def load_workflow_text(
         role_outcomes=role_outcomes,
         branch_roles=branch_roles,
         write_scopes=write_scopes,
+        ladder_room=ladder_room,
     )
 
 
@@ -778,6 +793,7 @@ def parse_workflow(
     role_outcomes: Mapping[str, Collection[str]] | None = None,
     branch_roles: Collection[str] | None = None,
     write_scopes: Mapping[str, WriteScope | None] | None = None,
+    ladder_room: Mapping[str, int] | None = None,
 ) -> WorkflowDefinition:
     """Build one workflow definition from decoded TOML."""
 
@@ -890,7 +906,8 @@ def parse_workflow(
     )
 
     validation_errors = definition.validate(
-        role_outcomes=role_outcomes, branch_roles=branch_roles, write_scopes=write_scopes
+        role_outcomes=role_outcomes, branch_roles=branch_roles, write_scopes=write_scopes,
+        ladder_room=ladder_room,
     )
     if validation_errors:
         raise WorkflowLoadError(
@@ -907,6 +924,7 @@ def load_workflows(
     role_outcomes: Mapping[str, Collection[str]] | None = None,
     branch_roles: Collection[str] | None = None,
     write_scopes: Mapping[str, WriteScope | None] | None = None,
+    ladder_room: Mapping[str, int] | None = None,
 ) -> dict[str, WorkflowDefinition]:
     """Load all workflow definitions from one directory."""
 
@@ -922,6 +940,7 @@ def load_workflows(
             role_outcomes=role_outcomes,
             branch_roles=branch_roles,
             write_scopes=write_scopes,
+        ladder_room=ladder_room,
         )
         if workflow.id in workflows:
             raise WorkflowLoadError(

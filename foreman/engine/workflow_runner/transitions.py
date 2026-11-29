@@ -3,7 +3,8 @@
 
 from __future__ import annotations
 
-from ...definitions.workflows import WorkflowDefinition, WorkflowStep
+from ...definitions.roles import ladder_room_of
+from ...definitions.workflows import WorkflowDefinition, WorkflowStep, WorkflowTransition
 from ...domain.models import Project, Run, Task
 from ...domain.outcomes import DENY, ERROR, FAILURE, KILLED, STEER
 from ...domain.settings import ProjectSettings
@@ -16,7 +17,7 @@ from ..step_failures import (
     move_up_line,
     own_failure_type,
 )
-from ...history.routes import record_route_taken, resolve_route
+from ...history.routes import RouteChoice, record_route_taken, resolve_route
 from .base import WorkflowRunnerBase
 
 STEP_FAILED_EVENT = "workflow.step_failed"
@@ -67,6 +68,8 @@ class Transitions(WorkflowRunnerBase):
         outcome: str,
         project: Project | None = None,
         task: Task | None = None,
+        *,
+        route: tuple[WorkflowTransition | None, RouteChoice | None] | None = None,
     ) -> tuple[str, str] | None:
         """The step whose own work failed with this end, and how: ``(step, kind)``.
 
@@ -89,7 +92,7 @@ class Transitions(WorkflowRunnerBase):
             if outcome in (ERROR, KILLED) and not stopped_by_limit and own_failure_type(run.failure_type):
                 return step, NO_RESULT
             if role.completion.output.extract_decision and outcome in (DENY, STEER):
-                target = self._agent_step_sent_back_to(workflow, step, outcome, project, task)
+                target = self._agent_step_sent_back_to(workflow, step, outcome, project, task, route=route)
                 return (target, REVIEW) if target else None
             return None
         if step_def.role == "_builtin:run_tests" and outcome == FAILURE:
@@ -98,7 +101,7 @@ class Transitions(WorkflowRunnerBase):
                 event.event_type == "engine.test_run" and event.payload.get("command")
                 for event in self.store.list_events(run_id=run.id)
             )
-            target = self._agent_step_sent_back_to(workflow, step, outcome, project, task)
+            target = self._agent_step_sent_back_to(workflow, step, outcome, project, task, route=route)
             if not (ran and target) or self._after_branch_update(run):
                 return None
             return target, TESTS
@@ -126,15 +129,21 @@ class Transitions(WorkflowRunnerBase):
         outcome: str,
         project: Project | None = None,
         task: Task | None = None,
+        *,
+        route: tuple[WorkflowTransition | None, RouteChoice | None] | None = None,
     ) -> str | None:
         """The agent step an end sends the work back to, or None.
 
         The step the task really goes to: where routes depend on facts, the
         one they choose for this task, not the first (sprint 69 review: a
         deny routed on ``visits:`` charged no step, or the wrong one).
+        ``route`` is the route already chosen for this end, when it was: it
+        is not read again (sprint 70 final review).
         """
 
-        if project is not None and task is not None:
+        if route is not None:
+            transition = route[0]
+        elif project is not None and task is not None:
             transition, _ = resolve_route(workflow, project, task, step, f"completion:{outcome}", store=self.store)
         else:
             transition = workflow.find_transition(step, outcome)
@@ -152,6 +161,8 @@ class Transitions(WorkflowRunnerBase):
         step_def: WorkflowStep,
         step: str,
         outcome: str,
+        *,
+        route: tuple[WorkflowTransition | None, RouteChoice | None] | None = None,
     ) -> str | None:
         """Count a failure of a step's own work, and move the step up when due.
 
@@ -160,7 +171,9 @@ class Transitions(WorkflowRunnerBase):
         A move up is a line in the task's Activity with its reason.
         """
 
-        failed = self._failure_of_own_work(workflow, run, step_def, step, outcome, project, task)
+        failed = self._failure_of_own_work(
+            workflow, run, step_def, step, outcome, project, task, route=route
+        )
         if failed is None:
             return None
         target, kind = failed
@@ -232,6 +245,7 @@ class Transitions(WorkflowRunnerBase):
         outcome: str,
         detail: str,
         failed_step: str | None = None,
+        route: tuple[WorkflowTransition | None, RouteChoice | None] | None = None,
     ) -> tuple[str | None, str | None]:
         """Move the task along its workflow. Returns the next step and what it carries.
 
@@ -240,11 +254,18 @@ class Transitions(WorkflowRunnerBase):
         whose own run failed, and that its role gives more than one model, is
         run again when the workflow says nothing of its failure: the models
         it has are what the failure is answered with (ADR-0041).
+
+        ``route`` is the route the caller already chose for this end, under
+        its guard for a git error: it is taken as it is, never read a second
+        time, so a failure on a second reading cannot leave the finished step
+        as the task's step (sprint 70 final review).
         """
 
         # Where the routes depend on facts, the first whose facts all hold.
         trigger = f"completion:{outcome}"
-        transition, choice = resolve_route(workflow, project, task, step, trigger, store=self.store)
+        if route is None:
+            route = resolve_route(workflow, project, task, step, trigger, store=self.store)
+        transition, choice = route
         if transition is None and failed_step == step and self._has_models_to_move_up(task, step, workflow):
             self.records.emit_event(
                 run, "workflow.step_retried", {"step": step, "outcome": outcome}
@@ -322,7 +343,8 @@ class Transitions(WorkflowRunnerBase):
         role = self.roles.get(step_def.role) if step_def is not None else None
         if role is None:
             return 0
-        return max(role.agent.escalate_after, 1) * len(role.agent.model_ladder)
+        # One reckoning with the workflow's validation of `visits:` facts.
+        return ladder_room_of({step_def.role: role}).get(step_def.role, 0)
 
     def _has_models_to_move_up(self, task: Task, step: str, workflow: WorkflowDefinition) -> bool:
         step_def = workflow.get_step(step)

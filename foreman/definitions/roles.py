@@ -482,6 +482,21 @@ def write_scopes_of(roles: Mapping[str, "RoleDefinition"]) -> dict[str, WriteSco
     return {role_id: role.write_scope for role_id, role in roles.items()}
 
 
+def ladder_room_of(roles: Mapping[str, "RoleDefinition"]) -> dict[str, int]:
+    """The visits each role's model ladder adds to a capped step, as the engine allows them.
+
+    A step whose role has more than one model may retry a failed model within
+    its cap: ``escalate_after`` failures on each model (see the engine's
+    ``_ladder_visits``). A role with one model adds none.
+    """
+
+    return {
+        role_id: max(role.agent.escalate_after, 1) * len(role.agent.model_ladder)
+        for role_id, role in roles.items()
+        if len(role.agent.model_ladder) > 1
+    }
+
+
 def _can_run_commands(role: RoleDefinition) -> bool:
     """Whether a role's agent can run a command (Claude Code's command tools; Codex always can)."""
 
