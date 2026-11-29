@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from ...definitions.roles import ladder_room_of
 from ...definitions.workflows import WorkflowDefinition, WorkflowStep, WorkflowTransition
 from ...domain.models import Project, Run, Task
 from ...domain.outcomes import DENY, ERROR, FAILURE, KILLED, STEER
@@ -342,7 +343,8 @@ class Transitions(WorkflowRunnerBase):
         role = self.roles.get(step_def.role) if step_def is not None else None
         if role is None:
             return 0
-        return max(role.agent.escalate_after, 1) * len(role.agent.model_ladder)
+        # One reckoning with the workflow's validation of `visits:` facts.
+        return ladder_room_of({step_def.role: role}).get(step_def.role, 0)
 
     def _has_models_to_move_up(self, task: Task, step: str, workflow: WorkflowDefinition) -> bool:
         step_def = workflow.get_step(step)

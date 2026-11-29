@@ -35,7 +35,7 @@ from ..definitions.roles import (
     WRITE_SCOPE_WORDS,
     RoleDefinition,
     branch_role_ids,
-    write_scopes_of,
+    write_scopes_of, ladder_room_of,
     load_role_text,
 )
 from ..domain.settings import settings_of
@@ -309,7 +309,7 @@ def _describe_blank(definitions: ProjectDefinitions) -> dict[str, Any]:
         "the empty workflow",
         available_role_ids=set(definitions.roles),
         role_outcomes={role_id: r.completion.outcomes for role_id, r in definitions.roles.items()},
-        branch_roles=branch_role_ids(definitions.roles), write_scopes=write_scopes_of(definitions.roles),
+        branch_roles=branch_role_ids(definitions.roles), write_scopes=write_scopes_of(definitions.roles), ladder_room=ladder_room_of(definitions.roles),
     )
     with_blank = replace(
         definitions,

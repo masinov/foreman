@@ -84,6 +84,18 @@ def _pending_answer(runs: list[Run], step: str) -> Run | None:
     return None
 
 
+def _seen_when_asked(runs: list[Run], answer_run: Run, text: str) -> bool:
+    """Whether the run that asked the question an answer answers was given ``text`` in its prompt."""
+
+    before = runs[: next((i for i, run in enumerate(runs) if run.id == answer_run.id), len(runs))]
+    for earlier in reversed(before):
+        if earlier.workflow_step != answer_run.workflow_step or earlier.role_id.startswith("_builtin:"):
+            continue
+        if earlier.outcome == ASK:
+            return text in (earlier.prompt_text or "")
+    return False
+
+
 class AgentSteps(WorkflowRunnerBase):
     """Agent steps."""
 
@@ -225,8 +237,11 @@ class AgentSteps(WorkflowRunnerBase):
         message = answer_message({"question": fields.get("question", "")}, fields)
         if resumes:
             parts = [message]
-            if carried_output and carried_output.strip():
-                parts.append("### Carried while you waited\n" + carried_output.strip())
+            carried = (carried_output or "").strip()
+            # Only what came while it waited: what the session was given when
+            # it asked is in the session already (sprint 70 final review).
+            if carried and not _seen_when_asked(runs, answer_run, carried):
+                parts.append("### Carried while you waited\n" + carried)
             # The session holds this step's own answers; the others it never saw.
             others = earlier_answers_section(_answers(runs, except_step=step))
             if others:
