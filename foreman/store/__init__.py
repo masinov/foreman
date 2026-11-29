@@ -20,6 +20,7 @@ connection and write helper in ``base``:
 - ``overview``: ``OverviewStore``, the grouped cross-project reads
 - ``outcomes``: ``OutcomeStore``, the records outcome numbers are computed from (ADR-0034)
 - ``holds``: ``HoldStore``, a user's pauses and blocks (ADR-0043)
+- ``findings``: ``FindingStore``, what is found wrong and its decision (ADR-0045)
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from .base import ENGINE_RESOURCE_TYPE, MigrationError, SchemaVersionError, Stor
 from .commands import EngineCommandStore
 from .definitions import DefinitionStore
 from .events import EventStore
+from .findings import FindingStore
 from .gates import GateStore
 from .holds import HoldStore
 from .leases import LeaseStore
@@ -61,6 +63,7 @@ class ForemanStore(
     OverviewStore,
     OutcomeStore,
     HoldStore,
+    FindingStore,
 ):
     """Persist and query Foreman entities in SQLite."""
 

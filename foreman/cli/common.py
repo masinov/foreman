@@ -17,6 +17,7 @@ from ..domain.settings import DATABASE_ENV
 from ..engine.control import (
     default_command_requester,
 )
+from ..manager.proposals import manager_session
 from ..mutations import Mutations
 from ..repo.scaffold import (
     DEFAULT_CONTEXT_DIR,
@@ -512,9 +513,16 @@ def project_workflow_step_ids(store: ForemanStore, project: Project) -> set[str]
 
 
 def cli_mutations(store: ForemanStore) -> Mutations:
-    """Return the shared mutation service, stamped as the CLI and the OS user."""
+    """Return the shared mutation service, stamped as the CLI and the OS user.
 
-    return Mutations(store, via="cli", actor=default_command_requester())
+    Inside a manager session (ADR-0022) the role is ``manager``, not a
+    person's: the command table already refuses what changes state there,
+    and a change only a person may make (deciding a finding, ADR-0045) is
+    refused by the mutation layer too.
+    """
+
+    role = "manager" if manager_session() is not None else "human"
+    return Mutations(store, via="cli", actor=default_command_requester(), role=role)
 
 
 def set_handler(

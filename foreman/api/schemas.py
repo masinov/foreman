@@ -104,6 +104,42 @@ class TaskDecline(_Body):
     requested_by: str | None = None
 
 
+class FindingReport(RequestedBy):
+    """A finding a person reports (ADR-0045 section 2)."""
+
+    title: str = ""
+    severity: str = ""
+    detail: str | None = None
+    evidence: str | None = None
+    path: str | None = None
+    #: The task, run and commit it was found at, where there are any.
+    task: str | None = None
+    run_id: str | None = None
+    commit: str | None = None
+
+
+class FindingAccept(RequestedBy):
+    """Findings to accept into one new fix task, or into ``task`` (unfinished)."""
+
+    findings: list[str] = []
+    task: str | None = None
+    title: str | None = None
+    labels: list[str] | None = None
+
+
+class FindingDecline(RequestedBy):
+    reason: str = ""
+
+
+class FindingDuplicate(RequestedBy):
+    #: The finding this one repeats, by id or key.
+    of: str = ""
+
+
+class FindingSeverity(RequestedBy):
+    severity: str = ""
+
+
 class NewSprint(_Body):
     title: str = ""
     goal: str | None = None

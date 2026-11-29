@@ -12,6 +12,7 @@ One service per area, each in its own module:
 - ``sprints``: sprints, a sprint's board and activity,
 - ``tasks``: a task's page and a person's actions on a task,
 - ``backlog``: the backlog's reads and actions (ADR-0021),
+- ``findings``: findings, their worked-out state and a person's decisions (ADR-0045),
 - ``intake``: work filed by another system (ADR-0013),
 - ``proposals``: the manager's proposals (ADR-0022),
 - ``decision_gates``: questions raised for a person,
@@ -37,6 +38,7 @@ from .backlog import BacklogService
 from .decision_gates import DecisionGateService
 from .definitions import DefinitionService
 from .engine import EngineService
+from .findings import FindingService
 from .holds import HoldService
 from .intake import IntakeService
 from .outcomes import OutcomeService
@@ -69,6 +71,7 @@ class Services:
         self.sprints = SprintService(store, **clock)
         self.tasks = TaskService(store, **clock)
         self.backlog = BacklogService(store, tasks=self.tasks, **clock)
+        self.findings = FindingService(store, **clock)
         self.intake = IntakeService(store, tasks=self.tasks, **clock)
         self.proposals = ProposalService(store, **clock)
         self.decision_gates = DecisionGateService(store, **clock)

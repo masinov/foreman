@@ -397,7 +397,7 @@ class RunStore(StoreBase):
         """Delete terminal runs older than one cutoff and their dependent events.
 
         Runs whose task is still blocked or in_progress are preserved regardless
-        of age.  Events attached to the deleted runs are removed first to satisfy
+        of age, and so is a run that recorded a merge.  Events attached to the deleted runs are removed first to satisfy
         the foreign-key constraint on events.run_id.  Both deletes execute inside
         a single transaction.
 
@@ -413,6 +413,11 @@ class RunStore(StoreBase):
                   SELECT 1 FROM tasks
                   WHERE tasks.id = runs.task_id
                     AND tasks.status IN ({protected})
+              )
+              -- A recorded merge is kept: a finding's state rests on it (ADR-0045).
+              AND NOT EXISTS (
+                  SELECT 1 FROM events
+                  WHERE events.run_id = runs.id AND events.event_type = 'engine.merge'
               )
         """.format(
             statuses=", ".join("?" for _ in self._PRUNE_TERMINAL_RUN_STATUSES),

@@ -25,6 +25,7 @@ from ..mutations import MutationError
 from ..store import ForemanStore
 from .base import Service
 from .errors import InvalidRequestError, NotFoundError
+from .findings import findings_of_tasks
 from .tasks import TaskService
 from .views import task_source
 
@@ -46,9 +47,14 @@ def backlog_state(task: Task) -> str | None:
 
 
 def serialize_backlog_task(
-    task: Task, carried_from: dict[str, Any] | None = None
+    task: Task,
+    carried_from: dict[str, Any] | None = None,
+    findings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """One backlog row; ``carried_from`` is the sprint it was moved back from, if any."""
+    """One backlog row; ``carried_from`` is the sprint it was moved back from, if any.
+
+    ``findings`` are the findings accepted into the task (ADR-0045).
+    """
 
     return {
         "id": task.id,
@@ -66,6 +72,7 @@ def serialize_backlog_task(
         "created_at": task.created_at,
         "source": task_source(task),
         "carried_from": carried_from,
+        "findings": list(findings or []),
     }
 
 
@@ -123,13 +130,17 @@ def read_backlog(
     )
     backlog = store.get_backlog(project.id)
     origins = store.backlog_unplanned_origins(project.id) if tasks else {}
+    found = findings_of_tasks(store, [task.id for task in tasks]) if tasks else {}
     return {
         "project_id": project.id,
         "backlog_id": backlog.id if backlog is not None else None,
         "triage": PolicyMatrix.for_project(project).resolve("triage").value,
         "foreman": foreman_and_the_backlog(store, project),
         "counts": {state: counts[status] for state, status in BACKLOG_STATES.items()},
-        "tasks": [serialize_backlog_task(task, origins.get(task.id)) for task in tasks],
+        "tasks": [
+            serialize_backlog_task(task, origins.get(task.id), found.get(task.id))
+            for task in tasks
+        ],
         "total": total,
     }
 

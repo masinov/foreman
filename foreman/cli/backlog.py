@@ -80,9 +80,11 @@ def handle_backlog_list(args: argparse.Namespace) -> int:
             continue
         lines.append(f"{heading} ({page['counts'][state]})")
         for task in entries:
+            fixes = ", ".join(finding["finding_key"] for finding in task["findings"])
             lines.append(
                 f"  {task['task_key'] or task['id']} | {task['task_type']} | "
                 f"{truncate_text(task['title'])} | filed by {task['created_by']} | {task['id']}"
+                + (f" | fixes {fixes}" if fixes else "")
             )
     shown = len(page["tasks"])
     if page["total"] > args.offset + shown:

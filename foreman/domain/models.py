@@ -633,7 +633,8 @@ class Event:
     An event belongs to one owner (ADR-0037): a run of a task (``run_id`` and
     ``task_id`` set), a sprint (``sprint_id`` set: it started, finished, is
     ready to finish, was tagged), or the project (none set: a command that
-    names no task, a pruning).
+    names no task, a pruning), or a finding (``finding_id`` set: it was
+    reported, seen again or decided).
     """
 
     id: str
@@ -645,6 +646,8 @@ class Event:
     role_id: str | None = None
     payload: JsonDict = field(default_factory=dict)
     sprint_id: str | None = None
+    #: A finding's own record (ADR-0045): no run, task or sprint.
+    finding_id: str | None = None
 
 
 #: A manager's proposal (ADR-0022): waiting for a person, or decided.

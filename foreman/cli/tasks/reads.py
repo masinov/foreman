@@ -7,6 +7,7 @@ import argparse
 import json
 import sys
 
+from ...domain.findings import STATE_WORDS
 from ...domain.rests_on import DocumentRef
 from ...services import Services
 from ...services.errors import NotFoundError
@@ -78,6 +79,15 @@ def handle_task_show(args: argparse.Namespace) -> int:
         ),
         f"Step visits: {format_step_visits(task['step_visit_counts'])}",
     ]
+    if history["findings"]:
+        lines.append(
+            "Findings: "
+            + ", ".join(
+                f"{finding['finding_key']} ({finding['severity']}, "
+                f"{STATE_WORDS[finding['state']]})"
+                for finding in history["findings"]
+            )
+        )
     filed_from_line = describe_filed_from(task["created_by"], history["filed_from"])
     if filed_from_line:
         lines.append(filed_from_line)

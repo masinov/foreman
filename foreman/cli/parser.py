@@ -19,6 +19,7 @@ from . import (
     db,
     definitions,
     engine,
+    findings,
     gates,
     holds,
     monitor,
@@ -57,6 +58,8 @@ MANAGER_SESSION_COMMANDS: frozenset[str] = frozenset(
         "task list",
         "sprint list",
         "backlog list",
+        "finding list",
+        "finding show",
         "worktree list",
         "notify list",
         "notify deliveries",
@@ -99,6 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
     sprints.register_sprint(subparsers)
     tasks.register_task(subparsers)
     backlog.register_backlog(subparsers)
+    findings.register_finding(subparsers)
     proposals.register_proposal(subparsers)
     worktree.register_worktree(subparsers)
     tokens.register_token(subparsers)

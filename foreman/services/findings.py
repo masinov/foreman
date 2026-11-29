@@ -1,0 +1,433 @@
+"""Reading findings, and a person's actions on them, for the API and the CLI alike (ADR-0045).
+
+Changes go through ``foreman.mutations.findings``; this module reads them and
+works out each one's state with ``foreman.domain.findings`` (through
+``ForemanStore.finding_states``), so ``GET /projects/{id}/findings`` and
+``foreman finding list --json`` return the same document. A list takes a
+fixed number of queries, however many findings it holds.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from typing import Any
+
+from ..domain.errors import ForemanError
+from ..domain.findings import (
+    FINDING_STATES,
+    SEVERITIES,
+    STATE_WORDS,
+    Finding,
+    is_finding_key,
+)
+from ..domain.models import Event, Project, Task
+from ..mutations import MutationError
+from ..store import ForemanStore
+from .base import Service
+from .errors import InvalidRequestError, NotFoundError
+
+#: Default page size of a findings list.
+FINDINGS_PAGE_LIMIT = 50
+
+
+class FindingQueryError(ForemanError):
+    """A findings read asked for something that does not exist."""
+
+
+def resolve_finding(
+    store: ForemanStore, ref: str, *, project_id: str | None = None
+) -> Finding:
+    """A finding by id or key (``FOR-F12``); raises ``NotFoundError`` or ``InvalidRequestError``.
+
+    An id wins. A key is looked up in ``project_id`` when it is known; a key
+    several projects carry is refused, naming them.
+    """
+
+    clean = (ref or "").strip()
+    finding = store.get_finding(clean)
+    if finding is not None:
+        if project_id is not None and finding.project_id != project_id:
+            raise NotFoundError(f"Finding {clean} is not in project {project_id}.")
+        return finding
+    matches = store.find_findings_by_key(clean, project_id=project_id) if is_finding_key(clean) else []
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        listing = ", ".join(f"{match.project_id} ({match.id})" for match in matches)
+        raise InvalidRequestError(
+            f"The key {clean} is in several projects: {listing}. Give the finding's id instead."
+        )
+    raise NotFoundError(f"Finding not found: {clean}")
+
+
+def _task_ref(names: dict[str, dict[str, str]], task_id: str | None) -> dict[str, Any] | None:
+    """A linked task as a read shows it; one that is gone is named by its id alone."""
+
+    if not task_id:
+        return None
+    named = names.get(task_id)
+    if named is None:
+        return {"id": task_id, "task_key": None, "title": None, "status": None, "exists": False}
+    return {**named, "exists": True}
+
+
+def _finding_ref(finding: Finding | None, finding_id: str | None) -> dict[str, Any] | None:
+    if not finding_id:
+        return None
+    if finding is None:
+        return {"id": finding_id, "finding_key": None, "title": None}
+    return {"id": finding.id, "finding_key": finding.finding_key, "title": finding.title}
+
+
+def serialize_finding(
+    finding: Finding,
+    state: str,
+    *,
+    task_names: dict[str, dict[str, str]],
+    findings: dict[str, Finding],
+    sightings: int = 0,
+) -> dict[str, Any]:
+    """One finding as every surface shows it: what was reported, the decision, the state."""
+
+    return {
+        "id": finding.id,
+        "project_id": finding.project_id,
+        "finding_key": finding.finding_key,
+        "title": finding.title,
+        "detail": finding.detail,
+        "severity": finding.severity,
+        "evidence": finding.evidence,
+        "path": finding.path,
+        "source": finding.source,
+        "reported_by": finding.reported_by,
+        "found_at": {
+            "task": _task_ref(task_names, finding.found_task_id),
+            "run_id": finding.found_run_id,
+            "commit": finding.found_commit,
+        },
+        "came_back_from": _finding_ref(
+            findings.get(finding.recurrence_of or ""), finding.recurrence_of
+        ),
+        "state": state,
+        "state_words": STATE_WORDS[state],
+        "decision": finding.decision,
+        "task": _task_ref(task_names, finding.task_id),
+        "duplicate_of": _finding_ref(
+            findings.get(finding.duplicate_of or ""), finding.duplicate_of
+        ),
+        "decline_reason": finding.decline_reason,
+        "decided_by": finding.decided_by,
+        "decided_at": finding.decided_at,
+        "sightings": sightings,
+        "created_at": finding.created_at,
+    }
+
+
+def _serialized(store: ForemanStore, chosen: Sequence[Finding], known: Iterable[Finding]) -> list[dict[str, Any]]:
+    """Serialize ``chosen`` with the facts read once for all of them."""
+
+    by_id = {finding.id: finding for finding in known}
+    by_id.update({finding.id: finding for finding in chosen})
+    states = store.finding_states(list(chosen))
+    linked = {
+        value
+        for finding in chosen
+        for value in (finding.recurrence_of, finding.duplicate_of)
+        if value and value not in by_id
+    }
+    if linked:
+        by_id.update(store.findings_by_ids(linked))
+    names = store.finding_task_names(
+        value for finding in chosen for value in (finding.task_id, finding.found_task_id) if value
+    )
+    sightings = store.sighting_counts(finding.id for finding in chosen)
+    return [
+        serialize_finding(
+            finding,
+            states[finding.id],
+            task_names=names,
+            findings=by_id,
+            sightings=sightings.get(finding.id, 0),
+        )
+        for finding in chosen
+    ]
+
+
+def read_findings(
+    store: ForemanStore,
+    project: Project,
+    *,
+    states: Sequence[str] | None = None,
+    severities: Sequence[str] | None = None,
+    query: str | None = None,
+    limit: int | None = FINDINGS_PAGE_LIMIT,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """One page of a project's findings, newest first, with each one's state.
+
+    ``states`` and ``severities`` keep only those; ``query`` matches part of
+    the title, key or path. ``counts`` is every finding of the project by
+    state, ``total`` the matches before paging.
+    """
+
+    unknown = sorted(set(states or ()) - set(FINDING_STATES))
+    if unknown:
+        raise FindingQueryError(
+            f"state: unknown {', '.join(unknown)}; expected {', '.join(FINDING_STATES)}."
+        )
+    wrong = sorted({value.upper() for value in severities or ()} - set(SEVERITIES))
+    if wrong:
+        raise FindingQueryError(
+            f"severity: unknown {', '.join(wrong)}; expected {', '.join(SEVERITIES)}."
+        )
+    everything = store.list_findings(project.id)
+    all_states = store.finding_states(everything)
+    counts = {state: 0 for state in FINDING_STATES}
+    for state in all_states.values():
+        counts[state] += 1
+    wanted_states = set(states or ())
+    wanted_severities = {value.upper() for value in severities or ()}
+    needle = (query or "").strip().casefold()
+    matches = [
+        finding
+        for finding in everything
+        if (not wanted_states or all_states[finding.id] in wanted_states)
+        and (not wanted_severities or finding.severity in wanted_severities)
+        and (
+            not needle
+            or needle in finding.title.casefold()
+            or needle in finding.finding_key.casefold()
+            or needle in (finding.path or "").casefold()
+        )
+    ]
+    page = matches[offset : offset + limit if limit is not None else None]
+    return {
+        "project_id": project.id,
+        "counts": counts,
+        "findings": _serialized(store, page, everything),
+        "total": len(matches),
+    }
+
+
+def _event_payload(event: Event) -> dict[str, Any]:
+    return {
+        "id": event.id,
+        "event_type": event.event_type,
+        "timestamp": event.timestamp,
+        "role_id": event.role_id,
+        "payload": event.payload,
+    }
+
+
+def read_finding(store: ForemanStore, finding: Finding) -> dict[str, Any]:
+    """One finding with its history: every event, its sightings, and its duplicates."""
+
+    duplicates = store.duplicates_of(finding.id)
+    (payload,) = _serialized(store, [finding], duplicates)
+    events = store.list_finding_events(finding.id)
+    payload["sighting_list"] = [
+        {
+            "timestamp": event.timestamp,
+            "source": event.payload.get("source"),
+            "reported_by": event.payload.get("reported_by"),
+            "severity": event.payload.get("severity"),
+            "title": event.payload.get("title"),
+            "path": event.payload.get("path"),
+            "found_task_id": event.payload.get("found_task_id"),
+            "found_run_id": event.payload.get("found_run_id"),
+            "found_commit": event.payload.get("found_commit"),
+        }
+        for event in events
+        if event.event_type == "finding.sighted"
+    ]
+    payload["duplicates"] = [
+        {"id": duplicate.id, "finding_key": duplicate.finding_key, "title": duplicate.title}
+        for duplicate in duplicates
+    ]
+    payload["events"] = [_event_payload(event) for event in events]
+    return payload
+
+
+def findings_of_tasks(store: ForemanStore, task_ids: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
+    """The findings accepted into each task, as a task read names them; two queries for any number."""
+
+    accepted = store.findings_of_tasks(task_ids)
+    flat = [finding for findings in accepted.values() for finding in findings]
+    states = store.finding_states(flat) if flat else {}
+    return {
+        task_id: [
+            {
+                "id": finding.id,
+                "finding_key": finding.finding_key,
+                "title": finding.title,
+                "severity": finding.severity,
+                "state": states[finding.id],
+            }
+            for finding in findings
+        ]
+        for task_id, findings in accepted.items()
+    }
+
+
+class FindingService(Service):
+    """Findings for the API: lists, one finding, reporting and a person's decisions."""
+
+    def _finding(self, ref: str, project_id: str | None = None) -> Finding:
+        return resolve_finding(self.store, ref, project_id=project_id)
+
+    def _decided(self, finding: Finding) -> dict[str, Any]:
+        fresh = self.store.get_finding(finding.id)
+        assert fresh is not None
+        return read_finding(self.store, fresh)
+
+    def list_findings(
+        self,
+        project_id: str,
+        *,
+        states: Sequence[str] | None = None,
+        severities: Sequence[str] | None = None,
+        query: str | None = None,
+        limit: int = FINDINGS_PAGE_LIMIT,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        project = self._require_project(project_id)
+        try:
+            return read_findings(
+                self.store,
+                project,
+                states=states,
+                severities=severities,
+                query=query,
+                limit=limit,
+                offset=offset,
+            )
+        except FindingQueryError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+
+    def get_finding(self, project_id: str, ref: str) -> dict[str, Any]:
+        self._require_project(project_id)
+        return read_finding(self.store, self._finding(ref, project_id))
+
+    def report_finding(
+        self,
+        project_id: str,
+        *,
+        title: str,
+        severity: str,
+        detail: str | None = None,
+        evidence: str | None = None,
+        path: str | None = None,
+        found_task: str | None = None,
+        found_run_id: str | None = None,
+        found_commit: str | None = None,
+        requested_by: str | None = None,
+    ) -> dict[str, Any]:
+        """A person reports a finding; an exact repeat is a sighting on the one there."""
+
+        project = self._require_project(project_id)
+        task_id = self._task_in(project_id, found_task).id if found_task else None
+        try:
+            reported = self._mutations(requested_by).report_finding(
+                project,
+                title=title,
+                severity=severity,
+                detail=detail,
+                evidence=evidence,
+                path=path,
+                found_task_id=task_id,
+                found_run_id=found_run_id,
+                found_commit=found_commit,
+            )
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return {
+            "sighting": reported.sighting,
+            "came_back_from": reported.came_back.finding_key if reported.came_back else None,
+            "finding": self._decided(reported.finding),
+        }
+
+    def accept_findings(
+        self,
+        project_id: str,
+        *,
+        findings: Sequence[str],
+        task: str | None = None,
+        title: str | None = None,
+        labels: Sequence[str] | None = None,
+        requested_by: str | None = None,
+    ) -> dict[str, Any]:
+        self._require_project(project_id)
+        if not findings:
+            raise InvalidRequestError("'findings' must name at least one finding.", field="findings")
+        chosen = [self._finding(ref, project_id) for ref in findings]
+        into = self._task_in(project_id, task) if task else None
+        try:
+            accepted = self._mutations(requested_by).accept_findings(
+                chosen, task=into, title=title, labels=list(labels or []) or None
+            )
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return {
+            "task": {
+                "id": accepted.task.id,
+                "task_key": accepted.task.task_key,
+                "title": accepted.task.title,
+                "status": accepted.task.status,
+            },
+            "created_task": accepted.created_task,
+            "findings": [self._decided(finding) for finding in accepted.findings],
+        }
+
+    def decline_finding(
+        self, project_id: str, ref: str, *, reason: str, requested_by: str | None = None
+    ) -> dict[str, Any]:
+        finding = self._finding(ref, project_id)
+        try:
+            self._mutations(requested_by).decline_finding(finding, reason)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return self._decided(finding)
+
+    def mark_duplicate(
+        self, project_id: str, ref: str, *, of: str, requested_by: str | None = None
+    ) -> dict[str, Any]:
+        finding = self._finding(ref, project_id)
+        original = self._finding(of, project_id)
+        try:
+            self._mutations(requested_by).mark_duplicate(finding, original)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return self._decided(finding)
+
+    def correct_severity(
+        self, project_id: str, ref: str, *, severity: str, requested_by: str | None = None
+    ) -> dict[str, Any]:
+        finding = self._finding(ref, project_id)
+        try:
+            self._mutations(requested_by).correct_severity(finding, severity)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return self._decided(finding)
+
+    def undo_decision(
+        self, project_id: str, ref: str, *, requested_by: str | None = None
+    ) -> dict[str, Any]:
+        finding = self._finding(ref, project_id)
+        try:
+            self._mutations(requested_by).undo_finding_decision(finding)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return self._decided(finding)
+
+    def _task_in(self, project_id: str, ref: str) -> Task:
+        """A task of this project by id or key."""
+
+        task = self.store.get_task(ref)
+        if task is None:
+            matches = self.store.find_tasks_by_key(ref, project_id=project_id)
+            task = matches[0] if matches else None
+        if task is None:
+            raise NotFoundError(f"Task not found: {ref}")
+        if task.project_id != project_id:
+            raise InvalidRequestError(f"Task {ref} does not belong to this project.")
+        return task

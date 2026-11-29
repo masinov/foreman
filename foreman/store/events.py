@@ -48,13 +48,14 @@ class EventStore(StoreBase):
             connection.execute(
                 """
                 INSERT INTO events (
-                    id, run_id, task_id, sprint_id, project_id, event_type, role_id,
-                    timestamp, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    id, run_id, task_id, sprint_id, finding_id, project_id, event_type,
+                    role_id, timestamp, payload_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     run_id = excluded.run_id,
                     task_id = excluded.task_id,
                     sprint_id = excluded.sprint_id,
+                    finding_id = excluded.finding_id,
                     project_id = excluded.project_id,
                     event_type = excluded.event_type,
                     role_id = excluded.role_id,
@@ -66,6 +67,7 @@ class EventStore(StoreBase):
                     event.run_id,
                     event.task_id,
                     event.sprint_id,
+                    event.finding_id,
                     event.project_id,
                     event.event_type,
                     event.role_id,
@@ -287,7 +289,8 @@ class EventStore(StoreBase):
         """Delete project events older than one cutoff while preserving active-work history.
 
         A sprint's own records are never pruned: the sprint page reads its
-        tag from them (ADR-0037).
+        tag from them (ADR-0037). Nor are a finding's, or a recorded merge: a
+        finding's state rests on whether its task merged (ADR-0045).
         """
 
         with self._connection:
@@ -297,6 +300,8 @@ class EventStore(StoreBase):
                 WHERE project_id = ?
                   AND timestamp < ?
                   AND sprint_id IS NULL
+                  AND finding_id IS NULL
+                  AND event_type <> 'engine.merge'
                   AND NOT EXISTS (
                       SELECT 1
                       FROM tasks
