@@ -719,8 +719,9 @@ task key). Only the decision is stored; the state is worked out.
   microsecond). The exact-repeat `match_key`: the path without a line number
   only where it cannot be part of the name (ADR-0045 rule 3), and the title
   with only case, spacing, quotation marks, backticks and sentence
-  punctuation evened out (rule 2). `one_line` makes a title one line (rule
-  6); `key_number` orders findings by when they were made. No state column,
+  punctuation evened out, word by word (rules 2 and B). `one_line` makes a
+  title one line and `has_visible` refuses one with nothing visible (rules 6
+  and D); `key_number` orders findings by when they were made. No state column,
   and no copy of the rule in SQL or the frontend.
 - `foreman/store/findings.py` — `FindingStore`: the rows, the key sequence,
   and `finding_states()`, which reads the facts for any number of findings in
@@ -735,7 +736,9 @@ task key). Only the decision is stored; the state is worked out.
   the time, `sha` and `target_before`; no foreign key to the task, so
   retention (which prunes run by run and event by event, leaving part of a
   task that spans the cutoff) and deleting a task or a sprint leave it.
-  `task_merges()` reads a task's rows; FOR-131's escapes read them too.
+  `task_merges()` reads a task's rows; FOR-131's escapes read them too. A
+  task given its key after its merge (`_backfill_task_keys`, after the
+  migrations) has its merges recorded then (rule E).
 - `foreman/mutations/findings.py` — report (a one-line title; an exact
   repeat lands as rule 4 says: each match taken as its original, a sighting
   on the most recent one that is open, open again or being fixed, else the

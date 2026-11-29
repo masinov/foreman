@@ -20,8 +20,10 @@ given twice and never looks like a task key (`FOR-12`). It records:
   finding, or declined with a reason.
 
 A title is one line: line breaks and other control characters in it become
-single spaces when it is reported, whatever the surface, and a title left
-with nothing is refused. So a finding's title never adds a criterion to the
+single spaces when it is reported, whatever the surface, and a title with
+nothing visible in it (only spacing, control and format characters such as a
+zero-width space) is refused. A format character inside a visible title is
+kept. So a finding's title never adds a criterion to the
 task it is accepted into.
 
 A finding names a task by its **key** (`FOR-12`), never by its id: an id is
@@ -58,7 +60,8 @@ Every merge of a task is kept for good in `task_merges`: one row per
 `engine.merge` event, with the project, the task's key, the time, the merge
 commit and the default branch's commit before it (null where an old event
 did not record them). Triggers on `events` write it in the event's own
-transaction, whatever writes the event, and once per event. Retention and
+transaction, whatever writes the event, and once per event. A task without
+a key gets its rows when it is given one. Retention and
 deleting the task or its sprint never remove a row, and a later task that
 reuses the id has none of them (its key is new). So a fixed finding stays
 fixed, and a task that merged before a report and again after still shows
@@ -91,18 +94,25 @@ same, they are two findings: a duplicate costs a person one `duplicate`, a
 false match could hide a defect behind another finding's decision.
 
 **The title.** Only case, spacing, quotation marks and backticks are evened
-out, and the sentence punctuation `. , ; : ! ?` where a space or the end of
-the title follows it. Everything else counts: "size < 0" and "size > 0",
-"C++", "C#" and "C", "x != 0" and "x = 0" are all different, and so are
-letters that differ only in a vowel sign or an accent.
+out, and the sentence punctuation `. , ; : ! ?`, word by word: in each word
+the punctuation at its end is left out, then its quotation marks and
+backticks, each step only where it leaves something. Everything else counts:
+"size < 0" and "size > 0", "C++", "C#" and "C", "x != 0" and "x = 0" are all
+different, and so are letters that differ only in a vowel sign or an accent.
+So are `','` and `';'`, `..` and `.`, a lone `!` and a lone `?`, two
+different unclosed quotation marks, and `"done."` and `"done"` (the dot is
+inside the quotes); `"done"`, `done.` and `Done` match.
 
-**The path.** Left out at the end: `:12`, `:12:3`, `:10-20`, `:1, 4-6`,
-`:L10-L20`; `#L7`, `#L10C1-L20C5`, `#L10,L20`, `#L10-L20,L30`; a trailing
-`:`; ` line 12` and ` (line 12)`; and `(12)`, `(12,3)` or `(10-20)` only
-straight after a file extension (`a.py(12)`). `./a.py` is `a.py`. A name that
-holds digits, a colon or a number in brackets is kept whole: `v2.py`,
-`a:b.py`, `notes (2)`, `report(2024)`. The one trade-off: `image:3` is read
-as `image` at line 3.
+**The path.** Left out at the end of any path: `:12`, `:12:3`, `:10-20`,
+`:1, 4-6`, `:L10-L20`; `#L7`, `#L10C1-L20C5`, `#L10,L20`, `#L10-L20,L30`; a
+trailing `:`. Left out only straight after a file extension with a letter in
+it: `(12)`, `(12,3)`, `(10-20)`, ` line 12` and ` (line 12)` (`a.py(12)`,
+`a.py line 12`). `./a.py` is `a.py`, and a path is put in Unicode's composed
+form. A name that holds digits, a colon or a number in brackets is kept
+whole: `v2.py`, `a:b.py`, `notes (2)`, `report(2024)`, `release-1.2(3)`,
+`report.2024(3)`, and `docs/assembly line 2`, which is not
+`docs/assembly line 3`. The one trade-off: `image:3` is read as `image` at
+line 3.
 
 **Where a repeat lands.** Each matching finding is taken as the one it
 repeats (a duplicate as its original). Then:
@@ -114,7 +124,9 @@ repeats (a duplicate as its original). Then:
   FOR-F3").
 
 "Most recently reported" is by key, the order findings were made in
-(`FOR-F12` after `FOR-F9`), never by a sighting or a decision. A sighting is
+(`FOR-F12` after `FOR-F9`), never by a sighting or a decision, and only the
+keys of findings that match count: an original reached through a duplicate
+is as recent as its newest matching duplicate, not as its own key. A sighting is
 counted, listed by `finding show` with its detail and evidence, and never
 changes a decision (a declined finding stays declined).
 

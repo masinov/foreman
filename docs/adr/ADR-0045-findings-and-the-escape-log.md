@@ -164,8 +164,10 @@ Claude's decisions):*
   event, whatever writes it, exactly once per event; the merges already
   recorded were filled in when migration 41 ran. A finding is fixed by any
   merge of its task later than its acceptance, compared as parsed times to
-  the microsecond. A task without a key gets no row. `tasks.merged_at` and
-  its trigger are gone.
+  the microsecond. A task without a key gets no row until it has one: when
+  the store gives keys to keyless tasks (after the migrations, in the same
+  upgrade, or at a later open), it records their merges then, once per
+  event (rule E, 2026-11-29). `tasks.merged_at` and its trigger are gone.
 
 Retention prunes run by run and event by event: a task whose history spans
 the cutoff keeps its newer runs and events and loses its older ones, as it
@@ -193,21 +195,36 @@ Claude's decisions; rule 4 replaces FOR-129's rule F):*
   findings.** A false match can hide a defect behind a declined finding; a
   missed one costs a duplicate, which a person marks. In a title only case,
   spacing, quotation marks and backticks are evened out, and the sentence
-  punctuation `. , ; : ! ?` where spacing or the end of the title follows it.
-  Every other character is kept: operators, `#`, `+`, `-`, `!=`, digits and
-  combining marks (the text is put in Unicode's composed form, which changes
-  no character). "size < 0" and "size > 0", "C++" and "C", "C#" and "C", and
-  "x != 0" and "x = 0" are different findings.
+  punctuation `. , ; : ! ?` at the end of a word. Every other character is
+  kept: operators, `#`, `+`, `-`, `!=`, digits and combining marks (the text
+  is put in Unicode's composed form, which changes no character). "size < 0"
+  and "size > 0", "C++" and "C", "C#" and "C", and "x != 0" and "x = 0" are
+  different findings.
+  *Amended 2026-11-29 (rule B, from the review of 5b148e8; Claude's
+  decision): word by word.* The composed, casefolded title is split on
+  spacing. In each word the sentence punctuation at its end is left out, and
+  only then its quotation marks and backticks; a step that would leave the
+  word empty is not taken, and the word keeps what it had before it. So
+  `','` and `';'`, `..` and `.`, a `!` and a `?` that stand alone, and two
+  different unclosed quotation marks all stay different. Removing the
+  quotation marks first made a quoted mark look like sentence punctuation.
+  `"done."` and `"done"` differ too (the dot is inside the quotes), which
+  costs only a duplicate; `"done"` and `done.` match.
 - **3. A line number is left out of a path only where it cannot be part of
   the name.** Left out at the end of a path: `:N` with ranges, lists, columns
   and `L` forms (`:12`, `:12:3`, `:10-20`, `:1, 4-6`, `:L10-L20`); `#LN` with
   the same (`#L7`, `#L10C1-L20C5`, `#L10,L20`, `#L10-L20,L30`); a trailing
-  `:`; a trailing ` line N` or ` (line N)`. `(N)`, `(N,M)` and `(N-M)` are
-  left out only directly after a file extension (`a.py(12)`): `notes (2)` and
-  `report(2024)` are names and stay. *Trade-off:* `image:3` is taken as the
-  file `image` at line 3. A name ending in a colon and digits is rare, and a
-  path written with its line is common; such a file's reports match each
+  `:`. `(N)`, `(N,M)`, `(N-M)`, ` line N` and ` (line N)` are left out only
+  directly after a file extension (`a.py(12)`, `a.py line 12`): `notes (2)`
+  and `report(2024)` are names and stay. *Trade-off:* `image:3` is taken as
+  the file `image` at line 3. A name ending in a colon and digits is rare, and
+  a path written with its line is common; such a file's reports match each
   other's, never another file's.
+  *Amended 2026-11-29 (rule C, from the review of 5b148e8; Claude's
+  decision):* an extension that lets them go has a letter in it, so
+  `release-1.2(3)` and `report.2024(3)` stay whole, as do
+  `docs/assembly line 2` and `docs/assembly line 3`, which are two paths.
+  `:N` is unchanged. Paths are put in Unicode's composed form, as titles are.
 - **4. Which match a repeat lands on.** Each match is resolved to the finding
   it repeats (a duplicate to its original). If any of those is open, open
   again or being fixed, the report is a sighting on the most recent of them.
@@ -217,11 +234,18 @@ Claude's decisions; rule 4 replaces FOR-129's rule F):*
   key's order (`FOR-F12` after `FOR-F9`), never by a sighting or a decision;
   a resolved finding is as recent as the newest match that resolves to it.
   So a defect that came back and was fixed again is not hidden behind an
-  older, declined report of it.
+  older, declined report of it. *(Rule A, 2026-11-29, from the review of
+  5b148e8: only the keys of findings that match the report count; the key of
+  an original that does not match it never does. The first build counted it,
+  so a defect that came back became a sighting on an unrelated declined
+  finding.)*
 - **6. A title is one line.** Reporting turns line breaks and other control
-  characters into single spaces, on every surface, and refuses a title left
-  empty. A finding's text never adds a criterion of its own to the task it is
-  accepted into, or breaks that list apart.
+  characters into single spaces, on every surface, and refuses a title with
+  nothing visible in it: only spacing, control and format characters (rule D,
+  2026-11-29: a zero-width space, a byte order mark or a direction mark
+  alone is refused; a format character inside a visible title is kept). A
+  finding's text never adds a criterion of its own to the task it is accepted
+  into, or breaks that list apart.
 - **A task may file at most `max_filings_per_task`** (default 10) findings and
   tasks by signal, counted over all its runs, so a retry or a loop gets no
   fresh allowance. A sighting does not count. Past the limit a filing is
