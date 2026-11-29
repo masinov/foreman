@@ -343,6 +343,36 @@ class TaskStore(StoreBase):
                         "UPDATE tasks SET task_key = ? WHERE id = ?",
                         (self._next_task_key(project_id), row["id"]),
                     )
+            self._record_merges_of_keyed_tasks()
+
+    def _record_merges_of_keyed_tasks(self) -> None:
+        """Record the merges of tasks that had no key when their merge was recorded.
+
+        ``task_merges`` names a task by its key (ADR-0045 rule 5), so a merge
+        of a keyless task gets no row from the trigger or from migration 41's
+        fill-in; once the task has a key, its merges are recorded here, in the
+        caller's transaction, once per event.
+        """
+
+        if self._connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'task_merges'"
+        ).fetchone() is None:
+            return
+        self._connection.execute(
+            """
+            INSERT INTO task_merges
+                (event_id, project_id, task_key, merged_at, sha, target_before)
+            SELECT e.id, t.project_id, t.task_key, e.timestamp,
+                   CASE WHEN json_valid(e.payload_json)
+                        THEN json_extract(e.payload_json, '$.sha') END,
+                   CASE WHEN json_valid(e.payload_json)
+                        THEN json_extract(e.payload_json, '$.target_before') END
+            FROM events e JOIN tasks t ON t.id = e.task_id
+            WHERE e.event_type = 'engine.merge' AND t.task_key <> ''
+              AND NOT EXISTS (SELECT 1 FROM task_merges m WHERE m.event_id = e.id)
+            ORDER BY e.rowid
+            """
+        )
 
     @retried_on_lock
     def claim_answered_question(self, task_id: str, waiting_reason: str) -> bool:

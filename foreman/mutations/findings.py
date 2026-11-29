@@ -7,7 +7,9 @@ the manager (a session's command or a proposal) and another system are
 refused here, whatever surface they came through.
 
 Each operation is one transaction: accepting several findings into a new
-task makes the task and every decision, or nothing.
+task makes the task and every decision, or nothing. Accepting always makes a
+new task: findings are never attached to a task somebody else wrote
+(ADR-0045 section 3, rule 1).
 """
 
 from __future__ import annotations
@@ -23,20 +25,24 @@ from ..domain.findings import (
     DECLINED,
     FINDING_SOURCES,
     FIXED,
-    RESOLVED_STATES,
+    OPEN,
+    OPEN_AGAIN,
     SEVERITIES,
     STATE_WORDS,
     UNDECIDED_STATES,
     Finding,
     criteria_for,
     description_for,
+    has_visible,
+    key_number,
     match_key,
+    one_line,
 )
 from ..domain.models import Event, Project, Task
 from .base import MutationBase, MutationError
 
-#: Task statuses a finding can be attached to (with no step ever run): work not started.
-_NOT_STARTED_STATUSES: frozenset[str] = frozenset({"triage", "todo"})
+#: States a repeat is a sighting on whenever a match is in one (rule 4).
+_STANDING_STATES: frozenset[str] = frozenset({OPEN, OPEN_AGAIN, BEING_FIXED})
 
 #: Surfaces that are never a person, whatever role they carry.
 _NOT_A_PERSON_VIA: frozenset[str] = frozenset({"engine", "policy"})
@@ -57,11 +63,10 @@ class ReportedFinding:
 
 @dataclass(frozen=True)
 class AcceptedFindings:
-    """Findings accepted into one task, and whether that task was made for them."""
+    """Findings accepted into the one new task made for them."""
 
     task: Task
     findings: tuple[Finding, ...]
-    created_task: bool
 
 
 class FindingMutations(MutationBase):
@@ -111,20 +116,20 @@ class FindingMutations(MutationBase):
     ) -> ReportedFinding:
         """Record a finding, or a sighting of one already there (ADR-0045 section 4).
 
-        An exact repeat (same project, path without its line, title evened
-        out) is a sighting on a matching finding that still stands (each
-        match taken as the finding it repeats; see ``_repeated``). A sighting
-        never changes a decision. Only when every match is fixed or closed
-        by hand is the report a new finding, naming the newest of them as
-        the one that came back.
+        A title is one line: line breaks and other control characters become
+        single spaces, and a title left empty is refused (rule 6), so a
+        finding's text never adds a criterion to the task it is accepted
+        into. An exact repeat (same project, path without its line, title
+        evened out) is a sighting or a finding that came back, as
+        ``_repeated`` decides (rule 4). A sighting never changes a decision.
 
         ``found_task`` is the task it was found at, recorded by its key; a
         run given with it must be one of that task's.
         """
 
-        clean_title = (title or "").strip()
-        if not clean_title:
-            raise MutationError("A finding needs a title.")
+        clean_title = one_line(title)
+        if not has_visible(clean_title):
+            raise MutationError("A finding needs a title with something visible in it.")
         clean_severity = _severity(severity)
         person = self.acting_as_person()
         source = source or ("person" if person else "agent")
@@ -201,37 +206,48 @@ class FindingMutations(MutationBase):
         return ReportedFinding(finding=finding, came_back=came_back)
 
     def _repeated(self, project_id: str, key: str) -> tuple[Finding | None, bool]:
-        """The finding an exact repeat lands on, and whether it still stands (rule F).
+        """The finding an exact repeat lands on, and whether it is a sighting (rule 4).
 
-        Every match is taken as the finding it repeats. When any of them is
-        neither fixed nor closed by hand, the repeat is a sighting on it:
-        open (or open again) and being fixed before declined, then the
-        newest. Only when all of them are fixed or closed by hand is it a new
-        finding, which names the newest of them. ``(None, False)``: no match.
+        Each match is resolved to the finding it repeats (a duplicate to its
+        original). A finding is as recent as the newest match that resolves
+        to it, by when that match was made: its key's order, never a
+        sighting or a decision, and never by the key of an original that does
+        not itself match.
+
+        - If any is open, open again or being fixed, the report is a sighting
+          on the most recent of those.
+        - Otherwise the most recent decides: declined, a sighting on it;
+          fixed or closed by hand, a new finding that names it (it came back).
+
+        ``(None, False)``: no match.
         """
 
         matches = self.store.findings_matching(project_id, key)
         if not matches:
             return None, False
-        originals: dict[str, Finding] = {}
-        missing = [m.duplicate_of for m in matches if m.decision == "duplicate" and m.duplicate_of]
-        found = self.store.findings_by_ids(missing) if missing else {}
+        wanted = [m.duplicate_of for m in matches if m.decision == "duplicate" and m.duplicate_of]
+        found = self.store.findings_by_ids(wanted) if wanted else {}
+        resolved: dict[str, Finding] = {}
+        recency: dict[str, int] = {}
         for match in matches:
             original = found.get(match.duplicate_of or "") if match.decision == "duplicate" else None
             chosen = original or match
-            originals.setdefault(chosen.id, chosen)
-        candidates = list(originals.values())
+            resolved.setdefault(chosen.id, chosen)
+            # Only a key of a finding that matches the report counts (rule A):
+            # an original that does not match is as recent as its newest match.
+            made = key_number(match.finding_key)
+            recency[chosen.id] = max(recency.get(chosen.id, 0), made)
+        candidates = list(resolved.values())
         states = self.store.finding_states(candidates)
 
-        def newest_first(finding: Finding) -> tuple[str, str]:
-            return (finding.created_at, finding.finding_key)
+        def most_recent(pool: list[Finding]) -> Finding:
+            return max(pool, key=lambda f: (recency[f.id], key_number(f.finding_key), f.created_at))
 
-        standing = [f for f in candidates if states[f.id] not in RESOLVED_STATES]
+        standing = [f for f in candidates if states[f.id] in _STANDING_STATES]
         if standing:
-            undeclined = [f for f in standing if states[f.id] != DECLINED]
-            pool = undeclined or standing
-            return max(pool, key=newest_first), True
-        return max(candidates, key=newest_first), False
+            return most_recent(standing), True
+        latest = most_recent(candidates)
+        return latest, states[latest.id] == DECLINED
 
     def _check_found_at(
         self, project: Project, task: Task | None, run_id: str | None
@@ -282,24 +298,22 @@ class FindingMutations(MutationBase):
         self,
         findings: Sequence[Finding],
         *,
-        task: Task | None = None,
         title: str | None = None,
         labels: object = None,
     ) -> AcceptedFindings:
-        """Accept findings of one project into one new ``fix`` task, or one that has not started.
+        """Accept findings of one project into one new ``fix`` task.
 
         All or none: a refusal of any finding leaves no task and no
-        decision. A new task is already accepted (ADR-0028), names its
+        decision. The new task is already accepted (ADR-0028), names its
         findings, and has, per finding, the criteria that the defect no
         longer occurs and that a check failing without the fix passes with
-        it. ``title`` and ``labels`` are for a new task only.
+        it.
 
-        ``task`` is a task in ``triage`` or ``todo`` that has never run a
-        step and no engine holds (rule B). It is read again and checked
-        inside the transaction, never trusted from the caller's copy, and in
-        the same transaction its description names each finding and its
-        criteria gain each finding's, exactly as a new task's would: its
-        agents are told what they now have to fix.
+        Findings are never attached to an existing task (rule 1): the text
+        copied into a task somebody else wrote was lost by a save from an
+        older copy, could skip its planner, and merged its plain criteria
+        into one. There is no parameter for it; attaching is to be designed
+        again without copying text.
         """
 
         self._require_person("accept")
@@ -313,12 +327,6 @@ class FindingMutations(MutationBase):
         project_id = findings[0].project_id
         if any(finding.project_id != project_id for finding in findings):
             raise MutationError("Findings accepted together must belong to one project.")
-        if task is not None:
-            if title or labels:
-                raise MutationError(
-                    "A title and labels are for a new task; edit an existing task with "
-                    "`foreman task edit`."
-                )
         project = self.store.get_project(project_id)
         if project is None:
             raise MutationError(f"Project not found: {project_id}")
@@ -329,39 +337,18 @@ class FindingMutations(MutationBase):
             states = self.store.finding_states(list(findings))
             for finding in findings:
                 self._require_decidable(finding, states[finding.id], "accepted")
-            created = task is None
-            ordered = sorted(findings, key=lambda f: (f.created_at, f.finding_key))
-            if task is None:
-                filed = self.file_task(
-                    project,
-                    title=(title or "").strip() or _fix_title(ordered),
-                    task_type="fix",
-                    description=description_for(ordered),
-                    acceptance_criteria=criteria_for(ordered),
-                    labels=labels,
-                    created_by=self.actor or "human",
-                    accept=True,
-                    event_payload={"findings": [f.finding_key for f in ordered]},
-                )
-                task = filed.task
-            else:
-                task = self._attachable(task, project_id)
-                description = "\n\n".join(
-                    part for part in ((task.description or "").strip(), description_for(ordered)) if part
-                )
-                criteria = "\n".join(
-                    part
-                    for part in ((task.acceptance_criteria or "").strip(), criteria_for(ordered))
-                    if part
-                )
-                self.store.set_task_findings_text(task.id, description, criteria)
-                task.description, task.acceptance_criteria = description, criteria
-                self._audit(
-                    task,
-                    "human.findings_attached",
-                    step="findings",
-                    findings=[f.finding_key for f in ordered],
-                )
+            ordered = sorted(findings, key=lambda f: (key_number(f.finding_key), f.created_at))
+            task = self.file_task(
+                project,
+                title=(title or "").strip() or _fix_title(ordered),
+                task_type="fix",
+                description=description_for(ordered),
+                acceptance_criteria=criteria_for(ordered),
+                labels=labels,
+                created_by=self.actor or "human",
+                accept=True,
+                event_payload={"findings": [f.finding_key for f in ordered]},
+            ).task
             now = self._now().isoformat()
             for finding in findings:
                 previous_task = finding.task_key if finding.decision == "accepted" else None
@@ -376,10 +363,10 @@ class FindingMutations(MutationBase):
                     finding,
                     "finding.accepted",
                     task_key=task.task_key,
-                    new_task=True if created else None,
+                    new_task=True,
                     previous_task_key=previous_task,
                 )
-        return AcceptedFindings(task=task, findings=tuple(findings), created_task=created)
+        return AcceptedFindings(task=task, findings=tuple(findings))
 
     def mark_duplicate(self, finding: Finding, of: Finding) -> Finding:
         """Mark ``finding`` as a repeat of ``of`` (ADR-0045 section 3's chain rule).
@@ -492,23 +479,6 @@ class FindingMutations(MutationBase):
         return finding
 
     # ── shared ───────────────────────────────────────────────────────────
-
-    def _attachable(self, task: Task, project_id: str) -> Task:
-        """The task findings are attached to, read again and checked now (rule B)."""
-
-        name = task.task_key or task.id
-        fresh = self.store.task_by_key(task.project_id, task.task_key) if task.task_key else None
-        if fresh is None or fresh.id != task.id:
-            raise MutationError(f"Task {name} no longer exists; accept the findings into a new task.")
-        if fresh.project_id != project_id:
-            raise MutationError(f"Task {name} belongs to another project.")
-        if fresh.status not in _NOT_STARTED_STATUSES or self.store.task_has_started(fresh.id):
-            raise MutationError(
-                f"Task {name} has started ({fresh.status}); findings are attached only to a "
-                "task that has not started, so its agents are told of them. Accept them into "
-                "a new task instead."
-            )
-        return fresh
 
     def _require_decidable(self, finding: Finding, state: str, verb: str) -> None:
         """Refuse a decision on a finding that already has one standing."""

@@ -229,9 +229,13 @@ All entities live in SQLite (`foreman/store.py` is the only data-access layer).
 - **Finding** — something believed to be wrong (ADR-0045): `finding_key`
   (`FOR-F12`), `title`, `detail`, `severity` (`S1`–`S4`), `evidence`, `path`,
   `source`, who reported it and the task, run and commit it was found at, and
-  a person's decision (`accepted` into a task, `duplicate` of a finding,
+  a person's decision (`accepted` into a new task, `duplicate` of a finding,
   `declined`). Its state is worked out, not stored
   ([Findings](guide/findings.md)). Its events carry `finding_id`.
+- **Task merge** — one row of `task_merges` per `engine.merge` event (ADR-0045
+  rule 5): the project, the task's key, the time, the merge commit and the
+  default branch's commit before it. Kept for good: retention and deleting
+  the task or its sprint leave it.
 
 ---
 
@@ -425,18 +429,19 @@ foreman finding add <project-id> --title T --severity S1..S4 [--detail D] \
 foreman finding list <project-id> [--state STATE ...] [--severity S ...] \
     [--query TEXT] [--limit N] [--offset N] [--json]
 foreman finding show <finding> [--project P] [--json]   # with its sightings
-foreman finding accept <finding>... [--task TASK] [--title T] [--label NAME ...]
+foreman finding accept <finding>... [--title T] [--label NAME ...]
 foreman finding decline <finding> --reason TEXT
 foreman finding duplicate <finding> --of <finding>
 foreman finding severity <finding> S1..S4
 foreman finding undo <finding>       # the task it was accepted into is left alone
 ```
 
-`accept` makes one accepted `fix` task in the backlog for all the findings
-named, or attaches them to a task that has not started (`--task`: `triage` or
-`todo`, never run, not reopened), naming them in its description and
-criteria; all or none. A finding links a task by its key, and only a merge
-after the acceptance fixes it.
+`accept` always makes one new accepted `fix` task in the backlog for all the
+findings named, with their criteria; all or none. Findings are never attached
+to an existing task (ADR-0045 rule 1): there is no `--task`, and naming a task
+is refused on every surface. A title is one line (line breaks become spaces).
+A finding links a task by its key, and any merge of that task after the
+acceptance fixes it.
 
 `foreman task answer <task> --option <n> | --text <words>` answers the question
 an agent asked ([Asking a person](#asking-a-person-the-ask-outcome)). `task
@@ -2175,11 +2180,12 @@ History hygiene: when `event_retention_days` is set, the orchestrator prunes old
 `events` rows on startup (emitting `engine.event_pruned`), but **preserves**
 events for `blocked` and `in_progress` tasks regardless of age, a sprint's own
 events, and a finding's events (they have no run or task and are its only
-history, ADR-0045). A task's history is otherwise pruned whole: the time it
-last merged is kept on the task (`merged_at`, set whenever an `engine.merge`
-is recorded), which is all a finding's state needs, so `foreman outcomes`
-never counts a task whose develop and review runs are gone but whose merge
-stayed.
+history, ADR-0045). Otherwise a task's history is pruned run by run and event
+by event: a task whose history spans the cutoff keeps its newer runs and
+events and loses the older ones, and `foreman outcomes` counts what is left.
+Every merge of a task is kept for good in `task_merges` (written by a trigger
+with each `engine.merge` event), which retention never touches, so a
+finding's state does not change when the merge's event is pruned.
 
 ---
 
@@ -2200,8 +2206,7 @@ Events are the append-only truth of what happened. Families:
 - **`finding.*`** (ADR-0045; on `finding_id`, with no run, task or sprint,
   never pruned) — `reported`, `sighted` (an exact repeat), `severity_corrected`
   (both values), `accepted`, `marked_duplicate`, `duplicate_moved`,
-  `declined`, `decision_undone`. Each names `via` and `by`. Attaching
-  findings to an existing task also records `human.findings_attached` on it.
+  `declined`, `decision_undone`. Each names `via` and `by`.
 - **`workflow.*`** — `step_started`, `step_completed`, `transition`,
   `model_selected`, `paused`, `resumed`, `loop_limit`, `step_visit_reset`,
   `no_transition`, `autonomous_contract_missing`.
@@ -2278,7 +2283,7 @@ Recent migrations:
 | 16 | `tasks.worktree_path` (the Foreman-owned checkout a task runs in) |
 | 17 | `api_tokens` + unique `token_hash` index; `tasks.source_system`/`source_ref`/`source_url`/`reporter` + `(project_id, source_system, source_ref)` index (intake, §25) |
 | 22 | `proposals` + `(project_id, created_at)` and `turn_id` indexes (the manager's proposals, ADR-0022) |
-| 41 | `findings` + indexes, `projects.finding_key_seq`, `events.finding_id`, `tasks.merged_at` + the trigger that sets it on `engine.merge` (findings, ADR-0045) |
+| 41 | `findings` + indexes (one by the task a finding was found at), `projects.finding_key_seq`, `events.finding_id`, `task_merges` + the triggers that write a row for each `engine.merge` event, filled in from the merges already recorded (findings, ADR-0045) |
 
 ---
 

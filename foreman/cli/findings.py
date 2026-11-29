@@ -259,14 +259,9 @@ def handle_finding_accept(args: argparse.Namespace) -> int:
             if finding is None:
                 return 1
             findings.append(finding)
-        task = None
-        if args.task:
-            task = resolve_task_or_print(store, args.task, project_id=findings[0].project_id)
-            if task is None:
-                return 1
         try:
             accepted = cli_mutations(store).accept_findings(
-                findings, task=task, title=args.title, labels=args.label
+                findings, title=args.title, labels=args.label
             )
         except MutationError as exc:
             print(str(exc), file=sys.stderr)
@@ -282,14 +277,12 @@ def handle_finding_accept(args: argparse.Namespace) -> int:
                     "title": accepted.task.title,
                     "status": accepted.task.status,
                 },
-                "created_task": accepted.created_task,
                 "findings": payloads,
             }
         )
         return 0
-    verb = "into a new fix task, accepted in the backlog" if accepted.created_task else "into"
     print_lines(
-        f"Accepted {len(payloads)} finding(s) {verb}",
+        f"Accepted {len(payloads)} finding(s) into a new fix task, accepted in the backlog",
         f"Task: {accepted.task.task_key} | {accepted.task.title} | {accepted.task.id}",
         *(f"  {_summary(payload)}" for payload in payloads),
     )
@@ -431,13 +424,12 @@ def register_finding(subparsers: argparse._SubParsersAction) -> None:
 
     accept = commands.add_parser(
         "accept",
-        help="Accept findings into one new fix task in the backlog, or into an unfinished task.",
+        help="Accept findings into one new fix task, accepted in the backlog.",
     )
     accept.add_argument("findings", nargs="+", metavar="FINDING", help="Findings, by id or key.")
     accept.add_argument(
         "--project", help="The project the keys belong to, when several projects have them."
     )
-    accept.add_argument("--task", help="An unfinished task to attach them to, by id or key.")
     accept.add_argument("--title", help="The new task's title (default: from the findings).")
     accept.add_argument(
         "--label",

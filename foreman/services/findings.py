@@ -366,7 +366,6 @@ class FindingService(Service):
         project_id: str,
         *,
         findings: Sequence[str],
-        task: str | None = None,
         title: str | None = None,
         labels: Sequence[str] | None = None,
         requested_by: str | None = None,
@@ -375,10 +374,9 @@ class FindingService(Service):
         if not findings:
             raise InvalidRequestError("'findings' must name at least one finding.", field="findings")
         chosen = [self._finding(ref, project_id) for ref in findings]
-        into = self._task_in(project_id, task) if task else None
         try:
             accepted = self._mutations(requested_by).accept_findings(
-                chosen, task=into, title=title, labels=list(labels or []) or None
+                chosen, title=title, labels=list(labels or []) or None
             )
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
@@ -389,7 +387,6 @@ class FindingService(Service):
                 "title": accepted.task.title,
                 "status": accepted.task.status,
             },
-            "created_task": accepted.created_task,
             "findings": [self._decided(finding) for finding in accepted.findings],
         }
 
