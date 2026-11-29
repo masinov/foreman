@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from foreman.repo.git import (
     GitError,
@@ -288,6 +290,239 @@ class GitHelperTests(unittest.TestCase):
         shutil.rmtree(self.repo / ".git" / "logs" / "refs" / "heads", ignore_errors=True)
 
         self.assertEqual(self._leaked(seen), (other,))
+
+
+class LeakEvidenceTests(unittest.TestCase):
+    """FOR-133: a commit on both branches is the default branch's own only with
+    evidence that the default branch had it first (the first five tests are the
+    review's reproductions of FOR-118's misses)."""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.repo = Path(self._temp.name) / "repo"
+        self.repo.mkdir()
+        self.clock: int | None = None
+        self.git("init", "-q")
+        self.git("symbolic-ref", "HEAD", "refs/heads/main")
+        self.git("config", "user.email", "t@example.com")
+        self.git("config", "user.name", "T")
+        self.commit("README", "r\n", "chore: first")
+        self.seen = head_sha(self.repo, "refs/heads/main")
+        self.git("checkout", "-q", "-b", "feat/a")
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        env = dict(os.environ)
+        if self.clock is not None:
+            # The reflog's time is the committer's: this fixes both.
+            env["GIT_COMMITTER_DATE"] = f"@{self.clock} +0000"
+            env["GIT_AUTHOR_DATE"] = f"@{self.clock} +0000"
+        return subprocess.run(
+            ["git", *args], cwd=cwd or self.repo, check=True, capture_output=True, text=True,
+            env=env,
+        ).stdout.strip()
+
+    def at(self, moment: int) -> None:
+        self.clock = 1_900_000_000 + moment
+
+    def commit(self, name: str, text: str, message: str, cwd: Path | None = None) -> str:
+        where = cwd or self.repo
+        (where / name).write_text(text)
+        self.git("add", name, cwd=where)
+        self.git("commit", "-q", "-m", message, cwd=where)
+        return self.git("rev-parse", "HEAD", cwd=where)
+
+    def main_tree(self) -> Path:
+        """main checked out in a worktree of its own, as an operator's checkout."""
+
+        tree = Path(self._temp.name) / "main-tree"
+        self.git("worktree", "add", "-q", str(tree), "main")
+        return tree
+
+    def leaked(self, branch: str = "feat/a") -> tuple[str, ...]:
+        return task_commits_on_default_branch(
+            str(self.repo), task_branch=branch, default_branch="main",
+            default_shas_seen=(self.seen,),
+        )
+
+    # ── the review's reproductions ───────────────────────────────────────
+
+    def test_control_an_ordinary_leak_is_found(self) -> None:
+        own = self.commit("a.py", "1\n", "feat: a")
+        self.git("update-ref", "refs/heads/main", own)
+        self.assertEqual(self.leaked(), (own,))
+
+    def test_n1_a_commit_message_that_says_fast_forward_hides_a_leak(self) -> None:
+        own = self.commit("a.py", "1\n", "fix: fast-forward the queue")
+        self.git("update-ref", "refs/heads/main", own)
+        self.assertEqual(self.leaked(), (own,))
+
+    def test_n2_a_leak_made_on_another_branch_then_reset_onto(self) -> None:
+        self.git("checkout", "-q", "-b", "scratch")
+        own = self.commit("a.py", "1\n", "feat: a")
+        self.git("checkout", "-q", "feat/a")
+        self.git("reset", "-q", "--hard", "scratch")
+        self.git("update-ref", "refs/heads/main", own)
+        self.assertEqual(self.leaked(), (own,))
+
+    def test_n3_a_leak_made_on_another_branch_then_fast_forwarded_to(self) -> None:
+        self.git("checkout", "-q", "-b", "scratch")
+        own = self.commit("a.py", "1\n", "feat: a")
+        self.git("checkout", "-q", "feat/a")
+        self.git("merge", "-q", "--ff-only", "scratch")
+        self.git("update-ref", "refs/heads/main", own)
+        self.assertEqual(self.leaked(), (own,))
+
+    def test_n4_the_task_branch_deleted_and_made_again(self) -> None:
+        own = self.commit("a.py", "1\n", "feat: a")
+        self.git("checkout", "-q", "--detach")
+        self.git("branch", "-q", "-D", "feat/a")
+        self.git("checkout", "-q", "-b", "feat/a")
+        self.git("update-ref", "refs/heads/main", own)
+        self.assertEqual(self.leaked(), (own,))
+
+    # ── words in a reflog entry decide nothing ───────────────────────────
+
+    def test_commit_messages_that_read_like_operations_hide_no_leak(self) -> None:
+        for message in (
+            "fix: fast-forward the queue",
+            "reset: the cache",
+            "rebase finished: refs/heads/feat/a onto main",
+            "merge main: Fast-forward",
+            "branch: Created from main",
+        ):
+            with self.subTest(message):
+                own = self.commit("a.py", message + "\n", message)
+                self.git("update-ref", "refs/heads/main", own)
+                self.assertIn(own, self.leaked())
+                self.seen = own
+
+    def test_branch_names_that_read_like_operations_hide_no_leak(self) -> None:
+        for name in ("fast-forward", "reset", "rebase", "Fast-forward"):
+            with self.subTest(name):
+                self.git("checkout", "-q", "-b", name)
+                own = self.commit("a.py", name + "\n", "feat: a")
+                self.git("checkout", "-q", "feat/a")
+                self.git("merge", "-q", "--no-edit", name)
+                self.git("update-ref", "refs/heads/main", own)
+                self.assertEqual(self.leaked(), (own,))
+                self.seen = own
+
+    def test_a_task_branch_whose_name_reads_like_an_operation_is_judged_the_same(self) -> None:
+        self.git("checkout", "-q", "-b", "fix/fast-forward-reset-rebase")
+        own = self.commit("a.py", "1\n", "feat: a")
+        self.git("update-ref", "refs/heads/main", own)
+        self.assertEqual(self.leaked("fix/fast-forward-reset-rebase"), (own,))
+
+    # ── several commits at a time ────────────────────────────────────────
+
+    def test_the_tasks_commits_rebased_several_at_once_then_leaked(self) -> None:
+        self.commit("a.py", "1\n", "feat: a")
+        self.commit("b.py", "2\n", "feat: b")
+        other = self.commit("other.py", "3\n", "chore: main moves", cwd=self.main_tree())
+        self.git("rebase", "-q", "main")
+        rebased = self.git("rev-list", "feat/a", "^main").split()
+        self.assertEqual(len(rebased), 2)
+        self.git("update-ref", "refs/heads/main", "feat/a")
+
+        leaked = self.leaked()
+        self.assertEqual(set(leaked), set(rebased))
+        self.assertNotIn(other, leaked)
+
+    def _upstream_of_three(self) -> tuple[str, str]:
+        self.git("checkout", "-q", "-b", "upstream", "main")
+        self.at(0)
+        first = self.commit("one.py", "1\n", "feat: one")
+        middle = self.commit("two.py", "2\n", "feat: two")
+        self.commit("three.py", "3\n", "feat: three")
+        self.git("checkout", "-q", "feat/a")
+        return first, middle
+
+    def test_the_task_branch_moved_onto_the_middle_of_one_update_of_the_default_branch(
+        self,
+    ) -> None:
+        first, middle = self._upstream_of_three()
+        # main gains all three in one update, and the task moves to the middle later.
+        self.at(10)
+        self.git("update-ref", "refs/heads/main", "upstream")
+        self.at(20)
+        self.git("reset", "-q", "--hard", middle)
+        self.assertEqual(self.leaked(), ())
+        self.git("merge-base", "--is-ancestor", first, "feat/a")
+
+    def test_the_task_branch_had_the_middle_before_the_default_branch_did(self) -> None:
+        first, middle = self._upstream_of_three()
+        self.at(10)
+        self.git("reset", "-q", "--hard", middle)
+        self.at(20)
+        self.git("update-ref", "refs/heads/main", "upstream")
+        self.assertEqual(set(self.leaked()), {first, middle})
+
+    # ── ties ─────────────────────────────────────────────────────────────
+
+    def test_a_tie_with_the_commit_made_on_the_task_branch_is_the_tasks(self) -> None:
+        self.at(0)
+        own = self.commit("a.py", "1\n", "feat: a")
+        self.git("update-ref", "refs/heads/main", own)
+        self.assertEqual(self.leaked(), (own,))
+
+    def test_a_tie_with_the_commit_made_elsewhere_is_the_default_branchs(self) -> None:
+        tree = self.main_tree()
+        self.at(0)
+        committed = self.commit("other.py", "1\n", "chore: main moves", cwd=tree)
+        self.git("merge", "-q", "--ff-only", "main")
+        self.assertEqual(self.leaked(), ())
+
+        # Pushed to main from a detached checkout, and merged in the same second.
+        self.git("checkout", "-q", "--detach", cwd=tree)
+        pushed = self.commit("more.py", "2\n", "chore: main moves again", cwd=tree)
+        self.git("update-ref", "refs/heads/main", pushed, cwd=tree)
+        self.git("merge", "-q", "--no-edit", "main")
+        self.assertEqual(self.leaked(), ())
+        self.git("merge-base", "--is-ancestor", committed, "feat/a")
+
+    def test_without_a_tie_the_earlier_branch_had_it(self) -> None:
+        self.git("checkout", "-q", "-b", "scratch")
+        self.at(0)
+        own = self.commit("a.py", "1\n", "feat: a")
+        self.git("checkout", "-q", "feat/a")
+        self.at(5)
+        self.git("update-ref", "refs/heads/main", own)
+        self.at(10)
+        # Made in the task's worktree, but main had it first.
+        self.git("merge", "-q", "--ff-only", "main")
+        self.assertEqual(self.leaked(), ())
+
+    # ── no evidence ──────────────────────────────────────────────────────
+
+    def _merge_main_after_it_moved(self) -> str:
+        other = self.commit("other.py", "1\n", "chore: main moves", cwd=self.main_tree())
+        self.git("merge", "-q", "--ff-only", "main")
+        self.assertEqual(self.leaked(), ())
+        return other
+
+    def test_a_missing_reflog_on_the_default_branch_is_no_evidence(self) -> None:
+        other = self._merge_main_after_it_moved()
+        (self.repo / ".git" / "logs" / "refs" / "heads" / "main").unlink()
+        self.assertEqual(self.leaked(), (other,))
+
+    def test_a_missing_reflog_on_the_task_branch_is_no_evidence(self) -> None:
+        other = self._merge_main_after_it_moved()
+        (self.repo / ".git" / "logs" / "refs" / "heads" / "feat" / "a").unlink()
+        self.assertEqual(self.leaked(), (other,))
+
+    def test_a_cut_off_reflog_on_the_default_branch_is_no_evidence(self) -> None:
+        other = self._merge_main_after_it_moved()
+        # Drop the oldest entry, the one at the seen commit.
+        self.git("reflog", "delete", "main@{1}")
+        self.assertEqual(self.leaked(), (other,))
+
+    def test_a_git_error_is_no_evidence(self) -> None:
+        other = self._merge_main_after_it_moved()
+        with mock.patch(
+            "foreman.repo.git._first_had", return_value=None
+        ):
+            self.assertEqual(self.leaked(), (other,))
 
 
 if __name__ == "__main__":

@@ -724,6 +724,66 @@ class BranchAndMergeTests(OrchestratorTestCase):
             # The operator's commit is main's own, not blamed on the task.
             self.assertNotIn(landed[0], commits)
 
+    def test_a_leak_whose_commit_message_says_fast_forward_blocks_the_task(self) -> None:
+        """FOR-133 (n1): a commit message is never read as the operation that made it."""
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            own: list[str] = []
+
+            def developer(*, task: Task, prompt: str, carried_output: str | None):
+                tree = self.work_dir(task, repo_path)
+                (tree / "ready.txt").write_text("ok\n")
+                self.commit_all(tree, "fix: fast-forward the queue")
+                own.append(self.git(tree, "rev-parse", "HEAD").stdout.strip())
+                self.git(tree, "update-ref", "refs/heads/main", "HEAD")
+                return AgentExecutionResult(outcome="done", detail="Implemented.")
+
+            orchestrator, executor, _ = self._run_with_developer(store, project, developer)
+
+            stored = store.get_task(task.id)
+            self.assertEqual(stored.status, "blocked")
+            self.assertIn("before the merge step", stored.blocked_reason)
+            self.assertEqual(executor.call_counts.get("code_reviewer", 0), 0)
+            violations = self._branch_violations(store, task.id)
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].payload["commits"], own)
+
+    def test_merging_a_default_branch_that_moved_is_not_blocked_whatever_its_messages_say(
+        self,
+    ) -> None:
+        """FOR-133: main moves during the step, in the same second, and the agent merges it."""
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            landed: list[str] = []
+
+            def developer(*, task: Task, prompt: str, carried_output: str | None):
+                tree = self.work_dir(task, repo_path)
+                (tree / "ready.txt").write_text("ok\n")
+                self.commit_all(tree, "fix: reset: rebase the fast-forward queue")
+                landed.append(self._operator_commit_on_main(repo_path, "operator.txt"))
+                self.git(tree, "merge", "-q", "--no-edit", "main")
+                landed.append(self._operator_commit_on_main(repo_path, "operator2.txt"))
+                self.git(tree, "merge", "-q", "--no-edit", "main")
+                return AgentExecutionResult(outcome="done", detail="Implemented.")
+
+            self._run_with_developer(store, project, developer)
+
+            branch = store.get_task(task.id).branch_name
+            for sha in landed:
+                self.git(repo_path, "merge-base", "--is-ancestor", sha, branch)
+            self.assertEqual(self._branch_violations(store, task.id), [])
+            self.assertNotIn("before the merge step", store.get_task(task.id).blocked_reason or "")
+
     def test_commits_a_refresh_brought_in_from_the_default_branch_are_not_the_tasks_own(self) -> None:
         from foreman.repo.git import head_sha, task_commits_on_default_branch
 
