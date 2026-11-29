@@ -61,26 +61,29 @@ def account_for_step_start(
     *,
     roles: dict[str, RoleDefinition] | None = None,
     workflows: dict[str, WorkflowDefinition] | None = None,
-    freeze: bool = True,
+    step_ended: bool = False,
 ) -> StartAccount | None:
     """Run the checks of the step whose start is stored on ``task``, then drop the start.
 
     ``None`` when the task has no stored start. ``task`` is changed in place
     (its frozen files, its start): the caller saves it, and records what is
-    returned. The start is kept when a check could not run. ``freeze=False`` is for a
+    returned. The start is kept when a check could not run. ``step_ended`` is for a
     step that ended and was refused (its plan, a leak): it froze nothing, as when
-    the engine blocks it before the freeze. The definitions
-    given are the engine's own; otherwise they are the project's.
+    the engine blocks it before the freeze, and the reason says it ended, not
+    that it was cut off. The definitions given are the engine's own; otherwise
+    they are the project's, read here, so that a definition that does not load
+    is a check that could not run.
     """
 
     step = task.step_start_step
     if step is None or task.step_start_head is None:
         return None
+    how = "ended and was refused" if step_ended else "was cut off"
     try:
-        return _account(store, project, task, step, roles, workflows, freeze)
+        return _account(store, project, task, step, roles, workflows, not step_ended, how)
     except Exception as exc:  # noqa: BLE001 - whatever stops a check is a block, not a pass
         reason = (
-            f"Step {step!r} was cut off and {UNCHECKED_WORDS} ({exc}); "
+            f"Step {step!r} {how} and {UNCHECKED_WORDS} ({exc}); "
             "the task is blocked until it can be. Unblocking tries the check again and, "
             "if it still cannot run, accepts the range unchecked."
         )
@@ -99,6 +102,7 @@ def _account(
     roles: dict[str, RoleDefinition] | None,
     workflows: dict[str, WorkflowDefinition] | None,
     may_freeze: bool,
+    how: str,
 ) -> StartAccount | None:
     if project is None or not task.branch_name:
         # Nothing to run the checks on.
@@ -148,7 +152,7 @@ def _account(
             default_branch=project.default_branch,
         )
         if changed is not None and changed.event_type == TOUCHED_EVENT:
-            reasons.append(f"Step {step!r} was cut off, and {changed.line[0].lower()}{changed.line[1:]}.")
+            reasons.append(f"Step {step!r} {how}, and {changed.line[0].lower()}{changed.line[1:]}.")
             events.append((TOUCHED_EVENT, {**changed.payload, "reason": changed.line}))
         elif changed is not None:
             recorded.append(changed)

@@ -234,7 +234,8 @@ class TaskMutations(MutationBase):
         """
 
         fresh = self.store.get_task(task.id)
-        if fresh is None or not fresh.block_requested:
+        if fresh is None or not fresh.block_requested or fresh.step_start_step is None:
+            # No start to check: nothing changes, and nothing is written.
             return
         reason = self._account_step_start(fresh)
         if fresh.step_start_step is None or reason is not None:
@@ -248,14 +249,20 @@ class TaskMutations(MutationBase):
         """The payload of the write-scope violation that blocks a task, or None.
 
         Told by the block itself: the task's latest ``engine.write_scope_violation``
-        event carries the reason the task is blocked with. A person's block or
-        any other limit is not a write-scope block.
+        event carries the finding the task is blocked with, as its whole reason
+        (the engine's block) or a part of it (a person's Block, or a Cancel or
+        Unblock refused, that a cut-off step's check added the finding to).
+        A person's block that carries no finding, or any other limit, is not a
+        write-scope block.
         """
 
         if task.status != "blocked" or not task.blocked_reason:
             return None
         event = self.store.latest_task_event(task.id, "engine.write_scope_violation")
-        if event is None or event.payload.get("detail") != task.blocked_reason:
+        if event is None:
+            return None
+        detail = event.payload.get("detail")
+        if not isinstance(detail, str) or not detail or detail not in task.blocked_reason:
             return None
         return event.payload
 

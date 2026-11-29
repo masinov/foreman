@@ -100,6 +100,43 @@ class Frozen:
 
         return Frozen(self.files, self.commit, self.step, tuple(touches), self.pins)
 
+    def merged(self, *, base: "Frozen", theirs: "Frozen") -> "Frozen":
+        """This record (the engine's) joined with ``theirs`` (stored since), both changed from ``base``.
+
+        The engine read ``base``, changed it to this one (a freeze, a judgment
+        of what is touched) while a person changed the stored record to
+        ``theirs`` (an acceptance, which pins files anew). Neither is written
+        over: the files a person pinned anew keep the person's pin and are not
+        touched, every other pin is the engine's, the files are both sets, and
+        a file either side found touched stays touched (it is judged by its
+        content again whenever a route or the merge asks).
+        """
+
+        if theirs.as_dict() == base.as_dict():
+            return self
+        if self.as_dict() == base.as_dict():
+            return theirs
+        accepted = {
+            path
+            for path in {*theirs.pins, *base.pins}
+            if theirs.pins.get(path) != base.pins.get(path)
+        }
+        pins = {
+            **theirs.pins,
+            **{path: pin for path, pin in self.pins.items() if path not in accepted},
+        }
+        touched: dict[str, FrozenTouch] = {}
+        for touch in (*self.touched, *theirs.touched):
+            if touch.path not in accepted:
+                touched.setdefault(touch.path, touch)
+        return Frozen(
+            files=tuple(dict.fromkeys([*self.files, *theirs.files])),
+            commit=self.commit if self.commit != base.commit else theirs.commit,
+            step=self.step if self.step != base.step else theirs.step,
+            touched=tuple(touched.values()),
+            pins=pins,
+        )
+
     def pin_of(self, path: str) -> FrozenPin | None:
         return self.pins.get(path)
 

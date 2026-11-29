@@ -127,6 +127,11 @@ def _row_to_task(row: sqlite3.Row) -> Task:
         else ""
     )
     evidence_dict = _load_json_dict(raw_evidence) if raw_evidence else None
+    frozen = (
+        Frozen.from_mapping(_load_json_dict(row["frozen_json"]))
+        if "frozen_json" in row.keys()
+        else Frozen()
+    )
     completion_evidence: CompletionEvidence | None = (
         CompletionEvidence.from_mapping(evidence_dict)
         if isinstance(evidence_dict, dict)
@@ -157,11 +162,8 @@ def _row_to_task(row: sqlite3.Row) -> Task:
         labels=(
             _load_json_list(row["labels_json"]) if "labels_json" in row.keys() else []
         ),
-        frozen=(
-            Frozen.from_mapping(_load_json_dict(row["frozen_json"]))
-            if "frozen_json" in row.keys()
-            else Frozen()
-        ),
+        frozen=frozen,
+        frozen_read=frozen,
         blocked_reason=row["blocked_reason"],
         created_by=row["created_by"],
         depends_on_task_ids=_load_json_list(row["depends_on_task_ids"]),
