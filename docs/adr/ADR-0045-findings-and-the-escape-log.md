@@ -115,9 +115,10 @@ remembering to reopen it. A duplicate always names a finding that is not
 itself a duplicate: marking one moves any that pointed to it, and a finding
 cannot repeat itself. A person may undo a decision.
 
-**Accepting** takes one or more findings of one project. It either makes one
-backlog task for them all, which is how S4s are grouped, or attaches them to a
-task that has not started (rule B below). The new task is a `fix`, is already accepted
+**Accepting** takes one or more findings of one project and makes one new
+backlog task for them all, which is how S4s are grouped (rule 1 below; FOR-129
+also attached them to a task that had not started, which rule 1 removed). The
+new task is a `fix`, is already accepted
 (ADR-0028), and names its findings. Its criteria are, for each finding, that
 the defect no longer occurs, and that a check which fails without the fix
 passes with it. For an escape, that check is the missing one. The person can
@@ -126,34 +127,101 @@ change the criteria or add labels, so `unclear` sends the task to the planner.
 *Amended 2026-11-29 (rules B and C, from the review of FOR-129; Claude's
 decisions):*
 
-- **B. Findings are attached only to a task that has not started:** one in
-  `triage` or `todo` that has never run a step (a reopened task has) and that
-  no engine holds. This replaces "a task that has not finished". The task is
-  read again and checked inside the accepting transaction, never trusted
-  from the caller's copy, so the engine cannot start it between the check and
-  the write. The same transaction names each finding in the task's
-  description and adds its criteria, exactly as for a new task, so the
-  developer and the reviewer are given them. Nothing is accepted into a task
-  without its agents being told. Any other task is refused, saying to accept
-  into a new task.
+- **B. Findings are attached only to a task that has not started.**
+  *Withdrawn 2026-11-29 by rule 1 below.*
 - **C. Only a merge recorded after the finding was accepted fixes it.** A
   finding accepted into a task is `fixed` when that task is done and has an
   `engine.merge` later than the acceptance, and `closed by hand` when it is
-  done without one. Times are compared parsed, not as strings. When the task
-  last merged is kept on the task (`tasks.merged_at`), so retention, which
-  prunes a task's history whole, does not change a finding's state or
-  leave part of a task's history for `foreman outcomes` to count.
+  done without one. Times are compared parsed, not as strings. *(Where the
+  merges are kept is rule 5 below, which replaced `tasks.merged_at`.)*
+
+*Amended 2026-11-29 (rules 1 and 5, from the second review of FOR-129;
+Claude's decisions):*
+
+- **1. Accepting always makes a new task.** Attaching findings to an existing
+  task copied their text into a task somebody else wrote, and three defects
+  followed: a save from an older copy of the task (an edit, an Edit dialog
+  left open, accepting a request) dropped the text and kept the link; a task
+  with no criteria of its own skipped the planner, since it now had some; and
+  the task's plain criteria lines became one criterion with the findings'
+  bullets, so the review stopped checking them one by one. There is no
+  `--task` on `foreman finding accept`, no `task` field on the API's accept,
+  and no parameter for it in the mutation. Naming a task is refused, not
+  ignored: the command line rejects the option, and the API refuses a body
+  that names a task (or any field it does not know). One or more findings
+  still make one new task. Attaching is to be designed again, in its own
+  backlog task, without copying a finding's text into the task.
+- **5. Every merge is kept for good, not one date.** With only the latest
+  merge kept (`tasks.merged_at`), a task that merged, had a defect reported,
+  and merged again looked, after retention, as if it had not merged before
+  the report, which section 5's escape needs. A `task_merges` table holds
+  one row per `engine.merge` event: the project and the task's key (by no
+  foreign key to the task, so retention and deleting the task or its sprint
+  never remove a row; its project is a foreign key, as a finding's is), the
+  merge's time, the merge commit (`sha`) and the default branch's commit before it
+  (`target_before`), both from the event and null where an old event has
+  none. Triggers on `events` write the row in the same transaction as the
+  event, whatever writes it, exactly once per event; the merges already
+  recorded were filled in when migration 41 ran. A finding is fixed by any
+  merge of its task later than its acceptance, compared as parsed times to
+  the microsecond. A task without a key gets no row. `tasks.merged_at` and
+  its trigger are gone.
+
+Retention prunes run by run and event by event: a task whose history spans
+the cutoff keeps its newer runs and events and loses its older ones, as it
+did before findings. `foreman outcomes` counts what is left, as before; it
+does not read `task_merges`. *(Corrected 2026-11-29: this section said a
+task's history was pruned whole; it never was.)*
 
 ### 4. Repeats and limits
 
 - **An exact repeat is another sighting, not another finding.** It matches on
   the project, the path without a line number, and the title with case,
-  spacing and punctuation evened out. A sighting is an event on the finding
-  that is already there. It never changes that finding's decision, so a
-  declined finding stays declined. Where the earlier one is fixed or closed by
-  hand, the report is a new finding that names it as the one that came back.
+  spacing and punctuation evened out (rules 2 and 3 below say exactly what is
+  evened out). A sighting is an event on the finding that is already there.
+  It never changes that finding's decision, so a declined finding stays
+  declined. Where the earlier one is fixed or closed by hand, the report is a
+  new finding that names it as the one that came back (rule 4 below says
+  which earlier one).
 - This catches the same report sent twice. Agents word the same defect
   differently, and recognising that is the triage agent's job, not a hash's.
+
+*Amended 2026-11-29 (rules 2 to 4, from the second review of FOR-129;
+Claude's decisions; rule 4 replaces FOR-129's rule F):*
+
+- **2. When it is unclear whether two reports are the same, they are two
+  findings.** A false match can hide a defect behind a declined finding; a
+  missed one costs a duplicate, which a person marks. In a title only case,
+  spacing, quotation marks and backticks are evened out, and the sentence
+  punctuation `. , ; : ! ?` where spacing or the end of the title follows it.
+  Every other character is kept: operators, `#`, `+`, `-`, `!=`, digits and
+  combining marks (the text is put in Unicode's composed form, which changes
+  no character). "size < 0" and "size > 0", "C++" and "C", "C#" and "C", and
+  "x != 0" and "x = 0" are different findings.
+- **3. A line number is left out of a path only where it cannot be part of
+  the name.** Left out at the end of a path: `:N` with ranges, lists, columns
+  and `L` forms (`:12`, `:12:3`, `:10-20`, `:1, 4-6`, `:L10-L20`); `#LN` with
+  the same (`#L7`, `#L10C1-L20C5`, `#L10,L20`, `#L10-L20,L30`); a trailing
+  `:`; a trailing ` line N` or ` (line N)`. `(N)`, `(N,M)` and `(N-M)` are
+  left out only directly after a file extension (`a.py(12)`): `notes (2)` and
+  `report(2024)` are names and stay. *Trade-off:* `image:3` is taken as the
+  file `image` at line 3. A name ending in a colon and digits is rare, and a
+  path written with its line is common; such a file's reports match each
+  other's, never another file's.
+- **4. Which match a repeat lands on.** Each match is resolved to the finding
+  it repeats (a duplicate to its original). If any of those is open, open
+  again or being fixed, the report is a sighting on the most recent of them.
+  Otherwise the most recently reported decides: if it is declined, the report
+  is a sighting on it; if it is fixed or closed by hand, a new finding that
+  names it. "Most recently reported" goes by when the finding was made, its
+  key's order (`FOR-F12` after `FOR-F9`), never by a sighting or a decision;
+  a resolved finding is as recent as the newest match that resolves to it.
+  So a defect that came back and was fixed again is not hidden behind an
+  older, declined report of it.
+- **6. A title is one line.** Reporting turns line breaks and other control
+  characters into single spaces, on every surface, and refuses a title left
+  empty. A finding's text never adds a criterion of its own to the task it is
+  accepted into, or breaks that list apart.
 - **A task may file at most `max_filings_per_task`** (default 10) findings and
   tasks by signal, counted over all its runs, so a retry or a loop gets no
   fresh allowance. A sighting does not count. Past the limit a filing is
