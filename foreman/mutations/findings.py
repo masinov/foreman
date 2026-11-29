@@ -33,6 +33,7 @@ from ..domain.findings import (
     Finding,
     criteria_for,
     description_for,
+    has_visible,
     key_number,
     match_key,
     one_line,
@@ -66,7 +67,6 @@ class AcceptedFindings:
 
     task: Task
     findings: tuple[Finding, ...]
-    created_task: bool = True
 
 
 class FindingMutations(MutationBase):
@@ -128,8 +128,8 @@ class FindingMutations(MutationBase):
         """
 
         clean_title = one_line(title)
-        if not clean_title:
-            raise MutationError("A finding needs a title (a line with something other than spacing).")
+        if not has_visible(clean_title):
+            raise MutationError("A finding needs a title with something visible in it.")
         clean_severity = _severity(severity)
         person = self.acting_as_person()
         source = source or ("person" if person else "agent")
@@ -211,7 +211,8 @@ class FindingMutations(MutationBase):
         Each match is resolved to the finding it repeats (a duplicate to its
         original). A finding is as recent as the newest match that resolves
         to it, by when that match was made: its key's order, never a
-        sighting or a decision.
+        sighting or a decision, and never by the key of an original that does
+        not itself match.
 
         - If any is open, open again or being fixed, the report is a sighting
           on the most recent of those.
@@ -232,7 +233,9 @@ class FindingMutations(MutationBase):
             original = found.get(match.duplicate_of or "") if match.decision == "duplicate" else None
             chosen = original or match
             resolved.setdefault(chosen.id, chosen)
-            made = max(key_number(match.finding_key), key_number(chosen.finding_key))
+            # Only a key of a finding that matches the report counts (rule A):
+            # an original that does not match is as recent as its newest match.
+            made = key_number(match.finding_key)
             recency[chosen.id] = max(recency.get(chosen.id, 0), made)
         candidates = list(resolved.values())
         states = self.store.finding_states(candidates)

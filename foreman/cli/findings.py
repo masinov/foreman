@@ -277,7 +277,6 @@ def handle_finding_accept(args: argparse.Namespace) -> int:
                     "title": accepted.task.title,
                     "status": accepted.task.status,
                 },
-                "created_task": accepted.created_task,
                 "findings": payloads,
             }
         )

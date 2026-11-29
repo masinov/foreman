@@ -1272,7 +1272,9 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         -- key, never reused, and by no foreign key: retention and deleting a
         -- task or its sprint leave the rows. `sha` is the merge commit and
         -- `target_before` the default branch's commit before it, from the
-        -- event, null where an old event has none.
+        -- event, null where an old event has none. A task with no key yet
+        -- gets its rows when the store gives it one (TaskStore's
+        -- _backfill_task_keys, which runs after the migrations).
         CREATE TABLE IF NOT EXISTS task_merges (
             event_id        TEXT PRIMARY KEY,
             project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -1285,8 +1287,8 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         INSERT OR IGNORE INTO task_merges
             (event_id, project_id, task_key, merged_at, sha, target_before)
         SELECT e.id, t.project_id, t.task_key, e.timestamp,
-               CASE WHEN json_valid(e.payload_json) THEN CASE WHEN json_valid(e.payload_json) THEN json_extract(e.payload_json, '$.sha') END END,
-               CASE WHEN json_valid(e.payload_json) THEN CASE WHEN json_valid(e.payload_json) THEN json_extract(e.payload_json, '$.target_before') END END
+               CASE WHEN json_valid(e.payload_json) THEN json_extract(e.payload_json, '$.sha') END,
+               CASE WHEN json_valid(e.payload_json) THEN json_extract(e.payload_json, '$.target_before') END
         FROM events e JOIN tasks t ON t.id = e.task_id
         WHERE e.event_type = 'engine.merge' AND t.task_key <> ''
         ORDER BY e.rowid;
@@ -1297,8 +1299,8 @@ MIGRATIONS: list[tuple[int, str, str]] = [
             INSERT INTO task_merges
                 (event_id, project_id, task_key, merged_at, sha, target_before)
             SELECT NEW.id, t.project_id, t.task_key, NEW.timestamp,
-                   CASE WHEN json_valid(NEW.payload_json) THEN CASE WHEN json_valid(NEW.payload_json) THEN json_extract(NEW.payload_json, '$.sha') END END,
-                   CASE WHEN json_valid(NEW.payload_json) THEN CASE WHEN json_valid(NEW.payload_json) THEN json_extract(NEW.payload_json, '$.target_before') END END
+                   CASE WHEN json_valid(NEW.payload_json) THEN json_extract(NEW.payload_json, '$.sha') END,
+                   CASE WHEN json_valid(NEW.payload_json) THEN json_extract(NEW.payload_json, '$.target_before') END
             FROM tasks t WHERE t.id = NEW.task_id AND t.task_key <> ''
               AND NOT EXISTS (SELECT 1 FROM task_merges m WHERE m.event_id = NEW.id);
         END;
@@ -1314,8 +1316,8 @@ MIGRATIONS: list[tuple[int, str, str]] = [
             INSERT INTO task_merges
                 (event_id, project_id, task_key, merged_at, sha, target_before)
             SELECT NEW.id, t.project_id, t.task_key, NEW.timestamp,
-                   CASE WHEN json_valid(NEW.payload_json) THEN CASE WHEN json_valid(NEW.payload_json) THEN json_extract(NEW.payload_json, '$.sha') END END,
-                   CASE WHEN json_valid(NEW.payload_json) THEN CASE WHEN json_valid(NEW.payload_json) THEN json_extract(NEW.payload_json, '$.target_before') END END
+                   CASE WHEN json_valid(NEW.payload_json) THEN json_extract(NEW.payload_json, '$.sha') END,
+                   CASE WHEN json_valid(NEW.payload_json) THEN json_extract(NEW.payload_json, '$.target_before') END
             FROM tasks t WHERE t.id = NEW.task_id AND t.task_key <> ''
               AND NOT EXISTS (SELECT 1 FROM task_merges m WHERE m.event_id = NEW.id);
         END;

@@ -387,7 +387,6 @@ class FindingService(Service):
                 "title": accepted.task.title,
                 "status": accepted.task.status,
             },
-            "created_task": accepted.created_task,
             "findings": [self._decided(finding) for finding in accepted.findings],
         }
 

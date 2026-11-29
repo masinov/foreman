@@ -205,7 +205,7 @@ def finding_state(
 #: Line breaks and other control characters: a title is one line (ADR-0045
 #: section 4, rule 6). ``str.splitlines`` also breaks at the Unicode line and
 #: paragraph separators, so they count as line breaks here.
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ]+")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
 
 
 def one_line(text: str | None) -> str:
@@ -214,28 +214,61 @@ def one_line(text: str | None) -> str:
     return _CONTROL.sub(" ", text or "").strip()
 
 
+#: Characters that show nothing: spacing, control characters and format
+#: characters (a zero-width space, a byte order mark, a direction mark).
+_INVISIBLE_CATEGORIES: frozenset[str] = frozenset({"Cc", "Cf", "Zs", "Zl", "Zp"})
+
+
+def has_visible(text: str | None) -> bool:
+    """True when ``text`` holds at least one character that shows (rule 6).
+
+    A title of only spacing, control and format characters is refused; a
+    format character inside a visible title is kept.
+    """
+
+    return any(
+        not char.isspace() and unicodedata.category(char) not in _INVISIBLE_CATEGORIES
+        for char in text or ""
+    )
+
+
 #: Quotation marks and backticks, which a title may or may not put around a name.
-_QUOTES = re.compile("[\"'`«»‘’‚‛“”„‟‹›´]")
-#: Sentence punctuation where spacing or the end of the title follows it: ``x != 0``
-#: keeps its ``!``, ``a.b`` its dot.
-_SENTENCE_PUNCTUATION = re.compile(r"[.,;:!?]+(?=\s|$)")
+_QUOTES = re.compile(
+    "[\"'`«»‘’‚‛“”„‟‹›´]"
+)
+#: Sentence punctuation at the end of a word: ``x != 0`` keeps its ``!``,
+#: ``a.b`` its dot.
+_SENTENCE_PUNCTUATION = re.compile(r"[.,;:!?]+$")
+
+
+def _even_word(word: str) -> str:
+    """One word with its closing sentence punctuation, then its quotation marks, left out.
+
+    A step that would leave nothing is not taken, so a mark that is a word
+    of its own (``..``, ``!``) or is quoted (``','``) stays what it is.
+    """
+
+    unpunctuated = _SENTENCE_PUNCTUATION.sub("", word) or word
+    return _QUOTES.sub("", unpunctuated) or unpunctuated
 
 
 def normalize_title(title: str) -> str:
     """A title with only case, spacing, quotation marks and sentence punctuation evened out.
 
     When it is unclear whether two reports are one, they are two findings
-    (ADR-0045 section 4, rule 2): a false match hides a defect behind
-    another finding's decision, a missed one only costs a duplicate. So
-    every other character is kept: operators (``<``, ``>``, ``!=``), ``#``,
-    ``+``, ``-``, digits, letters and their combining marks. ``size < 0`` and
-    ``size > 0``, ``C++``, ``C#`` and ``C`` are different titles.
+    (ADR-0045 section 4, rules 2 and B): a false match hides a defect behind
+    another finding's decision, a missed one only costs a duplicate. The
+    composed, casefolded title is split on spacing; in each word the
+    sentence punctuation ``. , ; : ! ?`` at its end is left out, and only
+    then its quotation marks and backticks, each step only where it leaves
+    something. Every other character is kept: operators (``<``, ``>``,
+    ``!=``), ``#``, ``+``, ``-``, digits, letters and their combining marks.
+    ``size < 0`` and ``size > 0``, ``C++``, ``C#`` and ``C``, ``','`` and
+    ``';'``, ``..`` and ``.`` are different titles.
     """
 
     text = unicodedata.normalize("NFC", one_line(title)).casefold()
-    text = _QUOTES.sub("", text)
-    text = _SENTENCE_PUNCTUATION.sub("", text)
-    return " ".join(text.split())
+    return " ".join(_even_word(word) for word in text.split())
 
 
 #: One line or a line and column: ``12``, ``L12``, ``L12C3``.
@@ -243,13 +276,12 @@ _LINE = r"L?\d+(?:C\d+)?"
 #: A line, a range of them, or a list of either: ``10-20``, ``L10-L20``, ``10,20``,
 #: ``L10-L20,L30``, ``1, 4-6``.
 _LINES = rf"{_LINE}(?:\s*[-–]\s*{_LINE})?(?:\s*,\s*{_LINE}(?:\s*[-–]\s*{_LINE})?)*"
-#: What is left out at the end of a path (ADR-0045 section 4, rule 3): only
+#: What is left out at the end of any path (ADR-0045 section 4, rule 3): only
 #: what cannot be part of a file's name.
 #:
 #: - ``:`` and lines, with a column (``a.py:12``, ``a.py:12:3``, ``a.py:L10-L20``,
 #:   ``a.py:1, 4-6``), or a lone trailing ``:``;
-#: - ``#`` and ``L`` lines (``a.py#L7``, ``a.py#L10C1-L20C5``, ``a.py#L10-L20,L30``);
-#: - `` line 12`` and `` (line 12)``.
+#: - ``#`` and ``L`` lines (``a.py#L7``, ``a.py#L10C1-L20C5``, ``a.py#L10-L20,L30``).
 #:
 #: ``image:3`` is taken as a line number too: a name ending in a colon and
 #: digits is rare, and a path written with its line is common.
@@ -258,15 +290,19 @@ _LINE_SUFFIX = re.compile(
     rf":\s*{_LINES}(?::\d+)?"
     rf"|:"
     rf"|#(?=L){_LINES}"
-    rf"|\s+line\s+{_LINES}"
-    rf"|\s*\(\s*line\s+{_LINES}\s*\)"
     rf")$",
     re.IGNORECASE,
 )
-#: ``(12)``, ``(12,3)`` and ``(10-20)``, left out only straight after a file's
-#: extension (``a.py(12)``): ``notes (2)`` and ``report(2024)`` are names.
-_PAREN_AFTER_EXTENSION = re.compile(
-    r"(?<=[^/\\.\s]\.)([A-Za-z0-9_]+)\(\s*\d+(?:\s*[-–,]\s*\d+)?\s*\)$"
+#: Left out only straight after a file's extension, one with a letter in it
+#: (``a.py``, not ``release-1.2``): ``(12)``, ``(12,3)``, ``(10-20)``,
+#: `` line 12`` and `` (line 12)``. ``notes (2)``, ``report(2024)``,
+#: ``report.2024(3)`` and ``docs/assembly line 2`` are names.
+_AFTER_EXTENSION = re.compile(
+    rf"(?<=[^/.\s])(\.[A-Za-z0-9_]*[A-Za-z][A-Za-z0-9_]*)"
+    rf"(?:\(\s*\d+(?:\s*[-–,]\s*\d+)?\s*\)"
+    rf"|\s+line\s+{_LINES}"
+    rf"|\s*\(\s*line\s+{_LINES}\s*\))$",
+    re.IGNORECASE,
 )
 
 
@@ -278,11 +314,11 @@ def path_without_line(path: str | None) -> str:
     key is stored, so this decides which reports are one.
     """
 
-    text = one_line(path).replace("\\", "/")
+    text = unicodedata.normalize("NFC", one_line(path)).replace("\\", "/")
     previous = None
     while previous != text:
         previous = text
-        stripped = _PAREN_AFTER_EXTENSION.sub(r"\1", text)
+        stripped = _AFTER_EXTENSION.sub(r"\1", text)
         stripped = _LINE_SUFFIX.sub("", stripped).rstrip()
         if stripped and not stripped.endswith("/"):
             text = stripped
