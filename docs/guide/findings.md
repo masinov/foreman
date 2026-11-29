@@ -15,9 +15,14 @@ given twice and never looks like a task key (`FOR-12`). It records:
   meanings), `evidence` (what was run or read and what it showed) and an
   optional `path`;
 - its `source` (`agent`, `review` or `person`), who reported it, and the task,
-  run and commit it was found at;
+  run and commit it was found at (the run must be one of that task's);
 - a person's decision: none, accepted into a task, a duplicate of another
   finding, or declined with a reason.
+
+A finding names a task by its **key** (`FOR-12`), never by its id: an id is
+a slug of the title and is free again once the task is deleted, while a key
+is never given twice. So a deleted task's findings never pass to a later task
+with the same title.
 
 What was reported is never edited. A person may correct the severity; the
 event keeps both values. Every change is a `finding.*` event naming who made
@@ -32,23 +37,34 @@ the decision and, when accepted, from its task:
 |---|---|---|
 | none | | open |
 | accepted | not finished | being fixed |
-| accepted | done, with a recorded merge | fixed |
-| accepted | done, with no recorded merge | closed by hand |
+| accepted | done, with a merge recorded after the acceptance | fixed |
+| accepted | done, with no merge recorded after the acceptance | closed by hand |
 | accepted | cancelled, declined or deleted | open again |
 | duplicate | | the state of the finding it repeats |
 | declined | | declined |
 
-So a fix that was cancelled, or a task that was deleted, brings its findings
-back as **open again** without anyone reopening them. Retention never prunes
-a finding's events, nor a task's recorded merge, so a fixed finding stays
-fixed.
+So a fix that was cancelled, or a task that was deleted (alone or with its
+sprint), brings its findings back as **open again** without anyone reopening
+them. A merge from before the acceptance does not count: the task merged
+something else.
+
+Retention never prunes a finding's events (they have no run or task). It
+prunes a task's history whole, as before, and the time a task last merged is
+kept on the task itself (`merged_at`), so a fixed finding stays fixed and
+`foreman outcomes` counts nothing half-pruned.
 
 ## Who decides
 
-A person decides every finding. An agent, the engine, the manager (a
-proposal, or a command in a manager session) and another system with an API
-token may report but cannot accept, decline, mark a duplicate, correct a
-severity or undo; Foreman refuses them whatever the surface.
+A person decides every finding: accept, decline, mark a duplicate, correct a
+severity or undo. An agent, the engine, the manager (a proposal, or a command
+in a manager session) and another system are refused in the mutation layer,
+whatever the surface.
+
+Who may report: a person, from the command line, the API or (later) the
+dashboard; agents and reviews once the next task lands. The manager cannot
+(`finding add` is not a command a manager session may run, and a proposal has
+no finding operation), and neither can a project API token, which opens only
+the intake route.
 
 ## Repeats
 
@@ -56,12 +72,20 @@ The same report sent again is not a second finding. It matches on the
 project, the path without its line number (`a.py:12` is `a.py`) and the title
 with case, spacing and punctuation evened out:
 
-- a repeat of an open, being fixed or declined finding is a **sighting** on
-  it: counted, listed by `finding show`, and never a change of decision (a
-  declined finding stays declined);
-- a repeat of a duplicate is a sighting on the finding it repeats;
-- a repeat of a fixed (or closed by hand) finding is a **new** finding that
-  names the old one ("came back after FOR-F3").
+- each matching finding is taken as the one it repeats (a duplicate as its
+  original);
+- when any of them still stands (neither fixed nor closed by hand), the
+  repeat is a **sighting** on it: an open, open again or being fixed one
+  before a declined one, then the newest. A sighting is counted, listed by
+  `finding show` with its detail and evidence, and never changes a decision
+  (a declined finding stays declined);
+- only when all of them are fixed or closed by hand is the repeat a **new**
+  finding, naming the newest of them ("came back after FOR-F3").
+
+A line number is left out however it is written: `a.py:12`, `a.py:12:3`,
+`a.py:10-20`, `a.py:10,20`, `a.py#L10C1-L20C5`, `a.py(12,3)`; and `./a.py` is
+`a.py`. A name that merely holds digits or a colon (`v2.py`, `a:b.py`) is
+kept whole.
 
 Differently worded reports of one defect are not caught; that is the triage
 agent's job later (ADR-0045 section 7). Mark them duplicates by hand.
@@ -90,8 +114,12 @@ several have the key. States for `--state` are `open`, `being_fixed`,
   (its description lists each finding, and its criteria are, for each, that
   the defect no longer occurs and that a check failing without the fix passes
   with it). `--title` names it and `--label` labels it (`unclear` sends it to
-  the planner). With `--task` it attaches them to a task that has not
-  finished. All or none: a finding that is being fixed, fixed, closed by hand,
+  the planner). With `--task` it attaches them to a task that has **not
+  started**: in `triage` or `todo`, never having run a step (a reopened task
+  has) and held by no engine, checked when the findings are accepted. That
+  task's description then names each finding and its criteria gain each
+  finding's, as a new task's would, so its developer and reviewer are told.
+  Any other task is refused: accept into a new task instead. All or none: a finding that is being fixed, fixed, closed by hand,
   declined or a duplicate is refused, and nothing is made. An open again
   finding can be accepted again.
 - **`duplicate`** marks a finding as a repeat of another of the same project.

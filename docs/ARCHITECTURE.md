@@ -694,27 +694,33 @@ task key). Only the decision is stored; the state is worked out.
 - `foreman/domain/findings.py` — the `Finding` record and `finding_state()`,
   the one pure function of section 3's table (open, being fixed, fixed,
   closed by hand, open again, declined; a duplicate has its original's
-  state), from the decision and the linked task's status and recorded
-  `engine.merge`. The exact-repeat `match_key` (path without its line, title
+  state), from the decision and the linked task's status and last merge:
+  only a merge later than the acceptance fixes it (parsed times). The
+  exact-repeat `match_key` (path without its line however written, title
   evened out). No state column, and no copy of the rule in SQL or the
   frontend.
 - `foreman/store/findings.py` — `FindingStore`: the rows, the key sequence,
   and `finding_states()`, which reads the facts for any number of findings in
-  at most two queries. Links to a task, a run and the reporter are plain
-  columns, not foreign keys: `task delete` and retention leave the finding,
-  and a fix task that is gone makes it open again. A finding's events carry
-  `events.finding_id` and no run, task or sprint; retention keeps them, and
-  keeps a recorded merge (`engine.merge` and its run), which a finding's state
-  rests on.
+  at most two queries. A finding links a task by `(project_id, task_key)`,
+  never by id (an id is a slug, free again after a delete; a key is never
+  reused); a run by id. None is a foreign key: `task delete`, `sprint delete`
+  and retention leave the finding, and a fix task that is gone makes it open
+  again. A finding's events carry `events.finding_id` and no run, task or
+  sprint; retention keeps them. `tasks.merged_at`, set by a trigger whenever
+  `engine.merge` is recorded, keeps when a task last merged, so retention
+  prunes a task's history whole (as `foreman outcomes` needs) without
+  changing a finding's state.
 - `foreman/mutations/findings.py` — report (an exact repeat is a
-  `finding.sighted` event on the finding there, on its original when it is a
-  duplicate, or a new finding naming a fixed one that came back), and a
-  person's decisions: correct the severity, accept (into one new accepted
-  `fix` task in the backlog, or an unfinished task; all or none), mark
-  duplicate (the chain rule), decline with a reason, undo. Each is one
-  transaction with a `finding.*` event naming `via` and `by`. Only a person
-  decides: an agent, the engine (`via` `engine` or `policy`), a manager's
-  proposal or session, and another system are refused here.
+  `finding.sighted` event on a matching finding that still stands, each
+  match taken as its original; a new finding naming the newest only when all
+  are fixed or closed by hand), and a person's decisions: correct the
+  severity, accept (into one new accepted `fix` task in the backlog, or a task
+  that has not started, re-read and checked in the transaction and given the
+  findings in its description and criteria; all or none), mark duplicate (the
+  chain rule), decline with a reason, undo. Each is one transaction with a
+  `finding.*` event naming `via` and `by`. Only a person decides: an agent,
+  the engine (`via` `engine` or `policy`), a manager's proposal or session,
+  and another system are refused here.
 - `foreman/services/findings.py` — the one read shared by `GET
   /projects/{id}/findings[/{finding}]` and `foreman finding list|show
   --json`, in a fixed number of queries per list; `findings_of_tasks()` names
