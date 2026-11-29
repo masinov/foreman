@@ -73,3 +73,4 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0042 | A Role Returns Its Record In A Fenced Block | accepted |
 | ADR-0043 | The Work Is Paused, Not The Engine | accepted |
 | ADR-0044 | The Reviewer Runs In The Backend's Sandbox, In Its Own Clone | accepted |
+| ADR-0045 | What Is Found Is A Finding, And An Escape Is One Kind | accepted |
