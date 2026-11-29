@@ -19,6 +19,7 @@ from .branch_sync import task_working_dir
 from .evidence import EvidenceBuilder, branch_diff_content
 from .limits import resolve_project_settings
 from .plan import PLAN_KIND, latest_plan, plan_text
+from .verdict import REVIEW_VERDICT
 from .report_words import record_text
 from .task_writes import TaskWrites
 
@@ -155,6 +156,23 @@ def _with_plan_before_completion(template: str) -> str:
     if index and lines[index - 1].lstrip().startswith("#"):
         at = len("".join(lines[: index - 1]))
     return f"{template[:at]}{{plan}}\n\n{template[at:]}"
+
+
+def builds_on_branch(role: RoleDefinition) -> bool:
+    """Whether a role builds the work, as opposed to judging it.
+
+    Keyed on what the role writes and returns, not on where it runs: a
+    reviewer may run on the branch (``run_scope = "branch"``) and still only
+    judge, so it is not told "Do not edit these files" as if it were the one
+    making the checks pass (sprint 70 final review).
+    """
+
+    if role.run_scope != "branch" or role.write_scope == "none":
+        return False
+    record = role.completion.record
+    if record is not None and record.kind == REVIEW_VERDICT:
+        return False
+    return not role.completion.output.extract_decision
 
 
 class PromptBuilder:
@@ -320,7 +338,7 @@ class PromptBuilder:
                 plan_text(
                     found[1],
                     task.frozen.files,
-                    reader="developer" if role.run_scope == "branch" else "reviewer",
+                    reader="developer" if builds_on_branch(role) else "reviewer",
                 )
                 if found
                 else ""

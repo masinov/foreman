@@ -19,6 +19,23 @@ from typing import Any
 FROZEN_ACCEPTED_EVENT = "human.frozen_accepted"
 #: The same, when the freezing step's own record accepted it (a planner's `accept`).
 FROZEN_ACCEPTED_BY_STEP_EVENT = "engine.frozen_accepted"
+#: What the step after a capped freezing step is given when a person accepted
+#: the change to the frozen files and unblocked: the decision, as a planner's
+#: own `accept` would carry it.
+FROZEN_SETTLED_WORDS = (
+    "A person accepted the change to the frozen files as it is: the frozen "
+    "checks are now what the branch holds. Make them pass; do not edit them again."
+)
+
+
+def capped_freeze_words(after_step: str | None) -> str:
+    """What Unblock does at a capped freezing step, for its block reason."""
+
+    after = f"go on to step {after_step!r}" if after_step else "go on"
+    return (
+        f" Accept the change to the frozen files, then unblock, to {after} as the step's "
+        "own `accept` would; unblock without accepting to run the step once more."
+    )
 
 
 @dataclass(frozen=True, slots=True)

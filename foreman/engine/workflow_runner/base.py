@@ -22,6 +22,7 @@ from ...definitions.question import (
     ASKS_EXCEEDED_EVENT,
     MAX_ASKS_IN_A_ROW,
     QUESTION_BLOCKED_REASON,
+    asks_exceeded_reason,
     question_of,
 )
 from ...history.records import RunRecords
@@ -53,7 +54,7 @@ from ..signals import SignalHandler
 from ..step_failures import step_cap_reason
 from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
-from ...domain.frozen import FROZEN_ACCEPTED_BY_STEP_EVENT
+from ...domain.frozen import FROZEN_ACCEPTED_BY_STEP_EVENT, capped_freeze_words
 from ...history.frozen import needs_head, settle_frozen
 from ...repo.frozen import accept_frozen
 from ...history.step_start import account_for_step_start, record_account, with_reason
@@ -143,12 +144,22 @@ class WorkflowRunnerBase:
         Answers do not break the row; a run of the agent that ended with an
         outcome other than a question does, and so does a question asked from
         a different head of the branch than the one before it (it committed
-        in between).
+        in between). A person's unblock starts a new row: the runs before it
+        are not counted (sprint 70 final review), or the bound, once reached,
+        would block every later question of the task.
         """
 
+        unblocked_on = {
+            event.run_id
+            for event in self.store.list_events(task_id=task.id)
+            if event.event_type == "human.task_unblocked"
+        }
         count = 0
         later_head: str | None = None
         for earlier in reversed(self.store.list_runs(task_id=task.id)):
+            if earlier.id in unblocked_on:
+                # The unblock's event is on the latest run when it was made.
+                break
             if earlier.workflow_step != step or earlier.role_id == ANSWER_ROLE:
                 continue
             if earlier.role_id.startswith("_builtin:") or earlier.status != "completed":
@@ -422,6 +433,11 @@ class WorkflowRunnerBase:
                 current_task, current_step, workflow
             ):
                 reason = step_cap_reason(current_step, step_def.max_visits)
+                if step_def.freeze and current_task.frozen:
+                    # Say what Unblock will do: a person's acceptance settles
+                    # the change, and a further round could undo it.
+                    after = workflow.find_transition(current_step, "done")
+                    reason += capped_freeze_words(after.to_step if after is not None else None)
                 # The resume point is this step, whatever cleared it before
                 # (a resumed run starts with none): unblocking runs it once more.
                 current_task.workflow_current_step = current_step
@@ -733,10 +749,8 @@ class WorkflowRunnerBase:
                 if asked > MAX_ASKS_IN_A_ROW:
                     # Each ask gives its visit back, so no cap on visits would
                     # ever stop an agent that only asks.
-                    reason = (
-                        f"Step {current_step!r} asked {asked} questions in a row without "
-                        f"doing any work (at most {MAX_ASKS_IN_A_ROW} are allowed). "
-                        "Answer in guidance and unblock the task, or take it over."
+                    reason = asks_exceeded_reason(
+                        current_step, asked, question_of(run.record) or {}
                     )
                     self._block_at_step(
                         current_task,
@@ -760,7 +774,7 @@ class WorkflowRunnerBase:
             # change facts reads git, and a failure there must leave the step
             # that finished as finished (unblocking resumes at the route).
             try:
-                resolve_route(
+                route = resolve_route(
                     workflow, project, current_task, current_step, f"completion:{outcome}", store=self.store
                 )
             except GitError as exc:
@@ -780,8 +794,9 @@ class WorkflowRunnerBase:
                     step_ran=True,
                 )
                 break
+            # The route chosen here is the one taken: it is not read again.
             failed_step = self._charge_failure(
-                project, workflow, current_task, run, step_def, current_step, outcome
+                project, workflow, current_task, run, step_def, current_step, outcome, route=route
             )
             current_step, carried_output = self._follow_transition(
                 project,
@@ -792,6 +807,7 @@ class WorkflowRunnerBase:
                 outcome=outcome,
                 detail=detail,
                 failed_step=failed_step,
+                route=route,
             )
 
             # Renew lease after each step (heartbeat during workflow execution).

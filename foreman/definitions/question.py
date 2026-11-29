@@ -223,22 +223,40 @@ def answer_message(question: Mapping[str, Any], answer: Mapping[str, Any]) -> st
     )
 
 
+#: The most earlier answers a prompt is given (the latest), and the most
+#: characters of a question and of an answer in it: a task asked many long
+#: questions must not grow every later prompt without bound.
+MAX_EARLIER_ANSWERS = 12
+MAX_EARLIER_QUESTION_CHARS = 600
+MAX_EARLIER_ANSWER_CHARS = 1500
+
+
+def _clipped(text: str, limit: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 def earlier_answers_section(answers: list[Mapping[str, Any]]) -> str:
     """The questions already put to a person on a task, and their answers, as context.
 
     Empty when there are none. A later round of a step, or another step (the
     reviewer), is given them so that it does not deny work that follows an
-    answer, or ask it again.
+    answer, or ask it again. Bounded: the latest ``MAX_EARLIER_ANSWERS``, each
+    clipped, with a line saying how many earlier ones were left out.
     """
 
     if not answers:
         return ""
     lines = ["### Questions already asked of a person on this task, and their answers"]
-    for answer in answers:
+    left_out = max(len(answers) - MAX_EARLIER_ANSWERS, 0)
+    if left_out:
+        lines.append(f"({left_out} earlier question{'s' if left_out != 1 else ''} left out; the latest follow.)")
+    for answer in answers[left_out:]:
         who = str(answer.get("answered_by") or "").strip() or "a person"
         step = f" (step {answer['step']})" if answer.get("step") else ""
-        lines.append(f"- Asked{step}: {answer.get('question', '')}")
-        lines.append(f"  {who} answered: {answer_words(answer)}")
+        question = _clipped(str(answer.get("question", "")), MAX_EARLIER_QUESTION_CHARS)
+        lines.append(f"- Asked{step}: {question}")
+        lines.append(f"  {who} answered: {_clipped(answer_words(answer), MAX_EARLIER_ANSWER_CHARS)}")
     lines.append("Treat these as decided: do not ask them again, and do not fault work that follows them.")
     return "\n".join(lines)
 
@@ -248,3 +266,31 @@ MAX_ASKS_IN_A_ROW = 3
 
 #: The event of a step blocked for asking too often.
 ASKS_EXCEEDED_EVENT = "workflow.questions_exceeded"
+
+
+def asks_exceeded_reason(step: str, asked: int, question: Mapping[str, Any]) -> str:
+    """The reason a step that asked too often is blocked with, naming its last question.
+
+    The question that tripped the bound is in the reason, with its options and
+    the recommendation, so a person can answer it in guidance before
+    unblocking (sprint 70 final review: it was named nowhere).
+    """
+
+    lines = [
+        f"Step {step!r} asked {asked} questions in a row without doing any work "
+        f"(at most {MAX_ASKS_IN_A_ROW} are allowed). Answer in guidance and unblock "
+        "the task, or take it over; unblocking starts a new row."
+    ]
+    text = str(question.get("question") or "").strip()
+    if text:
+        lines.append(f"Its last question: {text}")
+        options = [str(option) for option in question.get("options") or []]
+        for number, option in enumerate(options, start=1):
+            lines.append(f"  {number}. {option}")
+        recommendation = question.get("recommendation")
+        if isinstance(recommendation, Mapping) and recommendation.get("option"):
+            why = str(recommendation.get("why") or "").strip()
+            lines.append(
+                f"  Recommended: {recommendation.get('option')}" + (f" ({why})" if why else "")
+            )
+    return "\n".join(lines)

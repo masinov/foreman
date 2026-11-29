@@ -203,9 +203,15 @@ class PlannedEngineRepro(OrchestratorTestCase):
             return AgentExecutionResult(outcome="done", detail="Planned again.", record={
                 "kind": "plan", "fields": plan([("A blank title is refused", False)], ["src/titles.py"])})
 
+        def restores(*, task, prompt, carried_output):
+            # A planner that leaves the touched file as it is is refused now
+            # (sprint 70 final review): this one restores it.
+            self.commit(task, {TEST_FILE: self.FIRST})
+            return lazy(task=task, prompt=prompt, carried_output=carried_output)
+
         executor = self.run_engine({("planner", 1): planner1, ("developer", 1): weaken,
-                                    ("planner", 2): lazy, ("developer", 2): self.developed,
-                                    ("planner", 3): lazy, ("developer", 3): self.developed})
+                                    ("planner", 2): restores, ("developer", 2): self.developed,
+                                    ("planner", 3): restores, ("developer", 3): self.developed})
         dev2 = executor.capture("developer", 2).prompt
         self.assertIn("Do not edit these files", dev2)
         self.assertNotIn("until you freeze them again (commit the version you stand by)", dev2)

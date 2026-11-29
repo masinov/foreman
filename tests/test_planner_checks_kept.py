@@ -270,7 +270,10 @@ class PlannedEngineTests(OrchestratorTestCase):
         self.assertIn("tests/test_titles.py", stored.frozen.files)
         self.assertEqual(stored.frozen.pins["tests/test_titles.py"].blob is not None, True)
 
-    def test_a_planner_that_changes_nothing_loops_until_the_cap_and_a_person_decides(self):
+    def test_a_planner_that_changes_nothing_is_refused_and_a_person_decides(self):
+        # A planner sent a touched frozen file restores, rewrites or accepts
+        # it; one that does none of these is refused at once, not sent round
+        # until the cap (sprint 70 final review).
         def lazy(*, task, prompt, carried_output):
             return AgentExecutionResult(outcome="done", detail="Planned again.", record={
                 "kind": "plan", "fields": plan([("A blank title is refused", False)], ["src/titles.py"])})
@@ -289,10 +292,11 @@ class PlannedEngineTests(OrchestratorTestCase):
         })
         stored = self.store.get_task(self.task.id)
         self.assertEqual(stored.status, "blocked")
-        self.assertEqual(executor.call_counts.get("planner"), 3)
-        self.assertNotEqual(stored.status, "done")
+        self.assertEqual(executor.call_counts.get("planner"), 2)
+        self.assertEqual(executor.call_counts.get("developer"), 1)
+        self.assertIn("neither restored, rewrote nor accepted", stored.blocked_reason)
+        self.assertIn("tests/test_titles.py", stored.blocked_reason)
         self.assertTrue(stored.frozen.touched)
-
 
 if __name__ == "__main__":
     unittest.main()

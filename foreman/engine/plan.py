@@ -23,7 +23,8 @@ from typing import Any
 
 from ..domain.models import Event, Run, Task
 from ..history.plans import PLAN_EVENT, applied_plan_run_ids
-from ..repo.git import GitError, own_commit_changes, tree_entry_at
+from ..repo.frozen import judge_touched
+from ..repo.git import GitError, merge_base, own_commit_changes, tree_entry_at
 from .verdict import bullet_free, criteria_items, has_item_start, normal_text
 
 #: The kind of record the planner role declares.
@@ -169,6 +170,48 @@ def _planner_ranges(runs: Sequence[Run], run: Run | None) -> list[tuple[str | No
     return ranges
 
 
+def _undecided_touches(
+    repo_path: str,
+    task: Task,
+    fields: Mapping[str, Any],
+    changes: Sequence[Any],
+    default_branch: str,
+) -> list[str]:
+    """The touched frozen files a planner judging them left undecided, in words.
+
+    A planner sent a change to its frozen files decides each: it restores
+    the file (it is as frozen again), rewrites it (its own commits in this
+    step change it, and freeze the new version) or accepts it (``accept``).
+    A file it does none of would only send the task round again (sprint 70
+    final review). Raises ``GitError`` when git cannot say.
+    """
+
+    before_step = {normal_path(touch.path): touch.path for touch in task.frozen.touched}
+    if not before_step:
+        return []
+    accepted = {normal_path(str(path)) for path in fields.get("accept") or [] if isinstance(path, str)}
+    rewritten = {
+        normal_path(path)
+        for change in changes
+        for path in (change.old_path, change.path)
+        if path
+    }
+    still = {normal_path(path) for path in judge_touched(repo_path, task, default_branch)}
+    undecided = [
+        path
+        for key, path in before_step.items()
+        if key in still and key not in accepted and key not in rewritten
+    ]
+    if not undecided:
+        return []
+    return [
+        f"the developer changed the frozen file{'s' if len(undecided) != 1 else ''} "
+        f"{', '.join(repr(path) for path in sorted(undecided))}, and your step neither restored, "
+        "rewrote nor accepted it: restore each to its frozen version, rewrite it in a commit "
+        "of your own, or name it in `accept`"
+    ]
+
+
 def plan_problems(
     repo_path: str,
     task: Task,
@@ -185,9 +228,10 @@ def plan_problems(
     The checks :func:`check_plan` makes with the task's own criteria and the
     planner's own check files: a file the commits of this task's planner steps
     wrote (``run`` is the step, ``runs`` the task's earlier ones, oldest first;
-    in however many commits, refused plans included) that is not on the default
-    branch's head, or one an earlier plan of this task froze. A step whose commits modified a
-    file that was on the default branch's head before the task is refused too,
+    in however many commits, refused plans included) that was not on the default
+    branch where the task's branch left it, or one an earlier plan of this task
+    froze. A step whose commits modified a file that was on the default branch
+    there (before the task) is refused too,
     unless an earlier plan froze it: a shared file is not the planner's to
     change, and freezing it would trap the developer. When git cannot say what
     was committed, only the criteria are checked.
@@ -201,8 +245,17 @@ def plan_problems(
                 repo_path, before=before, after=after, default_branch=default_branch
             ) if after != before else []
             frozen = {normal_path(path) for path in task.frozen.files}
-            default_ref = f"refs/heads/{default_branch}"
+            # The default branch as it was before the task (where the branch
+            # left it), not as it is now: a file the default branch gained since
+            # is not shared with the task, and one this task's planner wrote
+            # stays its own when the same path lands there meanwhile (sprint 70
+            # final review).
+            default_ref = (
+                merge_base(repo_path, f"refs/heads/{default_branch}", before or after)
+                or f"refs/heads/{default_branch}"
+            )
             new_files = set(task.frozen.files)
+            problems.extend(_undecided_touches(repo_path, task, fields, changes, default_branch))
             shared: dict[str, None] = {}
             for change in changes:
                 for path in dict.fromkeys(p for p in (change.old_path, change.path) if p):
