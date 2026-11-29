@@ -360,13 +360,21 @@ The current runtime supports:
   Activity line). The plan is read back from the run (`latest_plan`), not
   stored on the task: `PromptBuilder` renders it into the `{plan}` placeholder
   and `services/tasks.py` into the task payload's `plan`.
-  `plan_problems` judges the planner's files against the default branch where
-  the task's branch left it (`merge_base`), not its current head, and refuses
-  a judging round that leaves a touched frozen file undecided (neither
-  restored, rewritten in its own commit, nor named in `accept`). At the plan
-  step's cap, a person who accepts the frozen change and unblocks sends the
-  task where the step's `done` would (`Mutations._after_settled_freeze`), not
-  round the planner again; the cap's reason says so. `PromptBuilder` tells only
+  `plan_problems` judges the planner's files against what the branch took
+  from the default branch: every merge base of the default branch with the
+  head before the step and after it (`merge_bases`), never its current head;
+  a frozen file the default branch added or changed since its pin's base may
+  only be the clean merge (`default_changed_since_pin`, `judge_files` at the
+  step's head), accepted, or asked about. It refuses a judging round that
+  leaves a touched frozen file undecided (`undecided_touches`: neither
+  restored, rewritten in its own commit, nor named in `accept`), and
+  `frozen_changes_text` lists every touched path before the diffs, which
+  share the room (`_bounded_diffs`). What Unblock does at a step's own cap is
+  in `foreman/history/capped.py`, used by the engine (the cap's reason and
+  the `touched` list of its `workflow.step_cap` event) and by
+  `Mutations.unblock_task` (`past_cap`): it goes past a freezing step only on
+  a person's acceptance, after the block, of every file touched at the cap,
+  with nothing touched now and, for a planner, a plan applied. `PromptBuilder` tells only
   a role that builds (`builds_on_branch`: runs on the branch, may write, and
   returns no verdict) not to edit the frozen files.
 - After a step, the route is chosen once, under the guard for a git error, and
@@ -378,7 +386,9 @@ The current runtime supports:
 - The bound on questions in a row (`MAX_ASKS_IN_A_ROW`) restarts at a
   person's unblock; its block reason quotes the last question
   (`asks_exceeded_reason`). Earlier answers in a prompt are bounded
-  (`MAX_EARLIER_ANSWERS`, each clipped), and a resumed session is given only
+  as a section (`MAX_EARLIER_SECTION_CHARS`): an answer its step has not
+  acted on (`pending`) and the latest are always whole, older questions are
+  shortened first, then older answers, then the oldest left out, and a resumed session is given only
   carried text its asking prompt did not hold.
 
 - A role's `[agent] run_scope` says where it may run commands: `none` (no

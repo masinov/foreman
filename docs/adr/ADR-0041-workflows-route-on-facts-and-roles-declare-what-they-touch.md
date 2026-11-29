@@ -622,12 +622,37 @@ An independent review of FOR-121 found these, as built:
   route `when = ["label:unclear", "not:planned"]` (the amendment above that
   said an applied plan answers the label is replaced by this).
 - **The planner's own check files** are the files its steps' commits wrote
-  that are not on the default branch's head (several commits, and the steps of
-  a refused plan, count), or that an earlier plan froze. A plan whose step
-  modified a file that existed on the default branch's head, and that no
-  earlier plan froze, is refused as malformed: a shared file is not the
-  planner's to freeze. The file named by a `test` check may be written in
-  backticks, quotes, with `./` or a trailing colon.
+  that the default branch did not have, wherever the branch took it in
+  (several commits, and the steps of a refused plan, count), or that an
+  earlier plan froze. What the default branch had is read at the merge bases
+  of the default branch with the branch head when the step started and when
+  it ended (all of them, for a criss-cross history), never at the default
+  branch's current head: a file the step merged or fast-forwarded in is
+  shared, and one the default branch gained that the branch has not taken is
+  not. A plan whose step modified a shared file is refused as malformed: it is
+  not the planner's to freeze. A file this task froze is the planner's to
+  rewrite only while the default branch has neither added nor changed it since
+  the base its pin was taken against; otherwise the step may leave it as the
+  clean three-way merge of the two, accept it, or ask, and any other content
+  (a restore of its old version included) is refused, naming the file. The
+  file named by a `test` check may be written in backticks, quotes, with `./`
+  or a trailing colon. (As built by FOR-140; FOR-124 read the default
+  branch's head, and FOR-128 one merge base before the step.)
+- **Every touched file is decided** (FOR-128, FOR-140). The planner is shown
+  every touched frozen file: their paths first, never cut, then the diffs
+  sharing the room, each getting some of it. A plan that leaves one
+  undecided (neither restored, rewritten in its own commit, nor in `accept`,
+  where `./a` names `a`) is refused at once, so an idle planner does not loop
+  to the cap; the refusal names the files and what a person can do.
+- **Unblock at the planner's cap** (FOR-140). The cap's `workflow.step_cap`
+  event at a freezing step records the frozen files touched when it blocked.
+  Unblock goes past the step, to where its own end leads, only when that
+  list is not empty, a person's acceptance after the block covers every file
+  on it, no frozen file is touched now, and a plan was applied; otherwise the
+  step runs once more with the text it was carrying (section 3 as first
+  written). An older event without the list counts as empty, and a git error
+  while deciding keeps the task blocked and the acceptance. FOR-128 went past
+  whenever nothing was touched, whether or not anybody had accepted.
 - **The planner can accept.** The plan record's optional `accept` lists touched
   frozen files whose developer version is right; Foreman pins them as `foreman
   task accept-frozen` does and records an `engine.frozen_accepted` event naming

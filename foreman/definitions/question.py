@@ -223,12 +223,17 @@ def answer_message(question: Mapping[str, Any], answer: Mapping[str, Any]) -> st
     )
 
 
-#: The most earlier answers a prompt is given (the latest), and the most
-#: characters of a question and of an answer in it: a task asked many long
-#: questions must not grow every later prompt without bound.
-MAX_EARLIER_ANSWERS = 12
-MAX_EARLIER_QUESTION_CHARS = 600
-MAX_EARLIER_ANSWER_CHARS = 1500
+#: The room the earlier answers have in a prompt, as a section: a task asked
+#: many long questions must not grow every later prompt without bound. An
+#: answer still needed is never cut (see ``earlier_answers_section``).
+MAX_EARLIER_SECTION_CHARS = 8000
+#: What an older question, then an older answer, is shortened to when the
+#: section is over its room.
+SHORT_QUESTION_CHARS = 200
+SHORT_ANSWER_CHARS = 400
+
+#: Where the whole text of a shortened question or answer is.
+WHOLE_TEXT_WHERE = "the task's Activity has each in full"
 
 
 def _clipped(text: str, limit: int) -> str:
@@ -236,27 +241,86 @@ def _clipped(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _whole(text: str) -> str:
+    """A text kept whole, its lines kept, under a list item."""
+
+    lines = str(text).strip().splitlines() or [""]
+    return "\n".join([lines[0], *(f"    {line}" if line.strip() else "" for line in lines[1:])])
+
+
+def _entry_lines(answer: Mapping[str, Any], question: str, words: str) -> list[str]:
+    who = str(answer.get("answered_by") or "").strip() or "a person"
+    step = f" (step {answer['step']})" if answer.get("step") else ""
+    return [f"- Asked{step}: {question}", f"  {who} answered: {words}"]
+
+
 def earlier_answers_section(answers: list[Mapping[str, Any]]) -> str:
     """The questions already put to a person on a task, and their answers, as context.
 
     Empty when there are none. A later round of a step, or another step (the
     reviewer), is given them so that it does not deny work that follows an
-    answer, or ask it again. Bounded: the latest ``MAX_EARLIER_ANSWERS``, each
-    clipped, with a line saying how many earlier ones were left out.
+    answer, or ask it again.
+
+    Bounded as a section (``MAX_EARLIER_SECTION_CHARS``), never answer by
+    answer. An answer still needed is never cut: one given since its step
+    last did work (marked ``pending``) and the latest (or only) one are always
+    whole, keeping their lines, with their questions. When the rest is over
+    the room, the older questions are shortened first, oldest first, then the
+    older answers, then the oldest are left out; the section says how many,
+    and where the whole text is.
     """
 
     if not answers:
         return ""
+    last = len(answers) - 1
+    keep = [index == last or bool(answer.get("pending")) for index, answer in enumerate(answers)]
+    questions = [str(answer.get("question", "")) for answer in answers]
+    words = [answer_words(answer) for answer in answers]
+    shown_q = [_whole(q) if keep[i] else " ".join(q.split()) for i, q in enumerate(questions)]
+    shown_a = [_whole(w) if keep[i] else " ".join(w.split()) for i, w in enumerate(words)]
+    shown = [True] * len(answers)
+
+    def size() -> int:
+        return sum(
+            len(shown_q[i]) + len(shown_a[i]) + 40 for i in range(len(answers)) if shown[i]
+        )
+
+    older = [i for i in range(len(answers)) if not keep[i]]
+    shortened_q = shortened_a = 0
+    for i in older:
+        if size() <= MAX_EARLIER_SECTION_CHARS:
+            break
+        clipped = _clipped(questions[i], SHORT_QUESTION_CHARS)
+        if clipped != shown_q[i]:
+            shown_q[i] = clipped
+            shortened_q += 1
+    for i in older:
+        if size() <= MAX_EARLIER_SECTION_CHARS:
+            break
+        clipped = _clipped(words[i], SHORT_ANSWER_CHARS)
+        if clipped != shown_a[i]:
+            shown_a[i] = clipped
+            shortened_a += 1
+    left_out = 0
+    for i in older:
+        if size() <= MAX_EARLIER_SECTION_CHARS:
+            break
+        shown[i] = False
+        left_out += 1
+
     lines = ["### Questions already asked of a person on this task, and their answers"]
-    left_out = max(len(answers) - MAX_EARLIER_ANSWERS, 0)
+    notes = []
+    if shortened_q:
+        notes.append(f"{shortened_q} older question{'s' if shortened_q != 1 else ''} shortened")
+    if shortened_a:
+        notes.append(f"{shortened_a} older answer{'s' if shortened_a != 1 else ''} shortened")
     if left_out:
-        lines.append(f"({left_out} earlier question{'s' if left_out != 1 else ''} left out; the latest follow.)")
-    for answer in answers[left_out:]:
-        who = str(answer.get("answered_by") or "").strip() or "a person"
-        step = f" (step {answer['step']})" if answer.get("step") else ""
-        question = _clipped(str(answer.get("question", "")), MAX_EARLIER_QUESTION_CHARS)
-        lines.append(f"- Asked{step}: {question}")
-        lines.append(f"  {who} answered: {_clipped(answer_words(answer), MAX_EARLIER_ANSWER_CHARS)}")
+        notes.append(f"{left_out} older left out")
+    if notes:
+        lines.append(f"({', '.join(notes)} to keep this section short; {WHOLE_TEXT_WHERE}.)")
+    for i, answer in enumerate(answers):
+        if shown[i]:
+            lines.extend(_entry_lines(answer, shown_q[i], shown_a[i]))
     lines.append("Treat these as decided: do not ask them again, and do not fault work that follows them.")
     return "\n".join(lines)
 

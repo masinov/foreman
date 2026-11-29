@@ -15,8 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from foreman.definitions.question import (  # noqa: E402
-    MAX_EARLIER_ANSWERS,
-    MAX_EARLIER_QUESTION_CHARS,
+    MAX_EARLIER_SECTION_CHARS,
     asks_exceeded_reason,
     earlier_answers_section,
 )
@@ -81,9 +80,13 @@ class PlanCapWordsTests(PlannerCapRepro):
                          ("developer", 1): touches, ("developer", 2): touches, ("developer", 3): touches})
         capped = self.store.get_task(self.task.id)
         self.assertEqual(capped.status, "blocked")
-        self.assertIn("Accept the change to the frozen files, then unblock, to go on to step 'develop'",
+        # Sprint 71 (FOR-140): the touched files are named, and accepting is
+        # offered for every one of them.
+        self.assertIn("Frozen files changed since they were frozen: tests/test_titles.py.", capped.blocked_reason)
+        self.assertIn("Accept the change to every one of them, then unblock, to go on to step 'develop'",
                       capped.blocked_reason)
-        self.assertIn("unblock without accepting to run the step once more", capped.blocked_reason)
+        self.assertIn("unblock without accepting them all (or after restoring them) to run the step once more",
+                      capped.blocked_reason)
 
         # Unblocking without accepting runs the planner once more, as it says.
         Mutations(self.store, via="cli", actor="op").unblock_task(capped)
@@ -152,16 +155,18 @@ class VisitsRouteWithALadderTests(unittest.TestCase):
 class EarlierAnswersBoundTests(unittest.TestCase):
     """S4: earlier answers in a prompt are bounded."""
 
-    def test_only_the_latest_are_given_each_clipped(self) -> None:
+    def test_the_section_is_bounded_and_the_latest_answer_is_whole(self) -> None:
+        # Sprint 71 (FOR-140): bounded as a section, not answer by answer; the
+        # latest answer is never cut.
         answers = [
-            {"question": f"Q{n} " + "x" * 5000, "text": "y" * 5000, "answered_by": "op", "step": "develop"}
-            for n in range(MAX_EARLIER_ANSWERS + 5)
+            {"question": f"Q{n} " + "x" * 5000, "text": f"A{n} " + "y" * 5000, "answered_by": "op", "step": "develop"}
+            for n in range(17)
         ]
         section = earlier_answers_section(answers)
-        self.assertIn("5 earlier questions left out", section)
+        self.assertIn("older left out", section)
         self.assertNotIn("Q0 ", section)
-        self.assertIn(f"Q{MAX_EARLIER_ANSWERS + 4} ", section)
-        self.assertLess(len(section), MAX_EARLIER_ANSWERS * (MAX_EARLIER_QUESTION_CHARS + 1600) + 1000)
+        self.assertIn("A16 " + "y" * 5000, section)
+        self.assertLess(len(section), MAX_EARLIER_SECTION_CHARS + 2 * 5100 + 500)
 
 
 class CarriedWhileWaitingTests(OrchestratorTestCase):

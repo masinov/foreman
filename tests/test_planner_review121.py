@@ -190,31 +190,40 @@ class PlannedEngineRepro(OrchestratorTestCase):
         self.assertEqual(len(self.events(PLAN_EVENT)), 1)
 
     def test_the_developers_prompt_does_not_tell_it_both_to_leave_and_to_commit_a_frozen_file(self):
+        # FOR-140: a frozen file is still touched when the developer's second
+        # run starts (changed in the worktree while the review ran, and the
+        # review sent the work back), so the developer would be shown the
+        # freezing step's diff and its instructions if it were given them.
         def planner1(*, task, prompt, carried_output):
             self.commit(task, {TEST_FILE: self.FIRST})
             return AgentExecutionResult(outcome="done", detail="Planned.", record={
                 "kind": "plan", "fields": plan([("A blank title is refused", True)], ["src/titles.py"])})
 
-        def weaken(*, task, prompt, carried_output):
-            self.commit(task, {TEST_FILE: "def test_blank():\n    assert True\n", "src/titles.py": "x = 1\n"})
+        def develop1(*, task, prompt, carried_output):
+            self.commit(task, {"src/titles.py": "x = 1\n"})
             return AgentExecutionResult(outcome="done", detail="Developed.")
 
-        def lazy(*, task, prompt, carried_output):
-            return AgentExecutionResult(outcome="done", detail="Planned again.", record={
-                "kind": "plan", "fields": plan([("A blank title is refused", False)], ["src/titles.py"])})
+        def review_denies(*, task, prompt, carried_output):
+            tree = self.work_dir(task, self.repo_path)
+            self.write_text(tree / TEST_FILE, "def test_blank():\n    assert True\n")  # not committed
+            return AgentExecutionResult(outcome="deny", detail="S2: the empty case is not handled.")
 
-        def restores(*, task, prompt, carried_output):
-            # A planner that leaves the touched file as it is is refused now
-            # (sprint 70 final review): this one restores it.
-            self.commit(task, {TEST_FILE: self.FIRST})
-            return lazy(task=task, prompt=prompt, carried_output=carried_output)
+        touched_then = {}
 
-        executor = self.run_engine({("planner", 1): planner1, ("developer", 1): weaken,
-                                    ("planner", 2): restores, ("developer", 2): self.developed,
-                                    ("planner", 3): restores, ("developer", 3): self.developed})
+        def develop2(*, task, prompt, carried_output):
+            from foreman.repo.frozen import judge_touched
+
+            touched_then["files"] = judge_touched(str(self.repo_path), self.store.get_task(task.id), "main")
+            return AgentExecutionResult(outcome="error", detail="stop")
+
+        executor = self.run_engine({("planner", 1): planner1, ("developer", 1): develop1,
+                                    ("code_reviewer", 1): review_denies, ("developer", 2): develop2})
+        self.assertEqual(touched_then.get("files"), [TEST_FILE], "the frozen file must be touched for this test")
         dev2 = executor.capture("developer", 2).prompt
         self.assertIn("Do not edit these files", dev2)
-        self.assertNotIn("until you freeze them again (commit the version you stand by)", dev2)
+        self.assertNotIn("Frozen files changed since you froze them", dev2)
+        self.assertNotIn("restore it to the version you froze and commit that", dev2)
+        self.assertNotIn("+    assert True", dev2)
 
     def test_the_developer_is_told_what_really_happens_to_a_wrong_check_it_may_not_edit(self):
         # A report never reaches the planner: the way to a wrong frozen check is a question to a person.

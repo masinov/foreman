@@ -54,16 +54,34 @@ class _Attempt:
 def _answers(
     runs: list[Run], *, except_run_id: str | None = None, except_step: str | None = None
 ) -> list[dict[str, Any]]:
-    """The fields of every answer a person gave on a task, oldest first."""
+    """The fields of every answer a person gave on a task, oldest first.
+
+    Each is marked ``pending`` when its step has not done any work since it
+    was given (no run of the step's agent finished with an outcome other
+    than a question): the step still needs it, so it is never cut.
+    """
 
     found: list[dict[str, Any]] = []
-    for run in runs:
+    for index, run in enumerate(runs):
         if run.role_id != ANSWER_ROLE or run.id == except_run_id or run.workflow_step == except_step:
             continue
         fields = dict((run.record or {}).get("fields") or {})
         if fields:
-            found.append({**fields, "step": run.workflow_step})
+            found.append({**fields, "step": run.workflow_step, "pending": not _worked_since(runs[index + 1:], run.workflow_step)})
     return found
+
+
+def _worked_since(later: list[Run], step: str | None) -> bool:
+    """Whether the step's agent did work in ``later``: a run that finished with an outcome, not a question."""
+
+    return any(
+        run.workflow_step == step
+        and run.role_id != ANSWER_ROLE
+        and not run.role_id.startswith("_builtin:")
+        and run.status == "completed"
+        and run.outcome not in (None, "", "error", ASK)
+        for run in later
+    )
 
 
 def _pending_answer(runs: list[Run], step: str) -> Run | None:

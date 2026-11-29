@@ -48,7 +48,13 @@ class TaskFacts:
     """The facts of one task, read when a route asks."""
 
     def __init__(
-        self, project: Project, task: Task, *, store: Any = None, plan_applied: bool | None = None
+        self,
+        project: Project,
+        task: Task,
+        *,
+        store: Any = None,
+        plan_applied: bool | None = None,
+        frozen_touched: bool | None = None,
     ) -> None:
         self.project = project
         self.task = task
@@ -56,6 +62,9 @@ class TaskFacts:
         #: answer itself, when a caller already has it (``plan_applied``).
         self.store = store
         self._plan_applied = plan_applied
+        #: The answer to ``frozen_touched`` when a caller supposes it (a cap's
+        #: reason names the step as it will be once the change is accepted).
+        self._frozen_touched_answer = frozen_touched
         self._groups_of_paths: dict[str, frozenset[str]] | None = None
 
     def holds(self, fact: Fact) -> bool:
@@ -91,6 +100,8 @@ class TaskFacts:
         return self._plan_applied
 
     def _frozen_touched(self) -> bool:
+        if self._frozen_touched_answer is not None:
+            return self._frozen_touched_answer
         if not self.task.frozen:
             return False
         try:
@@ -179,12 +190,16 @@ def resolve_route(
     trigger: str,
     *,
     store: Any,
+    plan_applied: bool | None = None,
+    frozen_touched: bool | None = None,
 ) -> tuple[WorkflowTransition | None, RouteChoice | None]:
     """The transition a task takes from a step on a trigger, and the choice when facts decided it.
 
     Where the routes name no facts, the one route is taken and there is no
     choice to record; where they do, the first whose facts all hold. ``store``
     is where facts that read the task's history (``planned``) look.
+    ``plan_applied`` and ``frozen_touched`` answer those facts instead of
+    reading them, for a caller that supposes them.
     """
 
     routes = workflow.routes_from(step, trigger)
@@ -193,7 +208,8 @@ def resolve_route(
     if not any(route.when for route in routes):
         return routes[0], None
     choice = choose_route(
-        workflow, step, trigger, TaskFacts(project, task, store=store)
+        workflow, step, trigger,
+        TaskFacts(project, task, store=store, plan_applied=plan_applied, frozen_touched=frozen_touched),
     )
     return (choice.transition if choice is not None else None), choice
 

@@ -7,16 +7,22 @@ import { plural } from "../../ui/format";
 
 const CHECK_WORDS = { test: "Test", command: "Command", judgement: "Reviewer's judgement" };
 
+const ITEM_START = /^\s*(?:[-*+]|\d+[.)])\s+/;
+
+/** A line without its bullet or number, as the engine's `bullet_free`. */
+const bulletFree = (text) => String(text ?? "").replace(ITEM_START, "");
+
 /**
- * A criterion's key, as the engine's `normal_text` makes it: lower case, the
+ * A criterion's key, as the engine's `_norm` makes it (`normal_text` of
+ * `bullet_free`): the bullet or number dropped, then lower case, the
  * punctuation of markdown and sentences made spaces, spaces collapsed. Any
  * other character is kept, so criteria in another script, or that differ by
- * a sign ("≤" and "≥"), keep their own keys.
+ * a sign ("≤" and "≥"), keep their own keys, and a criterion the planner
+ * copied with its bullet keeps its check. The cases both sides are tested on
+ * are in `src/testing/criterionKeys.json`.
  */
 export const criterionKey = (text) =>
-  String(text ?? "").toLowerCase().replace(/[`*_"'.,;:()[\]]/g, " ").split(/\s+/).filter(Boolean).join(" ");
-
-const ITEM_START = /^\s*(?:[-*+]|\d+[.)])\s+/;
+  bulletFree(text).toLowerCase().replace(/[`*_"'.,;:()[\]]/g, " ").split(/\s+/).filter(Boolean).join(" ");
 
 /**
  * The task's criteria, one item each, as the engine reads them: a line that

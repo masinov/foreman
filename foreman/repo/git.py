@@ -611,6 +611,22 @@ def merge_base(repo_path: str | Path, base_branch: str, branch_name: str) -> str
     return result.stdout if result.returncode == 0 and result.stdout else None
 
 
+def merge_bases(repo_path: str | Path, base_branch: str, ref: str) -> list[str]:
+    """Every best common ancestor of ``base_branch`` and ``ref`` (``merge-base --all``).
+
+    Empty when they share no history. Two histories merged into each other
+    both ways (a criss-cross) have several. Raises ``GitError`` when git
+    cannot say (an unknown ref, a failing repository).
+    """
+
+    result = run_git(repo_path, "merge-base", "--all", base_branch, ref, check=False)
+    if result.returncode == 1 and not result.stdout:
+        return []
+    if result.returncode != 0:
+        raise GitError(f"git could not find where {ref[:12]} left {base_branch} in {repo_path}")
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
 def landed_as(repo_path: str | Path, head: str, base_branch: str) -> str | None:
     """Return the commit on ``base_branch`` that brought ``head`` in, if any.
 

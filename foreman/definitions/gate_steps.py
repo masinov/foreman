@@ -180,7 +180,10 @@ def capped_step_block(store: ForemanStore, project: Project | None, task: Task) 
     if not caps:
         return None
     latest = caps[-1].payload
-    if latest.get("step") != step_id or latest.get("reason") != task.blocked_reason:
+    # What the block's own checks found (a cut-off step's range, a git error
+    # at an unblock) is added to the cap's reason, never in front of it.
+    reason = str(latest.get("reason") or "")
+    if latest.get("step") != step_id or not reason or not (task.blocked_reason or "").startswith(reason):
         return None
     return step_id
 

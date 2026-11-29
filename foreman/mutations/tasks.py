@@ -33,7 +33,7 @@ from ..notifications.delivery import NotificationDispatcher
 from ..history.routes import RouteChoice, record_route_taken, resolve_route
 from ..repo.git import GitError
 from .backlog import PLANNABLE_SPRINT_STATUSES
-from ..domain.frozen import FROZEN_SETTLED_WORDS
+from ..history.capped import PastCap, past_cap, settled_words
 from .base import _RESOLVED_TASK_STATUSES, MutationBase, MutationError, slug_id
 
 #: Task fields a person may edit, and the statuses whose edits an agent must
@@ -307,6 +307,8 @@ class TaskMutations(MutationBase):
             )
         reason = task.blocked_reason
         resumed_after: str | None = None
+        accepted_past: tuple[str, ...] = ()
+        past_choice: RouteChoice | None = None
         capped = capped_step_block(self.store, project, task)
         unreadable = unreadable_route_block(self.store, task)
         accepted = self._write_scope_block(task)
@@ -326,6 +328,15 @@ class TaskMutations(MutationBase):
             task.blocked_reason = with_reason(reason, StartAccount(reason=account.reason))
             self.store.save_task(task)
             return self.store.get_task(task.id) or task
+        past: PastCap | None = None
+        if capped is not None and unreadable is None and not reset_visits:
+            past = self._past_cap(project, task, capped)
+            if past.blocked is not None:
+                # Git could not say: the block and the acceptance are kept, and
+                # the step never runs over the acceptance for it.
+                task.blocked_reason = with_reason(reason, StartAccount(reason=past.blocked))
+                self.store.save_task(task)
+                return self.store.get_task(task.id) or task
         route_choice: RouteChoice | None = None
         if unreadable is not None:
             resumed, route_choice = self._resume_at_route(project, task, unreadable)
@@ -342,16 +353,19 @@ class TaskMutations(MutationBase):
             # Resume at the capped step; its count is kept (see above).
             if reset_visits:
                 task.step_visit_counts = {}
-            elif (after := self._after_settled_freeze(project, task, capped)) is not None:
-                # A freezing step capped on a change to its frozen files that
-                # a person has since accepted: their acceptance is the step's
-                # decision, so the task goes on as after it, and its count
-                # stays at the cap (sprint 70 final review: a further round
-                # could rewrite the check over the person's acceptance).
+            elif past is not None and past.to_step is not None:
+                # Every frozen file touched at the cap was accepted by a person
+                # after the block, nothing is touched now, and a planner had
+                # applied its plan: the acceptance is the step's decision, so
+                # the task goes on as after it, and its count stays at the cap
+                # (history/capped.py).
                 resumed_after = capped
-                task.workflow_current_step = after
-                task.workflow_carried_output = FROZEN_SETTLED_WORDS
+                accepted_past = past.accepted
+                past_choice = past.choice
+                task.workflow_current_step = past.to_step
+                task.workflow_carried_output = settled_words(past.accepted)
             else:
+                # The step runs once more, with the text it was carrying.
                 cap = step_cap(self.store, project, capped) or 1
                 task.step_visit_counts[capped] = cap - 1
         else:
@@ -364,7 +378,20 @@ class TaskMutations(MutationBase):
         self.store.save_task(task)
         extra: dict[str, object] = dict(unchecked)
         if resumed_after is not None:
-            extra["resumed_after"] = {"step": resumed_after, "to_step": task.workflow_current_step}
+            extra["resumed_after"] = {
+                "step": resumed_after,
+                "to_step": task.workflow_current_step,
+                "accepted": list(accepted_past),
+            }
+            if past_choice is not None:
+                # The route chosen now is a line in the Activity, as when the
+                # engine chooses it after the step.
+                record_route_taken(
+                    RunRecords(self.store, NotificationDispatcher(self.store)),
+                    task,
+                    resumed_after,
+                    past_choice,
+                )
         if accepted is not None:
             extra["accepted_write_scope"] = {
                 key: accepted.get(key)
@@ -389,32 +416,16 @@ class TaskMutations(MutationBase):
         )
         return task
 
-    def _after_settled_freeze(self, project: Any, task: Task, capped: str) -> str | None:
-        """The step after a capped freezing step, when what sent the task there is settled.
+    def _past_cap(self, project: Any, task: Task, capped: str) -> PastCap:
+        """What Unblock does at a step whose own cap blocks the task (``history/capped.py``)."""
 
-        A freezing step (the planner) is visited again on a change to its
-        frozen files. When it is capped and a person has since accepted the
-        change (no frozen file is touched any more), there is nothing left for
-        it to judge: the task goes where the step's own end would take it.
-        None when the step does not freeze, a file is still touched, or git
-        cannot tell (the capped step then runs once more, as before).
-        """
-
-        if not task.frozen:
-            return None
-        workflow = project_definitions(self.store, project.id).workflows.get(project.workflow_id)
-        step = workflow.get_step(capped) if workflow is not None else None
-        if step is None or not step.freeze:
-            return None
-        try:
-            if judge_touched(project.repo_path, task, project.default_branch):
-                return None
-            transition, _ = resolve_route(workflow, project, task, capped, "completion:done", store=self.store)
-        except (GitError, ValueError):
-            return None
-        if transition is None or transition.to_step is None or workflow.get_step(transition.to_step) is None:
-            return None
-        return transition.to_step
+        definitions = project_definitions(self.store, project.id)
+        workflow = definitions.workflows.get(project.workflow_id)
+        if workflow is None:
+            return PastCap()
+        return past_cap(
+            self.store, project, workflow, definitions.roles, task, capped, judge=judge_touched
+        )
 
     def _resume_at_route(
         self, project: Any, task: Task, recorded: Mapping[str, object]

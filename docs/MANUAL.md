@@ -1086,6 +1086,26 @@ block of a task that happens to sit at a capped step with its count at the
 cap (a cost or time limit, no model left, a person's block) unblocks as any
 other block does.
 
+**At a step that freezes** (the planner's `plan`), the cap's event also records
+which frozen files were touched when it blocked (`touched`), and the reason
+names them. Unblock goes past the step, to where the step's own end leads (the
+route chosen by facts, a line in the Activity), only when all of this holds:
+that list is not empty; a person's acceptance (`foreman task accept-frozen`,
+a `human.frozen_accepted` event) made after the block covers every file on
+it; no frozen file is touched now; and, for a planner, a plan has been
+applied. The next step is then told that a person accepted those files, and
+the capped step's count stays at the cap. Otherwise Unblock runs the step once
+more with the text it was carrying, as above: nothing touched, only some files
+accepted, the content changed after the acceptance, a file restored by hand,
+an acceptance from before the block, a planner that never applied a plan, an
+older cap event without the list, or any capped step that does not freeze.
+`--reset-visits` always runs the step. The reason says which of these Unblock
+will do, offers accepting only when files are touched and an acceptance could
+take the task past the step, and names the step it would go on to when the
+facts can be read. A git error while Unblock decides leaves the task blocked,
+the reason saying so, with the acceptance kept: unblock again once git
+answers; the step never runs over an acceptance because of it.
+
 Use `max_visits` when the answer to "it has gone round enough" is a person.
 When the workflow has another path at a count (send it to a different step,
 or to a person through a gate of its own), put the fact `visits:<step>>=<n>`
@@ -1328,9 +1348,15 @@ developer's version as it is by listing the paths in the plan's optional
 with an `engine.frozen_accepted` event naming the planner step), or asks a
 person; it says which and why in the plan's optional `decision`. `plan` then
 goes to `develop` carrying that `decision` and nothing else of the planner's.
-A planner that changes nothing leaves the file touched, and the merge refuses
-it; each round costs a visit of `plan`, and the fourth is refused by the cap,
-so a person decides (`foreman task accept-frozen` accepts the change).
+The planner is shown every touched file: the list of their paths comes
+first and is never cut, and the diffs share the room left (12,000 characters),
+each getting some of it. It must decide every file listed (restore, rewrite or
+`accept`, where `./tests/x.py` names `tests/x.py`), or ask: a plan that leaves
+one undecided is refused at once (the task blocks, naming the files and what a
+person can do: accept the change, or restore the files, then unblock), so an
+idle planner does not loop to the cap. Each round costs a visit of `plan`, and
+the fourth is refused by the cap, so a person decides (see Capping a step:
+accepting every touched file, then unblocking, goes on to `develop`).
 
 **The role.** `planner` has `run_scope = "branch"`, no session (a separate mind
 from the developer), and the outcomes `done`, `blocked`, `error` and `ask`
@@ -1359,13 +1385,25 @@ files, 600 characters for a criterion, `how`, `path` and `why`, 2000 for
 `accept` is an optional list of paths. After the step Foreman also refuses
 (blocks the task, with an `engine.plan_refused` event, applying and freezing
 nothing) a plan with a `test` check naming a file that is not the planner's own
-(a file its steps' commits wrote that the default branch's head lacks, in any
+(a file its steps' commits wrote that the default branch did not have, in any
 number of commits and including those of a refused plan, or one an earlier plan
 froze; the name may be in backticks or quotes, with `./`, or followed by a
-colon), a step whose commits modified a file that existed on the default
-branch's head before the task unless an earlier plan froze it, an `accept` of a
-file that is not a touched frozen file, and a criterion marked not `added` that
-is not, as normalised text, one the task lists.
+colon), a step whose commits modified a file the default branch had, unless
+this task froze it, an `accept` of a file that is not a touched frozen file,
+and a criterion marked not `added` that is not, as normalised text, one the
+task lists. What the default branch had is read where the branch took it in:
+the merge bases of the default branch with the branch head when the step
+started and when it ended (all of them, when a criss-cross history has
+several). A file any of them has is not the planner's, whether it was there
+before the task or the step merged or fast-forwarded it in; the default
+branch's current head is never read, so a file it gained that the branch has
+not taken stays the planner's. A file this task froze is the planner's to
+rewrite only while the default branch has neither added nor changed it since
+the base its pin was taken against; otherwise the planner may leave it as the
+clean three-way merge of the two (the content the freeze's rule allows),
+`accept` it, or ask, and any other content, a restore of its old version
+included, is refused, naming the file, for it would drop the default branch's
+version.
 
 **What Foreman does when the planner step completes.**
 - A task **without** criteria takes the plan's as its acceptance criteria, so
