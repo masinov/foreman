@@ -955,7 +955,11 @@ describe("the documents a task rests on", () => {
     await waitFor(() => expect(taskReads(fetchImpl)).toBeGreaterThan(before));
     fireEvent.click(within(list).getByRole("button", { name: "Accept all 2 changes" }));
     await waitFor(() => expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/accept-frozen`)).toHaveLength(2));
-    expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/accept-frozen`)[1].body).toEqual({ paths: [], expected_head: frozen.head });
+    // "Accept all" names the files it showed, so a file changed since is not accepted unseen.
+    expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/accept-frozen`)[1].body).toEqual({
+      paths: ["docs/plan.md", "checks/a.sh"],
+      expected_head: frozen.head,
+    });
   });
 
   it("shows the task's labels as one muted line, and marks one the project no longer names", async () => {
