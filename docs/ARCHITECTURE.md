@@ -1276,6 +1276,17 @@ The following items were implemented as hardening before the 1.0 release:
   commit counts as making one. A missing or cut-off reflog on either branch
   (the default branch's names none of the commits the engine saw), a task
   branch created already holding the commit, or a git error, is no evidence.
+  Before the times are compared (FOR-135): when the task has a worktree of
+  its own (a linked worktree, not the repository's main checkout, where an
+  operator may commit too) with its own HEAD reflog, a commit that reflog
+  records as made there is the task's, whichever branch had it first, so a
+  commit made there detached or on another branch, put on the default branch
+  and merged back is a leak. Only an operation known to make the commit it
+  names counts (a commit, an amend, a cherry-pick, a revert, a merge or pull
+  that git says made a merge commit); a `rebase` or `pull --rebase` entry
+  does not, since git 2.25 writes a rebase's start, naming the commit it
+  rebases onto, the same as its picks. In the main checkout, or without that
+  HEAD reflog, the rule above holds as it is.
 - `engine.branch_violation` is emitted, and the task blocked, when one is found
 
 **Autonomous contract (Item 5)** (removed by ADR-0028)
