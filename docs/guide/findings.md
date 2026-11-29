@@ -133,6 +133,52 @@ changes a decision (a declined finding stays declined).
 Differently worded reports of one defect are not caught; that is the triage
 agent's job later (ADR-0045 section 7). Mark them duplicates by hand.
 
+## Where agents' and reviews' findings come from
+
+**An agent's signal.** `FOREMAN_SIGNAL: {"type": "finding", "title": ...,
+"severity": ..., "detail": ..., "evidence": ..., "path": ...}` (path optional).
+Every shipped role may send it (`[signals] allowed`); a role file that names
+its signals without `finding` is refused it (`signal.rejected`). The parser
+checks the fields and their limits (title 300, path 500, detail and evidence
+20,000 characters); a bad one is `signal.invalid` with the signal's name and
+the reason, and the step goes on. `SignalHandler._report_finding`
+(`foreman/engine/signals.py`) sends it through `report_finding` with the task,
+the run and the task branch's head; the run gets `engine.finding_reported` or
+`engine.finding_sighted`. The same path is reached from the task's worktree,
+the review sandbox and a resumed or retried step.
+
+- *Paths.* `repo_relative_path` (`foreman/domain/findings.py`) makes an
+  absolute path relative to the project's folder, or to the checkout it sits
+  in under the worktree root (a task's worktree, `sandbox-<key>`). A path
+  outside the repository (elsewhere, `~`, climbing out with `..`) is not
+  stored as a path; the detail keeps it. This applies to every surface.
+- *Seen again.* The signal's digest (task key, step, role and its fields) is
+  kept on the finding's event; the same digest again lands on nothing new, so
+  a resumed stream or a retried step is one finding. The same defect from
+  another step is a sighting, as any exact repeat.
+
+**A review, at the merge.** A trigger on `events` writes a waiting
+`review_collections` row (project, task key) with the task's first
+`engine.merge` since migration 42, in the merge event's transaction; merges
+before it are not collected and a task marked done by hand has none. Right
+after the merge step, `ReviewFindings.collect` (`foreman/engine/review_findings.py`)
+runs `collect_review_findings`: for each review step, the latest completed
+verdict before the merge stands (a later one supersedes an approval;
+failed runs are not verdicts), and where it approved its S3 and S4 findings
+are reported (`source = review`, the reviewer's role, its run and commit).
+Text past a limit is cut with a note. The findings and setting
+`collected_at` are one transaction, and setting it is conditional, so:
+
+- a restart before or during the collecting leaves the row waiting, and the
+  engine's start (its maintenance pass) collects it;
+- the merge step running again, a second merge, or a second collector find it
+  collected and add nothing.
+
+A failure sets `failed_at` and `error`, records
+`engine.review_findings_failed` on the merge's run, and is not retried; the
+merge stands. Success records `engine.review_findings_collected` ("Collected
+3 findings from review").
+
 ## Commands
 
 ```bash

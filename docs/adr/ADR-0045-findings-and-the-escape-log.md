@@ -90,6 +90,33 @@ where a finding was found must belong to the task given.
   merge. A task marked done by hand collects nothing.
 - **A person,** from the command line, the API or the dashboard.
 
+*Amended 2026-11-29 (FOR-130, as built; Claude's decisions):*
+
+- **Every shipped role may send `signal.finding`**, the reviewers beside
+  `progress` and `blocker`; `{signal_format}` lists only the signals a role
+  may send. A signal that the same task's same step sent before (a digest of
+  its task key, step, role and fields, kept on the finding's event) adds
+  nothing, so a resumed stream or a retried step is one finding; the same
+  defect from another step is a sighting.
+- **Limits:** title 300, path 500, detail and evidence 20,000 characters, on
+  every surface. Past one, a signal is `signal.invalid` naming the field and
+  the limit, and a person's report is refused; text collected from a review
+  is cut with a note.
+- **Paths** are made relative to the repository from the project's folder or
+  any checkout under the worktree root; a path outside is kept in the detail.
+- **The verdict a review step stands on** is its latest completed verdict
+  before the merge: a later one supersedes an approval whatever it said, a
+  failed run is not a verdict, and only an approval is collected (deny,
+  steer and escalate are not).
+- **Once per task, kept by its key:** a trigger writes a waiting
+  `review_collections` row with the task's first `engine.merge` since
+  collecting began, in that event's transaction. The findings and the mark
+  that they were collected are one transaction and the mark is
+  conditional, so a restart leaves it waiting (collected at the next engine
+  start) and a merge step run again, a second merge or a second collector add
+  nothing. A failure is recorded on the row and as
+  `engine.review_findings_failed`, and is not retried by itself.
+
 Other systems (intake) come later, with trust per token (FOR-84). Reviews
 merged before this lands are not collected; they are the triage agent's first
 test (section 7).

@@ -443,6 +443,26 @@ is refused on every surface. A title is one line (line breaks become spaces).
 A finding links a task by its key, and any merge of that task after the
 acceptance fixes it.
 
+Agents report findings as they work with `signal.finding` (title, severity,
+detail, evidence, an optional path), which every shipped role may send: a
+defect in the task's own change is fixed by the developer or put in the
+reviewer's verdict; a defect elsewhere is reported, and is neither fixed in
+the task nor a reason to send it back. Text fields are limited (title 300,
+path 500, detail and evidence 20,000 characters): past a limit the signal is
+recorded as `signal.invalid` naming the field and the limit, and the step goes
+on. A path is stored relative to the repository, whichever checkout it came
+from; a path outside it is kept in the detail. The same signal from the same
+task and step seen again is one finding.
+
+When a task merges, the S3 and S4 findings of each review step's last
+approving verdict (one not superseded by a later verdict of that step) become
+findings, once per task. The merge leaves a waiting row in
+`review_collections`; collecting it is one transaction with the findings, so
+a restart in between is collected at the next engine start and nothing is
+collected twice. A failure is shown in the merge step's Activity and never
+undoes the merge; it is not retried by itself. A task marked done by hand
+collects nothing. Review text past a limit is cut with a note.
+
 `foreman task answer <task> --option <n> | --text <words>` answers the question
 an agent asked ([Asking a person](#asking-a-person-the-ask-outcome)). `task
 unblock` refuses a task parked at a human gate (use `foreman approve` or
@@ -841,7 +861,7 @@ outcomes = ["approve", "deny", "escalate"]   # what this role may return
 review_kind = "code"                          # or "security"; used by evidence
 
 [signals]
-allowed = ["progress", "blocker"]             # reviewers may not create tasks
+allowed = ["progress", "blocker", "finding"]  # reviewers may not create tasks
 ```
 
 `outcomes` defaults to approve/deny/steer for decision roles and
@@ -2224,7 +2244,12 @@ Events are the append-only truth of what happened. Families:
   `token_name` — never the secret.
 - **`gate.*`** — `cost_exceeded`, `time_exceeded`.
 - **`signal.*`** — agent-emitted signals the engine consumes: `task_created`,
-  `blocker`.
+  `blocker`, `finding`; `invalid` (with `signal` and `reason`), `rejected`.
+- **`engine.finding_reported`** / **`engine.finding_sighted`** — on the run
+  that sent `signal.finding`: the finding's key, title and severity.
+  **`engine.review_findings_collected`** (`count`, `reported`, `sighted`,
+  `findings`) / **`engine.review_findings_failed`** (`error`) — on the merge's
+  run.
 
 ---
 

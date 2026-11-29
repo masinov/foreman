@@ -757,6 +757,18 @@ task key). Only the decision is stored; the state is worked out.
   a task's findings in the backlog and task reads.
 - `foreman/api/routers/findings.py`, `foreman/cli/findings.py` — the routes
   and `foreman finding add|list|show|accept|decline|duplicate|severity|undo`.
+- Agents' and reviews' findings (ADR-0045 section 2): `runner/signals.py`
+  parses `signal.finding` and checks its fields and `FIELD_LIMITS`;
+  `engine/signals.py` (`SignalHandler._report_finding`) reports it with the
+  task, run and branch head, and a digest of the signal so a resumed or
+  retried step adds nothing; `report_finding` refuses a field past its limit
+  and makes a path relative to the repository (`repo_relative_path`).
+  `definitions/roles.py` renders `{signal_format}` from the role's allowed
+  signals. At a merge, a trigger writes a waiting `review_collections` row
+  (migration 42); `engine/review_findings.py` collects it right after the
+  merge step and, after a restart, in the maintenance pass
+  (`collect_review_findings`, one transaction with marking it collected;
+  `collectable_verdicts` picks each review step's standing approval).
 
 ### Labels and path groups (ADR-0041 section 1)
 

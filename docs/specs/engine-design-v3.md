@@ -215,6 +215,7 @@ Event types:
 - `signal.task_created` — `{title, task_type, description, criteria}`
 - `signal.progress` — `{message}`
 - `signal.blocker` — `{message}`
+- `signal.finding` — `{title, severity, detail, evidence, path?}` (ADR-0045)
 - `signal.completion` — `{summary}`
 
 **Workflow lifecycle:**
@@ -522,13 +523,38 @@ Signals use a line-based marker format:
 FOREMAN_SIGNAL: {"type": "task_created", "title": "Add migration tooling", "task_type": "chore", "description": "...", "criteria": "..."}
 FOREMAN_SIGNAL: {"type": "progress", "message": "Tests passing, writing docs"}
 FOREMAN_SIGNAL: {"type": "blocker", "message": "Cannot resolve dependency conflict"}
+FOREMAN_SIGNAL: {"type": "finding", "title": "Retention never prunes sandboxes", "severity": "S3", "detail": "...", "evidence": "...", "path": "foreman/engine/retention.py:40"}
 ```
 
 The runner scans each output line for the `FOREMAN_SIGNAL:` prefix, parses
 the JSON defensively (log and skip on failure), and emits `signal.*` events.
+A signal that fails validation is recorded as `signal.invalid` with the
+signal's name and the reason; the step always carries on.
 
-The `{signal_format}` prompt variable is replaced with documentation of
-available signal types.
+The `{signal_format}` prompt variable is replaced with documentation of the
+signal types the role may send (`[signals] allowed`).
+
+**Findings (ADR-0045 section 2).** `finding` reports a defect outside the
+task's own change: the developer fixes a defect in its own change and a
+reviewer puts it in its verdict; anything else is reported and the agent
+carries on, neither fixing it in this task nor sending the task back for it.
+Work that is not a defect is `task_created`. Title, path, detail and evidence
+have limits (300, 500, 20,000 and 20,000 characters); a longer one makes the
+signal invalid. The engine records it as a finding with the task (by key), the
+run and the branch head, the path made relative to the repository from any
+checkout; an exact repeat is a sighting, and the same signal from the same
+task and step seen again (a resumed stream, a retried step) is nothing new.
+
+**A review's small findings, at the merge.** When a task merges, the S3 and S4
+findings of each review step's standing verdict, where it approved, become
+findings (`source = review`), once per task: a verdict superseded by a later
+one of its step, or one that denied, steered, escalated or failed, is not
+used. The merge event leaves a waiting record in its own transaction; the
+findings and the mark that they were collected are one transaction, so a
+restart in between is collected at the next start and nothing is collected
+twice. A failure is recorded (`engine.review_findings_failed`) and never
+touches the merge. A task marked done by hand has no merge and collects
+nothing.
 
 ---
 
