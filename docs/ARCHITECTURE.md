@@ -1214,8 +1214,15 @@ The following items were implemented as hardening before the 1.0 release:
 **Branch enforcement (Item 4)**
 - `git.py` exposes `head_sha`, `branch_exists`, `worktree_branch`, `assert_not_on_default_branch`, `assert_default_branch_unchanged`
 - Before every agent step: default branch HEAD is captured; task branch is checked out
-- After every agent step: default branch HEAD must not have changed unless `_builtin:merge`
-- `engine.branch_violation` is emitted on invariant failure
+- After every step but `_builtin:merge`: none of the task's own commits may be
+  on the default branch (`task_commits_on_default_branch`). The default branch
+  may move on its own (an operator commits, another task merges), and the agent
+  may bring those commits into the task branch (merge, fast-forward, reset,
+  rebase): a commit on both branches is the task's only when the task branch's
+  reflog shows it made there, no later than the default branch's reflog names
+  it. Without a reflog on the task branch, every shared commit is the task's
+  (FOR-118).
+- `engine.branch_violation` is emitted, and the task blocked, when one is found
 
 **Autonomous contract (Item 5)** (removed by ADR-0028)
 - `signal.task_started` and the placeholder task it named are gone. An agent
