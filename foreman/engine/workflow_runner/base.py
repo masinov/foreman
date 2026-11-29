@@ -552,6 +552,7 @@ class WorkflowRunnerBase:
                     task_branch=current_task.branch_name,
                     default_branch=default_branch,
                     default_shas_seen=(original_default_sha, refreshed_default_sha),
+                    worktree_path=current_task.worktree_path,
                 )
             if leaked_commits:
                 leak_detail = (
