@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ..domain.findings import SEVERITIES, has_visible, too_long
 from .base import AgentEvent
 
 SIGNAL_PREFIX = "FOREMAN_SIGNAL:"
@@ -12,12 +13,14 @@ _SIGNAL_TYPES = {
     "task_created": "signal.task_created",
     "progress": "signal.progress",
     "blocker": "signal.blocker",
+    "finding": "signal.finding",
 }
 
 # Canonical signal type names.
 SIGNAL_TASK_CREATED = "signal.task_created"
 SIGNAL_PROGRESS = "signal.progress"
 SIGNAL_BLOCKER = "signal.blocker"
+SIGNAL_FINDING = "signal.finding"
 SIGNAL_INVALID = "signal.invalid"
 SIGNAL_UNKNOWN = "signal.unknown"
 
@@ -119,7 +122,7 @@ def _parse_signal_payload(
         return _unknown_event(str(payload.get("type", "")), payload, timestamp)
 
     # Validate required fields per signal type.
-    validation = _validate_payload(signal_type, payload)
+    validation = _validate_payload(signal_type, payload, timestamp)
     if validation is not None:
         return validation
 
@@ -148,25 +151,22 @@ def _unknown_event(signal_type: str, payload: dict[str, Any], timestamp: str | N
     return AgentEvent(SIGNAL_UNKNOWN, payload=event_payload, timestamp=timestamp)
 
 
-def _validate_payload(signal_type: str, payload: dict[str, Any]) -> AgentEvent | None:
-    """Return an error event if the payload fails validation, else None."""
+_VALIDATORS: dict[str, Any] = {}
 
-    if signal_type == SIGNAL_TASK_CREATED:
-        error = validate_task_created_payload(payload)
-        if error:
-            return _invalid_event(error, None)
 
-    elif signal_type == SIGNAL_PROGRESS:
-        error = validate_progress_payload(payload)
-        if error:
-            return _invalid_event(error, None)
+def _validate_payload(
+    signal_type: str, payload: dict[str, Any], timestamp: str | None = None
+) -> AgentEvent | None:
+    """Return an invalid-signal event naming what is wrong, or None when the payload is valid."""
 
-    elif signal_type == SIGNAL_BLOCKER:
-        error = validate_blocker_payload(payload)
-        if error:
-            return _invalid_event(error, None)
-
-    return None
+    validator = _VALIDATORS.get(signal_type)
+    error = validator(payload) if validator is not None else None
+    if not error:
+        return None
+    invalid = {"signal": signal_type.removeprefix("signal."), "reason": error}
+    if timestamp is None:
+        return AgentEvent(SIGNAL_INVALID, payload=invalid)
+    return AgentEvent(SIGNAL_INVALID, payload=invalid, timestamp=timestamp)
 
 
 def validate_task_created_payload(payload: dict[str, Any]) -> str | None:
@@ -213,3 +213,49 @@ def validate_blocker_payload(payload: dict[str, Any]) -> str | None:
     if not message:
         return "blocker missing required 'message'"
     return None
+
+
+def validate_finding_payload(payload: dict[str, Any]) -> str | None:
+    """Validate signal.finding payload (ADR-0045 section 2).
+
+    Required: title (with something visible in it), severity (S1 to S4),
+    detail and evidence. Optional: path. Every text field is text, and no
+    longer than its limit (``FIELD_LIMITS``): past one, the signal is invalid,
+    naming the field and the limit.
+    """
+
+    for name in ("title", "detail", "evidence", "path"):
+        value = payload.get(name)
+        if value is None and name == "path":
+            continue
+        if not isinstance(value, str):
+            return f"finding's {name!r} must be text" if value is not None else (
+                f"finding missing required {name!r}"
+            )
+        reason = too_long(name, value)
+        if reason:
+            return reason
+    if not has_visible(payload.get("title")):
+        return "finding's 'title' has nothing visible in it"
+    for name in ("detail", "evidence"):
+        if not str(payload.get(name) or "").strip():
+            return f"finding missing required {name!r}"
+    severity = str(payload.get("severity") or "").strip().upper()
+    if severity not in SEVERITIES:
+        return (
+            f"finding has invalid severity {payload.get('severity')!r} "
+            f"(expected one of: {', '.join(SEVERITIES)})"
+        )
+    return None
+
+
+
+
+_VALIDATORS.update(
+    {
+        SIGNAL_TASK_CREATED: validate_task_created_payload,
+        SIGNAL_PROGRESS: validate_progress_payload,
+        SIGNAL_BLOCKER: validate_blocker_payload,
+        SIGNAL_FINDING: validate_finding_payload,
+    }
+)

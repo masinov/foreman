@@ -7,10 +7,14 @@ and applies the signals a role is allowed to send.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
 from collections.abc import Mapping
 
 from ..domain.models import TASK_TYPES, Project, Run, Task
-from ..mutations import Mutations
+from ..mutations import Mutations, MutationError
+from ..repo.git import GitError, head_sha
 from ..definitions.roles import RoleDefinition
 from ..store import ForemanStore
 from .coerce import optional_string
@@ -18,6 +22,12 @@ from .leasing import TaskLeases
 from ..history.records import RunRecords
 from .results import AgentEventRecord
 from .task_writes import TaskWrites
+
+
+_LOGGER = logging.getLogger(__name__)
+
+#: The fields of a finding signal that make it the same signal.
+_FINDING_FIELDS: tuple[str, ...] = ("title", "severity", "detail", "evidence", "path")
 
 
 class SignalHandler:
@@ -149,6 +159,10 @@ class SignalHandler:
             )
             return
 
+        if event_record.event_type == "signal.finding":
+            self._report_finding(run, task, project, role_id, payload)
+            return
+
         if event_record.event_type == "signal.blocker":
             message = optional_string(payload.get("message"))
             if message:
@@ -157,3 +171,94 @@ class SignalHandler:
                 self.tasks.save(task)
                 self.leases.release(task, project)
                 self.records.emit_attention_needed(run, task.id, "task_blocked")
+
+    def _report_finding(
+        self,
+        run: Run,
+        task: Task,
+        project: Project,
+        role_id: str,
+        payload: Mapping[str, object],
+    ) -> None:
+        """Record a defect an agent found outside its task's change (ADR-0045 section 2).
+
+        It goes through the report mutation, so an exact repeat is a
+        sighting, with the task, the run and the branch head it was found at.
+        The same signal seen again for the task's step (a resumed stream, a
+        retried step) lands on nothing new. A report the mutation refuses is
+        recorded as ``signal.rejected``; the step carries on either way.
+        """
+
+        try:
+            reported = Mutations(
+                self.store, via="engine", actor=f"agent:{role_id}", role=role_id
+            ).report_finding(
+                project,
+                title=str(payload.get("title") or ""),
+                severity=str(payload.get("severity") or ""),
+                detail=optional_string(payload.get("detail")),
+                evidence=optional_string(payload.get("evidence")),
+                path=optional_string(payload.get("path")),
+                source="agent",
+                reported_by=f"agent:{role_id}",
+                found_task=task if task.task_key else None,
+                found_run_id=run.id,
+                found_commit=self._branch_head(project, task),
+                signal_digest=_finding_digest(task, run, role_id, payload),
+            )
+        except MutationError as exc:
+            self._reject_finding(run, role_id, str(exc))
+            return
+        except Exception as exc:  # noqa: BLE001 - a finding never stops the step
+            _LOGGER.exception("Could not record a finding of run %s", run.id)
+            self._reject_finding(run, role_id, f"Could not be recorded: {exc}")
+            return
+        if reported.already_seen:
+            return
+        finding = reported.finding
+        self.records.emit_event(
+            run,
+            "engine.finding_sighted" if reported.sighting else "engine.finding_reported",
+            {
+                "finding_id": finding.id,
+                "finding_key": finding.finding_key,
+                "title": finding.title,
+                "severity": finding.severity,
+                "path": finding.path,
+                **(
+                    {"came_back": reported.came_back.finding_key}
+                    if reported.came_back is not None
+                    else {}
+                ),
+            },
+        )
+
+    def _reject_finding(self, run: Run, role_id: str, reason: str) -> None:
+        self.records.emit_event(
+            run,
+            "signal.rejected",
+            {"signal": "finding", "role_id": role_id, "reason": reason},
+            role_id=role_id,
+        )
+
+    @staticmethod
+    def _branch_head(project: Project, task: Task) -> str | None:
+        if not task.branch_name:
+            return None
+        try:
+            return head_sha(project.repo_path, f"refs/heads/{task.branch_name}")
+        except (GitError, OSError):
+            return None
+
+
+def _finding_digest(task: Task, run: Run, role_id: str, payload: Mapping[str, object]) -> str:
+    """What makes an agent's finding signal the same signal: its task, step, role and content."""
+
+    content = {
+        "task": task.task_key or task.id,
+        "step": run.workflow_step,
+        "role": role_id,
+        **{name: payload.get(name) for name in _FINDING_FIELDS},
+    }
+    text = json.dumps(content, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()

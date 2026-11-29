@@ -1323,6 +1323,59 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         END;
         """,
     ),
+    (
+        42,
+        "review_collections: a review's small findings, collected once per task at its merge (ADR-0045)",
+        """
+        -- At a task's merge, the S3 and S4 findings of the last approving
+        -- verdict of each review step become findings, once per task
+        -- (ADR-0045 section 2). The row is written by the triggers below in
+        -- the merge event's own transaction, whatever writes it, and only
+        -- for the task's first merge recorded after this migration: merges
+        -- recorded before are not collected, and a task marked done by hand
+        -- has no merge and no row. The findings are made, and
+        -- `collected_at` set, in one transaction, so a restart between the
+        -- merge and the collecting leaves the row waiting (collected at the
+        -- next start), and a merge step run again finds it collected. A
+        -- failure is recorded (`failed_at`, `error`) and never retried by
+        -- itself. Named by the task's key, never reused, by no foreign key:
+        -- deleting the task leaves the row.
+        CREATE TABLE IF NOT EXISTS review_collections (
+            project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            task_key        TEXT NOT NULL,
+            merge_event_id  TEXT NOT NULL,
+            merged_at       TEXT NOT NULL,
+            collected_at    TEXT,
+            reported        INTEGER,
+            sighted         INTEGER,
+            failed_at       TEXT,
+            error           TEXT,
+            PRIMARY KEY (project_id, task_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_review_collections_waiting
+            ON review_collections(project_id) WHERE collected_at IS NULL AND failed_at IS NULL;
+        CREATE TRIGGER IF NOT EXISTS events_merge_waits_for_review_collection
+        AFTER INSERT ON events
+        WHEN NEW.event_type = 'engine.merge' AND NEW.task_id IS NOT NULL
+        BEGIN
+            INSERT INTO review_collections (project_id, task_key, merge_event_id, merged_at)
+            SELECT t.project_id, t.task_key, NEW.id, NEW.timestamp
+            FROM tasks t WHERE t.id = NEW.task_id AND t.task_key <> ''
+              AND NOT EXISTS (SELECT 1 FROM review_collections c
+                              WHERE c.project_id = t.project_id AND c.task_key = t.task_key);
+        END;
+        CREATE TRIGGER IF NOT EXISTS events_merge_waits_for_review_collection_on_update
+        AFTER UPDATE OF event_type, task_id ON events
+        WHEN NEW.event_type = 'engine.merge' AND NEW.task_id IS NOT NULL
+        BEGIN
+            INSERT INTO review_collections (project_id, task_key, merge_event_id, merged_at)
+            SELECT t.project_id, t.task_key, NEW.id, NEW.timestamp
+            FROM tasks t WHERE t.id = NEW.task_id AND t.task_key <> ''
+              AND NOT EXISTS (SELECT 1 FROM review_collections c
+                              WHERE c.project_id = t.project_id AND c.task_key = t.task_key);
+        END;
+        """,
+    ),
 ]
 
 

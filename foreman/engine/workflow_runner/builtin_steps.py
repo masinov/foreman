@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import time
 
+from ..review_findings import ReviewFindings
 from ...definitions.gate_steps import HUMAN_GATE_ROLE, steps_into
 from ...definitions.workflows import WorkflowDefinition, WorkflowStep
 from ...domain.errors import EngineCommandInterrupt
@@ -183,6 +184,9 @@ class BuiltinSteps(WorkflowRunnerBase):
         self.emit_builtin_events(run, result.events)
         if step_def.role == "_builtin:merge" and result.outcome == "success":
             self._note_document_changes(project, task, result.events)
+            # The merge is done whatever happens here: a failure is recorded
+            # and shown, and never fails the step (ADR-0045 section 2).
+            ReviewFindings(self.store, self.records).collect(project, task.task_key)
         # A builtin that blocks (e.g. the merge/mark_done completion
         # guard rejecting weak evidence) sets the task to blocked itself
         # and never routes through ``_create_system_run``; raise the one
