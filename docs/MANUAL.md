@@ -1273,7 +1273,9 @@ After each step whose role's scope is not `"all"`, Foreman checks three things:
   default branch that keeps none of its change to a path (`git merge -s ours`,
   or a conflict resolved to the branch's side): merging the branch back would
   revert that change, so the path counts. A rename counts its source path even
-  when a later commit edits the destination.
+  when a later commit edits the destination. A merge follows renames: when the
+  default branch renamed a file the branch edited, a clean merge of the two is
+  not the step's, while an edit made inside that merge is.
 - **History.** The branch must still hold the head the step began at. A step
   that rewinds or rewrites it (`reset --hard`, `commit --amend`, a rebase)
   blocks the task with its own reason, "the step rewrote the branch's history",
@@ -1282,7 +1284,9 @@ After each step whose role's scope is not `"all"`, Foreman checks three things:
   worktree (untracked ones included, ignored ones not) outside the scope, so a
   role cannot leave files for the next step's `git add -A`. Foreman notes the
   uncommitted files, with a hash of each, when the step starts, and blames the
-  step only for files that are new or whose content changed since. A file an
+  step only for files that are new or whose content changed since (staging a
+  file as it is changes nothing; a nested repository is noted by its head and
+  its own loose files, so changing one that was already dirty counts). A file an
   earlier step left is not its, and a role with `run_scope` `sandbox` or `none`
   (the reviewers) never works in the worktree, so it has none to check.
 
@@ -1525,7 +1529,7 @@ foreman task accept-frozen <task> [--path P ...] --head <sha>   # accepts what t
 
 (or the API, `POST /api/v1/tasks/<id>/accept-frozen` with `{"paths": [...],
 "expected_head": "<sha>"}`, or Accept on the file in the task page's frozen list,
-which sends the head it showed) makes the content the branch head holds of the
+which sends the head it showed; its "Accept all" names the files it showed) makes the content the branch head holds of the
 touched files, or of the `--path` ones, what is frozen, recorded with who
 and when (an `human.frozen_accepted` event and an Activity line naming the
 files). It names the head the person looked at: a branch that moved since is

@@ -311,7 +311,8 @@ The current runtime supports:
   `step_start_head`, written right before the step runs and cleared with
   the resume point, with the loose files as `step_start_dirty`) to its head, without commits the
   default branch has and counting a merge commit's own changes only
-  (`diff-tree --cc`); a branch that lost that head, or out-of-scope
+  (`diff-tree --cc`, then `_without_clean_renames`: a path taken across a
+  rename that is the clean three-way merge of its parents' files is dropped); a branch that lost that head, or out-of-scope
   `uncommitted_paths` in the worktree, block the task as well; and
   `paths_outside_scope` matches them with `matches_pattern`. A violation blocks
   the task (`engine.write_scope_violation`), as the branch-leak check does.
@@ -336,7 +337,10 @@ The current runtime supports:
   API, the task page), which re-pins the touched files at the head the person
   named (`expected_head`), refuses an uncommitted-only touch, and writes the
   frozen record alone through a compare-and-set (`store.replace_frozen`); the
-  engine adopts the stored record between steps (`TaskWrites.adopt_operator_changes`).
+  engine adopts the stored record between steps (`TaskWrites.adopt_operator_changes`),
+  and its own save never writes over a record changed since it read it:
+  `update_task_engine_state` compares the stored record with `Task.frozen_read`
+  in its transaction and writes `Frozen.merged` of the two (FOR-127).
   Reading writes no keep-ref, and `forget_frozen` deletes a task's refs when it
   is done or cancelled. The write-scope check exempts frozen files, committed or
   not. Only a step that sets `freeze` gets `{frozen_changes}`
