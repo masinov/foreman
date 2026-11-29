@@ -13,7 +13,15 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from ..domain.findings import Finding, TaskFacts, TaskLink, TaskMerge, finding_state, task_link
+from ..domain.findings import (
+    Finding,
+    ReviewCollection,
+    TaskFacts,
+    TaskLink,
+    TaskMerge,
+    finding_state,
+    task_link,
+)
 from ..domain.models import Event, Task
 from .base import StoreBase
 from .rows import _row_to_event, _row_to_task
@@ -312,3 +320,95 @@ class FindingStore(StoreBase):
             (project_id, task_key),
         ).fetchone()
         return _row_to_task(row) if row is not None else None
+
+    # ── a finding sent by an agent's signal ──────────────────────────────
+
+    def finding_of_signal(self, project_id: str, signal_digest: str) -> Finding | None:
+        """The finding an agent's signal with this digest was recorded on, if it was.
+
+        The digest names the task, the step and the signal's own content, so
+        a signal seen again (a resumed stream, a step retried) lands on
+        nothing new.
+        """
+
+        row = self._connection.execute(
+            """
+            SELECT f.* FROM events e JOIN findings f ON f.id = e.finding_id
+            WHERE e.finding_id IS NOT NULL AND e.project_id = ?
+              AND e.event_type IN ('finding.reported', 'finding.sighted')
+              AND json_valid(e.payload_json)
+              AND json_extract(e.payload_json, '$.signal') = ?
+            ORDER BY e.rowid LIMIT 1
+            """,
+            (project_id, signal_digest),
+        ).fetchone()
+        return _row_to_finding(row) if row is not None else None
+
+    # ── a review's findings, collected at the merge ──────────────────────
+
+    def review_collection(self, project_id: str, task_key: str) -> ReviewCollection | None:
+        """The collecting of a task's review findings, by the task's key, or None."""
+
+        row = self._connection.execute(
+            "SELECT * FROM review_collections WHERE project_id = ? AND task_key = ?",
+            (project_id, task_key),
+        ).fetchone()
+        return _row_to_collection(row) if row is not None else None
+
+    def waiting_review_collections(self, project_id: str) -> list[ReviewCollection]:
+        """The merges of a project whose review findings are still to be collected, oldest first."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM review_collections WHERE project_id = ? "
+            "AND collected_at IS NULL AND failed_at IS NULL ORDER BY merged_at, rowid",
+            (project_id,),
+        ).fetchall()
+        return [_row_to_collection(row) for row in rows]
+
+    def mark_review_collected(
+        self, project_id: str, task_key: str, *, at: str, reported: int, sighted: int
+    ) -> bool:
+        """Record that a task's review findings were collected; False when it was already done.
+
+        Conditional, so two collectors cannot both claim it: run inside the
+        transaction that makes the findings, the loser's findings roll back.
+        """
+
+        def _mark(connection: sqlite3.Connection) -> int:
+            return connection.execute(
+                "UPDATE review_collections SET collected_at = ?, reported = ?, sighted = ? "
+                "WHERE project_id = ? AND task_key = ? "
+                "AND collected_at IS NULL AND failed_at IS NULL",
+                (at, reported, sighted, project_id, task_key),
+            ).rowcount
+
+        return self._write(_mark) == 1
+
+    def mark_review_collection_failed(
+        self, project_id: str, task_key: str, *, at: str, error: str
+    ) -> bool:
+        """Record why a task's review findings could not be collected; False when already settled."""
+
+        def _mark(connection: sqlite3.Connection) -> int:
+            return connection.execute(
+                "UPDATE review_collections SET failed_at = ?, error = ? "
+                "WHERE project_id = ? AND task_key = ? "
+                "AND collected_at IS NULL AND failed_at IS NULL",
+                (at, error, project_id, task_key),
+            ).rowcount
+
+        return self._write(_mark) == 1
+
+
+def _row_to_collection(row: sqlite3.Row) -> ReviewCollection:
+    return ReviewCollection(
+        project_id=row["project_id"],
+        task_key=row["task_key"],
+        merge_event_id=row["merge_event_id"],
+        merged_at=row["merged_at"],
+        collected_at=row["collected_at"],
+        reported=row["reported"],
+        sighted=row["sighted"],
+        failed_at=row["failed_at"],
+        error=row["error"],
+    )

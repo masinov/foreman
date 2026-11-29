@@ -31,14 +31,21 @@ from ..domain.findings import (
     STATE_WORDS,
     UNDECIDED_STATES,
     Finding,
+    collectable_verdicts,
     criteria_for,
+    cut_to_limit,
     description_for,
     has_visible,
     key_number,
     match_key,
     one_line,
+    repo_relative_path,
+    review_items,
+    review_title,
+    too_long,
 )
 from ..domain.models import Event, Project, Task
+from ..repo.worktrees import worktree_root
 from .base import MutationBase, MutationError
 
 #: States a repeat is a sighting on whenever a match is in one (rule 4).
@@ -59,6 +66,24 @@ class ReportedFinding:
     finding: Finding
     sighting: bool = False
     came_back: Finding | None = None
+    #: The same agent signal was recorded before (``signal_digest``): nothing new was written.
+    already_seen: bool = False
+
+
+@dataclass(frozen=True)
+class CollectedFindings:
+    """A task's review findings, collected at its merge: what each became."""
+
+    task_key: str
+    results: tuple[ReportedFinding, ...]
+
+    @property
+    def reported(self) -> int:
+        return sum(1 for result in self.results if not result.sighting)
+
+    @property
+    def sighted(self) -> int:
+        return sum(1 for result in self.results if result.sighting)
 
 
 @dataclass(frozen=True)
@@ -113,8 +138,19 @@ class FindingMutations(MutationBase):
         found_task: Task | None = None,
         found_run_id: str | None = None,
         found_commit: str | None = None,
+        signal_digest: str | None = None,
     ) -> ReportedFinding:
         """Record a finding, or a sighting of one already there (ADR-0045 section 4).
+
+        Every text field has a limit (``FIELD_LIMITS``); a longer one is
+        refused, naming the field and the limit. A path is stored relative to
+        the repository, whichever checkout it was written from (the project's
+        folder, the task's worktree, the review sandbox); a path outside the
+        repository is not stored as one, and is kept in the detail.
+
+        ``signal_digest`` names an agent's signal (its task, step and
+        content): a signal recorded before lands on nothing new, so a resumed
+        stream or a retried step that sends it again is one finding.
 
         A title is one line: line breaks and other control characters become
         single spaces, and a title left empty is refused (rule 6), so a
@@ -127,6 +163,10 @@ class FindingMutations(MutationBase):
         run given with it must be one of that task's.
         """
 
+        for name, value in (("title", title), ("path", path), ("detail", detail), ("evidence", evidence)):
+            reason = too_long(name, value)
+            if reason:
+                raise MutationError(f"Refused: {reason}.")
         clean_title = one_line(title)
         if not has_visible(clean_title):
             raise MutationError("A finding needs a title with something visible in it.")
@@ -141,7 +181,13 @@ class FindingMutations(MutationBase):
             raise MutationError(
                 "A finding's source is `person` exactly when a person reports it."
             )
-        clean_path = (path or "").strip() or None
+        clean_path, inside = repo_relative_path(
+            path, repo=str(project.repo_path), worktree_root=str(worktree_root(project))
+        )
+        detail = (detail or "").strip() or None
+        if not inside:
+            outside = f"Reported path, outside the repository: {one_line(path)}"
+            detail = f"{detail}\n\n{outside}" if detail else outside
         key = match_key(clean_path, clean_title)
         reporter = (reported_by or self.actor or self.role or "").strip() or "unknown"
         found_at = {
@@ -150,9 +196,14 @@ class FindingMutations(MutationBase):
             "severity": clean_severity,
             "found_run_id": found_run_id,
             "found_commit": found_commit,
+            "signal": signal_digest,
         }
 
         with self._one_transaction():
+            if signal_digest:
+                seen = self.store.finding_of_signal(project.id, signal_digest)
+                if seen is not None:
+                    return ReportedFinding(finding=seen, sighting=True, already_seen=True)
             found_task_key = self._check_found_at(project, found_task, found_run_id)
             found_at["found_task_key"] = found_task_key
             repeated, standing = self._repeated(project.id, key)
@@ -164,7 +215,7 @@ class FindingMutations(MutationBase):
                         "finding.sighted",
                         title=clean_title,
                         path=clean_path,
-                        detail=(detail or "").strip() or None,
+                        detail=detail,
                         evidence=(evidence or "").strip() or None,
                         **found_at,
                     )
@@ -177,7 +228,7 @@ class FindingMutations(MutationBase):
                     project_id=project.id,
                     finding_key="",
                     title=clean_title,
-                    detail=(detail or "").strip() or None,
+                    detail=detail,
                     severity=clean_severity,
                     evidence=(evidence or "").strip() or None,
                     path=clean_path,
@@ -274,6 +325,70 @@ class FindingMutations(MutationBase):
                     f"Run {run_id} is not one of task {fresh.task_key}'s; give the task it ran for."
                 )
         return task_key
+
+    # ── a review's findings, at the merge ────────────────────────────────
+
+    def collect_review_findings(self, project: Project, task_key: str) -> CollectedFindings | None:
+        """Make findings of a merged task's review, once (ADR-0045 section 2).
+
+        Collects only a task whose merge is waiting for it
+        (``review_collections``, written with the task's merge). For each
+        review step, the S3 and S4 findings of the verdict it stands on, when
+        that verdict approved (``collectable_verdicts``), each go through
+        ``report_finding``: an exact repeat is a sighting. Text longer than a
+        field's limit is cut, with a note, never refused. The findings and
+        the record that they were collected are one transaction, so a restart
+        part way leaves it waiting, and a second collector finds it done.
+        ``None`` when there is nothing waiting for the task.
+        """
+
+        with self._one_transaction():
+            collection = self.store.review_collection(project.id, task_key)
+            if collection is None or not collection.waiting:
+                return None
+            task = self.store.task_by_key(project.id, task_key)
+            results: list[ReportedFinding] = []
+            if task is not None:
+                runs = self.store.list_runs(task_id=task.id)
+                for run in collectable_verdicts(
+                    runs, merged_at=collection.merged_at, task_created_at=task.created_at
+                ):
+                    for severity, text in review_items(run):
+                        results.append(
+                            self.report_finding(
+                                project,
+                                title=review_title(text),
+                                severity=severity,
+                                detail=cut_to_limit("detail", text),
+                                evidence=cut_to_limit(
+                                    "evidence",
+                                    f"The {run.workflow_step} step's approving verdict "
+                                    f"({run.role_id}, run {run.id}).",
+                                ),
+                                source="review",
+                                reported_by=run.role_id,
+                                found_task=task,
+                                found_run_id=run.id,
+                                found_commit=run.commit_sha,
+                            )
+                        )
+            collected = CollectedFindings(task_key=task_key, results=tuple(results))
+            if not self.store.mark_review_collected(
+                project.id,
+                task_key,
+                at=self._now().isoformat(),
+                reported=collected.reported,
+                sighted=collected.sighted,
+            ):
+                raise MutationError(f"{task_key}'s review findings were already collected.")
+        return collected
+
+    def record_review_collection_failed(self, project: Project, task_key: str, error: str) -> bool:
+        """Record why a task's review findings could not be collected; it is not tried again."""
+
+        return self.store.mark_review_collection_failed(
+            project.id, task_key, at=self._now().isoformat(), error=error
+        )
 
     # ── a person's decisions ─────────────────────────────────────────────
 

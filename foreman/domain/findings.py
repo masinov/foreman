@@ -16,9 +16,11 @@ from __future__ import annotations
 import posixpath
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
+
+from .models import Run
 
 #: Severities, with the reviewers' meanings (ADR-0045 section 1).
 SEVERITIES: tuple[str, ...] = ("S1", "S2", "S3", "S4")
@@ -128,6 +130,31 @@ class TaskMerge:
     merged_at: str
     sha: str | None = None
     target_before: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewCollection:
+    """Collecting a task's review findings at its merge (ADR-0045 section 2), once per task.
+
+    Made with the task's first merge recorded since collecting began, in the
+    merge event's own transaction. ``collected_at`` is set in the same
+    transaction as the findings it made; ``failed_at`` and ``error`` say why
+    it could not be done. Waiting: neither is set.
+    """
+
+    project_id: str
+    task_key: str
+    merge_event_id: str
+    merged_at: str
+    collected_at: str | None = None
+    reported: int | None = None
+    sighted: int | None = None
+    failed_at: str | None = None
+    error: str | None = None
+
+    @property
+    def waiting(self) -> bool:
+        return self.collected_at is None and self.failed_at is None
 
 
 def parse_time(text: str | None) -> datetime | None:
@@ -376,3 +403,162 @@ def description_for(findings: list[Finding]) -> str:
         if finding.evidence:
             parts.append(f"Evidence: {finding.evidence}")
     return "\n".join(parts)
+
+
+# ── what an agent may send, and what a review hands over (ADR-0045 section 4) ──
+
+#: The longest each text field of a finding may be, in characters. Evening
+#: out a title or a path takes time that grows faster than its length, and
+#: nothing a person reads needs more: a report past a limit is refused (an
+#: agent's signal is recorded as invalid, naming the field and its limit),
+#: and text collected from a review is cut to it with a note.
+FIELD_LIMITS: dict[str, int] = {
+    "title": 300,
+    "path": 500,
+    "detail": 20_000,
+    "evidence": 20_000,
+}
+
+
+def too_long(field: str, value: str | None) -> str | None:
+    """Why ``value`` is too long for ``field``, or None when it fits."""
+
+    limit = FIELD_LIMITS[field]
+    length = len(value or "")
+    if length <= limit:
+        return None
+    return f"the finding's {field!r} is {length} characters long; the limit is {limit}"
+
+
+def cut_to_limit(field: str, value: str | None) -> str | None:
+    """``value`` cut to ``field``'s limit, ending with a note that it was cut.
+
+    For text Foreman hands over itself (a review's finding), so that nothing
+    is refused: the whole text is kept in the review it came from.
+    """
+
+    if value is None:
+        return None
+    limit = FIELD_LIMITS[field]
+    if len(value) <= limit:
+        return value
+    note = f" [cut at {limit} characters; the review keeps the whole text]"
+    if field == "title":
+        note = "…"
+    return value[: limit - len(note)].rstrip() + note
+
+
+def repo_relative_path(
+    path: str | None, *, repo: str, worktree_root: str | None = None
+) -> tuple[str | None, bool]:
+    """A reported path, relative to the repository, and whether it was one.
+
+    An agent works in one of several checkouts of the same repository (the
+    project's own folder ``repo``, the task's worktree, the review sandbox),
+    so an absolute path names the same file differently in each. Every
+    folder directly under ``worktree_root`` is a checkout. A path inside a
+    checkout is made relative to it; a relative path that does not leave
+    the repository is kept as it is. ``(None, False)`` for a path outside the
+    repository (absolute elsewhere, ``~``, or climbing out with ``..``): it is
+    not stored as a path, and the caller keeps it in the finding's detail.
+    ``(None, True)`` for no path at all.
+    """
+
+    text = one_line(path).replace("\\", "/")
+    if not text:
+        return None, True
+    if text.startswith("~"):
+        return None, False
+    if not text.startswith("/") and not re.match(r"^[A-Za-z]:/", text):
+        return (text.removeprefix("./"), True) if _inside(text) else (None, False)
+    roots = [(_folder(repo), False)]
+    if worktree_root:
+        roots.append((_folder(worktree_root), True))
+    # The worktree root usually sits inside the repository's own folder, so
+    # the longer root is tried first.
+    for root, nested in sorted(roots, key=lambda item: len(item[0]), reverse=True):
+        if not root or root == "/" or not text.startswith(root + "/"):
+            continue
+        rest = text[len(root) + 1 :]
+        if nested:
+            # A folder under the worktree root is a checkout of its own.
+            _, _, rest = rest.partition("/")
+        return (rest, True) if rest and _inside(rest) else (None, False)
+    return None, False
+
+
+def _folder(text: str | None) -> str:
+    return posixpath.normpath(str(text).replace("\\", "/")) if text else ""
+
+
+def _inside(relative: str) -> bool:
+    """True when a relative path names something inside the folder it is relative to."""
+
+    normal = posixpath.normpath(path_without_line(relative) or relative)
+    return normal not in (".", "..") and not normal.startswith("../")
+
+
+# ── a review's findings, collected at the merge (ADR-0045 section 2) ──────
+
+#: The kind of record a reviewer's step returns, and the severities collected from it.
+REVIEW_VERDICT_KIND = "review_verdict"
+COLLECTED_SEVERITIES: tuple[str, ...] = ("S3", "S4")
+
+
+def collectable_verdicts(
+    runs: Sequence[Run], *, merged_at: str, task_created_at: str | None = None
+) -> list[Run]:
+    """The verdict each review step stands on at the merge, where it approved.
+
+    ``runs`` are the task's runs, oldest first. A verdict is a completed run
+    that returned a ``review_verdict`` record with a decision; a failed run
+    returned none. For each step, the latest verdict before the merge is the
+    one that stands: it is used when it approved, and nothing of the step is
+    when it denied, steered or escalated. An approval followed by a later
+    verdict of the same step is superseded, whatever that one said. Runs
+    before ``task_created_at`` belong to a task deleted before this one had
+    its id, and are left out.
+    """
+
+    merged = parse_time(merged_at)
+    created = parse_time(task_created_at)
+    standing: dict[str, Run] = {}
+    for run in runs:
+        record = run.record if isinstance(run.record, Mapping) else None
+        if record is None or record.get("kind") != REVIEW_VERDICT_KIND:
+            continue
+        if run.status != "completed" or not run.outcome or run.outcome == "error":
+            continue
+        made = parse_time(run.created_at)
+        if merged is not None and made is not None and made > merged:
+            continue
+        if created is not None and made is not None and made < created:
+            continue
+        standing[run.workflow_step] = run
+    return [run for run in standing.values() if run.outcome == "approve"]
+
+
+def review_items(run: Run) -> list[tuple[str, str]]:
+    """The S3 and S4 findings of a verdict: ``(severity, text)``, in the verdict's order."""
+
+    fields = (run.record or {}).get("fields")
+    entries = fields.get("findings") if isinstance(fields, Mapping) else None
+    items: list[tuple[str, str]] = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, Mapping):
+            continue
+        severity = str(entry.get("severity") or "").strip().upper()
+        text = str(entry.get("finding") or "").strip()
+        if severity in COLLECTED_SEVERITIES and has_visible(text):
+            items.append((severity, text))
+    return items
+
+
+_BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+
+
+def review_title(text: str) -> str:
+    """A collected finding's title: the first line of the review's text, cut to the limit."""
+
+    first = next((line for line in text.splitlines() if has_visible(line)), text)
+    return cut_to_limit("title", one_line(_BULLET.sub("", first))) or ""

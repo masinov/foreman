@@ -13,6 +13,7 @@ from ._toml import TOMLDecodeError, load_toml_file, load_toml_text
 from ..domain.outcomes import ASK, CANONICAL_OUTCOMES
 from ..definitions.question import question_instructions
 from ..domain.errors import ForemanError
+from ..domain.findings import FIELD_LIMITS
 from ..domain.labels import LabelError, check_pattern, matches_pattern, patterns_may_overlap
 from ..domain.sandbox import ACCEPT_OPEN_READS_FLAG
 from ..data import ROLES_DIR
@@ -20,14 +21,58 @@ from .records import RecordDeclaration, RecordDeclarationError, parse_record_dec
 
 _FORMATTER = Formatter()
 
-SIGNAL_FORMAT_DOC = """Available signals:
-- FOREMAN_SIGNAL: {"type": "task_created", "title": "...", "task_type": "...", "description": "...", "criteria": "..."}
-- FOREMAN_SIGNAL: {"type": "progress", "message": "..."}
-- FOREMAN_SIGNAL: {"type": "blocker", "message": "..."}"""
-
+#: How each signal is written, as a role's prompt shows it (``{signal_format}``).
+SIGNAL_FORMATS: dict[str, str] = {
+    "task_created": (
+        'FOREMAN_SIGNAL: {"type": "task_created", "title": "...", "task_type": "...", '
+        '"description": "...", "criteria": "..."}'
+    ),
+    "progress": 'FOREMAN_SIGNAL: {"type": "progress", "message": "..."}',
+    "blocker": 'FOREMAN_SIGNAL: {"type": "blocker", "message": "..."}',
+    "finding": (
+        'FOREMAN_SIGNAL: {"type": "finding", "title": "...", "severity": "S1|S2|S3|S4", '
+        '"detail": "...", "evidence": "...", "path": "..."}'
+    ),
+}
 
 #: Every signal an agent may emit; roles narrow this with ``[signals] allowed``.
-ALL_SIGNALS: tuple[str, ...] = ("task_created", "progress", "blocker")
+ALL_SIGNALS: tuple[str, ...] = tuple(SIGNAL_FORMATS)
+
+#: What the prompt says of ``finding`` (ADR-0045 section 2), wherever a role may send it.
+FINDING_SIGNAL_NOTE = (
+    "A finding is a defect you found outside this task's own change: one line of\n"
+    "title, a severity (S1 broken, unsafe or data-losing; S2 a requirement not met;\n"
+    "S3 should be fixed; S4 a nit), what is wrong (detail), what you ran or read\n"
+    "and what it showed (evidence), and the file it is in (path, relative to the\n"
+    "repository, optional). Report it and carry on: a person decides it, and it is\n"
+    "neither fixed in this task nor a reason to send the task back. A defect that\n"
+    "stops your work is also a blocker. Limits, in characters: "
+    f"title {FIELD_LIMITS['title']}, path {FIELD_LIMITS['path']}, "
+    f"detail {FIELD_LIMITS['detail']}, evidence {FIELD_LIMITS['evidence']}."
+)
+
+
+def signal_format_doc(signals: tuple[str, ...] | list[str] = ALL_SIGNALS) -> str:
+    """The ``{signal_format}`` text: the signals a role may send, and how to write each."""
+
+    allowed = [name for name in ALL_SIGNALS if name in signals]
+    if not allowed:
+        return "This role sends no signals."
+    lines = ["Available signals:", *(f"- {SIGNAL_FORMATS[name]}" for name in allowed)]
+    if "finding" in allowed:
+        lines.extend(["", FINDING_SIGNAL_NOTE])
+        lines.append(
+            "Work that is not a defect is a task (task_created), not a finding."
+            if "task_created" in allowed
+            else "Work that is not a defect is not a finding: say it in your final message."
+        )
+    return "\n".join(lines)
+
+
+#: The documentation of every signal, as it was one constant before roles narrowed it.
+SIGNAL_FORMAT_DOC = signal_format_doc(ALL_SIGNALS)
+
+
 _DECISION_DEFAULT_OUTCOMES: tuple[str, ...] = ("approve", "deny", "steer")
 REVIEW_KINDS: tuple[str, ...] = ("code", "security")
 _AGENT_DEFAULT_OUTCOMES: tuple[str, ...] = ("done", "blocked", "error")
@@ -568,7 +613,7 @@ def render_prompt(role: RoleDefinition, context: Mapping[str, Any]) -> str:
 
     values = {name: "" for name in role.template_variables}
     values["completion_marker"] = role.completion.marker
-    values["signal_format"] = SIGNAL_FORMAT_DOC
+    values["signal_format"] = signal_format_doc(role.signals)
     record = role.completion.record
     values["record_format"] = record.instructions(role.completion.marker.strip()) if record else ""
     # A role that may ask is told how, where its template puts it.

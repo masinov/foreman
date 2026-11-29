@@ -72,6 +72,16 @@ least one S1 or S2 finding; APPROVE needs none, and every criterion verified
 or judgement. ESCALATE is not checked this way. A verdict that disagrees
 with its decision ends the step as an error.
 
+### Defects outside this change
+Your verdict's findings are about the change under review: a defect in it goes
+in the verdict, with its severity. When the task merges, Foreman records the
+S3 and S4 findings of your last approving verdict as findings for a person to
+decide. A defect you see elsewhere, in what this task does not change, does
+not go in the verdict and is not a reason to deny or steer: report it with a
+`finding` signal and carry on.
+
+{signal_format}
+
 ### How you checked each criterion
 Beside its status, each criterion says how you checked it:
 - `ran`: the commands you ran for it, exactly as you ran them. Foreman looks
@@ -162,4 +172,4 @@ required = true
 description = "What is wrong and what to do, with the file and line."
 
 [signals]
-allowed = ['progress', 'blocker']
+allowed = ['progress', 'blocker', 'finding']

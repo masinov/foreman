@@ -161,8 +161,8 @@ class RoleContractTests(unittest.TestCase):
         roles = load_roles(default_roles_dir())
         self.assertEqual(roles["triage_reviewer"].completion.outcomes, ("approve", "deny", "escalate"))
         self.assertEqual(roles["security_reviewer"].completion.outcomes, ("approve", "deny"))
-        self.assertEqual(roles["code_reviewer"].signals, ("progress", "blocker"))
-        self.assertEqual(roles["developer"].signals, ("task_created", "progress", "blocker"))
+        self.assertEqual(roles["code_reviewer"].signals, ("progress", "blocker", "finding"))
+        self.assertEqual(roles["developer"].signals, ("task_created", "progress", "blocker", "finding"))
         self.assertEqual(roles["developer"].completion.outcomes, ("done", "blocked", "error", "ask"))
 
     def test_unknown_outcome_or_signal_in_role_file_is_rejected(self) -> None:

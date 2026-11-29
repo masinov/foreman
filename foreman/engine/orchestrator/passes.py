@@ -9,6 +9,7 @@ branches never overlap in time.
 
 from __future__ import annotations
 
+from ..review_findings import ReviewFindings
 from ...definitions.gate_steps import blocked_kind, workflow_gate_steps
 from ...definitions.workflows import (
     WorkflowDefinition,
@@ -98,6 +99,8 @@ class ProjectPass(OrchestratorBase):
         if maintenance:
             self.retention.prune_old_history(project, settings=settings)
             self.recovery.recover_orphaned_tasks(project.id)
+            # A merge whose review findings a restart left uncollected.
+            ReviewFindings(self.store, self.records).collect_waiting(project)
             self.task_worktrees.remove_stale_sandboxes(project)
 
         executed_task_ids: list[str] = []

@@ -281,6 +281,24 @@ export function sayEntry(entry) {
       };
     case "engine.task_created":
       return { says: "Filed a task", body: d.title || "", prose: true };
+    case "engine.finding_reported":
+      return {
+        says: join([`Reported a finding: ${d.finding_key} (${d.severity})`, d.came_back ? `${d.came_back} came back` : ""], ", "),
+        body: d.title || "",
+        prose: true,
+      };
+    case "engine.finding_sighted":
+      return { says: `Reported ${d.finding_key} (${d.severity}) again: recorded as a sighting`, body: d.title || "", prose: true };
+    case "engine.review_findings_collected":
+      return {
+        says: join([
+          `Collected ${plural(d.count, "finding")} from review`,
+          d.sighted ? `${d.sighted} seen before` : "",
+        ], ", "),
+        body: (d.findings || []).join(", "),
+      };
+    case "engine.review_findings_failed":
+      return { says: "Could not collect the findings from review. The merge stands.", body: d.error || "", tone: "failed" };
     case "signal.progress":
       return { says: "Reported progress", body: d.message || "", prose: true };
     case "signal.blocker":

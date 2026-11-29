@@ -72,6 +72,31 @@ describe("what a run recorded, in words", () => {
     ).toBe("docs/adr/ADR-0041.md, 6 and 7 changed in FOR-80's merge (abc1234) since this task named it at def5678 and 1234567");
   });
 
+  it("says a finding an agent reported, a sighting, and the findings collected from review", () => {
+    expect(sayEntry(entry("engine.finding_reported", { finding_key: "FOR-F3", severity: "S3", title: "The cache never expires" }))).toEqual({
+      says: "Reported a finding: FOR-F3 (S3)",
+      body: "The cache never expires",
+      prose: true,
+    });
+    expect(sayEntry(entry("engine.finding_reported", { finding_key: "FOR-F9", severity: "S2", title: "t", came_back: "FOR-F3" })).says).toBe(
+      "Reported a finding: FOR-F9 (S2), FOR-F3 came back",
+    );
+    expect(sayEntry(entry("engine.finding_sighted", { finding_key: "FOR-F3", severity: "S3", title: "The cache never expires" })).says).toBe(
+      "Reported FOR-F3 (S3) again: recorded as a sighting",
+    );
+    expect(
+      sayEntry(entry("engine.review_findings_collected", { count: 3, reported: 3, sighted: 0, findings: ["FOR-F4", "FOR-F5", "FOR-F6"] })),
+    ).toEqual({ says: "Collected 3 findings from review", body: "FOR-F4, FOR-F5, FOR-F6" });
+    expect(sayEntry(entry("engine.review_findings_collected", { count: 1, reported: 0, sighted: 1, findings: ["FOR-F4"] })).says).toBe(
+      "Collected 1 finding from review, 1 seen before",
+    );
+    expect(sayEntry(entry("engine.review_findings_failed", { error: "OperationalError: disk I/O error" }))).toEqual({
+      says: "Could not collect the findings from review. The merge stands.",
+      body: "OperationalError: disk I/O error",
+      tone: "failed",
+    });
+  });
+
   it("says whether the project's folder was brought to the merge", () => {
     expect(sayEntry(entry("engine.checkout_updated", { path: "/p/assay", branch: "main", sha: "e63280b1c2d3", from_sha: "a1" }))).toEqual({
       says: "Brought the project's folder to main at e63280b",
