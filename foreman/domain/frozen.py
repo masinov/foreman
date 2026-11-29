@@ -10,6 +10,7 @@ kept to name that step in messages.
 
 from __future__ import annotations
 
+import posixpath
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -19,23 +20,13 @@ from typing import Any
 FROZEN_ACCEPTED_EVENT = "human.frozen_accepted"
 #: The same, when the freezing step's own record accepted it (a planner's `accept`).
 FROZEN_ACCEPTED_BY_STEP_EVENT = "engine.frozen_accepted"
-#: What the step after a capped freezing step is given when a person accepted
-#: the change to the frozen files and unblocked: the decision, as a planner's
-#: own `accept` would carry it.
-FROZEN_SETTLED_WORDS = (
-    "A person accepted the change to the frozen files as it is: the frozen "
-    "checks are now what the branch holds. Make them pass; do not edit them again."
-)
 
 
-def capped_freeze_words(after_step: str | None) -> str:
-    """What Unblock does at a capped freezing step, for its block reason."""
+def normal_path(path: str) -> str:
+    """A repository path for comparing: ``./a`` and ``a`` and ``a//b`` are the same file."""
 
-    after = f"go on to step {after_step!r}" if after_step else "go on"
-    return (
-        f" Accept the change to the frozen files, then unblock, to {after} as the step's "
-        "own `accept` would; unblock without accepting to run the step once more."
-    )
+    text = str(path).strip().replace("\\", "/")
+    return posixpath.normpath(text) if text else ""
 
 
 @dataclass(frozen=True, slots=True)

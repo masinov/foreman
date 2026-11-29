@@ -11,6 +11,9 @@ from collections.abc import Sequence
 
 from ..domain.models import Event
 
+#: The kind of record the planner role declares.
+PLAN_KIND = "plan"
+
 #: The event a finished plan is recorded with, once it was applied to the task.
 PLAN_EVENT = "engine.plan_recorded"
 

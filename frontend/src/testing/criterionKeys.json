@@ -1,0 +1,23 @@
+{
+  "about": "A criterion's text and the key the engine (foreman/engine/plan.py _norm: normal_text(bullet_free(text))) and the task page (frontend/src/pages/task/Plan.jsx criterionKey) both make of it. Read by tests/test_criterion_keys.py and frontend/src/pages/task/PlanBulletedCriterion.test.jsx, so the two cannot drift apart.",
+  "cases": [
+    {"text": "A blank title is refused", "key": "a blank title is refused"},
+    {"text": "- A blank title is refused", "key": "a blank title is refused"},
+    {"text": "* A blank title is refused", "key": "a blank title is refused"},
+    {"text": "+ A blank title is refused", "key": "a blank title is refused"},
+    {"text": "1. A blank title is refused", "key": "a blank title is refused"},
+    {"text": "12) A blank title is refused", "key": "a blank title is refused"},
+    {"text": "   - A blank title is refused", "key": "a blank title is refused"},
+    {"text": "-A blank title is refused", "key": "-a blank title is refused"},
+    {"text": "- - A nested bullet", "key": "- a nested bullet"},
+    {"text": "**A blank title** is `refused`.", "key": "a blank title is refused"},
+    {"text": "2024 titles are kept", "key": "2024 titles are kept"},
+    {"text": "1.5 seconds at most", "key": "1 5 seconds at most"},
+    {"text": "Retries ≤ 3", "key": "retries ≤ 3"},
+    {"text": "Retries ≥ 3", "key": "retries ≥ 3"},
+    {"text": "- 空のタイトルは拒否される", "key": "空のタイトルは拒否される"},
+    {"text": "(Optional) the title [is] trimmed; always", "key": "optional the title is trimmed always"},
+    {"text": "-", "key": "-"},
+    {"text": "", "key": ""}
+  ]
+}

@@ -54,7 +54,9 @@ from ..signals import SignalHandler
 from ..step_failures import step_cap_reason
 from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
-from ...domain.frozen import FROZEN_ACCEPTED_BY_STEP_EVENT, capped_freeze_words
+from ...domain.frozen import FROZEN_ACCEPTED_BY_STEP_EVENT
+from ...history.capped import STEP_CAP_EVENT, cap_words, records_plan, route_past_cap, touched_at_cap
+from ...history.plans import applied_plan_run_ids
 from ...history.frozen import needs_head, settle_frozen
 from ...repo.frozen import accept_frozen
 from ...history.step_start import account_for_step_start, record_account, with_reason
@@ -432,12 +434,13 @@ class WorkflowRunnerBase:
             if step_def.max_visits is not None and prior_visits >= step_def.max_visits + self._ladder_visits(
                 current_task, current_step, workflow
             ):
+                # Which frozen files are touched now: only an acceptance of
+                # every one of them takes Unblock past the step (history/capped.py).
+                touched = touched_at_cap(project.repo_path, current_task, default_branch)
                 reason = step_cap_reason(current_step, step_def.max_visits)
-                if step_def.freeze and current_task.frozen:
-                    # Say what Unblock will do: a person's acceptance settles
-                    # the change, and a further round could undo it.
-                    after = workflow.find_transition(current_step, "done")
-                    reason += capped_freeze_words(after.to_step if after is not None else None)
+                if step_def.freeze or current_task.frozen:
+                    # Say what Unblock will do where an acceptance may matter.
+                    reason += self._cap_words(project, current_task, workflow, current_step, touched)
                 # The resume point is this step, whatever cleared it before
                 # (a resumed run starts with none): unblocking runs it once more.
                 current_task.workflow_current_step = current_step
@@ -445,11 +448,12 @@ class WorkflowRunnerBase:
                     current_task,
                     current_step,
                     detail=reason,
-                    event_type="workflow.step_cap",
+                    event_type=STEP_CAP_EVENT,
                     payload={
                         "step": current_step,
                         "visit_count": prior_visits,
                         "max_visits": step_def.max_visits,
+                        "touched": touched,
                         "reason": reason,
                     },
                     attention_trigger="loop_limit",
@@ -851,6 +855,40 @@ class WorkflowRunnerBase:
         self.tasks.save(task)
         self.leases.release(task, project)
         return self.store.get_task(task.id) or task
+
+    def _cap_words(
+        self,
+        project: Project,
+        task: Task,
+        workflow: WorkflowDefinition,
+        step: str,
+        touched: list[str],
+    ) -> str:
+        """What Unblock does at a step about to be capped, for the block's reason.
+
+        The step named is the one the facts lead to once the change is
+        accepted (nothing touched, and a planner's plan applied); none is
+        named when they cannot be read.
+        """
+
+        if not touched:
+            return cap_words(touched, after_step=None, needs_plan=False)
+        step_def = workflow.get_step(step)
+        events = self.store.list_events(task_id=task.id)
+        needs_plan = (
+            step_def is not None
+            and records_plan(self.roles.get(step_def.role))
+            and not applied_plan_run_ids(events)
+        )
+        after: str | None = None
+        if not needs_plan:
+            try:
+                after, _ = route_past_cap(
+                    workflow, project, task, step, store=self.store, frozen_touched=False
+                )
+            except (GitError, ValueError):
+                after = None
+        return cap_words(touched, after_step=after, needs_plan=needs_plan)
 
     def _block_at_step(
         self,

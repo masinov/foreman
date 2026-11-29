@@ -28,7 +28,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..domain.frozen import FrozenPin, FrozenTouch
+from ..domain.frozen import FrozenPin, FrozenTouch, normal_path
 from ..domain.models import Task
 from .git import (
     GitError,
@@ -43,8 +43,11 @@ from .git import (
     uncommitted_paths,
 )
 
-#: How much of the changes since the freeze a step's prompt carries.
+#: How much of the changes since the freeze a step's prompt carries: the diffs
+#: share it, each file getting at least ``MIN_DIFF_SHARE`` of it. The list of
+#: touched files is never cut.
 PROMPT_DIFF_CHARS = 12000
+MIN_DIFF_SHARE = 400
 
 #: A file version: its content (``None`` when there is no such file) and its git mode.
 Version = tuple[bytes | None, str]
@@ -331,7 +334,8 @@ def accept_frozen(
         )
     verdicts = {v.path: v for v in judge_files(repo_path, task, default_branch)}
     touched = [path for path, verdict in verdicts.items() if verdict.touched]
-    chosen = touched if not paths else list(dict.fromkeys(paths))
+    # ``./tests/x.py`` names ``tests/x.py``, as the plan's check reads it.
+    chosen = touched if not paths else list(dict.fromkeys(normal_path(path) for path in paths))
     unknown = [path for path in chosen if path not in touched]
     if unknown:
         raise ValueError(
@@ -365,8 +369,61 @@ def _same_commit(left: str, right: str) -> bool:
     return bool(left and right) and (left == right or (len(left) >= 7 and right.startswith(left)))
 
 
+def default_changed_since_pin(
+    repo_path: str, task: Task, path: str, default_branch: str, refs: list[str]
+) -> bool:
+    """Whether the default branch added or changed a frozen file since the base its pin was taken against.
+
+    ``refs`` are what the branch holds of the default branch (its merge bases
+    with it): the file is changed when any of them has it otherwise than the
+    pin's base did. A file whose frozen version cannot be read counts as
+    changed: nothing is exempted on a guess. Raises ``GitError`` when git
+    cannot say.
+    """
+
+    pin = _pin_of(repo_path, task, path, default_branch)
+    if pin is None:
+        return True
+    base_entry = tree_entry_at(repo_path, pin.base, path) if pin.base else None
+    return any(tree_entry_at(repo_path, ref, path) != base_entry for ref in refs)
+
+
+def _bounded_diffs(diffs: list[str], room: int) -> list[str]:
+    """Each diff cut to its share of ``room``: a short one leaves the rest to the others.
+
+    Every diff gets at least ``MIN_DIFF_SHARE`` characters (or all of it), so
+    no file goes unshown however many there are.
+    """
+
+    shares: dict[int, int] = {}
+    left, count = room, len(diffs)
+    for index in sorted(range(len(diffs)), key=lambda i: len(diffs[i])):
+        share = max(left // count if count else 0, MIN_DIFF_SHARE)
+        shares[index] = min(len(diffs[index]), share)
+        left -= shares[index]
+        count -= 1
+    out: list[str] = []
+    for index, diff in enumerate(diffs):
+        share = shares[index]
+        if len(diff) <= share:
+            out.append(diff)
+            continue
+        cut = diff[:share]
+        if "\n" in cut:
+            cut = cut[: cut.rindex("\n") + 1]
+        out.append(f"{cut}... ({len(diff) - len(cut)} more characters of this diff cut)\n")
+    return out
+
+
 def frozen_changes_text(repo_path: str, task: Task, default_branch: str) -> str:
-    """The touched frozen files with what changed in each since the freeze, for the freezing step's prompt."""
+    """The touched frozen files with what changed in each since the freeze, for the freezing step's prompt.
+
+    Every touched file is listed first, whole, however many there are: the
+    step must decide each, and a plan that leaves one undecided is refused.
+    The diffs follow, sharing ``PROMPT_DIFF_CHARS`` so that each file gets
+    some of it (sprint 71: a second file past a single cut went unmentioned,
+    and the plan was refused for it).
+    """
 
     if not task.frozen or not task.branch_name:
         return ""
@@ -378,7 +435,7 @@ def frozen_changes_text(repo_path: str, task: Task, default_branch: str) -> str:
     if not paths or head is None:
         return ""
     worktree, dirty = _dirty_paths(task)
-    parts: list[str] = []
+    diffs: list[str] = []
     for path in paths:
         pin = _pin_of(repo_path, task, path, default_branch)
         pinned = _pinned_version(repo_path, pin) if pin is not None else None
@@ -399,28 +456,34 @@ def frozen_changes_text(repo_path: str, task: Task, default_branch: str) -> str:
                 tofile=f"b/{path} (now)" if now is not None else "/dev/null",
             )
         )
-        parts.append(f"#### {path}\n```diff\n{diff or '(a change of mode, or binary or unreadable content)'}\n```")
-    text = (
+        diffs.append(diff or "(a change of mode, or binary or unreadable content)\n")
+    count = len(paths)
+    head_text = (
         "### Frozen files changed since you froze them\n"
-        "These files were changed after the freeze. They stay touched, and the merge "
-        "refuses the branch, until you freeze them again (commit the version you stand by), "
-        "accept the change as it is (list the file in `accept`) or a person accepts it. "
-        "Judge each change:\n\n" + "\n\n".join(parts)
+        f"{'This file was' if count == 1 else f'These {count} files were'} changed after the freeze:\n"
+        + "\n".join(f"- `{path}`" for path in paths)
+        + "\n\nDecide every file listed: restore it to the version you froze and commit that, "
+        "rewrite it in a commit of your own (that freezes the new version), or name it in `accept` "
+        "to keep the change as it is; if you cannot tell, ask. A plan that leaves a listed file "
+        "undecided is refused. Until each is decided it stays touched, and the merge refuses the "
+        "branch. What changed in each:\n\n"
     )
-    if len(text) > PROMPT_DIFF_CHARS:
-        text = text[:PROMPT_DIFF_CHARS]
-        if text.count("```") % 2:
-            # The cut fell inside a diff: close its fence, so the words after it are not read as code.
-            text = text.rstrip("\n") + "\n```"
-        text += "\n... (cut)"
-    return text
+    frames = [f"#### {path}\n```diff\n" for path in paths]
+    closing = "```"
+    fixed = len(head_text) + sum(len(frame) + len(closing) + 2 for frame in frames)
+    bounded = _bounded_diffs(diffs, max(PROMPT_DIFF_CHARS - fixed, 0))
+    return head_text + "\n\n".join(
+        f"{frame}{diff.rstrip(chr(10))}\n{closing}" for frame, diff in zip(frames, bounded)
+    )
 
 
 __all__ = [
+    "MIN_DIFF_SHARE",
     "PROMPT_DIFF_CHARS",
     "Verdict",
     "accept_frozen",
     "branch_head",
+    "default_changed_since_pin",
     "forget_frozen",
     "frozen_changes_text",
     "judge_files",

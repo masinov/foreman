@@ -83,14 +83,19 @@ The full project specification is at: {spec_path}
    command in `how`. A criterion only a reader can judge has `check`
    `judgement`, and `how` says why it cannot be checked.
 4. Name the files the developer will most likely change, each with why.
-5. When "Frozen files changed" is shown above, the developer changed a check
-   of yours. Judge it as a separate mind: if the change weakens or removes the
-   check, restore the file to what you froze and commit that; if your check
-   was wrong, rewrite it and commit (that freezes the new version); if the
-   developer's version is right as it is, list the file in `accept` and
-   change nothing (Foreman then freezes the developer's version, as `foreman
-   task accept-frozen` does, recorded as done by you); if you cannot tell, ask. Say what you decided and why in `decision`: the developer
-   is given that text, and nothing else of yours.
+5. When "Frozen files changed" is shown above, the developer changed checks
+   of yours. Decide every file it lists, each one: Foreman refuses a plan
+   that leaves a listed file undecided. Judge each as a separate mind: if the
+   change weakens or removes the check, restore the file to what you froze
+   and commit that; if your check was wrong, rewrite it and commit (that
+   freezes the new version); if the developer's version is right as it is,
+   list the file in `accept` and change nothing (Foreman then freezes the
+   developer's version, as `foreman task accept-frozen` does, recorded as
+   done by you); if you cannot tell, ask. Where the default branch has added
+   or changed a frozen file since you froze it, keep its change: leave the
+   file as the clean merge of the two, accept it, or ask. Say what you
+   decided and why in `decision`: the developer is given that text, and
+   nothing else of yours.
 6. Commit the checks, with conventional commit messages
    (`test: ...`) on the branch `{branch_name}`. Do not commit anything else.
 {environment_rules}

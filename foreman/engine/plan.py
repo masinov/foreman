@@ -15,20 +15,18 @@ applies a finished plan to the task:
 
 from __future__ import annotations
 
-import posixpath
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from ..domain.frozen import normal_path
 from ..domain.models import Event, Run, Task
-from ..history.plans import PLAN_EVENT, applied_plan_run_ids
-from ..repo.frozen import judge_touched
-from ..repo.git import GitError, merge_base, own_commit_changes, tree_entry_at
+from ..history.plans import PLAN_EVENT, PLAN_KIND, applied_plan_run_ids
+from ..repo.frozen import default_changed_since_pin, judge_files, judge_touched
+from ..repo.git import GitError, merge_bases, own_commit_changes, tree_entry_at
 from .verdict import bullet_free, criteria_items, has_item_start, normal_text
 
-#: The kind of record the planner role declares.
-PLAN_KIND = "plan"
 #: How a criterion is checked: a test, a command, or the reviewer's judgement.
 CHECK_KINDS = ("test", "command", "judgement")
 #: A check that is a thing to run; the others are a reviewer's reading.
@@ -48,13 +46,6 @@ def _norm(text: str) -> str:
     """A criterion's text for telling whether two are the same: case, spacing, punctuation and a bullet ignored."""
 
     return normal_text(bullet_free(text))
-
-
-def normal_path(path: str) -> str:
-    """A repository path for comparing: ``./a`` and ``a`` and ``a//b`` are the same file."""
-
-    text = path.strip().replace("\\", "/")
-    return posixpath.normpath(text) if text else ""
 
 
 _QUOTES = re.compile(r"[`'\"]")
@@ -170,20 +161,25 @@ def _planner_ranges(runs: Sequence[Run], run: Run | None) -> list[tuple[str | No
     return ranges
 
 
-def _undecided_touches(
+#: The words a refusal for undecided frozen files starts with, for the person reading the block.
+UNDECIDED_WORDS = "your step neither restored, rewrote nor accepted"
+
+
+def undecided_touches(
     repo_path: str,
     task: Task,
     fields: Mapping[str, Any],
     changes: Sequence[Any],
     default_branch: str,
 ) -> list[str]:
-    """The touched frozen files a planner judging them left undecided, in words.
+    """The touched frozen files a planner judging them left undecided, sorted.
 
     A planner sent a change to its frozen files decides each: it restores
     the file (it is as frozen again), rewrites it (its own commits in this
-    step change it, and freeze the new version) or accepts it (``accept``).
-    A file it does none of would only send the task round again (sprint 70
-    final review). Raises ``GitError`` when git cannot say.
+    step change it, and freeze the new version) or accepts it (``accept``,
+    ``./a`` naming ``a``). A file it does none of would only send the task
+    round again (sprint 70 final review). Raises ``GitError`` when git cannot
+    say.
     """
 
     before_step = {normal_path(touch.path): touch.path for touch in task.frozen.touched}
@@ -197,19 +193,44 @@ def _undecided_touches(
         if path
     }
     still = {normal_path(path) for path in judge_touched(repo_path, task, default_branch)}
-    undecided = [
+    return sorted(
         path
         for key, path in before_step.items()
         if key in still and key not in accepted and key not in rewritten
-    ]
-    if not undecided:
-        return []
-    return [
-        f"the developer changed the frozen file{'s' if len(undecided) != 1 else ''} "
-        f"{', '.join(repr(path) for path in sorted(undecided))}, and your step neither restored, "
-        "rewrote nor accepted it: restore each to its frozen version, rewrite it in a commit "
-        "of your own, or name it in `accept`"
-    ]
+    )
+
+
+def undecided_words(paths: Sequence[str]) -> str:
+    """The refusal for undecided frozen files: which, and what the planner, or a person, can do."""
+
+    many = len(paths) != 1
+    return (
+        f"the developer changed the frozen file{'s' if many else ''} "
+        f"{', '.join(repr(path) for path in paths)}, and {UNDECIDED_WORDS} "
+        f"{'them' if many else 'it'}: restore each to its frozen version, rewrite it in a commit "
+        "of your own, or name it in `accept`. A person can accept the change "
+        "(`foreman task accept-frozen`) or restore the file on the branch, then unblock: "
+        "the workflow then starts over at its first step"
+    )
+
+
+def _default_refs(repo_path: str, default_branch: str, *heads: str | None) -> list[str]:
+    """What the branch had taken from the default branch at each of ``heads``: their merge bases with it.
+
+    Never the default branch's own head: a file it gained that the branch has
+    not taken is not shared with the task (FOR-128 S4-4). All the merge bases
+    of each head, for a criss-cross history has several.
+    """
+
+    refs: dict[str, None] = {}
+    for head in heads:
+        if head:
+            refs.update(dict.fromkeys(merge_bases(repo_path, f"refs/heads/{default_branch}", head)))
+    return list(refs)
+
+
+def _on_default(repo_path: str, refs: Sequence[str], path: str) -> bool:
+    return any(tree_entry_at(repo_path, ref, path) is not None for ref in refs)
 
 
 def plan_problems(
@@ -228,13 +249,22 @@ def plan_problems(
     The checks :func:`check_plan` makes with the task's own criteria and the
     planner's own check files: a file the commits of this task's planner steps
     wrote (``run`` is the step, ``runs`` the task's earlier ones, oldest first;
-    in however many commits, refused plans included) that was not on the default
-    branch where the task's branch left it, or one an earlier plan of this task
-    froze. A step whose commits modified a file that was on the default branch
-    there (before the task) is refused too,
-    unless an earlier plan froze it: a shared file is not the planner's to
-    change, and freezing it would trap the developer. When git cannot say what
-    was committed, only the criteria are checked.
+    in however many commits, refused plans included) that the default branch
+    did not have, wherever the branch took it in, or one an earlier plan of
+    this task froze. What the branch had taken from the default branch is read
+    at the head before the step and at its end (every merge base of each with
+    the default branch, never the default branch's current head): a file any
+    of them has is shared, whether it was there before the task or the step
+    merged it in, and a step whose commits modified it is refused, for it is
+    not the planner's to change and freezing it would trap the developer.
+
+    A file this task froze is the planner's to rewrite only while the default
+    branch has neither added nor changed it since the base its pin was taken
+    against. Otherwise the step may leave it as the clean three-way merge of
+    the two (as the freeze's rule judges it), accept it, or ask; any other
+    content is refused, naming the file, for it would drop the default
+    branch's version. When git cannot say what was committed, only the
+    criteria are checked.
     """
 
     new_files: set[str] | None = None
@@ -244,40 +274,62 @@ def plan_problems(
             changes = own_commit_changes(
                 repo_path, before=before, after=after, default_branch=default_branch
             ) if after != before else []
-            frozen = {normal_path(path) for path in task.frozen.files}
-            # The default branch as it was before the task (where the branch
-            # left it), not as it is now: a file the default branch gained since
-            # is not shared with the task, and one this task's planner wrote
-            # stays its own when the same path lands there meanwhile (sprint 70
-            # final review).
-            default_ref = (
-                merge_base(repo_path, f"refs/heads/{default_branch}", before or after)
-                or f"refs/heads/{default_branch}"
-            )
+            frozen = {normal_path(path): path for path in task.frozen.files}
+            default_refs = _default_refs(repo_path, default_branch, before, after)
             new_files = set(task.frozen.files)
-            problems.extend(_undecided_touches(repo_path, task, fields, changes, default_branch))
+            undecided = undecided_touches(repo_path, task, fields, changes, default_branch)
+            if undecided:
+                problems.append(undecided_words(undecided))
+            accepted = {normal_path(str(path)) for path in fields.get("accept") or [] if isinstance(path, str)}
+            after_refs = _default_refs(repo_path, default_branch, after)
+            verdicts: dict[str, bool] | None = None
             shared: dict[str, None] = {}
+            overwritten: dict[str, None] = {}
             for change in changes:
                 for path in dict.fromkeys(p for p in (change.old_path, change.path) if p):
-                    if tree_entry_at(repo_path, default_ref, path) is not None:
-                        if normal_path(path) not in frozen:
-                            shared[path] = None
+                    key = normal_path(path)
+                    if key in frozen:
+                        if key in accepted or not default_changed_since_pin(
+                            repo_path, task, frozen[key], default_branch, after_refs
+                        ):
+                            continue
+                        if verdicts is None:
+                            verdicts = {
+                                normal_path(v.path): v.committed_ok
+                                for v in judge_files(repo_path, task, default_branch, commit=after)
+                            }
+                        if not verdicts.get(key, False):
+                            overwritten[frozen[key]] = None
+                    elif _on_default(repo_path, default_refs, path):
+                        shared[path] = None
             # What the planner's earlier steps wrote counts as its own: a re-plan
             # after a refusal names the check it already committed.
             for step_before, step_after in _planner_ranges(runs, run):
+                step_refs = _default_refs(repo_path, default_branch, step_before, step_after)
                 for change in own_commit_changes(
                     repo_path, before=step_before, after=step_after, default_branch=default_branch
                 ) if step_after != step_before else []:
-                    changes.append(change)
+                    if change.status != "deleted" and change.path and not _on_default(
+                        repo_path, step_refs, change.path
+                    ):
+                        new_files.add(change.path)
             for change in changes:
-                if change.status != "deleted" and change.path and (
-                    tree_entry_at(repo_path, default_ref, change.path) is None
+                if change.status != "deleted" and change.path and not _on_default(
+                    repo_path, default_refs, change.path
                 ):
                     new_files.add(change.path)
             for path in shared:
                 problems.append(
-                    f"your commits modified {path!r}, a file that existed before this task: "
-                    "a shared file is not yours to change; write each check in a new test file of your own"
+                    f"your commits modified {path!r}, a file that existed before this task on the default "
+                    "branch, or that the branch took from it: a shared file is not yours to change; "
+                    "write each check in a new test file of your own"
+                )
+            for path in overwritten:
+                problems.append(
+                    f"your commits changed the frozen file {path!r}, which the default branch has added "
+                    "or changed since it was frozen: leave it as the clean merge of your version and the "
+                    "default branch's, name it in `accept`, or ask; any other content would drop the "
+                    "default branch's version"
                 )
         except GitError:
             new_files = None
