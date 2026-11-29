@@ -1261,25 +1261,63 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         -- and has no run, task or sprint: it outlives them all.
         ALTER TABLE events ADD COLUMN finding_id TEXT REFERENCES findings(id);
         CREATE INDEX IF NOT EXISTS idx_events_finding ON events(finding_id, timestamp);
-        -- When a task last merged: the fact a finding's state rests on
-        -- (ADR-0045 section 3), kept on the task so retention, which prunes
-        -- the engine.merge event with the rest of the task's history, does
-        -- not take it. Set by the trigger whenever a merge is recorded, and
-        -- filled in from the merges already recorded.
-        ALTER TABLE tasks ADD COLUMN merged_at TEXT;
-        UPDATE tasks SET merged_at = (
-            SELECT e.timestamp FROM events e
-            WHERE e.task_id = tasks.id AND e.event_type = 'engine.merge'
-            ORDER BY julianday(e.timestamp) DESC, e.rowid DESC LIMIT 1
+        -- Reading the findings found at a task.
+        CREATE INDEX IF NOT EXISTS idx_findings_found_task ON findings(project_id, found_task_key);
+        -- Every merge of a task, kept for good (ADR-0045 section 3): a
+        -- finding is fixed by a merge of its task after its acceptance, and
+        -- an escape (FOR-131) needs to know a task merged before a report
+        -- even when it merged again after. One row per engine.merge event,
+        -- written by the triggers below in the event's own transaction,
+        -- whatever writes the event. The task is named by its project and
+        -- key, never reused, and by no foreign key: retention and deleting a
+        -- task or its sprint leave the rows. `sha` is the merge commit and
+        -- `target_before` the default branch's commit before it, from the
+        -- event, null where an old event has none.
+        CREATE TABLE IF NOT EXISTS task_merges (
+            event_id        TEXT PRIMARY KEY,
+            project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            task_key        TEXT NOT NULL,
+            merged_at       TEXT NOT NULL,
+            sha             TEXT,
+            target_before   TEXT
         );
-        CREATE TRIGGER IF NOT EXISTS events_merge_marks_task
+        CREATE INDEX IF NOT EXISTS idx_task_merges_task ON task_merges(project_id, task_key);
+        INSERT OR IGNORE INTO task_merges
+            (event_id, project_id, task_key, merged_at, sha, target_before)
+        SELECT e.id, t.project_id, t.task_key, e.timestamp,
+               CASE WHEN json_valid(e.payload_json) THEN CASE WHEN json_valid(e.payload_json) THEN json_extract(e.payload_json, '$.sha') END END,
+               CASE WHEN json_valid(e.payload_json) THEN CASE WHEN json_valid(e.payload_json) THEN json_extract(e.payload_json, '$.target_before') END END
+        FROM events e JOIN tasks t ON t.id = e.task_id
+        WHERE e.event_type = 'engine.merge' AND t.task_key <> ''
+        ORDER BY e.rowid;
+        CREATE TRIGGER IF NOT EXISTS events_merge_records_task_merge
         AFTER INSERT ON events
         WHEN NEW.event_type = 'engine.merge' AND NEW.task_id IS NOT NULL
         BEGIN
-            UPDATE tasks SET merged_at = NEW.timestamp
-            WHERE id = NEW.task_id
-              AND (merged_at IS NULL
-                   OR julianday(NEW.timestamp) >= julianday(merged_at));
+            INSERT INTO task_merges
+                (event_id, project_id, task_key, merged_at, sha, target_before)
+            SELECT NEW.id, t.project_id, t.task_key, NEW.timestamp,
+                   CASE WHEN json_valid(NEW.payload_json) THEN CASE WHEN json_valid(NEW.payload_json) THEN json_extract(NEW.payload_json, '$.sha') END END,
+                   CASE WHEN json_valid(NEW.payload_json) THEN CASE WHEN json_valid(NEW.payload_json) THEN json_extract(NEW.payload_json, '$.target_before') END END
+            FROM tasks t WHERE t.id = NEW.task_id AND t.task_key <> ''
+              AND NOT EXISTS (SELECT 1 FROM task_merges m WHERE m.event_id = NEW.id);
+        END;
+        -- An event saved again under its id with another type becomes a
+        -- merge the same way; one saved again as a merge keeps its first row.
+        -- (NOT EXISTS, not OR IGNORE: inside a trigger, the conflict policy
+        -- of the outer statement, such as an upsert's, overrides the
+        -- trigger's own.)
+        CREATE TRIGGER IF NOT EXISTS events_merge_records_task_merge_on_update
+        AFTER UPDATE OF event_type, task_id ON events
+        WHEN NEW.event_type = 'engine.merge' AND NEW.task_id IS NOT NULL
+        BEGIN
+            INSERT INTO task_merges
+                (event_id, project_id, task_key, merged_at, sha, target_before)
+            SELECT NEW.id, t.project_id, t.task_key, NEW.timestamp,
+                   CASE WHEN json_valid(NEW.payload_json) THEN CASE WHEN json_valid(NEW.payload_json) THEN json_extract(NEW.payload_json, '$.sha') END END,
+                   CASE WHEN json_valid(NEW.payload_json) THEN CASE WHEN json_valid(NEW.payload_json) THEN json_extract(NEW.payload_json, '$.target_before') END END
+            FROM tasks t WHERE t.id = NEW.task_id AND t.task_key <> ''
+              AND NOT EXISTS (SELECT 1 FROM task_merges m WHERE m.event_id = NEW.id);
         END;
         """,
     ),

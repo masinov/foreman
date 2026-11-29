@@ -3,7 +3,7 @@
 The state itself is never stored. :meth:`FindingStore.finding_states` reads
 the facts it needs for any number of findings in a fixed number of queries
 (the originals duplicates name, the tasks findings were accepted into, and
-whether each merged) and hands them to ``foreman.domain.findings``.
+every merge each had, from ``task_merges``) and hands them to ``foreman.domain.findings``.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from ..domain.findings import Finding, TaskFacts, TaskLink, finding_state, task_link
+from ..domain.findings import Finding, TaskFacts, TaskLink, TaskMerge, finding_state, task_link
 from ..domain.models import Event, Task
 from .base import StoreBase
 from .rows import _row_to_event, _row_to_task
@@ -208,18 +208,47 @@ class FindingStore(StoreBase):
         return found
 
     def finding_task_facts(self, links: Iterable[TaskLink | None]) -> dict[TaskLink, TaskFacts]:
-        """Status and last merge of each linked task that exists, in one query."""
+        """Status and every recorded merge of each linked task that exists, in one query."""
 
         rows = self._connection.execute(
-            f"SELECT t.project_id, t.task_key, t.status, t.merged_at {_LINKED_TASKS}",
+            f"""
+            SELECT t.project_id, t.task_key, t.status,
+                   (SELECT json_group_array(m.merged_at) FROM task_merges m
+                    WHERE m.project_id = t.project_id AND m.task_key = t.task_key) AS merges
+            {_LINKED_TASKS}
+            """,
             (_links_json(links),),
         ).fetchall()
         return {
             (row["project_id"], row["task_key"]): TaskFacts(
-                status=row["status"], merged_at=row["merged_at"]
+                status=row["status"], merges=tuple(json.loads(row["merges"] or "[]"))
             )
             for row in rows
         }
+
+    def task_merges(self, project_id: str, task_key: str) -> list[TaskMerge]:
+        """Every merge recorded for a task, by its key, in the order they were recorded.
+
+        Kept for good (ADR-0045 section 3): retention and deleting the task
+        or its sprint leave them, and a later task never has another's.
+        """
+
+        rows = self._connection.execute(
+            "SELECT * FROM task_merges WHERE project_id = ? AND task_key = ? "
+            "ORDER BY rowid",
+            (project_id, task_key),
+        ).fetchall()
+        return [
+            TaskMerge(
+                event_id=row["event_id"],
+                project_id=row["project_id"],
+                task_key=row["task_key"],
+                merged_at=row["merged_at"],
+                sha=row["sha"],
+                target_before=row["target_before"],
+            )
+            for row in rows
+        ]
 
     def finding_states(self, findings: Sequence[Finding]) -> dict[str, str]:
         """The worked-out state of each finding, by id, in at most two more queries."""
@@ -283,35 +312,3 @@ class FindingStore(StoreBase):
             (project_id, task_key),
         ).fetchone()
         return _row_to_task(row) if row is not None else None
-
-    def task_has_started(self, task_id: str) -> bool:
-        """True when the task ever ran a step, merged or was reopened, or an engine holds it now.
-
-        ``started_at`` and ``merged_at`` stay on the task when retention
-        prunes its events; a reopened task has run before (ADR-0045 rule B).
-        """
-
-        row = self._connection.execute(
-            """
-            SELECT
-              EXISTS (SELECT 1 FROM tasks WHERE id = ?
-                      AND (started_at IS NOT NULL OR merged_at IS NOT NULL))
-              OR EXISTS (SELECT 1 FROM events WHERE task_id = ?
-                         AND event_type IN ('workflow.step_started', 'human.task_reopened'))
-              OR EXISTS (SELECT 1 FROM leases WHERE resource_type = 'task'
-                         AND resource_id = ? AND status = 'active') AS started
-            """,
-            (task_id, task_id, task_id),
-        ).fetchone()
-        return bool(row["started"])
-
-    def set_task_findings_text(self, task_id: str, description: str | None, criteria: str | None) -> None:
-        """Write a task's description and criteria alone (findings attached to it)."""
-
-        def _write(connection: sqlite3.Connection) -> None:
-            connection.execute(
-                "UPDATE tasks SET description = ?, acceptance_criteria = ? WHERE id = ?",
-                (description, criteria, task_id),
-            )
-
-        self._write(_write)

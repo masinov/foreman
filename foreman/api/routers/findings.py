@@ -78,7 +78,6 @@ def build_router(ctx: ApiContext) -> APIRouter:
             lambda api: api.findings.accept_findings(
                 project_id,
                 findings=body.findings,
-                task=body.task,
                 title=body.title,
                 labels=body.labels,
                 requested_by=body.requested_by,

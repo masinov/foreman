@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import Any, TypeVar
 
 from fastapi import Request
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from ..services.errors import InvalidRequestError
 from .context import read_json_body
@@ -119,12 +119,29 @@ class FindingReport(RequestedBy):
 
 
 class FindingAccept(RequestedBy):
-    """Findings to accept into one new fix task, or into ``task`` (unfinished)."""
+    """Findings to accept into one new fix task (ADR-0045 section 3, rule 1).
+
+    There is no field for an existing task, and a body that names one, or
+    any field this does not know, is refused rather than ignored: accepting
+    into a new task what was meant for an existing one would be a decision
+    the person did not take.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
 
     findings: list[str] = []
-    task: str | None = None
     title: str | None = None
     labels: list[str] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_existing_task(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "task" in data:
+            raise ValueError(
+                "findings are accepted into a new task only; attaching them to an "
+                "existing task is not offered (ADR-0045 section 3)"
+            )
+        return data
 
 
 class FindingDecline(RequestedBy):

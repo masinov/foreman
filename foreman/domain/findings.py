@@ -103,10 +103,31 @@ class Finding:
 
 @dataclass(frozen=True, slots=True)
 class TaskFacts:
-    """What a finding's state needs of a task: its status, and when it last merged."""
+    """What a finding's state needs of a task: its status, and every merge it had.
+
+    ``merges`` holds the time of each merge recorded for the task
+    (``task_merges``, ADR-0045 section 3), in any order and any ISO 8601 form.
+    """
 
     status: str
-    merged_at: str | None = None
+    merges: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TaskMerge:
+    """One merge of a task, as ``task_merges`` keeps it for good.
+
+    ``sha`` is the merge commit and ``target_before`` the default branch's
+    commit just before it; either is ``None`` where the merge's event did
+    not record it.
+    """
+
+    event_id: str
+    project_id: str
+    task_key: str
+    merged_at: str
+    sha: str | None = None
+    target_before: str | None = None
 
 
 def parse_time(text: str | None) -> datetime | None:
@@ -125,18 +146,20 @@ def accepted_state(task: TaskFacts | None, accepted_at: str | None = None) -> st
     """The state of a finding accepted at ``accepted_at`` into a task with these facts.
 
     ``None`` is a task that is gone. Only a merge recorded after the
-    acceptance fixes the finding (ADR-0045 section 3, rule C): a task done
-    with none, or with only an older one, closed it by hand.
+    acceptance fixes the finding (ADR-0045 section 3): any of the task's
+    merges, compared as parsed times to the microsecond, not as text. A task
+    done with none, or with only older ones, closed it by hand.
     """
 
     if task is None or task.status in _DROPPED_TASK_STATUSES:
         return OPEN_AGAIN
     if task.status != "done":
         return BEING_FIXED
-    merged = parse_time(task.merged_at)
     accepted = parse_time(accepted_at)
-    if merged is not None and (accepted is None or merged > accepted):
-        return FIXED
+    for text in task.merges:
+        merged = parse_time(text)
+        if merged is not None and (accepted is None or merged > accepted):
+            return FIXED
     return CLOSED_BY_HAND
 
 
@@ -179,40 +202,88 @@ def finding_state(
     return accepted_state(tasks.get(link) if link else None, current.decided_at)
 
 
-def normalize_title(title: str) -> str:
-    """A title with case, spacing and punctuation evened out, for matching repeats."""
+#: Line breaks and other control characters: a title is one line (ADR-0045
+#: section 4, rule 6). ``str.splitlines`` also breaks at the Unicode line and
+#: paragraph separators, so they count as line breaks here.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ]+")
 
-    text = unicodedata.normalize("NFKC", title or "").casefold()
-    text = re.sub(r"[\W_]+", " ", text)
+
+def one_line(text: str | None) -> str:
+    """``text`` with each run of line breaks and control characters made one space, trimmed."""
+
+    return _CONTROL.sub(" ", text or "").strip()
+
+
+#: Quotation marks and backticks, which a title may or may not put around a name.
+_QUOTES = re.compile("[\"'`«»‘’‚‛“”„‟‹›´]")
+#: Sentence punctuation where spacing or the end of the title follows it: ``x != 0``
+#: keeps its ``!``, ``a.b`` its dot.
+_SENTENCE_PUNCTUATION = re.compile(r"[.,;:!?]+(?=\s|$)")
+
+
+def normalize_title(title: str) -> str:
+    """A title with only case, spacing, quotation marks and sentence punctuation evened out.
+
+    When it is unclear whether two reports are one, they are two findings
+    (ADR-0045 section 4, rule 2): a false match hides a defect behind
+    another finding's decision, a missed one only costs a duplicate. So
+    every other character is kept: operators (``<``, ``>``, ``!=``), ``#``,
+    ``+``, ``-``, digits, letters and their combining marks. ``size < 0`` and
+    ``size > 0``, ``C++``, ``C#`` and ``C`` are different titles.
+    """
+
+    text = unicodedata.normalize("NFC", one_line(title)).casefold()
+    text = _QUOTES.sub("", text)
+    text = _SENTENCE_PUNCTUATION.sub("", text)
     return " ".join(text.split())
 
 
-_LINES = r"\d+(?:\s*[-\u2013]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-\u2013]\s*\d+)?)*"
-#: A line (and column) written after a path, however it is written: ``:12``,
-#: ``:12:3``, ``:10-20``, ``:10,20``, ``#L12``, ``#L10C1-L20C5``, ``(12)``,
-#: ``(12,3)``. Only digits follow the separator, so a name that merely
-#: holds digits or a colon (``v2.py``, ``a:b.py``) is left whole.
+#: One line or a line and column: ``12``, ``L12``, ``L12C3``.
+_LINE = r"L?\d+(?:C\d+)?"
+#: A line, a range of them, or a list of either: ``10-20``, ``L10-L20``, ``10,20``,
+#: ``L10-L20,L30``, ``1, 4-6``.
+_LINES = rf"{_LINE}(?:\s*[-–]\s*{_LINE})?(?:\s*,\s*{_LINE}(?:\s*[-–]\s*{_LINE})?)*"
+#: What is left out at the end of a path (ADR-0045 section 4, rule 3): only
+#: what cannot be part of a file's name.
+#:
+#: - ``:`` and lines, with a column (``a.py:12``, ``a.py:12:3``, ``a.py:L10-L20``,
+#:   ``a.py:1, 4-6``), or a lone trailing ``:``;
+#: - ``#`` and ``L`` lines (``a.py#L7``, ``a.py#L10C1-L20C5``, ``a.py#L10-L20,L30``);
+#: - `` line 12`` and `` (line 12)``.
+#:
+#: ``image:3`` is taken as a line number too: a name ending in a colon and
+#: digits is rare, and a path written with its line is common.
 _LINE_SUFFIX = re.compile(
     rf"(?:"
-    rf":{_LINES}(?::\d+)?"
-    rf"|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?"
-    rf"|\(\s*\d+(?:\s*,\s*\d+)?\s*\)"
-    rf")$"
+    rf":\s*{_LINES}(?::\d+)?"
+    rf"|:"
+    rf"|#(?=L){_LINES}"
+    rf"|\s+line\s+{_LINES}"
+    rf"|\s*\(\s*line\s+{_LINES}\s*\)"
+    rf")$",
+    re.IGNORECASE,
+)
+#: ``(12)``, ``(12,3)`` and ``(10-20)``, left out only straight after a file's
+#: extension (``a.py(12)``): ``notes (2)`` and ``report(2024)`` are names.
+_PAREN_AFTER_EXTENSION = re.compile(
+    r"(?<=[^/\\.\s]\.)([A-Za-z0-9_]+)\(\s*\d+(?:\s*[-–,]\s*\d+)?\s*\)$"
 )
 
 
 def path_without_line(path: str | None) -> str:
     """A path without its line (and column) numbers, written one way.
 
-    ``a.py:12``, ``a.py:10-20``, ``a.py#L10C1-L20C5`` and ``./a.py`` are all
-    ``a.py``. The match key is stored, so this decides which reports are one.
+    ``a.py:12``, ``a.py:10-20``, ``a.py#L10C1-L20C5``, ``a.py (line 12)`` and
+    ``./a.py`` are all ``a.py``; ``notes (2)`` stays ``notes (2)``. The match
+    key is stored, so this decides which reports are one.
     """
 
-    text = (path or "").strip().replace("\\", "/")
+    text = one_line(path).replace("\\", "/")
     previous = None
     while previous != text:
         previous = text
-        stripped = _LINE_SUFFIX.sub("", text).rstrip()
+        stripped = _PAREN_AFTER_EXTENSION.sub(r"\1", text)
+        stripped = _LINE_SUFFIX.sub("", stripped).rstrip()
         if stripped and not stripped.endswith("/"):
             text = stripped
     if not text:
@@ -225,6 +296,18 @@ def match_key(path: str | None, title: str) -> str:
     """What an exact repeat matches on, within one project (section 4)."""
 
     return f"{path_without_line(path)}\n{normalize_title(title)}"
+
+
+def key_number(finding_key: str) -> int:
+    """The number of a finding's key (``FOR-F12`` is 12): the order findings were made in.
+
+    The number comes from the project's own sequence, which only goes up
+    whatever the prefix, so it orders a project's findings by when each was
+    made even after the prefix changed. A key of another shape is 0.
+    """
+
+    head, _, number = (finding_key or "").rpartition("-F")
+    return int(number) if head and number.isdigit() else 0
 
 
 def is_finding_key(text: str) -> bool:

@@ -290,8 +290,9 @@ class EventStore(StoreBase):
 
         A sprint's own records are never pruned: the sprint page reads its
         tag from them (ADR-0037). Nor are a finding's: it has no run or task,
-        and it is the finding's only history (ADR-0045). Whether a task merged,
-        which a finding's state rests on, is kept on the task (``merged_at``).
+        and it is the finding's only history (ADR-0045). Every merge of a task,
+        which a finding's state rests on, is kept for good in ``task_merges``,
+        which this never touches.
         """
 
         with self._connection:
