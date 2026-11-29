@@ -16,6 +16,7 @@ from ..domain.rests_on import DocumentRef, RestsOnError, parse_entry
 from ..engine.control import describe_engine
 from .base import Service
 from .errors import InvalidRequestError, NotFoundError
+from .findings import findings_of_tasks
 from .sprints import SprintService
 from .views import task_filed_from
 
@@ -297,6 +298,8 @@ class ReportService(Service):
             "filed_from": task_filed_from(
                 self.store, self.store.list_events(task_id=task.id)
             ),
+            # The findings accepted into it (ADR-0045), each with its state.
+            "findings": findings_of_tasks(self.store, [task]).get(task.id, []),
             "project": {"id": task.project_id, "name": project.name if project else None},
             "sprint": {"id": task.sprint_id, "title": sprint.title if sprint else None},
             "totals": self.store.run_totals(task_id=task.id),

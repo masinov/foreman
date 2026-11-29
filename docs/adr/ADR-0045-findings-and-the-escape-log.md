@@ -63,6 +63,15 @@ is recorded as an event with who made it.
 
 Work that is not a defect is still filed with `signal.task_created`.
 
+*Amended 2026-11-29 (rule A, from the review of FOR-129; Claude's decision):*
+**a link to a task is its task key.** A task id is a slug of its title, free
+again once the task is deleted, so a finding linked by id attached itself to
+a later, unrelated task with the same title. Task keys are never reused.
+Every link a finding holds to a task (where it was found, and the task it
+was accepted into) is the task's key in the finding's project, and every
+read of one goes by the key. A run is named by its id, and a run given as
+where a finding was found must belong to the task given.
+
 ### 2. Where findings come from
 
 - **An agent, while it works:** `signal.finding` with `title`, `detail`,
@@ -95,8 +104,8 @@ from the decision and, when accepted, from its task:
 |---|---|---|
 | none | | open |
 | accepted | not finished | being fixed |
-| accepted | done, with a recorded merge | fixed |
-| accepted | done, with no recorded merge | closed by hand |
+| accepted | done, with a merge recorded after the acceptance | fixed |
+| accepted | done, with no merge recorded after the acceptance | closed by hand |
 | accepted | cancelled, declined or deleted | open again |
 | duplicate | | the state of the finding it repeats |
 | declined | | declined |
@@ -108,11 +117,32 @@ cannot repeat itself. A person may undo a decision.
 
 **Accepting** takes one or more findings of one project. It either makes one
 backlog task for them all, which is how S4s are grouped, or attaches them to a
-task that has not finished. The new task is a `fix`, is already accepted
+task that has not started (rule B below). The new task is a `fix`, is already accepted
 (ADR-0028), and names its findings. Its criteria are, for each finding, that
 the defect no longer occurs, and that a check which fails without the fix
 passes with it. For an escape, that check is the missing one. The person can
 change the criteria or add labels, so `unclear` sends the task to the planner.
+
+*Amended 2026-11-29 (rules B and C, from the review of FOR-129; Claude's
+decisions):*
+
+- **B. Findings are attached only to a task that has not started:** one in
+  `triage` or `todo` that has never run a step (a reopened task has) and that
+  no engine holds. This replaces "a task that has not finished". The task is
+  read again and checked inside the accepting transaction, never trusted
+  from the caller's copy, so the engine cannot start it between the check and
+  the write. The same transaction names each finding in the task's
+  description and adds its criteria, exactly as for a new task, so the
+  developer and the reviewer are given them. Nothing is accepted into a task
+  without its agents being told. Any other task is refused, saying to accept
+  into a new task.
+- **C. Only a merge recorded after the finding was accepted fixes it.** A
+  finding accepted into a task is `fixed` when that task is done and has an
+  `engine.merge` later than the acceptance, and `closed by hand` when it is
+  done without one. Times are compared parsed, not as strings. When the task
+  last merged is kept on the task (`tasks.merged_at`), so retention, which
+  prunes a task's history whole, does not change a finding's state or
+  leave part of a task's history for `foreman outcomes` to count.
 
 ### 4. Repeats and limits
 

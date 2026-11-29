@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent / "foreman"
 SURFACES = ("cli", "api", "services")
 
 #: Rows only ``foreman.mutations`` creates.
-RECORDS = frozenset({"Project", "Sprint", "Task", "DecisionGate", "MergeWaiver"})
+RECORDS = frozenset({"Project", "Sprint", "Task", "DecisionGate", "MergeWaiver", "Finding"})
 
 
 def _surface_modules():

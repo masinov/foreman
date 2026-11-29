@@ -1,0 +1,259 @@
+"""Findings (ADR-0045): what is believed to be wrong, and its worked-out state.
+
+A finding is a record of its own, not a task. Only its decision is stored:
+none, ``accepted`` into a task, ``duplicate`` of another finding, or
+``declined`` with a reason. The state shown everywhere is worked out by
+:func:`finding_state` from the decision and, when accepted, from its task and
+whether that task's merge was recorded (``engine.merge``). There is no state
+column and no second copy of the rule: the CLI, the API and the dashboard all
+read the state this module computes.
+
+Nothing here reads the database.
+"""
+
+from __future__ import annotations
+
+import posixpath
+import re
+import unicodedata
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+#: Severities, with the reviewers' meanings (ADR-0045 section 1).
+SEVERITIES: tuple[str, ...] = ("S1", "S2", "S3", "S4")
+
+#: Where a finding came from.
+FINDING_SOURCES: tuple[str, ...] = ("agent", "review", "person")
+
+#: The decisions a person can take; ``None`` is no decision yet.
+FINDING_DECISIONS: tuple[str, ...] = ("accepted", "duplicate", "declined")
+
+# The states of section 3's table.
+OPEN = "open"
+BEING_FIXED = "being_fixed"
+FIXED = "fixed"
+CLOSED_BY_HAND = "closed_by_hand"
+OPEN_AGAIN = "open_again"
+DECLINED = "declined"
+
+FINDING_STATES: tuple[str, ...] = (OPEN, BEING_FIXED, FIXED, CLOSED_BY_HAND, OPEN_AGAIN, DECLINED)
+
+#: How each state is written for a person.
+STATE_WORDS: dict[str, str] = {
+    OPEN: "open",
+    BEING_FIXED: "being fixed",
+    FIXED: "fixed",
+    CLOSED_BY_HAND: "closed by hand",
+    OPEN_AGAIN: "open again",
+    DECLINED: "declined",
+}
+
+#: States in which a person may still decide (accept, mark duplicate, decline).
+UNDECIDED_STATES: frozenset[str] = frozenset({OPEN, OPEN_AGAIN})
+
+#: States after which a new report of the same defect is a finding that came back.
+RESOLVED_STATES: frozenset[str] = frozenset({FIXED, CLOSED_BY_HAND})
+
+#: Task statuses that mean the fix was dropped: the finding is open again.
+_DROPPED_TASK_STATUSES: frozenset[str] = frozenset({"cancelled", "declined"})
+
+#: ``FOR-F12``: a task key's prefix, ``-F`` and a number. A task key is the
+#: prefix and a number alone (``FOR-12``), and a prefix is letters and
+#: digits, so the two never match each other.
+FINDING_KEY_PATTERN = re.compile(r"^[A-Za-z0-9]+-F\d+$")
+
+
+@dataclass(slots=True)
+class Finding:
+    """One finding: what was reported, and the decision a person took.
+
+    ``found_task_key`` and ``task_key`` name tasks of the finding's project by
+    their key, which is never reused (a task id is a slug, free again once
+    the task is deleted); ``found_run_id`` names a run. They are links, not
+    foreign keys: what they name may have been deleted or pruned, and every
+    read copes. ``duplicate_of`` names a finding of the same project that is
+    not itself a duplicate. ``recurrence_of`` names the fixed (or closed by
+    hand) finding this one is a return of.
+    """
+
+    id: str
+    project_id: str
+    finding_key: str
+    title: str
+    severity: str
+    source: str
+    reported_by: str
+    match_key: str
+    created_at: str
+    detail: str | None = None
+    evidence: str | None = None
+    path: str | None = None
+    found_task_key: str | None = None
+    found_run_id: str | None = None
+    found_commit: str | None = None
+    recurrence_of: str | None = None
+    decision: str | None = None
+    task_key: str | None = None
+    duplicate_of: str | None = None
+    decline_reason: str | None = None
+    decided_by: str | None = None
+    decided_at: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TaskFacts:
+    """What a finding's state needs of a task: its status, and when it last merged."""
+
+    status: str
+    merged_at: str | None = None
+
+
+def parse_time(text: str | None) -> datetime | None:
+    """An ISO 8601 time as an aware datetime (UTC when it names no zone), or None."""
+
+    if not text:
+        return None
+    try:
+        value = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+def accepted_state(task: TaskFacts | None, accepted_at: str | None = None) -> str:
+    """The state of a finding accepted at ``accepted_at`` into a task with these facts.
+
+    ``None`` is a task that is gone. Only a merge recorded after the
+    acceptance fixes the finding (ADR-0045 section 3, rule C): a task done
+    with none, or with only an older one, closed it by hand.
+    """
+
+    if task is None or task.status in _DROPPED_TASK_STATUSES:
+        return OPEN_AGAIN
+    if task.status != "done":
+        return BEING_FIXED
+    merged = parse_time(task.merged_at)
+    accepted = parse_time(accepted_at)
+    if merged is not None and (accepted is None or merged > accepted):
+        return FIXED
+    return CLOSED_BY_HAND
+
+
+TaskLink = tuple[str, str]
+
+
+def task_link(project_id: str, task_key: str | None) -> TaskLink | None:
+    """How a finding names a task: its project and its key."""
+
+    return (project_id, task_key) if task_key else None
+
+
+def finding_state(
+    finding: Finding,
+    tasks: Mapping[TaskLink, TaskFacts],
+    findings: Mapping[str, Finding] | None = None,
+) -> str:
+    """Work out a finding's state (ADR-0045 section 3's table).
+
+    ``tasks`` holds the facts of the tasks findings were accepted into, by
+    ``(project_id, task_key)``; a task missing from it was deleted.
+    ``findings`` holds the findings duplicates name, by id: a duplicate has
+    the state of the finding it repeats. A duplicate whose original is
+    missing (it never should be) is open, so it is not lost.
+    """
+
+    seen: set[str] = set()
+    current = finding
+    while current.decision == "duplicate":
+        seen.add(current.id)
+        original = (findings or {}).get(current.duplicate_of or "")
+        if original is None or original.id in seen:
+            return OPEN
+        current = original
+    if current.decision is None:
+        return OPEN
+    if current.decision == "declined":
+        return DECLINED
+    link = task_link(current.project_id, current.task_key)
+    return accepted_state(tasks.get(link) if link else None, current.decided_at)
+
+
+def normalize_title(title: str) -> str:
+    """A title with case, spacing and punctuation evened out, for matching repeats."""
+
+    text = unicodedata.normalize("NFKC", title or "").casefold()
+    text = re.sub(r"[\W_]+", " ", text)
+    return " ".join(text.split())
+
+
+_LINES = r"\d+(?:\s*[-\u2013]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-\u2013]\s*\d+)?)*"
+#: A line (and column) written after a path, however it is written: ``:12``,
+#: ``:12:3``, ``:10-20``, ``:10,20``, ``#L12``, ``#L10C1-L20C5``, ``(12)``,
+#: ``(12,3)``. Only digits follow the separator, so a name that merely
+#: holds digits or a colon (``v2.py``, ``a:b.py``) is left whole.
+_LINE_SUFFIX = re.compile(
+    rf"(?:"
+    rf":{_LINES}(?::\d+)?"
+    rf"|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?"
+    rf"|\(\s*\d+(?:\s*,\s*\d+)?\s*\)"
+    rf")$"
+)
+
+
+def path_without_line(path: str | None) -> str:
+    """A path without its line (and column) numbers, written one way.
+
+    ``a.py:12``, ``a.py:10-20``, ``a.py#L10C1-L20C5`` and ``./a.py`` are all
+    ``a.py``. The match key is stored, so this decides which reports are one.
+    """
+
+    text = (path or "").strip().replace("\\", "/")
+    previous = None
+    while previous != text:
+        previous = text
+        stripped = _LINE_SUFFIX.sub("", text).rstrip()
+        if stripped and not stripped.endswith("/"):
+            text = stripped
+    if not text:
+        return ""
+    normal = posixpath.normpath(text)
+    return "" if normal == "." else normal
+
+
+def match_key(path: str | None, title: str) -> str:
+    """What an exact repeat matches on, within one project (section 4)."""
+
+    return f"{path_without_line(path)}\n{normalize_title(title)}"
+
+
+def is_finding_key(text: str) -> bool:
+    """True when ``text`` has the shape of a finding's key (``FOR-F12``)."""
+
+    return bool(FINDING_KEY_PATTERN.match((text or "").strip()))
+
+
+def criteria_for(findings: list[Finding]) -> str:
+    """A fix task's criteria: per finding, the defect is gone and a check proves it."""
+
+    lines: list[str] = []
+    for finding in findings:
+        lines.append(f"- {finding.finding_key}: {finding.title} no longer occurs.")
+        lines.append(
+            f"- {finding.finding_key}: a check that fails without the fix passes with it."
+        )
+    return "\n".join(lines)
+
+
+def description_for(findings: list[Finding]) -> str:
+    """A fix task's description: the findings it fixes, with what was reported."""
+
+    parts: list[str] = ["Fixes the findings below (ADR-0045). Reproduce each before fixing it."]
+    for finding in findings:
+        where = f" in `{finding.path}`" if finding.path else ""
+        parts.append(f"\n## {finding.finding_key} ({finding.severity}): {finding.title}{where}")
+        if finding.detail:
+            parts.append(finding.detail)
+        if finding.evidence:
+            parts.append(f"Evidence: {finding.evidence}")
+    return "\n".join(parts)
