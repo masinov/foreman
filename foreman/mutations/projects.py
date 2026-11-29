@@ -158,7 +158,14 @@ class ProjectMutations(MutationBase):
         if unknown:
             raise MutationError(f"Unknown setting: {unknown[0]}")
 
-        merged = dict(project.settings)
+        # A project's own field is never a setting. `foreman config --set
+        # workflow_id=...` once stored it as one, shown and never used; any
+        # change drops such a key.
+        merged = {
+            key: value
+            for key, value in project.settings.items()
+            if key not in PROJECT_EDIT_FIELDS
+        }
         if settings is not None:
             if not isinstance(settings, Mapping):
                 raise SettingError("Settings must be a JSON object.")
@@ -170,7 +177,8 @@ class ProjectMutations(MutationBase):
                 {
                     key: value
                     for key, value in settings.items()
-                    if host_level or key not in HOST_LEVEL_SETTINGS
+                    if key not in PROJECT_EDIT_FIELDS
+                    and (host_level or key not in HOST_LEVEL_SETTINGS)
                 }
             )
             # Each key is checked alone first, so the refusal names the setting
