@@ -181,12 +181,12 @@ existing tools come before each marked phase, and stage 6 is the largest.
 | Phase | Sprints | What | Needs |
 |---|---|---|---|
 | 1 | 67 | **The core can be left alone:** a supervisor and no agent left by a hard kill (FOR-91), the review sandbox enforced (FOR-75), a branch moved after approval goes back to test (FOR-97), a skipped branch update recorded (FOR-77), which `AGENTS.md` an agent loads (FOR-73), migrations as a deploy step (FOR-87), the intermittent test (FOR-66), reads counted right (FOR-74) | nothing |
-| 2 | 68–70 | **Stage 3 finished** (ADR-0040 items 7–10): routes on facts, caps and a question to a person; the planner role, write scope and frozen checks; the escape log; the layout in `foreman init` | 1 |
-| 3 | 71–72, ADR | **Sprint workflows, moved up from stage 8:** steps before and after a sprint's tasks (plan, checks on the integrated `main`, a review of the whole sprint, fix tasks into the same sprint until its checks pass, the sprint's records closed); runs that belong to a sprint. Survey Temporal, Hatchet and DBOS first, which may also carry stage 6 | 2 |
-| 4 | 73–76, ADR | **Stage 2, people:** sign-in and a name on every decision, owner and member; responsible and accepted, handing over, notices, what waits on whom; one manager conversation per person per project, which proposes a sprint's tasks from the spec; requests for others' work, out-of-date changes refused, the record closed at `main` | 2 |
-| 5 | 77–78, ADR | **Stage 4, resources, environments and deployment targets:** resources with where they live, who made them, how to remove them and a reference to their secret; per-run environments; a project's deployment targets (staging, production, a model registry) with their approval policy | 4 |
-| 6 | 79–83, ADR | **Stage 6, the central server and workers:** the database out of the repository (FOR-88), a service user, many users on one server; a worker per machine that connects out; machine labels; several tasks at once and dependencies across sprints; a default retention (FOR-81); a deployment guide. First case: DesktopApp on Windows | 4, 5 |
-| 7 | 84–85, ADR | **Stage 8, releases and deployment through CI/CD:** a version cut behind a gate, the pipeline started for a target and followed, CI checks on a task's branch | 3, 5, 6 |
+| 2 | 68–73 | **Stage 3 finished** (ADR-0040 items 7–10): routes on facts, caps and a question to a person; the planner role, write scope and frozen checks (done, sprint 70); findings and the escape log (71); the triage agent and automatic decisions on findings (72); the layout in `foreman init` (73) | 1 |
+| 3 | 74–75, ADR | **Sprint workflows, moved up from stage 8:** steps before and after a sprint's tasks (plan, checks on the integrated `main`, a review of the whole sprint, fix tasks into the same sprint until its checks pass, the sprint's records closed); runs that belong to a sprint. Survey Temporal, Hatchet and DBOS first, which may also carry stage 6 | 2 |
+| 4 | 76–79, ADR | **Stage 2, people:** sign-in and a name on every decision, owner and member; responsible and accepted, handing over, notices, what waits on whom; one manager conversation per person per project, which proposes a sprint's tasks from the spec; requests for others' work, out-of-date changes refused, the record closed at `main` | 2 |
+| 5 | 80–81, ADR | **Stage 4, resources, environments and deployment targets:** resources with where they live, who made them, how to remove them and a reference to their secret; per-run environments; a project's deployment targets (staging, production, a model registry) with their approval policy | 4 |
+| 6 | 82–86, ADR | **Stage 6, the central server and workers:** the database out of the repository (FOR-88), a service user, many users on one server; a worker per machine that connects out; machine labels; several tasks at once and dependencies across sprints; a default retention (FOR-81); a deployment guide. First case: DesktopApp on Windows | 4, 5 |
+| 7 | 87–88, ADR | **Stage 8, releases and deployment through CI/CD:** a version cut behind a gate, the pipeline started for a target and followed, CI checks on a task's branch | 3, 5, 6 |
 | 8 | after | **Stage 7, harnesses** (Codex made real, runner profiles, ladders chosen by facts) and **stage 9, memory** | 2, 6 |
 
 - **Changed from the stage order above (owner, 2026-11-27):** sprint
@@ -194,6 +194,11 @@ existing tools come before each marked phase, and stage 6 is the largest.
   after every sprint (the suite on the integrated `main`, an independent
   review, fixes), which found faults in sprints 63, 65 and 66. A small
   sprint of fixes to the core comes first.
+- **Changed on 2026-11-29 (owner):** the escape log became part of findings,
+  what agents, reviews and people report and a gate turns into tasks
+  (`docs/directions/agents-report-the-bugs-they-find.md`,
+  `docs/adr/new-findings-and-the-escape-log.md`). Phase 2 ends at sprint 73,
+  and the later phases move by three.
 - **The architect** of spec §3.3 and §5.2 is not built as a role: the
   manager proposes a sprint's tasks from the spec and a person confirms
   (phase 4; owner, 2026-11-27). The spec is revised when it lands
