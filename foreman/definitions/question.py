@@ -248,3 +248,31 @@ MAX_ASKS_IN_A_ROW = 3
 
 #: The event of a step blocked for asking too often.
 ASKS_EXCEEDED_EVENT = "workflow.questions_exceeded"
+
+
+def asks_exceeded_reason(step: str, asked: int, question: Mapping[str, Any]) -> str:
+    """The reason a step that asked too often is blocked with, naming its last question.
+
+    The question that tripped the bound is in the reason, with its options and
+    the recommendation, so a person can answer it in guidance before
+    unblocking (sprint 70 final review: it was named nowhere).
+    """
+
+    lines = [
+        f"Step {step!r} asked {asked} questions in a row without doing any work "
+        f"(at most {MAX_ASKS_IN_A_ROW} are allowed). Answer in guidance and unblock "
+        "the task, or take it over; unblocking starts a new row."
+    ]
+    text = str(question.get("question") or "").strip()
+    if text:
+        lines.append(f"Its last question: {text}")
+        options = [str(option) for option in question.get("options") or []]
+        for number, option in enumerate(options, start=1):
+            lines.append(f"  {number}. {option}")
+        recommendation = question.get("recommendation")
+        if isinstance(recommendation, Mapping) and recommendation.get("option"):
+            why = str(recommendation.get("why") or "").strip()
+            lines.append(
+                f"  Recommended: {recommendation.get('option')}" + (f" ({why})" if why else "")
+            )
+    return "\n".join(lines)

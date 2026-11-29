@@ -7,7 +7,14 @@ import { plural } from "../../ui/format";
 
 const CHECK_WORDS = { test: "Test", command: "Command", judgement: "Reviewer's judgement" };
 
-const squash = (text) => String(text ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+/**
+ * A criterion's key, as the engine's `normal_text` makes it: lower case, the
+ * punctuation of markdown and sentences made spaces, spaces collapsed. Any
+ * other character is kept, so criteria in another script, or that differ by
+ * a sign ("≤" and "≥"), keep their own keys.
+ */
+export const criterionKey = (text) =>
+  String(text ?? "").toLowerCase().replace(/[`*_"'.,;:()[\]]/g, " ").split(/\s+/).filter(Boolean).join(" ");
 
 const ITEM_START = /^\s*(?:[-*+]|\d+[.)])\s+/;
 
@@ -42,14 +49,17 @@ export function planCoversCriteria(task) {
 export function PlannedCriteria({ task }) {
   const checks = new Map();
   for (const item of task.plan?.criteria ?? []) {
-    if (!checks.has(squash(item.criterion))) checks.set(squash(item.criterion), item);
+    const key = criterionKey(item.criterion);
+    // An empty key matches nothing: it would stand for every empty criterion.
+    if (key && !checks.has(key)) checks.set(key, item);
   }
   const own = criteriaItems(task.acceptance_criteria);
   const items = own.length ? own : (task.plan?.criteria ?? []).map((item) => item.criterion);
   return (
     <ol className="run-report__criteria" aria-label="Criteria and their checks">
       {items.map((text, index) => {
-        const item = checks.get(squash(text));
+        const key = criterionKey(text);
+        const item = key ? checks.get(key) : undefined;
         return (
           <li key={index}>
             <div>
