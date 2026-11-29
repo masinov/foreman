@@ -49,10 +49,10 @@ of `foreman/` belongs to no layer and fails the check.
 |---|---|---|
 | entry | `__main__`, `cli/` | |
 | HTTP | `api/`: `app`, `routers/` (one module per resource), `schemas`, `context`, `streaming`, `guard` (browser-origin defences), `assets` (the frontend bundle), `runtime` (bind, security posture, the server) | |
-| services | `services/`: one service per area (`projects`, `engine`, `sprints`, `tasks`, `backlog`, `intake`, `proposals`, `decision_gates`, `worktrees`, `definitions`, `workspace`) over `base`, put together by `Services`; the reads they use (`task_reads`, `workflow_reads`, `definition_forms`, `access`, `views`); `errors` | |
+| services | `services/`: one service per area (`projects`, `engine`, `sprints`, `tasks`, `backlog`, `findings`, `intake`, `proposals`, `decision_gates`, `worktrees`, `definitions`, `workspace`) over `base`, put together by `Services`; the reads they use (`task_reads`, `workflow_reads`, `definition_forms`, `access`, `views`); `errors` | |
 | manager | `manager/`: `agent` (a manager turn, its session and history), `proposals`, `planning`, `digest` | |
 | engine | `engine/` | Orchestrator, Workflow Engine |
-| changes | `mutations/`: a part per area (`projects`, `tasks`, `gates`, `backlog`, `sprints`, `decision_gates`) over `base`, composed into `Mutations`. The only writer of those rows: no surface saves or builds one (`tests/test_layers.py`) | |
+| changes | `mutations/`: a part per area (`projects`, `tasks`, `gates`, `backlog`, `sprints`, `decision_gates`, `holds`, `findings`) over `base`, composed into `Mutations`. The only writer of those rows: no surface saves or builds one (`tests/test_layers.py`) | |
 | history | `history/`: `RunRecords`, the one writer of runs and events, and the JSON-lines process log | |
 | parts | `definitions/`, `repo/`, `notifications/` (`policy`, `destinations`, `transport`, `delivery`), `runner/` | Role System; Agent Runner |
 | store | `store/` | |
@@ -683,6 +683,44 @@ whoever writes. A backlog task is `triage` (filed), `todo` (accepted) or
   /projects/{id}/backlog`, `POST /projects/{id}/backlog/plan`,
   `POST /tasks/{id}/decline`, `POST /tasks/{id}/unplan`.
 - `foreman/cli/backlog.py`: `foreman backlog list|add|accept|decline|plan|unplan`.
+
+### Findings (ADR-0045)
+
+A finding is something believed to be wrong; a task is work somebody agreed
+to do. Findings are a table of their own (migration 41), with a key per
+project from `projects.finding_key_seq` (`FOR-F12`, never reused, never a
+task key). Only the decision is stored; the state is worked out.
+
+- `foreman/domain/findings.py` — the `Finding` record and `finding_state()`,
+  the one pure function of section 3's table (open, being fixed, fixed,
+  closed by hand, open again, declined; a duplicate has its original's
+  state), from the decision and the linked task's status and recorded
+  `engine.merge`. The exact-repeat `match_key` (path without its line, title
+  evened out). No state column, and no copy of the rule in SQL or the
+  frontend.
+- `foreman/store/findings.py` — `FindingStore`: the rows, the key sequence,
+  and `finding_states()`, which reads the facts for any number of findings in
+  at most two queries. Links to a task, a run and the reporter are plain
+  columns, not foreign keys: `task delete` and retention leave the finding,
+  and a fix task that is gone makes it open again. A finding's events carry
+  `events.finding_id` and no run, task or sprint; retention keeps them, and
+  keeps a recorded merge (`engine.merge` and its run), which a finding's state
+  rests on.
+- `foreman/mutations/findings.py` — report (an exact repeat is a
+  `finding.sighted` event on the finding there, on its original when it is a
+  duplicate, or a new finding naming a fixed one that came back), and a
+  person's decisions: correct the severity, accept (into one new accepted
+  `fix` task in the backlog, or an unfinished task; all or none), mark
+  duplicate (the chain rule), decline with a reason, undo. Each is one
+  transaction with a `finding.*` event naming `via` and `by`. Only a person
+  decides: an agent, the engine (`via` `engine` or `policy`), a manager's
+  proposal or session, and another system are refused here.
+- `foreman/services/findings.py` — the one read shared by `GET
+  /projects/{id}/findings[/{finding}]` and `foreman finding list|show
+  --json`, in a fixed number of queries per list; `findings_of_tasks()` names
+  a task's findings in the backlog and task reads.
+- `foreman/api/routers/findings.py`, `foreman/cli/findings.py` — the routes
+  and `foreman finding add|list|show|accept|decline|duplicate|severity|undo`.
 
 ### Labels and path groups (ADR-0041 section 1)
 
