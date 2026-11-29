@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import subprocess
+from pathlib import Path
 import unittest
 from foreman.domain.models import Task
 from foreman.engine.branch_sync import prepare_task_branch_for_step
