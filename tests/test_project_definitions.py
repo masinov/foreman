@@ -529,6 +529,24 @@ class FormTests(_Workspace):
         with self.refused("bogus_fact"):
             workflow_text_from_fields(planned["text"], "development_planned", {"name": "Planned", "steps": bad_steps})
 
+        # Workspace scope aggregates labels and path groups defined across projects.
+        p1 = self.store.get_project("p1")
+        p1.settings = {
+            **p1.settings,
+            "labels": {"unclear": "needs planning before it is built"},
+            "path_groups": {"docs": ["docs/**"]},
+        }
+        self.store.save_project(p1)
+        ws = describe_project_definitions(self.store, None)
+        self.assertEqual(
+            ws["vocabulary"]["labels"],
+            [{"name": "unclear", "description": "needs planning before it is built"}],
+        )
+        self.assertEqual(
+            ws["vocabulary"]["path_groups"],
+            [{"name": "docs", "patterns": ["docs/**"]}],
+        )
+
         # Legacy callers sending only `then` (no `routes`) are still refused against a `when` workflow.
         legacy_steps = [{k: v for k, v in step.items() if k != "routes"} for step in planned["steps"]]
         with self.refused("routes chosen by facts"):

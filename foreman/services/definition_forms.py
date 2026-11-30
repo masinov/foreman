@@ -354,9 +354,23 @@ def describe_project_definitions(store, project_id: str | None) -> dict[str, Any
     definitions = project_definitions(store, project_id)
     if project_id is None:
         default_model = ""
-        project_labels: list[dict[str, str]] = []
-        project_path_groups: list[dict[str, Any]] = []
         users = store.list_projects()
+        merged_labels: dict[str, str] = {}
+        merged_groups: dict[str, tuple[str, ...]] = {}
+        for user in users:
+            eff = settings_of(user)
+            for label_name, desc in eff.labels.items():
+                if label_name not in merged_labels or (desc and not merged_labels[label_name]):
+                    merged_labels[label_name] = desc
+            for group_name, patterns in eff.path_groups.items():
+                if group_name not in merged_groups:
+                    merged_groups[group_name] = patterns
+        project_labels: list[dict[str, str]] = [
+            {"name": name, "description": desc} for name, desc in sorted(merged_labels.items())
+        ]
+        project_path_groups: list[dict[str, Any]] = [
+            {"name": name, "patterns": list(patterns)} for name, patterns in sorted(merged_groups.items())
+        ]
     else:
         project = store.get_project(project_id)
         effective = settings_of(project)
