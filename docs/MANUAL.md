@@ -1120,7 +1120,11 @@ will do, offers accepting only when files are touched and an acceptance could
 take the task past the step, and names the step it would go on to when the
 facts can be read. A git error while Unblock decides leaves the task blocked,
 the reason saying so, with the acceptance kept: unblock again once git
-answers; the step never runs over an acceptance because of it.
+answers; the step never runs over an acceptance because of it. Unblock makes
+every decision git can fail first and changes the task, and records what the
+person accepted, in one transaction, so an error leaves the step start and the
+records as they were. A git error while the planner's files are checked refuses
+the plan (nothing applied or frozen) and blocks the task with the error.
 
 Use `max_visits` when the answer to "it has gone round enough" is a person.
 When the workflow has another path at a count (send it to a different step,
