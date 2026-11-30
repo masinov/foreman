@@ -697,6 +697,16 @@ Decided by Claude, 2026-11-30, on the findings of sprint 70's final review:
   before the guards; the frozen check judges it and the merge lands it. A
   branch whose evidence was built from another head (it moved meanwhile) goes
   back to be tested and reviewed.
+- **Commits made directly on the default branch are not checked (F2, decided
+  against; the owner, 2026-11-30).** A scoped step runs as the operator and is
+  not sandboxed from the repository, so it can commit onto the default branch
+  in the operator's checkout; the write-scope and branch-leak checks look at
+  the task branch only, and the next sync merges such a commit in as the
+  default branch's own movement. Git cannot tell an agent's commit there from
+  the operator's or from Foreman's own docs commits, so a check would block on
+  the operator's hand-made commits and still not stop a deliberate agent. The
+  fix is the developer sandbox (FOR-105); the reproduction is kept as an
+  expected failure that names it.
 - **Smaller.** The block for an engine error reads the project's definitions
   inside the check, as a person's Block does, so a definition that does not load
   is a range that could not be checked, not a second error; a step that ended

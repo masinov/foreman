@@ -1326,7 +1326,7 @@ is recorded); if a check cannot run (a git error), the task is blocked saying
 so and the start is kept, so the next attempt checks it again. A range that
 still cannot be checked never traps a task: the next Unblock, a cancel, a mark
 done or a reopen accepts it, recorded as `accepted_unchecked` on the person's
-event. A task whose worktree is gone has its commits checked alone. A later visit of
+event. A task whose worktree is gone has its commits checked alone. The check looks at the task's branch only: agents are not sandboxed from your checkout, so a commit an agent makes directly on the default branch is not noticed (the developer sandbox, FOR-105, is the fix). A later visit of
 the step then starts from its own head, not an old one. A start with no note of
 the loose files (from before the note existed) takes one at its next check, and
 blames none of them. A submodule or nested repository is named as one that

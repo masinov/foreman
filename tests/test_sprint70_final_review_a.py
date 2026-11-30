@@ -69,7 +69,9 @@ class FinalA(_base.CutOffScopedStepTests):
     # default branch (in the operator's checkout, never on the task branch): the
     # branch-leak check only looks at the task branch's commits and the write-scope
     # check at the step's range on the branch, so nothing notices and the task merges.
-    # Pending the owner's decision on F2 (FOR-127, with FOR-105).
+    # Decided against (FOR-127, the owner's answer): agents are not sandboxed from the
+    # operator's checkout, so a commit made directly on main is not checked. FOR-105 (the
+    # developer sandbox) is the fix; when it lands this test is to pass and lose its marker.
     @unittest.expectedFailure
     def test_f2_a_scoped_steps_commit_made_directly_on_main_is_noticed(self) -> None:
         def developer(repo_path):
