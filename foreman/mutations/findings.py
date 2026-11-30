@@ -31,9 +31,15 @@ from ..domain.findings import (
     SEVERITIES,
     STATE_WORDS,
     UNDECIDED_STATES,
+    INSIDE,
+    NO_PATH,
+    OUTSIDE,
+    OWN_FOLDER,
+    OWN_FOLDER_KEY,
     Finding,
     ReviewCollection,
     collectable_verdicts,
+    classify_path,
     criteria_for,
     cut_to_limit,
     description_for,
@@ -42,14 +48,13 @@ from ..domain.findings import (
     match_key,
     one_line,
     outside_path_key,
-    repo_relative_path,
     review_items,
     review_match_text,
     review_title,
     too_long,
 )
 from ..domain.models import Event, Project, Task
-from ..repo.worktrees import CheckoutFolders, WorktreeError, checkout_folders, is_project_checkout
+from ..repo.worktrees import DEFAULT_WORKTREE_ROOT, CheckoutFolders, WorktreeError, checkout_folders, is_project_checkout
 from .base import MutationBase, MutationError
 
 #: States a repeat is a sighting on whenever a match is in one (rule 4).
@@ -93,6 +98,8 @@ class CollectedFindings:
     activity: Event | None = None
     #: The person who retried it; None when the engine collected it at the merge.
     retried_by: str | None = None
+    #: True when the task was deleted: its reviews went with it, and nothing was collected.
+    task_deleted: bool = False
 
     @property
     def reported(self) -> int:
@@ -165,9 +172,10 @@ class FindingMutations(MutationBase):
         refused, naming the field and the limit. A path is stored relative to
         the repository, whichever checkout it was written from (the project's
         folder, the task's worktree, the review sandbox; ``_where``); a path
-        outside the repository is not stored as one: it is kept in the
-        detail, with a note that counts towards the detail's limit, and in
-        the match key, evened out as paths are (FOR-143, rules 1 and 3).
+        outside the repository, or the repository's own folder, is not stored
+        as one: it is kept in the detail, with a note that counts towards the
+        detail's limit, and in the match key, evened out as paths are, the
+        folder's with a key no file has (FOR-143, rules 1 and 3; FOR-155).
 
         ``match_text`` is the whole text the title was made from, when the
         title is shorter (a review finding's): the match key holds it as a
@@ -213,13 +221,13 @@ class FindingMutations(MutationBase):
             raise MutationError(
                 "A finding's source is `person` exactly when a person reports it."
             )
-        clean_path, path_note = self._where(project, path)
+        clean_path, path_note, own_folder = self._where(project, path)
         detail = (detail or "").strip() or None
         key_path = clean_path
         if path_note is not None:
             # Not stored as the path, but kept in the detail and in the key:
             # two different outside paths are two findings (FOR-143, rule 1).
-            key_path = outside_path_key(path)
+            key_path = OWN_FOLDER_KEY if own_folder else outside_path_key(path)
             detail = f"{detail}\n\n{path_note}" if detail else path_note
             reason = too_long("detail", detail)
             if reason:
@@ -299,23 +307,23 @@ class FindingMutations(MutationBase):
                 ReportedFinding(finding=finding, came_back=came_back), activity
             )
 
-    def _where(self, project: Project, path: str | None) -> tuple[str | None, str | None]:
-        """A reported path as stored, and the note the detail keeps when it is not stored.
+    def _where(self, project: Project, path: str | None) -> tuple[str | None, str | None, bool]:
+        """A reported path as stored, the note the detail keeps when it is not stored, and whether it is the repository's own folder.
 
-        ``(path, None)`` for a path inside the repository, relative to it;
-        ``(None, None)`` for no path. A report with no path reads no settings.
-        A path is checked against the project's folder and worktree root, as
-        configured and as resolved; under a root another project may share,
-        only this project's own task worktrees and sandboxes are the
-        repository (``is_project_checkout``), decided by name where the
-        folder is gone. When the project's settings do not validate, the
-        path is not checked: it is kept in the detail, which says why
-        (FOR-143, rule 3).
+        ``(path, None, False)`` for a path inside the repository, relative to
+        it; ``(None, None, False)`` for no path (a line number alone is none).
+        A report with no path reads no settings. A path is checked against the
+        project's folder and worktree root, as configured and as resolved;
+        under a root another project may share, only this project's own task
+        worktrees and sandboxes are the repository (``is_project_checkout``),
+        decided by name where the folder is gone. When the project's settings
+        do not validate, an absolute path is not checked: it is kept in the
+        detail, which says why (FOR-143, rule 3).
         """
 
         written = one_line(path)
         if not written:
-            return None, None
+            return None, None, False
         relative_text = written.replace("\\", "/")
         if not (relative_text.startswith(("/", "~")) or re.match(r"^[A-Za-z]:/", relative_text)):
             return self._where_relative(project, path)
@@ -325,13 +333,13 @@ class FindingMutations(MutationBase):
             return None, (
                 "Reported path, not checked because the project's settings do not "
                 f"validate ({one_line(str(exc))[:300]}): {written}"
-            )
+            ), False
         checkout = self._checkout_test(project, folders)
 
-        clean, inside = repo_relative_path(
+        clean, kind = classify_path(
             path, repo=folders.repo, worktree_root=folders.roots, checkout=checkout
         )
-        if not inside and written.startswith("/"):
+        if kind == OUTSIDE and written.startswith("/"):
             # Written through a symlink the configured folders do not name
             # (a root configured as its real path, written through a link):
             # the path as resolved, as far as it still exists.
@@ -340,38 +348,56 @@ class FindingMutations(MutationBase):
             except (OSError, ValueError):
                 resolved = written
             if resolved != written:
-                clean, inside = repo_relative_path(
+                clean, kind = classify_path(
                     resolved, repo=folders.repo, worktree_root=folders.roots, checkout=checkout
                 )
-        if inside:
-            return clean, None
-        return None, f"Reported path, outside the repository: {written}"
+        return self._stored(clean, kind, written)
 
-    def _where_relative(self, project: Project, path: str | None) -> tuple[str | None, str | None]:
+    @staticmethod
+    def _stored(clean: str | None, kind: str, written: str) -> tuple[str | None, str | None, bool]:
+        if kind == INSIDE:
+            return clean, None, False
+        if kind == NO_PATH:
+            return None, None, False
+        if kind == OWN_FOLDER:
+            return None, f"Reported path, the repository's own folder: {written}", True
+        return None, f"Reported path, outside the repository: {written}", False
+
+    def _where_relative(self, project: Project, path: str | None) -> tuple[str | None, str | None, bool]:
         """A relative path as stored: it reads no settings to be kept.
 
         It is relative to the checkout it was written in, so it is stored as
-        written, normalised. When the settings validate, one that goes
-        through the project's worktree root (``.foreman/worktrees/<key>/``)
-        is stored relative to that worktree. One that climbs out of its
-        folder is outside the repository.
+        written, normalised. One that goes through the project's worktree
+        root (``.foreman/worktrees/<key>/``) is stored relative to that
+        worktree, and a worktree's folder itself is the repository's own
+        folder. When the settings do not validate the root is taken to be the
+        default one. One that climbs out of its folder is outside the
+        repository.
         """
 
-        clean, inside = repo_relative_path(path, repo=())
-        if not inside:
-            return None, f"Reported path, outside the repository: {one_line(path)}"
+        written = one_line(path)
+        clean, kind = classify_path(path, repo=())
+        if kind != INSIDE:
+            return self._stored(clean, kind, written)
         try:
             folders = checkout_folders(project)
-            absolute = f"{folders.repo[0]}/{clean}"
-            through, within = repo_relative_path(
-                absolute,
-                repo=folders.repo,
-                worktree_root=folders.roots,
-                checkout=self._checkout_test(project, folders),
-            )
+            repo, roots = folders.repo[0], folders.roots
+            checkout = self._checkout_test(project, folders)
         except (WorktreeError, OSError, ValueError):
-            return clean, None
-        return (through, None) if within and through else (clean, None)
+            # Not checked against this project's worktrees: the default root,
+            # and any folder under it.
+            repo, roots, checkout = "/repo", (f"/repo/{DEFAULT_WORKTREE_ROOT}",), None
+        try:
+            through, through_kind = classify_path(
+                f"{repo}/{clean}", repo=repo, worktree_root=roots, checkout=checkout
+            )
+        except (OSError, ValueError):
+            return clean, None, False
+        if through_kind == INSIDE:
+            return through, None, False
+        if through_kind == OWN_FOLDER:
+            return self._stored(None, OWN_FOLDER, written)
+        return clean, None, False
 
     def _checkout_test(self, project: Project, folders: CheckoutFolders) -> Callable[[str], bool] | None:
         """Whether a folder under a shared worktree root is the project's: an error says it is not."""
@@ -565,7 +591,10 @@ class FindingMutations(MutationBase):
                         )
             retried_by = (self.actor or "person") if retry else None
             collected = CollectedFindings(
-                task_key=task_key, results=tuple(results), retried_by=retried_by
+                task_key=task_key,
+                results=tuple(results),
+                retried_by=retried_by,
+                task_deleted=task is None,
             )
             if not self.store.mark_review_collected(
                 project.id,

@@ -245,7 +245,12 @@ class SignalParsingTable(unittest.TestCase):
                 with self.subTest(name=name, field=field):
                     self.assertInvalid(line({"type": name, **fields, field: "S" * (spec.limit + 1)}))
             with self.subTest(name=name, whole=True):
-                self.assertInvalid(line({"type": name, **fields, "x": "y" * MAX_SIGNAL_CHARACTERS}))
+                huge = line({"type": name, **fields, "x": "y" * MAX_SIGNAL_CHARACTERS})
+                if name == "blocker":
+                    # A blocker too large to read still blocks the task.
+                    self.assertEqual(only_event(huge).event_type, "signal.blocker")
+                else:
+                    self.assertInvalid(huge)
 
     def test_not_an_object_and_not_json(self) -> None:
         for text in ("[1, 2]", '"text"', "12", "{not json}", "{" + '"a": ' * 10 + "}"):
@@ -433,9 +438,12 @@ class Paths(StoreCase):
         self.assertInside(f"{self.repo}/docs/../pkg/mod.py")
         self.assertInside("docs/../pkg/mod.py")
         for path in (f"{self.repo}/../x.py", "../x.py", "pkg/../../x.py", f"{root}/P-1/../../../../x.py",
-                     f"{root}/P-1/..", f"{root}/P-1"):
+                     f"{root}/P-1/.."):
             with self.subTest(path):
                 self.assertOutside(path)
+        finding = self.stored(f"{root}/P-1")
+        self.assertIsNone(finding.path)
+        self.assertIn("the repository's own folder", finding.detail or "")
 
     def test_no_stored_path_is_absolute_or_leaves_the_repository(self) -> None:
         root = worktree_root(self.project)

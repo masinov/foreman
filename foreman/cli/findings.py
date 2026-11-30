@@ -365,14 +365,25 @@ def _collection_of_deleted_task(
     """``(project id, task key)`` when ``ref`` is the key of a deleted task whose collection row stays.
 
     A collection's row outlives its task, so a failed one can still be
-    retried. ``None`` when a task has the reference, or no row names it in
-    exactly one project (the project is then asked for).
+    retried. ``None`` when a task has the reference or no row names it;
+    ``_SeveralProjects`` when rows in more than one project do (the project is
+    then asked for).
     """
 
     if store.get_task(ref) is not None or store.find_tasks_by_key(ref, project_id=project_id):
         return None
     rows = [row for row in store.review_collections_by_key(ref.strip()) if project_id in (None, row.project_id)]
-    return (rows[0].project_id, rows[0].task_key) if len(rows) == 1 else None
+    if len(rows) > 1:
+        raise _SeveralProjects(sorted({row.project_id for row in rows}))
+    return (rows[0].project_id, rows[0].task_key) if rows else None
+
+
+class _SeveralProjects(Exception):
+    """The key of a deleted task has collection rows in more than one project."""
+
+    def __init__(self, project_ids: list[str]) -> None:
+        super().__init__(project_ids)
+        self.project_ids = project_ids
 
 
 def handle_finding_collect(args: argparse.Namespace) -> int:
@@ -383,7 +394,15 @@ def handle_finding_collect(args: argparse.Namespace) -> int:
         return 1
     with ForemanStore(db_path) as store:
         store.initialize()
-        located = _collection_of_deleted_task(store, args.task, args.project)
+        try:
+            located = _collection_of_deleted_task(store, args.task, args.project)
+        except _SeveralProjects as several:
+            print(
+                f"{args.task} has review findings to collect in several projects "
+                f"({', '.join(several.project_ids)}); say which with --project.",
+                file=sys.stderr,
+            )
+            return 1
         if located is None:
             task = resolve_task_or_print(store, args.task, project_id=args.project)
             if task is None:
@@ -404,6 +423,12 @@ def handle_finding_collect(args: argparse.Namespace) -> int:
         print_json(payload)
         return 0
     made = payload["findings"]
+    if payload.get("task_deleted"):
+        print_lines(
+            f"{payload['task_key']} was deleted, and its reviews went with it: "
+            "nothing was collected, and it is marked collected."
+        )
+        return 0
     lines = [
         f"Collected {len(made)} finding(s) from {payload['task_key']}'s review "
         f"({payload['reported']} new, {payload['sighted']} seen before)."

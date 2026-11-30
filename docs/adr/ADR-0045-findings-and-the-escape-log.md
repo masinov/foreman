@@ -387,7 +387,8 @@ decisions, built in FOR-143. They are that task's rules 1, 3 and 4):*
   the key is the title's own, so a person's or an agent's report of the same
   line matches it. A path outside the repository is stored only in the
   detail, but it counts in the key, evened out as paths are; it never
-  matches no path or a path inside. *Why:* the first build keyed a review
+  matches no path or a path inside. The repository's own folder has the key
+  `//(the repository's own folder)` (rule 11). *Why:* the first build keyed a review
   finding on its first line alone and dropped an outside path before making
   the key, so different findings became sightings, even on a declined one
   (rule 2: when unclear, two findings). No database had findings yet, so
@@ -401,14 +402,46 @@ decisions, built in FOR-143. They are that task's rules 1, 3 and 4):*
   and sandbox clones are the repository. A folder may be gone by the time
   its report is read, so the disk decides only where it can (a worktree
   still there is ours when git links it to this repository); otherwise its
-  name does (the project's key prefix, or one of its tasks' keys). Another
-  project's folder is outside. A path is normalised before it is checked
+  name does: the key of one of the project's tasks, or a key in its merges,
+  never a name that only has the project's key prefix (corrected 2026-11-30,
+  FOR-155). Another project's folder is outside. A path is normalised before it is checked
   and before it is stored: `//` never makes it absolute, and no stored path
   is absolute or leaves the repository. The note an outside path leaves in
   the detail counts towards the detail's limit. A project setting that does
-  not validate never stops a report: one with no path reads no settings,
-  and one with a path keeps the path in its detail and says why it was not
-  checked.
+  not validate never stops a report. Only an absolute path reads the
+  settings, and it is then kept in the detail with a note that says why it
+  was not checked. A report with no path, and a relative path, read none: a
+  relative path is stored as written, and one through
+  `.foreman/worktrees/<key>/` is stored relative to that worktree, through
+  the project's root when the settings validate and through the default root
+  `.foreman/worktrees` when they do not (corrected 2026-11-30, FOR-155).
+- **10. A signal's size is judged by its decoded fields.** *Amended
+  2026-11-30 (FOR-155; Claude's decision; it replaces FOR-150's bound of six
+  times the field limits).* JSON writes a character outside the basic plane
+  as twelve, so no multiple of the field limits is safe. Each decoded field is
+  checked against its limit (rule on limits above), with the guards on nesting
+  depth and number size. The raw line is bounded only against memory, at 8 MB
+  (`MAX_SIGNAL_CHARACTERS`), far above what the fields allow. Past it, the
+  line is not read as JSON: when `"type"` can be seen (at its start or end) as
+  `blocker`, the task is blocked with "a blocker too large to read"; any
+  other signal is recorded as invalid with its type when it can be seen. A
+  signal that goes over lines keeps a running brace depth, checks its size as
+  each line is added and takes no more lines past the bound, so reading takes
+  linear time. A `criteria` text that is cut is cut at a line break, and its
+  note is a line (a bullet, when the lines are bulleted) after the last whole
+  criterion, never inside one. A review finding's text is read up to a fixed
+  100,000 characters when it is collected (the review keeps all of it).
+- **11. What a reported path names.** *Amended 2026-11-30 (FOR-155;
+  Claude's decision; it settles rule 5 of the review of FOR-150).* A path
+  that is only a line number (`:12`, `:`, `./:12`, `:L3`) has nothing left
+  once the line is removed: it is no path, as no path at all. The repository's
+  own folder (`.`, `./`, `a/..`, `.:12`, the project's folder, and a task's
+  worktree folder itself written relative or absolute) is a folder, not a
+  file: it is not stored as a path, and the detail calls it "the repository's
+  own folder", not "outside the repository". It keeps a key apart from a
+  report with no path, and the key is one no file can have: it starts with
+  two slashes, which no relative path inside the repository does, and a path
+  outside it has runs of `/` made one. A file named `(outside)` is a file.
 - **9. A finding's text in a task is quoted.** A fix task's description
   gives each finding a heading (its key, severity and one-line title) and
   then quotes every line of its title, path, detail and evidence, split at
