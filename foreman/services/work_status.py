@@ -58,9 +58,13 @@ def sprint_work_status(
     unfinished = [task for task in tasks if task.status in _UNFINISHED]
     # What the controls need, whatever the state: how much is paused, how
     # much could be, and whether a step runs (Stop).
+    running_tasks = [task for task in unfinished if task.id in running_ids]
     status["paused"] = sum(1 for task in unfinished if task.paused_at)
     status["unfinished"] = len(unfinished)
-    status["step_running"] = any(task.id in running_ids for task in unfinished)
+    status["step_running"] = bool(running_tasks)
+    status["stopping"] = bool(running_tasks) and all(
+        bool(task.paused_at and task.pause_mode == "now") for task in running_tasks
+    )
     could_run = sprint.status == "active" and status["state"] in (
         "working",
         "some_paused",

@@ -571,6 +571,140 @@ class FormTests(_Workspace):
         every = load_role_text(role_text_from_fields(reviewer["text"], "code_reviewer", fields), "code_reviewer")
         self.assertEqual(list(every.agent.tools.disallowed), [])
 
+    def test_codex_role_unticked_from_every_tool_has_no_tools(self) -> None:
+        from foreman.services.definition_forms import _BLANK_ROLE
+
+        base = _BLANK_ROLE.replace('backend = "claude_code"', 'backend = "codex"')
+        role = load_role_text(base, "probe")
+        fields = {
+            "name": role.name or "Probe",
+            "description": role.description,
+            "models": [],
+            "escalate_after": 2,
+            "tools": {"every": False, "chosen": []},
+            "ends": "done",
+            "decisions": [],
+            "timeout_minutes": 30,
+            "max_cost_usd": 5.0,
+            "prompt": role.prompt_template,
+        }
+        again = load_role_text(role_text_from_fields(base, "probe", fields), "probe")
+        self.assertTrue(again.agent.tools.none)
+        self.assertEqual(list(again.agent.tools.allowed), [])
+
+    def test_every_tool_but_one_survives_an_unchanged_save_and_single_model_keeps_escalate_after(self) -> None:
+        from foreman.services.definition_forms import _tools
+
+        base = (
+            shipped_role("developer")
+            .replace("disallowed = []", 'disallowed = ["Bash"]', 1)
+            .replace('model = ""', 'model = ""\nescalate_after = 4', 1)
+        )
+        role = load_role_text(base, "developer")
+        fields = {
+            "name": role.name,
+            "description": role.description,
+            "models": ["claude-sonnet-5-5"],
+            "escalate_after": 2,
+            "tools": _tools(role),
+            "ends": "done",
+            "decisions": [],
+            "timeout_minutes": 30,
+            "max_cost_usd": 5.0,
+            "prompt": role.prompt_template,
+        }
+        again = load_role_text(role_text_from_fields(base, "developer", fields), "developer")
+        self.assertEqual(list(again.agent.tools.disallowed), ["Bash"])
+        self.assertEqual(list(again.agent.tools.allowed), [])
+        self.assertEqual(again.agent.escalate_after, 4)
+
+    def test_step_changed_to_human_gate_drops_max_visits(self) -> None:
+        base_text = """[workflow]
+id = "capped"
+name = "Capped"
+methodology = "development"
+
+[[steps]]
+id = "develop"
+role = "developer"
+
+[[steps]]
+id = "test"
+role = "_builtin:run_tests"
+
+[[steps]]
+id = "review"
+role = "code_reviewer"
+max_visits = 3
+
+[[steps]]
+id = "merge"
+role = "_builtin:merge"
+
+[[steps]]
+id = "done"
+role = "_builtin:mark_done"
+
+[[transitions]]
+from = "develop"
+trigger = "completion:done"
+to = "test"
+
+[[transitions]]
+from = "test"
+trigger = "completion:success"
+to = "review"
+
+[[transitions]]
+from = "test"
+trigger = "completion:failure"
+to = "develop"
+carry_output = true
+
+[[transitions]]
+from = "review"
+trigger = "completion:approve"
+to = "merge"
+
+[[transitions]]
+from = "review"
+trigger = "completion:deny"
+to = "develop"
+carry_output = true
+
+[[transitions]]
+from = "merge"
+trigger = "completion:success"
+to = "done"
+"""
+        text = workflow_text_from_fields(
+            base_text,
+            "capped",
+            {
+                "name": "Capped",
+                "steps": [
+                    {"id": "develop", "role": "developer", "then": {"done": {"to": "test"}}},
+                    {
+                        "id": "test",
+                        "role": "_builtin:run_tests",
+                        "then": {"success": {"to": "review"}, "failure": {"to": "develop", "carry_output": True}},
+                    },
+                    {
+                        "id": "review",
+                        "role": "_builtin:human_gate",
+                        "policy": "merge_approval",
+                        "then": {"approve": {"to": "merge"}, "deny": {"to": "develop", "carry_output": True}},
+                    },
+                    {"id": "merge", "role": "_builtin:merge", "then": {"success": {"to": "done"}}},
+                    {"id": "done", "role": "_builtin:mark_done", "then": {}},
+                ],
+            },
+        )
+        roles = load_roles()
+        outcomes = {role_id: role.completion.outcomes for role_id, role in roles.items()}
+        again = load_workflow_text(text, "capped", available_role_ids=set(roles), role_outcomes=outcomes)
+        self.assertIsNone(again.get_step("review").max_visits)
+
     def test_workflow_form_preserves_freeze_and_max_visits_on_steps(self) -> None:
         base_text = """[workflow]
 id = "capped"
