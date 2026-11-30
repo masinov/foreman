@@ -547,16 +547,17 @@ FIELD_LIMITS: dict[str, int] = {
     "path": 500,
     "detail": 20_000,
     "evidence": 20_000,
-    # The escape log (section 5): the check to add is one line, like a title.
-    "missing_check": 300,
-    "note": 2_000,
 }
+
+#: What a person writes in the escape log (section 5): not a field an agent
+#: sends. The check to add is one line, like a title.
+ESCAPE_FIELD_LIMITS: dict[str, int] = {"missing_check": 300, "note": 2_000}
 
 
 def too_long(field: str, value: str | None) -> str | None:
     """Why ``value`` is too long for ``field``, or None when it fits."""
 
-    limit = FIELD_LIMITS[field]
+    limit = FIELD_LIMITS.get(field) or ESCAPE_FIELD_LIMITS[field]
     length = len(value or "")
     if length <= limit:
         return None
