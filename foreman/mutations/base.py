@@ -221,8 +221,12 @@ class MutationBase:
             try:
                 yield
             except BaseException:
-                connection.execute(f"ROLLBACK TO {savepoint}")
-                connection.execute(f"RELEASE {savepoint}")
+                # SQLite may have rolled the whole transaction back already;
+                # there is then no savepoint to undo, and the real error must
+                # not be hidden by "no such savepoint".
+                if connection.in_transaction:
+                    connection.execute(f"ROLLBACK TO {savepoint}")
+                    connection.execute(f"RELEASE {savepoint}")
                 raise
             connection.execute(f"RELEASE {savepoint}")
             return

@@ -11,11 +11,14 @@ import unittest
 from unittest import mock
 
 from foreman.domain.models import Event, Run, Task
+from foreman.engine.orchestrator import ForemanOrchestrator
+from foreman.engine.results import AgentEventRecord
 from foreman.engine.review_findings import COLLECTED_EVENT, FAILED_EVENT, ReviewFindings
 from foreman.history.records import RunRecords
 from foreman.store import ForemanStore
 
 import outcomes_scenario
+from engine_support import OrchestratorTestCase
 from review_collecting_support import EngineCase, StoreCase, verdict_run
 
 
@@ -69,6 +72,27 @@ class AnnouncingALineNeverUndoesIt(EngineCase):
                 self.project, task.task_key, Mutations(self.store, via="cli", actor="ada", role="human"))
         self.assertEqual(len(collected.results), 1)
         self.assertTrue(self.store.review_collection(self.project.id, task.task_key).collected)
+
+
+class AnAgentsFindingSurvivesItsAnnouncementFailing(OrchestratorTestCase):
+    def test_an_ordinary_error_announcing_the_line_keeps_the_finding_and_its_line(self) -> None:
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        store = ForemanStore(db_path)
+        self.addCleanup(store.close)
+        store.initialize()
+        project, _, task = self.seed_project(store, repo_path=repo_path)
+        orchestrator = ForemanOrchestrator(store, roles=self.roles, workflows=self.workflows)
+        run = orchestrator.records.create_running_run(
+            task, role_id="developer", workflow_step="develop", agent_backend="claude_code")
+        with announcing_fails("engine.finding_reported", RuntimeError("the log is full")):
+            orchestrator.signals.persist_agent_event(
+                run, task, project, "developer", AgentEventRecord("signal.finding", payload={
+                    "title": "T", "severity": "S3", "detail": "d", "evidence": "e"}))
+        self.assertEqual(len(store.list_findings(project.id)), 1)
+        lines = [e for e in store.list_events(task_id=task.id) if e.event_type == "engine.finding_reported"]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual([e for e in store.list_events(task_id=task.id) if e.event_type == "signal.rejected"], [])
 
 
 class ReadingWhatWaitsAtAStart(EngineCase):
