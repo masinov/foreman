@@ -29,6 +29,7 @@
   --color-expander: var(--color-gold);
   --color-green: #6fbf9d;
   --color-red: #e08a8a;
+  --color-on-danger: #0c0c0e;
   --color-blue: #7fb4d2;
   --color-on-gold: #0c0c0e;
 
@@ -68,6 +69,7 @@
 
   /* Menu, dialog, fields */
   --menu-min-width: 240px;
+  --menu-max-height: 60vh;
   --dialog-width: 460px;
   --dialog-width-wide: 720px;
   --dialog-width-workflow: 860px;

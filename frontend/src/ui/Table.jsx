@@ -42,6 +42,12 @@ export function Table({
 }) {
   const navigate = useOptionalNavigate();
   const classes = ["table", tinted ? "table--tinted" : "", className].filter(Boolean).join(" ");
+  const pick = (row) => (event) => {
+    if (event.target.closest?.("a, button, input, select, textarea, summary")) return;
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (event.view?.getSelection?.()?.toString()) return;
+    onRowClick(row);
+  };
   const follow = (row) => (event) => {
     const href = rowHref(row);
     if (!href || !navigate) return;
@@ -87,7 +93,7 @@ export function Table({
                       .filter(Boolean)
                       .join(" ") || undefined
                   }
-                  onClick={onRowClick ? () => onRowClick(row) : rowHref ? follow(row) : undefined}
+                  onClick={onRowClick ? pick(row) : rowHref ? follow(row) : undefined}
                 >
                   {columns.map((column) => (
                     <td key={column.key} className={cellClass(column)}>

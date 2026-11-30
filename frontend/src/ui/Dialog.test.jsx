@@ -49,14 +49,50 @@ describe("Dialog", () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     const dialog = screen.getByRole("dialog");
+    const close = screen.getByRole("button", { name: "Close" });
     const create = screen.getByRole("button", { name: "Create" });
-    const title = screen.getByLabelText("Title");
 
     create.focus();
     fireEvent.keyDown(dialog, { key: "Tab" });
-    expect(title).toHaveFocus();
+    expect(close).toHaveFocus();
     fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
     expect(create).toHaveFocus();
+  });
+
+  it("closes via its Close button and backdrop click, unless non-dismissible or busy", () => {
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <Dialog open title="Doc" onClose={onClose}>
+        <p>Body</p>
+      </Dialog>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    const backdrop = document.querySelector(".dialog-backdrop");
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <Dialog open title="Secret" onClose={onClose} dismissible={false}>
+        <p>Token</p>
+      </Dialog>,
+    );
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.mouseDown(document.querySelector(".dialog-backdrop"));
+    fireEvent.click(document.querySelector(".dialog-backdrop"));
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <Dialog open title="Saving" onClose={onClose} busy>
+        <p>Wait</p>
+      </Dialog>,
+    );
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 
   it("closes on Escape and gives focus back to what opened it", () => {

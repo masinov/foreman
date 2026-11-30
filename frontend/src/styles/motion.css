@@ -19,11 +19,11 @@ a,
   transition: background-color var(--motion-fast) ease;
 }
 
-.table tbody tr:hover td {
+.table tbody tr.table__row--pickable:hover td {
   background-color: var(--color-row-hover);
 }
 
-.table--tinted tbody tr:hover td {
+.table--tinted tbody tr.table__row--pickable:hover td {
   background-color: var(--color-row-hover-tinted);
 }
 

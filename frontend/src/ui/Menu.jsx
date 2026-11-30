@@ -33,9 +33,15 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
     setOpen(true);
   }
 
+  function selectableIndexes() {
+    return items.reduce((acc, item, idx) => (item.kind === "heading" || item.kind === "note" ? acc : [...acc, idx]), []);
+  }
+
   function startIndex() {
-    const current = items.findIndex((item) => item.current);
-    return current >= 0 ? current : 0;
+    const current = items.findIndex((item) => item.current && item.kind !== "heading" && item.kind !== "note");
+    if (current >= 0) return current;
+    const selectable = selectableIndexes();
+    return selectable.length ? selectable[0] : -1;
   }
 
   function close({ refocus = true } = {}) {
@@ -44,7 +50,7 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
   }
 
   useEffect(() => {
-    if (open) itemRefs.current[focusIndex]?.focus();
+    if (open && focusIndex >= 0) itemRefs.current[focusIndex]?.focus();
   }, [open, focusIndex]);
 
   useEffect(() => {
@@ -57,33 +63,48 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
   }, [open]);
 
   function handleTriggerKeyDown(event) {
+    const selectable = selectableIndexes();
+    if (!selectable.length) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      openAt(open ? focusIndex : startIndex());
+      if (open) {
+        const target = focusIndex >= 0 ? focusIndex : startIndex();
+        itemRefs.current[target]?.focus();
+      } else {
+        openAt(startIndex());
+      }
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      openAt(items.length - 1);
+      openAt(selectable[selectable.length - 1]);
     }
   }
 
   function handleMenuKeyDown(event) {
-    const last = items.length - 1;
+    const selectable = selectableIndexes();
+    if (!selectable.length) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+      return;
+    }
+    const pos = selectable.indexOf(focusIndex);
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
-        setFocusIndex((index) => (index >= last ? 0 : index + 1));
+        setFocusIndex(selectable[(pos + 1) % selectable.length]);
         break;
       case "ArrowUp":
         event.preventDefault();
-        setFocusIndex((index) => (index <= 0 ? last : index - 1));
+        setFocusIndex(selectable[(pos <= 0 ? selectable.length : pos) - 1]);
         break;
       case "Home":
         event.preventDefault();
-        setFocusIndex(0);
+        setFocusIndex(selectable[0]);
         break;
       case "End":
         event.preventDefault();
-        setFocusIndex(last);
+        setFocusIndex(selectable[selectable.length - 1]);
         break;
       case "Escape":
         event.preventDefault();
@@ -112,15 +133,33 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
         aria-controls={open ? menuId : undefined}
         aria-label={triggerLabel}
         {...triggerProps}
-        onClick={() => (open ? close({ refocus: false }) : openAt(startIndex()))}
+        onClick={() => {
+          if (triggerProps.disabled || items.length === 0) return;
+          if (open) close({ refocus: false });
+          else openAt(startIndex());
+        }}
         onKeyDown={handleTriggerKeyDown}
       >
         {trigger}
-        <span className="menu__caret" aria-hidden="true" />
+        {triggerProps.disabled ? null : <span className="menu__caret" aria-hidden="true" />}
       </button>
       {open ? (
         <ul className={towardsStart ? "menu__list menu__list--end" : "menu__list"} role="menu" id={menuId} aria-label={label} onKeyDown={handleMenuKeyDown}>
           {items.map((item, index) => {
+            if (item.kind === "heading") {
+              return (
+                <li key={item.key} role="presentation" className="menu__heading">
+                  {item.label}
+                </li>
+              );
+            }
+            if (item.kind === "note") {
+              return (
+                <li key={item.key} role="presentation" className="menu__note">
+                  {item.label}
+                </li>
+              );
+            }
             const content = (
               <>
                 <span className="menu__label">{item.label}</span>
@@ -135,14 +174,18 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
               },
               role: "menuitem",
               tabIndex: index === focusIndex ? 0 : -1,
-              className: ["menu__item", item.current ? "menu__item--current" : ""].filter(Boolean).join(" "),
+              className: [
+                "menu__item",
+                item.current ? "menu__item--current" : "",
+                item.danger ? "menu__item--danger" : "",
+              ].filter(Boolean).join(" "),
               "aria-current": item.current ? "page" : undefined,
               onMouseEnter: () => setFocusIndex(index),
             };
             return (
-              <li key={item.key} role="none">
+              <li key={item.key} role="none" className={item.divider ? "menu__divider" : undefined}>
                 {item.href ? (
-                  <Link href={item.href} {...shared} onClick={() => close()}>
+                  <Link href={item.href} {...shared} onClick={() => close({ refocus: false })}>
                     {content}
                   </Link>
                 ) : (
