@@ -144,7 +144,8 @@ decisions, built in FOR-142):*
    a task with no merge to collect is refused. The failure's Activity line
    names the command. Until a row is collected, retention keeps the task's
    runs, whose verdicts the collecting reads.
-3. **Only reviews of the final work count.** For each review step, its last
+3. **Only reviews of the final work count.** *Replaced 2026-11-30 by the
+   amendment below (FOR-148).* For each review step, its last
    approving verdict is taken, and only when it was recorded after the last
    completed run of a step that works on the branch and gives no verdict (an
    agent's step that is not a review: develop, plan). An approval from before
@@ -167,8 +168,50 @@ decisions, built in FOR-142):*
 5. **Collect before pruning.** At an engine start, waiting collectings are
    handled before retention runs.
 
-Reviews after a task's first recorded merge are not collected: collecting is
-once per task (a second merge, a reopened task's new reviews, add nothing).
+Collecting is once per task, and one rule says it: a task with any merge in
+`task_merges` before the one being collected is not collected. That includes
+a merge recorded before collecting existed, so a task merged before the
+upgrade and merged again after it adds nothing (a second merge, a reopened
+task's new reviews, add nothing either).
+
+*Amended 2026-11-30 (which reviews count, made simple; Claude's decisions,
+built in FOR-148; it replaces rule 3 above):*
+
+- **For each review step, Foreman collects the last approving verdict that it
+  accepted, from before the task's merge.** Nothing else is asked. A later
+  deny, steer or escalation does not cancel the approval, and nobody asks
+  whether the work changed after it. Deciding from the runs which steps were
+  work was a guess, and it dropped valid reviews: a reviewer role that
+  returns no record, and a later stage of a workflow. An outdated finding
+  costs a person one decline; a dropped one is lost. The code that made the
+  decision (`is_branch_work` and what only it used) is gone.
+- **Each finding keeps the commit its review read** (the branch's head when
+  the verdict's run ended, `found_commit`), which can be an earlier commit
+  than the one that merged. `foreman finding show` prints it as "Reviewed
+  commit", and the API gives it as `found_at.reviewed_commit` (beside
+  `commit`) for a finding a review made.
+- **Only a verdict Foreman accepted counts.** When Foreman refuses a verdict
+  and asks again (an approval of a cut diff the reviewer did not read), the
+  run still says `approve`, so the refusal is saved on the run
+  (`runs.verdict_refused`), in the same write that completes it, since events
+  can be pruned. A refused verdict is not collected and does not replace an
+  accepted one of its step. Runs saved before count as accepted (migration
+  43).
+- **Findings of a verdict that was overruled are not collected.** An S1 or S2
+  in a deny, steer or escalation is not collected, even when a custom
+  workflow goes on to the merge despite it. In the shipped workflows those
+  findings are sent back to the developer and fixed, so nothing is lost.
+- **Text from an agent is cleaned without recursion, and all of it.**
+  Cleaning never raises: JSON nested too deep for Python is a record that is
+  not valid (asked for again, for every kind of record), never a failure of
+  the run. The agent's final message is cleaned before it is read, and every
+  event of its stream before it is saved, so half of an escaped emoji in a
+  verdict's own words (`DENY: ... \ud83d`) no longer fails the task.
+- **Smaller:** a title loses all its leading bullets and numbers (`- 1. `) as
+  long as something visible is left; the retry command a failure's line
+  suggests names the project (`foreman finding collect FOR-7 --project p1`);
+  a retry that fails answers with its reason and says nothing was changed,
+  through the API and the command line.
 
 Other systems (intake) come later, with trust per token (FOR-84). Reviews
 merged before this lands are not collected; they are the triage agent's first

@@ -455,21 +455,25 @@ on. A path is stored relative to the repository, whichever checkout it came
 from; a path outside it is kept in the detail. The same signal from the same
 task and step seen again is one finding.
 
-When a task merges, the S3 and S4 findings of the reviews that judged the
-work that merged become findings, once per task (ADR-0045 section 2, rules 1
-to 5): for each review step, its last approving verdict, and only when it was
-recorded after the last completed run of a step that works on the branch and
-gives no verdict (develop, plan). An approval from before the work was redone
-is not used, even if its step did not run again; Foreman's own update of the
-branch drops nothing, and a work step that changed nothing still counts.
-Every item is collected: one with no line that shows is titled "A review
-finding with no title", text past a limit is cut with a note, and half of a
-surrogate pair (in a verdict or a signal) is replaced as it comes in. The
-merge leaves a waiting row in `review_collections`; the findings, the mark and
-the Activity line are one transaction, so a kill in between is collected at
-the next engine start (before retention runs) and nothing is collected twice.
-A merge with nothing to collect adds no line. Reviews after the first merge
-are not collected, and a task marked done by hand collects nothing.
+When a task merges, the S3 and S4 findings of its reviews become findings,
+once per task (ADR-0045 section 2): for each review step, its last approving
+verdict that Foreman accepted, from before the merge. A later deny, steer or
+escalation does not cancel it, and nothing asks whether the work changed
+afterwards (an outdated finding costs one decline; a dropped one is lost).
+A verdict Foreman refused and asked again about (an approval of a diff it had
+not read) never counts. An S1 or S2 in a deny that a custom workflow overrules
+is not collected; the shipped workflows send those back. Each finding names
+the commit its review read (`finding show` says "Reviewed commit"). Every item
+is collected: one with no line that shows is titled "A review finding with no
+title", a title loses all its leading bullets and numbers, text past a limit
+is cut with a note, and half of a surrogate pair is replaced as it comes in,
+also in the agent's final message. The merge leaves a waiting row in
+`review_collections`; the findings, the mark and the Activity line are one
+transaction, so a kill in between is collected at the next engine start
+(before retention runs) and nothing is collected twice. A merge with nothing
+to collect adds no line. A task with any earlier merge (also one from before
+the upgrade) is not collected again, and a task marked done by hand collects
+nothing.
 
 Collecting never fails the merge step or a start: an error is recorded on the
 row with an Activity line saying how to retry, and one task's error never
@@ -477,7 +481,8 @@ stops another's. Until it is collected, retention keeps the task's runs. A
 person retries a failed or waiting collecting with `foreman finding collect
 <task>` or `POST /api/v1/projects/{id}/findings/collect` (`{"task": ...,
 "requested_by": ...}`); nobody else may, who did it is recorded, and a
-collected one is refused.
+collected one is refused. The line that says a collecting failed gives the
+command, with `--project`; a retry that fails answers with its reason.
 
 `foreman task answer <task> --option <n> | --text <words>` answers the question
 an agent asked ([Asking a person](#asking-a-person-the-ask-outcome)). `task

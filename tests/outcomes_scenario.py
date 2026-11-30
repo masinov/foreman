@@ -3,9 +3,14 @@
 Shared by ``tests/test_findings.py`` and by a run of fa46447's code (before
 findings and ``task_merges``) on the same data: it uses only what both have,
 so the numbers recorded from fa46447 in ``EXPECTED`` can be compared with
-today's. Re-record them with::
+today's. Re-record them from a checkout of fa46447 (``git worktree add
+--detach <dir> fa46447``) with::
 
-    PYTHONPATH=<a checkout of fa46447>:tests ./venv/bin/python tests/outcomes_scenario.py
+    PYTHONPATH=<dir>:tests ./venv/bin/python tests/outcomes_scenario.py
+
+It prints the file of the ``foreman`` package it ran on to standard error, so
+a run on today's code by mistake shows. The same command without
+``PYTHONPATH=<dir>:`` runs today's and must print the same numbers.
 
 Retention prunes run by run and event by event (ADR-0045 section 7): a task
 whose history spans the cutoff is cut in part.
@@ -111,10 +116,14 @@ def settle_review_collections(store: ForemanStore, project_id: str = "p1") -> No
     """Mark each merge's review findings collected, as the merge step does.
 
     Retention keeps a merged task's runs until they are (ADR-0045 section 2,
-    rule 2); these numbers are about retention after that.
+    rule 2); these numbers are about retention after that. A store from
+    before collecting has nothing waiting, and nothing to settle.
     """
 
-    for collection in store.waiting_review_collections(project_id):
+    waiting = getattr(store, "waiting_review_collections", None)
+    if waiting is None:
+        return
+    for collection in waiting(project_id):
         store.mark_review_collected(
             project_id, collection.task_key, at=collection.merged_at, reported=0, sighted=0
         )
@@ -165,5 +174,8 @@ if _EXPECTED_FILE.exists():
 
 
 if __name__ == "__main__":
+    import foreman
+
+    print(f"foreman package: {foreman.__file__}", file=sys.stderr)
     json.dump(record(), sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")

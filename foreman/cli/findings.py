@@ -8,7 +8,7 @@ from typing import Any
 
 from ..domain.findings import FINDING_STATES, SEVERITIES, STATE_WORDS, Finding
 from ..mutations import MutationError
-from ..services.errors import InvalidRequestError, NotFoundError
+from ..services.errors import ActionFailedError, InvalidRequestError, NotFoundError
 from ..services.findings import (
     FINDINGS_PAGE_LIMIT,
     FindingQueryError,
@@ -89,7 +89,9 @@ def _detail_lines(finding: dict[str, Any]) -> list[str]:
         lines.append(f"Found at task: {_task_name(found['task'])}")
     if found["run_id"]:
         lines.append(f"Found at run: {found['run_id']}")
-    if found["commit"]:
+    if found.get("reviewed_commit"):
+        lines.append(f"Reviewed commit: {found['reviewed_commit']}")
+    elif found["commit"]:
         lines.append(f"Found at commit: {found['commit']}")
     if finding["came_back_from"] is not None:
         lines.append(f"Came back after: {finding['came_back_from']['finding_key']}")
@@ -394,7 +396,7 @@ def handle_finding_collect(args: argparse.Namespace) -> int:
             return 1
         try:
             payload = retry_review_collection(store, project, task_key, cli_mutations(store))
-        except MutationError as exc:
+        except (MutationError, ActionFailedError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
 

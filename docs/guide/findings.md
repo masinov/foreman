@@ -233,24 +233,29 @@ a signal (or a verdict) is replaced with U+FFFD as it is parsed
 
 **A review, at the merge.** A trigger on `events` writes a waiting
 `review_collections` row (project, task key) with the task's first
-`engine.merge` since migration 42, in the merge event's transaction; merges
-before it are not collected, a task marked done by hand has none, and reviews
-after the first merge are never collected (once per task). Right after the
+`engine.merge` since migration 42, in the merge event's transaction. Once per
+task: a task with any other merge in `task_merges` (also one from before the
+upgrade, migration 43) gets no row; a task marked done by hand has none. Right after the
 merge step, `ReviewFindings.collect` (`foreman/engine/review_findings.py`)
 runs `collect_review_findings` (ADR-0045 section 2, rules 1 to 5 of
 2026-11-30):
 
-- *Which verdicts* (`collectable_verdicts`, rule 3). For each review step, its
-  last approving verdict, and only when it was recorded after the last
-  completed run of a step that works on the branch and gives no verdict
-  (develop, plan: an agent's step that is not a review). An approval from
-  before the work was redone is dropped, even when its step did not run again.
-  Foreman's own steps (bringing the branch up to date, tests, gates, the
-  merge) drop nothing; a work step that changed nothing still drops it.
+- *Which verdicts* (`collectable_verdicts`, the amendment of 2026-11-30). For
+  each review step, its last approving verdict that Foreman accepted, from
+  before the task's merge. A later deny, steer or escalation does not cancel
+  it, and nothing asks whether the work changed afterwards: an outdated
+  finding costs one decline, and a dropped one is lost. A verdict Foreman
+  refused and asked again about (an approval of a cut diff, unread) has
+  `runs.verdict_refused` set in the write that completed the run, so it never
+  counts and replaces no accepted one; runs from before count as accepted. An
+  S1 or S2 in a deny that a custom workflow overrules is not collected (the
+  shipped workflows send those back).
 - *Every item.* Each S3 and S4 finding of those verdicts is reported
-  (`source = review`, the reviewer's role, its run and commit). Its title is
-  its first line that shows once a bullet or number is taken off, or "A review
-  finding with no title"; text past a limit is cut with a note; lone
+  (`source = review`, the reviewer's role, its run and the commit that review
+  read: `finding show` says "Reviewed commit", and the API gives
+  `found_at.reviewed_commit`). Its title is
+  its first line that shows once every leading bullet and number (`- 1. `) is
+  taken off, or "A review finding with no title"; text past a limit is cut with a note; lone
   surrogates are replaced. One odd item never loses the others.
 - *One write* (rule 4). The findings, setting `collected_at` (conditional) and
   the Activity line `engine.review_findings_collected` are one transaction. A
@@ -265,7 +270,8 @@ So:
 
 *A failure never touches the merge* (rule 1). Every read and write of the
 collecting is guarded; an error rolls it back, and `failed_at`, `error` and
-the line `engine.review_findings_failed` (with the command to retry) are
+the line `engine.review_findings_failed` (with the command to retry, naming
+`--project`) are
 written in one transaction. If that write fails too, the row stays waiting
 and the next start tries again. At a start, one task's error never stops the
 others or the rest of the maintenance pass. Until a row is collected,
@@ -279,7 +285,14 @@ records who (`collected_by`; `failed_at` stays as history), the line says
 "retried by", and a collected row or a task with no merge to collect is
 refused, so nothing is collected twice. The row outlives its task, so the key
 of a deleted task is accepted when a row exists for it (the CLI also takes
-`--project`); a key no row names is not found.
+`--project`); a key no row names is not found. A retry that fails is answered
+with its reason (the API's `action_failed`, the command's message) and changes
+nothing.
+
+*Text from an agent* is cleaned as it comes in, without recursion: the final
+message before it is read, each event of the stream before it is saved. A lone
+surrogate becomes U+FFFD, and JSON nested too deep to read is a record that is
+not valid, asked for again, for every kind of record.
 
 ## Commands
 

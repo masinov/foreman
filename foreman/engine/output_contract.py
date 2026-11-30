@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..domain.outcomes import APPROVE, ASK, DONE, ERROR
+from ..domain.text import without_lone_surrogates
 from ..definitions.question import QUESTION_KIND, QUESTION_PROBLEM_PREFIX, question_instructions, read_question
 from ..definitions.records import RECORD_PROBLEM_PREFIX, read_record, split_record_block
 from ..definitions.roles import effective_approve_needs, RoleDefinition
@@ -168,6 +169,11 @@ def read_completion(
     detail says what is wrong, and the step has no record.
     """
 
+    # The final message is cleaned before anything reads it, whoever calls:
+    # half of a surrogate pair in the verdict's own words cannot be saved.
+    text = without_lone_surrogates(text)
+    if transcript is not None:
+        transcript = without_lone_surrogates(transcript)
     cleaned_text = text.strip()
     output_config = role.completion.output
     marker = role.completion.marker.strip()

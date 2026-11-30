@@ -1382,6 +1382,48 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         END;
         """,
     ),
+    (
+        43,
+        "runs.verdict_refused, and a review collecting only for a task's first merge ever",
+        """
+        -- A verdict Foreman refused and asked again about (an approval of a
+        -- diff it had not read) keeps the outcome the agent gave; this says
+        -- it did not count. It is set in the write that completes the run.
+        -- Runs saved before count as accepted.
+        ALTER TABLE runs ADD COLUMN verdict_refused INTEGER NOT NULL DEFAULT 0;
+        -- A task's review findings are collected at its first merge only
+        -- (ADR-0045 section 2): a task with any other merge in task_merges,
+        -- also one recorded before migration 42, leaves no row.
+        DROP TRIGGER IF EXISTS events_merge_waits_for_review_collection;
+        DROP TRIGGER IF EXISTS events_merge_waits_for_review_collection_on_update;
+        CREATE TRIGGER events_merge_waits_for_review_collection
+        AFTER INSERT ON events
+        WHEN NEW.event_type = 'engine.merge' AND NEW.task_id IS NOT NULL
+        BEGIN
+            INSERT INTO review_collections (project_id, task_key, merge_event_id, merged_at)
+            SELECT t.project_id, t.task_key, NEW.id, NEW.timestamp
+            FROM tasks t WHERE t.id = NEW.task_id AND t.task_key <> ''
+              AND NOT EXISTS (SELECT 1 FROM review_collections c
+                              WHERE c.project_id = t.project_id AND c.task_key = t.task_key)
+              AND NOT EXISTS (SELECT 1 FROM task_merges m
+                              WHERE m.project_id = t.project_id AND m.task_key = t.task_key
+                                AND m.event_id <> NEW.id);
+        END;
+        CREATE TRIGGER events_merge_waits_for_review_collection_on_update
+        AFTER UPDATE OF event_type, task_id ON events
+        WHEN NEW.event_type = 'engine.merge' AND NEW.task_id IS NOT NULL
+        BEGIN
+            INSERT INTO review_collections (project_id, task_key, merge_event_id, merged_at)
+            SELECT t.project_id, t.task_key, NEW.id, NEW.timestamp
+            FROM tasks t WHERE t.id = NEW.task_id AND t.task_key <> ''
+              AND NOT EXISTS (SELECT 1 FROM review_collections c
+                              WHERE c.project_id = t.project_id AND c.task_key = t.task_key)
+              AND NOT EXISTS (SELECT 1 FROM task_merges m
+                              WHERE m.project_id = t.project_id AND m.task_key = t.task_key
+                                AND m.event_id <> NEW.id);
+        END;
+        """,
+    ),
 ]
 
 
