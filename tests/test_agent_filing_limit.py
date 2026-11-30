@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from foreman.domain.settings import ProjectSettings, SettingsError
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentEventRecord
-from foreman.mutations import MutationError, Mutations
+from foreman.mutations import Mutations
 from foreman.store import ForemanStore
 
 from engine_support import OrchestratorTestCase
@@ -128,7 +128,7 @@ class FilingLimitTests(OrchestratorTestCase):
         task, run = self.run_for(orch)
         self.send(orch, run, task, "finding", finding_payload(title="the defect"))
         for _ in range(5):  # a sighting of the same defect, from other steps
-            _, other = self.run_for(orch, step=f"review")
+            _, other = self.run_for(orch, step="review")
             self.send(orch, other, task, "finding", finding_payload(title="the defect"))
         self.assertEqual(self.store.agent_filings_count(self.project.id, task.task_key), 1)
         # A refused repeat of an open task, and a refused task of a limit, count for nothing.
