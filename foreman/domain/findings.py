@@ -579,6 +579,9 @@ def repo_relative_path(
     # The worktree root usually sits inside the repository's own folder, so
     # the longer root is tried first.
     for root, nested in sorted(roots, key=lambda item: len(item[0]), reverse=True):
+        if nested and text == root:
+            # The worktree root itself is no checkout's.
+            return None, False
         if not root or root == "/" or not text.startswith(root + "/"):
             continue
         rest = text[len(root) + 1 :]

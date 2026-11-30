@@ -325,7 +325,8 @@ Read it if you need to understand the broader product direction.
   all tests pass. The engine may also run tests independently after review.
   Write a structured completion summary and end your message with:
   `{completion_marker}`
-- If you discover follow-up work, emit a TASK_CREATED signal
+- A defect elsewhere is a finding: send a `finding` signal and carry on.
+  Other follow-up work is a task: send a `task_created` signal.
 """
 
 [completion]
@@ -527,9 +528,13 @@ FOREMAN_SIGNAL: {"type": "finding", "title": "Retention never prunes sandboxes",
 ```
 
 The runner scans each output line for the `FOREMAN_SIGNAL:` prefix, parses
-the JSON defensively (log and skip on failure), and emits `signal.*` events.
-A signal that fails validation is recorded as `signal.invalid` with the
-signal's name and the reason; the step always carries on.
+the JSON defensively, and emits `signal.*` events. A signal that cannot be
+read or fails validation (bad JSON, a number with too many digits, nesting too
+deep, a field that is not text or is over its limit) is recorded as
+`signal.invalid` with the signal's name and the reason, both limited in
+length; a bad signal never fails a step, and only a signal's own fields are
+kept. A refused or invalid signal is a line in the run's Activity, all of a
+run's in one line with a count.
 
 The `{signal_format}` prompt variable is replaced with documentation of the
 signal types the role may send (`[signals] allowed`).

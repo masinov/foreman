@@ -14,6 +14,7 @@ new task: findings are never attached to a task somebody else wrote
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -332,6 +333,15 @@ class FindingMutations(MutationBase):
         clean, inside = repo_relative_path(
             path, repo=folders.repo, worktree_root=folders.roots, checkout=checkout
         )
+        if not inside and written.startswith("/"):
+            # Written through a symlink the configured folders do not name
+            # (a root configured as its real path, written through a link):
+            # the path as resolved, as far as it still exists.
+            resolved = os.path.realpath(re.sub(r"/{2,}", "/", written))
+            if resolved != written:
+                clean, inside = repo_relative_path(
+                    resolved, repo=folders.repo, worktree_root=folders.roots, checkout=checkout
+                )
         if inside:
             return clean, None
         return None, f"Reported path, outside the repository: {written}"

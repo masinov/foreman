@@ -1,19 +1,20 @@
-"""Independent review of FOR-130 (8db62ce). Each test asserts the CORRECT behaviour: a failure shows the defect."""
+"""Independent review of FOR-130 (8db62ce): the reproductions FOR-143 fixed, kept as regression tests.
+
+Each asserts the correct behaviour. The review's reproductions about collecting
+belong to FOR-142 and are not here.
+"""
 
 from __future__ import annotations
 
 import json
-import sqlite3
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.engine.orchestrator import ForemanOrchestrator
-from foreman.engine.results import AgentEventRecord
-from foreman.engine.review_findings import COLLECTED_EVENT, FAILED_EVENT, ReviewFindings
+from foreman.engine.review_findings import ReviewFindings
 from foreman.history.records import RunRecords
 from foreman.mutations import MutationError, Mutations
 from foreman.notifications.delivery import NotificationDispatcher
@@ -108,23 +109,6 @@ class ReviewTextIsNeverLost(StoreCase):
         self.collector.collect(self.project, second.task_key)
         self.assertTrue(any("retention default" in d for d in self.details()),
                         "the second task's S3 exists only as a sighting on a declined, different finding")
-
-
-class OneOddFindingDoesNotLoseTheRest(StoreCase):
-    def check(self, odd: str) -> None:
-        task = self.merged(1, [("S3", "A good finding"), ("S4", odd)])
-        self.collector.collect(self.project, task.task_key)
-        row = self.store.review_collection("p1", task.task_key)
-        self.assertIsNone(row.failed_at, row.error)
-        self.assertIn("A good finding", self.details())
-        self.assertEqual(len(self.store.list_findings("p1")), 2)
-
-    def test_a_first_line_that_is_only_a_bullet(self) -> None:
-        self.check("1. \nThe cache never expires.")
-
-    def test_half_of_a_surrogate_pair(self) -> None:
-        # json.loads accepts "\ud83d" alone (a cut emoji); record_json keeps it escaped, so the verdict is saved.
-        self.check("The label is cut: \ud83d")
 
 
 class PathTests(StoreCase):
@@ -258,132 +242,3 @@ class BadSignalNeverFailsTheStep(EngineCase):
         self.orchestrator({1: develop, 2: self.reviewer([])}).run_project(self.project.id)
         (run,) = [r for r in self.store.list_runs(task_id="task-1") if r.workflow_step == "develop"]
         self.assertEqual((run.status, run.outcome), ("completed", "done"), run.outcome_detail)
-
-
-class CollectingNeverFailsTheMerge(EngineCase):
-    def run_it(self):
-        error = None
-        try:
-            self.orchestrator({1: self.developer(), 2: self.reviewer([("S3", "Kept")])}).run_project(self.project.id)
-        except Exception as exc:  # noqa: BLE001
-            error = exc
-        task = self.store.get_task("task-1")
-        merged = len(self.store.task_merges(self.project.id, task.task_key))
-        self.assertEqual(merged, 1, "the merge itself landed")
-        self.assertIsNone(error, f"the merge landed, then its step raised: {error!r} (serve blocks the task for this)")
-        self.assertEqual(task.status, "done")
-
-    def test_an_error_reading_what_waits(self) -> None:
-        self.seed()
-        with mock.patch.object(ForemanStore, "review_collection", side_effect=sqlite3.OperationalError("disk I/O error")):
-            self.run_it()
-
-    def test_an_error_writing_the_collected_event(self) -> None:
-        self.seed()
-        original = RunRecords.emit_event
-
-        def emit(self_, run, event_type, payload, **kwargs):
-            if event_type == COLLECTED_EVENT:
-                raise sqlite3.OperationalError("database is locked")
-            return original(self_, run, event_type, payload, **kwargs)
-
-        with mock.patch.object(RunRecords, "emit_event", emit):
-            self.run_it()
-
-
-class ActivityAcrossACrash(EngineCase):
-    def test_a_kill_after_the_collecting_commits_keeps_its_activity_line(self) -> None:
-        self.seed()
-        original = RunRecords.emit_event
-
-        def killed(self_, run, event_type, payload, **kwargs):
-            if event_type == COLLECTED_EVENT:
-                raise KeyboardInterrupt("killed between the commit and the event")
-            return original(self_, run, event_type, payload, **kwargs)
-
-        with mock.patch.object(RunRecords, "emit_event", killed), self.assertRaises(KeyboardInterrupt):
-            self.orchestrator({1: self.developer(), 2: self.reviewer([("S3", "Kept")])}).run_project(self.project.id)
-        ReviewFindings(self.store, RunRecords(self.store, NotificationDispatcher(self.store))).collect_waiting(self.project)
-        self.assertEqual([f.title for f in self.store.list_findings(self.project.id)], ["Kept"])
-        self.assertEqual(len(self.events(COLLECTED_EVENT)), 1)
-
-    def test_a_kill_after_an_agents_finding_commits_keeps_its_activity_line(self) -> None:
-        self.seed()
-        orchestrator = self.orchestrator({})
-        task = self.store.get_task("task-1")
-        payload = {"title": "T", "severity": "S3", "detail": "d", "evidence": "e"}
-
-        def send() -> None:
-            run = orchestrator.records.create_running_run(
-                task, role_id="developer", workflow_step="develop", agent_backend="claude_code")
-            orchestrator.signals.persist_agent_event(
-                run, task, self.project, "developer", AgentEventRecord("signal.finding", payload=dict(payload)))
-
-        original = RunRecords.emit_event
-
-        def killed(self_, run, event_type, body, **kwargs):
-            if event_type == "engine.finding_reported":
-                raise KeyboardInterrupt("killed between the commit and the event")
-            return original(self_, run, event_type, body, **kwargs)
-
-        with mock.patch.object(RunRecords, "emit_event", killed), self.assertRaises(KeyboardInterrupt):
-            send()
-        send()  # the resumed step sends it again
-        self.assertEqual(len(self.store.list_findings(self.project.id)), 1)
-        self.assertEqual(len(self.events("engine.finding_reported")), 1)
-
-
-class WaitingAcrossRetention(EngineCase):
-    def test_a_start_collects_what_waits_before_it_prunes_the_verdicts(self) -> None:
-        # Left waiting (a kill, or a failure that could not itself be recorded), the task done since,
-        # and the engine next started after run_retention_days.
-        task = self.seed(run_retention_days=1)
-        task.status = "done"
-        self.store.save_task(task)
-        task = self.store.get_task(task.id)
-        at, later = "2026-04-01T00:00:00Z", "2026-04-01T01:00:00Z"
-        self.store.save_run(verdict_run(task, "rv", [("S3", "Kept")], at=at))
-        self.store.save_run(Run(id="mr", task_id=task.id, project_id=task.project_id, role_id="_builtin:merge",
-                                workflow_step="merge", agent_backend="builtin", status="completed",
-                                outcome="success", created_at=later, completed_at=later))
-        self.store.save_event(Event(id="me", run_id="mr", task_id=task.id, project_id=task.project_id,
-                                    event_type="engine.merge", timestamp=later, payload={"sha": "m"}))
-        self.assertTrue(self.store.review_collection(task.project_id, task.task_key).waiting)
-        self.orchestrator({}).run_project(self.project.id)
-        self.assertEqual([f.title for f in self.store.list_findings(self.project.id)], ["Kept"])
-
-
-class StaleApprovalOfAnotherStep(EngineCase):
-    def test_an_escalated_review_of_an_earlier_round_is_not_collected(self) -> None:
-        """development_tiered: round 1 triage escalates and the frontier reviewer approves; the merge
-        conflicts; the work is redone; round 2 triage approves by itself. The frontier approval judged
-        code that did not land (ADR-0045 section 2 says why collecting is at the merge)."""
-
-        self.seed("development_tiered", merge_approval="human")
-
-        def resolve(config):
-            tree = Path(config.working_dir)
-            subprocess.run(["git", "merge", "main"], cwd=tree, capture_output=True, check=False)
-            self.write_text(tree / "docs" / "notes.md", "rewritten\n")
-            self.commit_all(tree, "docs: redo")
-            return (message("Redone.\n" + DEV_REPORT + "\nTASK_COMPLETE"), completed("dev"))
-
-        orchestrator = self.orchestrator({
-            1: self.developer(),
-            2: self.reviewer([], "ESCALATE: unsure"),
-            3: self.reviewer([("S3", "Round one: about code that was redone")]),
-            4: resolve,
-            5: self.reviewer([("S4", "Round two: about what landed")]),
-        })
-        orchestrator.run_project(self.project.id)
-        self.write_text(self.repo_path / "docs" / "notes.md", "main moves\n")
-        self.commit_all(self.repo_path, "docs: main moves")
-        orchestrator.resume_human_gate("task-1", outcome="approve")
-        orchestrator.resume_human_gate("task-1", outcome="approve")
-        self.assertEqual(self.store.get_task("task-1").status, "done")
-        self.assertEqual([f.title for f in self.store.list_findings(self.project.id)],
-                         ["Round two: about what landed"])
-
-
-if __name__ == "__main__":
-    unittest.main()
