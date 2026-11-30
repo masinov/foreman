@@ -348,6 +348,9 @@ export function stepEvent(item) {
     return as(result.word);
   }
   if (role === MERGE || role === HUMAN_GATE || role === ORCHESTRATOR) return as(result.word);
-  if (outcome === "done") return as("Developed");
+  if (outcome === "done") {
+    if (step === "develop" || role === "developer") return as("Developed");
+    return as(step ? `${humanize(step)} done` : "Done");
+  }
   return as(result.word);
 }

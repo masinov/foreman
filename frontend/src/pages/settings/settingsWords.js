@@ -14,6 +14,12 @@ export const NOTE_CHOICES = [
   { value: "off", word: "No note" },
 ];
 
+/** Plain on/off choices for generated files (changelog, status/sprint copies). */
+export const ON_OFF_CHOICES = [
+  { value: "on", word: "On" },
+  { value: "off", word: "Off" },
+];
+
 export const decider = (value) => DECIDERS.find((entry) => entry.value === value)?.word ?? humanize(value);
 
 /** The decisions an exception rule can send elsewhere, in the order the page lists them. */
@@ -71,7 +77,7 @@ export function machineRows(hostLevel, effective) {
   });
   return keys.map((key) => {
     const raw = effective?.[key];
-    const value = Array.isArray(raw) ? raw.join(", ") : raw;
+    const value = Array.isArray(raw) ? raw.join(", ") : raw === true ? "Yes" : raw;
     return {
       key,
       label: MACHINE_ROWS[key]?.label ?? humanize(key),

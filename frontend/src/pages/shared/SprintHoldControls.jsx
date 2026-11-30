@@ -15,7 +15,7 @@ import { changedSentence, workControls } from "./workWords";
  * has (the sprint page's More).
  */
 export function SprintHoldControls({ sprintId, work, planned = false, showBlock = true, onChanged }) {
-  const { pending, busy, notice, act, client, show } = useHoldAction({ onChanged });
+  const { pending, busy, notice, setNotice, act, client, show } = useHoldAction({ onChanged });
   const [blocking, setBlocking] = useState(false);
   if (!sprintId || !work) return null;
   const applies = workControls(work, { planned });
@@ -89,6 +89,7 @@ export function SprintHoldControls({ sprintId, work, planned = false, showBlock 
         onClose={() => setBlocking(false)}
         onDone={() => {
           setBlocking(false);
+          setNotice(null);
           show("Blocked the sprint.");
           onChanged?.();
         }}

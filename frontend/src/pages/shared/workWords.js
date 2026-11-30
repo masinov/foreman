@@ -93,7 +93,7 @@ export function workControls(work, { planned = false } = {}) {
   const unfinished = work?.unfinished ?? 0;
   return {
     pause: !blocked && unfinished - paused > 0,
-    stop: !blocked && Boolean(work?.step_running) && work?.state !== "stopping",
+    stop: Boolean(work?.step_running) && work?.state !== "stopping",
     resume: paused > 0 && !blocked,
     block: !blocked && (planned || work?.state !== "ready_to_finish"),
     unblock: blockedHere,

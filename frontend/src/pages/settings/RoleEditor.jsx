@@ -155,12 +155,15 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
     const timeout = Number(minutes);
     const limit = Number(cost);
     const named = models.map((entry) => entry.trim());
-    const failures = Number(escalateAfter);
+    const hasLadder = named.length > 1;
+    const failures = hasLadder ? Number(escalateAfter) : 2;
     if (!name.trim()) throw new Error("A role needs a name.");
     if (named.slice(1).some((entry) => !entry)) throw new Error("Name each model it moves up to, or remove it.");
-    if (named.length > 1 && !named[0]) throw new Error("Name the first model before the ones it moves up to.");
+    if (hasLadder && !named[0]) throw new Error("Name the first model before the ones it moves up to.");
     if (new Set(named).size !== named.length) throw new Error("A model is listed once; it moves up to a different model.");
-    if (!Number.isInteger(failures) || failures < 1) throw new Error("Failures before it moves up are a whole number, 1 or more.");
+    if (hasLadder && (!Number.isInteger(failures) || failures < 1)) {
+      throw new Error("Failures before it moves up are a whole number, 1 or more.");
+    }
     if (!Number.isInteger(timeout) || timeout <= 0) throw new Error("The time limit is a whole number of minutes.");
     if (!(limit > 0)) throw new Error("The cost limit is a number above zero.");
     if (ends === "decides" && !decisions.length) throw new Error("Tick at least one decision it may give.");

@@ -41,12 +41,17 @@ export function LongText({ children, className = "", short = false, brief = fals
     }
     if (open) return undefined;
     const measure = () => {
-      const el = ref.current;
-      if (el) setFolds(el.scrollHeight > el.clientHeight + 1);
+      const node = ref.current;
+      if (node) setFolds(node.scrollHeight > node.clientHeight + 1);
     };
     measure();
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    const observer = typeof ResizeObserver !== "undefined" && el ? new ResizeObserver(measure) : null;
+    if (observer && el) observer.observe(el);
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
   }, [children, open, short, brief, output, lines]);
 
   return (

@@ -25,3 +25,19 @@
 .workspace .section-heading {
   align-items: center;
 }
+
+.workspace__block-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+}
+
+.workspace__block-detail {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.workspace__hold-notice {
+  order: 99;
+}

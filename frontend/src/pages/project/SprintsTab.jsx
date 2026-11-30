@@ -68,7 +68,7 @@ function EmptyQueue({ active, planned }) {
   // the queue shows one sprint, and that is the whole truth.
   if (planned.length === 0 && active.length > 0) return null;
   if (active.length === 0) {
-    return <p className="empty">No sprint is active. Start runs the first planned sprint.</p>;
+    return <p className="empty">No sprint is active. Open a planned sprint and click Start sprint to begin.</p>;
   }
   return null;
 }

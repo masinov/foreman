@@ -69,7 +69,7 @@ Workspace / Project / Sprint / Task.
 - **Agent** is the same side bar on a task page (ADR-0029, owner
   2026-11-17): the conversation with the agents doing that task. Its steps
   in order, what each said and did, followed as a running step prints, what
-  a person told them, and the box to tell the agent something. It is closed
+  a person told them, and the box to tell the agent something, saved for its next step ("Save for next step"; the running step is not interrupted, owner 2026-11-30). It is closed
   until the user opens it, and stays as the user left it, on every task and
   the next visit, remembered apart from the manager's (owner, 2026-11-24).
 - **Work** (ADR-0043, owner 2026-11-26) replaces the engine on the page. A
@@ -85,9 +85,16 @@ Workspace / Project / Sprint / Task.
   - **Pause** lets a running step finish, then nothing after it starts;
     **Stop** (the one red button) cuts the step, which runs again on
     Resume, and is offered only while a step runs; **Resume** lifts pauses.
-    No question is asked before any of them; the toast names the tasks
-    ("Resumed FOR-66 and FOR-67."). On a sprint or the workspace ("Pause
-    all", "Stop all", "Resume all") they act on each task in it.
+    No question is asked before Pause, Stop or Resume on one task; the toast
+    names the tasks ("Resumed FOR-66 and FOR-67."). On a sprint or the
+    workspace ("Pause all", "Stop all", "Resume all") they act on each task
+    in it, and "Stop all" asks first (owner, 2026-11-30).
+  - **Confirmations and danger** (owner, 2026-11-30): an action that cannot
+    be undone (Delete a task or sprint, Cancel a sprint, remove or reset a
+    role or workflow) is confirmed with a red danger button; Stop all, Finish
+    sprint and Decline in the backlog ask before they act. Every dialog closes
+    by its ×, by a click outside it and by Escape, unless a request it sent is
+    still running.
   - **Block** holds a task, a sprint or the workspace, with a reason, until
     Unblock where it was set. A sprint's Block is in its More; Unblock is
     beside its title. A task under a block shows a disabled "Sprint

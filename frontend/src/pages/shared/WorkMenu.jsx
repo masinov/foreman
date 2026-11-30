@@ -1,9 +1,12 @@
-import React from "react";
+import React, { useEffect } from "react";
 
+import { useDataRefresh } from "../../api/ApiProvider";
 import { startWorker } from "../../api/engine";
 import { pauseSprint, resumeSprint, stopSprint, unblockSprint } from "../../api/holds";
 import { useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
+import { paths } from "../../app/paths";
+import { useRoute } from "../../app/router";
 import { Menu } from "../../ui/Menu";
 import { StatusDot } from "../../ui/StatusDot";
 import { useHoldAction } from "./useHoldAction";
@@ -16,16 +19,33 @@ import { changedSentence, workControls, workWords } from "./workWords";
  * the sprint's page.
  */
 export function WorkMenu({ projectId }) {
+  const { refresh } = useDataRefresh();
+  const route = useRoute();
   const workspace = useResource(["workspace"], getWorkspace);
-  const { busy, notice, act } = useHoldAction({ onChanged: workspace.reload });
+  const { busy, notice, setNotice, act } = useHoldAction({
+    onChanged: () => {
+      workspace.reload();
+      refresh();
+    },
+  });
+
+  useEffect(() => {
+    setNotice(null);
+  }, [route.pathname, setNotice]);
+
   const project = workspace.data?.projects.find((item) => item.id === projectId) ?? null;
   if (!project) return null;
-  const sprintId = project.active_sprint?.id ?? null;
+  const activeSprint = project.active_sprint ?? null;
+  const sprintId = activeSprint?.id ?? null;
   const work = project.work ?? null;
-  const { tone, text } = workWords(work);
+  const { tone, text, detail } = workWords(work);
   const applies = sprintId ? workControls(work) : {};
   const keys = (result) => result?.task_keys ?? [];
-  const items = [
+  const viewingOtherSprint =
+    route.name === "sprint" && route.params?.sprintId && sprintId && route.params.sprintId !== sprintId;
+  const workspaceBlocked = work?.state === "blocked" && work?.scope === "workspace";
+
+  const actionItems = [
     applies.unblock
       ? { key: "unblock", label: "Unblock", onSelect: () => act("unblock", (c) => unblockSprint(c, sprintId), () => "Unblocked the sprint.") }
       : null,
@@ -36,24 +56,48 @@ export function WorkMenu({ projectId }) {
       ? { key: "pause", label: "Pause", onSelect: () => act("pause", (c) => pauseSprint(c, sprintId), (r) => changedSentence("Paused", keys(r))) }
       : null,
     applies.stop
-      ? { key: "stop", label: "Stop", onSelect: () => act("stop", (c) => stopSprint(c, sprintId), (r) => changedSentence("Stopped", keys(r))) }
+      ? {
+          key: "stop",
+          label: "Stop",
+          danger: true,
+          divider: Boolean(applies.unblock || applies.resume || applies.pause),
+          onSelect: () => act("stop", (c) => stopSprint(c, sprintId), (r) => changedSentence("Stopped", keys(r))),
+        }
       : null,
     work?.no_worker
-      ? { key: "worker", label: "Start worker", onSelect: () => act("worker", (c) => startWorker(c, projectId), () => "Starting a worker.") }
+      ? {
+          key: "worker",
+          label: "Start worker",
+          divider: Boolean(applies.unblock || applies.resume || applies.pause || applies.stop),
+          onSelect: () => act("worker", (c) => startWorker(c, projectId), () => "Starting a worker."),
+        }
       : null,
   ].filter(Boolean);
+
+  const items = [
+    viewingOtherSprint && actionItems.length
+      ? { key: "scope-heading", kind: "heading", label: `Active sprint: ${activeSprint.title || sprintId}` }
+      : null,
+    workspaceBlocked && detail ? { key: "blocked-detail", kind: "note", label: detail } : null,
+    workspaceBlocked ? { key: "open-workspace", label: "Unblock on Workspace", href: paths.workspace() } : null,
+    ...actionItems,
+  ].filter(Boolean);
+
+  const selectableLabels = items
+    .filter((item) => item.kind !== "heading" && item.kind !== "note")
+    .map((item) => item.label);
 
   return (
     <div className="work-menu">
       {notice ? (
-        <span className="work-menu__notice work-menu__notice--error" role="alert">
+        <span className="work-menu__notice work-menu__notice--error" role="alert" title={notice}>
           {notice}
         </span>
       ) : null}
       <Menu
         label="Work"
         triggerClassName="work-menu__trigger"
-        triggerLabel={`Work: ${text}. ${items.length ? items.map((item) => item.label).join(", ") : "Nothing to do"}`}
+        triggerLabel={`Work: ${text}. ${selectableLabels.length ? selectableLabels.join(", ") : "Nothing to do"}`}
         disabled={busy || items.length === 0}
         trigger={<StatusDot tone={tone}>{text}</StatusDot>}
         items={items}

@@ -45,7 +45,7 @@ describe("the sprint page head", () => {
     expect(screen.getByText("What the engine records is what happened.")).toBeInTheDocument();
     const summary = screen.getByText("State").closest("dl");
     expect(summary).toHaveTextContent(/State\s*Active since 11 Nov/);
-    expect(summary).toHaveTextContent("1 need you · 1 in progress · 2 to do · 1 done");
+    expect(summary).toHaveTextContent("1 needs you · 1 in progress · 2 to do · 1 done");
     expect(summary).toHaveTextContent("$1.31 · 28.5K tokens");
     expect(within(summary).getByText("$1.31 · 28.5K tokens")).toHaveClass("mono");
     // Nothing about Foreman starting tasks where a user plans them all.
@@ -337,12 +337,14 @@ describe("edit and the state action", () => {
     expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("Sprint title cannot be empty.");
   });
 
-  it("finishes an active sprint", async () => {
+  it("finishes an active sprint after confirmation", async () => {
     const routes = sprintRoutes();
     routes["PATCH /api/v1/sprints/sprint-56"] = { id: "sprint-56", status: "completed" };
     const { fetchImpl } = await renderSprint("/dashboard/sprints/sprint-56", routes);
     expect(screen.queryByRole("button", { name: "Start sprint" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Finish sprint" }));
+    const dialog = screen.getByRole("dialog", { name: "Finish this sprint" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Finish sprint" }));
     await waitFor(() => expect(calls(fetchImpl, "PATCH", "/api/v1/sprints/sprint-56")[0].body).toEqual({ status: "completed" }));
   });
 
@@ -354,7 +356,9 @@ describe("edit and the state action", () => {
     });
     await renderSprint("/dashboard/sprints/sprint-56", routes);
     fireEvent.click(screen.getByRole("button", { name: "Finish sprint" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Sprint cannot be completed while unresolved tasks remain: FOR-14.");
+    const dialog = screen.getByRole("dialog", { name: "Finish this sprint" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Finish sprint" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Sprint cannot be completed while unresolved tasks remain: FOR-14.");
   });
 
   it("starts a planned sprint and offers no Finish", async () => {

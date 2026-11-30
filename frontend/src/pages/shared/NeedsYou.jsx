@@ -174,21 +174,23 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
   const placeholder = useDelayedFlag(list.loading && !list.items);
   const [expanded, setExpanded] = useState(false);
   const [approvingId, setApprovingId] = useState(null);
+  const [approvingAction, setApprovingAction] = useState(null);
   const [notice, setNotice] = useNotice();
 
-  async function decide(item, settle) {
+  async function decide(item, settle, action = null) {
     setApprovingId(itemId(item));
+    setApprovingAction(action);
     setNotice(null);
     try {
       const result = await settle();
       setNotice({ error: false, text: result.text });
-      setExpanded(false);
       list.reload();
       onChanged?.();
     } catch (error) {
       setNotice({ error: true, text: errorSentence(error) });
     } finally {
       setApprovingId(null);
+      setApprovingAction(null);
     }
   }
 
@@ -207,15 +209,19 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
     });
 
   const settleOrder = (item, resolution) =>
-    decide(item, async () => {
-      await resolveGate(client, item.gate.id, resolution);
-      return {
-        text:
-          resolution === GATE_RESOLUTIONS.accept
-            ? "Sprint order accepted. The sprints now run in the proposed order."
-            : "Sprint order rejected. The sprints keep their order.",
-      };
-    });
+    decide(
+      item,
+      async () => {
+        await resolveGate(client, item.gate.id, resolution);
+        return {
+          text:
+            resolution === GATE_RESOLUTIONS.accept
+              ? "Sprint order accepted. The sprints now run in the proposed order."
+              : "Sprint order rejected. The sprints keep their order.",
+        };
+      },
+      resolution,
+    );
 
   const unblockSprint = (item) =>
     decide(item, async () => {
@@ -292,7 +298,7 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
                 aria-label="Accept the proposed sprint order"
                 onClick={() => settleOrder(item, GATE_RESOLUTIONS.accept)}
               >
-                {busy ? "Saving…" : "Accept"}
+                {busy && approvingAction === GATE_RESOLUTIONS.accept ? "Saving…" : "Accept"}
               </Button>
               <Button
                 variant="quiet"
@@ -301,7 +307,7 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
                 aria-label="Reject the proposed sprint order"
                 onClick={() => settleOrder(item, GATE_RESOLUTIONS.reject)}
               >
-                Reject
+                {busy && approvingAction === GATE_RESOLUTIONS.reject ? "Rejecting…" : "Reject"}
               </Button>
             </span>
           );

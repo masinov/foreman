@@ -25,6 +25,7 @@ const OUTCOMES = {
     approve: "it approves",
     deny: "it denies",
     steer: "it steers",
+    escalate: "it escalates",
     blocked: "it is blocked",
     error: "it fails to run",
   },
@@ -71,7 +72,8 @@ function doneBy(step, rolesById, decidedBy) {
 function how(step, rolesById, { defaultBranch }) {
   if (!isBuiltin(step.role)) {
     const role = rolesById[step.role];
-    return { text: "agent, ", model: role?.model || null, fallback: "project default model" };
+    const ladder = role?.model_ladder?.length ? role.model_ladder.join(" → ") : null;
+    return { text: "agent, ", model: ladder || role?.model || null, fallback: "project default model" };
   }
   const kind = builtinKind(step.role);
   if (kind === "human_gate") {

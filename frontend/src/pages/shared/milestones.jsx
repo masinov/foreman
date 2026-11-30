@@ -54,10 +54,15 @@ const isEngine = (m) => String(m.kind).startsWith("engine_");
 export function describeMilestone(m) {
   const [name, rest] = splitTitle(m.sprint_title || m.sprint_id || "");
   const event = (EVENTS[m.kind] ?? (() => ({ word: m.kind, tone: "idle" })))(m);
+  const subject = isEngine(m)
+    ? { key: "Worker", title: "" }
+    : name
+      ? { key: name, title: rest }
+      : { key: "Workspace", title: "" };
   return {
     at: m.at,
     project: m.project_name,
-    subject: isEngine(m) ? { key: "Worker", title: "" } : { key: name, title: rest },
+    subject,
     event,
     by: m.actor ? userName(m.actor) : "",
     href: !isEngine(m) && m.sprint_id ? paths.sprint(m.sprint_id) : null,
@@ -69,7 +74,8 @@ export function milestoneSentence(m) {
   const { event } = describeMilestone(m);
   const [name] = splitTitle(m.sprint_title || m.sprint_id || "");
   if (m.kind === K.planConfirmed) return `Plan for ${name} confirmed`;
-  return `${isEngine(m) ? "Worker" : name} ${event.word.toLowerCase()}`;
+  const who = isEngine(m) ? "Worker" : name || "Workspace";
+  return `${who} ${event.word.toLowerCase()}`;
 }
 
 /** Milestones, newest first, as every activity list shows them. */

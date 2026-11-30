@@ -38,6 +38,11 @@
   gap: var(--space-2);
 }
 
+.task__action-refusal {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 /* The ways to close a task, in its dialog: a choice of one, each with what it does. */
 .close-ways {
   display: flex;
@@ -107,6 +112,7 @@
 
 .decision__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
@@ -247,6 +253,13 @@
 .task-changes__diff {
   flex: 999 1 var(--changes-diff-min-width);
   min-width: 0;
+}
+
+@media (max-width: 860px) {
+  .task-changes__files {
+    position: static;
+    max-width: none;
+  }
 }
 
 .file-pick {

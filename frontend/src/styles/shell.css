@@ -224,6 +224,9 @@
 }
 
 .work-menu__notice--error {
+  max-width: var(--settings-label-width);
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--color-red);
 }
 

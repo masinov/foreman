@@ -175,6 +175,9 @@ class TokenTests(AccessApiCase):
     def test_scopes_default_and_are_validated(self) -> None:
         default = self.call("POST", "/projects/alpha/tokens", json={"name": "x"})
         self.assertEqual(default.json()["scopes"], ["intake"])
+        empty = self.call("POST", "/projects/alpha/tokens", json={"name": "empty", "scopes": []})
+        self.assertEqual(empty.status_code, 400)
+        self.assertEqual(empty.json()["field"], "scopes")
         bad = self.call("POST", "/projects/alpha/tokens", json={"name": "y", "scopes": ["root"]})
         self.assertEqual(bad.status_code, 400)
         self.assertEqual(bad.json()["code"], "invalid_request")

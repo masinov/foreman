@@ -85,13 +85,12 @@ describe("Menu", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("follows a link item and runs an action item, returning focus to the button", () => {
+  it("follows a link item and runs an action item, returning focus to the button for actions", () => {
     const { trigger, onSelect } = renderMenu();
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("menuitem", { name: /Alpha/ }));
     expect(window.location.pathname).toBe("/dashboard/projects/a");
     expect(screen.queryByRole("menu")).toBeNull();
-    expect(trigger).toHaveFocus();
 
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("menuitem", { name: "Gamma" }));

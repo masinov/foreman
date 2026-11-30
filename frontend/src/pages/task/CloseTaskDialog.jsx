@@ -66,7 +66,7 @@ export function CloseTaskDialog({ open, task, onClose, onDone }) {
       return;
     }
     if (way.ask && !reason.trim()) {
-      setProblem({ on: "reason", text: `${way.ask} is needed.` });
+      setProblem({ on: "reason", text: /^why\b/i.test(way.ask) ? "A reason is needed." : `${way.ask} is needed.` });
       return;
     }
     setPending(true);
@@ -87,6 +87,7 @@ export function CloseTaskDialog({ open, task, onClose, onDone }) {
       title="Close this task"
       description="The task leaves the queue and none of its remaining steps run. It can be reopened."
       onClose={onClose}
+      busy={pending}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         <fieldset className="close-ways" aria-describedby={problem?.on === "way" ? `${group}-problem` : undefined}>
@@ -135,10 +136,10 @@ export function CloseTaskDialog({ open, task, onClose, onDone }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button onClick={onClose}>
+          <Button disabled={pending} onClick={onClose}>
             Keep it as it is
           </Button>
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" variant={way?.key === "cancel" ? "danger" : "default"} disabled={pending}>
             {pending ? way.doing : (way?.confirm ?? "Close task")}
           </Button>
         </div>

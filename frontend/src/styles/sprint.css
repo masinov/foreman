@@ -39,6 +39,10 @@
   display: contents;
 }
 
+.sprint__actions .hold-controls__notice {
+  order: 99;
+}
+
 .sprint__tabs {
   display: flex;
   flex-direction: column;

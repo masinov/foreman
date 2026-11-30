@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 
+import { useDataRefresh } from "../../api/ApiProvider";
 import { listMilestones } from "../../api/milestones";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
@@ -7,8 +8,11 @@ import { paths } from "../../app/paths";
 import { useNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { SectionHeading } from "../../ui/SectionHeading";
+import { StatusDot } from "../../ui/StatusDot";
+import { Surface } from "../../ui/Surface";
 import { MilestoneTable } from "../shared/milestones";
 import { NeedsYou } from "../shared/NeedsYou";
+import { whenSet } from "../shared/workWords";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { ProjectsTable } from "./ProjectsTable";
 import { WorkspaceHoldControls } from "./WorkspaceHoldControls";
@@ -25,6 +29,7 @@ export const RECENT_MILESTONES = 10;
  * (docs/design/dashboard-v7/01-workspace.html).
  */
 export function WorkspacePage() {
+  const { refresh } = useDataRefresh();
   const workspace = useResource(["workspace"], getWorkspace);
   const recent = useResource(["milestones", "workspace"], (client, options) =>
     listMilestones(client, { limit: RECENT_MILESTONES, ...options }),
@@ -33,14 +38,24 @@ export function WorkspacePage() {
   const recentPlaceholder = useDelayedFlag(recent.loading && !recent.data);
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
+  const block = workspace.data?.block ?? null;
+  const blockWhen = whenSet(block?.at);
 
   return (
     <div className="workspace">
       <h1 className="visually-hidden">Workspace</h1>
+      {block ? (
+        <Surface className="workspace__block-banner" role="status">
+          <StatusDot tone="attention">Workspace blocked</StatusDot>
+          <span className="workspace__block-detail">
+            {[block.by ? `by ${block.by}` : "", blockWhen ? `at ${blockWhen}` : "", block.reason].filter(Boolean).join(" · ")}
+          </span>
+        </Surface>
+      ) : null}
       <NeedsYou
         note="across all projects"
         empty="Nothing needs you. When a task waits for a decision in any project, it appears here."
-        onChanged={workspace.reload}
+        onChanged={refresh}
       />
       <section className="workspace__section" aria-labelledby="projects-title">
         <SectionHeading
@@ -50,8 +65,8 @@ export function WorkspacePage() {
             <>
               <WorkspaceHoldControls
                 projects={workspace.data?.projects}
-                block={workspace.data?.block ?? null}
-                onChanged={workspace.reload}
+                block={block}
+                onChanged={refresh}
               />
               <Button icon="plus" onClick={() => setAdding(true)}>
                 Add project

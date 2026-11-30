@@ -37,6 +37,11 @@ function AddChannelDialog({ open, projects, onClose, onAdded }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    if (!projectId && projects.length > 0) setProjectId(projects[0].id);
+  }, [open, projectId, projects]);
+
   async function submit(event) {
     event.preventDefault();
     const missing = {};
@@ -46,10 +51,15 @@ function AddChannelDialog({ open, projects, onClose, onAdded }) {
       setErrors(missing);
       return;
     }
+    const targetProject = projectId || projects[0]?.id || "";
+    if (!targetProject) {
+      setError("Choose a project for this channel.");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      onAdded(await createChannel(client, projectId, { name: name.trim(), url: url.trim(), secretEnv: secretEnv.trim() }));
+      onAdded(await createChannel(client, targetProject, { name: name.trim(), url: url.trim(), secretEnv: secretEnv.trim() }));
     } catch (caught) {
       if (caught.field === "name" || caught.field === "url") setErrors({ [caught.field]: errorSentence(caught) });
       else setError(errorSentence(caught));
@@ -64,6 +74,7 @@ function AddChannelDialog({ open, projects, onClose, onAdded }) {
       title="Add channel"
       description="Foreman sends a JSON message to this address. The project's notification setting decides what is sent."
       onClose={onClose}
+      busy={saving}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         {projects.length === 0 ? (
@@ -106,7 +117,7 @@ function AddChannelDialog({ open, projects, onClose, onAdded }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button variant="quiet" onClick={onClose}>
+          <Button variant="quiet" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving || projects.length === 0}>

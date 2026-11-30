@@ -6,7 +6,7 @@ export const TASKS_URL = "GET /api/v1/sprints/sprint-56/tasks";
 export const WORKFLOW_URL = "GET /api/v1/projects/foreman/workflow";
 export const STEPS_URL = "GET /api/v1/sprints/sprint-56/activity?limit=25&offset=0";
 export const PROBLEM_STEPS_URL = "GET /api/v1/sprints/sprint-56/activity?only=problems&limit=25&offset=0";
-export const ACCEPTED_URL = "GET /api/v1/projects/foreman/backlog?status=accepted&limit=25&offset=0";
+export const ACCEPTED_URL = "GET /api/v1/projects/foreman/backlog?limit=25&offset=0";
 
 export function sprintPayload(fields = {}) {
   return {
