@@ -1021,3 +1021,35 @@ select.field__input {
     bottom: calc(var(--space-4) + var(--toast-manager-clearance));
   }
 }
+
+/* A fact in a list (ui/FactRow): what it is, then a quiet line with what is
+   known about it and, at its end, what a user can do. The actions keep
+   together; at phone width they wrap onto a line of their own. */
+.fact-row__title {
+  overflow-wrap: anywhere;
+}
+
+.fact-row__line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  color: var(--color-text-quiet);
+}
+
+.fact-row__detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fact-row__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-left: auto;
+  color: var(--color-text);
+}
+
+.fact-row__dot {
+  color: var(--color-text-quiet);
+}

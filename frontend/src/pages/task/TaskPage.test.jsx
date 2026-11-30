@@ -865,8 +865,8 @@ describe("the documents a task rests on", () => {
     const section = (await screen.findByRole("heading", { name: "Rests on" })).closest("section");
     const items = within(section).getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([
-      "docs/adr/ADR-0041.md, 6 named at a4c45fa",
-      "docs/specs/engine-design-v3.md named at e1bfd96",
+      "docs/adr/ADR-0041.md · 6Named at a4c45fa",
+      "docs/specs/engine-design-v3.mdNamed at e1bfd96",
     ]);
     unmount();
     await renderTask();
@@ -923,10 +923,14 @@ describe("the documents a task rests on", () => {
     const list = within(section).getByLabelText("Frozen files");
     expect(within(list).getByText(/3 files frozen by Plan at/)).toHaveTextContent("c0ffee1");
     expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "docs/plan.md changed, noticed after Develop Accept",
+      "docs/plan.mdchanged, noticed after DevelopAccept",
       "checks/a.sh",
       "checks/b.sh",
     ]);
+    // The path, then what is known on its own line, with the action at its end.
+    const changed = within(list).getAllByRole("listitem")[0];
+    expect(changed.querySelector(".fact-row__detail")).toHaveTextContent("changed, noticed after Develop");
+    expect(changed.querySelector(".fact-row__actions")).toHaveTextContent("Accept");
     expect(screen.queryByRole("heading", { name: "Frozen files" })).toBeNull();
     unmount();
     await renderTask(BASE, taskRoutes({ task: taskDetail({ frozen: { files: [], commit: "", step: "", touched: [] } }) }));
@@ -991,7 +995,8 @@ describe("the documents a task rests on", () => {
     await renderTask(BASE, routes);
     const section = (await screen.findByRole("heading", { name: "Rests on" })).closest("section");
     const items = within(section).getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent("changed in FOR-80's merge (abc1234) since it was named");
+    expect(items[0]).toHaveTextContent("Named at a4c45fa · changed in FOR-80's merge (abc1234)");
+    expect(items[0].querySelector(".fact-row__actions")).toHaveTextContent("See what changed·Mark as read");
     expect(items[1]).not.toHaveTextContent("changed in");
     expect(within(section).getAllByRole("button", { name: "See what changed" })).toHaveLength(1);
     fireEvent.click(within(section).getByRole("button", { name: "See what changed" }));
@@ -1008,9 +1013,10 @@ describe("the documents a task rests on", () => {
     routes[url] = taskDetail({ rests_on: [{ ...RESTS_ON[0], commit: changed.default_commit, changed: null }, RESTS_ON[1]] });
     const { fetchImpl } = await renderTask(BASE, routes);
     const section = (await screen.findByRole("heading", { name: "Rests on" })).closest("section");
-    expect(within(section).getAllByRole("button", { name: /^Mark as read/ })).toHaveLength(1);
+    expect(within(section).getAllByRole("button", { name: "Mark as read" })).toHaveLength(1);
+    expect(within(section).getByRole("button", { name: "Mark as read" })).toHaveAttribute("title", "Marks it read at fed9876, the default branch now");
     const before = taskReads(fetchImpl);
-    fireEvent.click(within(section).getByRole("button", { name: "Mark as read at fed9876" }));
+    fireEvent.click(within(section).getByRole("button", { name: "Mark as read" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Marked docs/adr/ADR-0041.md as read at fed9876.");
     expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/documents/restamp`)[0].body).toEqual({ path: "docs/adr/ADR-0041.md", heading: "6" });
     await waitFor(() => expect(taskReads(fetchImpl)).toBeGreaterThan(before));
@@ -1037,7 +1043,7 @@ describe("the documents a task rests on", () => {
       total_chars: 26,
     };
     await renderTask(BASE, routes);
-    fireEvent.click(await screen.findByRole("button", { name: "docs/adr/ADR-0041.md" }));
+    fireEvent.click(await screen.findByRole("button", { name: "docs/adr/ADR-0041.md · 6" }));
     const dialog = await screen.findByRole("dialog", { name: "docs/adr/ADR-0041.md" });
     expect(await within(dialog).findByText(/The task layer\./)).toBeInTheDocument();
     expect(dialog).toHaveTextContent("As it was at a4c45fa.");
