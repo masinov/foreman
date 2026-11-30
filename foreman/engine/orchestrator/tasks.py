@@ -214,8 +214,10 @@ class TaskRun(OrchestratorBase):
 
         current_task.status = "in_progress"
         current_task.blocked_reason = None
-        current_task.workflow_current_step = None
-        current_task.workflow_carried_output = None
+        # The resume step and its carried text stay on the task until the
+        # next step's own resume point replaces them: a block before that step
+        # runs (a cap, a limit, no model left) or a crash keeps the task
+        # resumable where it was.
         if not is_resuming:
             current_task.step_visit_counts = {}
         current_task.started_at = current_task.started_at or utc_now_text()

@@ -14,6 +14,7 @@ from ..definitions.gate_steps import (
     blocked_kind,
     capped_step_block,
     resolve_gate_steps,
+    limit_block,
     step_cap,
     unreadable_route_block,
 )
@@ -325,6 +326,8 @@ class TaskMutations(MutationBase):
         past_choice: RouteChoice | None = None
         capped = capped_step_block(self.store, project, task)
         unreadable = unreadable_route_block(self.store, task)
+        # A limit or models-exhausted block kept its resume point: carry on from it.
+        keeps_resume_point = limit_block(self.store, task)
         accepted = self._write_scope_block(task)
         # Every decision that git can fail is made first, on the task in
         # memory: an error leaves the task, its step start and its records as
@@ -390,8 +393,12 @@ class TaskMutations(MutationBase):
                 cap = step_cap(self.store, project, capped) or 1
                 task.step_visit_counts[capped] = cap - 1
         else:
-            task.workflow_current_step = None
-            task.workflow_carried_output = None
+            if not keeps_resume_point:
+                task.workflow_current_step = None
+                task.workflow_carried_output = None
+            # A limit or models-exhausted block keeps the step it was about to
+            # run and the text it carried; a person's decision starts the
+            # counts over either way.
             task.step_visit_counts = {}
         # A person's decision starts the models over (ADR-0041).
         task.step_failures = {}

@@ -222,3 +222,34 @@ def unreadable_route_block(store: ForemanStore, task: Task) -> Mapping[str, obje
     if latest.get("step") != task.workflow_current_step or not reason or not (task.blocked_reason or "").startswith(reason):
         return None
     return latest
+
+
+#: The events a project limit, or a step with no model left, blocks a task with.
+LIMIT_BLOCK_EVENTS = (
+    "workflow.loop_limit",
+    "gate.cost_exceeded",
+    "gate.time_exceeded",
+    "workflow.models_exhausted",
+)
+
+
+def limit_block(store: ForemanStore, task: Task) -> bool:
+    """Whether the task is blocked by a project limit or for lack of a model.
+
+    Told by the block itself: the latest run is the system run that recorded
+    the block, and it holds one of the limit events. Such a block keeps the
+    step the task was about to run and the text it carried (the engine's
+    ``_block_at_step``), so unblocking carries on from there, not from the
+    start.
+    """
+
+    if task.status != "blocked" or not task.workflow_current_step:
+        return False
+    latest = store.get_latest_run(task.id)
+    if latest is None:
+        return False
+    return any(
+        event.run_id == latest.id
+        for kind in LIMIT_BLOCK_EVENTS
+        if (event := store.latest_task_event(task.id, kind)) is not None
+    )
