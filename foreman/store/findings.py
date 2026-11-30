@@ -344,6 +344,96 @@ class FindingStore(StoreBase):
         ).fetchone()
         return _row_to_finding(row) if row is not None else None
 
+    # ── what a task's agents filed by signal (ADR-0045 section 4) ─────────
+
+    def agent_filings_count(self, project_id: str, task_key: str) -> int:
+        """How many findings and tasks the agents of a task filed by signal.
+
+        Counted from what is kept for good, by the task's key: the tasks from
+        ``agent_task_filings`` (they survive pruning of events and the
+        deletion of the filed task) and the findings from their
+        ``finding.reported`` events with source ``agent`` that carry a
+        signal's digest, by ``found_task_key``. A sighting is not a
+        ``finding.reported`` event, a refused filing writes neither, and a
+        finding collected from a review has another source.
+        """
+
+        tasks = self._connection.execute(
+            "SELECT COUNT(*) FROM agent_task_filings WHERE project_id = ? AND task_key = ?",
+            (project_id, task_key),
+        ).fetchone()[0]
+        findings = self._connection.execute(
+            """
+            SELECT COUNT(*) FROM events
+            WHERE project_id = ? AND event_type = 'finding.reported'
+              AND json_valid(payload_json)
+              AND json_extract(payload_json, '$.source') = 'agent'
+              AND json_extract(payload_json, '$.signal') IS NOT NULL
+              AND json_extract(payload_json, '$.found_task_key') = ?
+            """,
+            (project_id, task_key),
+        ).fetchone()[0]
+        return int(tasks) + int(findings)
+
+    def signal_refusal_recorded(self, project_id: str, task_id: str, digest: str) -> bool:
+        """Whether a ``signal.rejected`` event for the signal with this digest is recorded for the task.
+
+        A refused filing writes no finding and no task, so this is what tells
+        a replay of it (a resumed stream, a retried step) from a new one: it
+        is refused and recorded once.
+        """
+
+        row = self._connection.execute(
+            """
+            SELECT 1 FROM events
+            WHERE project_id = ? AND task_id = ? AND event_type = 'signal.rejected'
+              AND json_valid(payload_json)
+              AND json_extract(payload_json, '$.digest') = ?
+            LIMIT 1
+            """,
+            (project_id, task_id, digest),
+        ).fetchone()
+        return row is not None
+
+    def agent_task_filing(self, project_id: str, digest: str) -> str | None:
+        """The key of the task an agent's signal with this digest filed, if it did."""
+
+        row = self._connection.execute(
+            "SELECT filed_task_key FROM agent_task_filings WHERE project_id = ? AND digest = ?",
+            (project_id, digest),
+        ).fetchone()
+        return row["filed_task_key"] if row is not None else None
+
+    def save_agent_task_filing(
+        self, project_id: str, *, digest: str, task_key: str, filed_task_key: str, created_at: str
+    ) -> None:
+        self._write(
+            lambda connection: connection.execute(
+                """
+                INSERT INTO agent_task_filings
+                    (project_id, digest, task_key, filed_task_key, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (project_id, digest, task_key, filed_task_key, created_at),
+            )
+        )
+
+    def task_titles_with_status(
+        self, project_id: str, statuses: Sequence[str]
+    ) -> list[tuple[str, str, str]]:
+        """``(task_key, status, title)`` of the project's tasks in ``statuses``, oldest first."""
+
+        marks = ",".join("?" for _ in statuses)
+        rows = self._connection.execute(
+            f"""
+            SELECT task_key, status, title FROM tasks
+            WHERE project_id = ? AND task_key <> '' AND status IN ({marks})
+            ORDER BY rowid
+            """,
+            (project_id, *statuses),
+        ).fetchall()
+        return [(row["task_key"], row["status"], row["title"]) for row in rows]
+
     # ── a review's findings, collected at the merge ──────────────────────
 
     def review_collection(self, project_id: str, task_key: str) -> ReviewCollection | None:

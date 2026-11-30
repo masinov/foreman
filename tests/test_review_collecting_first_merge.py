@@ -76,7 +76,7 @@ class AMergeBeforeTheUpgrade(unittest.TestCase):
             store.close()
             store = ForemanStore(Path(tmp) / "foreman.db")
             self.addCleanup(store.close)
-            self.assertEqual(store.upgrade(), [43])
+            self.assertEqual(store.upgrade(), [43, 44])
             store.save_event(Event(id="e2", run_id="r1", task_id="t1", project_id="p1",
                                    event_type="engine.merge", timestamp="2026-02-01T00:00:00Z", payload={}))
             self.assertIsNone(store.review_collection("p1", "FOR-1"))

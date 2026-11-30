@@ -46,6 +46,7 @@ from ..domain.findings import (
     has_visible,
     key_number,
     match_key,
+    normalize_title,
     one_line,
     outside_path_key,
     review_items,
@@ -54,8 +55,9 @@ from ..domain.findings import (
     too_long,
 )
 from ..domain.models import Event, Project, Task
+from .backlog import FiledTask
 from ..repo.worktrees import DEFAULT_WORKTREE_ROOT, CheckoutFolders, WorktreeError, checkout_folders, is_project_checkout
-from .base import MutationBase, MutationError
+from .base import FilingRefused, MutationBase, MutationError
 
 #: States a repeat is a sighting on whenever a match is in one (rule 4).
 _STANDING_STATES: frozenset[str] = frozenset({OPEN, OPEN_AGAIN, BEING_FIXED})
@@ -69,6 +71,23 @@ _COLLECTOR_ROLE = "_builtin:merge"
 
 #: Surfaces that are never a person, whatever role they carry.
 _NOT_A_PERSON_VIA: frozenset[str] = frozenset({"engine", "policy"})
+
+
+#: The statuses of a task that a `task_created` signal with the same title repeats.
+_REPEATABLE_STATUSES: tuple[str, ...] = (
+    "triage",
+    "todo",
+    "in_progress",
+    "blocked",
+    "declined",
+)
+_STATUS_WORDS = {
+    "triage": "filed, waiting for a person",
+    "todo": "open or planned",
+    "in_progress": "in progress",
+    "blocked": "blocked",
+    "declined": "declined",
+}
 
 
 @dataclass(frozen=True)
@@ -163,6 +182,7 @@ class FindingMutations(MutationBase):
         found_run_id: str | None = None,
         found_commit: str | None = None,
         signal_digest: str | None = None,
+        filing_limit: int | None = None,
         match_text: str | None = None,
         activity: Callable[[ReportedFinding], Event | None] | None = None,
     ) -> ReportedFinding:
@@ -185,6 +205,13 @@ class FindingMutations(MutationBase):
         ``signal_digest`` names an agent's signal (its task, step and
         content): a signal recorded before lands on nothing new, so a resumed
         stream or a retried step that sends it again is one finding.
+
+        ``filing_limit`` is ``max_filings_per_task`` for an agent's signal: a
+        report that would make a new finding for a task whose agents have
+        filed that many is refused (``FilingRefused``), after the replay and
+        repeat checks, so a replay or a sighting never counts or is refused,
+        in the transaction that would write the finding, so two reports at
+        once cannot both take the last place.
 
         A title is one line: line breaks and other control characters become
         single spaces, and a title left empty is refused (rule 6), so a
@@ -270,6 +297,8 @@ class FindingMutations(MutationBase):
                         ReportedFinding(finding=repeated, sighting=True), activity
                     )
                 came_back = repeated
+            if filing_limit is not None and signal_digest and found_task_key:
+                self._check_filing_limit(project, found_task_key, filing_limit, "finding")
             now = self._now().isoformat()
             finding = self.store.save_finding(
                 Finding(
@@ -305,6 +334,84 @@ class FindingMutations(MutationBase):
             )
             return self._with_activity(
                 ReportedFinding(finding=finding, came_back=came_back), activity
+            )
+
+    def file_task_by_signal(
+        self,
+        project: Project,
+        task: Task,
+        *,
+        signal_digest: str,
+        limit: int,
+        title: str,
+        **file_args: object,
+    ) -> tuple[FiledTask | None, str | None]:
+        """File a task an agent's ``task_created`` signal asked for (ADR-0045 section 4).
+
+        ``task`` is the task whose step sent it. Returns ``(filed, None)``, or
+        ``(None, key)`` for a signal recorded before: it filed ``key``, and
+        this one files nothing new (a resumed stream, a retried step).
+
+        Refused with ``FilingRefused``, in the transaction that would write
+        the task, after the replay check:
+
+        - a title that repeats, evened out as a finding's is, a task of the
+          project that is open, planned (``todo``), blocked, filed or
+          declined; the message names it. A done or cancelled task is not
+          repeated: that work is over, and the title is free.
+        - a task whose agents have filed ``limit`` findings and tasks by
+          signal. A refused filing is never counted.
+
+        The filing is recorded by the filing task's key (``agent_task_filings``),
+        in the same transaction as the task, so the count never depends on
+        events, which retention prunes, or on the filed task, which can be
+        deleted. A task with no key (none is made without one) is not limited.
+        """
+
+        clean = (title or "").strip()
+        with self._one_transaction():
+            earlier = self.store.agent_task_filing(project.id, signal_digest)
+            if earlier is not None:
+                return None, earlier
+            filer = task.task_key
+            if filer:
+                fresh = self.store.task_by_key(project.id, filer)
+                if fresh is None or fresh.id != task.id:
+                    raise MutationError(f"Unknown task: {filer}")
+            wanted = normalize_title(clean)
+            if has_visible(wanted):
+                for key, status, existing in self.store.task_titles_with_status(
+                    project.id, _REPEATABLE_STATUSES
+                ):
+                    if normalize_title(existing) == wanted:
+                        raise FilingRefused(
+                            f"Refused: this repeats task {key} ({_STATUS_WORDS[status]}): "
+                            f"{one_line(existing)!r}. It was not filed."
+                        )
+            if filer:
+                self._check_filing_limit(project, filer, limit, "task")
+            filed = self.file_task(project, title=clean, **file_args)  # type: ignore[arg-type]
+            if filer:
+                self.store.save_agent_task_filing(
+                    project.id,
+                    digest=signal_digest,
+                    task_key=filer,
+                    filed_task_key=filed.task.task_key,
+                    created_at=self._now().isoformat(),
+                )
+            return filed, None
+
+    def _check_filing_limit(
+        self, project: Project, task_key: str, limit: int, what: str
+    ) -> None:
+        """Refuse a filing when the task's agents have filed ``limit`` already. Inside the transaction."""
+
+        filed = self.store.agent_filings_count(project.id, task_key)
+        if filed >= limit:
+            raise FilingRefused(
+                f"Refused: task {task_key} has filed {filed} findings and tasks by signal, "
+                f"which is its limit (max_filings_per_task = {limit}); this {what} was not "
+                "filed. Say it in your report, or leave it for a person."
             )
 
     def _where(self, project: Project, path: str | None) -> tuple[str | None, str | None, bool]:

@@ -375,6 +375,16 @@ Claude's decisions; rule 4 replaces FOR-129's rule F):*
   refused and recorded, and the step carries on. This and the same
   exact-repeat rule for `task_created` are FOR-83. Findings collected from
   reviews do not count towards it.
+  *Built in FOR-83.* The count is by the task's key, from what is kept for
+  good: agent findings from their `finding.reported` events (source `agent`,
+  carrying a signal's digest, by `found_task_key`) and tasks from the table
+  `agent_task_filings`, written in the filing's own transaction, because the
+  `engine.*` events are prunable and a filed task can be deleted. The limit
+  is checked in the transaction that would write the filing, after the replay
+  (digest) and repeat checks. A `task_created` repeats a task of the project
+  that is filed, open, planned, in progress, blocked or declined, by the title
+  evened out as findings' are; a done or cancelled one is not repeated. A
+  refused signal is recorded as `signal.rejected` with its digest, once.
 
 *Amended 2026-11-30 (rules 7 to 9, from the review of FOR-130; Claude's
 decisions, built in FOR-143. They are that task's rules 1, 3 and 4):*

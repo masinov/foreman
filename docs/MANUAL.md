@@ -893,6 +893,30 @@ no engine change. Signals a role is not allowed to emit are recorded as
 `signal.rejected` and never applied; signals inside code fences or quoted
 lines are ignored, and the same signal is applied once per step.
 
+#### What agents may file
+
+An agent's `signal.finding` and `signal.task_created` are limited so that one
+step cannot flood the backlog (ADR-0045 section 4):
+
+- **A limit per task.** One task's agents may file `max_filings_per_task`
+  (default 10) findings and tasks together, counted over all the task's runs:
+  a retry, a resumed session, an Unblock or a loop gets no fresh allowance,
+  and a worker restart does not reset it. Past it a filing is refused: a
+  `signal.rejected` event says so, the task's Activity shows it, and the step
+  carries on. The count comes from what is kept for good (the tasks the
+  signals filed, and the findings' own events, by the task's key), so pruning
+  events or deleting a filed task does not lower it.
+- **What does not count.** A sighting of a finding already there, a refused
+  filing, a finding collected from a review at the merge, and anything a
+  person or the intake API files.
+- **No repeats.** A `task_created` whose title, with case, spacing and
+  punctuation evened out as findings' are, repeats a task of the project that
+  is filed, open, planned, in progress, blocked or declined is refused,
+  and the `signal.rejected` event names the task it repeats. A title that
+  repeats only a done or cancelled task is filed.
+- **Once.** The same signal sent again (a resumed stream, a retried step)
+  files nothing new, and a refused one is recorded once.
+
 ---
 
 ## 8. Workflows
@@ -2053,6 +2077,7 @@ not name, is refused.
 | `task_selection_mode` | `directed` | `directed` / `autonomous` task pickup |
 | `max_autonomous_tasks` | 5 | cap on autonomously selected tasks |
 | `max_step_visits` | 5 | loop-limit per workflow step |
+| `max_filings_per_task` | 10 | the most findings and tasks one task's agents may file by signal, over all its runs (0 to 1000; 0 lets them file none; see "What agents may file") |
 | `test_command` | `""` | command run by `_builtin:run_tests` |
 | `test_timeout_seconds` | 1800 | wall-clock cap for `_builtin:run_tests`; the process group is killed on expiry; 0 disables |
 | `time_limit_per_run_minutes` | 0 (off) | per-run wall-clock cap |
