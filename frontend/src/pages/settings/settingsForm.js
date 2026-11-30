@@ -76,6 +76,8 @@ export const CODECS = {
   merge_approval: choice,
   sprint_completion: choice,
   policy_rules: rules,
+  labels: rules,
+  path_groups: rules,
   task_selection_mode: choice,
   max_autonomous_tasks: { ...whole({ required: true, positive: true }) },
   cost_limit_per_task_usd: money,

@@ -412,7 +412,7 @@ class FormTests(_Workspace):
         # cannot show them.
         described = describe_project_definitions(self.store, "p1")
         done_by = {entry["role"]: entry for entry in described["vocabulary"]["done_by"]}
-        self.assertEqual(done_by["_builtin:route"]["label"], "Foreman, from the task's facts")
+        self.assertEqual(done_by["_builtin:route"]["label"], "Foreman (router)")
         self.assertEqual(done_by["_builtin:route"]["outcomes"], ["go"])
 
         planned = next(workflow for workflow in described["workflows"] if workflow["id"] == "development_planned")
@@ -459,8 +459,6 @@ class FormTests(_Workspace):
         outcomes = {role_id: role.completion.outcomes for role_id, role in roles.items()}
 
         for workflow in described["workflows"]:
-            if "when =" in workflow["text"]:
-                continue  # routes on facts: the form cannot show them, so it is edited as text
             with self.subTest(workflow=workflow["id"]):
                 text = workflow_text_from_fields(
                     workflow["text"], workflow["id"], {"name": workflow["name"], "steps": workflow["steps"]}
@@ -469,11 +467,90 @@ class FormTests(_Workspace):
                 before = project_definitions(self.store, "p1").workflows[workflow["id"]]
                 self.assertEqual(again.steps, before.steps)
                 self.assertEqual(
-                    sorted(again.transitions, key=lambda tr: (tr.from_step, tr.trigger)),
-                    sorted(before.transitions, key=lambda tr: (tr.from_step, tr.trigger)),
+                    sorted(again.transitions, key=lambda tr: (tr.from_step, tr.trigger, tr.when, tr.to_step)),
+                    sorted(before.transitions, key=lambda tr: (tr.from_step, tr.trigger, tr.when, tr.to_step)),
                 )
                 self.assertEqual(again.gates, before.gates)
                 self.assertEqual(again.fallback, before.fallback)
+
+    def test_workflow_form_edits_and_validates_fact_routes(self) -> None:
+        described = describe_project_definitions(self.store, "p1")
+        planned = next(workflow for workflow in described["workflows"] if workflow["id"] == "development_planned")
+        self.assertIn("labels", described["vocabulary"])
+        self.assertIn("path_groups", described["vocabulary"])
+
+        # Add a conditional route on `route` and rename `plan` -> `architect` while keeping freeze/max_visits.
+        steps = [dict(step) for step in planned["steps"]]
+        steps[0] = {
+            **steps[0],
+            "routes": [
+                {"outcome": "go", "to": "architect", "when": ["no_criteria"], "carry_output": False},
+                {"outcome": "go", "to": "architect", "when": ["label:urgent", "not:planned"], "carry_output": False},
+                {"outcome": "go", "to": "develop", "when": [], "carry_output": False},
+            ],
+        }
+        steps[1] = {
+            **steps[1],
+            "id": "architect",
+            "original_id": "plan",
+        }
+        steps[2] = {
+            **steps[2],
+            "routes": [
+                {"outcome": "done", "to": "architect", "when": ["frozen_touched"], "carry_output": False},
+                {"outcome": "done", "to": "test", "when": [], "carry_output": False},
+            ],
+        }
+        text = workflow_text_from_fields(planned["text"], "development_planned", {"name": "Planned v2", "steps": steps})
+        roles = load_roles()
+        outcomes = {role_id: role.completion.outcomes for role_id, role in roles.items()}
+        again = load_workflow_text(text, "development_planned", available_role_ids=set(roles), role_outcomes=outcomes)
+        self.assertEqual(again.name, "Planned v2")
+        architect = next(step for step in again.steps if step.id == "architect")
+        self.assertTrue(architect.freeze)
+        self.assertEqual(architect.max_visits, 3)
+        route_transitions = [tr for tr in again.transitions if tr.from_step == "route"]
+        self.assertEqual(
+            [(tr.when, tr.to_step) for tr in route_transitions],
+            [(("no_criteria",), "architect"), (("label:urgent", "not:planned"), "architect"), ((), "develop")],
+        )
+        plan_to_dev = next(tr for tr in again.transitions if tr.from_step == "architect")
+        self.assertTrue(plan_to_dev.carry_output)
+
+        # Invalid fact in `when` is refused cleanly.
+        bad_steps = [dict(step) for step in planned["steps"]]
+        bad_steps[0] = {
+            **bad_steps[0],
+            "routes": [
+                {"outcome": "go", "to": "plan", "when": ["bogus_fact"], "carry_output": False},
+                {"outcome": "go", "to": "develop", "when": [], "carry_output": False},
+            ],
+        }
+        with self.refused("bogus_fact"):
+            workflow_text_from_fields(planned["text"], "development_planned", {"name": "Planned", "steps": bad_steps})
+
+        # Workspace scope aggregates labels and path groups defined across projects.
+        p1 = self.store.get_project("p1")
+        p1.settings = {
+            **p1.settings,
+            "labels": {"unclear": "needs planning before it is built"},
+            "path_groups": {"docs": ["docs/**"]},
+        }
+        self.store.save_project(p1)
+        ws = describe_project_definitions(self.store, None)
+        self.assertEqual(
+            ws["vocabulary"]["labels"],
+            [{"name": "unclear", "description": "needs planning before it is built"}],
+        )
+        self.assertEqual(
+            ws["vocabulary"]["path_groups"],
+            [{"name": "docs", "patterns": ["docs/**"]}],
+        )
+
+        # Legacy callers sending only `then` (no `routes`) are still refused against a `when` workflow.
+        legacy_steps = [{k: v for k, v in step.items() if k != "routes"} for step in planned["steps"]]
+        with self.refused("routes chosen by facts"):
+            workflow_text_from_fields(planned["text"], "development_planned", {"name": "Planned", "steps": legacy_steps})
 
     def test_saving_role_preserves_disallowed_tools_unless_reenabled_or_every(self) -> None:
         described = describe_project_definitions(self.store, "p1")

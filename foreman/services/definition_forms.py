@@ -39,6 +39,7 @@ from ..definitions.roles import (
     load_role_text,
 )
 from ..domain.settings import settings_of
+from ..definitions.routes import FactError, parse_facts
 from ..definitions.workflows import _BUILTIN_OUTCOMES, WorkflowDefinition, load_workflow_text
 
 DECISIONS: tuple[str, ...] = ("approve", "deny", "steer", "escalate")
@@ -46,13 +47,14 @@ DEFAULT_MARKER = "TASK_COMPLETE"
 
 #: The steps the engine does itself, in the order the editor offers them.
 ENGINE_STEPS: tuple[tuple[str, str], ...] = (
-    ("_builtin:route", "Foreman, from the task's facts"),
+    ("_builtin:route", "Foreman (router)"),
     ("_builtin:run_tests", "The tests"),
     ("_builtin:human_gate", "A user"),
     ("_builtin:merge", "The merge"),
     ("_builtin:mark_done", "Mark the task done"),
 )
 _OUTCOME_ORDER = ("done", "success", "go", "approve", "deny", "steer", "escalate", "failure", "conflict", "updated", "blocked", "error")
+_VALID_OUTCOMES = CANONICAL_OUTCOMES | frozenset().union(*_BUILTIN_OUTCOMES.values())
 _COMPLETION = "completion:"
 
 #: What a new definition is a copy of when it starts empty.
@@ -306,6 +308,8 @@ def _describe_workflow(
                 "id": step.id,
                 "role": step.role,
                 "policy": step.policy,
+                "freeze": step.freeze,
+                "max_visits": step.max_visits,
                 "then": then.get(step.id, {}),
                 "routes": routes.get(step.id, []),
             }
@@ -351,9 +355,32 @@ def describe_project_definitions(store, project_id: str | None) -> dict[str, Any
     if project_id is None:
         default_model = ""
         users = store.list_projects()
+        merged_labels: dict[str, str] = {}
+        merged_groups: dict[str, tuple[str, ...]] = {}
+        for user in users:
+            eff = settings_of(user)
+            for label_name, desc in eff.labels.items():
+                if label_name not in merged_labels or (desc and not merged_labels[label_name]):
+                    merged_labels[label_name] = desc
+            for group_name, patterns in eff.path_groups.items():
+                if group_name not in merged_groups:
+                    merged_groups[group_name] = patterns
+        project_labels: list[dict[str, str]] = [
+            {"name": name, "description": desc} for name, desc in sorted(merged_labels.items())
+        ]
+        project_path_groups: list[dict[str, Any]] = [
+            {"name": name, "patterns": list(patterns)} for name, patterns in sorted(merged_groups.items())
+        ]
     else:
         project = store.get_project(project_id)
-        default_model = settings_of(project).default_model or ""
+        effective = settings_of(project)
+        default_model = effective.default_model or ""
+        project_labels = [
+            {"name": name, "description": desc} for name, desc in sorted(effective.labels.items())
+        ]
+        project_path_groups = [
+            {"name": name, "patterns": list(patterns)} for name, patterns in sorted(effective.path_groups.items())
+        ]
         users = [project]
     models: list[str] = []
     named = [model for role in definitions.roles.values() for model in (role.agent.model, *role.agent.model_ladder)]
@@ -386,6 +413,8 @@ def describe_project_definitions(store, project_id: str | None) -> dict[str, Any
             "default_model": default_model,
             "done_by": done_by,
             "gate_policies": ["merge_approval", "plan_approval"],
+            "labels": project_labels,
+            "path_groups": project_path_groups,
         },
     }
 
@@ -530,22 +559,34 @@ def role_text_from_fields(base_text: str, role_id: str, fields: Mapping[str, Any
     return tomlkit.dumps(doc)
 
 
+def _use_routes(step: Mapping[str, Any]) -> bool:
+    routes = step.get("routes")
+    if routes is None:
+        return False
+    if "then" not in step:
+        return True
+    if not isinstance(routes, list):
+        return True
+    return any(isinstance(route, Mapping) and route.get("when") for route in routes)
+
+
 def workflow_text_from_fields(base_text: str, workflow_id: str, fields: Mapping[str, Any]) -> str:
     """Return a workflow's text from the form's steps, keeping the base's gates and fallback."""
 
     base = tomlkit.parse(base_text)
-    if any("when" in transition for transition in base.get("transitions", ())):
-        # The form has one next step per outcome; saving it would drop the routes.
-        raise DefinitionError(
-            "This workflow has routes chosen by facts (`when`), which the form cannot show. "
-            "Edit its text."
-        )
     name = _string(fields, "name").strip()
     if not name:
         raise DefinitionError("A workflow needs a name.")
     steps = fields.get("steps")
     if not isinstance(steps, list) or not steps:
         raise DefinitionError("A workflow needs at least one step.")
+    has_routes = any(_use_routes(step) for step in steps if isinstance(step, Mapping))
+    if not has_routes and any("when" in transition for transition in base.get("transitions", ())):
+        # An older form sends one next step per outcome; saving it would drop fact routes.
+        raise DefinitionError(
+            "This workflow has routes chosen by facts (`when`), which the form cannot show. "
+            "Edit its text."
+        )
 
     doc = tomlkit.document()
     workflow = tomlkit.table()
@@ -570,24 +611,65 @@ def workflow_text_from_fields(base_text: str, workflow_id: str, fields: Mapping[
         if step.get("policy"):
             table["policy"] = str(step["policy"])
         # Preserve step attributes the form does not edit (e.g. freeze, max_visits).
-        prior = base_steps.get(step_id)
-        if prior is not None:
-            for extra in ("freeze", "max_visits"):
-                if extra in prior:
-                    table[extra] = prior[extra]
+        original_id = str(step.get("original_id", "")).strip()
+        prior = base_steps.get(original_id) if original_id else None
+        if prior is None:
+            prior = base_steps.get(step_id)
+        if "freeze" in step:
+            if step["freeze"]:
+                table["freeze"] = True
+        elif prior is not None and "freeze" in prior:
+            table["freeze"] = prior["freeze"]
+        if "max_visits" in step:
+            if step["max_visits"] is not None:
+                table["max_visits"] = int(step["max_visits"])
+        elif prior is not None and "max_visits" in prior:
+            table["max_visits"] = prior["max_visits"]
         step_tables.append(table)
-        for outcome, target in (step.get("then") or {}).items():
-            if outcome not in CANONICAL_OUTCOMES:
-                raise DefinitionError(f"Step {step_id!r}: {outcome!r} is not a way a step can end.")
-            if not isinstance(target, dict) or not target.get("to"):
-                continue
-            transition = tomlkit.table()
-            transition["from"] = step_id
-            transition["trigger"] = f"{_COMPLETION}{outcome}"
-            transition["to"] = str(target["to"])
-            if target.get("carry_output"):
-                transition["carry_output"] = True
-            transition_tables.append(transition)
+
+        if _use_routes(step):
+            routes_list = step.get("routes")
+            if not isinstance(routes_list, list):
+                raise DefinitionError(f"Step {step_id!r}: 'routes' must be a list.")
+            for route in routes_list:
+                if not isinstance(route, dict):
+                    raise DefinitionError(f"Step {step_id!r}: each route must be an object.")
+                outcome = str(route.get("outcome", "")).strip()
+                if outcome not in _VALID_OUTCOMES:
+                    raise DefinitionError(f"Step {step_id!r}: {outcome!r} is not a way a step can end.")
+                to_step = str(route.get("to") or "").strip()
+                if not to_step:
+                    continue
+                transition = tomlkit.table()
+                transition["from"] = step_id
+                transition["trigger"] = f"{_COMPLETION}{outcome}"
+                transition["to"] = to_step
+                when_raw = route.get("when") or []
+                if not isinstance(when_raw, list):
+                    raise DefinitionError(f"Step {step_id!r}: 'when' must be a list of facts.")
+                cleaned_when = [str(item).strip() for item in when_raw if str(item).strip()]
+                if cleaned_when:
+                    try:
+                        parse_facts(cleaned_when)
+                    except FactError as exc:
+                        raise DefinitionError(f"Step {step_id!r}: {exc}") from exc
+                    transition["when"] = cleaned_when
+                if route.get("carry_output"):
+                    transition["carry_output"] = True
+                transition_tables.append(transition)
+        else:
+            for outcome, target in (step.get("then") or {}).items():
+                if outcome not in _VALID_OUTCOMES:
+                    raise DefinitionError(f"Step {step_id!r}: {outcome!r} is not a way a step can end.")
+                if not isinstance(target, dict) or not target.get("to"):
+                    continue
+                transition = tomlkit.table()
+                transition["from"] = step_id
+                transition["trigger"] = f"{_COMPLETION}{outcome}"
+                transition["to"] = str(target["to"])
+                if target.get("carry_output"):
+                    transition["carry_output"] = True
+                transition_tables.append(transition)
     doc["steps"] = step_tables
     if len(transition_tables):
         doc["transitions"] = transition_tables

@@ -1,4 +1,5 @@
 import { humanize } from "../../ui/format";
+import { shortOutcome } from "./definitionWords";
 
 // The Workflow tab's rows, derived from the workflow the API returns (design
 // 08). Nothing here names a step of a particular workflow: who does a step,
@@ -80,6 +81,114 @@ export function routeWords(role, transition) {
   if (isBuiltin(role) && builtinKind(role) === "route") return facts ? `if ${facts}` : "otherwise";
   const outcome = outcomeWords(role, transition.outcome);
   return facts ? `${outcome} and ${facts}` : outcome;
+}
+
+// Compact labels for the workflow graph: short enough to read at a glance
+// without clipping, while preserving the exact meaning of every fact.
+const SHORT_FACT_WORDS = {
+  no_criteria: ["no criteria", "has criteria"],
+  planned: ["planned", "not planned"],
+  frozen_touched: ["frozen file changed", "no frozen change"],
+};
+
+export function shortFactWords(fact) {
+  const negated = fact.startsWith("not:");
+  const name = negated ? fact.slice(4) : fact;
+  const known = SHORT_FACT_WORDS[name];
+  if (known) return known[negated ? 1 : 0];
+  const [kind, value = ""] = name.split(/:(.*)/s);
+  if (kind === "label") return negated ? `not labelled ${value}` : `labelled ${value}`;
+  if (kind === "changed") return negated ? `unchanged: ${value}` : `changed: ${value}`;
+  if (kind === "changed_only") {
+    const list = value.split(",").join(", ");
+    return negated ? `not only: ${list}` : `only: ${list}`;
+  }
+  if (kind === "visits") {
+    const match = value.match(/^([^>]+)>=(\d+)$/);
+    if (match) {
+      const [, stepId, count] = match;
+      return negated ? `${stepId} < ${count}` : `${stepId} ≥ ${count}`;
+    }
+    return negated ? `not ${value}` : value;
+  }
+  const words = humanize(name).toLowerCase();
+  return negated ? `not ${words}` : words;
+}
+
+export function shortWhenWords(when = []) {
+  return when.map(shortFactWords).join(" & ");
+}
+
+const PRIMARY_OUTCOMES = new Set(["done", "success", "approve", "go"]);
+
+/** Compact label for a route inside the workflow graph. */
+export function shortRouteWords(role, transition) {
+  const facts = shortWhenWords(transition.when);
+  if (isBuiltin(role) && builtinKind(role) === "route") return facts || "otherwise";
+  const outcome = shortOutcome(role, transition.outcome);
+  if (!facts) return outcome;
+  return PRIMARY_OUTCOMES.has(transition.outcome) ? facts : `${outcome} & ${facts}`;
+}
+
+/** Fact presets offered by the workflow editor's condition dropdown. */
+export const FACT_PRESETS = [
+  { id: "no_criteria", label: "Task has no criteria", param: null },
+  { id: "not:no_criteria", label: "Task has criteria", param: null },
+  { id: "not:planned", label: "Not planned yet", param: null },
+  { id: "planned", label: "Already planned", param: null },
+  { id: "frozen_touched", label: "Frozen file changed", param: null },
+  { id: "not:frozen_touched", label: "No frozen file changed", param: null },
+  { id: "label", label: "Task has label", param: "label" },
+  { id: "not:label", label: "Task does not have label", param: "label" },
+  { id: "changed", label: "Changed files in", param: "group" },
+  { id: "not:changed", label: "Did not change files in", param: "group" },
+  { id: "changed_only", label: "Changed only files in", param: "groups" },
+  { id: "visits", label: "Step visited at least", param: "visits" },
+  { id: "custom", label: "Custom condition", param: "custom" },
+];
+
+const SIMPLE_PRESETS = new Set([
+  "no_criteria",
+  "not:no_criteria",
+  "planned",
+  "not:planned",
+  "frozen_touched",
+  "not:frozen_touched",
+]);
+
+/** Parse a fact string (e.g. "label:unclear") into editor control fields. */
+export function parseFactForUi(fact = "") {
+  const trimmed = fact.trim();
+  if (SIMPLE_PRESETS.has(trimmed)) return { kind: trimmed, value: "", step: "", count: "2" };
+  const negated = trimmed.startsWith("not:");
+  const body = negated ? trimmed.slice(4) : trimmed;
+  if (body.startsWith("label:")) {
+    return { kind: negated ? "not:label" : "label", value: body.slice(6), step: "", count: "2" };
+  }
+  if (body.startsWith("changed:")) {
+    return { kind: negated ? "not:changed" : "changed", value: body.slice(8), step: "", count: "2" };
+  }
+  if (!negated && body.startsWith("changed_only:")) {
+    return { kind: "changed_only", value: body.slice(13), step: "", count: "2" };
+  }
+  if (!negated && body.startsWith("visits:")) {
+    const match = body.slice(7).match(/^([^>]+)>=(\d+)$/);
+    if (match) return { kind: "visits", value: "", step: match[1], count: match[2] };
+  }
+  return { kind: "custom", value: trimmed, step: "", count: "2" };
+}
+
+/** Format editor control fields back into the engine's fact grammar. */
+export function formatFactFromUi({ kind, value = "", step = "", count = "2" }) {
+  if (SIMPLE_PRESETS.has(kind)) return kind;
+  if (kind === "label" || kind === "not:label" || kind === "changed" || kind === "not:changed" || kind === "changed_only") {
+    return `${kind}:${value.trim()}`;
+  }
+  if (kind === "visits") {
+    const n = Math.max(1, Number.parseInt(count, 10) || 1);
+    return `visits:${step.trim()}>=${n}`;
+  }
+  return value.trim();
 }
 
 function outcomeWords(role, outcome) {

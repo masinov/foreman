@@ -13,6 +13,8 @@ export const EFFECTIVE = {
   merge_approval: "auto",
   sprint_completion: "human",
   policy_rules: {},
+  labels: {},
+  path_groups: {},
   task_selection_mode: "directed",
   max_autonomous_tasks: 5,
   cost_limit_per_task_usd: 0,
@@ -248,15 +250,24 @@ export const VOCABULARY = {
   models: ["claude-sonnet-5-5", "claude-opus-5-5"],
   default_model: "claude-sonnet-5-5",
   done_by: [
-    { role: "_builtin:route", label: "Foreman, from the task's facts", outcomes: ["go"] },
+    { role: "_builtin:route", label: "Foreman (router)", outcomes: ["go"] },
     { role: "_builtin:run_tests", label: "The tests", outcomes: ["success", "failure"] },
     { role: "_builtin:human_gate", label: "A user", outcomes: ["approve", "deny", "steer"] },
     { role: "_builtin:merge", label: "The merge", outcomes: ["success", "failure", "conflict"] },
     { role: "_builtin:mark_done", label: "Mark the task done", outcomes: ["success"] },
     { role: "developer", label: "Developer", outcomes: ["done"] },
     { role: "code_reviewer", label: "Code Reviewer", outcomes: ["approve", "deny", "steer"] },
+    { role: "planner", label: "Planner", outcomes: ["done"] },
   ],
   gate_policies: ["merge_approval", "plan_approval"],
+  labels: [
+    { name: "unclear", description: "needs planning before it is built" },
+    { name: "docs", description: "documentation-only change" },
+  ],
+  path_groups: [
+    { name: "docs", patterns: ["docs/**"] },
+    { name: "tests", patterns: ["tests/**"] },
+  ],
 };
 
 export function definitionsPayload({ roles, workflows = [DEVELOPMENT, LIGHT], current = "development", usedBy = ["Foreman"] } = {}) {

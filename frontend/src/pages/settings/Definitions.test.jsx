@@ -440,9 +440,9 @@ describe("Editing a workflow's steps", () => {
     ]);
     expect(graph).toHaveTextContent("Done");
     // In words under each step: what does not simply go on to the next one.
-    expect(graph).toHaveTextContent("fail ↩ 1");
-    expect(graph).toHaveTextContent("denies, steers ↩ 1");
-    expect(graph).toHaveTextContent("fails, conflict ↩ 1");
+    expect(graph).toHaveTextContent("failed ↩ 1");
+    expect(graph).toHaveTextContent("denied, steered ↩ 1");
+    expect(graph).toHaveTextContent("failed, conflict ↩ 1");
     // Every way back leads to Develop: one line beside the rail.
     expect(graph.querySelectorAll(".wf-graph__line")).toHaveLength(1);
 

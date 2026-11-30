@@ -8,6 +8,7 @@ import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
 import { useNotice } from "../../ui/Toast";
 import { PolicyRules } from "./PolicyRules";
+import { PathGroups, ProjectLabels } from "./RoutingVocabulary";
 import { ReadOnlyRow, SettingRow, SettingsSection } from "./SettingRow";
 import { changedKeys, changesOf, sourceOf, toDraft } from "./settingsForm";
 import { WorkingCopies } from "./WorkingCopies";
@@ -222,6 +223,31 @@ function GeneralForm({ projectId, settings, onSaved }) {
         {textRow("event_retention_days", "Keep events", "days. Empty: forever", { inputMode: "numeric" })}
         {textRow("run_retention_days", "Keep runs", "days. Empty: forever", { inputMode: "numeric" })}
         {textRow("prompt_retention_days", "Keep prompts", "days. Empty: forever", { inputMode: "numeric" })}
+      </SettingsSection>
+
+      <SettingsSection
+        id="settings-routing"
+        title="Labels and path groups"
+        note="Used by workflow routes (such as Task has label or Changed files in)."
+      >
+        <SettingRow label="Labels" error={errors.labels} group>
+          {(controlProps) => (
+            <ProjectLabels
+              labels={draft.labels}
+              onChange={(value) => set("labels", value)}
+              describedBy={controlProps["aria-describedby"]}
+            />
+          )}
+        </SettingRow>
+        <SettingRow label="Path groups" error={errors.path_groups} group>
+          {(controlProps) => (
+            <PathGroups
+              groups={draft.path_groups}
+              onChange={(value) => set("path_groups", value)}
+              describedBy={controlProps["aria-describedby"]}
+            />
+          )}
+        </SettingRow>
       </SettingsSection>
 
       <SettingsSection

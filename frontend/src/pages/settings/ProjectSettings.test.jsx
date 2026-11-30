@@ -252,6 +252,48 @@ describe("General: Save and Discard", () => {
     expect(saves(fetchImpl)[0].body).toEqual({ settings: { policy_rules: { spike: { triage: "auto" } } } });
   });
 
+  it("adds and removes project labels and path groups, saved with the page", async () => {
+    const fetchImpl = await renderGeneral(
+      settingsRoutes({
+        effective: {
+          labels: { unclear: "needs planning before it is built" },
+          path_groups: { docs: ["docs/**"] },
+        },
+      }),
+    );
+    fetchImpl.routes[SAVE_URL] = settingsPayload();
+
+    // Existing label and path group render in their lists.
+    expect(within(screen.getByRole("list", { name: "Project labels" })).getByText("unclear")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Path groups" })).getByText("docs/**")).toBeInTheDocument();
+
+    // Add a label and a path group, remove the old path group, and save.
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    fireEvent.change(screen.getByLabelText("Label name"), { target: { value: "security" } });
+    fireEvent.change(screen.getByLabelText("Label meaning"), { target: { value: "requires security review" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove path group docs" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add path group" }));
+    fireEvent.change(screen.getByLabelText("Path group name"), { target: { value: "frontend" } });
+    fireEvent.change(screen.getByLabelText("Path patterns"), { target: { value: "frontend/**, package.json" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(saves(fetchImpl)).toHaveLength(1));
+    expect(saves(fetchImpl)[0].body).toEqual({
+      settings: {
+        labels: {
+          unclear: "needs planning before it is built",
+          security: "requires security review",
+        },
+        path_groups: {
+          frontend: ["frontend/**", "package.json"],
+        },
+      },
+    });
+  });
+
   it("does not send a value it can see is not a number", async () => {
     const fetchImpl = await renderGeneral();
     fireEvent.change(screen.getByLabelText("Foreman starts backlog work"), { target: { value: "autonomous" } });
