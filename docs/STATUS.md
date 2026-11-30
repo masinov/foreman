@@ -6,11 +6,7 @@ Project: Foreman. Default branch: main. Schema version: 40.
 
 ## Active sprint
 
-Sprint 71: findings and the escape log (started 2026-11-29): 9 todo.
-
-What agents, reviews and people find wrong is recorded as a finding, a person decides each one, and an escape stays open until its fix and the missing check have merged (ADR-0045, ADR-0040 item 9). Agent filings are limited and repeats caught (FOR-83). Sprint 70's leftovers are fixed, and options are written for making sure frozen checks really run (FOR-125).
-
-The tasks are in `docs/sprints/current.md`.
+None is active.
 
 ## Held or blocked
 
@@ -18,11 +14,11 @@ Nothing is held or blocked.
 
 ## Last finished sprints
 
+- Sprint 71: findings and the escape log, finished 2026-11-30: 21 of 21 tasks done.
 - Sprint 70: write scope, frozen checks and the planner, finished 2026-11-28: 12 of 12 tasks done, tag `checkpoint-20261128-sprint-70-write-scope-frozen-checks-and-the-plan`.
 - Sprint 69: routes on facts, a cap per step, a question to a person, finished 2026-11-28: 5 of 5 tasks done, tag `checkpoint-20261128-sprint-69-routes-on-facts-a-cap-per-step-a-quest`.
 - Sprint 68: the database and the reviewer kept apart, finished 2026-11-27: 2 of 2 tasks done, tag `checkpoint-20261127-sprint-68-the-database-and-the-reviewer-kept-apa`.
 - Sprint 67: the core can be left alone, finished 2026-11-27: 8 of 8 tasks done, tag `checkpoint-20261127-sprint-67-the-core-can-be-left-alone`.
-- Sprint 66: the evidence behind a review, finished 2026-11-26: 6 of 6 tasks done, tag `checkpoint-20261126-sprint-66-the-evidence-behind-a-review`.
 
 ## Where the rest is
 

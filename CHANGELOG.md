@@ -7,6 +7,200 @@ memory changes rather than versioned product releases.
 
 <!-- foreman:changelog - sprints below, newest first; earlier history follows -->
 
+## Sprint 71: findings and the escape log (2026-11-30)
+
+### docs-findings-and-the-escape-log: Findings and the escape log: the decision
+
+- The findings ADR (`docs/adr/ADR-0045-findings-and-the-escape-log.md`) decides how defects that agents, reviews and people find are collected, decided and turned into tasks, and how an escape is recorded and closed (ADR-0040 item 9). Nothing is built yet.
+- The owner's direction is in `docs/directions/agents-report-the-bugs-they-find.md`, and the roadmap's phase 2 now ends at sprint 73.
+
+### fix-buttons-styled-as-row-links: Buttons written as row links no longer look like the browser's buttons
+
+- "See what changed" and "Mark as read" under Rests on, and the accept buttons on a task's frozen files, showed as grey bordered browser buttons: the `row-link` class only set a hover colour, which suits a link and not a button. A button with that class now looks like a link, faintly underlined as an action picked in place.
+- The design-rule tests read the stylesheets for the first time: in tests a stylesheet imported as text was empty, so no rule about colours and sizes had ever been checked. They now read the files, and list the 12 sizes written in stylesheets before then, which are to move into `tokens.css`.
+- Rests on and a task's frozen files list each item in the same shape (`ui/FactRow`): what it is on one line; then, quiet, what is known (named at a commit, changed in a merge) with the actions together at the end of that line, on a line of their own at phone width. "Mark as read" no longer carries a commit in its name; its tooltip says which.
+
+### fix-cli-config-project-fields: `foreman config --set workflow_id=...` sets the project's workflow
+
+- `foreman config <project> --set` with `workflow_id`, `default_branch`, `spec_path` or `autonomy_level` now changes the project itself. Before, it stored a setting of that name, which was shown and never used, so the MANUAL's way of turning on `development_planned` left the project on its old workflow.
+- The workflow is checked as the dashboard checks it: one that does not exist, or whose routes name a label the project does not name, is refused.
+- A project field stored as a setting by the old command is dropped by the project's next change.
+
+### fix-sprint-70-review: A task whose cut-off step cannot be checked is never trapped
+
+- A range that still cannot be checked is accepted by a person's next Unblock, a cancel, a mark done or a reopen, and the person's event records it as `accepted_unchecked`. Before, every Unblock and Cancel refused, and only `task delete` got the task out.
+- A cancel is never refused for what the checks find: a cancelled task merges nothing, and the finding is recorded.
+- A task whose worktree is gone has its commits checked alone, instead of the check failing.
+
+### fix-test-cli-never-installs-into-another-venv: The CLI smoke tests install only into the interpreter running them
+
+- `tests/test_cli.py` installs Foreman (editable) only when the suite runs in the checkout's own `venv/`. Run under a second Python's virtualenv in a worktree whose `venv/` linked to the operator's, it repointed the operator's install at the worktree, and `foreman` stopped importing once the worktree was removed.
+- A worktree with no virtualenv now runs `test_cli.py` instead of erroring.
+
+### fix-tests-do-not-rest-on-an-editor: The test suite no longer depends on a git editor
+
+- CI failed on `main` from cfae1c7 (FOR-135) to fe58b1d. One test ran `git rebase -i`, which needs an editor. Foreman's agents run with `GIT_EDITOR=true`, and the worker's test step had inherited it, so the test passed in both; GitHub's runner has no editor. The test now sets its own.
+- `tests/conftest.py` gives every test a git editor that fails, whatever the suite was started with, so a test that relies on one fails everywhere and not only in CI.
+
+### FOR-83: A cap on what one task's agents file by signal, and no repeated filings
+
+- New project setting `max_filings_per_task` (default 10; 0 to 1000): the most findings and tasks one task's agents may file by `signal.finding` and `signal.task_created` together, over all its runs, so a retry, an Unblock, a loop or a worker restart gets no fresh allowance. Past it the filing is refused with a `signal.rejected` event (shown in the Activity) and the step carries on.
+- A `task_created` whose title repeats a filed, open, planned, in progress, blocked or declined task of the project is refused, naming that task; one that repeats a done or cancelled task is filed.
+- Sightings, refused filings, findings collected from reviews, and what a person or the intake API files do not count. The count is kept by the filing task's key (new table `agent_task_filings`, migration 44, and the findings' own events), so pruning events or deleting a filed task does not lower it.
+- A `task_created` signal sent again files nothing new, and a refused signal sent again is recorded once.
+- MANUAL: "What agents may file".
+
+### FOR-118: Merging the default branch's new commits into a task branch is no longer blocked as a leak
+
+- When the default branch moved during a step (another task merged, an operator pushed) and the agent merged, fast-forwarded, reset or rebased onto it, the task was blocked with `engine.branch_violation` although nothing of the task had reached the default branch. Those commits now count as the default branch's own.
+- A commit counts as the task's only when the task branch's reflog shows it made there, no later than the default branch's reflog names it. A task's commit pushed to the default branch is still blocked, also when the default branch moved too, and the block names only the task's commits, not the operator's.
+- Such a step now reaches the write-scope check, which does not count the merged commits against the role's scope.
+
+### FOR-125: A frozen check can be skipped without editing it: options for making sure the plan's checks ran
+
+- A proposal in `docs/proposals/` sets out four ways to make sure a plan's checks ran and passed (report by name, configuration judged as frozen, the review citing each run, a run by node id), with their costs, what other tools do, and a recommendation for the owner. No behaviour changes.
+
+### FOR-127: Write scope and freeze: the remaining findings of sprint 70's final review
+
+- A clean merge of a default-branch rename of a file the branch edited is no longer blamed on the step; an edit made inside such a merge, or one that drops the default branch's change, still is.
+- The engine's save no longer writes over a person's acceptance of a frozen change made between a step's end and that save: the two records are joined, the person's pins kept.
+- Unblocking a person's Block whose reason carries a cut-off step's write-scope finding records what it accepts (`accepted_write_scope`).
+- The merge lands the branch head its frozen check judged, not one read again after it; a branch that moved meanwhile is tested and reviewed again.
+- Staging an unchanged loose file is not a change, and a nested repository already dirty when a step began is blamed when the step changes it.
+- The block for an engine error still blocks when the project's definitions do not load; a step that ended and was refused is not said to have been cut off; a waiting Block with no start writes nothing; the task page's "Accept all" names the files it showed.
+- Decided against: commits an agent makes directly on the default branch are not checked (agents are not sandboxed from the checkout; FOR-105 is the fix). Documented in the MANUAL and ADR-0041.
+
+### FOR-128: Planner, routes and questions: the rest of sprint 70's final review
+
+- The task page matches each criterion to its check the way the engine does: criteria in other scripts, or that differ only by a sign such as "≤" and "≥", no longer all show the first check.
+- At the plan step's cap, accepting the change to the frozen files and unblocking goes on to the developer instead of running the planner a fourth time; the block reason says what Unblock will do either way.
+- The route after a step is read once: a git error on that reading blocks the task at the finished step instead of leaving it in progress, so recovery no longer reruns the step. A route chosen when a person unblocks is a line in the Activity.
+- The bound on questions in a row restarts when a person unblocks, and the block reason quotes the last question, its options and the recommendation.
+- A planner sent a changed frozen file must restore it, rewrite it or accept it; one that does none of these is refused instead of sending the task round again. Its files are judged against the default branch as it was before the task.
+- A reviewer that runs on the branch is no longer told "Do not edit these files"; a `visits:` route past a step's cap is accepted when the role's model ladder makes it reachable; earlier answers in a prompt are bounded; a resumed session is not re-sent feedback it already had as "Carried while you waited".
+
+### FOR-129: Findings: a record of what is found wrong, its worked-out state, and a person's decisions
+
+- A finding (ADR-0045) is a record of its own with a key per project (`FOR-F12`): title, detail, severity S1–S4, evidence, path, who reported it and where it was found. Migration 41 adds the `findings` table, `projects.finding_key_seq`, `events.finding_id` and `tasks.merged_at`.
+- Its state (open, being fixed, fixed, closed by hand, open again, declined) is worked out from the decision and the task it was accepted into, never stored. A finding names a task by its key, which is never reused: a cancelled or deleted fix task makes it open again, and no later task with the same title takes it over. Only a merge after the acceptance makes it fixed.
+- `foreman finding add|list|show|accept|decline|duplicate|severity|undo`, and the same operations under `/api/v1/projects/{id}/findings`. Accepting makes one accepted `fix` task in the backlog for several findings, or attaches them to a task that has not started, whose description and criteria then name them; all or none.
+- The same report again (line numbers left out however written) is a sighting on a match that still stands; only when every match is fixed is it a new finding naming the newest.
+- Only a person decides: an agent, the engine and the manager are refused in the mutation layer.
+- `foreman backlog list`, `foreman task show` and the task and backlog payloads name a task's findings.
+- Retention keeps a finding's events, and prunes a task's history whole as before; when a task last merged is kept on the task, so `foreman outcomes` is unchanged.
+
+### FOR-130: Agents report findings as they work, and reviews' small findings are collected at the merge
+
+- Agents send `FOREMAN_SIGNAL: {"type": "finding", ...}` for a defect outside their task's change; it becomes a finding with the task, run and branch head, or a sighting of one already there. Every shipped role may send it, and the prompts say when to fix, put in the verdict, report or file a task.
+- A finding's title, path, detail and evidence have limits (300, 500, 20,000, 20,000 characters); a signal past one is recorded as invalid, naming the field. Paths are stored relative to the repository from any checkout.
+- When a task merges, the S3 and S4 findings of each review step's last approving verdict become findings, once per task, even across a restart (`review_collections`, migration 42: run `foreman db migrate` when deploying).
+- The task's Activity says "Reported a finding", a sighting, "Collected 3 findings from review", or that collecting failed (the merge stands).
+
+### FOR-131: The escape log: what let a defect through, the missing check, and when it is closed
+
+- A person records, on a finding, the task that let the defect in (`introduced_by`), what should have caught it first (`missed_by`: criteria, tests, review, person or no_check) and the check to add (`missing_check`), when adding it or later (`foreman finding add`, `foreman finding escape`, the API). Whether it is an escape is worked out from every recorded merge of that task, never stored; a finding that is not one says why, and a task whose review findings are not collected yet is reported as "cannot tell yet".
+- Setting the task shows every finding of all its reviews, so a person can see whether one already caught the defect.
+- Accepting an escape makes its missing check a criterion of the new task.
+- `foreman finding check` records the check as added: verified (a path and the task whose merge added or modified it, judged from git, the path on the default branch) or a person's word with a required note.
+- An escape is closed only when its finding is fixed or closed by hand and its check is recorded; a dropped fix opens it again. `foreman finding escapes <project>` lists them, open first, with what each waits for.
+- `foreman outcomes` and its API count escapes by `missed_by`, by role and as a share of merged tasks, leaving out declined findings and duplicates. New columns on `findings` (migration 45).
+
+### FOR-133: The branch-leak check finds the task's commits again, whatever their messages say or where they were made
+
+- A commit on both the task branch and the default branch counts as the default branch's own only when the reflogs show the default branch had it first; without that evidence it is the task's, and the task is blocked with `engine.branch_violation`.
+- A commit message or branch name that reads like a git operation ("fast-forward", "reset:", "rebase") no longer hides a leak, nor does a commit made on another branch and reset or fast-forwarded onto, nor a task branch deleted and made again.
+- A missing or cut-off reflog on either branch, or a git error, counts as no evidence. Merging, fast-forwarding, resetting or rebasing onto a default branch that moved during the step is still not a leak, also within the same second, and a leak still names only the task's commits.
+
+### FOR-134: A review that reaches its time limit no longer costs a develop step, and reviewers plan for it
+
+- The code reviewer's prompt says: do not run the whole suite again when the evidence shows the tests passing on the head; when it is needed, use the project's test command as written (the prompt gives it). Every shipped reviewer prompt gives the role's time limit.
+- A review (a role that writes nothing to the branch) stopped by its time limit leaves the task at the review: Unblock runs the review again, not develop and test. Visit counts are kept, so `max_step_visits` still caps it. The engine does not rerun it by itself.
+- MANUAL: "A step that reaches its time limit".
+
+### FOR-135: A commit made in the task's own worktree counts as the task's, even when the default branch had it first
+
+- The branch-leak check reads the HEAD reflog of the task's own worktree before comparing times: a commit made there (commit, amend, cherry-pick, revert, or merge commit) counts as the task's, whichever branch had it first. A commit made in the worktree with HEAD detached or on another branch, put on the default branch, and merged back into the task branch now blocks the task with `engine.branch_violation`.
+- The rule applies only to a linked worktree with its own HEAD reflog. In the repository's main checkout, where an operator may commit too, and in a worktree whose HEAD reflog is gone, FOR-133's rule holds unchanged.
+- A `pull` counts as making a commit only when git says it made a merge commit, so `git pull --rebase` onto a default branch that moved is still not a leak. Merging, fast-forwarding, resetting and rebasing onto a default branch that moved are still not leaks either.
+
+### FOR-136: Findings: accepting always makes a new task, repeats match more carefully, and every merge is kept
+
+- Accepting findings always makes one new `fix` task. `foreman finding accept --task` and the API's `task` field are gone, and naming a task is refused rather than ignored (the API also refuses any field it does not know). Attaching copied a finding's text into a task somebody else wrote, where an edit from an older copy could drop it, the planner could be skipped, and plain criteria merged into one. Attaching will be designed again in its own task, without copying text.
+- A repeat is matched more carefully. In a title, word by word, only case, spacing, the sentence punctuation `. , ; : ! ?` at a word's end and then its quotation marks and backticks are evened out, and a step that would empty a word is skipped. So `','` and `';'`, `..` and `.`, "size < 0" and "size > 0", "C++", "C#" and "C", and "x != 0" and "x = 0" are all different findings. In a path, a line number is left out only where it cannot be part of the name: `:N`, `#LN` and their ranges, lists, columns and `L` forms, and a trailing `:`; `(N)`, ` line N` and ` (line N)` only right after a file extension that has a letter in it. `notes (2)`, `report(2024)`, `release-1.2(3)` and `docs/assembly line 2` are kept whole. Paths are composed (NFC) as titles are. `image:3` is read as a line number.
+- Where a repeat lands: a sighting on the most recently reported match that is open, open again or being fixed. If there is none, the most recently reported match decides: a sighting if it is declined, and a new finding naming it if it is fixed or closed by hand. Recency goes by the keys of the matching findings only, never by a sighting, a decision, or the key of an original that does not match.
+- Every merge of a task is kept permanently in a new `task_merges` table, which replaces `tasks.merged_at` in migration 41. Each `engine.merge` event writes one row in its own transaction: project, task key, time, merge commit, and the default branch's commit before it. Retention and deleting the task or its sprint leave the rows, and a task that gets its key during the upgrade gets its rows too. A finding is fixed by any merge after its acceptance, compared to the microsecond.
+- A finding's title is one line. Line breaks and control characters become spaces, and a title with nothing visible in it (such as a lone zero-width space) is refused, so a title can no longer add a criterion to its fix task.
+- An index for reading findings by the task they were found at. The docs now say that retention prunes run by run and event by event, not a task's history as a whole. `foreman outcomes` gives the same numbers as before findings (fa46447) on the same data, with each retention setting alone and with both.
+
+### FOR-140: The planner at its cap, main's files, and files it was not shown
+
+- Unblocking a task at a freezing step's cap goes past the step only when a person accepted, after the block, every frozen file that was touched when it blocked, nothing is touched now, and a plan was applied; otherwise the step runs once more with the text it was carrying. The cap's event records the touched files, the reason names them and says truly what Unblock will do, the next step is told a person accepted only when one did, and a git error leaves the task blocked with the acceptance kept.
+- A planner's own file is one the default branch did not have where the branch took it in (every merge base before and after the step, never main's current head): a file it merged or fast-forwarded in is not its to change, and a frozen file main added or changed may only be left as the clean merge, accepted or asked about, so a restore no longer drops main's test.
+- The planner is shown every touched frozen file: the paths are listed first and never cut, the diffs share the room, and a plan that leaves one undecided is refused with words telling the person which files and what to do. `accept` takes `./tests/x.py` as `tests/x.py`.
+- Earlier answers in a prompt are bounded as a section; an answer still needed, and the latest, are always whole with their lines.
+- The task page keys a criterion copied with a bullet or number as the engine does, checked on one table of cases shared by the Python and frontend tests.
+
+### FOR-142: Collecting reviews' findings never touches the merge, loses nothing, and can be retried
+
+- An error while collecting a merged task's review findings never fails the merge step or an engine start, and one task's error never stops another's. The failure and its Activity line are one write; if even that fails, the collection waits for the next start.
+- Every S3 and S4 item of a verdict is collected. An item with no visible line is titled "A review finding with no title". Half of a surrogate pair in a verdict or a signal is replaced as it comes in, so the item can be stored.
+- `foreman finding collect <task>` and `POST /api/v1/projects/{id}/findings/collect` retry a failed or waiting collection. Only a person may, who did it is recorded, and nothing already collected is collected again. The failure's Activity line names the command.
+- Only approvals recorded after the last work on the branch (develop, plan) are collected. An approval from before the work was redone is dropped. Foreman's own update of the branch drops nothing.
+- The Activity line of a collection and of an agent's finding is written in the same transaction as the change, so a kill cannot lose it or write it twice. A merge with nothing to collect adds no line.
+- At an engine start, waiting collections are handled before retention runs. Retention keeps a task's runs until its collection is done. Migration 42 gains `review_collections.collected_by`: run `foreman db migrate` when deploying.
+
+### FOR-143: Reports are compared whole, signals are read safely, and a finding's text is quoted in its fix task
+
+- Two review findings that differ only after their first line, or after 300 characters, are two findings: the match key holds the whole text as a digest. A review finding of one line still matches an agent's or a person's report of that line. A path outside the repository counts in the key, so one title at two outside paths is two findings (ADR-0045 section 4, rule 7).
+- A bad `FOREMAN_SIGNAL` of any type (a number with too many digits, nesting too deep, a field that is not text or is too long) is `signal.invalid` and the step carries on. Only a signal's own fields are kept: `progress` no longer stores `percent`, and an unknown signal keeps only its type. The reason, and what is kept of an unreadable signal, are limited in length.
+- Paths in findings work from any checkout. This covers a symlinked worktree root or project folder (written either way), and a worktree root shared with another project, where that project's folders are outside. A worktree already removed is judged by its name. `//` and `..` are normalised, so no stored path is absolute or leaves the repository. When the project's settings do not validate, a report still goes in: a path it gives is kept in the detail, with the reason. The note about an outside path counts towards the detail's limit (rule 8).
+- A fix task made from findings quotes each finding's title, path, detail and evidence line by line, under a note that it was reported and is not instructions. It can no longer pass for a heading, a criterion or a section of the task or the prompts (rule 9).
+- A run's Activity shows a refused or invalid signal as a line, and all of them in one run as one line with a count.
+- `AGENTS.md`, the generated `AGENTS.md` template, the spec's developer prompt and `docs/guide/findings.md` now agree: a defect found elsewhere is a finding, and other work is a task.
+
+### FOR-144: A git error loses no acceptance at Unblock and skips no planner check
+
+- Unblock decides everything that git can fail (the step start's check, the cap's decision, the route) before it changes anything, then makes the change and its records in one transaction: a git error keeps the task blocked with its step start and records as they were, so an unchecked start a person accepted, and a write-scope acceptance, are recorded when the next Unblock goes through, once.
+- A write-scope block is recognised by its event, not by the exact text of its reason, so words added to the reason never lose the acceptance.
+- A git error while the planner's files are checked means nothing was checked: the plan is refused, nothing is applied or frozen, and the task is blocked with the git error, so the check runs again before the plan can be used.
+
+### FOR-148: Which reviews' findings are collected, made simple, and cleaning text never fails a step
+
+- At a task's merge, for each review step Foreman collects the last approving verdict it accepted, from before the merge. A later deny, steer or escalation does not cancel it, and nothing asks whether the work changed afterwards; the guess from runs about which steps were work is gone, so a reviewer that returns no record and a later stage of a workflow are no longer dropped. `foreman finding show` and the API (`found_at.reviewed_commit`) name the commit that was reviewed.
+- A verdict Foreman refused and asked again about (an approval of a diff it had not read) is marked on its run (`runs.verdict_refused`, migration 43) in the same write, so it never counts, and replaces no accepted one.
+- Cleaning text from an agent never recurses or raises: a record nested too deep is asked for again, for every kind of record, and the final message and the stream's events are cleaned before they are read or saved, so half of an emoji in a verdict's own words no longer fails the task.
+- A task with any earlier merge (also from before the upgrade) is not collected; the retry command names `--project`; a retry that fails gives its reason; a title loses all its leading bullets and numbers.
+- A change made inside a caller's transaction is undone, and only it, when it fails, and a commit that fails rolls its transaction back, so a recorded failure is never beside half of what failed.
+
+### FOR-150: Comparing a long review text takes linear time, and signals that worked before still work
+
+- Collecting a review finding no longer takes quadratic time on a long run of punctuation (a 200,000-character word took more than 90 s, holding the write lock). Punctuation is taken off with `str.rstrip`, only the first 20,000 characters of a review's text are compared, and a path is bounded before its patterns run.
+- A long `blocker` or `progress` message, `task_created` description or criteria is cut at 20,000 characters with a note, and the signal is read, as before. `criteria` may be a list of lines. Hard limits apply only to a finding's fields, and the raw line has only a loose bound, so a finding that JSON escapes is read.
+- Any error while checking a path (a folder name too long for the disk) means the path is outside the repository, and the report is kept. A removed worktree is the project's only by the key of one of its tasks or merges. A relative path reads no settings, and one through `.foreman/worktrees/<key>/` is stored relative to the worktree.
+- A path that is only the repository's own folder (`.`, `./`, `a/..`, `.:12`) is no path and is never stored as one.
+- A failed collection can be retried by the key of a task that was deleted (`foreman finding collect`, the API).
+
+### FOR-151: A resumed task keeps its resume point, label edits reach the next route, and a retry can fall back to the whole prompt
+
+- A resumed task no longer loses its resume step and the text it carried when the engine leases it: they stay until the next step's own resume point replaces them. A block at a step's cap, by a project limit (visits, task or sprint cost, task time) or with the models exhausted keeps them, and a crash before the step runs leaves the task resumable at that step.
+- Unblocking a task blocked by a project limit or with its models exhausted carries on at that step with its text, instead of starting the workflow over. The visit counts start over, as before.
+- A label a person adds or removes while a task runs now reaches the next `label:` route: labels are refreshed between steps with the other fields a person edits, and a test fails when an editable field is left out.
+- A corrective retry that resumes an agent session now passes the whole first prompt with the correction as its fallback, so a session the backend refuses starts again with the task, not the correction alone.
+
+### FOR-155: A signal's size judged by its fields, a blocker too large still blocks, and a line number alone is no path
+
+- A signal's size is judged by its decoded fields, not by its raw line: a finding within every field limit is read however JSON escapes it (an emoji is twelve characters). The raw line is bounded only against memory, at 8 MB. Past it, a blocker still blocks the task ("a blocker too large to read") and any other signal is recorded as invalid with its type. An unclosed signal of many long lines is read in linear time.
+- A `criteria` that is cut is cut at a line break, and the note is a line after the last criterion. A review finding's text is read to 100,000 characters when it is collected.
+- A path that is only a line number (`:12`, `:`, `./:12`, `:L3`) is no path. The repository's own folder (also a task's worktree folder itself, relative or absolute) has a key no file can have, and its detail says "the repository's own folder". A path through `.foreman/worktrees/<key>/` is stored relative to the worktree even when the settings do not validate.
+- `foreman finding collect` for a deleted task's key that two projects have rows for asks which project; a retry for a deleted task says its reviews went with it.
+- ADR-0045 rule 8 is corrected (ownership goes by a task's key, not the key prefix; only an absolute path reads the settings), and rules 10 and 11 are added.
+
+### FOR-160: A limit reached at an approval step can be unblocked, and a label added during a step reaches that step's route
+
+- A block by a project limit (visits, task or sprint cost, task time) or for lack of a model is an engine block wherever the task stands, a human gate step included. Needs you shows it as Unblock and not as an approval to give, and Unblock resumes the task at the gate once the limit allows; the gate then decides as it would have. This holds for a task resumed at the gate and for a review whose cost crosses the limit just before it.
+- A label added or removed while a step runs reaches the route after that step: the fields a person edits are read again just before the route is chosen.
+- Tests keep the reviewer's reproductions and its guards, including the one that fails when a retry after an answer is not given the whole task.
+
 ## Sprint 70: write scope, frozen checks and the planner (2026-11-28)
 
 ### fix-sprint-69-routes-review: The independent review of FOR-108: routes are followed everywhere a task moves on

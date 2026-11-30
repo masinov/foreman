@@ -6,16 +6,16 @@ The work filed in Foreman's backlog and not yet in a sprint, by priority (a lowe
 
 The owner's directions and the design decisions taken with the owner are not tasks. They are one file each in [`docs/directions/`](../directions/README.md).
 
-Filed 2, accepted 21.
+Filed 2, accepted 33.
 
 ## Filed, not accepted (2)
 
 | Key | Task | Type | Priority | Filed by | Filed |
 |-----|------|------|----------|----------|-------|
 | FOR-43 | Proposal card: the 'Then' row for a send-back and a summary line for earlier proposals | feature | 0 | agent:developer | 2026-11-12 |
-| FOR-126 | A frozen check skipped by a conftest.py reaches review: the test step passes | fix | 0 | agent:developer | 2026-11-28 |
+| FOR-138 | Findings: design attaching findings to an existing task again, without copying text | feature | 0 | agent:developer | 2026-11-29 |
 
-## Accepted, not planned (21)
+## Accepted, not planned (33)
 
 | Key | Task | Type | Priority | Filed by | Filed |
 |-----|------|------|----------|----------|-------|
@@ -24,7 +24,6 @@ Filed 2, accepted 21.
 | FOR-80 | Codex records its cost as 0 | fix | 0 | masis | 2026-11-26 |
 | FOR-81 | Runs, prompts and events are kept forever by default | chore | 0 | masis | 2026-11-26 |
 | FOR-82 | A daily limit for a project fed by intake | feature | 0 | masis | 2026-11-26 |
-| FOR-83 | A cap on tasks one agent step may file, and no repeated filings | feature | 0 | masis | 2026-11-26 |
 | FOR-84 | Trust per access token | feature | 0 | masis | 2026-11-26 |
 | FOR-85 | Browser tests for the current dashboard | chore | 0 | masis | 2026-11-26 |
 | FOR-86 | Types in the frontend | chore | 0 | masis | 2026-11-26 |
@@ -38,5 +37,18 @@ Filed 2, accepted 21.
 | FOR-104 | Reads before the first edit: a heredoc piped into Python, and &> and >\| writes | fix | 0 | masis | 2026-11-27 |
 | FOR-105 | The developer step runs as the operator, unsandboxed | feature | 0 | masis | 2026-11-27 |
 | FOR-106 | foreman db migrate runs while a worker or dashboard is using the database | fix | 0 | masis | 2026-11-27 |
-| FOR-118 | The branch-leak check blames a task for the default branch's own new commits after the agent merges it | fix | 0 | masis | 2026-11-28 |
-| FOR-125 | A frozen check can be skipped without editing it: make sure the plan's checks ran and passed | spike | 0 | masis | 2026-11-28 |
+| FOR-137 | A finding joins a task that already covers it, without copying its text | feature | 0 | masis | 2026-11-29 |
+| FOR-139 | The unread-approval check accepts any command as reading, and judges a replay alone | fix | 0 | masis | 2026-11-29 |
+| FOR-141 | Older gaps from the FOR-128 review: a lost finished step, a planner's unread answer, carried text | fix | 0 | masis | 2026-11-29 |
+| FOR-145 | When main and a planned task change the same test file, a person decides; one list of touched files (redesign) | feature | 0 | masis | 2026-11-30 |
+| FOR-146 | Test files are named for what they test, not for a task, sprint or review | chore | 0 | masis | 2026-11-30 |
+| FOR-147 | Proposal: code and test layouts for Foreman and every repository it builds, and a record of each test | spike | 0 | masis | 2026-11-30 |
+| FOR-149 | foreman engine run-task fails with a database error when given a task key | fix | 0 | masis | 2026-11-30 |
+| FOR-152 | Deleting a task or a sprint leaves its worktrees and frozen keep-refs behind | fix | 0 | masis | 2026-11-30 |
+| FOR-153 | The branch-leak check: rebase picks on git 2.26 and later count as commits made in the worktree | fix | 0 | masis | 2026-11-30 |
+| FOR-154 | A person's frozen acceptance read outside the write's transaction, and a commit made while the merge runs is left behind silently | fix | 0 | masis | 2026-11-30 |
+| FOR-156 | The workflow pages do not understand the route step or routes on facts, and "Start on" shows where no role has several models | fix | 0 | masis | 2026-11-30 |
+| FOR-157 | Move the sizes written in stylesheets into tokens.css | chore | 0 | masis | 2026-11-30 |
+| FOR-158 | A path to the repository's folder with a line number, and a too-large line's type read only at its top level | fix | 0 | masis | 2026-11-30 |
+| FOR-159 | The escape log: a review that caught it through a duplicate, a check added after the report, and reviews shown wherever a task is named | fix | 0 | masis | 2026-11-30 |
+| FOR-132 | The dashboard's Findings tab, one line in Needs you, and escapes | feature | 0 | masis | 2026-11-29 |
