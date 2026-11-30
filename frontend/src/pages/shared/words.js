@@ -17,7 +17,7 @@ const COUNT_WORDS = [
 
 export function describeTaskCounts(counts) {
   const needYou = (counts?.blocked || 0) + (counts?.triage || 0);
-  const parts = needYou > 0 ? [`${needYou} need you`] : [];
+  const parts = needYou > 0 ? [`${needYou} ${needYou === 1 ? "needs" : "need"} you`] : [];
   for (const [status, word] of COUNT_WORDS) {
     if ((counts?.[status] || 0) > 0) parts.push(`${counts[status]} ${word}`);
   }

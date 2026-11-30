@@ -62,7 +62,11 @@ export function ActivityTable({
           key: "key",
           header: keyHeader,
           className: wideKey ? "activity-table__key activity-table__key--wide" : "activity-table__key",
-          render: ({ row }) => <Mono quiet>{row.subject.key || ""}</Mono>,
+          render: ({ row }) => (
+            <Mono quiet title={row.subject.key || undefined}>
+              {row.subject.key || ""}
+            </Mono>
+          ),
         }
       : null,
     {
@@ -83,7 +87,7 @@ export function ActivityTable({
       header: "What happened",
       className: "activity-table__event",
       render: ({ row }) => (
-        <span className={`tone-${row.event.tone ?? "idle"}`} title={row.event.why || undefined}>
+        <span className={`tone-${row.event.tone ?? "idle"}`} title={row.event.why || row.event.word || undefined}>
           {row.event.word}
         </span>
       ),

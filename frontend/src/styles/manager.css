@@ -39,7 +39,6 @@
   .manager .manager__close {
     display: inline-flex;
     align-items: center;
-    order: -1;
     margin-left: auto;
   }
 

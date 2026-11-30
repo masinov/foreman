@@ -11,7 +11,7 @@ import { PolicyRules } from "./PolicyRules";
 import { ReadOnlyRow, SettingRow, SettingsSection } from "./SettingRow";
 import { changedKeys, changesOf, sourceOf, toDraft } from "./settingsForm";
 import { WorkingCopies } from "./WorkingCopies";
-import { DECIDERS, machineRows, NOTE_CHOICES, NOTIFICATIONS } from "./settingsWords";
+import { DECIDERS, machineRows, NOTE_CHOICES, NOTIFICATIONS, ON_OFF_CHOICES } from "./settingsWords";
 
 function Choice({ options, value, onChange, ...controlProps }) {
   return (
@@ -70,18 +70,19 @@ function GeneralForm({ projectId, settings, onSaved }) {
   const [notice, setNotice] = useNotice();
   const [saving, setSaving] = useState(false);
 
-  // Start over when different values are read (after a save, or when the
-  // page was read again and something had changed). Done while rendering, not in
-  // an effect: an effect also runs once after the first render, and could
-  // land on top of an edit made in that moment.
+  // Start over when the project changes or when clean data arrives from the server
+  // (never wipe unsaved typing when a background refresh arrives).
   const [shown, setShown] = useState(read);
-  if (shown !== read) {
+  const [shownProject, setShownProject] = useState(projectId);
+  const [justSaved, setJustSaved] = useState(false);
+  const dirty = changedKeys(initial, draft).length > 0;
+  if (shownProject !== projectId || (shown !== read && (!dirty || justSaved))) {
+    setShownProject(projectId);
     setShown(read);
+    setJustSaved(false);
     setDraft(initial);
     setErrors({});
   }
-
-  const dirty = changedKeys(initial, draft).length > 0;
 
   function set(key, value) {
     setDraft((all) => ({ ...all, [key]: value }));
@@ -90,6 +91,7 @@ function GeneralForm({ projectId, settings, onSaved }) {
   }
 
   function discard() {
+    setShown(read);
     setDraft(initial);
     setErrors({});
     setNotice(null);
@@ -97,7 +99,10 @@ function GeneralForm({ projectId, settings, onSaved }) {
 
   async function save(event) {
     event.preventDefault();
-    const result = changesOf(initial, draft);
+    // Do not submit hidden `triage` edits if task_selection_mode was switched back to directed.
+    const effectiveDraft =
+      draft.task_selection_mode === "autonomous" ? draft : { ...draft, triage: initial.triage };
+    const result = changesOf(initial, effectiveDraft);
     if (result.errors) {
       setErrors(result.errors);
       setNotice({ error: true, text: "Some values need another look." });
@@ -108,6 +113,7 @@ function GeneralForm({ projectId, settings, onSaved }) {
     setNotice(null);
     try {
       await updateProjectSettings(client, projectId, { settings: result.settings, project: result.project });
+      setJustSaved(true);
       setNotice({ error: false, text: "Saved." });
       onSaved();
     } catch (error) {
@@ -236,13 +242,13 @@ function GeneralForm({ projectId, settings, onSaved }) {
         {choiceRow(
           "generate_changelog",
           "Changelog",
-          NOTE_CHOICES,
+          ON_OFF_CHOICES,
           "When a sprint is finished, CHANGELOG.md gets a section built from the files in changes/, which are removed, in the same commit",
         )}
         {choiceRow(
           "generate_copies",
           "Status and sprint copies",
-          NOTE_CHOICES,
+          ON_OFF_CHOICES,
           "Foreman writes docs/STATUS.md and docs/sprints/current.md from its database when a sprint starts and when it finishes, with the finished sprint's copy in docs/sprints/archive/ and a copy of the backlog in docs/sprints/backlog.md",
         )}
       </SettingsSection>

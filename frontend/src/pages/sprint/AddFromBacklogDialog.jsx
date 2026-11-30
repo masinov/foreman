@@ -20,7 +20,7 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
   const client = useApiClient();
   const list = usePagedList(
     ["sprint-add-backlog", projectId],
-    (apiClient, options) => listBacklog(apiClient, projectId, { statuses: [BACKLOG_STATES.accepted], ...options }),
+    (apiClient, options) => listBacklog(apiClient, projectId, { ...options }),
     { pageSize: PAGE, enabled: open && Boolean(projectId) },
   );
   const [selected, setSelected] = useState(() => new Set());
@@ -34,7 +34,8 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
     }
   }, [open]);
 
-  const items = list.items ?? [];
+  const foremanStarts = Boolean(list.meta?.foreman?.starts);
+  const items = (list.items ?? []).filter((task) => !foremanStarts || task.state === BACKLOG_STATES.accepted);
   const chosen = items.filter((task) => selected.has(task.id));
 
   function toggle(task) {

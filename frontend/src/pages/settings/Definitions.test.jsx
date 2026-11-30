@@ -146,12 +146,15 @@ describe("Editing a role", () => {
     expect(sent(fetchImpl, "PUT")[0].body).toEqual({ text: '[role]\nid = "code_reviewer"\nname = "R"\n' });
   });
 
-  it("goes back to the shipped role when the project had changed it", async () => {
+  it("goes back to the shipped role after confirmation when the project had changed it", async () => {
     const routes = settingsRoutes();
     routes[DEFINITIONS_URL] = definitionsPayload({ roles: [editableRole({ origin: "changed" })] });
     const { fetchImpl, dialog } = await openRole("Code Reviewer", routes);
     fetchImpl.routes[`DELETE ${ROLE_URL}/code_reviewer`] = definitionsPayload();
     fireEvent.click(within(dialog).getByRole("button", { name: "Back to the default role" }));
+    expect(sent(fetchImpl, "DELETE")).toHaveLength(0);
+    const confirm = screen.getByRole("dialog", { name: "Back to the default role" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Restore role" }));
 
     await waitFor(() => expect(sent(fetchImpl, "DELETE")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

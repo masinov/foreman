@@ -195,7 +195,7 @@ export function useConversation(projectId, context, { onSettled } = {}) {
     loadOlder,
     loadingOlder,
     olderError,
-    loading: history.loading && turns.length === 0,
+    loading: history.loading && !history.data && turns.length === 0,
     loadError: history.data ? null : history.error,
     reloadHistory: history.reload,
     // Proposals still waiting for an answer; clearing the conversation declines them.

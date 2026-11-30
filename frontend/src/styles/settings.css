@@ -340,4 +340,11 @@
   .wf-editor {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .wf-editor__step {
+    padding-left: 0;
+    padding-top: var(--space-4);
+    border-left: 0;
+    border-top: var(--line-width) solid var(--color-line-structural);
+  }
 }

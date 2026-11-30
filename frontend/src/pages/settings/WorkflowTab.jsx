@@ -73,6 +73,19 @@ function Requirements({ workflow }) {
   );
 }
 
+const BACKEND_NAMES = { claude_code: "Claude Code", codex: "Codex" };
+
+function roleModels(role) {
+  const list = role.model_ladder?.length ? role.model_ladder : role.model ? [role.model] : [];
+  if (!list.length) return "Project default";
+  return list.map((model, index) => (
+    <React.Fragment key={model}>
+      {index > 0 ? " → " : null}
+      <Mono>{model}</Mono>
+    </React.Fragment>
+  ));
+}
+
 function Roles({ roles }) {
   return (
     <Table
@@ -81,8 +94,8 @@ function Roles({ roles }) {
       columns={[
         { key: "role", header: "Role", render: (row) => row.name },
         { key: "does", header: "What it does", render: (row) => row.description },
-        { key: "on", header: "Runs on", render: (row) => <Mono>{row.backend}</Mono> },
-        { key: "model", header: "Model", render: (row) => (row.model ? <Mono>{row.model}</Mono> : "project default") },
+        { key: "on", header: "Runs on", render: (row) => BACKEND_NAMES[row.backend] ?? <Mono>{row.backend}</Mono> },
+        { key: "model", header: "Model", render: (row) => roleModels(row) },
       ]}
     />
   );
