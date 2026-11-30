@@ -124,6 +124,8 @@ def create_token(
     project = store.get_project(project_id)
     if project is None:
         raise NotFoundError(f"Project not found: {project_id}")
+    if not str(name or "").strip():
+        raise InvalidRequestError("A token needs a name.", field="name")
     if scopes is not None and len(scopes) == 0:
         raise InvalidRequestError("Choose at least one scope for the token.", field="scopes")
     try:

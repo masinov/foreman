@@ -261,7 +261,7 @@ def body_as(model: type[_M]):
 
 class TokenCreate(_Body):
     name: str = ""
-    scopes: list[str] = []
+    scopes: list[str] | None = None
 
 
 class ChannelCreate(_Body):
