@@ -375,8 +375,7 @@ class CollectableVerdictTests(unittest.TestCase):
             # Failed: not a verdict, and supersedes nothing.
             verdict_run(task, "fail", "review", "error", [], at="2026-11-04T00:00:00Z", status="failed"),
             verdict_run(task, "ok2", "security", "approve", [("S4", "c")], at="2026-11-02T00:00:00Z", role="security_reviewer"),
-            # A later deny of the security step, with no work redone since: its last approval
-            # judged the code that merged, so it is used (ADR-0045 section 2, rule 3).
+            # A later deny of the security step does not cancel its approval (ADR-0045 section 2).
             verdict_run(task, "deny", "security", "deny", [("S2", "d")], at="2026-11-03T00:00:00Z", role="security_reviewer"),
             verdict_run(task, "esc", "triage", "escalate", [("S3", "e")], at="2026-11-03T00:00:00Z", role="triage_reviewer"),
             # After the merge: not what merged.
@@ -388,11 +387,12 @@ class CollectableVerdictTests(unittest.TestCase):
         self.assertEqual([run.id for run in chosen], ["new", "ok2"])
         steered = [*runs[:2], verdict_run(task, "steer", "review", "steer", [("S2", "x")], at="2026-11-04T00:00:00Z")]
         self.assertEqual([r.id for r in collectable_verdicts(steered, merged_at="2026-11-05T00:00:00Z")], ["new"])
-        # The steer sent the work back, and it was redone: the approval judged code that did not land.
+        # Work redone after the approval is not asked about: an outdated finding costs one decline.
         redone = Run(id="dev", task_id="t", project_id="p", role_id="developer", workflow_step="develop",
                      agent_backend="claude_code", status="completed", outcome="done",
                      created_at="2026-11-04T01:00:00Z", completed_at="2026-11-04T02:00:00Z")
-        self.assertEqual(collectable_verdicts([*steered, redone], merged_at="2026-11-05T00:00:00Z"), [])
+        self.assertEqual(
+            [r.id for r in collectable_verdicts([*steered, redone], merged_at="2026-11-05T00:00:00Z")], ["new"])
 
     def test_a_long_first_line_is_cut_to_the_title_limit(self) -> None:
         title = review_title("- " + "word " * 200 + "\nmore")

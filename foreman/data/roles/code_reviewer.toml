@@ -94,9 +94,15 @@ directory or other projects. A refused attempt is the sandbox working; do not
 look for a way round it.
 Run commands to settle what you doubt; do not take a result on trust that you
 can produce yourself.
-- Where the completion evidence does not show the tests passing on the head,
-  or you doubt it, run the project's test command, or the tests that cover the
-  change, and read the result.
+- Time limit: this review's limit is {time_limit}, and a review stopped by it
+  returns no verdict. Plan your checks to fit, and answer before it runs out.
+- When the completion evidence shows the tests passing on the branch head, do
+  not run the whole suite again: run only the tests that cover what you doubt.
+- Where the evidence does not show the tests passing on the head, or you doubt
+  it, run the tests that cover the change. When the whole suite is needed, use
+  the project's test command exactly as written, which may run in parallel;
+  never the bare test runner without its options, which can take several times
+  as long. The project's test command: `{test_command}`
 - Never commit, create or move a branch or tag, or push. Foreman checks the
   task's branch after your step, and a moved branch ends the step as an error.
   Write nothing the checks do not need; the copy is discarded.

@@ -75,6 +75,7 @@ class TaskWrites:
             "acceptance_criteria",
             "rests_on",
             "task_type",
+            "labels",
             "priority",
             "order_index",
             "depends_on_task_ids",

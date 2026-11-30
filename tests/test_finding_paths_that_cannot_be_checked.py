@@ -156,7 +156,7 @@ class ARelativePath(PathCase):
         self.project.settings["max_step_visits"] = "many"
         self.assertEqual(self.report("pkg/mod.py").finding.path, "pkg/mod.py")
 
-    def test_is_kept_when_the_settings_do_not_validate_even_through_the_worktree_folder(self) -> None:
+    def test_a_path_not_through_the_worktree_folder_is_stored_when_the_settings_do_not_validate(self) -> None:
         self.project.settings["max_step_visits"] = "many"
         self.assertEqual(self.report("pkg/./mod.py", title="Second").finding.path, "pkg/mod.py")
 

@@ -14,7 +14,9 @@ from ..definitions.gate_steps import (
     blocked_kind,
     capped_step_block,
     resolve_gate_steps,
+    limit_block,
     step_cap,
+    timed_out_step_block,
     unreadable_route_block,
 )
 from ..domain.rests_on import RestsOnError, parse_entry
@@ -325,6 +327,11 @@ class TaskMutations(MutationBase):
         past_choice: RouteChoice | None = None
         capped = capped_step_block(self.store, project, task)
         unreadable = unreadable_route_block(self.store, task)
+        # A limit or models-exhausted block kept its resume point: carry on from it.
+        keeps_resume_point = limit_block(self.store, task)
+
+
+        timed_out = timed_out_step_block(self.store, task) if capped is None and unreadable is None else None
         accepted = self._write_scope_block(task)
         # Every decision that git can fail is made first, on the task in
         # memory: an error leaves the task, its step start and its records as
@@ -370,6 +377,12 @@ class TaskMutations(MutationBase):
         if unreadable is not None:
             # The step finished: resume at the step its route chose, counts kept.
             task.step_failures = {}
+        elif timed_out is not None:
+            # The time limit stopped a step that changed nothing: it runs
+            # again with what it was given, counts kept, and no earlier step
+            # is repeated (FOR-134).
+            if reset_visits:
+                task.step_visit_counts = {}
         elif capped is not None:
             # Resume at the capped step; its count is kept (see above).
             if reset_visits:
@@ -390,8 +403,12 @@ class TaskMutations(MutationBase):
                 cap = step_cap(self.store, project, capped) or 1
                 task.step_visit_counts[capped] = cap - 1
         else:
-            task.workflow_current_step = None
-            task.workflow_carried_output = None
+            if not keeps_resume_point:
+                task.workflow_current_step = None
+                task.workflow_carried_output = None
+            # A limit or models-exhausted block keeps the step it was about to
+            # run and the text it carried; a person's decision starts the
+            # counts over either way.
             task.step_visit_counts = {}
         # A person's decision starts the models over (ADR-0041).
         task.step_failures = {}

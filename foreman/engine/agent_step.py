@@ -22,6 +22,7 @@ from .verdict import criteria_items, session_commands
 from ..domain.errors import EngineCommandInterrupt
 from ..domain.models import Project, Run, Task, TokenUsage
 from ..domain.outcomes import ERROR
+from ..domain.text import clean_incoming
 from ..definitions.roles import COMMAND_TOOLS, RoleDefinition
 from ..runner import AgentRunConfig, PreflightError, run_with_retry
 from ..domain.sandbox import SandboxPolicy
@@ -448,24 +449,28 @@ class AgentStepRunner:
                 # still reach it within seconds.
                 last_poll = time.monotonic()
                 self.poll_commands(task.id)
+            # Text from an agent is cleaned as it comes in, before it is
+            # read, kept in an event or saved in a run: half of a surrogate
+            # pair cannot be written, and one never loses the step.
+            clean_payload = clean_incoming(dict(event.payload))
             if event.event_type.startswith("signal."):
                 # A backend may surface the same signal from more than one
                 # stream event, and a replayed attempt re-emits earlier ones.
                 signal_key = event.event_type + json.dumps(
-                    event.payload, sort_keys=True, default=str
+                    clean_payload, sort_keys=True, default=str
                 )
                 if signal_key in seen_signals:
                     continue
                 seen_signals.add(signal_key)
             event_record = AgentEventRecord(
                 event_type=event.event_type,
-                payload=dict(event.payload),
+                payload=clean_payload,
                 timestamp=event.timestamp,
             )
             tally.events.append(event_record)
             if event_recorder is not None:
                 event_recorder(event_record)
-            tally.absorb(event.event_type, event.payload)
+            tally.absorb(event.event_type, clean_payload)
 
         return tally.result(model=model or None, events_streamed=event_recorder is not None)
 

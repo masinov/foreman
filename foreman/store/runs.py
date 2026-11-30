@@ -50,8 +50,8 @@ class RunStore(StoreBase):
                     prompt_text, cost_usd, token_count, duration_ms, retry_count,
                     failure_type, started_at, completed_at, created_at,
                     input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
-                    commit_sha, session_cost_usd, record_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    commit_sha, session_cost_usd, record_json, verdict_refused
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     task_id = excluded.task_id,
                     project_id = excluded.project_id,
@@ -79,7 +79,8 @@ class RunStore(StoreBase):
                     cache_creation_tokens = excluded.cache_creation_tokens,
                     commit_sha = excluded.commit_sha,
                     session_cost_usd = excluded.session_cost_usd,
-                    record_json = excluded.record_json
+                    record_json = excluded.record_json,
+                    verdict_refused = excluded.verdict_refused
                 """,
                 (
                     run.id,
@@ -110,6 +111,7 @@ class RunStore(StoreBase):
                     run.commit_sha,
                     run.session_cost_usd,
                     json.dumps(run.record) if run.record is not None else None,
+                    1 if run.verdict_refused else 0,
                 ),
             )
 

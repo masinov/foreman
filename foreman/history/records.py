@@ -168,6 +168,7 @@ class RunRecords:
         commit_sha: str | None = None,
         session_cost_usd: float | None = None,
         record: dict[str, Any] | None = None,
+        verdict_refused: bool = False,
     ) -> None:
         run.status = status
         run.outcome = outcome
@@ -190,6 +191,7 @@ class RunRecords:
             run.session_cost_usd = session_cost_usd
         if record is not None:
             run.record = record
+        run.verdict_refused = verdict_refused
         run.duration_ms = duration_ms
         run.completed_at = utc_now_text()
         self.store.save_run(run)

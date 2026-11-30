@@ -116,6 +116,11 @@ class FindingReport(RequestedBy):
     task: str | None = None
     run_id: str | None = None
     commit: str | None = None
+    #: The escape log (section 5): the task that let it in (a task key or id of
+    #: the project), the earliest check that missed it, the check to add.
+    introduced_by: str | None = None
+    missed_by: str | None = None
+    missing_check: str | None = None
 
 
 class FindingCollect(RequestedBy):
@@ -150,6 +155,27 @@ class FindingAccept(RequestedBy):
                 "existing task is not offered (ADR-0045 section 3)"
             )
         return data
+
+
+class FindingEscape(RequestedBy):
+    """What let a defect through (section 5); ``clear`` names the fields to empty."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    introduced_by: str | None = None
+    missed_by: str | None = None
+    missing_check: str | None = None
+    clear: list[str] = []
+
+
+class FindingCheck(RequestedBy):
+    """The missing check recorded as added: a path and a task (verified), or a note alone."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    path: str | None = None
+    task: str | None = None
+    note: str | None = None
 
 
 class FindingDecline(RequestedBy):

@@ -230,6 +230,11 @@ def read_record(
         except ValueError as exc:
             first_error = first_error or str(exc)
             continue
+        except RecursionError:
+            # Nested too deep to read: a record that is not valid, which the
+            # agent is asked for again, never a failure of the run.
+            first_error = first_error or "it is nested too deeply to read"
+            continue
         if isinstance(candidate, dict):
             # Half of a surrogate pair is replaced here, as the text comes in,
             # so the record can be saved and every finding in it collected.

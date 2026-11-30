@@ -103,6 +103,23 @@ class Finding:
     decline_reason: str | None = None
     decided_by: str | None = None
     decided_at: str | None = None
+    # The escape log (ADR-0045 section 5, ``foreman.domain.escapes``): what a
+    # person says let the defect in. ``introduced_by`` names a task by its
+    # key. The two role columns keep who built and who reviewed that task
+    # when it was named. ``check_*`` say how the missing check was recorded
+    # as added.
+    introduced_by: str | None = None
+    missed_by: str | None = None
+    missing_check: str | None = None
+    introduced_built_by: str | None = None
+    introduced_reviewed_by: str | None = None
+    check_kind: str | None = None
+    check_path: str | None = None
+    check_task_key: str | None = None
+    check_commit: str | None = None
+    check_note: str | None = None
+    check_added_by: str | None = None
+    check_added_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,14 +343,12 @@ _LINES = rf"{_LINE}(?:\s*[-–]\s*{_LINE})?(?:\s*,\s*{_LINE}(?:\s*[-–]\s*{_LIN
 #:
 #: ``image:3`` is taken as a line number too: a name ending in a colon and
 #: digits is rare, and a path written with its line is common.
-_LINE_SUFFIX = re.compile(
-    rf"(?:"
-    rf":\s*{_LINES}(?::\d+)?"
-    rf"|:"
-    rf"|#(?=L){_LINES}"
-    rf")$",
-    re.IGNORECASE,
-)
+_SUFFIX_BODY = rf":\s*{_LINES}(?::\d+)?|:|#(?=L){_LINES}"
+_LINE_SUFFIX = re.compile(rf"(?:{_SUFFIX_BODY})$", re.IGNORECASE)
+#: A reported path that is only a line number (``:12``, ``:``, ``./:12``,
+#: ``:L3``, ``#L3``): nothing is left of it once the line is removed, so it
+#: is no path. ``.:12`` is not: it is the repository's own folder, with a line.
+_LINE_ONLY = re.compile(rf"(?:\./)*(?:{_SUFFIX_BODY})$", re.IGNORECASE)
 #: Left out only straight after a file's extension, one with a letter in it
 #: (``a.py``, not ``release-1.2``): ``(12)``, ``(12,3)``, ``(10-20)``,
 #: `` line 12`` and `` (line 12)``. ``notes (2)``, ``report(2024)``,
@@ -359,6 +374,8 @@ def path_without_line(path: str | None) -> str:
     # patterns below take time growing with the square of a long run of
     # colons, so no longer text is ever given them.
     text = unicodedata.normalize("NFC", one_line(path)[: FIELD_LIMITS["path"]]).replace("\\", "/")
+    if _LINE_ONLY.match(text):
+        return ""
     previous = None
     while previous != text:
         previous = text
@@ -400,9 +417,12 @@ def match_key(path: str | None, title: str, *, text: str | None = None) -> str:
     return f"{key}\ntext:{digest}"
 
 
-#: The key of a reported path that is only a folder itself; it stays what it is
-#: when evened out again (``match_key``).
-_OUTSIDE_FOLDER_ITSELF = "(outside)"
+#: The key of a report whose path is the repository's own folder (``.``,
+#: ``a/..``, ``.:12``, a task's worktree folder itself). It starts with two
+#: slashes: a path inside the repository is relative, so none starts with one,
+#: and the keys of paths outside it have runs of ``/`` made one, so none
+#: starts with two. It stays what it is when evened out again (``match_key``).
+OWN_FOLDER_KEY = "//(the repository's own folder)"
 
 
 def outside_path_key(path: str | None) -> str:
@@ -417,9 +437,9 @@ def outside_path_key(path: str | None) -> str:
     text = re.sub(r"/{2,}", "/", one_line(path).replace("\\", "/"))
     # A path that is only a folder itself (``.``, ``a/..``, ``.:12``) has
     # nothing left once its line is gone, and ``match_key`` would even it out
-    # to no path at all, a report with no path. It is marked as one that was
-    # reported, and outside, instead. Every such path is the same folder.
-    return path_without_line(text) or _OUTSIDE_FOLDER_ITSELF
+    # to no path at all, a report with no path. It gets the key of the
+    # repository's own folder instead, which no file can have.
+    return path_without_line(text) or OWN_FOLDER_KEY
 
 
 def key_number(finding_key: str) -> int:
@@ -529,11 +549,15 @@ FIELD_LIMITS: dict[str, int] = {
     "evidence": 20_000,
 }
 
+#: What a person writes in the escape log (section 5): not a field an agent
+#: sends. The check to add is one line, like a title.
+ESCAPE_FIELD_LIMITS: dict[str, int] = {"missing_check": 300, "note": 2_000}
+
 
 def too_long(field: str, value: str | None) -> str | None:
     """Why ``value`` is too long for ``field``, or None when it fits."""
 
-    limit = FIELD_LIMITS[field]
+    limit = FIELD_LIMITS.get(field) or ESCAPE_FIELD_LIMITS[field]
     length = len(value or "")
     if length <= limit:
         return None
@@ -558,6 +582,13 @@ def cut_to_limit(field: str, value: str | None) -> str | None:
     return value[: limit - len(note)].rstrip() + note
 
 
+#: What a reported path names (``classify_path``).
+INSIDE = "inside"
+OWN_FOLDER = "own_folder"
+OUTSIDE = "outside"
+NO_PATH = "no_path"
+
+
 def repo_relative_path(
     path: str | None,
     *,
@@ -566,6 +597,26 @@ def repo_relative_path(
     checkout: Callable[[str], bool] | None = None,
 ) -> tuple[str | None, bool]:
     """A reported path, relative to the repository, and whether it was one.
+
+    ``(None, False)`` for a path outside the repository (absolute elsewhere,
+    ``~``, or climbing out with ``..``) and for the repository's own folder:
+    it is not stored as a path, and the caller keeps it in the finding's
+    detail. ``(None, True)`` for no path at all, a line number alone
+    included. ``classify_path`` tells the first two apart.
+    """
+
+    clean, kind = classify_path(path, repo=repo, worktree_root=worktree_root, checkout=checkout)
+    return clean, kind in (INSIDE, NO_PATH)
+
+
+def classify_path(
+    path: str | None,
+    *,
+    repo: str | Sequence[str],
+    worktree_root: str | Sequence[str] | None = None,
+    checkout: Callable[[str], bool] | None = None,
+) -> tuple[str | None, str]:
+    """A reported path as stored, and what it names: ``INSIDE``, ``OWN_FOLDER``, ``OUTSIDE`` or ``NO_PATH``.
 
     An agent works in one of several checkouts of the same repository (the
     project's own folder ``repo``, the task's worktree, the review sandbox),
@@ -579,17 +630,17 @@ def repo_relative_path(
     The path is normalised before it is checked and before it is returned:
     runs of ``/`` are one, ``.`` and ``..`` are resolved, so ``//`` never
     makes it absolute, and a stored path is never absolute and never leaves
-    the repository. ``(None, False)`` for a path outside the repository
-    (absolute elsewhere, ``~``, or climbing out with ``..``): it is not stored
-    as a path, and the caller keeps it in the finding's detail. ``(None,
-    True)`` for no path at all.
+    the repository. The path is ``None`` unless the kind is ``INSIDE``. The
+    repository's own folder, and a checkout's folder itself, are
+    ``OWN_FOLDER``: a folder is no file. A line number alone (``:12``) is no
+    path at all, ``NO_PATH``.
     """
 
     text = one_line(path).replace("\\", "/")
-    if not text:
-        return None, True
+    if not text or _LINE_ONLY.match(text[: FIELD_LIMITS["path"]]):
+        return None, NO_PATH
     if text.startswith("~"):
-        return None, False
+        return None, OUTSIDE
     text = re.sub(r"/{2,}", "/", text)
     if not text.startswith("/") and not re.match(r"^[A-Za-z]:/", text):
         return _kept_relative(text)
@@ -601,8 +652,12 @@ def repo_relative_path(
     for root, nested in sorted(roots, key=lambda item: len(item[0]), reverse=True):
         if nested and text == root:
             # The worktree root itself is no checkout's.
-            return None, False
-        if not root or root == "/" or not text.startswith(root + "/"):
+            return None, OUTSIDE
+        if not root or root == "/":
+            continue
+        if text == root:
+            return None, OWN_FOLDER
+        if not text.startswith(root + "/"):
             continue
         rest = text[len(root) + 1 :]
         if nested:
@@ -610,16 +665,25 @@ def repo_relative_path(
             # it is one of this project's.
             name, _, rest = rest.partition("/")
             if checkout is not None and not checkout(name):
-                return None, False
-        return _kept_relative(rest) if rest else (None, False)
-    return None, False
+                return None, OUTSIDE
+            if not rest:
+                return None, OWN_FOLDER
+        return _kept_relative(rest)
+    return None, OUTSIDE
 
 
-def _kept_relative(text: str) -> tuple[str | None, bool]:
+def _kept_relative(text: str) -> tuple[str | None, str]:
     """A relative path, normalised, when it stays inside the folder it is relative to."""
 
+    if _LINE_ONLY.match(text[: FIELD_LIMITS["path"]]):
+        return None, NO_PATH
     normal = posixpath.normpath(text)
-    return (normal, True) if _inside(normal) else (None, False)
+    if not path_without_line(normal):
+        # Only the folder itself, once its line is left out: ``.``, ``a/..``, ``.:12``.
+        return None, OWN_FOLDER
+    if normal == ".." or normal.startswith("../"):
+        return None, OUTSIDE
+    return normal, INSIDE
 
 
 def _forms(value: str | Sequence[str] | None) -> list[str]:
@@ -633,20 +697,13 @@ def _folder(text: str | None) -> str:
     return posixpath.normpath(re.sub(r"/{2,}", "/", str(text).replace("\\", "/"))) if text else ""
 
 
-def _inside(relative: str) -> bool:
-    """True when a relative path names something inside the folder it is relative to."""
-
-    stripped = path_without_line(relative)
-    if not stripped:
-        # Only the folder itself, once its line is left out: ``.``, ``a/..``, ``.:12``.
-        return False
-    normal = posixpath.normpath(stripped)
-    return normal not in (".", "..") and not normal.startswith("../")
-
-
 # ── a review's findings, collected at the merge (ADR-0045 section 2) ──────
 
 #: The kind of record a reviewer's step returns, and the severities collected from it.
+#: How much of one review finding's text is read when it is collected: more
+#: than a field holds (``FIELD_LIMITS``), so that a longer one is still cut with
+#: its note; the whole text stays in the review it came from.
+MAX_REVIEW_TEXT_CHARACTERS = 100_000
 REVIEW_VERDICT_KIND = "review_verdict"
 COLLECTED_SEVERITIES: tuple[str, ...] = ("S3", "S4")
 
@@ -654,18 +711,15 @@ COLLECTED_SEVERITIES: tuple[str, ...] = ("S3", "S4")
 def collectable_verdicts(
     runs: Sequence[Run], *, merged_at: str, task_created_at: str | None = None
 ) -> list[Run]:
-    """The approving verdicts that judged the work that merged (ADR-0045 section 2, rule 3).
+    """The approving verdicts whose findings are collected (ADR-0045 section 2).
 
     ``runs`` are the task's runs, oldest first. A verdict is a completed run
     that returned a ``review_verdict`` record with a decision. For each review
-    step, its last approving verdict is used, and only when it was recorded
-    after the last completed run of a step that works on the branch and gives
-    no verdict (``is_branch_work``: develop, plan, any agent's step but a
-    review). An approval from before the work was redone judged code that did
-    not land, so it is not used, even when its step did not run again. Foreman's
-    own steps (updating the branch, running the tests, a gate, the merge) are
-    not work and drop nothing; a work step that ran and changed nothing still
-    counts, so the rule needs no git.
+    step, the last approving verdict that Foreman accepted is used: one it
+    refused and asked again about (``verdict_refused``) never counts, and does
+    not replace an accepted one. A later deny, steer or escalation does not
+    cancel an approval, and nothing asks whether the work changed afterwards:
+    an outdated finding costs one decline, and a dropped one is lost.
 
     Only runs made before the merge count. Runs before ``task_created_at``
     belong to a task deleted before this one had its id, and are left out.
@@ -673,22 +727,14 @@ def collectable_verdicts(
 
     merged = parse_time(merged_at)
     created = parse_time(task_created_at)
-    considered: list[Run] = []
+    approving: dict[str, Run] = {}
     for run in runs:
         made = parse_time(run.created_at)
         if merged is not None and made is not None and made > merged:
             continue
         if created is not None and made is not None and made < created:
             continue
-        considered.append(run)
-    reviewing = {run.role_id for run in considered if _is_verdict(run)}
-    last_work = -1
-    for index, run in enumerate(considered):
-        if is_branch_work(run, reviewing):
-            last_work = index
-    approving: dict[str, Run] = {}
-    for run in considered[last_work + 1 :]:
-        if _is_verdict(run) and run.outcome == "approve":
+        if _is_verdict(run) and run.outcome == "approve" and not run.verdict_refused:
             approving[run.workflow_step] = run
     return list(approving.values())
 
@@ -702,27 +748,6 @@ def _is_verdict(run: Run) -> bool:
         and bool(run.outcome)
         and run.outcome != "error"
     )
-
-
-#: Foreman's own steps, which never work on the branch as an agent does.
-_BUILTIN_PREFIX = "_builtin:"
-
-
-def is_branch_work(run: Run, reviewing_roles: frozenset[str] | set[str] = frozenset()) -> bool:
-    """True for a completed run of a step that works on the branch and gives no verdict.
-
-    An agent's step, whatever it did: a developer's or a planner's. Not a
-    review (its record is a verdict, or its role gave verdicts on the task),
-    and not one of Foreman's own steps (``_builtin:``), such as bringing the
-    branch up to date, which drops no approval.
-    """
-
-    if run.status != "completed" or (run.role_id or "").startswith(_BUILTIN_PREFIX):
-        return False
-    record = run.record if isinstance(run.record, Mapping) else None
-    if record is not None and record.get("kind") == REVIEW_VERDICT_KIND:
-        return False
-    return run.role_id not in reviewing_roles
 
 
 #: A collected finding's title when its text has no line that shows.
@@ -748,11 +773,15 @@ def review_items(run: Run) -> list[tuple[str, str]]:
         if severity not in COLLECTED_SEVERITIES:
             continue
         text = entry.get("finding")
-        items.append((severity, without_lone_surrogates(str(text if text is not None else "")).strip()))
+        # Only a fixed length of a text is read: what follows is in the review.
+        read = (text if isinstance(text, str) else str(text if text is not None else ""))[
+            :MAX_REVIEW_TEXT_CHARACTERS
+        ]
+        items.append((severity, without_lone_surrogates(read).strip()))
     return items
 
 
-_BULLET = re.compile(r"^\s*(?:[-*+•]|\d+[.)])(?:\s+|$)")
+_BULLET = re.compile(r"^(?:\s*(?:[-*+•]|\d+[.)])(?:\s+|$))+")
 
 
 def review_title(text: str) -> str:

@@ -393,6 +393,10 @@ class Run:
     # The record the role declared and the step returned (ADR-0042):
     # ``{"kind": ..., "fields": {...}}``; None for a role that declares none.
     record: dict[str, Any] | None = None
+    # True when Foreman refused this run's verdict and asked again (an
+    # approval of a diff it had not read): the run's outcome still says what
+    # the agent answered, but the verdict is not a review that counts.
+    verdict_refused: bool = False
     prompt_text: str | None = None
     cost_usd: float = 0.0
     # The backend's running total for the run's session when the run ended.

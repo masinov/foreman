@@ -176,9 +176,17 @@ A long `message` (`progress`, `blocker`), `description` or `criteria`
 (`[cut at 20000 characters]`), and the signal is read: a long blocker still
 blocks and a long task is still filed. `criteria` may be a list of texts,
 joined into lines; any other wrong type is invalid. The size check is on the
-decoded fields; the raw line has only a loose bound, six times the sum of a
-finding's field limits, so text that JSON escapes (six characters for one
-non-ASCII character) is not refused. *A bad signal never fails a step*
+decoded fields (ADR-0045 rule 10). The raw line is bounded only against
+memory, at 8 MB (`MAX_SIGNAL_CHARACTERS`), so text JSON escapes (up to twelve
+characters for one emoji) is never refused for its raw length. A line past it
+is not read: its `"type"` is looked for at its start and end, a `blocker` blocks
+the task ("a blocker too large to read"), and any other signal is invalid with
+its type when it can be seen. A signal over lines keeps a running brace depth
+and checks its size as each line is added (`_take_signal`), so an unclosed one
+is read in linear time. Cut `criteria` are cut at a line break, with the note
+as a line after the last criterion (a bullet of its own when the lines are
+bulleted). A review finding's text is read to 100,000 characters when it is
+collected (`MAX_REVIEW_TEXT_CHARACTERS`). *A bad signal never fails a step*
 (FOR-143, rule 2, every signal type): any error in reading or checking one
 (a number with too many digits, nesting too deep, a line over that bound,
 a field that is not text) is `signal.invalid`. Only a signal's
@@ -222,10 +230,18 @@ a signal (or a verdict) is replaced with U+FFFD as it is parsed
   why it was not checked. Only an absolute path reads the settings: a
   relative path is stored as written, and one through
   `.foreman/worktrees/<key>/` (when the settings validate) is stored
-  relative to that worktree. A path that is only the repository's own
-  folder (`.`, `./`, `a/..`, `.:12`) is no path: it is not stored, it is
-  outside the repository, and its key is its own, not the key of a report
-  with no path. This applies to every surface.
+  relative to that worktree (through the default root `.foreman/worktrees`
+  when the settings do not validate). `classify_path` says what a path
+  names: inside, outside, no path, or the repository's own folder. A path that
+  is only a line number (`:12`, `:`, `./:12`, `:L3`) is no path. The
+  repository's own folder (`.`, `./`, `a/..`, `.:12`, the project's folder, a
+  task's worktree folder itself written either way) is not stored as a path,
+  and the detail calls it "the repository's own folder"; its key
+  (`OWN_FOLDER_KEY`, `//(the repository's own folder)`) is its own, not that of
+  a report with no path, and no file can have it (a file named `(outside)` is a
+  file). This applies to every surface. `foreman finding collect` with the key
+  of a deleted task that two projects have rows for asks which project
+  (`--project`); a retry for a deleted task says its reviews went with it.
 - *Seen again.* The signal's digest (task key, step, role and its fields) is
   kept on the finding's event; the same digest again lands on nothing new, so
   a resumed stream or a retried step is one finding. The same defect from
@@ -233,24 +249,29 @@ a signal (or a verdict) is replaced with U+FFFD as it is parsed
 
 **A review, at the merge.** A trigger on `events` writes a waiting
 `review_collections` row (project, task key) with the task's first
-`engine.merge` since migration 42, in the merge event's transaction; merges
-before it are not collected, a task marked done by hand has none, and reviews
-after the first merge are never collected (once per task). Right after the
+`engine.merge` since migration 42, in the merge event's transaction. Once per
+task: a task with any other merge in `task_merges` (also one from before the
+upgrade, migration 43) gets no row; a task marked done by hand has none. Right after the
 merge step, `ReviewFindings.collect` (`foreman/engine/review_findings.py`)
 runs `collect_review_findings` (ADR-0045 section 2, rules 1 to 5 of
 2026-11-30):
 
-- *Which verdicts* (`collectable_verdicts`, rule 3). For each review step, its
-  last approving verdict, and only when it was recorded after the last
-  completed run of a step that works on the branch and gives no verdict
-  (develop, plan: an agent's step that is not a review). An approval from
-  before the work was redone is dropped, even when its step did not run again.
-  Foreman's own steps (bringing the branch up to date, tests, gates, the
-  merge) drop nothing; a work step that changed nothing still drops it.
+- *Which verdicts* (`collectable_verdicts`, the amendment of 2026-11-30). For
+  each review step, its last approving verdict that Foreman accepted, from
+  before the task's merge. A later deny, steer or escalation does not cancel
+  it, and nothing asks whether the work changed afterwards: an outdated
+  finding costs one decline, and a dropped one is lost. A verdict Foreman
+  refused and asked again about (an approval of a cut diff, unread) has
+  `runs.verdict_refused` set in the write that completed the run, so it never
+  counts and replaces no accepted one; runs from before count as accepted. An
+  S1 or S2 in a deny that a custom workflow overrules is not collected (the
+  shipped workflows send those back).
 - *Every item.* Each S3 and S4 finding of those verdicts is reported
-  (`source = review`, the reviewer's role, its run and commit). Its title is
-  its first line that shows once a bullet or number is taken off, or "A review
-  finding with no title"; text past a limit is cut with a note; lone
+  (`source = review`, the reviewer's role, its run and the commit that review
+  read: `finding show` says "Reviewed commit", and the API gives
+  `found_at.reviewed_commit`). Its title is
+  its first line that shows once every leading bullet and number (`- 1. `) is
+  taken off, or "A review finding with no title"; text past a limit is cut with a note; lone
   surrogates are replaced. One odd item never loses the others.
 - *One write* (rule 4). The findings, setting `collected_at` (conditional) and
   the Activity line `engine.review_findings_collected` are one transaction. A
@@ -265,7 +286,8 @@ So:
 
 *A failure never touches the merge* (rule 1). Every read and write of the
 collecting is guarded; an error rolls it back, and `failed_at`, `error` and
-the line `engine.review_findings_failed` (with the command to retry) are
+the line `engine.review_findings_failed` (with the command to retry, naming
+`--project`) are
 written in one transaction. If that write fails too, the row stays waiting
 and the next start tries again. At a start, one task's error never stops the
 others or the rest of the maintenance pass. Until a row is collected,
@@ -279,7 +301,14 @@ records who (`collected_by`; `failed_at` stays as history), the line says
 "retried by", and a collected row or a task with no merge to collect is
 refused, so nothing is collected twice. The row outlives its task, so the key
 of a deleted task is accepted when a row exists for it (the CLI also takes
-`--project`); a key no row names is not found.
+`--project`); a key no row names is not found. A retry that fails is answered
+with its reason (the API's `action_failed`, the command's message) and changes
+nothing.
+
+*Text from an agent* is cleaned as it comes in, without recursion: the final
+message before it is read, each event of the stream before it is saved. A lone
+surrogate becomes U+FFFD, and JSON nested too deep to read is a record that is
+not valid, asked for again, for every kind of record.
 
 ## Commands
 
@@ -295,6 +324,11 @@ foreman finding duplicate <finding> --of <finding> [--json]
 foreman finding severity <finding> S1..S4 [--json]
 foreman finding undo <finding> [--json]
 foreman finding collect <task> [--project P] [--json]
+foreman finding escape <finding> [--introduced-by TASK] [--missed-by WHO] \
+    [--missing-check TEXT] [--clear FIELD ...] [--json]
+foreman finding check <finding> (--path P --task TASK | --note TEXT | --clear) [--json]
+foreman finding escapes <project> [--json]
+foreman finding reviews <project> <task> [--json]
 ```
 
 A finding is named by its id or its key; `--project` picks the project when
@@ -332,6 +366,18 @@ first), except accepting a finding that is open again.
 `foreman backlog list` names the findings a task fixes, and `foreman task
 show` lists them with their states.
 
+## Escapes
+
+How to record, close and read escapes is in the MANUAL ("Escapes: recording,
+closing and reading them"). In short: `finding.introduced_by` is a task key,
+and `domain/escapes.py` works out, from every merge of that task in
+`task_merges`, the state of its review collecting and the reviews that saw the
+finding, whether the finding is an escape (`escape_status`) and when it is
+closed (`escape_progress`); nothing of it is stored but what a person said
+(`introduced_by`, `missed_by`, `missing_check`, how the check was added). The
+git check is `repo/escape_checks.py`. Events: `finding.escape_set`,
+`finding.check_added`, `finding.check_cleared`.
+
 ## API
 
 The same operations, under the dashboard's credential (a project API token is
@@ -346,6 +392,16 @@ refused, ADR-0013, ADR-0017; errors use ADR-0019's envelope):
 - `POST /api/v1/projects/{id}/findings/{finding}/duplicate` `{of}`
 - `POST /api/v1/projects/{id}/findings/{finding}/severity` `{severity}`
 - `POST /api/v1/projects/{id}/findings/{finding}/undo`
+- `GET /api/v1/projects/{id}/findings/escapes`: the escape log, open first
+- `GET /api/v1/projects/{id}/findings/reviews/{task}`: every finding of every review of a task
+- `POST /api/v1/projects/{id}/findings/{finding}/escape` `{introduced_by, missed_by, missing_check, clear: [...]}`:
+  answers with the finding, `notes` and `reviews_of_introducing_task`
+- `POST /api/v1/projects/{id}/findings/{finding}/check` `{path, task}` (verified) or `{note}` (a person's word)
+- `POST /api/v1/projects/{id}/findings/{finding}/check/clear`
+
+`POST /findings` also takes `introduced_by`, `missed_by` and `missing_check`.
+Every finding carries an `escape` block (what a person said, `kind`, `reason`,
+`closed`, `waits_for`, `check`).
 
 Each body may carry `requested_by`. A task's payload (`GET /tasks/{id}`) and
 each backlog row carry `findings`: the findings accepted into it, with their

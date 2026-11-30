@@ -18,7 +18,9 @@ from ..schemas import (
     FindingAccept,
     FindingCollect,
     FindingDecline,
+    FindingCheck,
     FindingDuplicate,
+    FindingEscape,
     FindingReport,
     FindingSeverity,
     RequestedBy,
@@ -68,8 +70,23 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 found_run_id=body.run_id,
                 found_commit=body.commit,
                 requested_by=body.requested_by,
+                introduced_by=body.introduced_by,
+                missed_by=body.missed_by,
+                missing_check=body.missing_check,
             )
         )
+
+    @router.get("/projects/{project_id}/findings/escapes")
+    def list_escapes(project_id: str) -> dict[str, Any]:
+        """The escape log: open escapes first, with what each still waits for."""
+
+        return with_api(lambda api: api.findings.escapes(project_id))
+
+    @router.get("/projects/{project_id}/findings/reviews/{task}")
+    def reviews_of_task(project_id: str, task: str) -> dict[str, Any]:
+        """Every finding of every review of a task, at every severity."""
+
+        return with_api(lambda api: api.findings.task_reviews(project_id, task))
 
     @router.post("/projects/{project_id}/findings/accept")
     def accept_findings(
@@ -108,6 +125,47 @@ def build_router(ctx: ApiContext) -> APIRouter:
         return with_api(
             lambda api: api.findings.decline_finding(
                 project_id, finding, reason=body.reason, requested_by=body.requested_by
+            )
+        )
+
+    @router.post("/projects/{project_id}/findings/{finding}/escape")
+    def set_escape(
+        project_id: str, finding: str, body: FindingEscape = Depends(body_as(FindingEscape))
+    ) -> dict[str, Any]:
+        return with_api(
+            lambda api: api.findings.set_escape(
+                project_id,
+                finding,
+                introduced_by=body.introduced_by,
+                missed_by=body.missed_by,
+                missing_check=body.missing_check,
+                clear=body.clear,
+                requested_by=body.requested_by,
+            )
+        )
+
+    @router.post("/projects/{project_id}/findings/{finding}/check")
+    def record_check(
+        project_id: str, finding: str, body: FindingCheck = Depends(body_as(FindingCheck))
+    ) -> dict[str, Any]:
+        return with_api(
+            lambda api: api.findings.record_check_added(
+                project_id,
+                finding,
+                path=body.path,
+                task=body.task,
+                note=body.note,
+                requested_by=body.requested_by,
+            )
+        )
+
+    @router.post("/projects/{project_id}/findings/{finding}/check/clear")
+    def clear_check(
+        project_id: str, finding: str, body: RequestedBy = Depends(body_as(RequestedBy))
+    ) -> dict[str, Any]:
+        return with_api(
+            lambda api: api.findings.clear_check_added(
+                project_id, finding, requested_by=body.requested_by
             )
         )
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -64,17 +65,13 @@ def extract_signal_events(
             index += 1
             continue
 
-        payload_text = stripped[len(SIGNAL_PREFIX):].strip()
-        consumed = 1
-        # Pretty-printed JSON: keep consuming lines while braces are open.
-        while _brace_depth(payload_text) > 0 and consumed < _MAX_SIGNAL_LINES:
-            next_index = index + consumed
-            if next_index >= len(lines):
-                break
-            payload_text += "\n" + lines[next_index].strip()
-            consumed += 1
-
-        events.append(_parse_signal_payload(payload_text, timestamp=timestamp))
+        payload_text, consumed, too_large = _take_signal(
+            stripped[len(SIGNAL_PREFIX):].strip(), lines, index + 1
+        )
+        if too_large:
+            events.append(_too_large_event(payload_text, timestamp))
+        else:
+            events.append(_parse_signal_payload(payload_text, timestamp=timestamp))
         index += consumed
 
     cleaned_text = "\n".join(cleaned_lines).strip()
@@ -84,39 +81,105 @@ def extract_signal_events(
 _MAX_SIGNAL_LINES = 40
 
 
-def _brace_depth(text: str) -> int:
-    """Return the net depth of unclosed braces, ignoring quoted strings."""
+class _Braces:
+    """The running depth of unclosed braces and brackets, ignoring quoted strings.
 
-    depth = 0
-    in_string = False
-    escaped = False
-    for char in text:
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
+    Text is fed line by line and each character is looked at once, so reading
+    a signal takes time linear in its length. A line with no quote in it,
+    outside a string, is counted without a loop.
+    """
+
+    __slots__ = ("depth", "in_string", "escaped")
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.in_string = False
+        self.escaped = False
+
+    def feed(self, text: str) -> None:
+        if not self.in_string and '"' not in text:
+            self.depth += text.count("{") + text.count("[") - text.count("}") - text.count("]")
+            return
+        for char in text:
+            if self.in_string:
+                if self.escaped:
+                    self.escaped = False
+                elif char == "\\":
+                    self.escaped = True
+                elif char == '"':
+                    self.in_string = False
             elif char == '"':
-                in_string = False
-            continue
-        if char == '"':
-            in_string = True
-        elif char in "{[":
-            depth += 1
-        elif char in "}]":
-            depth -= 1
-    return depth
+                self.in_string = True
+            elif char in "{[":
+                self.depth += 1
+            elif char in "}]":
+                self.depth -= 1
 
 
-#: The longest a finding's text fields may be together, each at its limit.
-_FINDING_TEXT_CHARACTERS = sum(
-    FIELD_LIMITS[name] for name in ("title", "path", "detail", "evidence")
-) + 100
-#: The longest a signal's raw line may be, in characters: a loose bound of six
-#: times what a finding's fields may hold, since JSON may write one character
-#: as six (``\\u4e2d``). It only keeps a huge number or very deep nesting from
-#: being read at all; the size of each field is checked after it is decoded.
-MAX_SIGNAL_CHARACTERS = 6 * _FINDING_TEXT_CHARACTERS
+def _take_signal(first: str, lines: list[str], next_index: int) -> tuple[str, int, bool]:
+    """A signal's text, how many lines it took, and whether it passed the memory bound.
+
+    Pretty-printed JSON goes on over lines while braces are open (at most
+    ``_MAX_SIGNAL_LINES``). The size is checked as each line is added: once
+    the text is past ``MAX_SIGNAL_CHARACTERS`` no more is taken.
+    """
+
+    braces = _Braces()
+    braces.feed(first)
+    pieces = [first]
+    size = len(first)
+    consumed = 1
+    while (
+        braces.depth > 0
+        and size <= MAX_SIGNAL_CHARACTERS
+        and consumed < _MAX_SIGNAL_LINES
+        and next_index + consumed - 1 < len(lines)
+    ):
+        line = lines[next_index + consumed - 1].strip()
+        braces.feed(line)
+        pieces.append(line)
+        size += len(line) + 1
+        consumed += 1
+    text = "\n".join(pieces)
+    return text, consumed, size > MAX_SIGNAL_CHARACTERS
+
+
+#: How much at the start and at the end of a signal too large to read is looked at for its type.
+_SEEN_WITHIN = 65_536
+_SEEN_TYPE = re.compile(r'"type"\s*:\s*"([A-Za-z_]{1,50})"')
+
+
+def _too_large_event(text: str, timestamp: str | None) -> AgentEvent:
+    """What a line past the memory bound is: a blocker still blocks, any other is invalid.
+
+    The text is not read as JSON; its ``"type"`` is looked for at its start
+    and its end (``_SEEN_WITHIN``). A blocker too large to read blocks the task
+    (the agent said it could not go on), and any other signal is recorded as
+    invalid, with its type when it can be seen.
+    """
+
+    reason = f"the signal is longer than {MAX_SIGNAL_CHARACTERS} characters"
+    match = _SEEN_TYPE.search(text, 0, _SEEN_WITHIN) or _SEEN_TYPE.search(
+        text, max(0, len(text) - _SEEN_WITHIN)
+    )
+    seen = match.group(1) if match else None
+    if seen == "blocker":
+        return _event(
+            SIGNAL_BLOCKER,
+            {"message": f"a blocker too large to read ({reason}); the task is blocked"},
+            timestamp,
+        )
+    if seen is not None:
+        return _rejected(_SIGNAL_TYPES.get(seen, f"signal.{seen}"), reason, timestamp)
+    return _invalid_event(text, timestamp, reason)
+
+
+#: The longest a signal's raw line may be, in characters. It is a bound
+#: against memory only, far above what any field allows (a finding's fields
+#: come to at most about 41,000 characters, and JSON may write one of them as
+#: twelve): the size of each field is checked after it is decoded. A signal
+#: past it is not read as JSON (``_too_large_event``).
+MAX_SIGNAL_CHARACTERS = 8 * 1024 * 1024
 #: The longest a recorded reason, and what is kept of a signal that could not
 #: be read, may be (ADR-0045 section 2, rule 2 of FOR-143).
 MAX_REASON_CHARACTERS = 500
@@ -177,6 +240,30 @@ def _cut_with_note(text: str, limit: int) -> str:
     return text[: limit - len(note)].rstrip() + note
 
 
+_ITEM_START = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+
+
+def _cut_lines_with_note(text: str, limit: int) -> str:
+    """Lines of text (criteria) cut to ``limit`` characters at a line break.
+
+    The note is a line of its own after the last whole line, a bullet of its
+    own when the lines are bulleted, so it is never inside the last item.
+    Text with no line break within the limit is cut where it is.
+    """
+
+    if len(text) <= limit:
+        return text
+    bulleted = any(_ITEM_START.match(line) for line in text.splitlines())
+    tail = f"\n{'- ' if bulleted else ''}[cut at {limit} characters]"
+    room = limit - len(tail)
+    head = text[:room]
+    if text[room : room + 1] != "\n":
+        at = head.rfind("\n")
+        if at > 0:
+            head = head[:at]
+    return head.rstrip() + tail
+
+
 def _parse_signal_payload(
     payload_text: str,
     *,
@@ -198,13 +285,6 @@ def _parse_signal_payload(
 
 
 def _read_signal(payload_text: str, *, timestamp: str | None) -> AgentEvent:
-    if len(payload_text) > MAX_SIGNAL_CHARACTERS:
-        return _invalid_event(
-            payload_text,
-            timestamp,
-            f"the signal is {len(payload_text)} characters long; the limit is "
-            f"{MAX_SIGNAL_CHARACTERS}",
-        )
     try:
         payload = json.loads(payload_text)
     except json.JSONDecodeError:
@@ -246,7 +326,11 @@ def _read_signal(payload_text: str, *, timestamp: str | None) -> AgentEvent:
                     f"the limit is {field.limit}",
                     timestamp,
                 )
-            value = _cut_with_note(value, field.limit)
+            value = (
+                _cut_lines_with_note(value, field.limit)
+                if field.lines
+                else _cut_with_note(value, field.limit)
+            )
         kept[name] = clean_incoming(value)
     error = _VALIDATORS[signal_type](kept)
     if error:
@@ -262,7 +346,7 @@ def _event(event_type: str, payload: dict[str, Any], timestamp: str | None) -> A
 
 def _invalid_event(raw: str, timestamp: str | None, reason: str) -> AgentEvent:
     payload = {
-        "raw": _cut(without_lone_surrogates(raw), MAX_KEPT_CHARACTERS),
+        "raw": _cut(without_lone_surrogates(raw[: MAX_KEPT_CHARACTERS + 1]), MAX_KEPT_CHARACTERS),
         "reason": _cut(reason, MAX_REASON_CHARACTERS),
     }
     return _event(SIGNAL_INVALID, payload, timestamp)

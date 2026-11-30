@@ -222,3 +222,60 @@ def unreadable_route_block(store: ForemanStore, task: Task) -> Mapping[str, obje
     if latest.get("step") != task.workflow_current_step or not reason or not (task.blocked_reason or "").startswith(reason):
         return None
     return latest
+
+
+#: The events a project limit, or a step with no model left, blocks a task with.
+LIMIT_BLOCK_EVENTS = (
+    "workflow.loop_limit",
+    "gate.cost_exceeded",
+    "gate.time_exceeded",
+    "workflow.models_exhausted",
+)
+
+
+def limit_block(store: ForemanStore, task: Task) -> bool:
+    """Whether the task is blocked by a project limit or for lack of a model.
+
+    Told by the block itself: the latest run is the system run that recorded
+    the block, and it holds one of the limit events. Such a block keeps the
+    step the task was about to run and the text it carried (the engine's
+    ``_block_at_step``), so unblocking carries on from there, not from the
+    start.
+    """
+
+    if task.status != "blocked" or not task.workflow_current_step:
+        return False
+    latest = store.get_latest_run(task.id)
+    if latest is None:
+        return False
+    return any(
+        event.run_id == latest.id
+        for kind in LIMIT_BLOCK_EVENTS
+        if (event := store.latest_task_event(task.id, kind)) is not None
+    )
+
+
+#: The event a task's block carries when the time limit stopped a step that
+#: changed nothing on the branch (a review).
+STEP_TIMED_OUT_EVENT = "workflow.step_timed_out"
+
+
+def timed_out_step_block(store: ForemanStore, task: Task) -> str | None:
+    """The step the time limit stopped and that Unblock runs again, or None.
+
+    Told by the block itself, as for a cap: the latest ``step_timed_out``
+    event names the step the task is parked at and the reason it is blocked
+    with. The step changed nothing on the branch, so unblocking resumes at it
+    and repeats no earlier step.
+    """
+
+    if task.status != "blocked" or not task.workflow_current_step:
+        return None
+    events = [e for e in store.list_events(task_id=task.id) if e.event_type == STEP_TIMED_OUT_EVENT]
+    if not events:
+        return None
+    latest = events[-1].payload
+    reason = str(latest.get("reason") or "")
+    if latest.get("step") != task.workflow_current_step or not reason or not (task.blocked_reason or "").startswith(reason):
+        return None
+    return task.workflow_current_step

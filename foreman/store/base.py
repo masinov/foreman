@@ -237,7 +237,14 @@ class StoreBase:
             raise
         else:
             if commit:
-                connection.commit()
+                try:
+                    connection.commit()
+                except BaseException:
+                    # A commit that fails (a full disk) leaves the transaction
+                    # open: what it held must not be committed by a later
+                    # write, beside a record that it failed.
+                    connection.rollback()
+                    raise
             else:
                 connection.rollback()
         finally:

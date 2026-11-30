@@ -55,6 +55,29 @@ def _reads_words(row: dict[str, Any]) -> str:
     return text
 
 
+def escape_lines(escapes: dict[str, Any]) -> list[str]:
+    """Escapes (ADR-0045 section 5): one line when a project has none."""
+
+    if not escapes["total"] and not escapes["undetermined"]:
+        return ["Escapes: none recorded"]
+    share = escapes["share_of_merged_tasks"]
+    head = (
+        f"Escapes: {escapes['total']} ({escapes['open']} open, {escapes['closed']} closed), "
+        f"in {escapes['tasks_with_an_escape']} of {escapes['merged_tasks']} merged tasks"
+        + (f" ({round(100 * share)}%)" if share is not None else "")
+    )
+    if escapes["undetermined"]:
+        head += f"; {escapes['undetermined']} cannot be told yet (a review's findings are not collected)"
+    lines = [head]
+    detail = _named_counts(escapes["by_missed_by"], ids=True)
+    if escapes["missed_by_not_named"]:
+        detail = ", ".join(filter(None, [detail, f"not named {escapes['missed_by_not_named']}"]))
+    lines.append(f"  Missed by: {detail or '-'}")
+    lines.append(f"  Built by: {_named_counts(escapes['by_built_role'], ids=True) or '-'}")
+    lines.append(f"  Reviewed by: {_named_counts(escapes['by_reviewed_role'], ids=True) or '-'}")
+    return lines
+
+
 def outcome_lines(numbers: dict[str, Any]) -> list[str]:
     """The outcome numbers in plain lines, for a terminal."""
 
@@ -101,6 +124,7 @@ def outcome_lines(numbers: dict[str, Any]) -> list[str]:
         lines.append(f"Tokens per merged task: {' | '.join(per_task_tokens)}")
     minutes = numbers["median_minutes_to_merge"]
     lines.append(f"Time to merge: median {minutes} min" if minutes is not None else "Time to merge: -")
+    lines.extend(escape_lines(numbers["escapes"]))
     lines.append("By role and model:")
     rows = numbers["by_role_and_model"]
     if not rows:

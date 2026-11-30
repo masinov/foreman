@@ -144,7 +144,8 @@ decisions, built in FOR-142):*
    a task with no merge to collect is refused. The failure's Activity line
    names the command. Until a row is collected, retention keeps the task's
    runs, whose verdicts the collecting reads.
-3. **Only reviews of the final work count.** For each review step, its last
+3. **Only reviews of the final work count.** *Replaced 2026-11-30 by the
+   amendment below (FOR-148).* For each review step, its last
    approving verdict is taken, and only when it was recorded after the last
    completed run of a step that works on the branch and gives no verdict (an
    agent's step that is not a review: develop, plan). An approval from before
@@ -167,8 +168,50 @@ decisions, built in FOR-142):*
 5. **Collect before pruning.** At an engine start, waiting collectings are
    handled before retention runs.
 
-Reviews after a task's first recorded merge are not collected: collecting is
-once per task (a second merge, a reopened task's new reviews, add nothing).
+Collecting is once per task, and one rule says it: a task with any merge in
+`task_merges` before the one being collected is not collected. That includes
+a merge recorded before collecting existed, so a task merged before the
+upgrade and merged again after it adds nothing (a second merge, a reopened
+task's new reviews, add nothing either).
+
+*Amended 2026-11-30 (which reviews count, made simple; Claude's decisions,
+built in FOR-148; it replaces rule 3 above):*
+
+- **For each review step, Foreman collects the last approving verdict that it
+  accepted, from before the task's merge.** Nothing else is asked. A later
+  deny, steer or escalation does not cancel the approval, and nobody asks
+  whether the work changed after it. Deciding from the runs which steps were
+  work was a guess, and it dropped valid reviews: a reviewer role that
+  returns no record, and a later stage of a workflow. An outdated finding
+  costs a person one decline; a dropped one is lost. The code that made the
+  decision (`is_branch_work` and what only it used) is gone.
+- **Each finding keeps the commit its review read** (the branch's head when
+  the verdict's run ended, `found_commit`), which can be an earlier commit
+  than the one that merged. `foreman finding show` prints it as "Reviewed
+  commit", and the API gives it as `found_at.reviewed_commit` (beside
+  `commit`) for a finding a review made.
+- **Only a verdict Foreman accepted counts.** When Foreman refuses a verdict
+  and asks again (an approval of a cut diff the reviewer did not read), the
+  run still says `approve`, so the refusal is saved on the run
+  (`runs.verdict_refused`), in the same write that completes it, since events
+  can be pruned. A refused verdict is not collected and does not replace an
+  accepted one of its step. Runs saved before count as accepted (migration
+  43).
+- **Findings of a verdict that was overruled are not collected.** An S1 or S2
+  in a deny, steer or escalation is not collected, even when a custom
+  workflow goes on to the merge despite it. In the shipped workflows those
+  findings are sent back to the developer and fixed, so nothing is lost.
+- **Text from an agent is cleaned without recursion, and all of it.**
+  Cleaning never raises: JSON nested too deep for Python is a record that is
+  not valid (asked for again, for every kind of record), never a failure of
+  the run. The agent's final message is cleaned before it is read, and every
+  event of its stream before it is saved, so half of an escaped emoji in a
+  verdict's own words (`DENY: ... \ud83d`) no longer fails the task.
+- **Smaller:** a title loses all its leading bullets and numbers (`- 1. `) as
+  long as something visible is left; the retry command a failure's line
+  suggests names the project (`foreman finding collect FOR-7 --project p1`);
+  a retry that fails answers with its reason and says nothing was changed,
+  through the API and the command line.
 
 Other systems (intake) come later, with trust per token (FOR-84). Reviews
 merged before this lands are not collected; they are the triage agent's first
@@ -332,6 +375,16 @@ Claude's decisions; rule 4 replaces FOR-129's rule F):*
   refused and recorded, and the step carries on. This and the same
   exact-repeat rule for `task_created` are FOR-83. Findings collected from
   reviews do not count towards it.
+  *Built in FOR-83.* The count is by the task's key, from what is kept for
+  good: agent findings from their `finding.reported` events (source `agent`,
+  carrying a signal's digest, by `found_task_key`) and tasks from the table
+  `agent_task_filings`, written in the filing's own transaction, because the
+  `engine.*` events are prunable and a filed task can be deleted. The limit
+  is checked in the transaction that would write the filing, after the replay
+  (digest) and repeat checks. A `task_created` repeats a task of the project
+  that is filed, open, planned, in progress, blocked or declined, by the title
+  evened out as findings' are; a done or cancelled one is not repeated. A
+  refused signal is recorded as `signal.rejected` with its digest, once.
 
 *Amended 2026-11-30 (rules 7 to 9, from the review of FOR-130; Claude's
 decisions, built in FOR-143. They are that task's rules 1, 3 and 4):*
@@ -344,7 +397,8 @@ decisions, built in FOR-143. They are that task's rules 1, 3 and 4):*
   the key is the title's own, so a person's or an agent's report of the same
   line matches it. A path outside the repository is stored only in the
   detail, but it counts in the key, evened out as paths are; it never
-  matches no path or a path inside. *Why:* the first build keyed a review
+  matches no path or a path inside. The repository's own folder has the key
+  `//(the repository's own folder)` (rule 11). *Why:* the first build keyed a review
   finding on its first line alone and dropped an outside path before making
   the key, so different findings became sightings, even on a declined one
   (rule 2: when unclear, two findings). No database had findings yet, so
@@ -358,14 +412,46 @@ decisions, built in FOR-143. They are that task's rules 1, 3 and 4):*
   and sandbox clones are the repository. A folder may be gone by the time
   its report is read, so the disk decides only where it can (a worktree
   still there is ours when git links it to this repository); otherwise its
-  name does (the project's key prefix, or one of its tasks' keys). Another
-  project's folder is outside. A path is normalised before it is checked
+  name does: the key of one of the project's tasks, or a key in its merges,
+  never a name that only has the project's key prefix (corrected 2026-11-30,
+  FOR-155). Another project's folder is outside. A path is normalised before it is checked
   and before it is stored: `//` never makes it absolute, and no stored path
   is absolute or leaves the repository. The note an outside path leaves in
   the detail counts towards the detail's limit. A project setting that does
-  not validate never stops a report: one with no path reads no settings,
-  and one with a path keeps the path in its detail and says why it was not
-  checked.
+  not validate never stops a report. Only an absolute path reads the
+  settings, and it is then kept in the detail with a note that says why it
+  was not checked. A report with no path, and a relative path, read none: a
+  relative path is stored as written, and one through
+  `.foreman/worktrees/<key>/` is stored relative to that worktree, through
+  the project's root when the settings validate and through the default root
+  `.foreman/worktrees` when they do not (corrected 2026-11-30, FOR-155).
+- **10. A signal's size is judged by its decoded fields.** *Amended
+  2026-11-30 (FOR-155; Claude's decision; it replaces FOR-150's bound of six
+  times the field limits).* JSON writes a character outside the basic plane
+  as twelve, so no multiple of the field limits is safe. Each decoded field is
+  checked against its limit (rule on limits above), with the guards on nesting
+  depth and number size. The raw line is bounded only against memory, at 8 MB
+  (`MAX_SIGNAL_CHARACTERS`), far above what the fields allow. Past it, the
+  line is not read as JSON: when `"type"` can be seen (at its start or end) as
+  `blocker`, the task is blocked with "a blocker too large to read"; any
+  other signal is recorded as invalid with its type when it can be seen. A
+  signal that goes over lines keeps a running brace depth, checks its size as
+  each line is added and takes no more lines past the bound, so reading takes
+  linear time. A `criteria` text that is cut is cut at a line break, and its
+  note is a line (a bullet, when the lines are bulleted) after the last whole
+  criterion, never inside one. A review finding's text is read up to a fixed
+  100,000 characters when it is collected (the review keeps all of it).
+- **11. What a reported path names.** *Amended 2026-11-30 (FOR-155;
+  Claude's decision; it settles rule 5 of the review of FOR-150).* A path
+  that is only a line number (`:12`, `:`, `./:12`, `:L3`) has nothing left
+  once the line is removed: it is no path, as no path at all. The repository's
+  own folder (`.`, `./`, `a/..`, `.:12`, the project's folder, and a task's
+  worktree folder itself written relative or absolute) is a folder, not a
+  file: it is not stored as a path, and the detail calls it "the repository's
+  own folder", not "outside the repository". It keeps a key apart from a
+  report with no path, and the key is one no file can have: it starts with
+  two slashes, which no relative path inside the repository does, and a path
+  outside it has runs of `/` made one. A file named `(outside)` is a file.
 - **9. A finding's text in a task is quoted.** A fix task's description
   gives each finding a heading (its key, severity and one-line title) and
   then quotes every line of its title, path, detail and evidence, split at
