@@ -16,8 +16,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from uuid import uuid4
 
@@ -844,16 +843,6 @@ class FindingMutations(MutationBase):
         for name in Finding.__slots__:
             setattr(finding, name, getattr(fresh, name))
         return finding
-
-    @contextmanager
-    def _one_transaction(self) -> Iterator[None]:
-        """One transaction for the whole change, or the one a caller already holds."""
-
-        if getattr(self.store._connection, "_atomic", False):
-            yield
-            return
-        with self.store.atomic():
-            yield
 
     def _finding_event(self, finding: Finding, event_type: str, **payload: object) -> Event:
         """Record a change to a finding, saying who made it and through which surface."""

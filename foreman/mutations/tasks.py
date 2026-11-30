@@ -4,6 +4,8 @@ done and reopen, delete, edit, and guidance for its next step.
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -177,43 +179,46 @@ class TaskMutations(MutationBase):
         return {"accepted_unchecked": {"step": step, "detail": account.reason}}
 
     def _account_step_start_full(self, task: Task) -> StartAccount | None:
-        """Run the checks of a cut-off step's range before its start is dropped.
+        """Run the checks of a cut-off step's range before its start is dropped, and record them.
+
+        See :meth:`_check_step_start`; the result is stored at once.
+        """
+
+        step = task.step_start_step
+        account = self._check_step_start(task)
+        self._record_step_start(task, step, account)
+        # A clean range (only freezes made) is no finding.
+        return account if account is not None and account.reason is not None else None
+
+    def _check_step_start(self, task: Task) -> StartAccount | None:
+        """Run the checks of a cut-off step's range, changing nothing but ``task`` in memory.
 
         A stored step start is never dropped unchecked (ADR-0041 section 5):
-        the write-scope check and the freeze accounting run on the range, what
-        they find is recorded on the task, and the reason is returned. ``None``
-        when the task has no start or the range is clean. ``task`` is changed
-        in place (the start is gone unless a check could not run); the caller
-        saves it and blocks the task with the reason.
+        the write-scope check and the freeze accounting run on the range and
+        what they find is returned. ``None`` when the task has no start or the
+        range is clean. ``task`` is changed in place (the start is gone unless
+        a check could not run); :meth:`_record_step_start` stores it.
         """
 
         if task.step_start_step is None:
             return None
-        step = task.step_start_step
         project = self.store.get_project(task.project_id)
-        account = account_for_step_start(self.store, project, task)
-        if account is None or account.reason is None:
-            if account is not None:
-                self.store.update_task_engine_state(task)
-                for change in account.recorded:
-                    self._audit(
-                        task, change.event_type, step=step, extra={**change.payload, "reason": change.line}
-                    )
-            return None
+        return account_for_step_start(self.store, project, task)
+
+    def _record_step_start(self, task: Task, step: str | None, account: StartAccount | None) -> None:
+        """Store what :meth:`_check_step_start` changed on ``task``, and record what it found."""
+
+        if account is None or step is None:
+            return
         # ``save_task`` does not write the frozen files, the engine's own state does.
         self.store.update_task_engine_state(task)
-        for event_type, payload in account.events:
-            self._audit(
-                task,
-                event_type,
-                step=step,
-                extra={**payload, "detail": account.reason},
-            )
+        if account.reason is not None:
+            for event_type, payload in account.events:
+                self._audit(task, event_type, step=step, extra={**payload, "detail": account.reason})
         for change in account.recorded:
             self._audit(
                 task, change.event_type, step=step, extra={**change.payload, "reason": change.line}
             )
-        return account
 
     def _refuse_unchecked_start(self, task: Task, reason: str, verb: str) -> None:
         """Block the task with what the check of its cut-off step found, and refuse ``verb``."""
@@ -247,15 +252,23 @@ class TaskMutations(MutationBase):
     def _write_scope_block(self, task: Task) -> dict[str, object] | None:
         """The payload of the write-scope violation that blocks a task, or None.
 
-        Told by the block itself: the task's latest ``engine.write_scope_violation``
-        event carries the reason the task is blocked with. A person's block or
-        any other limit is not a write-scope block.
+        Told by the block's events, not by the exact text of its reason (words
+        are added to a reason: what a check found, a git error): the task's
+        latest ``engine.write_scope_violation`` event is the block's when no
+        Unblock came after it and its reason is part of the task's. A person's
+        block or any other limit is not a write-scope block.
         """
 
         if task.status != "blocked" or not task.blocked_reason:
             return None
         event = self.store.latest_task_event(task.id, "engine.write_scope_violation")
-        if event is None or event.payload.get("detail") != task.blocked_reason:
+        if event is None:
+            return None
+        detail = str(event.payload.get("detail") or "")
+        if not detail or detail not in task.blocked_reason:
+            return None
+        later = self.store.latest_task_event(task.id, "human.task_unblocked")
+        if later is not None and (later.timestamp, later.id) > (event.timestamp, event.id):
             return None
         return event.payload
 
@@ -312,19 +325,32 @@ class TaskMutations(MutationBase):
         capped = capped_step_block(self.store, project, task)
         unreadable = unreadable_route_block(self.store, task)
         accepted = self._write_scope_block(task)
-        # The workflow starts over (or the capped step runs again): nothing is
-        # cut off any more, so a later visit starts from its own head. What a
-        # write-scope block named is accepted: the files left loose now are in
-        # the snapshot the next step starts from.
-        account = self._account_step_start_full(task)
+        # Every decision that git can fail is made first, on the task in
+        # memory: an error leaves the task, its step start and its records as
+        # they were, and only the reason says what could not be read. What
+        # the person accepted is used up only by the change made after.
+        before = copy.deepcopy(task)
+
+        def stays_blocked(why: str) -> Task:
+            for field in dataclasses.fields(task):
+                setattr(task, field.name, getattr(before, field.name))
+            task.blocked_reason = with_reason(reason, StartAccount(reason=why))
+            self.store.save_task(task)
+            return self.store.get_task(task.id) or task
+
+        start_step = task.step_start_step
+        account = self._check_step_start(task)
         unchecked: dict[str, object] = {}
         if account is not None and account.unchecked and UNCHECKED_WORDS in (reason or ""):
             # The check could not run before, and could not now: this unblock
             # accepts the range unchecked, as the reason said it would.
-            unchecked = self._accept_unchecked(task, account)
-        elif account is not None:
+            task.clear_step_start()
+            unchecked = {"accepted_unchecked": {"step": start_step, "detail": account.reason}}
+        elif account is not None and account.reason is not None:
             # The checks found something (or could not run): the task stays
-            # blocked, with that added to its reason; unblocking again accepts it.
+            # blocked, with that added to its reason, and it is recorded;
+            # unblocking again accepts it.
+            self._record_step_start(task, start_step, account)
             task.blocked_reason = with_reason(reason, StartAccount(reason=account.reason))
             self.store.save_task(task)
             return self.store.get_task(task.id) or task
@@ -332,18 +358,12 @@ class TaskMutations(MutationBase):
         if capped is not None and unreadable is None and not reset_visits:
             past = self._past_cap(project, task, capped)
             if past.blocked is not None:
-                # Git could not say: the block and the acceptance are kept, and
-                # the step never runs over the acceptance for it.
-                task.blocked_reason = with_reason(reason, StartAccount(reason=past.blocked))
-                self.store.save_task(task)
-                return self.store.get_task(task.id) or task
+                return stays_blocked(past.blocked)
         route_choice: RouteChoice | None = None
         if unreadable is not None:
             resumed, route_choice = self._resume_at_route(project, task, unreadable)
             if resumed is not None:
-                task.blocked_reason = with_reason(reason, StartAccount(reason=resumed))
-                self.store.save_task(task)
-                return self.store.get_task(task.id) or task
+                return stays_blocked(resumed)
         task.status = "todo"
         task.blocked_reason = None
         if unreadable is not None:
@@ -375,45 +395,51 @@ class TaskMutations(MutationBase):
         # A person's decision starts the models over (ADR-0041).
         task.step_failures = {}
         task.completed_at = None
-        self.store.save_task(task)
-        extra: dict[str, object] = dict(unchecked)
-        if resumed_after is not None:
-            extra["resumed_after"] = {
-                "step": resumed_after,
-                "to_step": task.workflow_current_step,
-                "accepted": list(accepted_past),
-            }
-            if past_choice is not None:
+        # Nothing below reads git: the change and its records are one transaction.
+        with self._one_transaction():
+            if start_step is not None:
+                # What the checks found clean (or the freezes they made) and the
+                # start an unchecked range dropped.
+                self._record_step_start(task, start_step, account)
+            self.store.save_task(task)
+            extra: dict[str, object] = dict(unchecked)
+            if resumed_after is not None:
+                extra["resumed_after"] = {
+                    "step": resumed_after,
+                    "to_step": task.workflow_current_step,
+                    "accepted": list(accepted_past),
+                }
+                if past_choice is not None:
+                    # The route chosen now is a line in the Activity, as when the
+                    # engine chooses it after the step.
+                    record_route_taken(
+                        RunRecords(self.store, NotificationDispatcher(self.store)),
+                        task,
+                        resumed_after,
+                        past_choice,
+                    )
+            if accepted is not None:
+                extra["accepted_write_scope"] = {
+                    key: accepted.get(key)
+                    for key in ("step", "role", "kind", "from_sha", "to_sha", "paths", "path_count")
+                }
+            if route_choice is not None and unreadable is not None:
                 # The route chosen now is a line in the Activity, as when the
-                # engine chooses it after the step.
+                # engine chooses it after the step (sprint 70 final review).
                 record_route_taken(
                     RunRecords(self.store, NotificationDispatcher(self.store)),
                     task,
-                    resumed_after,
-                    past_choice,
+                    str(unreadable.get("step")),
+                    route_choice,
                 )
-        if accepted is not None:
-            extra["accepted_write_scope"] = {
-                key: accepted.get(key)
-                for key in ("step", "role", "kind", "from_sha", "to_sha", "paths", "path_count")
-            }
-        if route_choice is not None and unreadable is not None:
-            # The route chosen now is a line in the Activity, as when the
-            # engine chooses it after the step (sprint 70 final review).
-            record_route_taken(
-                RunRecords(self.store, NotificationDispatcher(self.store)),
+            self._audit(
                 task,
-                str(unreadable.get("step")),
-                route_choice,
+                "human.task_unblocked",
+                step="unblock",
+                from_status="blocked",
+                reason=reason,
+                **extra,
             )
-        self._audit(
-            task,
-            "human.task_unblocked",
-            step="unblock",
-            from_status="blocked",
-            reason=reason,
-            **extra,
-        )
         return task
 
     def _past_cap(self, project: Any, task: Task, capped: str) -> PastCap:
