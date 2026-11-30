@@ -15,6 +15,25 @@ from ..store import ForemanStore
 from .errors import LeaseLostError, OrchestratorError, TaskCancelledError
 
 
+#: What a person edits and the engine never writes.
+EDITED_FIELDS = (
+    "title",
+    "description",
+    "acceptance_criteria",
+    "rests_on",
+    "task_type",
+    "labels",
+    "priority",
+    "order_index",
+    "depends_on_task_ids",
+    "executor_overrides",
+    "sprint_id",
+)
+#: A person's acceptance of a change to frozen files is written to the store
+#: alone; the engine's next save must not write it over.
+STORED_ACCEPTANCE_FIELDS = ("frozen", "frozen_read")
+
+
 class TaskWrites:
     """The engine's writes to tasks in one store.
 
@@ -69,22 +88,20 @@ class TaskWrites:
         fresh = self.store.get_task(task.id)
         if fresh is None:
             raise OrchestratorError(f"Task {task.id!r} disappeared during execution.")
-        for name in (
-            "title",
-            "description",
-            "acceptance_criteria",
-            "rests_on",
-            "task_type",
-            "labels",
-            "priority",
-            "order_index",
-            "depends_on_task_ids",
-            "executor_overrides",
-            "sprint_id",
-            # A person's acceptance of a change to frozen files is written to
-            # the store alone; the engine's next save must not write it over.
-            "frozen",
-            "frozen_read",
-        ):
+        for name in (*EDITED_FIELDS, *STORED_ACCEPTANCE_FIELDS):
             setattr(task, name, getattr(fresh, name))
         return fresh
+
+    def adopt_edits(self, task: Task) -> None:
+        """Refresh only the fields a person edits (labels among them), in place.
+
+        For the moment a route is chosen: the engine never writes these, so
+        nothing it set is overwritten, and what it holds in memory (a freeze it
+        has not saved yet) is left as it is.
+        """
+
+        fresh = self.store.get_task(task.id)
+        if fresh is None:
+            raise OrchestratorError(f"Task {task.id!r} disappeared during execution.")
+        for name in EDITED_FIELDS:
+            setattr(task, name, getattr(fresh, name))

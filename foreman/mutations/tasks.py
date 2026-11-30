@@ -311,12 +311,12 @@ class TaskMutations(MutationBase):
             raise MutationError(f"Task {task.id} is not blocked.")
         project = self.store.get_project(task.project_id)
         gates = resolve_gate_steps(self.store, project)
-        if blocked_kind(task, gates) == "gate":
+        if blocked_kind(task, gates, self.store) == "gate":
             raise MutationError(
                 f"Task {task.id} is paused at a workflow gate; use `foreman approve` "
                 "or `foreman deny` instead."
             )
-        if blocked_kind(task, gates) == "question":
+        if blocked_kind(task, gates, self.store) == "question":
             raise MutationError(
                 f"Task {task.id} waits for an answer to a question; use "
                 "`foreman task answer` instead."

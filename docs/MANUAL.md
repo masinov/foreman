@@ -353,7 +353,10 @@ setting edits no task: it keeps the label, and the task page shows it as
 "(unknown)" in the muted `Labels:` line under its title. The dashboard API
 returns `labels` and `unknown_labels` on a task and takes `labels` (the whole
 list) when a task is created, filed or edited. Routes read them as the fact
-`label:<name>` (ADR-0041 section 1).
+`label:<name>` (ADR-0041 section 1). A label a person adds
+or removes while a step runs reaches the route after that step: the engine reads
+a task's labels again, with the other fields a person edits, just before it
+chooses the route.
 
 **When a document it rests on changes.** A merge that changes a document that a
 task in triage, todo, in progress or blocked rests on (in a sprint or in the
@@ -2250,6 +2253,18 @@ The kind is derived, not stored: the task's persisted `workflow_current_step`
 is looked up in the project's workflow, and a step run by
 `_builtin:human_gate` is a gate. A persisted step alone is not enough, because
 the engine also persists a resume point when it blocks a task after a failure.
+**A block by a limit is the engine's, wherever the task stands.** A task stopped
+by a project limit (the step's visits, the task's or the sprint's cost, the
+task's time) or for lack of a model, whose resume point is a human gate step
+(a task resumed at `merge_approval` over its cost limit, or one whose review
+pushed the cost over just before the gate), is an `engine` block, not a `gate`:
+the gate never ran, and Approve is not the way on. Needs you shows it as
+"Unblock", and the task page names the limit. Unblock puts the task back at the
+gate once the limit allows (raise it first, or the task is blocked again); the
+gate then decides as it would have, and a gate that waits for a person is a
+`gate` block from then on. The block is told by its own record: the latest run
+holds the limit event.
+
 A `question` is a task whose blocked reason is the engine's own "Waiting for an
 answer to a question" (set when the step asks, cleared by the answer).
 Project summaries carry `blocked_gate`, `blocked_question` and `blocked_engine`

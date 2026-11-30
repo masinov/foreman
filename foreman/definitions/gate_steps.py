@@ -118,7 +118,9 @@ def steps_into(workflow: WorkflowDefinition, step_id: str) -> frozenset[str]:
     )
 
 
-def blocked_kind(task: Task, gates: WorkflowGateSteps) -> str | None:
+def blocked_kind(
+    task: Task, gates: WorkflowGateSteps, store: ForemanStore | None = None
+) -> str | None:
     """Classify why a task is blocked, or return None when it is not blocked.
 
     The task's persisted step decides: a step the project's workflow runs with
@@ -126,6 +128,12 @@ def blocked_kind(task: Task, gates: WorkflowGateSteps) -> str | None:
     dead-letter state. A persisted step alone is not enough — the engine also
     persists a resume point when it blocks a task after a failure — so the step
     has to be looked up in the workflow rather than merely be present.
+
+    A block by a project limit, or for lack of a model, is the engine's wherever
+    the task stands, a human gate step included: the gate never ran, and only
+    Unblock carries on (it resumes at the gate once the limit allows). Told by
+    the block's own run, so it needs the ``store``; without one a task at a gate
+    step is a gate.
     """
 
     if task.status != "blocked":
@@ -134,19 +142,23 @@ def blocked_kind(task: Task, gates: WorkflowGateSteps) -> str | None:
         return "question"
     step = task.workflow_current_step
     if step and gates.step_ids is not None and step in gates.step_ids:
-        return "gate" if step in gates.gate_step_ids else "engine"
+        if step not in gates.gate_step_ids:
+            return "engine"
+        if store is not None and limit_block(store, task):
+            return "engine"
+        return "gate"
     # No usable step: the gate builtin's own reason is the only signal left.
     return "gate" if (task.blocked_reason or "") == HUMAN_GATE_BLOCKED_REASON else "engine"
 
 
 def blocked_kind_counts(
-    tasks: Iterable[Task], gates: WorkflowGateSteps
+    tasks: Iterable[Task], gates: WorkflowGateSteps, store: ForemanStore | None = None
 ) -> dict[str, int]:
     """Count blocked tasks by kind. Keys are always present, even at zero."""
 
     counts = {kind: 0 for kind in BLOCKED_KINDS}
     for task in tasks:
-        kind = blocked_kind(task, gates)
+        kind = blocked_kind(task, gates, store)
         if kind is not None:
             counts[kind] += 1
     return counts

@@ -237,7 +237,7 @@ class ReportService(Service):
         for project in self.store.list_projects():
             gates = resolve_gate_steps(self.store, project)
             counts = blocked_kind_counts(
-                self.store.list_tasks(project_id=project.id, status="blocked"), gates
+                self.store.list_tasks(project_id=project.id, status="blocked"), gates, self.store
             )
             for kind, value in counts.items():
                 # A question waits for a person, as a gate does.
@@ -276,7 +276,7 @@ class ReportService(Service):
             raise NotFoundError(f"Unknown task: {task_id}")
         project = self.store.get_project(task.project_id)
         sprint = self.store.get_sprint(task.sprint_id) if task.sprint_id else None
-        kind = blocked_kind(task, resolve_gate_steps(self.store, project)) if project else None
+        kind = blocked_kind(task, resolve_gate_steps(self.store, project), self.store) if project else None
         return {
             "database": self.store.db_path,
             "task": {

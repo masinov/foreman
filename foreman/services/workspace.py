@@ -143,9 +143,9 @@ class WorkspaceReader:
                     requests[project.id] = (task.sprint_id, max(newest, since), number + 1)
                 continue
             gates = self._gate_steps(project)
-            if blocked_kind(task, gates) == "question":
+            if blocked_kind(task, gates, self.store) == "question":
                 kind = "answer_question"
-            elif blocked_kind(task, gates) == "gate":
+            elif blocked_kind(task, gates, self.store) == "gate":
                 policy = gates.gate_policies.get(task.workflow_current_step or "")
                 kind = "approve_plan" if policy == PLAN_APPROVAL_POLICY else "approve_merge"
             else:
