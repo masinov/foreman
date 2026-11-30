@@ -136,3 +136,13 @@ were then.
   page, whose decision is the question with its options (the design's "Task
   shows the pending decision first"). The design files are not revised.
   Decided by the task's own description, 2026-11-28.
+- Dashboard design v7 and ADR-0033 described "Interrupt and tell it now" in the
+  task's Agent side bar and one-click confirmation-free `Stop all`, `Finish
+  sprint`, backlog `Decline`, and definition resets. Decided by the owner on
+  2026-11-30: (1) irreversible actions (`Delete`, `Cancel sprint`, removing or
+  resetting definitions) use a red `danger` confirmation button, and `Stop
+  all`, `Finish sprint`, and backlog `Decline` confirm before acting; (2)
+  `Stop` stays available while a post-`Block` step finishes, and `WorkMenu`
+  shows workspace-block details and active sprint scope; (3) the Agent side
+  bar queues notes safely (`Save for next step`) rather than interrupting and
+  restarting a running step (which overlaps `Stop`).

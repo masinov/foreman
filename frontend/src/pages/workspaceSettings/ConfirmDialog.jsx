@@ -8,7 +8,16 @@ import { Dialog } from "../../ui/Dialog";
  * Ask before something that cannot be undone. `onConfirm` is async; a refusal
  * from the API is shown in the dialog and the dialog stays open.
  */
-export function ConfirmDialog({ open, title, description, confirmLabel, busyLabel, onConfirm, onClose }) {
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel,
+  busyLabel,
+  danger = true,
+  onConfirm,
+  onClose,
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -35,12 +44,13 @@ export function ConfirmDialog({ open, title, description, confirmLabel, busyLabe
       title={title}
       description={description}
       onClose={onClose}
+      busy={busy}
       footer={
         <>
-          <Button variant="quiet" onClick={onClose} data-autofocus>
+          <Button variant="quiet" disabled={busy} onClick={onClose} data-autofocus>
             Cancel
           </Button>
-          <Button disabled={busy} onClick={confirm}>
+          <Button variant={danger ? "danger" : "default"} disabled={busy} onClick={confirm}>
             {busy ? busyLabel : confirmLabel}
           </Button>
         </>

@@ -36,16 +36,39 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  // If the dialog opened before projects/scopes finished loading, populate empty defaults once they arrive.
+  useEffect(() => {
+    if (!open) return;
+    if (!projectId && projects.length > 0) setProjectId(projects[0].id);
+  }, [open, projectId, projects]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (chosen.length === 0 && scopes.length > 0) {
+      setChosen(scopes.includes("intake") ? ["intake"] : scopes.slice(0, 1));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, scopes.length]);
+
   async function submit(event) {
     event.preventDefault();
     if (!name.trim()) {
       setNameError("A token needs a name.");
       return;
     }
+    if (chosen.length === 0) {
+      setError("Choose at least one scope for this token.");
+      return;
+    }
+    const targetProject = projectId || projects[0]?.id || "";
+    if (!targetProject) {
+      setError("Choose a project for this token.");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      onCreated(await createToken(client, projectId, { name: name.trim(), scopes: chosen }));
+      onCreated(await createToken(client, targetProject, { name: name.trim(), scopes: chosen }));
     } catch (caught) {
       if (caught.field === "name") setNameError(errorSentence(caught));
       else setError(errorSentence(caught));
@@ -60,6 +83,7 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
       title="New token"
       description="A token lets another system file work in one project. Its secret is shown once, when you create it."
       onClose={onClose}
+      busy={saving}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         {projects.length === 0 ? (
@@ -101,7 +125,7 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button variant="quiet" onClick={onClose}>
+          <Button variant="quiet" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving || projects.length === 0}>
@@ -126,6 +150,7 @@ function SecretDialog({ token, onClose }) {
         token ? `This is the only time the secret of ${token.name} is shown. Foreman keeps only a hash of it.` : ""
       }
       onClose={onClose}
+      dismissible={false}
       footer={<Button onClick={onClose}>Done</Button>}
     >
       {token ? (
@@ -186,7 +211,13 @@ export function AccessSection() {
             {
               key: "scopes",
               header: "Scopes",
-              render: (token) => token.scopes.map((scope) => <Mono key={scope}>{scope}</Mono>),
+              render: (token) =>
+                token.scopes.map((scope, index) => (
+                  <React.Fragment key={scope}>
+                    {index > 0 ? ", " : null}
+                    <Mono>{scope}</Mono>
+                  </React.Fragment>
+                )),
             },
             { key: "created", header: "Created", render: (token) => formatDay(token.created_at) },
             {

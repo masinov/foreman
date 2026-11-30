@@ -59,6 +59,7 @@ export function WorkflowGraph({ rows, end, selected, onSelect, label }) {
     top: Math.min(line.target, ...line.sources),
     bottom: Math.max(line.target, ...line.sources),
   }));
+  const targetLabel = (idx) => (idx >= rows.length ? "Done" : String(idx + 1));
   const sentence = (row, at) =>
     [
       ...Object.entries(
@@ -66,8 +67,8 @@ export function WorkflowGraph({ rows, end, selected, onSelect, label }) {
           (groups[route.to] ??= []).push(route.words);
           return groups;
         }, {}),
-      ).map(([to, words]) => `${words.join(", ")} ${Number(to) < at ? "↩" : "↪"} ${Number(to) + 1}`),
-      ...(row.nexts?.length ? [`${row.nexts.join(", ")} ↓ ${at + 2}`] : []),
+      ).map(([to, words]) => `${words.join(", ")} ${Number(to) < at ? "↩" : "↪"} ${targetLabel(Number(to))}`),
+      ...(row.nexts?.length ? [`${row.nexts.join(", ")} ↓ ${targetLabel(at + 1)}`] : []),
       ...(row.stops.length ? [`${row.stops.join(", ")}: waits for a user`] : []),
     ].join("  ·  ");
 

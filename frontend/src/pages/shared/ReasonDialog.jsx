@@ -12,7 +12,21 @@ import { Field } from "../../ui/Field";
  * API's sentence and the dialog stays open. Without a text to write, focus
  * starts on the button that changes nothing.
  */
-export function ReasonDialog({ open, title, effect, ask, hint, required = false, confirm, doing, run, onClose, onDone }) {
+export function ReasonDialog({
+  open,
+  title,
+  effect,
+  ask,
+  hint,
+  required = false,
+  danger = false,
+  cancel = "Keep it as it is",
+  confirm,
+  doing,
+  run,
+  onClose,
+  onDone,
+}) {
   const [text, setText] = useState("");
   const [textError, setTextError] = useState(null);
   const [refusal, setRefusal] = useState(null);
@@ -28,7 +42,7 @@ export function ReasonDialog({ open, title, effect, ask, hint, required = false,
   async function submit(event) {
     event.preventDefault();
     if (ask && required && !text.trim()) {
-      setTextError(`${ask} is needed.`);
+      setTextError(/^why\b/i.test(ask) ? "A reason is needed." : `${ask} is needed.`);
       return;
     }
     setPending(true);
@@ -44,7 +58,7 @@ export function ReasonDialog({ open, title, effect, ask, hint, required = false,
   }
 
   return (
-    <Dialog open={open} title={title} description={effect} onClose={onClose}>
+    <Dialog open={open} title={title} description={effect} onClose={onClose} busy={pending}>
       <form className="dialog__body" onSubmit={submit} noValidate>
         {ask ? (
           <Field
@@ -67,8 +81,10 @@ export function ReasonDialog({ open, title, effect, ask, hint, required = false,
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button onClick={onClose}>Keep it as it is</Button>
-          <Button type="submit" disabled={pending}>
+          <Button disabled={pending} onClick={onClose}>
+            {cancel}
+          </Button>
+          <Button type="submit" variant={danger ? "danger" : "default"} disabled={pending}>
             {pending ? doing : confirm}
           </Button>
         </div>

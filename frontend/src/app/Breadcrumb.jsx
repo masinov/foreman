@@ -73,17 +73,22 @@ function SprintCrumb({ sprintId }) {
 function SprintProjectCrumb({ sprintId }) {
   const { data: sprint } = useResource(["sprint", sprintId], (client, options) => getSprint(client, sprintId, options));
   if (!sprint?.project_id) return null;
-  return <ProjectLink projectId={sprint.project_id} />;
+  return (
+    <li className="breadcrumb__item">
+      <ProjectLink projectId={sprint.project_id} />
+    </li>
+  );
 }
 
 /** A link to a project with what waits for a person there. */
 function ProjectLink({ projectId }) {
   const projects = useProjects();
   const project = projects?.find((entry) => entry.id === projectId);
+  if (!project?.name) return null;
   return (
     <Link className="breadcrumb__link breadcrumb__project" href={paths.project(projectId)}>
-      <span>{project?.name || ""}</span>
-      {project?.needs_you > 0 ? (
+      <span>{project.name}</span>
+      {project.needs_you > 0 ? (
         <span className="breadcrumb__count">
           {project.needs_you}
           <span className="visually-hidden"> need you</span>
@@ -105,19 +110,29 @@ function TaskCrumb({ taskId }) {
 function TaskParentCrumb({ taskId, level }) {
   const { data: task } = useResource(["task", taskId], (client, options) => getTask(client, taskId, options));
   if (!task?.project_id) return null;
-  if (level === "project") return <ProjectLink projectId={task.project_id} />;
+  if (level === "project") {
+    return (
+      <li className="breadcrumb__item">
+        <ProjectLink projectId={task.project_id} />
+      </li>
+    );
+  }
   if (task.in_backlog) {
     return (
-      <Link className="breadcrumb__link" href={paths.projectBacklog(task.project_id)}>
-        Backlog
-      </Link>
+      <li className="breadcrumb__item">
+        <Link className="breadcrumb__link" href={paths.projectBacklog(task.project_id)}>
+          Backlog
+        </Link>
+      </li>
     );
   }
   if (!task.sprint_id) return null;
   return (
-    <Link className="breadcrumb__link" href={paths.sprint(task.sprint_id)}>
-      <SprintCrumb sprintId={task.sprint_id} />
-    </Link>
+    <li className="breadcrumb__item">
+      <Link className="breadcrumb__link" href={paths.sprint(task.sprint_id)}>
+        <SprintCrumb sprintId={task.sprint_id} />
+      </Link>
+    </li>
   );
 }
 
@@ -149,13 +164,13 @@ export function crumbsFor(route, params) {
     }
     case "sprint":
       return [
-        { key: "project", custom: <SprintProjectCrumb sprintId={params.sprintId} /> },
+        { key: "project", ownItem: <SprintProjectCrumb sprintId={params.sprintId} /> },
         { key: "sprint", href: paths.sprint(params.sprintId), label: <SprintCrumb sprintId={params.sprintId} /> },
       ];
     case "task":
       return [
-        { key: "project", custom: <TaskParentCrumb taskId={params.taskId} level="project" /> },
-        { key: "sprint", custom: <TaskParentCrumb taskId={params.taskId} level="sprint" /> },
+        { key: "project", ownItem: <TaskParentCrumb taskId={params.taskId} level="project" /> },
+        { key: "sprint", ownItem: <TaskParentCrumb taskId={params.taskId} level="sprint" /> },
         { key: "task", href: paths.task(params.taskId), label: <TaskCrumb taskId={params.taskId} /> },
       ];
     default:
@@ -176,6 +191,7 @@ export function Breadcrumb() {
     <nav className="breadcrumb" aria-label="Breadcrumb">
       <ol className="breadcrumb__list">
         {crumbs.map((crumb, index) => {
+          if (crumb.ownItem) return <React.Fragment key={crumb.key}>{crumb.ownItem}</React.Fragment>;
           const last = index === crumbs.length - 1;
           return (
             <li key={crumb.key} className="breadcrumb__item">

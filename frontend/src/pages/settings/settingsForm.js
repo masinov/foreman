@@ -20,20 +20,22 @@ function minutes(factor) {
     write: (text) => {
       if (!String(text).trim()) return { value: 0 };
       const number = parseNumber(text);
-      if (number === null) return { error: "Enter a number of minutes." };
+      if (number === null || number < 0) return { error: "Enter a number of minutes." };
       return { value: Math.round(number * factor) };
     },
   };
 }
 
-function whole({ required = false } = {}) {
+function whole({ required = false, positive = false } = {}) {
   return {
     read: (value) => (value === null || value === undefined ? "" : String(value)),
     write: (text, { empty }) => {
       const trimmed = String(text).trim();
       if (!trimmed) return required ? { error: "Enter a whole number." } : { value: empty };
       if (!WHOLE.test(trimmed)) return { error: "Enter a whole number." };
-      return { value: Number(trimmed) };
+      const number = Number(trimmed);
+      if (positive && number < 1) return { error: "Enter a whole number of at least 1." };
+      return { value: number };
     },
   };
 }
@@ -48,15 +50,17 @@ const money = {
   write: (value) => {
     if (!String(value).trim()) return { value: 0 };
     const number = parseNumber(value);
-    return number === null ? { error: "Enter an amount in dollars." } : { value: number };
+    return number === null || number < 0 ? { error: "Enter an amount in dollars." } : { value: number };
   },
 };
 
 const days = {
   read: (value) => (value === null || value === undefined ? "" : String(value)),
   write: (value) => {
-    if (!String(value).trim()) return { value: null };
-    return WHOLE.test(String(value).trim()) ? { value: Number(value) } : { error: "Enter a number of days." };
+    const trimmed = String(value).trim();
+    if (!trimmed) return { value: null };
+    if (!WHOLE.test(trimmed) || Number(trimmed) < 1) return { error: "Enter a number of days." };
+    return { value: Number(trimmed) };
   },
 };
 
@@ -73,11 +77,11 @@ export const CODECS = {
   sprint_completion: choice,
   policy_rules: rules,
   task_selection_mode: choice,
-  max_autonomous_tasks: { ...whole({ required: true }) },
+  max_autonomous_tasks: { ...whole({ required: true, positive: true }) },
   cost_limit_per_task_usd: money,
   cost_limit_per_sprint_usd: money,
   time_limit_per_task_ms: minutes(60000),
-  max_step_visits: { ...whole({ required: true }) },
+  max_step_visits: { ...whole({ required: true, positive: true }) },
   max_live_worktrees: { ...whole(), empty: 0 },
   default_model: text,
   meta_agent_model: text,
@@ -89,7 +93,7 @@ export const CODECS = {
   prompt_retention_days: days,
   default_branch: { ...text, required: "Name the branch merges land on." },
   spec_path: text,
-  review_diff_max_chars: { ...whole({ required: true }) },
+  review_diff_max_chars: { ...whole({ required: true, positive: true }) },
   write_checkpoint_notes: toggle,
   generate_changelog: toggle,
   generate_copies: toggle,

@@ -63,10 +63,9 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
     setTitleError(null);
     setPriorityError(null);
     setError(null);
-    // The list it waits for is compared by content: the page reads the task
-    // again while the dialog is open, and a new array is not a new answer.
+    // Reset only when opening or switching task, never on live refreshes while typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, task.title, task.task_type, task.description, task.acceptance_criteria, documentsText(task.rests_on), task.priority, waitedFor.join(" ")]);
+  }, [open, task.id]);
 
   async function submit(event) {
     event.preventDefault();
@@ -108,6 +107,8 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
       title="Edit task"
       description={live ? "The change is recorded, and the next agent step reads it." : undefined}
       onClose={onClose}
+      busy={saving}
+      className="dialog--wide"
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         <Field
@@ -166,7 +167,9 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button disabled={saving} onClick={onClose}>
+            Cancel
+          </Button>
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Save"}
           </Button>

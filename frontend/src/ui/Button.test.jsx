@@ -8,6 +8,8 @@ describe("Button", () => {
     ["quiet", "button--quiet"],
     ["gold-outline", "button--gold-outline"],
     ["gold", "button--gold"],
+    ["stop", "button--stop"],
+    ["danger", "button--danger"],
   ])("renders the %s variant", (variant, className) => {
     render(<Button variant={variant}>Go</Button>);
     expect(screen.getByRole("button", { name: "Go" })).toHaveClass("button", className);

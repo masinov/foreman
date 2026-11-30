@@ -691,11 +691,11 @@ describe("the task's actions beside its title", () => {
     ["running", RUNNING, ["Pause", "Stop"], ["Block"]],
     ["pausing", { ...RUNNING, hold: PAUSED }, ["Resume", "Stop"], ["Block"]],
     ["stopping", { ...RUNNING, hold: STOPPED }, ["Resume"], ["Block"]],
-    ["being blocked", { ...RUNNING, hold: BLOCKING }, ["Unblock"], []],
+    ["being blocked", { ...RUNNING, hold: BLOCKING }, ["Unblock", "Stop"], []],
     ["left part-way", { status: "in_progress", workflow_current_step: "merge" }, ["Run next", "Pause", "Close"], ["Block", "Delete"]],
     ["paused", { status: "in_progress", workflow_current_step: "merge", hold: PAUSED }, ["Resume", "Close"], ["Block", "Delete"]],
     ["queued", { status: "todo" }, ["Run next", "Pause", "Close"], ["Block", "Split into smaller tasks", "Delete"]],
-    ["held by its sprint's block", { status: "todo", hold: SPRINT_BLOCK }, ["Sprint blocked", "Close"], ["Block", "Split into smaller tasks", "Delete"]],
+    ["held by its sprint's block", { status: "todo", hold: SPRINT_BLOCK }, ["Sprint blocked", "Close"], ["Split into smaller tasks", "Delete"]],
     ["blocked by the engine", { status: "blocked", blocked_kind: "engine", awaiting_human_gate: false }, ["Close"], ["Delete"]],
     ["at a gate", {}, ["Pause", "Close"], ["Delete"]],
     ["in the backlog", { status: "todo", in_backlog: true }, [], ["Split into smaller tasks", "Decline", "Delete"]],
@@ -816,7 +816,7 @@ describe("the task's actions beside its title", () => {
       fireEvent.click(within(dialog).getByRole("radio", { name: /^Already done/ }));
       const confirm = within(dialog).getByRole("button", { name: "Mark done" });
       fireEvent.click(confirm);
-      expect(within(dialog).getByText("Why it is done is needed.")).toBeInTheDocument();
+      expect(within(dialog).getByText("A reason is needed.")).toBeInTheDocument();
       expect(postCalls(fetchImpl, "complete")).toHaveLength(0);
       fireEvent.change(within(dialog).getByLabelText("Why it is done"), { target: { value: " Merged by hand in 721d877. " } });
       fireEvent.click(confirm);
@@ -831,7 +831,7 @@ describe("the task's actions beside its title", () => {
     fireEvent.click(within(openMore()).getByRole("menuitem", { name: "Block" }));
     const dialog = screen.getByRole("dialog", { name: "Block this task" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Block task" }));
-    expect(within(dialog).getByText("Why it is blocked is needed.")).toBeInTheDocument();
+    expect(within(dialog).getByText("A reason is needed.")).toBeInTheDocument();
     expect(postCalls(fetchImpl, "block")).toHaveLength(0);
   });
 
@@ -2172,12 +2172,12 @@ describe("The agent's side bar", () => {
     expect(reads()).toBe(before + 1);
   });
 
-  it("offers to interrupt a step an agent is doing, or to leave the note for its next step", async () => {
+  it("queues a note safely for the next step without offering an interrupt submit", async () => {
     const { panel } = await open(working());
     const box = within(panel).getByRole("form", { name: "Tell the agent" });
     expect(within(box).getByLabelText("Tell the agent (Develop is running)")).toBeInTheDocument();
-    expect(within(box).getByRole("button", { name: "Interrupt and tell it now" })).toBeInTheDocument();
-    expect(within(box).getByRole("button", { name: "Save for the developer" })).toBeInTheDocument();
+    expect(within(box).queryByRole("button", { name: "Interrupt and tell it now" })).toBeNull();
+    expect(within(box).getByRole("button", { name: "Save for next step" })).toBeInTheDocument();
     // It is the only such box on the page, on every tab.
     expect(screen.getAllByRole("form", { name: "Tell the agent" })).toHaveLength(1);
   });
@@ -2194,10 +2194,10 @@ describe("The agent's side bar", () => {
     fetchImpl.routes[post("messages")] = { status: "recorded", message: "Recorded. The next agent step for this task will read it." };
     const box = within(panel).getByRole("form", { name: "Tell the agent" });
     expect(within(box).queryByRole("button", { name: "Interrupt and tell it now" })).toBeNull();
-    fireEvent.click(within(box).getByRole("button", { name: "Save for the developer" }));
+    fireEvent.click(within(box).getByRole("button", { name: "Save for next step" }));
     expect(await within(box).findByRole("alert")).toHaveTextContent("Write what to tell it first.");
     fireEvent.change(within(box).getByRole("textbox", { name: "Tell the agent" }), { target: { value: "Count skipped tests." } });
-    fireEvent.click(within(box).getByRole("button", { name: "Save for the developer" }));
+    fireEvent.click(within(box).getByRole("button", { name: "Save for next step" }));
     expect(await screen.findByRole("status")).toHaveTextContent("The next agent step for this task will read it.");
     expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/messages`)[0].body).toEqual({ text: "Count skipped tests." });
   });
@@ -2207,7 +2207,7 @@ describe("The agent's side bar", () => {
     fireEvent.click(button());
     const panel = await bar();
     expect(await within(panel).findByText("No agent has worked on this task yet.")).toBeInTheDocument();
-    expect(within(panel).getByRole("button", { name: "Save for the developer" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Save for next step" })).toBeInTheDocument();
   });
 
   it("leaves out the runs that only record that the task was filed or planned", async () => {
@@ -2247,41 +2247,32 @@ describe("The agent's side bar", () => {
     expect(order[0]).toMatch(/Earlier advice\.Read by the agent at develop on 10 Nov/);
     expect(order[1]).toMatch(/^DevelopFailed/);
     expect(order[2]).toMatch(/^DevelopRunning/);
-    expect(order[3]).toMatch(/Newer advice\.Waiting for the developer.s next step/);
+    expect(order[3]).toMatch(/Newer advice\.Waiting for the next step/);
   });
 
-  it("interrupts the step with the note and says what is happening", async () => {
-    const { fetchImpl, panel } = await open(working());
-    fetchImpl.routes[post("steer")] = { status: "interrupting", message: "Recorded. The develop step is being interrupted and starts again with this guidance." };
-    const box = within(panel).getByRole("form", { name: "Tell the agent" });
-    fireEvent.change(within(box).getByRole("textbox"), { target: { value: " Use the existing parser. " } });
-    fireEvent.click(within(box).getByRole("button", { name: "Interrupt and tell it now" }));
-
-    await waitFor(() => expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/steer`)).toHaveLength(1));
-    expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/steer`)[0].body).toEqual({ text: "Use the existing parser." });
-    expect(await screen.findByRole("status")).toHaveTextContent("is being interrupted and starts again");
-    expect(within(box).getByRole("textbox")).toHaveValue("");
-  });
-
-  it("saves the note for the next step without interrupting", async () => {
+  it("saves the note for the next step without interrupting while running", async () => {
     const { fetchImpl, panel } = await open(working());
     fetchImpl.routes[post("messages")] = { status: "recorded", message: "Recorded. The next agent step for this task will read it." };
     const box = within(panel).getByRole("form", { name: "Tell the agent" });
-    fireEvent.change(within(box).getByRole("textbox"), { target: { value: "Later is fine." } });
-    fireEvent.click(within(box).getByRole("button", { name: "Save for the developer" }));
+    fireEvent.change(within(box).getByRole("textbox"), { target: { value: " Later is fine. " } });
+    fireEvent.click(within(box).getByRole("button", { name: "Save for next step" }));
 
     await waitFor(() => expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/messages`)).toHaveLength(1));
+    expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/messages`)[0].body).toEqual({ text: "Later is fine." });
     expect(calls(fetchImpl, "POST", `/api/v1/tasks/${TASK_ID}/steer`)).toHaveLength(0);
+    expect(await screen.findByRole("status")).toHaveTextContent("The next agent step for this task will read it.");
+    expect(within(box).getByRole("textbox")).toHaveValue("");
   });
 
-  it("shows the refusal when there is nothing to interrupt, and asks for words first", async () => {
+  it("asks for words first and shows API refusal when saving guidance fails", async () => {
     const { fetchImpl, panel } = await open(working());
-    fetchImpl.routes[post("steer")] = reply(400, { error: "No agent is running on this task, so there is nothing to interrupt.", code: "validation_error" });
+    fetchImpl.routes[post("messages")] = reply(400, { error: "Task cannot accept guidance.", code: "validation_error" });
     const box = within(panel).getByRole("form", { name: "Tell the agent" });
-    fireEvent.click(within(box).getByRole("button", { name: "Interrupt and tell it now" }));
+    fireEvent.click(within(box).getByRole("button", { name: "Save for next step" }));
     expect(await within(box).findByRole("alert")).toHaveTextContent("Write what to tell it first.");
     fireEvent.change(within(box).getByRole("textbox"), { target: { value: "Stop." } });
-    fireEvent.click(within(box).getByRole("button", { name: "Interrupt and tell it now" }));
-    expect(await within(box).findByRole("alert")).toHaveTextContent("nothing to interrupt");
+    expect(within(box).queryByRole("alert")).toBeNull();
+    fireEvent.click(within(box).getByRole("button", { name: "Save for next step" }));
+    expect(await within(box).findByRole("alert")).toHaveTextContent("Task cannot accept guidance.");
   });
 });

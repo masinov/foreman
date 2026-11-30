@@ -504,11 +504,11 @@ describe("the Sprints tab", () => {
 
     fireEvent.click(opener);
     dialog = screen.getByRole("dialog", { name: "New sprint" });
-    // Focus stays inside: Tab from the last control returns to the first.
+    // Focus stays inside: Tab from the last control returns to the first (Close).
     const create = within(dialog).getByRole("button", { name: "Create sprint" });
     create.focus();
     fireEvent.keyDown(dialog, { key: "Tab" });
-    expect(within(dialog).getByRole("textbox", { name: "Title" })).toHaveFocus();
+    expect(within(dialog).getByRole("button", { name: "Close" })).toHaveFocus();
 
     fireEvent.click(create);
     expect(within(dialog).getByText("A sprint needs a title.")).toBeInTheDocument();

@@ -454,14 +454,21 @@ def role_text_from_fields(base_text: str, role_id: str, fields: Mapping[str, Any
     tools = fields.get("tools") or {}
     known = KNOWN_TOOLS.get(str(agent.get("backend", "")), ())
     tools_table = _table(agent, "tools")
-    chosen = [] if tools.get("every") else _names(tools.get("chosen", []), "tools", known)
-    tools_table["allowed"] = chosen
-    tools_table["disallowed"] = []
-    # An empty allowed list means every tool, so having none is said outright.
-    if tools.get("every") or chosen:
+    existing_disallowed = [str(item) for item in (tools_table.get("disallowed") or [])]
+    if tools.get("every"):
+        tools_table["allowed"] = []
+        tools_table["disallowed"] = []
         tools_table.pop("none", None)
-    else:
-        tools_table["none"] = True
+    elif known:
+        chosen = _names(tools.get("chosen", []), "tools", known)
+        tools_table["allowed"] = chosen
+        # Keep any disallowed tools the user did not explicitly re-enable in `chosen`.
+        tools_table["disallowed"] = [item for item in existing_disallowed if item not in chosen]
+        # An empty allowed list means every tool, so having none is said outright.
+        if chosen:
+            tools_table.pop("none", None)
+        else:
+            tools_table["none"] = True
 
     _table(doc, "prompt")["template"] = tomlkit.string(_string(fields, "prompt"), multiline=True)
 
@@ -529,6 +536,11 @@ def workflow_text_from_fields(base_text: str, workflow_id: str, fields: Mapping[
     workflow["methodology"] = str(base.get("workflow", {}).get("methodology", "development"))
     doc["workflow"] = workflow
 
+    base_steps = {
+        str(entry.get("id", "")).strip(): entry
+        for entry in base.get("steps", ())
+        if isinstance(entry, Mapping) and str(entry.get("id", "")).strip()
+    }
     step_tables, transition_tables = tomlkit.aot(), tomlkit.aot()
     for step in steps:
         if not isinstance(step, dict):
@@ -539,6 +551,12 @@ def workflow_text_from_fields(base_text: str, workflow_id: str, fields: Mapping[
         table["role"] = str(step.get("role", "")).strip()
         if step.get("policy"):
             table["policy"] = str(step["policy"])
+        # Preserve step attributes the form does not edit (e.g. freeze, max_visits).
+        prior = base_steps.get(step_id)
+        if prior is not None:
+            for extra in ("freeze", "max_visits"):
+                if extra in prior:
+                    table[extra] = prior[extra]
         step_tables.append(table)
         for outcome, target in (step.get("then") or {}).items():
             if outcome not in CANONICAL_OUTCOMES:
@@ -564,6 +582,10 @@ def workflow_text_from_fields(base_text: str, workflow_id: str, fields: Mapping[
 def _base_text(kind: str, definitions: ProjectDefinitions, definition_id: str, copy_of: str | None) -> str:
     loaded = definitions.roles if kind == ROLE else definitions.workflows
     own = definitions.own_roles if kind == ROLE else definitions.own_workflows
+    if copy_of is not None and definition_id in loaded:
+        raise DefinitionError(
+            f"A {kind} named {definition_id!r} already exists. Choose another name, or edit the existing {kind}."
+        )
     if definition_id not in loaded and copy_of == BLANK:
         return _BLANK_ROLE if kind == ROLE else _BLANK_WORKFLOW
     source = definition_id if definition_id in loaded else copy_of

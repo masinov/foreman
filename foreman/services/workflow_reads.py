@@ -32,6 +32,7 @@ def _describe_role(role: RoleDefinition) -> dict[str, Any]:
         "backend": role.agent.backend,
         # Empty means the project's default model applies.
         "model": role.agent.model,
+        "model_ladder": list(role.agent.model_ladder),
     }
 
 

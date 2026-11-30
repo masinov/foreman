@@ -33,9 +33,14 @@ export function PlanNewSprintDialog({ open, taskCount, onClose, onSubmit }) {
     }
     setSaving(true);
     setError(null);
-    const refusal = await onSubmit({ title: title.trim(), goal: goal.trim() });
-    setSaving(false);
-    if (refusal) setError(refusal);
+    try {
+      const refusal = await onSubmit({ title: title.trim(), goal: goal.trim() });
+      if (refusal) setError(refusal);
+    } catch (caught) {
+      setError(typeof caught === "string" ? caught : caught?.message || "Could not plan into a new sprint.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -44,6 +49,7 @@ export function PlanNewSprintDialog({ open, taskCount, onClose, onSubmit }) {
       title="Plan into a new sprint"
       description={`${plural(taskCount, "task")} will move into it. It is planned last in the queue.`}
       onClose={onClose}
+      busy={saving}
     >
       <form className="dialog__body" onSubmit={submit} noValidate>
         <Field
@@ -71,7 +77,9 @@ export function PlanNewSprintDialog({ open, taskCount, onClose, onSubmit }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button disabled={saving} onClick={onClose}>
+            Cancel
+          </Button>
           <Button type="submit" disabled={saving}>
             {saving ? "Planning…" : "Create sprint and plan"}
           </Button>

@@ -107,14 +107,17 @@ export function Overrides({ task, workflow, onSaved }) {
   const [startValue, setStartValue] = useState(() => currentStart(task));
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useNotice();
+  const [dirty, setDirty] = useState(false);
 
-  // Start from what the task has; again only when what it has changed. Done
-  // while rendering, not in an effect, so it cannot land on top of an edit
-  // made right after the first render.
+  // Start from what the task has when the task changes or when clean data arrives
+  // (never wipe unsaved override selections on background refresh).
   const read = `${stored}\n${shape}`;
   const [shown, setShown] = useState(read);
-  if (shown !== read) {
+  const [shownTask, setShownTask] = useState(task.id);
+  if (shownTask !== task.id || (shown !== read && !dirty)) {
+    setShownTask(task.id);
     setShown(read);
+    setDirty(false);
     setGateValues(startGates());
     setModelValues(startModels());
     setStartValue(currentStart(task));
@@ -128,6 +131,7 @@ export function Overrides({ task, workflow, onSaved }) {
     setNotice(null);
     try {
       await setTaskOverrides(client, task.id, applyOverrides(task.executor_overrides, { gates: gateValues, models: modelValues, start: startValue === currentStart(task) ? undefined : startValue }));
+      setDirty(false);
       setNotice({ error: false, text: "Saved." });
       onSaved();
     } catch (error) {
@@ -146,7 +150,10 @@ export function Overrides({ task, workflow, onSaved }) {
             key={gate.policy}
             gate={gate}
             value={gateValues[gate.policy] ?? ""}
-            onChange={(value) => setGateValues((all) => ({ ...all, [gate.policy]: value }))}
+            onChange={(value) => {
+              setDirty(true);
+              setGateValues((all) => ({ ...all, [gate.policy]: value }));
+            }}
           />
         ))}
         {steps.map((step) => (
@@ -155,10 +162,22 @@ export function Overrides({ task, workflow, onSaved }) {
             step={step}
             value={modelValues[step.id] ?? ""}
             models={models}
-            onChange={(value) => setModelValues((all) => ({ ...all, [step.id]: value }))}
+            onChange={(value) => {
+              setDirty(true);
+              setModelValues((all) => ({ ...all, [step.id]: value }));
+            }}
           />
         ))}
-        {steps.length ? <StartRow value={startValue} models={models} onChange={setStartValue} /> : null}
+        {steps.length ? (
+          <StartRow
+            value={startValue}
+            models={models}
+            onChange={(value) => {
+              setDirty(true);
+              setStartValue(value);
+            }}
+          />
+        ) : null}
         <div className="overrides__actions">
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Save overrides"}

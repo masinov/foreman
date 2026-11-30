@@ -13,8 +13,9 @@ import { ListPager } from "../../ui/ListPager";
 import { Field } from "../../ui/Field";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
-import { formatDay, plural } from "../../ui/format";
+import { formatDay, humanize, plural } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
+import { ReasonDialog } from "../shared/ReasonDialog";
 import { NewTaskDialog } from "./NewTaskDialog";
 import { PlanNewSprintDialog } from "./PlanNewSprintDialog";
 
@@ -95,6 +96,7 @@ export function BacklogTab({ projectId, revision, onChanged }) {
   const [target, setTarget] = useState(NEW_SPRINT);
   const [filing, setFiling] = useState(false);
   const [namingSprint, setNamingSprint] = useState(false);
+  const [declining, setDeclining] = useState(null);
 
   const items = useMemo(() => list.items ?? [], [list.items]);
   const filed = items.filter((task) => task.state === BACKLOG_STATES.filed);
@@ -206,12 +208,12 @@ export function BacklogTab({ projectId, revision, onChanged }) {
       inRow
       disabled={busy}
       aria-label={`Decline ${task.title}`}
-      onClick={() => decide(task, declineTask, (done) => `Declined ${done.title}.`)}
+      onClick={() => setDeclining(task)}
     >
       Decline
     </Button>
   );
-  const type = (task) => <span className="secondary">{task.task_type}</span>;
+  const type = (task) => <span className="secondary">{humanize(task.task_type)}</span>;
 
   const requestColumns = [
     { key: "select", header: <span className="visually-hidden">Select</span>, className: "backlog__select", render: pick },
@@ -362,6 +364,29 @@ export function BacklogTab({ projectId, revision, onChanged }) {
         taskCount={chosen.length}
         onClose={() => setNamingSprint(false)}
         onSubmit={({ title, goal }) => plan({ newSprint: { title, goal } }, title)}
+      />
+      <ReasonDialog
+        open={Boolean(declining)}
+        title="Decline this task"
+        effect="The task stays in the backlog, marked declined. Nothing runs it."
+        ask="Why it is declined"
+        hint="Optional. Kept with the task in the backlog."
+        confirm="Decline task"
+        doing="Declining…"
+        run={(reason) => declineTask(client, declining.id, { reason })}
+        onClose={() => setDeclining(null)}
+        onDone={() => {
+          const declined = declining;
+          setDeclining(null);
+          setSelected((previous) => {
+            if (!declined || !previous.has(declined.id)) return previous;
+            const next = new Set(previous);
+            next.delete(declined.id);
+            return next;
+          });
+          setNotice({ error: false, text: `Declined ${declined?.title ?? "the task"}.` });
+          changed();
+        }}
       />
     </div>
   );

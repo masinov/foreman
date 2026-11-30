@@ -53,15 +53,39 @@
   color: var(--color-on-gold);
 }
 
+.button--gold:disabled {
+  border-color: var(--color-border-control);
+  background: var(--color-selected);
+  color: var(--color-text-quiet);
+}
+
 .button--gold:hover:not(:disabled) {
   background: var(--color-gold);
   border-color: var(--color-text);
 }
 
-/* Stop cuts the running step now (ADR-0043): the one red control. */
+/* Stop cuts the running step now (ADR-0043): red outline. */
 .button--stop:not(:disabled) {
   border-color: var(--color-red);
   color: var(--color-red);
+}
+
+/* Irreversible confirmation (delete, cancel, reset): filled red button. */
+.button--danger {
+  border-color: var(--color-red);
+  background: var(--color-red);
+  color: var(--color-on-danger);
+}
+
+.button--danger:hover:not(:disabled) {
+  background: var(--color-red);
+  border-color: var(--color-text);
+}
+
+.button--danger:disabled {
+  border-color: var(--color-border-control);
+  background: var(--color-selected);
+  color: var(--color-text-quiet);
 }
 
 /* A status line (ADR-0043): the line, and who, why and when on a tap. */
@@ -421,7 +445,7 @@ button.row-link {
   cursor: pointer;
 }
 
-.row-link:hover {
+.row-link:hover:not(:disabled) {
   color: var(--color-gold);
 }
 
@@ -452,8 +476,12 @@ button.row-link:disabled {
   cursor: pointer;
 }
 
-.menu__trigger:hover {
+.menu__trigger:hover:not(:disabled) {
   color: var(--color-gold);
+}
+
+.menu__trigger:disabled {
+  cursor: default;
 }
 
 .menu__caret {
@@ -471,6 +499,8 @@ button.row-link:disabled {
   /* As wide as its longest item, and never narrower than its button. */
   width: max-content;
   min-width: 100%;
+  max-height: var(--menu-max-height);
+  overflow-y: auto;
   margin: 0;
   padding: var(--space-1) 0;
   list-style: none;
@@ -482,6 +512,26 @@ button.row-link:disabled {
 .menu__list--end {
   left: auto;
   right: 0;
+}
+
+.menu__heading {
+  padding: var(--space-1) var(--space-3);
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-table-header);
+  font-weight: var(--font-weight-medium);
+}
+
+.menu__note {
+  max-width: var(--needs-you-reason-width);
+  padding: var(--space-1) var(--space-3);
+  color: var(--color-text-secondary);
+  white-space: normal;
+}
+
+.menu__divider {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: var(--line-width) solid var(--color-line-structural);
 }
 
 .menu__item {
@@ -503,6 +553,15 @@ button.row-link:disabled {
   background: var(--color-selected);
   color: var(--color-text);
   outline: none;
+}
+
+.menu__item--danger {
+  color: var(--color-red);
+}
+
+.menu__item--danger:hover,
+.menu__item--danger:focus-visible {
+  color: var(--color-red);
 }
 
 .menu__item--current .menu__label {
@@ -545,9 +604,43 @@ button.row-link:disabled {
   outline: none;
 }
 
+.dialog__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
 .dialog__title {
   font-size: var(--font-size-section);
   font-weight: var(--font-weight-strong);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dialog__close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height-row);
+  height: var(--control-height-row);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text-quiet);
+  cursor: pointer;
+}
+
+.dialog__close:hover:not(:disabled) {
+  background: var(--color-selected);
+  color: var(--color-text);
+}
+
+.dialog__close:disabled {
+  cursor: default;
+  opacity: 0.4;
 }
 
 .dialog__description {
@@ -562,6 +655,7 @@ button.row-link:disabled {
 
 .dialog__footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
 }
@@ -621,6 +715,12 @@ button.row-link:disabled {
 /* Long text: folded to a dozen lines until asked for */
 .long-text__text {
   margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.long-text__text > .markdown {
+  white-space: normal;
 }
 
 .long-text__text--folded {
@@ -812,10 +912,10 @@ button.row-link:disabled {
   max-width: var(--dialog-width-wide);
 }
 
-/* As wide as the graph and the step beside it need, and no wider. */
+/* As wide as the graph and the step beside it need, and wide enough for TOML. */
 .dialog--workflow {
   width: fit-content;
-  min-width: min(100%, var(--dialog-width));
+  min-width: min(100%, var(--dialog-width-wide));
   max-width: min(100%, var(--dialog-width-workflow));
 }
 

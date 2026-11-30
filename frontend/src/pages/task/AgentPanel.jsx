@@ -150,6 +150,11 @@ export function AgentPanel({ task, onClose }) {
   const thread = useRef(null);
   const atEnd = useRef(true);
 
+  useEffect(() => {
+    setToggled(new Set());
+    atEnd.current = true;
+  }, [taskId]);
+
   const entries = useMemo(() => {
     // The API lists runs newest first; a conversation reads oldest first.
     const steps = [...(runs.data?.items ?? [])].filter(isStep).reverse().map((run) => ({ run }));

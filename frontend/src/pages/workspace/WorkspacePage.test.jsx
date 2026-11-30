@@ -152,14 +152,14 @@ describe("WorkspacePage", () => {
     fireEvent.click(within(heading).getByRole("button", { name: "Block all" }));
     const dialog = screen.getByRole("dialog", { name: "Block every project" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Block all" }));
-    expect(within(dialog).getByText("Why it is blocked is needed.")).toBeInTheDocument();
+    expect(within(dialog).getByText("A reason is needed.")).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("Why it is blocked"), { target: { value: "release freeze" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Block all" }));
     expect(await screen.findByText("Blocked the workspace.")).toBeInTheDocument();
     expect(fetchImpl.calls.find((call) => call.url === "/api/v1/workspace/block").body).toEqual({ reason: "release freeze" });
   });
 
-  it("offers Unblock all, and nothing else of its own, while the workspace is blocked", async () => {
+  it("shows a workspace-blocked banner and keeps Stop all when a step is still running", async () => {
     const routes = workspaceRoutes();
     routes["GET /api/v1/workspace"].block = { scope: "workspace", reason: "release freeze", by: "ana", at: "2026-11-02T14:02:00Z" };
     renderApp("/dashboard", createFakeFetch(routes));
@@ -168,10 +168,30 @@ describe("WorkspacePage", () => {
       within(section).getByRole("link", { name: "Foreman" });
       return section;
     });
+    expect(screen.getByText(/Workspace blocked/)).toBeInTheDocument();
+    expect(screen.getByText(/release freeze/)).toBeInTheDocument();
     expect(within(projects.querySelector(".section-heading")).getAllByRole("button").map((button) => button.textContent)).toEqual([
       "Unblock all",
+      "Stop all",
       "Add project",
     ]);
+  });
+
+  it("confirms Stop all before cutting running steps across projects", async () => {
+    const routes = workspaceRoutes();
+    routes["POST /api/v1/workspace/stop"] = { task_keys: ["FOR-13"] };
+    const fetchImpl = createFakeFetch(routes);
+    renderApp("/dashboard", fetchImpl);
+    const projects = await waitFor(() => {
+      const section = projectsSection();
+      within(section).getByRole("link", { name: "Foreman" });
+      return section;
+    });
+    fireEvent.click(within(projects.querySelector(".section-heading")).getByRole("button", { name: "Stop all" }));
+    expect(fetchImpl.calls.some((call) => call.url === "/api/v1/workspace/stop")).toBe(false);
+    const dialog = screen.getByRole("dialog", { name: "Stop every running step" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop all" }));
+    expect(await screen.findByText("Stopped FOR-13.")).toBeInTheDocument();
   });
 
   it("says nothing needs you when nothing does", async () => {

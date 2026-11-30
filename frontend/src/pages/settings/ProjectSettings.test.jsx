@@ -266,13 +266,13 @@ describe("General: the API's refusal", () => {
   it("shows beside the field it is about, and nothing else", async () => {
     const fetchImpl = await renderGeneral();
     fetchImpl.routes[SAVE_URL] = reply(400, {
-      error: "Expected non-negative numeric for setting, got -1.0",
+      error: "Spend limit exceeds project ceiling",
       code: "invalid_request",
       field: "cost_limit_per_task_usd",
     });
-    fireEvent.change(screen.getByLabelText("Spend per task"), { target: { value: "-1" } });
+    fireEvent.change(screen.getByLabelText("Spend per task"), { target: { value: "9999" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    const message = await screen.findByText("Expected non-negative numeric for setting, got -1.0.");
+    const message = await screen.findByText("Spend limit exceeds project ceiling.");
     const input = screen.getByLabelText("Spend per task");
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(input.getAttribute("aria-describedby")).toContain(message.id);
@@ -280,7 +280,7 @@ describe("General: the API's refusal", () => {
     expect(screen.getByLabelText("Spend per sprint")).not.toHaveAttribute("aria-invalid");
     // Editing the field clears its message.
     fireEvent.change(screen.getByLabelText("Spend per task"), { target: { value: "1" } });
-    expect(screen.queryByText(/Expected non-negative/)).toBeNull();
+    expect(screen.queryByText(/Spend limit exceeds/)).toBeNull();
   });
 
   it("shows an error that names no field next to Save", async () => {
@@ -398,8 +398,8 @@ describe("Workflow tab", () => {
     await renderWorkflow();
     const table = screen.getByRole("table", { name: "Roles in this workflow" });
     expect(rowsOf(table)).toEqual([
-      ["Developer", "Writes code, tests, and documentation for assigned tasks", "claude_code", "project default"],
-      ["Code Reviewer", "Reviews completed work and returns APPROVE, DENY, or STEER", "claude_code", "claude-sonnet-5-5"],
+      ["Developer", "Writes code, tests, and documentation for assigned tasks", "Claude Code", "Project default"],
+      ["Code Reviewer", "Reviews completed work and returns APPROVE, DENY, or STEER", "Claude Code", "claude-sonnet-5-5"],
     ]);
   });
 

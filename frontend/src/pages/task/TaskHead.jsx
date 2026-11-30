@@ -47,7 +47,7 @@ export function TaskHead({ task, changes, checks, onChanged, onDeleted }) {
       </div>
       <div className="task__actions">
         <Button onClick={() => setEditing(true)}>Edit</Button>
-        <TaskActions task={task} onDone={(name, sentence) => (name === "delete" ? onDeleted() : onChanged(sentence))} />
+        <TaskActions task={task} onDone={(name, sentence) => (name === "delete" ? onDeleted(sentence) : onChanged(sentence))} />
       </div>
       <EditTaskDialog
         open={editing}

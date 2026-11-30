@@ -22,7 +22,9 @@ export function EditSprintDialog({ open, sprint, onClose, onSaved }) {
     setGoal(sprint.goal ?? "");
     setTitleError(null);
     setError(null);
-  }, [open, sprint.title, sprint.goal]);
+    // Reset only when opening or switching sprint, never on live refreshes while typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, sprint.id]);
 
   async function submit(event) {
     event.preventDefault();
@@ -43,7 +45,7 @@ export function EditSprintDialog({ open, sprint, onClose, onSaved }) {
   }
 
   return (
-    <Dialog open={open} title="Edit sprint" onClose={onClose}>
+    <Dialog open={open} title="Edit sprint" onClose={onClose} busy={saving}>
       <form className="dialog__body" onSubmit={submit} noValidate>
         <Field
           label="Title"
@@ -63,7 +65,9 @@ export function EditSprintDialog({ open, sprint, onClose, onSaved }) {
           </p>
         ) : null}
         <div className="dialog__footer">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button disabled={saving} onClick={onClose}>
+            Cancel
+          </Button>
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Save"}
           </Button>

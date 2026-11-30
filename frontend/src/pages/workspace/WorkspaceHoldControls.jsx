@@ -9,12 +9,13 @@ import { changedSentence } from "../shared/workWords";
 /** What the workspace's controls can do, from every project's work and the workspace's block. */
 export function workspaceControls(projects, block) {
   const works = (projects ?? []).map((project) => project.work).filter(Boolean);
-  const paused = works.reduce((sum, work) => sum + (work.paused ?? 0), 0);
-  const unpaused = works.reduce((sum, work) => sum + Math.max(0, (work.unfinished ?? 0) - (work.paused ?? 0)), 0);
+  const unblocked = works.filter((work) => work.state !== "blocked");
+  const paused = unblocked.reduce((sum, work) => sum + (work.paused ?? 0), 0);
+  const unpaused = unblocked.reduce((sum, work) => sum + Math.max(0, (work.unfinished ?? 0) - (work.paused ?? 0)), 0);
   const running = works.some((work) => work.step_running && work.state !== "stopping");
   return {
     pause: !block && unpaused > 0,
-    stop: !block && running,
+    stop: running,
     resume: !block && paused > 0,
     block: !block && (projects ?? []).length > 0,
     unblock: Boolean(block),
@@ -27,8 +28,9 @@ export function workspaceControls(projects, block) {
  * active sprint; Block holds every project's work, with a reason.
  */
 export function WorkspaceHoldControls({ projects, block, onChanged }) {
-  const { pending, busy, notice, act, client, show } = useHoldAction({ onChanged });
+  const { pending, busy, notice, setNotice, act, client, show } = useHoldAction({ onChanged });
   const [blocking, setBlocking] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const applies = workspaceControls(projects, block);
   const keys = (result) => result?.task_keys ?? [];
   return (
@@ -58,7 +60,7 @@ export function WorkspaceHoldControls({ projects, block, onChanged }) {
           icon="stop"
           variant="stop"
           disabled={busy}
-          onClick={() => act("stop", (c) => stopAll(c), (r) => changedSentence("Stopped", keys(r)))}
+          onClick={() => setStopping(true)}
         >
           {pending === "stop" ? "Stopping…" : "Stop all"}
         </Button>
@@ -69,10 +71,26 @@ export function WorkspaceHoldControls({ projects, block, onChanged }) {
         </Button>
       ) : null}
       {notice ? (
-        <p className="notice notice--error hold-controls__notice" role="alert">
+        <p className="notice notice--error hold-controls__notice workspace__hold-notice" role="alert">
           {notice}
         </p>
       ) : null}
+      <ReasonDialog
+        open={stopping}
+        title="Stop every running step"
+        effect="Cuts every step running across all projects right now. Each cut step runs again from its start when resumed."
+        confirm="Stop all"
+        doing="Stopping…"
+        danger
+        run={() => stopAll(client)}
+        onClose={() => setStopping(false)}
+        onDone={(result) => {
+          setStopping(false);
+          setNotice(null);
+          show(changedSentence("Stopped", keys(result)));
+          onChanged?.();
+        }}
+      />
       <ReasonDialog
         open={blocking}
         title="Block every project"
@@ -86,6 +104,7 @@ export function WorkspaceHoldControls({ projects, block, onChanged }) {
         onClose={() => setBlocking(false)}
         onDone={() => {
           setBlocking(false);
+          setNotice(null);
           show("Blocked the workspace.");
           onChanged?.();
         }}

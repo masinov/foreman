@@ -24,12 +24,14 @@ import { CloseTaskDialog } from "./CloseTaskDialog";
 export const TASK_ACTIONS = {
   run: {
     label: "Run next",
+    doing: "Scheduling…",
     direct: true,
     run: (client, task) => runTaskNext(client, task.project_id, task.id),
     done: (task) => `${task.task_key || "The task"} runs next.`,
   },
   pause: {
     label: "Pause",
+    doing: "Pausing…",
     icon: "pause",
     direct: true,
     run: (client, task) => pauseTask(client, task.id),
@@ -40,6 +42,7 @@ export const TASK_ACTIONS = {
   },
   stop: {
     label: "Stop",
+    doing: "Stopping…",
     icon: "stop",
     variant: "stop",
     direct: true,
@@ -48,6 +51,7 @@ export const TASK_ACTIONS = {
   },
   resume: {
     label: "Resume",
+    doing: "Resuming…",
     icon: "play",
     direct: true,
     run: (client, task) => resumeTask(client, task.id),
@@ -55,6 +59,8 @@ export const TASK_ACTIONS = {
   },
   withdraw: {
     label: "Unblock",
+    doing: "Unblocking…",
+    icon: "play",
     direct: true,
     run: (client, task) => unblockTask(client, task.id),
     done: (task) => `Unblocked ${task.task_key || "the task"}. Its step goes on.`,
@@ -110,6 +116,7 @@ export const TASK_ACTIONS = {
     effect: "The task, its runs, its history and its worktree are deleted. This cannot be undone.",
     confirm: "Delete task",
     doing: "Deleting…",
+    danger: true,
     run: (client, task) => deleteTask(client, task.id),
     done: "Deleted.",
   },
@@ -150,10 +157,10 @@ export function actionsFor(task) {
   // be paused, which lets the sprint go on without it (ADR-0043).
   const pausable = startable || (task.status === "blocked" && (task.awaiting_human_gate || task.blocked_kind === "question"));
   if (planned && pausable && !hold) buttons.push("pause");
-  if (running && !(paused && hold.mode === "now") && !blocking) buttons.push("stop");
+  if (running && !(paused && hold.mode === "now")) buttons.push("stop");
   if (CLOSED.has(task.status)) buttons.push("reopen");
   if (planned && OPEN.has(task.status) && !running) buttons.push("close");
-  if (planned && startable && !blocking) more.push("block");
+  if (planned && startable && !blocking && !heldAbove) more.push("block");
   if (task.status === "todo" || task.status === "triage") more.push("split");
   // In the backlog, "we won't do this" is Decline, the one way (owner,
   // 2026-11-18): a filed task has it in its decision, an accepted one here.
@@ -201,10 +208,16 @@ export function TaskActions({ task, onDone }) {
       );
     }
     // Under a block on its sprint or the workspace, Resume would do
-    // nothing: it says why instead, and the block is lifted where it was set.
+    // nothing: say why and link to where the block can be lifted.
     if (name === "resume" && heldAbove) {
+      const target = heldAbove.scope === "workspace" ? paths.workspace() : task.sprint_id ? paths.sprint(task.sprint_id) : null;
       return (
-        <Button key={name} icon="play" disabled title={heldAbove.reason}>
+        <Button
+          key={name}
+          disabled={!target}
+          title={heldAbove.reason || "Blocked above this task"}
+          onClick={target ? () => navigate(target) : undefined}
+        >
           {heldAbove.scope === "workspace" ? "Workspace blocked" : "Sprint blocked"}
         </Button>
       );
@@ -215,9 +228,13 @@ export function TaskActions({ task, onDone }) {
         icon={spec.icon ?? null}
         variant={spec.variant ?? "default"}
         disabled={acting !== null}
-        onClick={() => (spec.direct ? direct(name) : setChosen(name))}
+        onClick={() => {
+          setRefusal(null);
+          if (spec.direct) direct(name);
+          else setChosen(name);
+        }}
       >
-        {spec.label}
+        {acting === name && spec.doing ? spec.doing : spec.label}
       </Button>
     );
   }
@@ -230,10 +247,16 @@ export function TaskActions({ task, onDone }) {
           label="Task actions"
           trigger="More"
           triggerClassName="menu__trigger--button"
+          disabled={acting !== null}
           items={more.map((name) => ({
             key: name,
             label: TASK_ACTIONS[name].label,
-            onSelect: () => setChosen(name),
+            danger: Boolean(TASK_ACTIONS[name].danger),
+            divider: name === "delete" && more.length > 1,
+            onSelect: () => {
+              setRefusal(null);
+              setChosen(name);
+            },
           }))}
         />
       ) : null}
@@ -244,6 +267,7 @@ export function TaskActions({ task, onDone }) {
         ask={action?.ask}
         hint={action?.hint}
         required={action?.required}
+        danger={Boolean(action?.danger)}
         confirm={action?.confirm}
         doing={action?.doing}
         run={(text) => action.run(client, task, text)}
@@ -252,6 +276,7 @@ export function TaskActions({ task, onDone }) {
           const name = chosen;
           setChosen(null);
           if (name === "split") {
+            onDone(name, TASK_ACTIONS[name].done);
             // The manager works at the level of the sprint, so that is where its answer is.
             navigate(task.in_backlog ? paths.projectBacklog(task.project_id) : paths.sprint(task.sprint_id));
             return;

@@ -4,6 +4,7 @@ import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
 import { getTaskDocument, getTaskDocumentChange, restampTaskDocument } from "../../api/tasks";
 import { useResource } from "../../api/useResource";
+import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { FactRow } from "../../ui/FactRow";
 import { Mono } from "../../ui/Mono";
@@ -18,20 +19,26 @@ function DocumentDialog({ task, document, onClose }) {
     getTaskDocument(client, task.id, document, options),
   );
   return (
-    <Dialog open title={document.path} description={`As it was at ${shortCommit(document.commit)}.`} onClose={onClose}>
-      <div className="dialog__body">
-        {file.error ? (
-          <p className="notice notice--error" role="alert">
-            {file.error}
-          </p>
-        ) : null}
-        {file.data?.truncated ? (
-          <p className="notice" role="status">
-            The first {file.data.cap_chars.toLocaleString("en-US")} of {file.data.total_chars.toLocaleString("en-US")} characters are shown.
-          </p>
-        ) : null}
-        {file.data ? <pre className="rests-on__text">{file.data.text}</pre> : null}
-      </div>
+    <Dialog
+      open
+      title={document.path}
+      description={`As it was at ${shortCommit(document.commit)}.`}
+      onClose={onClose}
+      className="dialog--wide"
+      footer={<Button onClick={onClose}>Close</Button>}
+    >
+      {file.error ? (
+        <p className="notice notice--error" role="alert">
+          {file.error}
+        </p>
+      ) : null}
+      {file.loading && !file.data ? <p className="notice">Loading document…</p> : null}
+      {file.data?.truncated ? (
+        <p className="notice" role="status">
+          The first {file.data.cap_chars.toLocaleString("en-US")} of {file.data.total_chars.toLocaleString("en-US")} characters are shown.
+        </p>
+      ) : null}
+      {file.data ? <pre className="rests-on__text">{file.data.text}</pre> : null}
     </Dialog>
   );
 }
@@ -49,20 +56,22 @@ function ChangeDialog({ task, document, onClose }) {
       title={`${document.path} changed`}
       description={`From ${shortCommit(document.commit)}, where this task named it, to ${shortCommit(document.changed.commit)}.`}
       onClose={onClose}
+      className="dialog--wide"
+      footer={<Button onClick={onClose}>Close</Button>}
     >
-      <div className="dialog__body">
-        {change.error ? (
-          <p className="notice notice--error" role="alert">
-            {change.error}
-          </p>
-        ) : null}
-        {change.data?.truncated ? (
-          <p className="notice" role="status">
-            The first {change.data.cap_chars.toLocaleString("en-US")} of {change.data.total_chars.toLocaleString("en-US")} characters are shown.
-          </p>
-        ) : null}
-        {change.data ? <DiffLines rows={rows} /> : null}
-      </div>
+      {change.error ? (
+        <p className="notice notice--error" role="alert">
+          {change.error}
+        </p>
+      ) : null}
+      {change.loading && !change.data ? <p className="notice">Loading changes…</p> : null}
+      {change.data?.truncated ? (
+        <p className="notice" role="status">
+          The first {change.data.cap_chars.toLocaleString("en-US")} of {change.data.total_chars.toLocaleString("en-US")} characters are shown.
+        </p>
+      ) : null}
+      {change.data && rows.length === 0 ? <p className="empty">No line changes to show.</p> : null}
+      {change.data && rows.length > 0 ? <DiffLines rows={rows} /> : null}
     </Dialog>
   );
 }
