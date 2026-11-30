@@ -468,7 +468,7 @@ def description_for(findings: list[Finding]) -> str:
     for finding in findings:
         parts.append(f"\n## {finding.finding_key} ({finding.severity}): {one_line(finding.title)}")
         parts.append("")
-        parts.append(f"Reported by {finding.reported_by} ({finding.source}):")
+        parts.append(f"Reported by {one_line(finding.reported_by)} ({finding.source}):")
         parts.append("")
         block: list[str] = ["Title:", *quoted(finding.title)]
         if finding.path:
