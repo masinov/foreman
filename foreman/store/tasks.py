@@ -18,6 +18,7 @@ from .base import (
 )
 from .rows import (
     _json_dumps,
+    _load_json_dict,
     _row_to_task,
     _serialize_evidence,
     derive_task_key_prefix,
@@ -77,7 +78,6 @@ class TaskStore(StoreBase):
             "step_start_dirty = ?",
             "step_visit_counts = ?",
             "step_failures = ?",
-            "frozen_json = ?",
             "completion_evidence_json = ?",
             "started_at = ?",
             "completed_at = ?",
@@ -95,7 +95,6 @@ class TaskStore(StoreBase):
             _dirty_json(task.step_start_dirty),
             _json_dumps(task.step_visit_counts),
             _json_dumps(task.step_failures),
-            _json_dumps(task.frozen.as_dict()),
             _serialize_evidence(getattr(task, "completion_evidence", None)),
             task.started_at,
             task.completed_at,
@@ -104,7 +103,13 @@ class TaskStore(StoreBase):
             assignments += ["title = ?", "task_type = ?", "acceptance_criteria = ?"]
             values += [task.title, task.task_type, task.acceptance_criteria]
 
+        # The frozen record is written with a compare against what the task
+        # object read: a person's acceptance stored since is merged with the
+        # engine's own change, never written over (``Frozen.merged``).
+        written_frozen: list[Frozen] = []
+
         def _write(connection: sqlite3.Connection) -> int:
+            written_frozen.clear()
             if fencing_token is not None:
                 newest = connection.execute(
                     """
@@ -118,14 +123,25 @@ class TaskStore(StoreBase):
                         f"Task {task.id!r} is held under lease {newest}; this write was "
                         f"made under lease {fencing_token} and is refused."
                     )
+            frozen = task.frozen
+            if task.frozen_read is not None:
+                row = connection.execute(
+                    "SELECT frozen_json FROM tasks WHERE id = ?", (task.id,)
+                ).fetchone()
+                if row is not None:
+                    stored = Frozen.from_mapping(_load_json_dict(row["frozen_json"] or ""))
+                    frozen = task.frozen.merged(base=task.frozen_read, theirs=stored)
             cursor = connection.execute(
-                f"UPDATE tasks SET {', '.join(assignments)} "
+                f"UPDATE tasks SET {', '.join(assignments)}, frozen_json = ? "
                 "WHERE id = ? AND status != 'cancelled'",
-                (*values, task.id),
+                (*values, _json_dumps(frozen.as_dict()), task.id),
             )
+            if cursor.rowcount:
+                written_frozen.append(frozen)
             return cursor.rowcount
 
         if self._write(_write) > 0:
+            task.frozen = task.frozen_read = written_frozen[0]
             return True
         return False if self.get_task(task.id) is not None else None
 

@@ -264,6 +264,10 @@ class Task:
     #: The files a freezing step froze, and what changed of them since
     #: (ADR-0041 section 3). Owned by the engine.
     frozen: Frozen = field(default_factory=Frozen)
+    #: The frozen record as this object last read it from the store, or wrote
+    #: it: the engine's save merges what a person changed since (an acceptance)
+    #: with its own change instead of writing it over. ``None``: never read.
+    frozen_read: Frozen | None = field(default=None, compare=False, repr=False)
     blocked_reason: str | None = None
     created_by: str = "human"
     depends_on_task_ids: list[str] = field(default_factory=list)

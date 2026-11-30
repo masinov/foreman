@@ -28,13 +28,14 @@ export function FrozenFiles({ task, onChanged }) {
   const finished = task.status === "done" || task.status === "cancelled";
   const canAccept = touchedBy.size > 0 && !finished && !task.step_running;
 
-  async function accept(paths) {
-    setAccepting(paths ? paths[0] : "all");
+  // Accepting names the files it accepts, all of them included: the ones this
+  // page shows as changed, never a file changed since that nobody was shown.
+  async function accept(paths, all = false) {
+    setAccepting(all ? "all" : paths[0]);
     setError(null);
     try {
       await acceptFrozenFiles(client, task.id, paths, frozen.head);
-      const count = paths ? paths.length : touchedBy.size;
-      onChanged?.(`Accepted the change to ${plural(count, "frozen file")}.`);
+      onChanged?.(`Accepted the change to ${plural(paths.length, "frozen file")}.`);
     } catch (failure) {
       setError(errorSentence(failure));
     } finally {
@@ -78,7 +79,7 @@ export function FrozenFiles({ task, onChanged }) {
       </ul>
       {canAccept && touchedBy.size > 1 ? (
         <p>
-          <button type="button" className="row-link" disabled={accepting !== null} onClick={() => accept(null)}>
+          <button type="button" className="row-link" disabled={accepting !== null} onClick={() => accept([...touchedBy.keys()], true)}>
             {accepting === "all" ? "Accepting…" : `Accept all ${touchedBy.size} changes`}
           </button>
         </p>

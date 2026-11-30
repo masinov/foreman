@@ -171,9 +171,38 @@ def uncommitted_paths(repo_path: str | Path) -> list[str]:
 
 
 #: What a snapshot records for a path git does not read as one file: a
-#: submodule or a nested repository. Its content is not hashed, so the
-#: write-scope check names it as one it cannot check.
+#: submodule or a nested repository. Its files are not hashed one by one, so
+#: the write-scope check names it as one it cannot check; the record carries a
+#: digest of its state after a colon (its head and its own uncommitted files),
+#: so a nested repository that was already dirty when a step began is still
+#: blamed when the step changes it again.
 NESTED_REPOSITORY = "nested-repository"
+
+
+def _nested_state(path: Path) -> str:
+    """``NESTED_REPOSITORY`` with a digest of a nested repository's head and loose files.
+
+    What cannot be read is part of the digest as such (``unreadable``), never a
+    reason to fail the snapshot.
+    """
+
+    digest = hashlib.sha256()
+    head = run_git(path, "rev-parse", "--verify", "-q", "HEAD", check=False)
+    digest.update(head.stdout.strip().encode() if head.returncode == 0 else b"no-head")
+    try:
+        loose = uncommitted_snapshot(path)
+    except (GitError, OSError):
+        digest.update(b"\0unreadable")
+    else:
+        for name in sorted(loose):
+            digest.update(f"\0{name}\0{loose[name]}".encode("utf-8", "surrogateescape"))
+    return f"{NESTED_REPOSITORY}:{digest.hexdigest()}"
+
+
+def is_nested_repository(digest: str | None) -> bool:
+    """Whether a snapshot's record is a nested repository's (in either form it was kept in)."""
+
+    return bool(digest) and (digest == NESTED_REPOSITORY or digest.startswith(f"{NESTED_REPOSITORY}:"))
 
 #: How much of a file is read at a time when hashing it.
 _HASH_CHUNK = 1024 * 1024
@@ -207,10 +236,12 @@ def uncommitted_snapshot(repo_path: str | Path) -> dict[str, str]:
 
     A file that is gone (a deletion) hashes as ``gone``; a symlink hashes what
     it points at; a submodule or nested repository is recorded as
-    ``NESTED_REPOSITORY`` (its content is not read). A path with a staged
-    change also carries the staged content (``<worktree hash>+staged:<object>``),
+    ``NESTED_REPOSITORY`` with a digest of its head and loose files (see
+    ``_nested_state``). A path whose staged content differs from its worktree
+    content also carries the staged content (``<worktree hash>+staged:<object>``),
     so staging a different version of a file whose worktree content is the same
-    is a change too. Two snapshots tell which paths a step left or changed: a
+    is a change too; staging a file as it is (the index then equals the
+    worktree) changes nothing, and is not. Two snapshots tell which paths a step left or changed: a
     path in the later one that is missing from the earlier one, or whose hash
     differs. Raises ``GitError`` when git cannot say.
     """
@@ -229,13 +260,16 @@ def uncommitted_snapshot(repo_path: str | Path) -> dict[str, str]:
             elif target.is_file():
                 text = _hash_file(target)
             elif target.is_dir() and (target / ".git").exists() or path.endswith("/"):
-                snapshot[path] = NESTED_REPOSITORY
+                snapshot[path] = _nested_state(target)
                 continue
             else:
                 text = "gone"
         except OSError:
             text = "unreadable"
-        if code[0] not in " ?" and path in staged:
+        if code[0] not in " ?" and code[1] != " " and path in staged:
+            # Staged, and the worktree differs from what is staged: the staged
+            # version is a content of its own. When the worktree equals the
+            # index (the second letter is blank) the worktree's hash says it.
             text = f"{text}+staged:{staged[path]}"
         snapshot[path] = text
     return snapshot
@@ -745,6 +779,7 @@ def own_commit_changes(
                 found = _with_dropped_default_changes(
                     repo_path, sha, shas[1:], default_branch, found
                 )
+            found = _without_clean_renames(repo_path, sha, shas[1:], found)
         else:
             found = _diff_changes(
                 repo_path, [sha], tree_command=["diff-tree", "--root", "--no-commit-id"]
@@ -831,6 +866,94 @@ def _with_dropped_default_changes(
                 known.add(path)
                 added.append(FileChange(path=path, status="modified"))
     return [*found, *added]
+
+
+def _without_clean_renames(
+    repo_path: str | Path,
+    sha: str,
+    parents: list[str],
+    found: list[FileChange],
+) -> list[FileChange]:
+    """Drop the paths a two-parent merge took cleanly across a rename.
+
+    ``--cc`` does not follow renames: when one side renamed a file the other
+    edited, the merge's new path differs from both parents by path, so it is
+    listed though the merge only combined the two. With rename detection
+    (``-M --combined-all-paths``) each parent's own path for it is known; the
+    path is dropped when the merge's file is exactly git's clean three-way
+    merge of the parents' files over the merge base's (the base read at either
+    parent's path). A conflict, or a result that is not the clean merge (an
+    edit, or one side's change left out), keeps it.
+    """
+
+    if len(parents) != 2 or not found:
+        return found
+    code, raw = _git_bytes(
+        repo_path,
+        [
+            "diff-tree", "-r", "--cc", "-M", "--combined-all-paths",
+            "--name-status", "-z", "--no-commit-id", sha,
+        ],
+    )
+    if code != 0:
+        raise GitError(f"git could not list the renames merge {sha} took in {repo_path}")
+    tokens = _decode(raw).split("\0")
+    renamed: dict[str, tuple[str, str]] = {}
+    i = 0
+    while i < len(tokens):
+        letters = tokens[i]
+        i += 1
+        if not letters:
+            continue
+        paths = tokens[i:i + len(parents) + 1]
+        i += len(parents) + 1
+        if len(paths) != len(parents) + 1:
+            break
+        if "R" in letters and len(set(paths)) > 1:
+            renamed[paths[-1]] = (paths[0], paths[1])
+    if not renamed:
+        return found
+    base = run_git(repo_path, "merge-base", parents[0], parents[1], check=False)
+    if base.returncode != 0 or not base.stdout.strip():
+        return found
+    base_sha = base.stdout.strip()
+    clean: set[str] = set()
+    for path, (first_path, other_path) in renamed.items():
+        result = _blob_bytes(repo_path, sha, path)
+        if result is None:
+            continue
+        base_blob = _blob_bytes(repo_path, base_sha, first_path)
+        if base_blob is None:
+            base_blob = _blob_bytes(repo_path, base_sha, other_path)
+        ours = _blob_bytes(repo_path, parents[0], first_path)
+        theirs = _blob_bytes(repo_path, parents[1], other_path)
+        if base_blob is None or ours is None or theirs is None:
+            continue
+        if merge_file_bytes(ours, base_blob, theirs) == result and _same_mode(
+            repo_path, sha, path, parents, (first_path, other_path)
+        ):
+            clean.add(path)
+    return [change for change in found if change.path not in clean]
+
+
+def _same_mode(
+    repo_path: str | Path,
+    sha: str,
+    path: str,
+    parents: list[str],
+    parent_paths: tuple[str, str],
+) -> bool:
+    """Whether the merge's file has a mode one of its parents' files has."""
+
+    def mode(revision: str, name: str) -> str | None:
+        listed = run_git(repo_path, "ls-tree", revision, "--", name, check=False)
+        line = listed.stdout.split("\t", 1)[0].split()
+        return line[0] if listed.returncode == 0 and line else None
+
+    result = mode(sha, path)
+    return result is not None and result in {
+        mode(parent, name) for parent, name in zip(parents, parent_paths)
+    }
 
 
 def _with_combined_hunks(

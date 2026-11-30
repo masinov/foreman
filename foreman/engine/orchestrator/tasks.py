@@ -53,11 +53,20 @@ class TaskRun(OrchestratorBase):
             self.leases.release(task, project)
 
         workflow_step = task.workflow_current_step or "orchestrator"
-        self.use_project_definitions(project.id) if project is not None else None
         # Whatever the step did is accounted for now (or the block says it
-        # could not be): a stored start is never dropped unchecked.
+        # could not be): a stored start is never dropped unchecked. The
+        # project's definitions are read inside the check, as a person's
+        # Block reads them: one that does not load (it may be the very error
+        # this block is for) is a check that could not run, never a second
+        # error that leaves the task unblocked. Definitions given to the
+        # engine (a test's) are its own.
+        given = self._definitions_given
         account = account_for_step_start(
-            self.store, project, task, roles=self.roles, workflows=self.workflows
+            self.store,
+            project,
+            task,
+            roles=self.roles if given else None,
+            workflows=self.workflows if given else None,
         )
         if account is not None:
             reason = with_reason(reason, account) or reason
