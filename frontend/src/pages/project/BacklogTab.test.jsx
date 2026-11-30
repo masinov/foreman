@@ -102,7 +102,7 @@ describe("accepting and declining a request", () => {
 
     fireEvent.click(within(requestsSection()).getByRole("button", { name: `${button} ${FILED.title}` }));
     if (button === "Decline") {
-      const dialog = screen.getByRole("dialog", { name: "Decline this task" });
+      const dialog = screen.getByRole("dialog", { name: `Decline ${FILED.task_key || FILED.title}` });
       fireEvent.click(within(dialog).getByRole("button", { name: "Decline task" }));
     }
     expect(await screen.findByText(sentence)).toBeInTheDocument();
@@ -117,7 +117,7 @@ describe("accepting and declining a request", () => {
     routes["POST /api/v1/tasks/task-a/decline"] = { id: "task-a" };
     const { fetchImpl } = await renderBacklog(routes);
     fireEvent.click(within(backlogSection()).getByRole("button", { name: `Decline ${ACCEPTED[0].title}` }));
-    const dialog = screen.getByRole("dialog", { name: "Decline this task" });
+    const dialog = screen.getByRole("dialog", { name: `Decline ${ACCEPTED[0].task_key || ACCEPTED[0].title}` });
     fireEvent.click(within(dialog).getByRole("button", { name: "Decline task" }));
     expect(await screen.findByText(`Declined ${ACCEPTED[0].title}.`)).toBeInTheDocument();
     expect(calls(fetchImpl, "POST", "/api/v1/tasks/task-a/decline")).toHaveLength(1);

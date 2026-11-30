@@ -20,9 +20,10 @@ import { Shell } from "./Shell";
 import { SignInGate } from "./SignInGate";
 
 /** The work of the project a sprint or task belongs to (ADR-0043). */
-function WorkOf({ resourceKey, load }) {
+function WorkOf({ resourceKey, load, sprintId = null }) {
   const { data } = useResource(resourceKey, load);
-  return data?.project_id ? <WorkMenu projectId={data.project_id} /> : null;
+  const viewedSprintId = sprintId ?? data?.sprint_id ?? null;
+  return data?.project_id ? <WorkMenu projectId={data.project_id} viewedSprintId={viewedSprintId} /> : null;
 }
 
 function TopBarRight({ route, params, manager }) {
@@ -32,6 +33,7 @@ function TopBarRight({ route, params, manager }) {
         <WorkOf
           resourceKey={["sprint", params.sprintId]}
           load={(client, options) => getSprint(client, params.sprintId, options)}
+          sprintId={params.sprintId}
         />
         {manager}
       </>

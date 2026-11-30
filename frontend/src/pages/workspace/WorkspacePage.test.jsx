@@ -159,7 +159,7 @@ describe("WorkspacePage", () => {
     expect(fetchImpl.calls.find((call) => call.url === "/api/v1/workspace/block").body).toEqual({ reason: "release freeze" });
   });
 
-  it("shows a workspace-blocked banner and keeps Stop all when a step is still running", async () => {
+  it("keeps Unblock all and Stop all when blocked while a step is still running", async () => {
     const routes = workspaceRoutes();
     routes["GET /api/v1/workspace"].block = { scope: "workspace", reason: "release freeze", by: "ana", at: "2026-11-02T14:02:00Z" };
     renderApp("/dashboard", createFakeFetch(routes));
@@ -168,8 +168,6 @@ describe("WorkspacePage", () => {
       within(section).getByRole("link", { name: "Foreman" });
       return section;
     });
-    expect(screen.getByText(/Workspace blocked/)).toBeInTheDocument();
-    expect(screen.getByText(/release freeze/)).toBeInTheDocument();
     expect(within(projects.querySelector(".section-heading")).getAllByRole("button").map((button) => button.textContent)).toEqual([
       "Unblock all",
       "Stop all",

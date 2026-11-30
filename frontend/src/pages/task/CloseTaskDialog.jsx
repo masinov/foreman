@@ -139,7 +139,7 @@ export function CloseTaskDialog({ open, task, onClose, onDone }) {
           <Button disabled={pending} onClick={onClose}>
             Keep it as it is
           </Button>
-          <Button type="submit" variant={way?.key === "cancel" ? "danger" : "default"} disabled={pending}>
+          <Button type="submit" variant="default" disabled={pending}>
             {pending ? way.doing : (way?.confirm ?? "Close task")}
           </Button>
         </div>

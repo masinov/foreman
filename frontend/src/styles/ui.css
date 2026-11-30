@@ -496,9 +496,10 @@ button.row-link:disabled {
   top: calc(100% + var(--space-1));
   left: 0;
   z-index: var(--layer-menu);
-  /* As wide as its longest item, and never narrower than its button. */
+  /* As wide as its longest item, never narrower than its button, and never wider than the viewport. */
   width: max-content;
   min-width: 100%;
+  max-width: calc(100vw - 2 * var(--page-gutter-narrow));
   max-height: var(--menu-max-height);
   overflow-y: auto;
   margin: 0;

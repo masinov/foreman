@@ -140,12 +140,15 @@ were then.
   task's Agent side bar and one-click confirmation-free `Stop all`, `Finish
   sprint`, backlog `Decline`, and definition resets. Decided by the owner on
   2026-11-30: (1) irreversible actions (`Delete`, `Cancel sprint`, removing or
-  resetting definitions) use a red `danger` confirmation button, and `Stop
+  resetting definitions) use a red `danger` confirmation button, while
+  reversible actions (`Stop`, `Stop all`, `Cancel task`) stay plain, and `Stop
   all`, `Finish sprint`, and backlog `Decline` confirm before acting; (2)
-  `Stop` stays available while a post-`Block` step finishes, and `WorkMenu`
-  shows workspace-block details and active sprint scope; (3) the Agent side
-  bar queues notes safely (`Save for next step`) rather than interrupting and
-  restarting a running step (which overlaps `Stop`).
+  `Stop` stays available while a post-`Block` step finishes (until already
+  stopping), `Sprint blocked` / `Workspace blocked` stay disabled as in v7, and
+  `WorkMenu` shows workspace-block details and active sprint scope; (3) the
+  Agent side bar queues notes safely for the developer's next step (`Save for
+  next step`, `"Waiting for the developer's next step"`) rather than
+  interrupting and restarting a running step (which overlaps `Stop`).
 - Workflow graph and step editor (post-v7 Settings extension, owner feedback
   2026-11-30): the workflow editor previously used gold for the selected node
   and blue for skip-ahead arrows (colliding with "Needs you" and "Running"),

@@ -18,12 +18,11 @@ export function updateTask(
   { title, taskType, description, acceptanceCriteria, restsOn, priority, dependsOn },
   options,
 ) {
-  const body = {
-    title,
-    task_type: taskType,
-    description: description || null,
-    acceptance_criteria: acceptanceCriteria || null,
-  };
+  const body = {};
+  if (title !== undefined) body.title = title;
+  if (taskType !== undefined) body.task_type = taskType;
+  if (description !== undefined) body.description = description || null;
+  if (acceptanceCriteria !== undefined) body.acceptance_criteria = acceptanceCriteria || null;
   if (restsOn !== undefined) body.rests_on = restsOn;
   if (priority !== undefined) body.priority = priority;
   if (dependsOn !== undefined) body.depends_on_task_ids = dependsOn;

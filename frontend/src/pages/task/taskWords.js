@@ -381,11 +381,36 @@ export function overrideGates(workflow) {
     .map((step) => ({ id: step.id, policy: step.policy, label: humanize(step.policy) }));
 }
 
-/** The agent steps of a workflow, which a model can be chosen for, as `[{ id, label }]`. */
+/** The agent steps of a workflow, which a model can be chosen for, as `[{ id, role, label }]`. */
 export function overrideSteps(workflow) {
   return (workflow?.steps ?? [])
     .filter((step) => !String(step.role).startsWith(BUILTIN))
-    .map((step) => ({ id: step.id, label: humanize(step.id) }));
+    .map((step) => ({ id: step.id, role: step.role, label: humanize(step.id) }));
+}
+
+/**
+ * The models listed in a multi-model ladder on any role used by `workflow`'s
+ * agent steps. Empty when no role in the workflow has more than one model.
+ */
+export function ladderModelsOf(workflow, definitionRoles = []) {
+  const usedRoles = new Set(overrideSteps(workflow).map((step) => step.role));
+  const defById = Object.fromEntries((definitionRoles ?? []).map((role) => [role.id, role]));
+  const wfById = Object.fromEntries((workflow?.roles ?? []).map((role) => [role.id, role]));
+  const found = [];
+  for (const roleId of usedRoles) {
+    const defModels = defById[roleId]?.models;
+    const wfLadder = wfById[roleId]?.model_ladder;
+    const list =
+      Array.isArray(defModels) && defModels.length > 1
+        ? defModels
+        : Array.isArray(wfLadder) && wfLadder.length > 1
+          ? wfLadder
+          : [];
+    for (const model of list) {
+      if (model && !found.includes(model)) found.push(model);
+    }
+  }
+  return found;
 }
 
 /** What the task overrides for a gate now: `"human"`, `"auto"` or `""` for nothing. */

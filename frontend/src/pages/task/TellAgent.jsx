@@ -12,7 +12,7 @@ export const agentAtWork = (run) => run.status === "running" && !String(run.role
 
 /** Whether an agent step has been given a note, in words. */
 export function noteState(note) {
-  if (!note.delivered) return { tone: "attention", word: "Waiting for the next step" };
+  if (!note.delivered) return { tone: "attention", word: "Waiting for the developer's next step" };
   const step = note.delivered_step ? humanize(note.delivered_step).toLowerCase() : "";
   const when = formatDayTime(note.delivered_at);
   return { tone: "passed", word: ["Read by the agent", step ? `at ${step}` : "", when ? `on ${when}` : ""].filter(Boolean).join(" ") };
@@ -79,6 +79,7 @@ export function TellAgent({ task, running, onSent }) {
           if (notice) setNotice(null);
         }}
       />
+      <span className="field__hint">The developer reads this on its next step.</span>
       <div className="guidance__actions">
         <Button type="submit" disabled={busy}>
           {busy ? "Saving…" : "Save for next step"}

@@ -207,17 +207,10 @@ export function TaskActions({ task, onDone }) {
         </Button>
       );
     }
-    // Under a block on its sprint or the workspace, Resume would do
-    // nothing: say why and link to where the block can be lifted.
+    // Under a block on its sprint or the workspace, Resume is disabled and says why (design v7).
     if (name === "resume" && heldAbove) {
-      const target = heldAbove.scope === "workspace" ? paths.workspace() : task.sprint_id ? paths.sprint(task.sprint_id) : null;
       return (
-        <Button
-          key={name}
-          disabled={!target}
-          title={heldAbove.reason || "Blocked above this task"}
-          onClick={target ? () => navigate(target) : undefined}
-        >
+        <Button key={name} disabled title={heldAbove.reason || "Blocked above this task"}>
           {heldAbove.scope === "workspace" ? "Workspace blocked" : "Sprint blocked"}
         </Button>
       );
@@ -262,8 +255,16 @@ export function TaskActions({ task, onDone }) {
       ) : null}
       <ReasonDialog
         open={Boolean(action)}
-        title={action?.title}
-        effect={action?.effect}
+        title={
+          chosen === "decline" && (task.task_key || task.title)
+            ? `Decline ${task.task_key || task.title}`
+            : action?.title
+        }
+        effect={
+          chosen === "decline" && task.title
+            ? `“${task.title}” stays in the backlog, marked declined. Nothing runs it.`
+            : action?.effect
+        }
         ask={action?.ask}
         hint={action?.hint}
         required={action?.required}

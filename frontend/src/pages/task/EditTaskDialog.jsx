@@ -18,11 +18,27 @@ import { WaitsFor } from "../shared/WaitsFor";
 const NOT_STARTED = new Set(["triage", "todo"]);
 const OPEN = new Set(["triage", "todo", "in_progress", "blocked"]);
 
+function snapshotOf(task) {
+  return {
+    title: task.title ?? "",
+    taskType: task.task_type ?? TASK_TYPES[0],
+    description: task.description ?? "",
+    criteria: task.acceptance_criteria ?? "",
+    restsOn: documentsText(task.rests_on),
+    priority: String(task.priority ?? 0),
+    waitsFor: [...(task.depends_on_task_ids ?? [])].sort(),
+  };
+}
+
+const sameSet = (set, sortedArr) => {
+  if (set.size !== sortedArr.length) return false;
+  return sortedArr.every((item) => set.has(item));
+};
+
 /**
  * Edit a task's title, type, description, acceptance criteria and
  * priority, and, before it starts, the tasks of its sprint it waits for.
- * When the task is running or blocked the engine records the edit, and its
- * next agent step reads it.
+ * Sends only changed fields and warns if a field changed elsewhere while editing.
  */
 export function EditTaskDialog({ open, task, onClose, onSaved }) {
   const client = useApiClient();
@@ -35,6 +51,9 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
   const [priority, setPriority] = useState("0");
   const [priorityError, setPriorityError] = useState(null);
   const [waitsFor, setWaitsFor] = useState(() => new Set());
+  const [baseline, setBaseline] = useState(() => snapshotOf(task));
+  const [dirty, setDirty] = useState(() => new Set());
+  const [conflicts, setConflicts] = useState(() => new Set());
   const canWait = !task.in_backlog && Boolean(task.sprint_id) && NOT_STARTED.has(task.status);
   const siblings = useResource(
     ["sprint-tasks", task.sprint_id ?? null],
@@ -51,21 +70,68 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
 
+  const server = snapshotOf(task);
+  const serverKey = JSON.stringify(server);
+
   useEffect(() => {
     if (!open) return;
-    setTitle(task.title ?? "");
-    setTaskType(task.task_type ?? TASK_TYPES[0]);
-    setDescription(task.description ?? "");
-    setCriteria(task.acceptance_criteria ?? "");
-    setRestsOn(documentsText(task.rests_on));
-    setPriority(String(task.priority ?? 0));
-    setWaitsFor(new Set(task.depends_on_task_ids ?? []));
+    setTitle(server.title);
+    setTaskType(server.taskType);
+    setDescription(server.description);
+    setCriteria(server.criteria);
+    setRestsOn(server.restsOn);
+    setPriority(server.priority);
+    setWaitsFor(new Set(server.waitsFor));
+    setBaseline(server);
+    setDirty(new Set());
+    setConflicts(new Set());
     setTitleError(null);
     setPriorityError(null);
     setError(null);
-    // Reset only when opening or switching task, never on live refreshes while typing.
+    // Reset only when opening or switching task.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, task.id]);
+
+  // Merge background refreshes into untouched fields; flag conflicts on edited fields.
+  useEffect(() => {
+    if (!open) return;
+    if (serverKey === JSON.stringify(baseline)) return;
+    const nextConflicts = new Set(conflicts);
+    const sync = (field, currentVal, setter) => {
+      if (server[field] !== baseline[field]) {
+        if (!dirty.has(field)) setter(server[field]);
+        else if (server[field] !== currentVal) nextConflicts.add(field);
+      }
+    };
+    sync("title", title, setTitle);
+    sync("taskType", taskType, setTaskType);
+    sync("description", description, setDescription);
+    sync("criteria", criteria, setCriteria);
+    sync("restsOn", restsOn, setRestsOn);
+    sync("priority", priority, setPriority);
+    if (JSON.stringify(server.waitsFor) !== JSON.stringify(baseline.waitsFor)) {
+      if (!dirty.has("waitsFor")) setWaitsFor(new Set(server.waitsFor));
+      else if (!sameSet(waitsFor, server.waitsFor)) nextConflicts.add("waitsFor");
+    }
+    setBaseline(server);
+    setConflicts(nextConflicts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, serverKey]);
+
+  function markField(field, isClean) {
+    setDirty((prev) => {
+      const next = new Set(prev);
+      if (isClean) next.delete(field);
+      else next.add(field);
+      return next;
+    });
+    setConflicts((prev) => {
+      if (!prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.delete(field);
+      return next;
+    });
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -78,18 +144,27 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
       setPriorityError("A whole number. Lower runs first.");
       return;
     }
+    if (conflicts.size > 0) {
+      const names = [...conflicts].join(", ");
+      setConflicts(new Set());
+      setError(`Changed elsewhere while you were editing (${names}). Click Save again to overwrite, or Cancel.`);
+      return;
+    }
+    const fields = {};
+    if (dirty.has("title") && title.trim() !== server.title.trim()) fields.title = title.trim();
+    if (dirty.has("taskType") && taskType !== server.taskType) fields.taskType = taskType;
+    if (dirty.has("description") && description.trim() !== server.description.trim()) fields.description = description.trim();
+    if (dirty.has("criteria") && criteria.trim() !== server.criteria.trim()) fields.acceptanceCriteria = criteria.trim();
+    if (dirty.has("restsOn") && restsOn.trim() !== server.restsOn.trim()) fields.restsOn = documentsFromText(restsOn);
+    if (dirty.has("priority") && priorityNumber !== Number(server.priority)) fields.priority = priorityNumber;
+    if (canWait && dirty.has("waitsFor") && !sameSet(waitsFor, server.waitsFor)) fields.dependsOn = [...waitsFor];
+    if (Object.keys(fields).length === 0) {
+      onClose();
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      const fields = {
-        title: title.trim(),
-        taskType,
-        description: description.trim(),
-        acceptanceCriteria: criteria.trim(),
-        restsOn: documentsFromText(restsOn),
-        priority: priorityNumber,
-      };
-      if (canWait) fields.dependsOn = [...waitsFor];
       await updateTask(client, task.id, fields);
       onSaved();
     } catch (caught) {
@@ -115,7 +190,9 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
           label="Title"
           value={title}
           onChange={(event) => {
-            setTitle(event.target.value);
+            const val = event.target.value;
+            setTitle(val);
+            markField("title", val === server.title);
             setTitleError(null);
           }}
           error={titleError}
@@ -126,7 +203,16 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
           <label className="field__label" htmlFor={typeId}>
             Type
           </label>
-          <select id={typeId} className="field__input" value={taskType} onChange={(event) => setTaskType(event.target.value)}>
+          <select
+            id={typeId}
+            className="field__input"
+            value={taskType}
+            onChange={(event) => {
+              const val = event.target.value;
+              setTaskType(val);
+              markField("taskType", val === server.taskType);
+            }}
+          >
             {types.map((type) => (
               <option key={type} value={type}>
                 {humanize(type)}
@@ -134,20 +220,37 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
             ))}
           </select>
         </div>
-        <Field label="Description" multiline value={description} onChange={(event) => setDescription(event.target.value)} />
+        <Field
+          label="Description"
+          multiline
+          value={description}
+          onChange={(event) => {
+            const val = event.target.value;
+            setDescription(val);
+            markField("description", val === server.description);
+          }}
+        />
         <Field
           label="Acceptance criteria"
           hint="One per line."
           multiline
           value={criteria}
-          onChange={(event) => setCriteria(event.target.value)}
+          onChange={(event) => {
+            const val = event.target.value;
+            setCriteria(val);
+            markField("criteria", val === server.criteria);
+          }}
         />
         <Field
           label="Documents it rests on"
           hint="One per line: a path in the repository, or path#heading (path #heading when the path has a #). A new one must be on the default branch. One already named keeps its commit, also when its heading changes; Mark as read, beside a changed one, stamps the commit now."
           multiline
           value={restsOn}
-          onChange={(event) => setRestsOn(event.target.value)}
+          onChange={(event) => {
+            const val = event.target.value;
+            setRestsOn(val);
+            markField("restsOn", val === server.restsOn);
+          }}
         />
         <Field
           label="Priority"
@@ -155,12 +258,23 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
           inputMode="numeric"
           value={priority}
           onChange={(event) => {
-            setPriority(event.target.value);
+            const val = event.target.value;
+            setPriority(val);
+            markField("priority", val === server.priority);
             setPriorityError(null);
           }}
           error={priorityError}
         />
-        {canWait ? <WaitsFor candidates={candidates} value={waitsFor} onChange={setWaitsFor} /> : null}
+        {canWait ? (
+          <WaitsFor
+            candidates={candidates}
+            value={waitsFor}
+            onChange={(nextSet) => {
+              setWaitsFor(nextSet);
+              markField("waitsFor", sameSet(nextSet, server.waitsFor));
+            }}
+          />
+        ) : null}
         {error ? (
           <p className="notice notice--error" role="alert">
             {error}

@@ -18,7 +18,9 @@ import { changedSentence, workControls, workWords } from "./workWords";
  * (Resume, Pause, Stop, Unblock, Start worker). Block takes a reason and is on
  * the sprint's page.
  */
-export function WorkMenu({ projectId }) {
+const SPRINT_ROUTES = new Set(["sprint", "sprint-board", "sprint-activity"]);
+
+export function WorkMenu({ projectId, viewedSprintId = null }) {
   const { refresh } = useDataRefresh();
   const route = useRoute();
   const workspace = useResource(["workspace"], getWorkspace);
@@ -41,8 +43,9 @@ export function WorkMenu({ projectId }) {
   const { tone, text, detail } = workWords(work);
   const applies = sprintId ? workControls(work) : {};
   const keys = (result) => result?.task_keys ?? [];
-  const viewingOtherSprint =
-    route.name === "sprint" && route.params?.sprintId && sprintId && route.params.sprintId !== sprintId;
+  const routeName = route.route?.name;
+  const pageSprintId = viewedSprintId ?? (SPRINT_ROUTES.has(routeName) ? route.params?.sprintId : null);
+  const viewingOtherSprint = Boolean(pageSprintId && sprintId && pageSprintId !== sprintId);
   const workspaceBlocked = work?.state === "blocked" && work?.scope === "workspace";
 
   const actionItems = [
@@ -59,7 +62,6 @@ export function WorkMenu({ projectId }) {
       ? {
           key: "stop",
           label: "Stop",
-          danger: true,
           divider: Boolean(applies.unblock || applies.resume || applies.pause),
           onSelect: () => act("stop", (c) => stopSprint(c, sprintId), (r) => changedSentence("Stopped", keys(r))),
         }

@@ -12,7 +12,7 @@ export function workspaceControls(projects, block) {
   const unblocked = works.filter((work) => work.state !== "blocked");
   const paused = unblocked.reduce((sum, work) => sum + (work.paused ?? 0), 0);
   const unpaused = unblocked.reduce((sum, work) => sum + Math.max(0, (work.unfinished ?? 0) - (work.paused ?? 0)), 0);
-  const running = works.some((work) => work.step_running && work.state !== "stopping");
+  const running = works.some((work) => work.step_running && work.state !== "stopping" && !work.stopping);
   return {
     pause: !block && unpaused > 0,
     stop: running,
@@ -78,10 +78,9 @@ export function WorkspaceHoldControls({ projects, block, onChanged }) {
       <ReasonDialog
         open={stopping}
         title="Stop every running step"
-        effect="Cuts every step running across all projects right now. Each cut step runs again from its start when resumed."
+        effect="Cuts every step running across all projects right now and stops every unfinished task. Each cut step runs again from its start when resumed."
         confirm="Stop all"
         doing="Stopping…"
-        danger
         run={() => stopAll(client)}
         onClose={() => setStopping(false)}
         onDone={(result) => {
