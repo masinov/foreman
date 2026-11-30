@@ -36,10 +36,10 @@ describe("the words for a route chosen by facts", () => {
   it("provides compact labels for the workflow graph", () => {
     expect(shortFactWords("no_criteria")).toBe("no criteria");
     expect(shortFactWords("not:planned")).toBe("not planned");
-    expect(shortFactWords("label:unclear")).toBe("label: unclear");
+    expect(shortFactWords("label:unclear")).toBe("labelled unclear");
     expect(shortFactWords("frozen_touched")).toBe("frozen file changed");
     expect(shortRouteWords("_builtin:route", { outcome: "go", when: ["label:unclear", "not:planned"] })).toBe(
-      "label: unclear & not planned",
+      "labelled unclear & not planned",
     );
     expect(shortRouteWords("_builtin:route", { outcome: "go", when: [] })).toBe("otherwise");
     expect(shortRouteWords("developer", { outcome: "done", when: ["frozen_touched"] })).toBe("frozen file changed");
@@ -81,7 +81,7 @@ describe("a workflow with routes chosen by facts", () => {
     expect(graph).not.toHaveTextContent("_builtin:route");
     expect(graph).toHaveTextContent("Foreman");
     // Concise labels on Route and Develop without verbose prose.
-    expect(graph).toHaveTextContent("no criteria, label: unclear & not planned ↓ 2");
+    expect(graph).toHaveTextContent("no criteria, labelled unclear & not planned ↓ 2");
     expect(graph).toHaveTextContent("otherwise ↪ 3");
     expect(graph).toHaveTextContent("frozen file changed ↩ 2");
     expect(graph.querySelectorAll(".wf-graph__line").length).toBeGreaterThan(0);
@@ -104,16 +104,16 @@ describe("a workflow with routes chosen by facts", () => {
     expect(within(dialog).getByRole("button", { name: "Move Route down" })).toBeEnabled();
     expect(within(dialog).getByRole("button", { name: "Remove Route" })).toBeEnabled();
 
-    // Project labels are offered as a dropdown with their descriptions (not arbitrary free text).
+    // Project labels are offered as clean names in the dropdown, with the selected description shown underneath.
     const labelSelect = within(dialog).getByLabelText("Condition 2 fact 1 label");
     expect(labelSelect.tagName).toBe("SELECT");
-    expect(within(labelSelect).getByRole("option", { selected: true })).toHaveTextContent(
-      "unclear — needs planning before it is built",
-    );
+    expect(within(labelSelect).getByRole("option", { selected: true })).toHaveTextContent("unclear");
+    expect(dialog).toHaveTextContent("needs planning before it is built");
 
     // Switch condition 2's label from "unclear" to "docs" and verify graph updates live.
     fireEvent.change(labelSelect, { target: { value: "docs" } });
-    expect(graph).toHaveTextContent("label: docs & not planned ↓ 2");
+    expect(graph).toHaveTextContent("labelled docs & not planned ↓ 2");
+    expect(dialog).toHaveTextContent("documentation-only change");
 
     // Save sends ordered routes with when facts and preserves Plan's carry_output.
     fetchImpl.routes[`PUT ${WORKFLOW_PUT}`] = definitionsPayload({ workflows: [PLANNED], current: PLANNED.id });
@@ -174,7 +174,7 @@ describe("a workflow with routes chosen by facts", () => {
     const dialog = await screen.findByRole("dialog", { name: "Planned Development" });
 
     expect(within(dialog).queryByLabelText("Condition 2 fact 1 label")).toBeNull();
-    expect(dialog).toHaveTextContent("unclear — needs planning before it is built");
-    expect(dialog).toHaveTextContent("Only label configured — add more in Project settings → General.");
+    expect(dialog).toHaveTextContent("unclear");
+    expect(dialog).toHaveTextContent("needs planning before it is built");
   });
 });

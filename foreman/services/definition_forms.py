@@ -47,7 +47,7 @@ DEFAULT_MARKER = "TASK_COMPLETE"
 
 #: The steps the engine does itself, in the order the editor offers them.
 ENGINE_STEPS: tuple[tuple[str, str], ...] = (
-    ("_builtin:route", "Foreman, from the task's facts"),
+    ("_builtin:route", "Foreman (router)"),
     ("_builtin:run_tests", "The tests"),
     ("_builtin:human_gate", "A user"),
     ("_builtin:merge", "The merge"),

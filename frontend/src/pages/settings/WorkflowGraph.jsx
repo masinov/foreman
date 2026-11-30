@@ -8,7 +8,7 @@ const TOP = 20;
 const LANE = 18;
 const RADIUS = 5;
 const ARROW_LEN = 5.5;
-const ARROW_HALF = 2.5;
+const ARROW_HALF = 2;
 // The text beside the rail is given the room its longest line needs, between
 // these bounds; a character is about this wide in each of the two sizes.
 const TEXT_MIN = 160;
@@ -64,7 +64,7 @@ function rowPortOffsets(lines) {
       // Upward stubs: inner lane (smaller) on top; downward stubs: inner lane on bottom.
       return a.side === 0 ? a.lane - b.lane : b.lane - a.lane;
     });
-    const gap = stubs.length === 2 ? 6 : 5.5;
+    const gap = stubs.length === 2 ? 5.5 : 4.5;
     const start = -((stubs.length - 1) * gap) / 2;
     stubs.forEach((stub, idx) => {
       offsets.set(`${stub.lineIdx}:${row}`, start + idx * gap);

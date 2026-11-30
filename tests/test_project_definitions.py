@@ -412,7 +412,7 @@ class FormTests(_Workspace):
         # cannot show them.
         described = describe_project_definitions(self.store, "p1")
         done_by = {entry["role"]: entry for entry in described["vocabulary"]["done_by"]}
-        self.assertEqual(done_by["_builtin:route"]["label"], "Foreman, from the task's facts")
+        self.assertEqual(done_by["_builtin:route"]["label"], "Foreman (router)")
         self.assertEqual(done_by["_builtin:route"]["outcomes"], ["go"])
 
         planned = next(workflow for workflow in described["workflows"] if workflow["id"] == "development_planned")

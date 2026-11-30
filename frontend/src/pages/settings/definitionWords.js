@@ -42,7 +42,7 @@ const OUTCOME = {
     failure: "the merge fails",
     updated: "the branch was out of date",
   },
-  "_builtin:human_gate": { approve: "the user approves", deny: "the user sends it back", steer: "the user steers" },
+  "_builtin:human_gate": { approve: "the user approves", deny: "the user denies", steer: "the user steers" },
   "_builtin:mark_done": { success: "it is marked done" },
   agent: {
     done: "it says it is done",
@@ -59,10 +59,10 @@ export function outcomeWords(role, outcome) {
 }
 
 const SHORT = {
-  "_builtin:run_tests": { success: "pass", failure: "fail" },
-  "_builtin:merge": { success: "merged", conflict: "conflict", failure: "fails", updated: "out of date" },
-  "_builtin:human_gate": { approve: "approved", deny: "sent back", steer: "steered" },
-  agent: { done: "done", approve: "approves", deny: "denies", steer: "steers", escalate: "escalates" },
+  "_builtin:run_tests": { success: "passed", failure: "failed" },
+  "_builtin:merge": { success: "merged", conflict: "conflict", failure: "failed", updated: "out of date" },
+  "_builtin:human_gate": { approve: "approved", deny: "denied", steer: "steered" },
+  agent: { done: "done", approve: "approved", deny: "denied", steer: "steered", escalate: "escalated" },
 };
 
 /** One way a step can end in a word or two, for the drawing of a workflow. */

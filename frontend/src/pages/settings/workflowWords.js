@@ -97,7 +97,7 @@ export function shortFactWords(fact) {
   const known = SHORT_FACT_WORDS[name];
   if (known) return known[negated ? 1 : 0];
   const [kind, value = ""] = name.split(/:(.*)/s);
-  if (kind === "label") return negated ? `not label: ${value}` : `label: ${value}`;
+  if (kind === "label") return negated ? `not labelled ${value}` : `labelled ${value}`;
   if (kind === "changed") return negated ? `unchanged: ${value}` : `changed: ${value}`;
   if (kind === "changed_only") {
     const list = value.split(",").join(", ");

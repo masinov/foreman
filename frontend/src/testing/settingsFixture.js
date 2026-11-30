@@ -250,7 +250,7 @@ export const VOCABULARY = {
   models: ["claude-sonnet-5-5", "claude-opus-5-5"],
   default_model: "claude-sonnet-5-5",
   done_by: [
-    { role: "_builtin:route", label: "Foreman, from the task's facts", outcomes: ["go"] },
+    { role: "_builtin:route", label: "Foreman (router)", outcomes: ["go"] },
     { role: "_builtin:run_tests", label: "The tests", outcomes: ["success", "failure"] },
     { role: "_builtin:human_gate", label: "A user", outcomes: ["approve", "deny", "steer"] },
     { role: "_builtin:merge", label: "The merge", outcomes: ["success", "failure", "conflict"] },
