@@ -5,6 +5,7 @@ import { errorSentence } from "../../api/client";
 import { getTaskDocument, getTaskDocumentChange, restampTaskDocument } from "../../api/tasks";
 import { useResource } from "../../api/useResource";
 import { Dialog } from "../../ui/Dialog";
+import { FactRow } from "../../ui/FactRow";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { shortCommit } from "../shared/restsOn";
@@ -100,37 +101,55 @@ export function RestsOn({ task, onChanged }) {
     <section className="task-section" aria-labelledby="task-rests-on">
       <SectionHeading id="task-rests-on" title="Rests on" />
       <ul className="task-details__list">
-        {documents.map((item) => (
-          <li key={`${item.path}#${item.heading}`}>
-            <button type="button" className="row-link rests-on__open" onClick={() => setOpen(item)}>
-              {item.path}
-            </button>
-            {item.heading ? <span className="secondary">, {item.heading}</span> : null}{" "}
-            <span className="quiet">
-              named at <Mono quiet>{shortCommit(item.commit)}</Mono>
-            </span>
-            {item.changed ? (
-              <>
-                {" "}
-                <span className="tone-attention">
-                  changed in {item.changed.task_key ? `${item.changed.task_key}'s` : "a"} merge (<Mono quiet>{shortCommit(item.changed.commit)}</Mono>)
-                  since it was named
-                </span>{" "}
-                <button type="button" className="row-link rests-on__diff" onClick={() => setDiff(item)}>
-                  See what changed
-                </button>{" "}
-                <button
-                  type="button"
-                  className="row-link rests-on__read"
-                  disabled={marking === `${item.path}#${item.heading}`}
-                  onClick={() => markRead(item)}
-                >
-                  {item.changed.default_commit ? `Mark as read at ${shortCommit(item.changed.default_commit)}` : "Mark as read"}
-                </button>
-              </>
-            ) : null}
-          </li>
-        ))}
+        {documents.map((item) => {
+          const key = `${item.path}#${item.heading}`;
+          const changed = item.changed;
+          return (
+            <li key={key}>
+              <FactRow
+                title={
+                  // The heading is part of what opens: one button, so the whole name wraps as text.
+                  <button type="button" className="row-link rests-on__open" onClick={() => setOpen(item)}>
+                    {item.path}
+                    {item.heading ? <span className="secondary"> · {item.heading}</span> : null}
+                  </button>
+                }
+                detail={
+                  <>
+                    Named at <Mono quiet>{shortCommit(item.commit)}</Mono>
+                    {changed ? (
+                      <>
+                        {" · "}
+                        <span className="tone-attention">
+                          changed in {changed.task_key ? `${changed.task_key}'s` : "a"} merge (<Mono quiet>{shortCommit(changed.commit)}</Mono>)
+                        </span>
+                      </>
+                    ) : null}
+                  </>
+                }
+                actions={
+                  changed
+                    ? [
+                        <button key="diff" type="button" className="row-link rests-on__diff" onClick={() => setDiff(item)}>
+                          See what changed
+                        </button>,
+                        <button
+                          key="read"
+                          type="button"
+                          className="row-link rests-on__read"
+                          title={changed.default_commit ? `Marks it read at ${shortCommit(changed.default_commit)}, the default branch now` : undefined}
+                          disabled={marking === key}
+                          onClick={() => markRead(item)}
+                        >
+                          Mark as read
+                        </button>,
+                      ]
+                    : []
+                }
+              />
+            </li>
+          );
+        })}
       </ul>
       {error ? (
         <p className="notice notice--error" role="alert">

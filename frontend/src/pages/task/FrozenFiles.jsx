@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
 import { acceptFrozenFiles } from "../../api/tasks";
+import { FactRow } from "../../ui/FactRow";
 import { Mono } from "../../ui/Mono";
 import { humanize, plural } from "../../ui/format";
 import { shortCommit } from "../shared/restsOn";
@@ -55,27 +56,27 @@ export function FrozenFiles({ task, onChanged }) {
         </p>
       ) : null}
       <ul className="task-details__list quiet">
-        {files.map((path) => (
-          <li key={path}>
-            <Mono quiet>{path}</Mono>
-            {touchedBy.has(path) ? (
-              <>
-                <span className="tone-attention">
-                  {" "}
-                  changed{touchedBy.get(path).length ? `, noticed after ${touchedBy.get(path).map(humanize).join(", ")}` : ""}
-                </span>
-                {canAccept ? (
-                  <>
-                    {" "}
-                    <button type="button" className="row-link" disabled={accepting !== null} onClick={() => accept([path])}>
-                      {accepting === path ? "Accepting…" : "Accept"}
-                    </button>
-                  </>
-                ) : null}
-              </>
-            ) : null}
-          </li>
-        ))}
+        {files.map((path) => {
+          const touched = touchedBy.has(path);
+          const steps = touchedBy.get(path) ?? [];
+          return (
+            <li key={path}>
+              <FactRow
+                title={<Mono quiet>{path}</Mono>}
+                detail={touched ? <span className="tone-attention">changed{steps.length ? `, noticed after ${steps.map(humanize).join(", ")}` : ""}</span> : null}
+                actions={
+                  touched && canAccept
+                    ? [
+                        <button key="accept" type="button" className="row-link" disabled={accepting !== null} onClick={() => accept([path])}>
+                          {accepting === path ? "Accepting…" : "Accept"}
+                        </button>,
+                      ]
+                    : []
+                }
+              />
+            </li>
+          );
+        })}
       </ul>
       {canAccept && touchedBy.size > 1 ? (
         <p>

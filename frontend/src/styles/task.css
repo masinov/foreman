@@ -406,7 +406,7 @@
 .run-facts__pick {
   text-decoration: underline;
   text-decoration-color: var(--color-border-control);
-  text-underline-offset: 3px;
+  text-underline-offset: var(--underline-offset);
 }
 
 /* What a step changed, and what a merge brought in: lines under the value. */
@@ -623,14 +623,10 @@
   overflow-wrap: anywhere;
 }
 
-/* The documents a task rests on: a path that opens the file as it was named. */
+/* The documents a task rests on: a path that opens the file as it was named
+   (a button styled as a row link, ui.css). */
 .rests-on__open {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
   text-align: left;
-  cursor: pointer;
 }
 
 .rests-on__text {

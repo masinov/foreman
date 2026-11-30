@@ -41,6 +41,8 @@
   --color-border-input: #2c2c32;
   --line-width: 1px;
   --focus-ring-width: 2px;
+  /* How far an underline sits below the text, for an action picked in place. */
+  --underline-offset: 3px;
 
   /* Type */
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
