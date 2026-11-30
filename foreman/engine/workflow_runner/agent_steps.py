@@ -204,6 +204,7 @@ class AgentSteps(WorkflowRunnerBase):
             session_id=session_id,
             visit_count=visit_count,
             context_projection=context_projection,
+            full_prompt=fallback_prompt or prompt,
         )
         if result.failure_type == "quota":
             self.pause_for_quota(
@@ -520,8 +521,14 @@ class AgentSteps(WorkflowRunnerBase):
         session_id: str | None,
         visit_count: int,
         context_projection: Any,
+        full_prompt: str | None = None,
     ) -> tuple[Run, AgentExecutionResult]:
-        """Ask once more when the answer broke the output contract; else keep it."""
+        """Ask once more when the answer broke the output contract; else keep it.
+
+        ``full_prompt`` is the whole first prompt: a retry that resumes a
+        session sends the correction alone, and a session the backend refuses
+        starts fresh with the whole prompt and the correction.
+        """
 
         role = attempt.role
         if result.failure_type == "quota":
@@ -548,6 +555,11 @@ class AgentSteps(WorkflowRunnerBase):
             retry_reason,
             resumes_session=bool(retry_session_id),
         )
+        retry_fallback = (
+            with_retry_instruction(full_prompt or prompt, role, retry_reason, resumes_session=False)
+            if retry_session_id
+            else None
+        )
         retry_run = self.records.create_running_run(
             attempt.task,
             role_id=role.id,
@@ -572,7 +584,12 @@ class AgentSteps(WorkflowRunnerBase):
             },
         )
         retry_result = self._execute_and_record(
-            attempt, retry_run, retry_prompt, retry_session_id, reread_prompt=prompt
+            attempt,
+            retry_run,
+            retry_prompt,
+            retry_session_id,
+            reread_prompt=prompt,
+            fallback_prompt=retry_fallback,
         )
         return retry_run, retry_result
 
