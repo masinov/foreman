@@ -355,6 +355,15 @@ class FindingStore(StoreBase):
         ).fetchone()
         return _row_to_collection(row) if row is not None else None
 
+    def review_collections_by_key(self, task_key: str) -> list[ReviewCollection]:
+        """The collectings of every project for a task key (a deleted task's key has no task)."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM review_collections WHERE task_key = ? ORDER BY project_id",
+            (task_key,),
+        ).fetchall()
+        return [_row_to_collection(row) for row in rows]
+
     def waiting_review_collections(self, project_id: str) -> list[ReviewCollection]:
         """The merges of a project whose review findings are still to be collected, oldest first."""
 

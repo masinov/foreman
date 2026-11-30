@@ -108,10 +108,15 @@ def _brace_depth(text: str) -> int:
     return depth
 
 
-#: The longest a signal's JSON may be, in characters. Every field together
-#: fits well within it; past it the signal is not read at all (reading very
-#: deep nesting or a huge number costs time and can raise).
-MAX_SIGNAL_CHARACTERS = 100_000
+#: The longest a finding's text fields may be together, each at its limit.
+_FINDING_TEXT_CHARACTERS = sum(
+    FIELD_LIMITS[name] for name in ("title", "path", "detail", "evidence")
+) + 100
+#: The longest a signal's raw line may be, in characters: a loose bound of six
+#: times what a finding's fields may hold, since JSON may write one character
+#: as six (``\\u4e2d``). It only keeps a huge number or very deep nesting from
+#: being read at all; the size of each field is checked after it is decoded.
+MAX_SIGNAL_CHARACTERS = 6 * _FINDING_TEXT_CHARACTERS
 #: The longest a recorded reason, and what is kept of a signal that could not
 #: be read, may be (ADR-0045 section 2, rule 2 of FOR-143).
 MAX_REASON_CHARACTERS = 500
@@ -127,24 +132,32 @@ class _Field:
 
     required: bool
     limit: int
+    #: True: a text past ``limit`` makes the signal invalid (a finding's
+    #: fields). False: it is cut, with a note, and the signal is read.
+    hard: bool = False
+    #: True: a list of texts is accepted and joined into lines.
+    lines: bool = False
 
 
-#: Each signal's fields; nothing else of a signal is stored. Every field is text.
+#: Each signal's fields; nothing else of a signal is stored. Every field is
+#: text. Only a finding's fields have hard limits: a long ``message``,
+#: ``description`` or ``criteria`` is cut with a note, so a signal that worked
+#: before still works.
 SIGNAL_FIELDS: dict[str, dict[str, _Field]] = {
     SIGNAL_TASK_CREATED: {
         "title": _Field(True, FIELD_LIMITS["title"]),
         "task_type": _Field(False, 50),
         "description": _Field(True, FIELD_LIMITS["detail"]),
-        "criteria": _Field(True, FIELD_LIMITS["detail"]),
+        "criteria": _Field(True, FIELD_LIMITS["detail"], lines=True),
     },
     SIGNAL_PROGRESS: {"message": _Field(True, FIELD_LIMITS["detail"])},
     SIGNAL_BLOCKER: {"message": _Field(True, FIELD_LIMITS["detail"])},
     SIGNAL_FINDING: {
-        "title": _Field(True, FIELD_LIMITS["title"]),
-        "severity": _Field(True, 50),
-        "detail": _Field(True, FIELD_LIMITS["detail"]),
-        "evidence": _Field(True, FIELD_LIMITS["evidence"]),
-        "path": _Field(False, FIELD_LIMITS["path"]),
+        "title": _Field(True, FIELD_LIMITS["title"], hard=True),
+        "severity": _Field(True, 50, hard=True),
+        "detail": _Field(True, FIELD_LIMITS["detail"], hard=True),
+        "evidence": _Field(True, FIELD_LIMITS["evidence"], hard=True),
+        "path": _Field(False, FIELD_LIMITS["path"], hard=True),
     },
 }
 
@@ -153,6 +166,15 @@ def _cut(text: str, limit: int) -> str:
     """``text`` cut to ``limit`` characters, ending with ``…`` when it was cut."""
 
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _cut_with_note(text: str, limit: int) -> str:
+    """``text`` cut to ``limit`` characters, ending with a note that it was cut."""
+
+    if len(text) <= limit:
+        return text
+    note = f" [cut at {limit} characters]"
+    return text[: limit - len(note)].rstrip() + note
 
 
 def _parse_signal_payload(
@@ -212,15 +234,19 @@ def _read_signal(payload_text: str, *, timestamp: str | None) -> AgentEvent:
         value = payload.get(name)
         if value is None:
             continue
+        if field.lines and isinstance(value, list) and all(isinstance(item, str) for item in value):
+            value = "\n".join(value)
         if not isinstance(value, str):
             return _rejected(signal_type, f"{signal_name}'s {name!r} must be text", timestamp)
         if len(value) > field.limit:
-            return _rejected(
-                signal_type,
-                f"{signal_name}'s {name!r} is {len(value)} characters long; "
-                f"the limit is {field.limit}",
-                timestamp,
-            )
+            if field.hard:
+                return _rejected(
+                    signal_type,
+                    f"{signal_name}'s {name!r} is {len(value)} characters long; "
+                    f"the limit is {field.limit}",
+                    timestamp,
+                )
+            value = _cut_with_note(value, field.limit)
         kept[name] = clean_incoming(value)
     error = _VALIDATORS[signal_type](kept)
     if error:
