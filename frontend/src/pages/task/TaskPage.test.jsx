@@ -119,11 +119,6 @@ describe("the task page header", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(calls(fetchImpl, "PATCH", `/api/v1/tasks/${TASK_ID}`)[0].body).toEqual({
       title: "A sharper title",
-      task_type: "fix",
-      description: taskDetail().description,
-      acceptance_criteria: taskDetail().acceptance_criteria,
-      rests_on: [],
-      priority: taskDetail().priority ?? 0,
     });
     await waitFor(() => expect(taskReads(fetchImpl)).toBeGreaterThan(1));
   });
@@ -1268,10 +1263,24 @@ describe("Overrides for this task", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Saved.");
   });
 
-  it("starts every step on a model of its role's, named by the model, and moves nothing else", async () => {
+  it("hides Start on when no role in the workflow has several models", async () => {
+    const { section } = await overrides(taskDetail());
+    await within(within(section).getByLabelText("Model for develop")).findByRole("option", { name: "claude-opus-5-5" });
+    expect(within(section).queryByLabelText("Start on")).toBeNull();
+  });
+
+  it("starts every step on a model of its role's ladder, named by the model, and moves nothing else", async () => {
     const task = taskDetail({ executor_overrides: { models: { develop: "claude-opus-5-5" } } });
-    const { section, fetchImpl } = await overrides(task);
-    const start = within(section).getByLabelText("Start on");
+    const routes = taskRoutes({ task });
+    const defs = routes["GET /api/v1/projects/foreman/definitions"];
+    routes["GET /api/v1/projects/foreman/definitions"] = {
+      ...defs,
+      roles: defs.roles.map((role) =>
+        role.id === "developer" ? { ...role, models: ["claude-sonnet-5-5", "claude-opus-5-5"] } : role,
+      ),
+    };
+    const { section, fetchImpl } = await overrides(task, routes);
+    const start = await within(section).findByLabelText("Start on");
     expect(start).toHaveValue("");
     await within(start).findByRole("option", { name: "claude-opus-5-5" });
     fireEvent.change(start, { target: { value: "claude-opus-5-5" } });
@@ -2247,7 +2256,7 @@ describe("The agent's side bar", () => {
     expect(order[0]).toMatch(/Earlier advice\.Read by the agent at develop on 10 Nov/);
     expect(order[1]).toMatch(/^DevelopFailed/);
     expect(order[2]).toMatch(/^DevelopRunning/);
-    expect(order[3]).toMatch(/Newer advice\.Waiting for the next step/);
+    expect(order[3]).toMatch(/Newer advice\.Waiting for the developer's next step/);
   });
 
   it("saves the note for the next step without interrupting while running", async () => {

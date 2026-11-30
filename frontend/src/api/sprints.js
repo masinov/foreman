@@ -39,9 +39,12 @@ export function listSprintTasks(client, sprintId, options) {
     .then((payload) => payload?.tasks ?? []);
 }
 
-/** Change a sprint's title and goal. */
+/** Change a sprint's title and/or goal (only fields given are sent). */
 export function updateSprint(client, sprintId, { title, goal }, options) {
-  return client.patch(`/sprints/${segment(sprintId)}`, { title, goal: goal || null }, options);
+  const body = {};
+  if (title !== undefined) body.title = title;
+  if (goal !== undefined) body.goal = goal || null;
+  return client.patch(`/sprints/${segment(sprintId)}`, body, options);
 }
 
 /** Move a sprint to `active` (activate it) or `completed` (finish it). */

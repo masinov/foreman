@@ -494,6 +494,12 @@
   margin: 0;
 }
 
+.overrides__hint {
+  grid-column: 1 / -1;
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-table-header);
+}
+
 .overrides__actions {
   display: flex;
   flex-wrap: wrap;

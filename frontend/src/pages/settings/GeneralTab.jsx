@@ -67,39 +67,87 @@ function GeneralForm({ projectId, settings, onSaved }) {
   const read = JSON.stringify(toDraft(sourceOf(settings)));
   const initial = useMemo(() => JSON.parse(read), [read]);
   const [draft, setDraft] = useState(initial);
+  const [baseline, setBaseline] = useState(initial);
+  const [dirtyKeys, setDirtyKeys] = useState(() => new Set());
+  const [conflicts, setConflicts] = useState(() => new Set());
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useNotice();
   const [saving, setSaving] = useState(false);
 
-  // Start over when the project changes or when clean data arrives from the server
-  // (never wipe unsaved typing when a background refresh arrives).
+  // Merge background refreshes per field: untouched fields always pick up
+  // fresh server values so Save never overwrites edits made elsewhere; fields
+  // edited in both places are flagged before saving.
   const [shown, setShown] = useState(read);
   const [shownProject, setShownProject] = useState(projectId);
   const [justSaved, setJustSaved] = useState(false);
   const dirty = changedKeys(initial, draft).length > 0;
-  if (shownProject !== projectId || (shown !== read && (!dirty || justSaved))) {
+  if (shownProject !== projectId || (shown !== read && (dirtyKeys.size === 0 || justSaved))) {
     setShownProject(projectId);
     setShown(read);
     setJustSaved(false);
+    setBaseline(initial);
     setDraft(initial);
+    setDirtyKeys(new Set());
+    setConflicts(new Set());
     setErrors({});
+  } else if (shown !== read) {
+    const nextDraft = { ...draft };
+    const nextConflicts = new Set(conflicts);
+    for (const key of Object.keys(initial)) {
+      if (!dirtyKeys.has(key)) {
+        nextDraft[key] = initial[key];
+      } else if (
+        JSON.stringify(initial[key]) !== JSON.stringify(baseline[key]) &&
+        JSON.stringify(initial[key]) !== JSON.stringify(draft[key])
+      ) {
+        nextConflicts.add(key);
+      }
+    }
+    setShown(read);
+    setBaseline(initial);
+    setDraft(nextDraft);
+    setConflicts(nextConflicts);
   }
 
   function set(key, value) {
     setDraft((all) => ({ ...all, [key]: value }));
+    setDirtyKeys((prev) => {
+      const next = new Set(prev);
+      if (JSON.stringify(value) === JSON.stringify(initial[key])) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+    setConflicts((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
     setErrors(({ [key]: _cleared, ...rest }) => rest);
     setNotice(null);
   }
 
   function discard() {
     setShown(read);
+    setBaseline(initial);
     setDraft(initial);
+    setDirtyKeys(new Set());
+    setConflicts(new Set());
     setErrors({});
     setNotice(null);
   }
 
   async function save(event) {
     event.preventDefault();
+    if (conflicts.size > 0) {
+      const names = [...conflicts].join(", ");
+      setConflicts(new Set());
+      setNotice({
+        error: true,
+        text: `Changed elsewhere while you were editing (${names}). Review and click Save changes again to overwrite, or Discard.`,
+      });
+      return;
+    }
     // Do not submit hidden `triage` edits if task_selection_mode was switched back to directed.
     const effectiveDraft =
       draft.task_selection_mode === "autonomous" ? draft : { ...draft, triage: initial.triage };
@@ -115,6 +163,8 @@ function GeneralForm({ projectId, settings, onSaved }) {
     try {
       await updateProjectSettings(client, projectId, { settings: result.settings, project: result.project });
       setJustSaved(true);
+      setDirtyKeys(new Set());
+      setConflicts(new Set());
       setNotice({ error: false, text: "Saved." });
       onSaved();
     } catch (error) {

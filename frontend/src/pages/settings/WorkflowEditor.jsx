@@ -198,7 +198,11 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
     const outcomes = Object.fromEntries(
       Object.entries(fresh).map(([outcome, fallbackState]) => [outcome, step.outcomes[outcome] ?? fallbackState]),
     );
-    change(step.key, { role, outcomes });
+    change(step.key, {
+      role,
+      outcomes,
+      maxVisits: role === GATE ? null : step.maxVisits,
+    });
   }
 
   function move(index, by) {

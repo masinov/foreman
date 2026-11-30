@@ -367,8 +367,12 @@ export function BacklogTab({ projectId, revision, onChanged }) {
       />
       <ReasonDialog
         open={Boolean(declining)}
-        title="Decline this task"
-        effect="The task stays in the backlog, marked declined. Nothing runs it."
+        title={declining ? `Decline ${declining.task_key || declining.title}` : "Decline this task"}
+        effect={
+          declining
+            ? `“${declining.title}” stays in the backlog, marked declined. Nothing runs it.`
+            : "The task stays in the backlog, marked declined. Nothing runs it."
+        }
         ask="Why it is declined"
         hint="Optional. Kept with the task in the backlog."
         confirm="Decline task"

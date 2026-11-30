@@ -333,8 +333,10 @@ describe("edit and the state action", () => {
     routes["PATCH /api/v1/sprints/sprint-56"] = reply(422, { error: "Sprint title cannot be empty.", code: "invalid_request" });
     await renderSprint("/dashboard/sprints/sprint-56", routes);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
-    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("Sprint title cannot be empty.");
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Changed title" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Sprint title cannot be empty.");
   });
 
   it("finishes an active sprint after confirmation", async () => {

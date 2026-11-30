@@ -296,6 +296,9 @@ export function SprintHead({ sprint, onChanged }) {
           else onChanged();
         }}
       />
+      {sprint.status === SPRINT_STATUSES.planned && blocked ? (
+        <p className="notice">Unblock before starting this sprint.</p>
+      ) : null}
       {refusal ? (
         <p className="notice notice--error" role="alert">
           {refusal}

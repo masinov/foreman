@@ -481,7 +481,7 @@ def role_text_from_fields(base_text: str, role_id: str, fields: Mapping[str, Any
         raise DefinitionError(
             "The failures before a step moves up to the next model are a whole number, 1 or more."
         )
-    if len(models) > 1 or "escalate_after" in agent:
+    if len(models) > 1:
         agent["escalate_after"] = escalate_after
 
     # Absent in the form: what the role already says stays. Null: it says nothing.
@@ -501,17 +501,39 @@ def role_text_from_fields(base_text: str, role_id: str, fields: Mapping[str, Any
     tools = fields.get("tools") or {}
     known = KNOWN_TOOLS.get(str(agent.get("backend", "")), ())
     tools_table = _table(agent, "tools")
+    existing_allowed = [str(item) for item in (tools_table.get("allowed") or [])]
     existing_disallowed = [str(item) for item in (tools_table.get("disallowed") or [])]
+    existing_none = bool(tools_table.get("none"))
     if tools.get("every"):
         tools_table["allowed"] = []
         tools_table["disallowed"] = []
         tools_table.pop("none", None)
     elif known:
         chosen = _names(tools.get("chosen", []), "tools", known)
+        if not chosen:
+            tools_table["allowed"] = []
+            tools_table["disallowed"] = [item for item in existing_disallowed if item not in chosen]
+            tools_table["none"] = True
+        elif (
+            not existing_allowed
+            and not existing_none
+            and existing_disallowed
+            and chosen == [name for name in known if name not in existing_disallowed]
+        ):
+            # Unchanged "every tool except disallowed": keep allowed=[] instead of narrowing to KNOWN_TOOLS.
+            tools_table["allowed"] = []
+            tools_table["disallowed"] = existing_disallowed
+            tools_table.pop("none", None)
+        else:
+            tools_table["allowed"] = chosen
+            # Keep any disallowed tools the user did not explicitly re-enable in `chosen`.
+            tools_table["disallowed"] = [item for item in existing_disallowed if item not in chosen]
+            tools_table.pop("none", None)
+    else:
+        # Backends without a known tool list (e.g. Codex): unticking "Every tool" means no tools.
+        chosen = [str(item) for item in (tools.get("chosen") or []) if isinstance(item, str) and item.strip()]
         tools_table["allowed"] = chosen
-        # Keep any disallowed tools the user did not explicitly re-enable in `chosen`.
         tools_table["disallowed"] = [item for item in existing_disallowed if item not in chosen]
-        # An empty allowed list means every tool, so having none is said outright.
         if chosen:
             tools_table.pop("none", None)
         else:
@@ -605,9 +627,10 @@ def workflow_text_from_fields(base_text: str, workflow_id: str, fields: Mapping[
         if not isinstance(step, dict):
             raise DefinitionError("Each step must be an object.")
         step_id = str(step.get("id", "")).strip()
+        step_role = str(step.get("role", "")).strip()
         table = tomlkit.table()
         table["id"] = step_id
-        table["role"] = str(step.get("role", "")).strip()
+        table["role"] = step_role
         if step.get("policy"):
             table["policy"] = str(step["policy"])
         # Preserve step attributes the form does not edit (e.g. freeze, max_visits).
@@ -620,11 +643,12 @@ def workflow_text_from_fields(base_text: str, workflow_id: str, fields: Mapping[
                 table["freeze"] = True
         elif prior is not None and "freeze" in prior:
             table["freeze"] = prior["freeze"]
-        if "max_visits" in step:
-            if step["max_visits"] is not None:
-                table["max_visits"] = int(step["max_visits"])
-        elif prior is not None and "max_visits" in prior:
-            table["max_visits"] = prior["max_visits"]
+        if step_role != "_builtin:human_gate":
+            if "max_visits" in step:
+                if step["max_visits"] is not None:
+                    table["max_visits"] = int(step["max_visits"])
+            elif prior is not None and "max_visits" in prior:
+                table["max_visits"] = prior["max_visits"]
         step_tables.append(table)
 
         if _use_routes(step):

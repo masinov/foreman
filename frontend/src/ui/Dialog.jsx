@@ -4,6 +4,25 @@ import { createPortal } from "react-dom";
 import { FOCUSABLE, wrapTab } from "./focus";
 import { Icon } from "./Icon";
 
+// Shared across all mounted dialogs so closing stacked dialogs in one render
+// (e.g. a form dialog and its confirmation) always restores body scrolling.
+let openDialogCount = 0;
+let savedBodyOverflow = "";
+const openDialogStack = [];
+
+function focusPanel(panel) {
+  if (!panel) return;
+  const body = panel.querySelector(".dialog__body");
+  const foot = panel.querySelector(".dialog__footer");
+  const first =
+    panel.querySelector("[data-autofocus]:not(:disabled)") ||
+    body?.querySelector(FOCUSABLE) ||
+    foot?.querySelector(FOCUSABLE) ||
+    panel.querySelector(FOCUSABLE) ||
+    panel;
+  first.focus();
+}
+
 /**
  * A modal dialog. It is labelled by its title, keeps keyboard focus inside
  * itself while open (Tab and Shift+Tab wrap), closes on Escape, backdrop click,
@@ -37,32 +56,49 @@ export function Dialog({
   useEffect(() => {
     if (!open) return undefined;
     const previous = document.activeElement;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const panel = panelRef.current;
-    const body = panel.querySelector(".dialog__body");
-    const foot = panel.querySelector(".dialog__footer");
-    const first =
-      panel.querySelector("[data-autofocus]") ||
-      body?.querySelector(FOCUSABLE) ||
-      foot?.querySelector(FOCUSABLE) ||
-      panel.querySelector(FOCUSABLE) ||
-      panel;
-    first.focus();
+    if (openDialogCount === 0) {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    openDialogCount += 1;
+    const entry = Symbol("dialog");
+    openDialogStack.push(entry);
+
+    focusPanel(panelRef.current);
+
+    function handleDocumentKeyDown(event) {
+      if (event.key !== "Escape") return;
+      if (openDialogStack[openDialogStack.length - 1] !== entry) return;
+      event.stopPropagation();
+      if (canDismissRef.current) onCloseRef.current?.();
+    }
+    document.addEventListener("keydown", handleDocumentKeyDown);
+
     return () => {
-      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleDocumentKeyDown);
+      const idx = openDialogStack.lastIndexOf(entry);
+      if (idx >= 0) openDialogStack.splice(idx, 1);
+      openDialogCount = Math.max(0, openDialogCount - 1);
+      if (openDialogCount === 0) {
+        document.body.style.overflow = savedBodyOverflow;
+      }
       if (previous && typeof previous.focus === "function" && document.contains(previous)) previous.focus();
     };
   }, [open]);
 
+  // If a submit button was disabled while busy and focus dropped to document.body,
+  // put focus back inside the dialog once the request finishes.
+  useEffect(() => {
+    if (!open || busy) return;
+    const panel = panelRef.current;
+    if (panel && !panel.contains(document.activeElement)) {
+      focusPanel(panel);
+    }
+  }, [open, busy]);
+
   if (!open) return null;
 
   function handleKeyDown(event) {
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      if (canDismissRef.current) onCloseRef.current?.();
-      return;
-    }
     wrapTab(event, panelRef.current);
   }
 

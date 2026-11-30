@@ -8,11 +8,8 @@ import { paths } from "../../app/paths";
 import { useNavigate } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { SectionHeading } from "../../ui/SectionHeading";
-import { StatusDot } from "../../ui/StatusDot";
-import { Surface } from "../../ui/Surface";
 import { MilestoneTable } from "../shared/milestones";
 import { NeedsYou } from "../shared/NeedsYou";
-import { whenSet } from "../shared/workWords";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { ProjectsTable } from "./ProjectsTable";
 import { WorkspaceHoldControls } from "./WorkspaceHoldControls";
@@ -39,19 +36,10 @@ export function WorkspacePage() {
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
   const block = workspace.data?.block ?? null;
-  const blockWhen = whenSet(block?.at);
 
   return (
     <div className="workspace">
       <h1 className="visually-hidden">Workspace</h1>
-      {block ? (
-        <Surface className="workspace__block-banner" role="status">
-          <StatusDot tone="attention">Workspace blocked</StatusDot>
-          <span className="workspace__block-detail">
-            {[block.by ? `by ${block.by}` : "", blockWhen ? `at ${blockWhen}` : "", block.reason].filter(Boolean).join(" · ")}
-          </span>
-        </Surface>
-      ) : null}
       <NeedsYou
         note="across all projects"
         empty="Nothing needs you. When a task waits for a decision in any project, it appears here."
