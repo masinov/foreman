@@ -21,7 +21,6 @@ def test_corrective_retry_provides_full_fallback_prompt_when_session_cannot_resu
     try:
         defs = project_definitions(store, project.id)
         dev_role = defs.roles["developer"]
-        wf = defs.workflows["development"]
         task = Task(
             id="task-retry",
             sprint_id=sprint.id,
