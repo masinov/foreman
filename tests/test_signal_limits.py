@@ -134,9 +134,9 @@ class AFindingsFieldsAreHardLimits(unittest.TestCase):
 
 
 class TheRawLineHasOnlyALooseBound(unittest.TestCase):
-    def test_the_bound_is_six_times_the_sum_of_a_findings_field_limits(self) -> None:
+    def test_the_bound_is_far_above_what_a_findings_fields_allow_even_as_twelve_characters_each(self) -> None:
         total = sum(FIELD_LIMITS[name] for name in ("title", "path", "detail", "evidence"))
-        self.assertGreaterEqual(MAX_SIGNAL_CHARACTERS, 6 * total)
+        self.assertGreaterEqual(MAX_SIGNAL_CHARACTERS, 12 * total)
 
     def test_a_line_past_the_bound_is_invalid_and_not_read(self) -> None:
         event = parse({"type": "progress", "message": "m", "x": "y" * MAX_SIGNAL_CHARACTERS})

@@ -324,6 +324,7 @@ def collected_payload(collected: CollectedFindings) -> dict[str, Any]:
         "reported": collected.reported,
         "sighted": collected.sighted,
         "retried_by": collected.retried_by,
+        "task_deleted": collected.task_deleted,
         "findings": [
             {
                 "finding_key": result.finding.finding_key,

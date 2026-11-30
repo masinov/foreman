@@ -176,9 +176,17 @@ A long `message` (`progress`, `blocker`), `description` or `criteria`
 (`[cut at 20000 characters]`), and the signal is read: a long blocker still
 blocks and a long task is still filed. `criteria` may be a list of texts,
 joined into lines; any other wrong type is invalid. The size check is on the
-decoded fields; the raw line has only a loose bound, six times the sum of a
-finding's field limits, so text that JSON escapes (six characters for one
-non-ASCII character) is not refused. *A bad signal never fails a step*
+decoded fields (ADR-0045 rule 10). The raw line is bounded only against
+memory, at 8 MB (`MAX_SIGNAL_CHARACTERS`), so text JSON escapes (up to twelve
+characters for one emoji) is never refused for its raw length. A line past it
+is not read: its `"type"` is looked for at its start and end, a `blocker` blocks
+the task ("a blocker too large to read"), and any other signal is invalid with
+its type when it can be seen. A signal over lines keeps a running brace depth
+and checks its size as each line is added (`_take_signal`), so an unclosed one
+is read in linear time. Cut `criteria` are cut at a line break, with the note
+as a line after the last criterion (a bullet of its own when the lines are
+bulleted). A review finding's text is read to 100,000 characters when it is
+collected (`MAX_REVIEW_TEXT_CHARACTERS`). *A bad signal never fails a step*
 (FOR-143, rule 2, every signal type): any error in reading or checking one
 (a number with too many digits, nesting too deep, a line over that bound,
 a field that is not text) is `signal.invalid`. Only a signal's
@@ -222,10 +230,18 @@ a signal (or a verdict) is replaced with U+FFFD as it is parsed
   why it was not checked. Only an absolute path reads the settings: a
   relative path is stored as written, and one through
   `.foreman/worktrees/<key>/` (when the settings validate) is stored
-  relative to that worktree. A path that is only the repository's own
-  folder (`.`, `./`, `a/..`, `.:12`) is no path: it is not stored, it is
-  outside the repository, and its key is its own, not the key of a report
-  with no path. This applies to every surface.
+  relative to that worktree (through the default root `.foreman/worktrees`
+  when the settings do not validate). `classify_path` says what a path
+  names: inside, outside, no path, or the repository's own folder. A path that
+  is only a line number (`:12`, `:`, `./:12`, `:L3`) is no path. The
+  repository's own folder (`.`, `./`, `a/..`, `.:12`, the project's folder, a
+  task's worktree folder itself written either way) is not stored as a path,
+  and the detail calls it "the repository's own folder"; its key
+  (`OWN_FOLDER_KEY`, `//(the repository's own folder)`) is its own, not that of
+  a report with no path, and no file can have it (a file named `(outside)` is a
+  file). This applies to every surface. `foreman finding collect` with the key
+  of a deleted task that two projects have rows for asks which project
+  (`--project`); a retry for a deleted task says its reviews went with it.
 - *Seen again.* The signal's digest (task key, step, role and its fields) is
   kept on the finding's event; the same digest again lands on nothing new, so
   a resumed stream or a retried step is one finding. The same defect from
