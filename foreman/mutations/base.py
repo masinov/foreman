@@ -207,10 +207,24 @@ class MutationBase:
 
     @contextmanager
     def _one_transaction(self) -> Iterator[None]:
-        """One transaction for the whole change, or the one a caller already holds."""
+        """One transaction for the whole change, or the one a caller already holds.
 
-        if getattr(self.store._connection, "_atomic", False):
-            yield
+        Inside a caller's transaction the change is a savepoint: an error
+        undoes what the change wrote, and only that, before it propagates, so
+        a caller that goes on (and records the failure) does not keep half.
+        """
+
+        connection = self.store._connection
+        if getattr(connection, "_atomic", False):
+            savepoint = f"change_{uuid4().hex[:12]}"
+            connection.execute(f"SAVEPOINT {savepoint}")
+            try:
+                yield
+            except BaseException:
+                connection.execute(f"ROLLBACK TO {savepoint}")
+                connection.execute(f"RELEASE {savepoint}")
+                raise
+            connection.execute(f"RELEASE {savepoint}")
             return
         with self.store.atomic():
             yield
