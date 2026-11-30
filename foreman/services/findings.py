@@ -30,7 +30,7 @@ from ..mutations.findings import CollectedFindings
 from ..notifications.delivery import NotificationDispatcher
 from ..store import ForemanStore
 from .base import Service
-from .errors import InvalidRequestError, NotFoundError
+from .errors import ActionFailedError, InvalidRequestError, NotFoundError
 
 #: Default page size of a findings list.
 FINDINGS_PAGE_LIMIT = 50
@@ -112,6 +112,9 @@ def serialize_finding(
             "task": _task_ref(task_names, finding.project_id, finding.found_task_key),
             "run_id": finding.found_run_id,
             "commit": finding.found_commit,
+            # What a review read, when the finding is a review's: its verdict
+            # is about this commit, which may not be the one that merged.
+            "reviewed_commit": finding.found_commit if finding.source == "review" else None,
         },
         "came_back_from": _finding_ref(
             findings.get(finding.recurrence_of or ""), finding.recurrence_of
@@ -300,7 +303,16 @@ def retry_review_collection(
     """
 
     collector = ReviewFindings(store, RunRecords(store, NotificationDispatcher(store)))
-    collected = collector.retry(project, task_key, by)
+    try:
+        collected = collector.retry(project, task_key, by)
+    except MutationError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - say why, not "internal error"
+        # The collecting is one transaction: nothing was written.
+        raise ActionFailedError(
+            f"Collecting {task_key}'s review findings failed, and nothing was changed: "
+            f"{type(exc).__name__}: {exc}. Try again, or see the dashboard log."
+        ) from exc
     return collected_payload(collected)
 
 

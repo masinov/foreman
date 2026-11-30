@@ -215,7 +215,7 @@ class MigrationFrom40Tests(unittest.TestCase):
 
             store = ForemanStore(db_path)
             self.addCleanup(store.close)
-            self.assertEqual(store.upgrade(), [41, 42])
+            self.assertEqual(store.upgrade(), [41, 42, 43])
             self.assertEqual(store.upgrade(), [])
             columns = {row[1] for row in store._connection.execute("PRAGMA table_info(findings)")}
             self.assertLessEqual(
@@ -1975,7 +1975,7 @@ class TaskMergesMigrationTests(unittest.TestCase):
 
             store = ForemanStore(Path(tmp) / "foreman.db")
             self.addCleanup(store.close)
-            self.assertEqual(store.upgrade(), [41, 42])
+            self.assertEqual(store.upgrade(), [41, 42, 43])
             got = {(m.event_id, m.project_id, m.task_key, m.merged_at, m.sha, m.target_before)
                    for key in ("FOR-1", "FOR-2") for m in store.task_merges("p1", key)}
             self.assertEqual(got, {

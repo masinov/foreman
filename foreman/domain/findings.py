@@ -630,18 +630,15 @@ COLLECTED_SEVERITIES: tuple[str, ...] = ("S3", "S4")
 def collectable_verdicts(
     runs: Sequence[Run], *, merged_at: str, task_created_at: str | None = None
 ) -> list[Run]:
-    """The approving verdicts that judged the work that merged (ADR-0045 section 2, rule 3).
+    """The approving verdicts whose findings are collected (ADR-0045 section 2).
 
     ``runs`` are the task's runs, oldest first. A verdict is a completed run
     that returned a ``review_verdict`` record with a decision. For each review
-    step, its last approving verdict is used, and only when it was recorded
-    after the last completed run of a step that works on the branch and gives
-    no verdict (``is_branch_work``: develop, plan, any agent's step but a
-    review). An approval from before the work was redone judged code that did
-    not land, so it is not used, even when its step did not run again. Foreman's
-    own steps (updating the branch, running the tests, a gate, the merge) are
-    not work and drop nothing; a work step that ran and changed nothing still
-    counts, so the rule needs no git.
+    step, the last approving verdict that Foreman accepted is used: one it
+    refused and asked again about (``verdict_refused``) never counts, and does
+    not replace an accepted one. A later deny, steer or escalation does not
+    cancel an approval, and nothing asks whether the work changed afterwards:
+    an outdated finding costs one decline, and a dropped one is lost.
 
     Only runs made before the merge count. Runs before ``task_created_at``
     belong to a task deleted before this one had its id, and are left out.
@@ -649,22 +646,14 @@ def collectable_verdicts(
 
     merged = parse_time(merged_at)
     created = parse_time(task_created_at)
-    considered: list[Run] = []
+    approving: dict[str, Run] = {}
     for run in runs:
         made = parse_time(run.created_at)
         if merged is not None and made is not None and made > merged:
             continue
         if created is not None and made is not None and made < created:
             continue
-        considered.append(run)
-    reviewing = {run.role_id for run in considered if _is_verdict(run)}
-    last_work = -1
-    for index, run in enumerate(considered):
-        if is_branch_work(run, reviewing):
-            last_work = index
-    approving: dict[str, Run] = {}
-    for run in considered[last_work + 1 :]:
-        if _is_verdict(run) and run.outcome == "approve":
+        if _is_verdict(run) and run.outcome == "approve" and not run.verdict_refused:
             approving[run.workflow_step] = run
     return list(approving.values())
 
@@ -678,27 +667,6 @@ def _is_verdict(run: Run) -> bool:
         and bool(run.outcome)
         and run.outcome != "error"
     )
-
-
-#: Foreman's own steps, which never work on the branch as an agent does.
-_BUILTIN_PREFIX = "_builtin:"
-
-
-def is_branch_work(run: Run, reviewing_roles: frozenset[str] | set[str] = frozenset()) -> bool:
-    """True for a completed run of a step that works on the branch and gives no verdict.
-
-    An agent's step, whatever it did: a developer's or a planner's. Not a
-    review (its record is a verdict, or its role gave verdicts on the task),
-    and not one of Foreman's own steps (``_builtin:``), such as bringing the
-    branch up to date, which drops no approval.
-    """
-
-    if run.status != "completed" or (run.role_id or "").startswith(_BUILTIN_PREFIX):
-        return False
-    record = run.record if isinstance(run.record, Mapping) else None
-    if record is not None and record.get("kind") == REVIEW_VERDICT_KIND:
-        return False
-    return run.role_id not in reviewing_roles
 
 
 #: A collected finding's title when its text has no line that shows.
@@ -728,7 +696,7 @@ def review_items(run: Run) -> list[tuple[str, str]]:
     return items
 
 
-_BULLET = re.compile(r"^\s*(?:[-*+•]|\d+[.)])(?:\s+|$)")
+_BULLET = re.compile(r"^(?:\s*(?:[-*+•]|\d+[.)])(?:\s+|$))+")
 
 
 def review_title(text: str) -> str:

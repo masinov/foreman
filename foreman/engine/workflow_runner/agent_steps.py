@@ -465,6 +465,10 @@ class AgentSteps(WorkflowRunnerBase):
             # Asked to read, it approved unread again. That is not a review;
             # the task stops for a person.
             result = replace(result, outcome=ERROR, detail=UNREAD_APPROVAL_DETAIL, failure_type="policy")
+        # The decision to refuse an approval and ask again is saved with the
+        # run that was refused, in the same write: events can be pruned, and
+        # the run's outcome still says approve.
+        refused = reread_prompt is None and approved_without_reading(role, prompt, result)
         head_after = self._branch_commit(project, task)
         self.records.complete_run(
             run,
@@ -482,6 +486,7 @@ class AgentSteps(WorkflowRunnerBase):
             failure_type=result.failure_type,
             commit_sha=head_after,
             record=result.record,
+            verdict_refused=refused,
         )
         self._record_step_changes(run, project, head_before, head_after)
         self._record_step_reads(run)
@@ -522,7 +527,7 @@ class AgentSteps(WorkflowRunnerBase):
         if result.failure_type == "quota":
             return run, result
         retry_reason = contract_retry_reason(role, result)
-        if retry_reason is None and approved_without_reading(role, prompt, result):
+        if retry_reason is None and run.verdict_refused:
             retry_reason = "approved_unread"
         if retry_reason is None:
             return run, result

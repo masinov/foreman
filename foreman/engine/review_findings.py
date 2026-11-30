@@ -38,10 +38,14 @@ COLLECTOR_ROLE = "_builtin:merge"
 _ERROR_LIMIT = 2_000
 
 
-def retry_command(task_key: str) -> str:
-    """The command a person runs to retry collecting a task's review findings."""
+def retry_command(task_key: str, project_id: str) -> str:
+    """The command a person runs to retry collecting a task's review findings.
 
-    return f"foreman finding collect {task_key}"
+    A task's key is its project's: another project may have the same one, so
+    the command names the project.
+    """
+
+    return f"foreman finding collect {task_key} --project {project_id}"
 
 
 class ReviewFindings:
@@ -137,7 +141,7 @@ class ReviewFindings:
             {
                 "task_key": collection.task_key,
                 "error": error,
-                "retry": retry_command(collection.task_key),
+                "retry": retry_command(collection.task_key, collection.project_id),
             },
             role_id=COLLECTOR_ROLE,
         )

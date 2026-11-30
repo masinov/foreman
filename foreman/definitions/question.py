@@ -90,7 +90,7 @@ def read_question(text: str) -> tuple[dict[str, Any] | None, str | None] | None:
     for block in reversed(record_blocks(text)):
         try:
             candidate = json.loads(block)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(candidate, dict):
             value = candidate
