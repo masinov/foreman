@@ -55,6 +55,10 @@ After your verdict, end your message with exactly one line:
   failure you cannot explain, the diff touches security-sensitive or architectural
   files, or you are unsure. When in doubt, ESCALATE rather than APPROVE.
 
+### Time limit
+This review's time limit is {time_limit}, and a review stopped by it returns
+no verdict. Plan your reading to fit, and answer before it runs out.
+
 ### Your Verdict
 Check each acceptance criterion yourself. For each one say `verified` (you
 checked it and name what you checked), `not_verified` (you did not or could
