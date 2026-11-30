@@ -118,6 +118,14 @@ class FindingReport(RequestedBy):
     commit: str | None = None
 
 
+class FindingCollect(RequestedBy):
+    """A task whose review findings a person retries collecting (ADR-0045 section 2)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    task: str
+
+
 class FindingAccept(RequestedBy):
     """Findings to accept into one new fix task (ADR-0045 section 3, rule 1).
 

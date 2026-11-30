@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from ..domain.findings import SEVERITIES, has_visible, too_long
+from ..domain.text import clean_incoming
 from .base import AgentEvent
 
 SIGNAL_PREFIX = "FOREMAN_SIGNAL:"
@@ -116,6 +117,8 @@ def _parse_signal_payload(
         return _invalid_event(payload_text, timestamp)
     if not isinstance(payload, dict):
         return _invalid_event(payload_text, timestamp)
+    # Half of a surrogate pair cannot be stored; it is replaced as it comes in.
+    payload = clean_incoming(payload)
 
     signal_type = _SIGNAL_TYPES.get(str(payload.get("type", "")))
     if signal_type is None:
