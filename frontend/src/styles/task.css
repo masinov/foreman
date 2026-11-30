@@ -647,12 +647,29 @@
 }
 
 .rests-on__text {
+  position: relative;
   margin: 0;
   max-height: 60vh;
   overflow: auto;
-  white-space: pre-wrap;
   font-family: var(--font-mono);
   font-size: var(--font-size-body);
+}
+
+.rests-on__chunk {
+  margin: 0;
+  white-space: pre-wrap;
+  font: inherit;
+}
+
+.rests-on__section {
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-tinted);
+  border-left: var(--tab-underline-width) solid var(--color-gold-outline);
+}
+
+.rests-on__chunk + .rests-on__section,
+.rests-on__section + .rests-on__chunk {
+  margin-top: var(--space-3);
 }
 
 /* The question an agent asked: its options, the recommendation marked, and
