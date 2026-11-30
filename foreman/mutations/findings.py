@@ -14,6 +14,7 @@ new task: findings are never attached to a task somebody else wrote
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -40,13 +41,16 @@ from ..domain.findings import (
     key_number,
     match_key,
     one_line,
+    outside_path_key,
     repo_relative_path,
     review_items,
+    review_match_text,
     review_title,
     too_long,
 )
 from ..domain.models import Event, Project, Task
-from ..repo.worktrees import worktree_root
+from ..repo.worktrees import WorktreeError, checkout_folders, is_project_checkout
+from ..store import derive_task_key_prefix
 from .base import MutationBase, MutationError
 
 #: States a repeat is a sighting on whenever a match is in one (rule 4).
@@ -153,6 +157,7 @@ class FindingMutations(MutationBase):
         found_run_id: str | None = None,
         found_commit: str | None = None,
         signal_digest: str | None = None,
+        match_text: str | None = None,
         activity: Callable[[ReportedFinding], Event | None] | None = None,
     ) -> ReportedFinding:
         """Record a finding, or a sighting of one already there (ADR-0045 section 4).
@@ -160,8 +165,15 @@ class FindingMutations(MutationBase):
         Every text field has a limit (``FIELD_LIMITS``); a longer one is
         refused, naming the field and the limit. A path is stored relative to
         the repository, whichever checkout it was written from (the project's
-        folder, the task's worktree, the review sandbox); a path outside the
-        repository is not stored as one, and is kept in the detail.
+        folder, the task's worktree, the review sandbox; ``_where``); a path
+        outside the repository is not stored as one: it is kept in the
+        detail, with a note that counts towards the detail's limit, and in
+        the match key, evened out as paths are (FOR-143, rules 1 and 3).
+
+        ``match_text`` is the whole text the title was made from, when the
+        title is shorter (a review finding's): the match key holds it as a
+        digest, so what tells two reports apart is all compared even where
+        less is stored (FOR-143, rule 1).
 
         ``signal_digest`` names an agent's signal (its task, step and
         content): a signal recorded before lands on nothing new, so a resumed
@@ -202,14 +214,21 @@ class FindingMutations(MutationBase):
             raise MutationError(
                 "A finding's source is `person` exactly when a person reports it."
             )
-        clean_path, inside = repo_relative_path(
-            path, repo=str(project.repo_path), worktree_root=str(worktree_root(project))
-        )
+        clean_path, path_note = self._where(project, path)
         detail = (detail or "").strip() or None
-        if not inside:
-            outside = f"Reported path, outside the repository: {one_line(path)}"
-            detail = f"{detail}\n\n{outside}" if detail else outside
-        key = match_key(clean_path, clean_title)
+        key_path = clean_path
+        if path_note is not None:
+            # Not stored as the path, but kept in the detail and in the key:
+            # two different outside paths are two findings (FOR-143, rule 1).
+            key_path = outside_path_key(path)
+            detail = f"{detail}\n\n{path_note}" if detail else path_note
+            reason = too_long("detail", detail)
+            if reason:
+                raise MutationError(
+                    f"Refused: {reason}, with the note about its path ({len(path_note)} "
+                    "characters) that counts towards it."
+                )
+        key = match_key(key_path, clean_title, text=match_text)
         reporter = (reported_by or self.actor or self.role or "").strip() or "unknown"
         found_at = {
             "source": source,
@@ -280,6 +299,55 @@ class FindingMutations(MutationBase):
             return self._with_activity(
                 ReportedFinding(finding=finding, came_back=came_back), activity
             )
+
+    def _where(self, project: Project, path: str | None) -> tuple[str | None, str | None]:
+        """A reported path as stored, and the note the detail keeps when it is not stored.
+
+        ``(path, None)`` for a path inside the repository, relative to it;
+        ``(None, None)`` for no path. A report with no path reads no settings.
+        A path is checked against the project's folder and worktree root, as
+        configured and as resolved; under a root another project may share,
+        only this project's own task worktrees and sandboxes are the
+        repository (``is_project_checkout``), decided by name where the
+        folder is gone. When the project's settings do not validate, the
+        path is not checked: it is kept in the detail, which says why
+        (FOR-143, rule 3).
+        """
+
+        written = one_line(path)
+        if not written:
+            return None, None
+        try:
+            folders = checkout_folders(project)
+        except WorktreeError as exc:
+            return None, (
+                "Reported path, not checked because the project's settings do not "
+                f"validate ({one_line(str(exc))[:300]}): {written}"
+            )
+        checkout = None
+        if folders.shared:
+            def checkout(name: str) -> bool:
+                return is_project_checkout(project, name, is_task_slug=lambda slug: self._is_task_slug(project, slug))
+
+        clean, inside = repo_relative_path(
+            path, repo=folders.repo, worktree_root=folders.roots, checkout=checkout
+        )
+        if inside:
+            return clean, None
+        return None, f"Reported path, outside the repository: {written}"
+
+    def _is_task_slug(self, project: Project, slug: str) -> bool:
+        """True when ``slug`` names a worktree of one of the project's tasks, made now or before.
+
+        A task key of the project's prefix (``FOR-12``) or a task of the
+        project with that key; a task deleted since is still known by its
+        prefix.
+        """
+
+        prefix = (project.task_key_prefix or "").strip() or derive_task_key_prefix(project.name)
+        if re.fullmatch(rf"{re.escape(prefix)}-\d+", slug):
+            return True
+        return self.store.task_by_key(project.id, slug) is not None
 
     def _with_activity(
         self,
@@ -426,6 +494,7 @@ class FindingMutations(MutationBase):
                             reporter.report_finding(
                                 project,
                                 title=review_title(text),
+                                match_text=review_match_text(text),
                                 severity=severity,
                                 detail=cut_to_limit("detail", text)
                                 or "The review gave this finding no text.",

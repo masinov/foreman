@@ -40,8 +40,8 @@ class SignalParsingTests(unittest.TestCase):
         self.assertNotIn("FOREMAN_SIGNAL", cleaned)
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0].event_type, "signal.progress")
-        self.assertEqual(events[0].payload["message"], "Half done")
-        self.assertEqual(events[0].payload["percent"], 50)
+        # A field no signal declares is not stored (FOR-143, rule 2).
+        self.assertEqual(events[0].payload, {"message": "Half done"})
 
     def test_extract_signal_events_multiple_signals(self) -> None:
         """Extract multiple signals from text."""
@@ -53,9 +53,8 @@ FOREMAN_SIGNAL: {"type": "progress", "message": "Done", "percent": 100}
         cleaned, events = extract_signal_events(text)
         self.assertEqual(len(events), 2)
         self.assertEqual(events[0].payload["message"], "Half done")
-        self.assertEqual(events[0].payload["percent"], 50)
         self.assertEqual(events[1].payload["message"], "Done")
-        self.assertEqual(events[1].payload["percent"], 100)
+        self.assertNotIn("percent", events[1].payload)
 
     def test_extract_signal_events_invalid_json(self) -> None:
         """Invalid signal JSON is surfaced as a diagnostic event."""
@@ -76,7 +75,8 @@ FOREMAN_SIGNAL: {"type": "progress", "message": "Done", "percent": 100}
         self.assertEqual(events[0].event_type, "signal.unknown")
         self.assertEqual(events[0].payload["type"], "unknown_type")
         self.assertEqual(events[0].payload["reason"], "unknown signal type")
-        self.assertEqual(events[0].payload["value"], 1)
+        # What an unknown signal holds is not stored (FOR-143, rule 2).
+        self.assertEqual(events[0].payload, {"type": "unknown_type", "reason": "unknown signal type"})
 
 
 class AgentRunConfigTests(unittest.TestCase):

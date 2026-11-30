@@ -304,6 +304,10 @@ export function sayEntry(entry) {
         body: d.error || "",
         tone: "failed",
       };
+    case "signal.invalid":
+    case "signal.unknown":
+    case "signal.rejected":
+      return { says: "A signal was refused", body: refusedReason(kind, d), prose: true, refused: 1 };
     case "signal.progress":
       return { says: "Reported progress", body: d.message || "", prose: true };
     case "signal.blocker":
@@ -332,10 +336,32 @@ export function sayEntry(entry) {
   }
 }
 
+/** At most this many reasons are listed on a run's line of refused signals. */
+export const REFUSED_REASONS_SHOWN = 5;
+
+/** Why a signal was refused, naming it when the event does. */
+function refusedReason(kind, d) {
+  const name = d.signal || (kind === "signal.unknown" ? d.type : "");
+  const reason = d.reason || (kind === "signal.unknown" ? "unknown signal type" : "");
+  return name ? `${name}: ${reason}` : reason;
+}
+
+/** Add one more refused signal to a run's line of them: a count, and its reason while few are listed. */
+function addRefused(line, said) {
+  line.refused += 1;
+  line.says = `${line.refused} signals were refused`;
+  const shown = line.reasons.length;
+  if (shown < REFUSED_REASONS_SHOWN) line.reasons.push(said.body);
+  const more = line.refused - line.reasons.length;
+  line.body = [...line.reasons, ...(more > 0 ? [`and ${more} more`] : [])].join("\n");
+}
+
 /**
  * A run's story, oldest first: one line per event worth reading, consecutive
- * lines of test output gathered into one block, and the closing message
- * dropped when it only repeats the one before it.
+ * lines of test output gathered into one block, the closing message
+ * dropped when it only repeats the one before it, and every signal the run
+ * refused (invalid, unknown, or not the role's) one line with a count, where
+ * the first was.
  */
 export function narrate(transcript) {
   const lines = [];
@@ -353,7 +379,17 @@ export function narrate(transcript) {
       lastMessage = text;
     }
     const said = sayEntry(entry);
-    if (said) lines.push({ at: entry.at, kind: entry.kind, ...said });
+    if (!said) continue;
+    if (said.refused) {
+      const first = lines.find((line) => line.refused);
+      if (first) {
+        addRefused(first, said);
+        continue;
+      }
+      lines.push({ at: entry.at, kind: entry.kind, ...said, reasons: [said.body] });
+      continue;
+    }
+    lines.push({ at: entry.at, kind: entry.kind, ...said });
   }
   return lines;
 }
