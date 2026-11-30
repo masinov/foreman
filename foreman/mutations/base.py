@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -203,6 +204,16 @@ class MutationBase:
                 f"Run `foreman worktree prune {project.id}` to clean it up."
             )
         return None
+
+    @contextmanager
+    def _one_transaction(self) -> Iterator[None]:
+        """One transaction for the whole change, or the one a caller already holds."""
+
+        if getattr(self.store._connection, "_atomic", False):
+            yield
+            return
+        with self.store.atomic():
+            yield
 
     def _audit(
         self,

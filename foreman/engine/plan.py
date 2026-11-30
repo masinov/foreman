@@ -263,8 +263,8 @@ def plan_problems(
     against. Otherwise the step may leave it as the clean three-way merge of
     the two (as the freeze's rule judges it), accept it, or ask; any other
     content is refused, naming the file, for it would drop the default
-    branch's version. When git cannot say what was committed, only the
-    criteria are checked.
+    branch's version. When git cannot say what was committed, nothing was
+    checked and the plan is refused, with git's error.
     """
 
     new_files: set[str] | None = None
@@ -331,8 +331,12 @@ def plan_problems(
                     "default branch's, name it in `accept`, or ask; any other content would drop the "
                     "default branch's version"
                 )
-        except GitError:
+        except GitError as exc:
+            # An error means nothing was checked: the plan is refused (nothing
+            # applied or frozen, the task blocked with this), and the check
+            # runs again before a plan can be used.
             new_files = None
+            problems.append(f"git could not check the files your commits changed ({exc}); the plan is not used until it can")
     return [
         *problems,
         *check_plan(
