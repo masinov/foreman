@@ -164,6 +164,59 @@ class ReviewerPromptHardeningTests(RepoTestCase):
             self.assertIn("Completion Evidence", prompt)
             self.assertIn("engine-produced", prompt)
 
+    def test_the_code_reviewer_prompt_has_the_suite_rule_the_test_command_and_the_time_limit(self) -> None:
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            project.settings = {
+                **project.settings,
+                "test_command": "./venv/bin/python -m pytest tests -n auto -q",
+            }
+            prompt = self._render_reviewer_prompt(store, project, task)
+        self.assertIn("do\n  not run the whole suite again", prompt)
+        self.assertIn("`./venv/bin/python -m pytest tests -n auto -q`", prompt)
+        self.assertIn("exactly as written", prompt)
+        self.assertIn("limit is 10 minutes", prompt)
+        self.assertNotIn("{test_command}", prompt)
+        self.assertNotIn("{time_limit}", prompt)
+
+    def test_a_project_time_limit_replaces_the_roles_in_the_prompt(self) -> None:
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            project.settings = {**project.settings, "time_limit_per_run_minutes": 25}
+            prompt = self._render_reviewer_prompt(store, project, task)
+        self.assertIn("limit is 25 minutes", prompt)
+
+    def test_every_shipped_reviewer_prompt_states_its_time_limit(self) -> None:
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            from foreman.repo.context import build_project_context
+
+            orchestrator = ForemanOrchestrator(store, roles=self.roles, workflows=self.workflows)
+            for role_id, minutes in (
+                ("code_reviewer", 10),
+                ("frontier_reviewer", 15),
+                ("security_reviewer", 10),
+                ("triage_reviewer", 5),
+            ):
+                with self.subTest(role=role_id):
+                    prompt = orchestrator.prompts.build(
+                        self.roles[role_id],
+                        project,
+                        task,
+                        carried_output=None,
+                        context_projection=build_project_context(store, project, current_task=task),
+                    )
+                    self.assertIn(f"limit is {minutes} minutes", prompt)
+
     def test_completion_evidence_content_absent_when_no_branch(self) -> None:
         repo_path, db_path = self.create_workspace()
         self.initialize_repo(repo_path)

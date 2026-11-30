@@ -16,6 +16,7 @@ from ..definitions.gate_steps import (
     resolve_gate_steps,
     limit_block,
     step_cap,
+    timed_out_step_block,
     unreadable_route_block,
 )
 from ..domain.rests_on import RestsOnError, parse_entry
@@ -328,6 +329,9 @@ class TaskMutations(MutationBase):
         unreadable = unreadable_route_block(self.store, task)
         # A limit or models-exhausted block kept its resume point: carry on from it.
         keeps_resume_point = limit_block(self.store, task)
+
+
+        timed_out = timed_out_step_block(self.store, task) if capped is None and unreadable is None else None
         accepted = self._write_scope_block(task)
         # Every decision that git can fail is made first, on the task in
         # memory: an error leaves the task, its step start and its records as
@@ -373,6 +377,12 @@ class TaskMutations(MutationBase):
         if unreadable is not None:
             # The step finished: resume at the step its route chose, counts kept.
             task.step_failures = {}
+        elif timed_out is not None:
+            # The time limit stopped a step that changed nothing: it runs
+            # again with what it was given, counts kept, and no earlier step
+            # is repeated (FOR-134).
+            if reset_visits:
+                task.step_visit_counts = {}
         elif capped is not None:
             # Resume at the capped step; its count is kept (see above).
             if reset_visits:

@@ -14,11 +14,13 @@ from collections.abc import Mapping
 
 from ..domain.models import TASK_TYPES, Event, Project, Run, Task
 from ..mutations import Mutations, MutationError
+from ..mutations.base import FilingRefused
 from ..mutations.findings import ReportedFinding
 from ..repo.git import GitError, head_sha
 from ..definitions.roles import RoleDefinition
 from ..store import ForemanStore
 from .coerce import optional_string
+from .limits import resolve_project_settings
 from .leasing import TaskLeases
 from ..history.records import RunRecords
 from .results import AgentEventRecord
@@ -29,6 +31,13 @@ _LOGGER = logging.getLogger(__name__)
 
 #: The fields of a finding signal that make it the same signal.
 _FINDING_FIELDS: tuple[str, ...] = ("title", "severity", "detail", "evidence", "path")
+
+#: The fields of a task_created signal that make it the same signal.
+_TASK_FIELDS: tuple[str, ...] = ("title", "task_type", "description", "criteria")
+
+#: ``max_filings_per_task`` when the project's settings do not validate:
+#: a limit still holds.
+_DEFAULT_FILING_LIMIT = 10
 
 
 class SignalHandler:
@@ -135,22 +144,36 @@ class SignalHandler:
                     role_id=role_id,
                 )
                 task_type = "feature"
-            filed = Mutations(
-                self.store, via="engine", actor=f"agent:{role_id}", role=role_id
-            ).file_task(
-                project,
-                title=optional_string(payload.get("title")) or "(agent-created task)",
-                task_type=task_type,
-                description=optional_string(payload.get("description")),
-                acceptance_criteria=optional_string(payload.get("criteria")),
-                created_by=f"agent:{role_id}",
-                event_payload={"filed_from_task_id": task.id, "filed_from_run_id": run.id},
-            )
+            digest = _signal_digest(task, run, role_id, payload, _TASK_FIELDS)
+            try:
+                filed, earlier = Mutations(
+                    self.store, via="engine", actor=f"agent:{role_id}", role=role_id
+                ).file_task_by_signal(
+                    project,
+                    task,
+                    signal_digest=digest,
+                    limit=self._filing_limit(project),
+                    title=optional_string(payload.get("title")) or "(agent-created task)",
+                    task_type=task_type,
+                    description=optional_string(payload.get("description")),
+                    acceptance_criteria=optional_string(payload.get("criteria")),
+                    created_by=f"agent:{role_id}",
+                    event_payload={"filed_from_task_id": task.id, "filed_from_run_id": run.id},
+                )
+            except FilingRefused as exc:
+                self._reject_filing(run, task, project, role_id, "task_created", digest, str(exc))
+                return
+            except MutationError as exc:
+                self._reject_filing(run, task, project, role_id, "task_created", None, str(exc))
+                return
+            if filed is None:
+                return  # this signal was applied before: it files nothing new
             self.records.emit_event(
                 run,
                 "engine.task_created",
                 {
                     "task_id": filed.task.id,
+                    "task_key": filed.task.task_key,
                     "title": filed.task.title,
                     "task_type": filed.task.task_type,
                     "created_by": filed.task.created_by,
@@ -209,6 +232,7 @@ class SignalHandler:
                 },
             )
 
+        digest = _signal_digest(task, run, role_id, payload, _FINDING_FIELDS)
         try:
             reported = Mutations(
                 self.store, via="engine", actor=f"agent:{role_id}", role=role_id
@@ -224,11 +248,15 @@ class SignalHandler:
                 found_task=task if task.task_key else None,
                 found_run_id=run.id,
                 found_commit=self._branch_head(project, task),
-                signal_digest=_finding_digest(task, run, role_id, payload),
+                signal_digest=digest,
+                filing_limit=self._filing_limit(project),
                 # Its Activity line is written in the finding's transaction
                 # (ADR-0045 section 2, rule 4): a kill keeps both or neither.
                 activity=activity,
             )
+        except FilingRefused as exc:
+            self._reject_filing(run, task, project, role_id, "finding", digest, str(exc))
+            return
         except MutationError as exc:
             self._reject_finding(run, role_id, str(exc))
             return
@@ -250,6 +278,42 @@ class SignalHandler:
             role_id=role_id,
         )
 
+    def _reject_filing(
+        self,
+        run: Run,
+        task: Task,
+        project: Project,
+        role_id: str,
+        signal: str,
+        digest: str | None,
+        reason: str,
+    ) -> None:
+        """Record a refused filing, once: the same signal sent again is not recorded again."""
+
+        try:
+            if digest and self.store.signal_refusal_recorded(project.id, task.id, digest):
+                return
+        except Exception:  # noqa: BLE001 - a doubt about a replay is not a reason to lose the line
+            _LOGGER.exception("Could not look for an earlier refusal of run %s", run.id)
+        self.records.emit_event(
+            run,
+            "signal.rejected",
+            {
+                "signal": signal,
+                "role_id": role_id,
+                "reason": reason,
+                **({"digest": digest} if digest else {}),
+            },
+            role_id=role_id,
+        )
+
+    @staticmethod
+    def _filing_limit(project: Project) -> int:
+        try:
+            return resolve_project_settings(project).max_filings_per_task
+        except Exception:  # noqa: BLE001 - unusable settings never lift the limit
+            return _DEFAULT_FILING_LIMIT
+
     @staticmethod
     def _branch_head(project: Project, task: Task) -> str | None:
         if not task.branch_name:
@@ -260,14 +324,20 @@ class SignalHandler:
             return None
 
 
-def _finding_digest(task: Task, run: Run, role_id: str, payload: Mapping[str, object]) -> str:
-    """What makes an agent's finding signal the same signal: its task, step, role and content."""
+def _signal_digest(
+    task: Task,
+    run: Run,
+    role_id: str,
+    payload: Mapping[str, object],
+    fields: tuple[str, ...],
+) -> str:
+    """What makes an agent's signal the same signal: its task, step, role and content."""
 
     content = {
         "task": task.task_key or task.id,
         "step": run.workflow_step,
         "role": role_id,
-        **{name: payload.get(name) for name in _FINDING_FIELDS},
+        **{name: payload.get(name) for name in fields},
     }
     text = json.dumps(content, sort_keys=True, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()

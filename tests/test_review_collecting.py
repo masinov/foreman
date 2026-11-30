@@ -1,8 +1,7 @@
 """Collecting a review's findings at the merge: never touches the merge, loses nothing, can be retried.
 
-ADR-0045 section 2, rules 1 to 5 (FOR-142, the review of FOR-130). The first
-five classes are the review's reproductions, kept as regression tests; the
-two kills in ``ActivityAcrossACrash`` now land after the commit at
+ADR-0045 section 2, rules 1 to 5. Which reviews count is in
+``test_which_reviews_are_collected.py``. The two kills in ``ActivityAcrossACrash`` now land after the commit at
 ``RunRecords.announce``, where the line is logged and notified, since the
 line itself is written in the change's transaction.
 """
@@ -13,7 +12,6 @@ import contextlib
 import io
 import json
 import sqlite3
-import subprocess
 import tempfile
 import threading
 import unittest
@@ -23,7 +21,6 @@ from unittest import mock
 
 from foreman.domain.findings import (
     FALLBACK_REVIEW_TITLE,
-    collectable_verdicts,
     review_items,
     review_title,
 )
@@ -159,7 +156,7 @@ class StoreCase(unittest.TestCase):
         return self.store.review_collection("p1", task.task_key)
 
 
-# ── the review's reproductions ───────────────────────────────────────────
+# ── one odd item ───────────────────────────────────────────
 
 
 class OneOddFindingDoesNotLoseTheRest(StoreCase):
@@ -319,7 +316,8 @@ class CollectingNeverFailsTheMerge(EngineCase):
         with only_while_collecting(ForemanStore, "save_finding", mock.Mock(side_effect=ValueError("odd"))):
             task = self.run_it()
         (line,) = self.events(FAILED_EVENT)
-        self.assertEqual(line.payload["retry"], f"foreman finding collect {task.task_key}")
+        self.assertEqual(
+            line.payload["retry"], f"foreman finding collect {task.task_key} --project {self.project.id}")
         self.assertIn("ValueError: odd", line.payload["error"])
 
     def assert_recoverable(self, task: Task) -> None:
@@ -403,38 +401,6 @@ class WaitingAcrossRetention(EngineCase):
         self.assertTrue(self.store.review_collection(task.project_id, task.task_key).waiting)
         self.orchestrator({}).run_project(self.project.id)
         self.assertEqual([f.title for f in self.store.list_findings(self.project.id)], ["Kept"])
-
-
-class StaleApprovalOfAnotherStep(EngineCase):
-    def test_an_escalated_review_of_an_earlier_round_is_not_collected(self) -> None:
-        """development_tiered: round 1 triage escalates and the frontier reviewer approves; the merge
-        conflicts; the work is redone; round 2 triage approves by itself. The frontier approval judged
-        code that did not land (ADR-0045 section 2 says why collecting is at the merge)."""
-
-        self.seed("development_tiered", merge_approval="human")
-
-        def resolve(config):
-            tree = Path(config.working_dir)
-            subprocess.run(["git", "merge", "main"], cwd=tree, capture_output=True, check=False)
-            self.write_text(tree / "docs" / "notes.md", "rewritten\n")
-            self.commit_all(tree, "docs: redo")
-            return (message("Redone.\n" + DEV_REPORT + "\nTASK_COMPLETE"), completed("dev"))
-
-        orchestrator = self.orchestrator({
-            1: self.developer(),
-            2: self.reviewer([], "ESCALATE: unsure"),
-            3: self.reviewer([("S3", "Round one: about code that was redone")]),
-            4: resolve,
-            5: self.reviewer([("S4", "Round two: about what landed")]),
-        })
-        orchestrator.run_project(self.project.id)
-        self.write_text(self.repo_path / "docs" / "notes.md", "main moves\n")
-        self.commit_all(self.repo_path, "docs: main moves")
-        orchestrator.resume_human_gate("task-1", outcome="approve")
-        orchestrator.resume_human_gate("task-1", outcome="approve")
-        self.assertEqual(self.store.get_task("task-1").status, "done")
-        self.assertEqual([f.title for f in self.store.list_findings(self.project.id)],
-                         ["Round two: about what landed"])
 
 
 # ── rule 1 at a start: one task's error stops nothing else ───────────────
@@ -571,6 +537,11 @@ class EveryItemIsCollected(StoreCase):
             "": FALLBACK_REVIEW_TITLE,
             "\u200b": FALLBACK_REVIEW_TITLE,
             "x\ud83d": "x\ufffd",
+            "- 1. Fix it": "Fix it",
+            "1) * - Nested bullets": "Nested bullets",
+            "- 1. \nNext": "Next",
+            "- 1.": FALLBACK_REVIEW_TITLE,
+            "- - -": FALLBACK_REVIEW_TITLE,
         }
         for text, title in cases.items():
             with self.subTest(text=text):
@@ -797,154 +768,37 @@ class RetryingThroughTheCliAndTheApi(StoreCase):
         self.assertEqual(self.titles(), ["Kept"])
         self.assertEqual(self.row(task).collected_by, "ada")
 
+    def test_a_failed_retry_gives_its_reason_through_the_api(self) -> None:
+        import asyncio
 
-# ── rule 3: only reviews of the final work count ─────────────────────────
+        import httpx
 
+        from foreman.api.app import create_dashboard_app
 
-class OnlyTheFinalWork(unittest.TestCase):
-    task = Task(id="t", sprint_id="s", project_id="p", title="T", created_at="2026-11-01T00:00:00Z")
-    MERGED = "2026-11-20T00:00:00Z"
+        app = create_dashboard_app(str(self.db_path))
+        task = self.merged(1, [("S3", "Kept")])
+        self.mark_failed(task)
 
-    def chosen(self, runs) -> list[str]:
-        return [run.id for run in collectable_verdicts(runs, merged_at=self.MERGED,
-                                                        task_created_at=self.task.created_at)]
+        async def go():
+            transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+            async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+                return await client.post("/api/v1/projects/p1/findings/collect", json={"task": task.task_key})
 
-    def at(self, n: int) -> str:
-        return f"2026-11-{n:02d}T00:00:00Z"
+        with mock.patch.object(ForemanStore, "save_finding", mock.Mock(side_effect=RuntimeError("the disk said no"))):
+            response = asyncio.run(go())
+        self.assertNotEqual(response.json()["error"], "Internal error. See the dashboard log.")
+        self.assertIn("RuntimeError: the disk said no", response.json()["error"])
+        self.assertIn("nothing was changed", response.json()["error"])
+        self.assertTrue(self.row(task).failed, "a failed retry leaves it as it was")
+        self.assertEqual(self.store.list_findings("p1"), [])
 
-    def test_one_review_step_over_several_rounds(self) -> None:
-        t = self.task
-        runs = [
-            work_run(t, "dev1", at=self.at(2)),
-            verdict_run(t, "rev1", [("S3", "a")], at=self.at(3)),
-            work_run(t, "dev2", at=self.at(4)),
-            verdict_run(t, "rev2", [("S3", "b")], at=self.at(5), outcome="deny"),
-            work_run(t, "dev3", at=self.at(6)),
-            verdict_run(t, "rev3", [("S3", "c")], at=self.at(7)),
-        ]
-        self.assertEqual(self.chosen(runs), ["rev3"])
-        # Approved twice with nothing between: the last approval.
-        runs.append(verdict_run(t, "rev4", [("S3", "d")], at=self.at(8)))
-        self.assertEqual(self.chosen(runs), ["rev4"])
-
-    def test_a_stale_approval_of_another_step_is_dropped_even_when_it_did_not_run_again(self) -> None:
-        t = self.task
-        runs = [
-            work_run(t, "dev1", at=self.at(2)),
-            verdict_run(t, "tri1", [], at=self.at(3), step="triage", outcome="escalate", role="triage_reviewer"),
-            verdict_run(t, "front1", [("S3", "old")], at=self.at(4), step="review", role="frontier_reviewer"),
-            builtin_run(t, "merge1", at=self.at(5), step="merge", role="_builtin:merge", outcome="conflict"),
-            work_run(t, "dev2", at=self.at(6)),
-            verdict_run(t, "tri2", [("S4", "new")], at=self.at(7), step="triage", role="triage_reviewer"),
-        ]
-        self.assertEqual(self.chosen(runs), ["tri2"])
-
-    def test_a_branch_update_by_foreman_and_no_new_work_drops_nothing(self) -> None:
-        t = self.task
-        runs = [
-            work_run(t, "dev1", at=self.at(2)),
-            verdict_run(t, "rev1", [("S3", "a")], at=self.at(3)),
-            verdict_run(t, "sec1", [("S4", "b")], at=self.at(4), step="security", role="security_reviewer"),
-            builtin_run(t, "gate1", at=self.at(5), step="merge_approval", role="_builtin:human_gate", outcome="approve"),
-            builtin_run(t, "merge1", at=self.at(6), step="merge", role="_builtin:merge", outcome="updated"),
-            builtin_run(t, "test2", at=self.at(7), step="test", role="_builtin:run_tests", outcome="success"),
-            builtin_run(t, "merge2", at=self.at(8), step="merge", role="_builtin:merge", outcome="success"),
-        ]
-        self.assertEqual(self.chosen(runs), ["rev1", "sec1"])
-
-    def test_a_branch_step_that_changed_nothing_still_counts(self) -> None:
-        t = self.task
-        runs = [
-            work_run(t, "dev1", at=self.at(2)),
-            verdict_run(t, "rev1", [("S3", "a")], at=self.at(3)),
-            work_run(t, "dev2", at=self.at(4), commit=None),
-        ]
-        self.assertEqual(self.chosen(runs), [])
-        runs.append(verdict_run(t, "rev2", [("S3", "b")], at=self.at(5)))
-        self.assertEqual(self.chosen(runs), ["rev2"])
-
-    def test_a_planner_is_work_and_a_reviewer_run_without_a_record_is_not(self) -> None:
-        t = self.task
-        planner = work_run(t, "plan1", at=self.at(4), step="plan", role="planner")
-        planner.record = {"kind": "plan", "fields": {}}
-        silent_review = Run(id="rev-silent", task_id="t", project_id="p", role_id="code_reviewer",
-                            workflow_step="review", agent_backend="claude_code", status="completed",
-                            outcome="approve", created_at=self.at(6), completed_at=self.at(6))
-        runs = [
-            work_run(t, "dev1", at=self.at(2)),
-            verdict_run(t, "rev1", [("S3", "a")], at=self.at(3)),
-            planner,
-            verdict_run(t, "rev2", [("S3", "b")], at=self.at(5)),
-            silent_review,
-        ]
-        self.assertEqual(self.chosen(runs), ["rev2"])
-
-    def test_runs_after_the_merge_are_not_work(self) -> None:
-        t = self.task
-        runs = [
-            work_run(t, "dev1", at=self.at(2)),
-            verdict_run(t, "rev1", [("S3", "a")], at=self.at(3)),
-            work_run(t, "dev-after", at="2026-11-25T00:00:00Z"),
-        ]
-        self.assertEqual(self.chosen(runs), ["rev1"])
-
-
-class OneReviewStepOverRoundsThroughTheEngine(EngineCase):
-    def test_a_person_sends_an_approved_round_back(self) -> None:
-        self.seed("development", merge_approval="human")
-        orchestrator = self.orchestrator({
-            1: self.developer("one\n"),
-            2: self.reviewer([("S3", "Round one")]),
-            3: self.developer("two\n"),
-            4: self.reviewer([("S4", "Round two")]),
-        })
-        orchestrator.run_project(self.project.id)
-        orchestrator.resume_human_gate("task-1", outcome="deny", note="Redo it.")
-        orchestrator.run_project(self.project.id)
-        orchestrator.resume_human_gate("task-1", outcome="approve")
-        self.assertEqual(self.store.get_task("task-1").status, "done")
-        self.assertEqual([f.title for f in self.store.list_findings(self.project.id)], ["Round two"])
-
-    def tiered(self, fourth):
-        """development_tiered: triage escalates, the frontier reviewer approves, a person decides."""
-
-        self.seed("development_tiered", merge_approval="human")
-        return self.orchestrator({
-            1: self.developer(),
-            2: self.reviewer([], "ESCALATE: unsure"),
-            3: self.reviewer([("S3", "Frontier, round one")]),
-            4: fourth,
-            5: self.reviewer([("S4", "Triage, round two")]),
-        })
-
-    def test_foreman_updating_the_branch_drops_no_approval(self) -> None:
-        orchestrator = self.tiered(self.reviewer([("S4", "Triage, round two")]))
-        orchestrator.run_project(self.project.id)
-        # The default branch moves on a file the task did not touch: the merge updates the branch.
-        self.write_text(self.repo_path / "docs" / "other.md", "main moves\n")
-        self.commit_all(self.repo_path, "docs: main moves")
-        orchestrator.resume_human_gate("task-1", outcome="approve")
-        steps = [r.workflow_step for r in self.store.list_runs(task_id="task-1")]
-        self.assertIn("triage", steps[steps.index("merge"):], "the update went back to test and triage")
-        orchestrator.resume_human_gate("task-1", outcome="approve")
-        self.assertEqual(self.store.get_task("task-1").status, "done")
-        self.assertEqual(sorted(f.title for f in self.store.list_findings(self.project.id)),
-                         ["Frontier, round one", "Triage, round two"])
-
-    def test_a_work_step_that_changed_nothing_still_drops_the_earlier_approval(self) -> None:
-        def nothing(config):
-            return (message("Nothing to change.\n" + DEV_REPORT + "\nTASK_COMPLETE"), completed("dev"))
-
-        orchestrator = self.tiered(nothing)
-        orchestrator.run_project(self.project.id)
-        head = self.git(self.repo_path, "rev-parse", self.store.get_task("task-1").branch_name).stdout
-        orchestrator.resume_human_gate("task-1", outcome="deny", note="Look again.")
-        self.assertEqual(
-            self.git(self.repo_path, "rev-parse", self.store.get_task("task-1").branch_name).stdout, head,
-            "the second develop step committed nothing")
-        orchestrator.resume_human_gate("task-1", outcome="approve")
-        self.assertEqual(self.store.get_task("task-1").status, "done")
-        self.assertEqual([f.title for f in self.store.list_findings(self.project.id)], ["Triage, round two"])
+    def test_a_failed_retry_gives_its_reason_in_the_cli(self) -> None:
+        task = self.merged(1, [("S3", "Kept")])
+        self.mark_failed(task)
+        with mock.patch.object(ForemanStore, "save_finding", mock.Mock(side_effect=RuntimeError("the disk said no"))):
+            code, _, err = self.run_cli("finding", "collect", task.task_key)
+        self.assertEqual(code, 1)
+        self.assertIn("RuntimeError: the disk said no", err)
 
 
 # ── rule 4: a kill at each point leaves one finding and one line ──────────

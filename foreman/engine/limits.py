@@ -55,6 +55,15 @@ def project_timeout_seconds(
     return 0
 
 
+def time_limit_words(seconds: int) -> str:
+    """A step's time limit as a prompt says it: ``10 minutes``, or ``none set``."""
+
+    if seconds <= 0:
+        return "none set"
+    minutes = max(1, round(seconds / 60))
+    return f"{minutes} minute" + ("" if minutes == 1 else "s")
+
+
 def active_run_recovery_timeout_seconds(project: Project) -> int:
     """Return the stale-run ownership window used for crash recovery."""
 

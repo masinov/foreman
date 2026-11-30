@@ -435,6 +435,11 @@ foreman finding duplicate <finding> --of <finding>
 foreman finding severity <finding> S1..S4
 foreman finding undo <finding>       # the task it was accepted into is left alone
 foreman finding collect <task>       # retry collecting a merged task's review findings
+foreman finding escape <finding> [--introduced-by TASK] [--missed-by WHO] \
+    [--missing-check TEXT] [--clear FIELD ...]   # what let a defect through
+foreman finding check <finding> (--path P --task TASK | --note TEXT | --clear)
+foreman finding escapes <project-id>   # the escape log, open first
+foreman finding reviews <project-id> <task>   # every finding of every review of a task
 ```
 
 `accept` always makes one new accepted `fix` task in the backlog for all the
@@ -443,6 +448,68 @@ to an existing task (ADR-0045 rule 1): there is no `--task`, and naming a task
 is refused on every surface. A title is one line (line breaks become spaces).
 A finding links a task by its key, and any merge of that task after the
 acceptance fixes it.
+
+#### Escapes: recording, closing and reading them
+
+An **escape** is a defect that got past the checks (ADR-0045 section 5). A
+person says which task let it in (`--introduced-by`, a task of the same
+project, by id or key; the key is stored), which of five things should have
+caught it first (`--missed-by`: `criteria` the criteria or the plan, `tests`,
+`review`, `person` a person's gate, `no_check` nothing of that kind exists yet)
+and the check to add (`--missing-check`, one line, as a title is). Set them on
+`foreman finding add`, or later with `foreman finding escape FOR-F12 ...`
+(`--clear missed_by` empties a field). Only a person sets them.
+
+Whether the finding **is** an escape is worked out, never stored: some
+recorded merge of `introduced_by` is earlier than the report (a task that
+merged, had the defect reported and merged again is one; merges are kept after
+retention and after the task is deleted), and the finding was not collected
+from that task's own review (its source and any review sighting of it are
+read). Setting `introduced_by` on a finding that is not an escape is allowed;
+every surface says why it is not one ("no recorded merge", "reported before
+any merge", "came from its own review"). While that task's review findings
+are still waiting to be collected, or failed to be (`foreman finding collect`
+retries), Foreman cannot tell whether its review knew of the finding and says
+so instead of counting it. Setting `introduced_by` shows every finding of all
+that task's reviews (approved, denied and steered, every severity): a review
+that caught the problem in a deny is not collected, and wording differs, so
+you decide by reading them (`foreman finding reviews <project> <task>` shows
+them again). Declined findings and duplicates are never counted.
+
+Accepting an escape makes its missing check a criterion of the new fix task.
+A finding that becomes an escape after it was accepted does not change its
+task's criteria: `finding escape` says so when you set it on an accepted
+finding.
+
+Record the check as added, one of two ways (`foreman finding check`):
+
+- **verified**: `--path tests/test_x.py --task FOR-40`. Foreman requires that
+  a recorded merge of that task added or modified the path, and that the path
+  is a file on the default branch now. It judges from git (the default
+  branch's commit before the merge against the merge's commit), not from the
+  merge event's list of files, which may be cut off. It refuses, saying which
+  failed: the task has no recorded merge, the merge did not touch the path,
+  the path is gone from the default branch, a merge has no commit or none
+  before it (`target_before` is empty when git failed to read it), git no
+  longer has the commits, or git cannot answer. It never guesses. Any merge of
+  the named task may verify it, also after the task was deleted.
+- **a person's word**: `--note "what was added and where"`, required, for a
+  check outside the repository (a role kept in the database, a CI setting).
+  It is shown everywhere as "a person's word, not verified".
+
+`--clear` takes a recorded check back.
+
+An escape is **closed** only when its finding is fixed (or closed by hand) and
+its check is recorded as added. The rule is worked out, so a fix task that is
+cancelled makes it open again. `foreman finding escapes <project>` lists them,
+open first, with what each waits for (the fix, the check, or both), then the
+findings that name a task but are not escapes, with why. `foreman outcomes`
+(and `GET /projects/{id}/outcomes`, key `escapes`) adds the numbers: escapes
+open and closed, by `missed_by`, by the role that built the task and the one
+that reviewed it (kept when the task was named, so a deleted task still
+counts), and as a share of merged tasks; a project with none says
+`Escapes: none recorded`. A cause that repeats is the reason to add a rule to
+`AGENTS.md`; a person adds it.
 
 Agents report findings as they work with `signal.finding` (title, severity,
 detail, evidence, an optional path), which every shipped role may send: a
@@ -455,21 +522,25 @@ on. A path is stored relative to the repository, whichever checkout it came
 from; a path outside it is kept in the detail. The same signal from the same
 task and step seen again is one finding.
 
-When a task merges, the S3 and S4 findings of the reviews that judged the
-work that merged become findings, once per task (ADR-0045 section 2, rules 1
-to 5): for each review step, its last approving verdict, and only when it was
-recorded after the last completed run of a step that works on the branch and
-gives no verdict (develop, plan). An approval from before the work was redone
-is not used, even if its step did not run again; Foreman's own update of the
-branch drops nothing, and a work step that changed nothing still counts.
-Every item is collected: one with no line that shows is titled "A review
-finding with no title", text past a limit is cut with a note, and half of a
-surrogate pair (in a verdict or a signal) is replaced as it comes in. The
-merge leaves a waiting row in `review_collections`; the findings, the mark and
-the Activity line are one transaction, so a kill in between is collected at
-the next engine start (before retention runs) and nothing is collected twice.
-A merge with nothing to collect adds no line. Reviews after the first merge
-are not collected, and a task marked done by hand collects nothing.
+When a task merges, the S3 and S4 findings of its reviews become findings,
+once per task (ADR-0045 section 2): for each review step, its last approving
+verdict that Foreman accepted, from before the merge. A later deny, steer or
+escalation does not cancel it, and nothing asks whether the work changed
+afterwards (an outdated finding costs one decline; a dropped one is lost).
+A verdict Foreman refused and asked again about (an approval of a diff it had
+not read) never counts. An S1 or S2 in a deny that a custom workflow overrules
+is not collected; the shipped workflows send those back. Each finding names
+the commit its review read (`finding show` says "Reviewed commit"). Every item
+is collected: one with no line that shows is titled "A review finding with no
+title", a title loses all its leading bullets and numbers, text past a limit
+is cut with a note, and half of a surrogate pair is replaced as it comes in,
+also in the agent's final message. The merge leaves a waiting row in
+`review_collections`; the findings, the mark and the Activity line are one
+transaction, so a kill in between is collected at the next engine start
+(before retention runs) and nothing is collected twice. A merge with nothing
+to collect adds no line. A task with any earlier merge (also one from before
+the upgrade) is not collected again, and a task marked done by hand collects
+nothing.
 
 Collecting never fails the merge step or a start: an error is recorded on the
 row with an Activity line saying how to retry, and one task's error never
@@ -477,7 +548,8 @@ stops another's. Until it is collected, retention keeps the task's runs. A
 person retries a failed or waiting collecting with `foreman finding collect
 <task>` or `POST /api/v1/projects/{id}/findings/collect` (`{"task": ...,
 "requested_by": ...}`); nobody else may, who did it is recorded, and a
-collected one is refused.
+collected one is refused. The line that says a collecting failed gives the
+command, with `--project`; a retry that fails answers with its reason.
 
 `foreman task answer <task> --option <n> | --text <words>` answers the question
 an agent asked ([Asking a person](#asking-a-person-the-ask-outcome)). `task
@@ -590,7 +662,8 @@ foreman cost <project-id>             # cost / token totals, with the input / ou
                                       # cache-read / cache-write split when runs report it
 foreman outcomes <project-id>         # how well the agents do: first-time passes,
                                       # send-backs by cause, a person's part, cost
-                                      # per merged task, by role and model
+                                      # per merged task, by role and model, and
+                                      # escapes (what let a defect through)
 foreman history <task-id>             # run + event history for a task
 foreman transcript <run-id>           # full persisted transcript for one run
 ```
@@ -888,6 +961,30 @@ no engine change. Signals a role is not allowed to emit are recorded as
 `signal.rejected` and never applied; signals inside code fences or quoted
 lines are ignored, and the same signal is applied once per step.
 
+#### What agents may file
+
+An agent's `signal.finding` and `signal.task_created` are limited so that one
+step cannot flood the backlog (ADR-0045 section 4):
+
+- **A limit per task.** One task's agents may file `max_filings_per_task`
+  (default 10) findings and tasks together, counted over all the task's runs:
+  a retry, a resumed session, an Unblock or a loop gets no fresh allowance,
+  and a worker restart does not reset it. Past it a filing is refused: a
+  `signal.rejected` event says so, the task's Activity shows it, and the step
+  carries on. The count comes from what is kept for good (the tasks the
+  signals filed, and the findings' own events, by the task's key), so pruning
+  events or deleting a filed task does not lower it.
+- **What does not count.** A sighting of a finding already there, a refused
+  filing, a finding collected from a review at the merge, and anything a
+  person or the intake API files.
+- **No repeats.** A `task_created` whose title, with case, spacing and
+  punctuation evened out as findings' are, repeats a task of the project that
+  is filed, open, planned, in progress, blocked or declined is refused,
+  and the `signal.rejected` event names the task it repeats. A title that
+  repeats only a done or cancelled task is filed.
+- **Once.** The same signal sent again (a resumed stream, a retried step)
+  files nothing new, and a refused one is recorded once.
+
 ---
 
 ## 8. Workflows
@@ -1068,6 +1165,32 @@ Each step visit increments `step_visit_counts[step]`. Exceeding
 event and a `loop_limit` supervision trigger. The `completion:conflict`
 transition explicitly **resets** the visit budget (emitting
 `workflow.step_visit_reset`) so conflict recovery doesn't starve the loop.
+
+### A step that reaches its time limit
+
+Every agent step has a time limit: the role's `timeout_minutes`, or the
+project's `time_limit_per_run_minutes` when that is set (it replaces the
+role's). Reaching it kills the agent. The run ends `timeout`, the task blocks
+with the reason "Run exceeded time limit." and a person is told. The run is not
+the step's own failure: it never moves a step up its models and is not retried
+by the engine, as an infrastructure error is.
+
+Which step Unblock returns to depends on what the step could have changed:
+
+- **A step that writes nothing to the branch** (a role with `write_scope =
+  "none"`, as the code reviewer): the task stays at the step (its
+  `workflow.step_timed_out` event). Unblock runs that step again with the text
+  it was given, and the develop and test steps before it are **not** repeated.
+  The step's visit count is kept, so `max_step_visits` (and the step's own
+  `max_visits`) still cap how often it can be run again; `--reset-visits`
+  starts the counts over.
+- **Any other step** (the developer): Unblock starts the workflow over, as for
+  any other block.
+
+There is no automatic second run: the person sees the block first. The
+shipped reviewer prompts tell the reviewer its time limit, the project's
+`test_command`, and not to run the whole suite again when the completion
+evidence shows the tests passing on the branch head.
 
 ### Capping a step: `max_visits`
 
@@ -2022,6 +2145,7 @@ not name, is refused.
 | `task_selection_mode` | `directed` | `directed` / `autonomous` task pickup |
 | `max_autonomous_tasks` | 5 | cap on autonomously selected tasks |
 | `max_step_visits` | 5 | loop-limit per workflow step |
+| `max_filings_per_task` | 10 | the most findings and tasks one task's agents may file by signal, over all its runs (0 to 1000; 0 lets them file none; see "What agents may file") |
 | `test_command` | `""` | command run by `_builtin:run_tests` |
 | `test_timeout_seconds` | 1800 | wall-clock cap for `_builtin:run_tests`; the process group is killed on expiry; 0 disables |
 | `time_limit_per_run_minutes` | 0 (off) | per-run wall-clock cap |

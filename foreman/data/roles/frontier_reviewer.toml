@@ -55,6 +55,10 @@ DENY: <reason>
 STEER: <specific corrective action; if you need repository context the
        developer should gather, say so here>
 
+### Time limit
+This review's time limit is {time_limit}, and a review stopped by it returns
+no verdict. Plan your reading to fit, and answer before it runs out.
+
 ### Your Verdict
 Check each acceptance criterion yourself. For each one say `verified` (you
 checked it and name what you checked), `not_verified` (you did not or could

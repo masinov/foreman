@@ -58,6 +58,10 @@ class MutationError(ForemanError):
     """A requested change is not allowed. The message says why."""
 
 
+class FilingRefused(MutationError):
+    """An agent's filing is refused: it repeats a task, or its task is at its limit (ADR-0045 section 4)."""
+
+
 class MutationBase:
     """Who is changing what, and the record every change leaves."""
 
@@ -207,10 +211,28 @@ class MutationBase:
 
     @contextmanager
     def _one_transaction(self) -> Iterator[None]:
-        """One transaction for the whole change, or the one a caller already holds."""
+        """One transaction for the whole change, or the one a caller already holds.
 
-        if getattr(self.store._connection, "_atomic", False):
-            yield
+        Inside a caller's transaction the change is a savepoint: an error
+        undoes what the change wrote, and only that, before it propagates, so
+        a caller that goes on (and records the failure) does not keep half.
+        """
+
+        connection = self.store._connection
+        if getattr(connection, "_atomic", False):
+            savepoint = f"change_{uuid4().hex[:12]}"
+            connection.execute(f"SAVEPOINT {savepoint}")
+            try:
+                yield
+            except BaseException:
+                # SQLite may have rolled the whole transaction back already;
+                # there is then no savepoint to undo, and the real error must
+                # not be hidden by "no such savepoint".
+                if connection.in_transaction:
+                    connection.execute(f"ROLLBACK TO {savepoint}")
+                    connection.execute(f"RELEASE {savepoint}")
+                raise
+            connection.execute(f"RELEASE {savepoint}")
             return
         with self.store.atomic():
             yield
