@@ -42,6 +42,22 @@ def scrub_git_environment(environ: "os._Environ[str] | dict[str, str]") -> None:
 
 scrub_git_environment(os.environ)
 
+#: An editor git opens is the test's own business. Foreman gives its agents
+#: ``GIT_EDITOR=true``, and a worker started from such a shell passes it to the
+#: test step, so a test that ran ``git rebase -i`` passed in both and failed
+#: in CI, which has no editor (FOR-135, 2026-11-29). One that always fails
+#: makes such a test fail everywhere; a test that needs an editor sets it.
+EDITOR_ENVIRONMENT = {"GIT_EDITOR": "false", "GIT_SEQUENCE_EDITOR": "false"}
+
+
+def refuse_editors(environ: "os._Environ[str] | dict[str, str]") -> None:
+    environ.update(EDITOR_ENVIRONMENT)
+    for name in ("EDITOR", "VISUAL"):
+        environ.pop(name, None)
+
+
+refuse_editors(os.environ)
+
 # The database a ``foreman`` command opens when given none. Exported where the
 # suite runs (an operator's shell, a worker started with it), every test that
 # resolves a database by discovery would open it instead (FOR-101 review). A
