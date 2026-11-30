@@ -86,6 +86,10 @@ describe("a workflow with routes chosen by facts", () => {
     expect(graph).toHaveTextContent("frozen file changed ↩ 2");
     expect(graph.querySelectorAll(".wf-graph__line").length).toBeGreaterThan(0);
 
+    // Two arrowheads arriving at Develop (skip-ahead + send-back) sit at distinct Y positions so neither hides the other.
+    const arrows = [...graph.querySelectorAll(".wf-graph__line .wf-graph__arrow")].map((el) => el.getAttribute("d"));
+    expect(new Set(arrows).size).toBe(arrows.length);
+
     // Legend explains all three edge kinds present in Planned Development.
     const legend = within(graph).getByLabelText("Graph legend");
     expect(legend).toHaveTextContent("Next step");
@@ -100,9 +104,16 @@ describe("a workflow with routes chosen by facts", () => {
     expect(within(dialog).getByRole("button", { name: "Move Route down" })).toBeEnabled();
     expect(within(dialog).getByRole("button", { name: "Remove Route" })).toBeEnabled();
 
-    // Edit condition 2's label from "unclear" to "complex" and verify graph updates live.
-    fireEvent.change(within(dialog).getByLabelText("Condition 2 fact 1 label"), { target: { value: "complex" } });
-    expect(graph).toHaveTextContent("label: complex & not planned ↓ 2");
+    // Project labels are offered as a dropdown with their descriptions (not arbitrary free text).
+    const labelSelect = within(dialog).getByLabelText("Condition 2 fact 1 label");
+    expect(labelSelect.tagName).toBe("SELECT");
+    expect(within(labelSelect).getByRole("option", { selected: true })).toHaveTextContent(
+      "unclear — needs planning before it is built",
+    );
+
+    // Switch condition 2's label from "unclear" to "docs" and verify graph updates live.
+    fireEvent.change(labelSelect, { target: { value: "docs" } });
+    expect(graph).toHaveTextContent("label: docs & not planned ↓ 2");
 
     // Save sends ordered routes with when facts and preserves Plan's carry_output.
     fetchImpl.routes[`PUT ${WORKFLOW_PUT}`] = definitionsPayload({ workflows: [PLANNED], current: PLANNED.id });
@@ -113,7 +124,7 @@ describe("a workflow with routes chosen by facts", () => {
     const routeStep = fields.steps.find((step) => step.id === "route");
     expect(routeStep.routes).toEqual([
       { outcome: "go", to: "plan", when: ["no_criteria"], carry_output: false },
-      { outcome: "go", to: "plan", when: ["label:complex", "not:planned"], carry_output: false },
+      { outcome: "go", to: "plan", when: ["label:docs", "not:planned"], carry_output: false },
       { outcome: "go", to: "develop", when: [], carry_output: false },
     ]);
     const planStep = fields.steps.find((step) => step.id === "plan");

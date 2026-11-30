@@ -464,8 +464,12 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
         .filter(Boolean)
         .join(" · ")
     : "";
-  const knownLabels = vocabulary?.labels ?? [];
-  const knownGroups = vocabulary?.path_groups ?? [];
+  const knownLabels = (vocabulary?.labels ?? []).map((item) =>
+    typeof item === "string" ? { name: item, description: "" } : item,
+  );
+  const knownGroups = (vocabulary?.path_groups ?? []).map((item) =>
+    typeof item === "string" ? { name: item, patterns: [] } : item,
+  );
   const stepIdsForVisits = steps.map((entry, at) => ({
     id: idFromName(entry.label) || entry.originalId || `step_${at + 1}`,
     title: titleOf(entry, at),
@@ -487,12 +491,12 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
       <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} data-autofocus />
       <datalist id={labelsListId}>
         {knownLabels.map((item) => (
-          <option key={item} value={item} />
+          <option key={item.name} value={item.name} />
         ))}
       </datalist>
       <datalist id={groupsListId}>
         {knownGroups.map((item) => (
-          <option key={item} value={item} />
+          <option key={item.name} value={item.name} />
         ))}
       </datalist>
       <div className="wf-editor">
@@ -642,12 +646,21 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                             nextKind === "visits"
                                               ? parsed.step || stepIdsForVisits[0]?.id || "develop"
                                               : parsed.step;
+                                          let nextValue = parsed.value;
+                                          if ((nextKind === "label" || nextKind === "not:label") && !knownLabels.some((l) => l.name === nextValue)) {
+                                            nextValue = knownLabels[0]?.name ?? nextValue;
+                                          } else if (
+                                            (nextKind === "changed" || nextKind === "not:changed") &&
+                                            !knownGroups.some((g) => g.name === nextValue)
+                                          ) {
+                                            nextValue = knownGroups[0]?.name ?? nextValue;
+                                          }
                                           updateFact(
                                             step.key,
                                             outcome,
                                             rule.id,
                                             fIdx,
-                                            formatFactFromUi({ ...parsed, kind: nextKind, step: nextStep }),
+                                            formatFactFromUi({ ...parsed, kind: nextKind, value: nextValue, step: nextStep }),
                                           );
                                         }}
                                       >
@@ -668,33 +681,115 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                       ) : null}
                                     </div>
                                     {preset.param === "label" ? (
-                                      <input
-                                        className="field__input"
-                                        list={labelsListId}
-                                        aria-label={`Condition ${rIdx + 1} fact ${fIdx + 1} label`}
-                                        placeholder="Label name (e.g. unclear)"
-                                        value={parsed.value}
-                                        onChange={(event) =>
-                                          updateFact(
-                                            step.key,
-                                            outcome,
-                                            rule.id,
-                                            fIdx,
-                                            formatFactFromUi({ ...parsed, value: event.target.value }),
-                                          )
-                                        }
-                                      />
+                                      knownLabels.length ? (
+                                        <select
+                                          className="field__input"
+                                          aria-label={`Condition ${rIdx + 1} fact ${fIdx + 1} label`}
+                                          value={parsed.value}
+                                          onChange={(event) =>
+                                            updateFact(
+                                              step.key,
+                                              outcome,
+                                              rule.id,
+                                              fIdx,
+                                              formatFactFromUi({ ...parsed, value: event.target.value }),
+                                            )
+                                          }
+                                        >
+                                          {parsed.value && !knownLabels.some((item) => item.name === parsed.value) ? (
+                                            <option value={parsed.value}>
+                                              {parsed.value} (not defined on this project)
+                                            </option>
+                                          ) : null}
+                                          {knownLabels.map((item) => (
+                                            <option key={item.name} value={item.name}>
+                                              {item.description ? `${item.name} — ${item.description}` : item.name}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      ) : (
+                                        <>
+                                          <input
+                                            className="field__input"
+                                            list={labelsListId}
+                                            aria-label={`Condition ${rIdx + 1} fact ${fIdx + 1} label`}
+                                            placeholder="Task label defined on this project"
+                                            value={parsed.value}
+                                            onChange={(event) =>
+                                              updateFact(
+                                                step.key,
+                                                outcome,
+                                                rule.id,
+                                                fIdx,
+                                                formatFactFromUi({ ...parsed, value: event.target.value }),
+                                              )
+                                            }
+                                          />
+                                          <span className="wf-rule__word">
+                                            Labels are configured per project (setting: labels).
+                                          </span>
+                                        </>
+                                      )
                                     ) : null}
-                                    {preset.param === "group" || preset.param === "groups" ? (
+                                    {preset.param === "group" ? (
+                                      knownGroups.length ? (
+                                        <select
+                                          className="field__input"
+                                          aria-label={`Condition ${rIdx + 1} fact ${fIdx + 1} path group`}
+                                          value={parsed.value}
+                                          onChange={(event) =>
+                                            updateFact(
+                                              step.key,
+                                              outcome,
+                                              rule.id,
+                                              fIdx,
+                                              formatFactFromUi({ ...parsed, value: event.target.value }),
+                                            )
+                                          }
+                                        >
+                                          {parsed.value && !knownGroups.some((item) => item.name === parsed.value) ? (
+                                            <option value={parsed.value}>
+                                              {parsed.value} (not defined on this project)
+                                            </option>
+                                          ) : null}
+                                          {knownGroups.map((item) => (
+                                            <option key={item.name} value={item.name}>
+                                              {item.patterns?.length
+                                                ? `${item.name} — ${item.patterns.join(", ")}`
+                                                : item.name}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      ) : (
+                                        <>
+                                          <input
+                                            className="field__input"
+                                            list={groupsListId}
+                                            aria-label={`Condition ${rIdx + 1} fact ${fIdx + 1} path group`}
+                                            placeholder="Path group name"
+                                            value={parsed.value}
+                                            onChange={(event) =>
+                                              updateFact(
+                                                step.key,
+                                                outcome,
+                                                rule.id,
+                                                fIdx,
+                                                formatFactFromUi({ ...parsed, value: event.target.value }),
+                                              )
+                                            }
+                                          />
+                                          <span className="wf-rule__word">
+                                            No path groups are defined on this project yet.
+                                          </span>
+                                        </>
+                                      )
+                                    ) : null}
+                                    {preset.param === "groups" ? (
                                       <input
                                         className="field__input"
                                         list={groupsListId}
                                         aria-label={`Condition ${rIdx + 1} fact ${fIdx + 1} path group`}
-                                        placeholder={
-                                          preset.param === "groups"
-                                            ? "Path groups, comma-separated"
-                                            : "Path group name"
-                                        }
+                                        placeholder="Path groups, comma-separated"
                                         value={parsed.value}
                                         onChange={(event) =>
                                           updateFact(

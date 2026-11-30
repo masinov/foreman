@@ -258,8 +258,14 @@ export const VOCABULARY = {
     { role: "planner", label: "Planner", outcomes: ["done"] },
   ],
   gate_policies: ["merge_approval", "plan_approval"],
-  labels: ["unclear", "docs"],
-  path_groups: ["docs", "tests"],
+  labels: [
+    { name: "unclear", description: "needs planning before it is built" },
+    { name: "docs", description: "documentation-only change" },
+  ],
+  path_groups: [
+    { name: "docs", patterns: ["docs/**"] },
+    { name: "tests", patterns: ["tests/**"] },
+  ],
 };
 
 export function definitionsPayload({ roles, workflows = [DEVELOPMENT, LIGHT], current = "development", usedBy = ["Foreman"] } = {}) {

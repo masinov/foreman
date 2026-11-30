@@ -354,15 +354,19 @@ def describe_project_definitions(store, project_id: str | None) -> dict[str, Any
     definitions = project_definitions(store, project_id)
     if project_id is None:
         default_model = ""
-        project_labels: list[str] = []
-        project_path_groups: list[str] = []
+        project_labels: list[dict[str, str]] = []
+        project_path_groups: list[dict[str, Any]] = []
         users = store.list_projects()
     else:
         project = store.get_project(project_id)
         effective = settings_of(project)
         default_model = effective.default_model or ""
-        project_labels = sorted(effective.labels)
-        project_path_groups = sorted(effective.path_groups)
+        project_labels = [
+            {"name": name, "description": desc} for name, desc in sorted(effective.labels.items())
+        ]
+        project_path_groups = [
+            {"name": name, "patterns": list(patterns)} for name, patterns in sorted(effective.path_groups.items())
+        ]
         users = [project]
     models: list[str] = []
     named = [model for role in definitions.roles.values() for model in (role.agent.model, *role.agent.model_ladder)]
