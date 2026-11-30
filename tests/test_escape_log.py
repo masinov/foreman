@@ -22,7 +22,6 @@ from foreman.domain.escapes import (
 from foreman.domain.findings import CLOSED_BY_HAND, FIXED, OPEN, OPEN_AGAIN, Finding
 from foreman.domain.models import Event, Project, Run, Task
 from foreman.mutations import MutationError, Mutations
-from foreman.mutations.findings import UNSET
 from foreman.services import Services
 from foreman.services.escapes import read_escapes, review_findings_of_task
 from foreman.services.findings import read_finding
