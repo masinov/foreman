@@ -673,7 +673,9 @@ class OwnWorktreeLeakTests(unittest.TestCase):
         self.main_moves()
         self.git(self.tree, "rebase", "-q", "main")
         self.main_moves("more.py")
-        self.git(self.tree, "rebase", "-q", "-i", "main")  # empty stdin: the default todo
+        # An editor that leaves the todo list as it is.
+        with mock.patch.dict(os.environ, {"GIT_SEQUENCE_EDITOR": ":"}):
+            self.git(self.tree, "rebase", "-q", "-i", "main")
         self.assertEqual(self.leaked(), ())
 
     def test_pulling_main_with_rebase_with_commits_of_its_own(self) -> None:
