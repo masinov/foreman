@@ -13,6 +13,8 @@ export const EFFECTIVE = {
   merge_approval: "auto",
   sprint_completion: "human",
   policy_rules: {},
+  labels: {},
+  path_groups: {},
   task_selection_mode: "directed",
   max_autonomous_tasks: 5,
   cost_limit_per_task_usd: 0,

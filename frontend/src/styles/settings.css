@@ -458,6 +458,20 @@
   flex: none;
 }
 
+.wf-rule__static {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: var(--line-width) solid var(--color-line-row);
+  border-radius: var(--radius);
+  background: var(--color-ground);
+}
+
+.wf-rule__static-value {
+  color: var(--color-text);
+}
+
 .wf-rule__visits {
   display: flex;
   align-items: center;

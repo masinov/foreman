@@ -681,7 +681,18 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                       ) : null}
                                     </div>
                                     {preset.param === "label" ? (
-                                      knownLabels.length ? (
+                                      knownLabels.length === 1 && (!parsed.value || parsed.value === knownLabels[0].name) ? (
+                                        <div className="wf-rule__static">
+                                          <span className="wf-rule__static-value">
+                                            {knownLabels[0].description
+                                              ? `${knownLabels[0].name} — ${knownLabels[0].description}`
+                                              : knownLabels[0].name}
+                                          </span>
+                                          <span className="wf-rule__word">
+                                            Only label configured — add more in Project settings → General.
+                                          </span>
+                                        </div>
+                                      ) : knownLabels.length > 0 ? (
                                         <select
                                           className="field__input"
                                           aria-label={`Condition ${rIdx + 1} fact ${fIdx + 1} label`}
@@ -726,13 +737,24 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                             }
                                           />
                                           <span className="wf-rule__word">
-                                            Labels are configured per project (setting: labels).
+                                            No labels configured yet — add them in Project settings → General.
                                           </span>
                                         </>
                                       )
                                     ) : null}
                                     {preset.param === "group" ? (
-                                      knownGroups.length ? (
+                                      knownGroups.length === 1 && (!parsed.value || parsed.value === knownGroups[0].name) ? (
+                                        <div className="wf-rule__static">
+                                          <span className="wf-rule__static-value">
+                                            {knownGroups[0].patterns?.length
+                                              ? `${knownGroups[0].name} — ${knownGroups[0].patterns.join(", ")}`
+                                              : knownGroups[0].name}
+                                          </span>
+                                          <span className="wf-rule__word">
+                                            Only path group configured — add more in Project settings → General.
+                                          </span>
+                                        </div>
+                                      ) : knownGroups.length > 0 ? (
                                         <select
                                           className="field__input"
                                           aria-label={`Condition ${rIdx + 1} fact ${fIdx + 1} path group`}
@@ -779,7 +801,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
                                             }
                                           />
                                           <span className="wf-rule__word">
-                                            No path groups are defined on this project yet.
+                                            No path groups configured yet — add them in Project settings → General.
                                           </span>
                                         </>
                                       )

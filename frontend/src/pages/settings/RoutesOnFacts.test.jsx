@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { createFakeFetch, renderApp } from "../../testing/fakeApi";
-import { definitionsPayload, PLANNED, settingsRoutes } from "../../testing/settingsFixture";
+import { DEFINITIONS_URL, definitionsPayload, PLANNED, settingsRoutes, VOCABULARY } from "../../testing/settingsFixture";
 import { factWords, routeWords, shortFactWords, shortRouteWords, whenWords } from "./workflowWords";
 
 const WORKFLOW = "/dashboard/projects/foreman/settings/workflow";
@@ -156,5 +156,25 @@ describe("a workflow with routes chosen by facts", () => {
     // Add a new condition back.
     fireEvent.click(within(dialog).getByRole("button", { name: "Add condition" }));
     expect(within(dialog).getByLabelText("Condition 1 fact 1")).toHaveValue("frozen_touched");
+  });
+
+  it("shows a single configured label as static text instead of a one-option dropdown", async () => {
+    const routes = settingsRoutes({ workflow: PLANNED, workflows: [PLANNED] });
+    routes[DEFINITIONS_URL] = {
+      ...definitionsPayload({ workflows: [PLANNED], current: PLANNED.id }),
+      vocabulary: {
+        ...VOCABULARY,
+        labels: [{ name: "unclear", description: "needs planning before it is built" }],
+      },
+    };
+    renderApp(WORKFLOW, createFakeFetch(routes));
+    await screen.findByRole("table", { name: "Steps of the workflow" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit steps" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Edit steps" }));
+    const dialog = await screen.findByRole("dialog", { name: "Planned Development" });
+
+    expect(within(dialog).queryByLabelText("Condition 2 fact 1 label")).toBeNull();
+    expect(dialog).toHaveTextContent("unclear — needs planning before it is built");
+    expect(dialog).toHaveTextContent("Only label configured — add more in Project settings → General.");
   });
 });
