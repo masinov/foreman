@@ -905,6 +905,47 @@ class OneReviewStepOverRoundsThroughTheEngine(EngineCase):
         self.assertEqual(self.store.get_task("task-1").status, "done")
         self.assertEqual([f.title for f in self.store.list_findings(self.project.id)], ["Round two"])
 
+    def tiered(self, fourth):
+        """development_tiered: triage escalates, the frontier reviewer approves, a person decides."""
+
+        self.seed("development_tiered", merge_approval="human")
+        return self.orchestrator({
+            1: self.developer(),
+            2: self.reviewer([], "ESCALATE: unsure"),
+            3: self.reviewer([("S3", "Frontier, round one")]),
+            4: fourth,
+            5: self.reviewer([("S4", "Triage, round two")]),
+        })
+
+    def test_foreman_updating_the_branch_drops_no_approval(self) -> None:
+        orchestrator = self.tiered(self.reviewer([("S4", "Triage, round two")]))
+        orchestrator.run_project(self.project.id)
+        # The default branch moves on a file the task did not touch: the merge updates the branch.
+        self.write_text(self.repo_path / "docs" / "other.md", "main moves\n")
+        self.commit_all(self.repo_path, "docs: main moves")
+        orchestrator.resume_human_gate("task-1", outcome="approve")
+        steps = [r.workflow_step for r in self.store.list_runs(task_id="task-1")]
+        self.assertIn("triage", steps[steps.index("merge"):], "the update went back to test and triage")
+        orchestrator.resume_human_gate("task-1", outcome="approve")
+        self.assertEqual(self.store.get_task("task-1").status, "done")
+        self.assertEqual(sorted(f.title for f in self.store.list_findings(self.project.id)),
+                         ["Frontier, round one", "Triage, round two"])
+
+    def test_a_work_step_that_changed_nothing_still_drops_the_earlier_approval(self) -> None:
+        def nothing(config):
+            return (message("Nothing to change.\n" + DEV_REPORT + "\nTASK_COMPLETE"), completed("dev"))
+
+        orchestrator = self.tiered(nothing)
+        orchestrator.run_project(self.project.id)
+        head = self.git(self.repo_path, "rev-parse", self.store.get_task("task-1").branch_name).stdout
+        orchestrator.resume_human_gate("task-1", outcome="deny", note="Look again.")
+        self.assertEqual(
+            self.git(self.repo_path, "rev-parse", self.store.get_task("task-1").branch_name).stdout, head,
+            "the second develop step committed nothing")
+        orchestrator.resume_human_gate("task-1", outcome="approve")
+        self.assertEqual(self.store.get_task("task-1").status, "done")
+        self.assertEqual([f.title for f in self.store.list_findings(self.project.id)], ["Triage, round two"])
+
 
 # ── rule 4: a kill at each point leaves one finding and one line ──────────
 
