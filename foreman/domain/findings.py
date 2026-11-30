@@ -103,6 +103,23 @@ class Finding:
     decline_reason: str | None = None
     decided_by: str | None = None
     decided_at: str | None = None
+    # The escape log (ADR-0045 section 5, ``foreman.domain.escapes``): what a
+    # person says let the defect in. ``introduced_by`` names a task by its
+    # key. The two role columns keep who built and who reviewed that task
+    # when it was named. ``check_*`` say how the missing check was recorded
+    # as added.
+    introduced_by: str | None = None
+    missed_by: str | None = None
+    missing_check: str | None = None
+    introduced_built_by: str | None = None
+    introduced_reviewed_by: str | None = None
+    check_kind: str | None = None
+    check_path: str | None = None
+    check_task_key: str | None = None
+    check_commit: str | None = None
+    check_note: str | None = None
+    check_added_by: str | None = None
+    check_added_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -532,11 +549,15 @@ FIELD_LIMITS: dict[str, int] = {
     "evidence": 20_000,
 }
 
+#: What a person writes in the escape log (section 5): not a field an agent
+#: sends. The check to add is one line, like a title.
+ESCAPE_FIELD_LIMITS: dict[str, int] = {"missing_check": 300, "note": 2_000}
+
 
 def too_long(field: str, value: str | None) -> str | None:
     """Why ``value`` is too long for ``field``, or None when it fits."""
 
-    limit = FIELD_LIMITS[field]
+    limit = FIELD_LIMITS.get(field) or ESCAPE_FIELD_LIMITS[field]
     length = len(value or "")
     if length <= limit:
         return None

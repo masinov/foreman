@@ -20,6 +20,16 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from uuid import uuid4
 
+from ..domain.escapes import (
+    CHECK_PERSON,
+    CHECK_VERIFIED,
+    MISSED_BY,
+    EscapeFacts,
+    EscapeStatus,
+    escape_criterion,
+    escape_status,
+    task_roles,
+)
 from ..domain.findings import (
     BEING_FIXED,
     CLOSED_BY_HAND,
@@ -56,6 +66,7 @@ from ..domain.findings import (
 )
 from ..domain.models import Event, Project, Task
 from .backlog import FiledTask
+from ..repo.escape_checks import clean_check_path, verify_check
 from ..repo.worktrees import DEFAULT_WORKTREE_ROOT, CheckoutFolders, WorktreeError, checkout_folders, is_project_checkout
 from .base import FilingRefused, MutationBase, MutationError
 
@@ -131,10 +142,34 @@ class CollectedFindings:
 
 @dataclass(frozen=True)
 class AcceptedFindings:
-    """Findings accepted into the one new task made for them."""
+    """Findings accepted into the one new task made for them.
+
+    ``notes`` say, for each finding that names an introducing task, whether
+    its missing check became a criterion, and why not when it did not.
+    """
 
     task: Task
     findings: tuple[Finding, ...]
+    notes: tuple[str, ...] = ()
+
+
+class _Unset:
+    """The default of an escape field a change leaves alone (``None`` or empty clears it)."""
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging only
+        return "UNSET"
+
+
+UNSET: object = _Unset()
+
+
+@dataclass(frozen=True)
+class EscapeSet:
+    """A finding after its escape fields were set: whether it is an escape, and what to know."""
+
+    finding: Finding
+    status: EscapeStatus
+    notes: tuple[str, ...] = ()
 
 
 class FindingMutations(MutationBase):
@@ -185,6 +220,9 @@ class FindingMutations(MutationBase):
         filing_limit: int | None = None,
         match_text: str | None = None,
         activity: Callable[[ReportedFinding], Event | None] | None = None,
+        introduced_by: object = UNSET,
+        missed_by: object = UNSET,
+        missing_check: object = UNSET,
     ) -> ReportedFinding:
         """Record a finding, or a sighting of one already there (ADR-0045 section 4).
 
@@ -228,8 +266,17 @@ class FindingMutations(MutationBase):
         same transaction, so a kill cannot keep the finding without its line,
         and a signal sent again after one finds both. It is not called for a
         signal already recorded.
+
+        ``introduced_by``, ``missed_by`` and ``missing_check`` (the escape
+        log, section 5) are a person's: they are set on the new finding, and
+        refused for anyone else. A report that is only a repeat of a finding
+        already there is refused when it carries them, since it would
+        change nothing: set them on that finding.
         """
 
+        escape_given = any(value is not UNSET for value in (introduced_by, missed_by, missing_check))
+        if escape_given:
+            self._require_person("set what let a defect through on")
         for name, value in (("title", title), ("path", path), ("detail", detail), ("evidence", evidence)):
             reason = too_long(name, value)
             if reason:
@@ -283,6 +330,11 @@ class FindingMutations(MutationBase):
             repeated, standing = self._repeated(project.id, key)
             came_back: Finding | None = None
             if repeated is not None:
+                if standing and escape_given:
+                    raise MutationError(
+                        f"This repeats {repeated.finding_key}, which is already recorded; "
+                        f"set what let it through on {repeated.finding_key} instead."
+                    )
                 if standing:
                     self._finding_event(
                         repeated,
@@ -332,6 +384,14 @@ class FindingMutations(MutationBase):
                 ),
                 **found_at,
             )
+            if escape_given:
+                self._set_escape(
+                    project,
+                    finding,
+                    introduced_by=introduced_by,
+                    missed_by=missed_by,
+                    missing_check=missing_check,
+                )
             return self._with_activity(
                 ReportedFinding(finding=finding, came_back=came_back), activity
             )
@@ -842,12 +902,13 @@ class FindingMutations(MutationBase):
             for finding in findings:
                 self._require_decidable(finding, states[finding.id], "accepted")
             ordered = sorted(findings, key=lambda f: (key_number(f.finding_key), f.created_at))
+            criteria, notes = self._criteria_with_checks(ordered)
             task = self.file_task(
                 project,
                 title=(title or "").strip() or _fix_title(ordered),
                 task_type="fix",
                 description=description_for(ordered),
-                acceptance_criteria=criteria_for(ordered),
+                acceptance_criteria=criteria,
                 labels=labels,
                 created_by=self.actor or "human",
                 accept=True,
@@ -870,7 +931,39 @@ class FindingMutations(MutationBase):
                     new_task=True,
                     previous_task_key=previous_task,
                 )
-        return AcceptedFindings(task=task, findings=tuple(findings))
+        return AcceptedFindings(task=task, findings=tuple(findings), notes=tuple(notes))
+
+    def _criteria_with_checks(self, ordered: Sequence[Finding]) -> tuple[str, list[str]]:
+        """The new task's criteria: the fix's, and each escape's missing check (section 5).
+
+        Only a finding that is an escape now adds its check, and only at the
+        time it is accepted: a finding that becomes an escape later does not
+        change the criteria of the task it was accepted into. ``notes`` say,
+        for each finding that names an introducing task, what was done.
+        """
+
+        lines = [criteria_for(list(ordered))]
+        notes: list[str] = []
+        named = [finding for finding in ordered if finding.introduced_by]
+        facts = self.store.escape_facts(named)
+        for finding in named:
+            status = escape_status(finding, facts[finding.id])
+            if not status.is_escape:
+                notes.append(
+                    f"{finding.finding_key} is not counted as an escape ({status.reason}), "
+                    "so its missing check is not a criterion."
+                )
+                continue
+            criterion = escape_criterion(finding)
+            if criterion is None:
+                notes.append(
+                    f"{finding.finding_key} is an escape but names no missing check, so the "
+                    "task has no criterion for one."
+                )
+                continue
+            lines.append(criterion)
+            notes.append(f"{finding.finding_key}'s missing check is a criterion of the new task.")
+        return "\n".join(lines), notes
 
     def mark_duplicate(self, finding: Finding, of: Finding) -> Finding:
         """Mark ``finding`` as a repeat of ``of`` (ADR-0045 section 3's chain rule).
@@ -980,6 +1073,221 @@ class FindingMutations(MutationBase):
                 "finding.decision_undone",
                 undone={key: value for key, value in undone.items() if value is not None},
             )
+        return finding
+
+    # ── the escape log (ADR-0045 section 5) ──────────────────────────────
+
+    def set_escape(
+        self,
+        finding: Finding,
+        *,
+        introduced_by: object = UNSET,
+        missed_by: object = UNSET,
+        missing_check: object = UNSET,
+    ) -> EscapeSet:
+        """Set what let a defect through: the task that did, the check that missed it, the check to add.
+
+        Any of the three; ``None`` or an empty text clears one that is left
+        out of the call as ``UNSET`` stays. ``introduced_by`` is a task key
+        of the finding's project: a task that exists, or one deleted whose
+        merges are still recorded. Setting it on a finding that is not an
+        escape is allowed; the result says why it is not one. A finding
+        already accepted keeps its task's criteria: they are not rewritten.
+        """
+
+        self._require_person("set what let a defect through on")
+        if all(value is UNSET for value in (introduced_by, missed_by, missing_check)):
+            raise MutationError("Give at least one of introduced-by, missed-by or missing-check.")
+        project = self.store.get_project(finding.project_id)
+        if project is None:
+            raise MutationError(f"Project not found: {finding.project_id}")
+        with self._one_transaction():
+            self._refresh(finding)
+            self._set_escape(
+                project,
+                finding,
+                introduced_by=introduced_by,
+                missed_by=missed_by,
+                missing_check=missing_check,
+            )
+            facts = self.store.escape_facts([finding]).get(finding.id)
+        return self._escape_set(finding, facts)
+
+    def _escape_set(self, finding: Finding, facts) -> EscapeSet:
+        status = escape_status(finding, facts or EscapeFacts())
+        notes: list[str] = []
+        if finding.introduced_by and not status.is_escape:
+            notes.append(f"{finding.finding_key} is not an escape: {status.reason}.")
+        if finding.decision == "accepted" and finding.introduced_by:
+            notes.append(
+                f"{finding.finding_key} was accepted into {finding.task_key} already; that "
+                "task's criteria are not changed, whatever is set here. A missing check "
+                "becomes a criterion only when an escape is accepted."
+            )
+        return EscapeSet(finding=finding, status=status, notes=tuple(notes))
+
+    def _set_escape(
+        self,
+        project: Project,
+        finding: Finding,
+        *,
+        introduced_by: object,
+        missed_by: object,
+        missing_check: object,
+    ) -> None:
+        """Validate and write the escape fields, with an event; inside the caller's transaction."""
+
+        changes: dict[str, object] = {}
+        if introduced_by is not UNSET:
+            key = one_line(introduced_by if isinstance(introduced_by, str) else "")
+            if not key:
+                changes.update(introduced_by=None, introduced_built_by=None, introduced_reviewed_by=None)
+            else:
+                task = self.store.task_by_key(project.id, key)
+                if task is None and not self.store.has_task_merges(project.id, key):
+                    raise MutationError(
+                        f"{key} is not a task of {project.id}, and no merge of a task with that "
+                        "key is recorded; introduced-by names a task of the same project."
+                    )
+                built, reviewed = (
+                    task_roles(self.store.list_runs(task_id=task.id)) if task is not None else (None, None)
+                )
+                changes.update(
+                    introduced_by=key, introduced_built_by=built, introduced_reviewed_by=reviewed
+                )
+        if missed_by is not UNSET:
+            clean = (missed_by if isinstance(missed_by, str) else "").strip().lower()
+            if clean and clean not in MISSED_BY:
+                raise MutationError(
+                    f"Unknown missed-by {missed_by!r}; expected one of: {', '.join(MISSED_BY)}."
+                )
+            changes["missed_by"] = clean or None
+        if missing_check is not UNSET:
+            text = missing_check if isinstance(missing_check, str) else ""
+            reason = too_long("missing_check", text)
+            if reason:
+                raise MutationError(f"Refused: {reason}.")
+            line = one_line(text)
+            if line and not has_visible(line):
+                raise MutationError("The missing check needs something visible in it.")
+            changes["missing_check"] = line or None
+        before = {name: getattr(finding, name) for name in changes}
+        if all(before[name] == value for name, value in changes.items()):
+            return
+        for name, value in changes.items():
+            setattr(finding, name, value)
+        self.store.save_finding(finding)
+        self._finding_event(
+            finding,
+            "finding.escape_set",
+            changed={name: {"from": before[name], "to": value} for name, value in changes.items()
+                     if name in ("introduced_by", "missed_by", "missing_check")},
+        )
+
+    def record_check_added(
+        self,
+        finding: Finding,
+        *,
+        path: str | None = None,
+        task_key: str | None = None,
+        note: str | None = None,
+    ) -> Finding:
+        """Record that the missing check was added (section 5), one of two ways.
+
+        Verified: ``path`` and ``task_key``. Some recorded merge of that task
+        (``task_merges``, any of them) must have added or modified the path,
+        judged from git between the default branch's commit before the merge
+        and the merge's commit, and the path must exist on the default branch
+        now. A merge with no commit, or none before it (``target_before`` can
+        be null), cannot be verified from. Refused, saying which failed, and
+        never guessed when git cannot answer.
+
+        A person's word: no path and no task, a ``note`` (required), for a
+        check outside the repository. It is shown as a person's word.
+        """
+
+        self._require_person("record a check as added on")
+        project = self.store.get_project(finding.project_id)
+        if project is None:
+            raise MutationError(f"Project not found: {finding.project_id}")
+        key = finding.finding_key
+        if not finding.introduced_by:
+            raise MutationError(
+                f"{key} names no task that let it in; set introduced-by first (a check is "
+                "recorded for an escape)."
+            )
+        clean_note = (note or "").strip()
+        reason = too_long("note", clean_note)
+        if reason:
+            raise MutationError(f"Refused: {reason}.")
+        verified = path is not None or task_key is not None
+        commit: str | None = None
+        clean_path: str | None = None
+        check_task: str | None = None
+        if verified:
+            if not (path or "").strip() or not (task_key or "").strip():
+                raise MutationError(
+                    "A verified check needs both a path and the task that added it. For a check "
+                    "outside the repository, give a note alone (a person's word)."
+                )
+            clean_path, why = clean_check_path(path)
+            if clean_path is None:
+                raise MutationError(f"Refused: {why}.")
+            check_task = (task_key or "").strip()
+            merges = self.store.task_merges(project.id, check_task)
+            result = verify_check(
+                project.repo_path, project.default_branch, merges, clean_path, task_key=check_task
+            )
+            if not result.ok:
+                raise MutationError(
+                    f"Refused: the check at {clean_path} is not verified. "
+                    + " ".join(result.reasons)
+                    + " If it cannot be verified from git, record it as a person's word with --note."
+                )
+            commit = result.commit
+        elif not clean_note:
+            raise MutationError(
+                "A check recorded as a person's word needs a note saying what was added and where."
+            )
+        with self._one_transaction():
+            self._refresh(finding)
+            if not finding.introduced_by:
+                raise MutationError(f"{key} no longer names a task that let it in.")
+            finding.check_kind = CHECK_VERIFIED if verified else CHECK_PERSON
+            finding.check_path = clean_path
+            finding.check_task_key = check_task
+            finding.check_commit = commit
+            finding.check_note = clean_note or None
+            finding.check_added_by = self.actor
+            finding.check_added_at = self._now().isoformat()
+            self.store.save_finding(finding)
+            self._finding_event(
+                finding,
+                "finding.check_added",
+                kind=finding.check_kind,
+                path=clean_path,
+                check_task_key=check_task,
+                commit=commit,
+                note=clean_note or None,
+            )
+        return finding
+
+    def clear_check_added(self, finding: Finding) -> Finding:
+        """Take a recorded check back: the escape waits for its check again."""
+
+        self._require_person("clear the recorded check of")
+        with self._one_transaction():
+            self._refresh(finding)
+            if finding.check_kind is None:
+                raise MutationError(f"{finding.finding_key} has no recorded check to clear.")
+            previous = finding.check_kind
+            for name in (
+                "check_kind", "check_path", "check_task_key", "check_commit",
+                "check_note", "check_added_by", "check_added_at",
+            ):
+                setattr(finding, name, None)
+            self.store.save_finding(finding)
+            self._finding_event(finding, "finding.check_cleared", kind=previous)
         return finding
 
     # ── shared ───────────────────────────────────────────────────────────

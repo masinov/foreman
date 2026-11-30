@@ -435,6 +435,11 @@ foreman finding duplicate <finding> --of <finding>
 foreman finding severity <finding> S1..S4
 foreman finding undo <finding>       # the task it was accepted into is left alone
 foreman finding collect <task>       # retry collecting a merged task's review findings
+foreman finding escape <finding> [--introduced-by TASK] [--missed-by WHO] \
+    [--missing-check TEXT] [--clear FIELD ...]   # what let a defect through
+foreman finding check <finding> (--path P --task TASK | --note TEXT | --clear)
+foreman finding escapes <project-id>   # the escape log, open first
+foreman finding reviews <project-id> <task>   # every finding of every review of a task
 ```
 
 `accept` always makes one new accepted `fix` task in the backlog for all the
@@ -443,6 +448,68 @@ to an existing task (ADR-0045 rule 1): there is no `--task`, and naming a task
 is refused on every surface. A title is one line (line breaks become spaces).
 A finding links a task by its key, and any merge of that task after the
 acceptance fixes it.
+
+#### Escapes: recording, closing and reading them
+
+An **escape** is a defect that got past the checks (ADR-0045 section 5). A
+person says which task let it in (`--introduced-by`, a task of the same
+project, by id or key; the key is stored), which of five things should have
+caught it first (`--missed-by`: `criteria` the criteria or the plan, `tests`,
+`review`, `person` a person's gate, `no_check` nothing of that kind exists yet)
+and the check to add (`--missing-check`, one line, as a title is). Set them on
+`foreman finding add`, or later with `foreman finding escape FOR-F12 ...`
+(`--clear missed_by` empties a field). Only a person sets them.
+
+Whether the finding **is** an escape is worked out, never stored: some
+recorded merge of `introduced_by` is earlier than the report (a task that
+merged, had the defect reported and merged again is one; merges are kept after
+retention and after the task is deleted), and the finding was not collected
+from that task's own review (its source and any review sighting of it are
+read). Setting `introduced_by` on a finding that is not an escape is allowed;
+every surface says why it is not one ("no recorded merge", "reported before
+any merge", "came from its own review"). While that task's review findings
+are still waiting to be collected, or failed to be (`foreman finding collect`
+retries), Foreman cannot tell whether its review knew of the finding and says
+so instead of counting it. Setting `introduced_by` shows every finding of all
+that task's reviews (approved, denied and steered, every severity): a review
+that caught the problem in a deny is not collected, and wording differs, so
+you decide by reading them (`foreman finding reviews <project> <task>` shows
+them again). Declined findings and duplicates are never counted.
+
+Accepting an escape makes its missing check a criterion of the new fix task.
+A finding that becomes an escape after it was accepted does not change its
+task's criteria: `finding escape` says so when you set it on an accepted
+finding.
+
+Record the check as added, one of two ways (`foreman finding check`):
+
+- **verified**: `--path tests/test_x.py --task FOR-40`. Foreman requires that
+  a recorded merge of that task added or modified the path, and that the path
+  is a file on the default branch now. It judges from git (the default
+  branch's commit before the merge against the merge's commit), not from the
+  merge event's list of files, which may be cut off. It refuses, saying which
+  failed: the task has no recorded merge, the merge did not touch the path,
+  the path is gone from the default branch, a merge has no commit or none
+  before it (`target_before` is empty when git failed to read it), git no
+  longer has the commits, or git cannot answer. It never guesses. Any merge of
+  the named task may verify it, also after the task was deleted.
+- **a person's word**: `--note "what was added and where"`, required, for a
+  check outside the repository (a role kept in the database, a CI setting).
+  It is shown everywhere as "a person's word, not verified".
+
+`--clear` takes a recorded check back.
+
+An escape is **closed** only when its finding is fixed (or closed by hand) and
+its check is recorded as added. The rule is worked out, so a fix task that is
+cancelled makes it open again. `foreman finding escapes <project>` lists them,
+open first, with what each waits for (the fix, the check, or both), then the
+findings that name a task but are not escapes, with why. `foreman outcomes`
+(and `GET /projects/{id}/outcomes`, key `escapes`) adds the numbers: escapes
+open and closed, by `missed_by`, by the role that built the task and the one
+that reviewed it (kept when the task was named, so a deleted task still
+counts), and as a share of merged tasks; a project with none says
+`Escapes: none recorded`. A cause that repeats is the reason to add a rule to
+`AGENTS.md`; a person adds it.
 
 Agents report findings as they work with `signal.finding` (title, severity,
 detail, evidence, an optional path), which every shipped role may send: a
@@ -595,7 +662,8 @@ foreman cost <project-id>             # cost / token totals, with the input / ou
                                       # cache-read / cache-write split when runs report it
 foreman outcomes <project-id>         # how well the agents do: first-time passes,
                                       # send-backs by cause, a person's part, cost
-                                      # per merged task, by role and model
+                                      # per merged task, by role and model, and
+                                      # escapes (what let a defect through)
 foreman history <task-id>             # run + event history for a task
 foreman transcript <run-id>           # full persisted transcript for one run
 ```

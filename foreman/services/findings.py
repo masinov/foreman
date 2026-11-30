@@ -13,6 +13,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from ..domain.errors import ForemanError
+from ..domain.escapes import EscapeFacts
 from ..domain.findings import (
     FINDING_STATES,
     SEVERITIES,
@@ -26,11 +27,12 @@ from ..domain.models import Event, Project, Task
 from ..engine.review_findings import ReviewFindings
 from ..history.records import RunRecords
 from ..mutations import MutationError, Mutations
-from ..mutations.findings import CollectedFindings
+from ..mutations.findings import UNSET, CollectedFindings
 from ..notifications.delivery import NotificationDispatcher
 from ..store import ForemanStore
 from .base import Service
 from .errors import ActionFailedError, InvalidRequestError, NotFoundError
+from .escapes import escape_block, read_escapes, review_findings_of_task
 
 #: Default page size of a findings list.
 FINDINGS_PAGE_LIMIT = 50
@@ -94,6 +96,7 @@ def serialize_finding(
     task_names: dict[TaskLink, dict[str, str]],
     findings: dict[str, Finding],
     sightings: int = 0,
+    escape_facts: EscapeFacts | None = None,
 ) -> dict[str, Any]:
     """One finding as every surface shows it: what was reported, the decision, the state."""
 
@@ -131,6 +134,8 @@ def serialize_finding(
         "decided_at": finding.decided_at,
         "sightings": sightings,
         "created_at": finding.created_at,
+        # The escape log (section 5): what a person said, and what is worked out.
+        "escape": escape_block(finding, state, escape_facts),
     }
 
 
@@ -154,6 +159,7 @@ def _serialized(store: ForemanStore, chosen: Sequence[Finding], known: Iterable[
         for key in (finding.task_key, finding.found_task_key)
     )
     sightings = store.sighting_counts(finding.id for finding in chosen)
+    facts = store.escape_facts(chosen)
     return [
         serialize_finding(
             finding,
@@ -161,6 +167,7 @@ def _serialized(store: ForemanStore, chosen: Sequence[Finding], known: Iterable[
             task_names=names,
             findings=by_id,
             sightings=sightings.get(finding.id, 0),
+            escape_facts=facts.get(finding.id),
         )
         for finding in chosen
     ]
@@ -389,11 +396,25 @@ class FindingService(Service):
         found_run_id: str | None = None,
         found_commit: str | None = None,
         requested_by: str | None = None,
+        introduced_by: str | None = None,
+        missed_by: str | None = None,
+        missing_check: str | None = None,
     ) -> dict[str, Any]:
-        """A person reports a finding; an exact repeat is a sighting on the one there."""
+        """A person reports a finding; an exact repeat is a sighting on the one there.
+
+        ``introduced_by``, ``missed_by`` and ``missing_check`` are the escape
+        log's (section 5) and optional.
+        """
 
         project = self._require_project(project_id)
         task = self._task_in(project_id, found_task) if found_task else None
+        escape = {
+            "introduced_by": self._task_key(project_id, introduced_by)
+            if introduced_by
+            else UNSET,
+            "missed_by": missed_by if missed_by is not None else UNSET,
+            "missing_check": missing_check if missing_check is not None else UNSET,
+        }
         try:
             reported = self._mutations(requested_by).report_finding(
                 project,
@@ -405,6 +426,7 @@ class FindingService(Service):
                 found_task=task,
                 found_run_id=found_run_id,
                 found_commit=found_commit,
+                **escape,
             )
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
@@ -441,7 +463,113 @@ class FindingService(Service):
                 "status": accepted.task.status,
             },
             "findings": [self._decided(finding) for finding in accepted.findings],
+            "notes": list(accepted.notes),
         }
+
+    # ── the escape log (ADR-0045 section 5) ──────────────────────────────
+
+    def escapes(self, project_id: str) -> dict[str, Any]:
+        return read_escapes(self.store, self._require_project(project_id))
+
+    def set_escape(
+        self,
+        project_id: str,
+        ref: str,
+        *,
+        introduced_by: str | None = None,
+        missed_by: str | None = None,
+        missing_check: str | None = None,
+        clear: Sequence[str] = (),
+        requested_by: str | None = None,
+    ) -> dict[str, Any]:
+        """A person sets what let a defect through; ``clear`` names fields to empty.
+
+        The answer carries every finding of every review of the task named,
+        so the person can see whether one already caught the defect.
+        """
+
+        self._require_project(project_id)
+        finding = self._finding(ref, project_id)
+        values: dict[str, object] = {
+            "introduced_by": UNSET,
+            "missed_by": UNSET,
+            "missing_check": UNSET,
+        }
+        if introduced_by is not None:
+            values["introduced_by"] = self._task_key(project_id, introduced_by)
+        if missed_by is not None:
+            values["missed_by"] = missed_by
+        if missing_check is not None:
+            values["missing_check"] = missing_check
+        for name in clear:
+            if name not in values:
+                raise InvalidRequestError(
+                    f"Cannot clear {name!r}; expected introduced_by, missed_by or missing_check.",
+                    field="clear",
+                )
+            values[name] = None
+        try:
+            done = self._mutations(requested_by).set_escape(finding, **values)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        payload = self._decided(finding)
+        payload["notes"] = list(done.notes)
+        if finding.introduced_by:
+            payload["reviews_of_introducing_task"] = review_findings_of_task(
+                self.store, project_id, finding.introduced_by
+            )
+        return payload
+
+    def record_check_added(
+        self,
+        project_id: str,
+        ref: str,
+        *,
+        path: str | None = None,
+        task: str | None = None,
+        note: str | None = None,
+        requested_by: str | None = None,
+    ) -> dict[str, Any]:
+        """A person records the check as added: verified (path and task) or by their word (note)."""
+
+        self._require_project(project_id)
+        finding = self._finding(ref, project_id)
+        task_key = self._task_key(project_id, task) if task else None
+        try:
+            self._mutations(requested_by).record_check_added(
+                finding, path=path, task_key=task_key, note=note
+            )
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return self._decided(finding)
+
+    def clear_check_added(
+        self, project_id: str, ref: str, *, requested_by: str | None = None
+    ) -> dict[str, Any]:
+        self._require_project(project_id)
+        finding = self._finding(ref, project_id)
+        try:
+            self._mutations(requested_by).clear_check_added(finding)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return self._decided(finding)
+
+    def task_reviews(self, project_id: str, task: str) -> dict[str, Any]:
+        """Every finding of every review of a task, to see whether one caught a defect."""
+
+        self._require_project(project_id)
+        return review_findings_of_task(self.store, project_id, self._task_key(project_id, task))
+
+    def _task_key(self, project_id: str, ref: str) -> str:
+        """A task of the project by id or key, as its key; a deleted task's key with merges kept is accepted."""
+
+        text = (ref or "").strip()
+        try:
+            return self._task_in(project_id, text).task_key
+        except NotFoundError:
+            if text and self.store.has_task_merges(project_id, text):
+                return text
+            raise
 
     def decline_finding(
         self, project_id: str, ref: str, *, reason: str, requested_by: str | None = None

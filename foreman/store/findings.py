@@ -13,6 +13,7 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from ..domain.escapes import EscapeFacts, collection_state
 from ..domain.findings import (
     Finding,
     ReviewCollection,
@@ -49,6 +50,18 @@ _FINDING_COLUMNS = (
     "decided_by",
     "decided_at",
     "created_at",
+    "introduced_by",
+    "missed_by",
+    "missing_check",
+    "introduced_built_by",
+    "introduced_reviewed_by",
+    "check_kind",
+    "check_path",
+    "check_task_key",
+    "check_commit",
+    "check_note",
+    "check_added_by",
+    "check_added_at",
 )
 
 #: What may change once a finding is recorded: its severity (a person's
@@ -61,6 +74,19 @@ _MUTABLE_COLUMNS = (
     "decline_reason",
     "decided_by",
     "decided_at",
+    # The escape log (section 5): a person's later additions.
+    "introduced_by",
+    "missed_by",
+    "missing_check",
+    "introduced_built_by",
+    "introduced_reviewed_by",
+    "check_kind",
+    "check_path",
+    "check_task_key",
+    "check_commit",
+    "check_note",
+    "check_added_by",
+    "check_added_at",
 )
 
 
@@ -257,6 +283,88 @@ class FindingStore(StoreBase):
             )
             for row in rows
         ]
+
+    # ── the escape log (ADR-0045 section 5) ──────────────────────────────
+
+    def list_escape_findings(self, project_id: str) -> list[Finding]:
+        """The project's findings that name the task that let them in, newest first."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM findings WHERE project_id = ? AND introduced_by IS NOT NULL "
+            "ORDER BY created_at DESC, rowid DESC",
+            (project_id,),
+        ).fetchall()
+        return [_row_to_finding(row) for row in rows]
+
+    def has_task_merges(self, project_id: str, task_key: str) -> bool:
+        """Whether any merge is recorded for the key (a deleted task's merges are kept)."""
+
+        return (
+            self._connection.execute(
+                "SELECT 1 FROM task_merges WHERE project_id = ? AND task_key = ? LIMIT 1",
+                (project_id, task_key),
+            ).fetchone()
+            is not None
+        )
+
+    def escape_facts(self, findings: Sequence[Finding]) -> dict[str, EscapeFacts]:
+        """What the escape rule needs, by finding id, in three queries however many findings.
+
+        Everything is read by the introducing task's key: its merges from
+        ``task_merges`` and its collecting from ``review_collections`` (both
+        kept after the task is deleted), and the reviews that reported a
+        sighting of each finding from its ``finding.sighted`` events.
+        """
+
+        named = [finding for finding in findings if finding.introduced_by]
+        if not named:
+            return {}
+        links = _links_json((f.project_id, f.introduced_by) for f in named if f.introduced_by)
+        merges: dict[TaskLink, tuple[str, ...]] = {
+            (row["project_id"], row["task_key"]): tuple(json.loads(row["merged"]))
+            for row in self._connection.execute(
+                """
+                SELECT m.project_id, m.task_key, json_group_array(m.merged_at) AS merged
+                FROM task_merges m JOIN json_each(?) AS j
+                  ON m.project_id = json_extract(j.value, '$[0]')
+                 AND m.task_key = json_extract(j.value, '$[1]')
+                GROUP BY m.project_id, m.task_key
+                """,
+                (links,),
+            ).fetchall()
+        }
+        collections: dict[TaskLink, str | None] = {
+            (row["project_id"], row["task_key"]): collection_state(_row_to_collection(row))
+            for row in self._connection.execute(
+                """
+                SELECT c.* FROM review_collections c JOIN json_each(?) AS j
+                  ON c.project_id = json_extract(j.value, '$[0]')
+                 AND c.task_key = json_extract(j.value, '$[1]')
+                """,
+                (links,),
+            ).fetchall()
+        }
+        saw: dict[str, set[str]] = {}
+        for row in self._connection.execute(
+            """
+            SELECT finding_id, json_extract(payload_json, '$.found_task_key') AS task_key
+            FROM events
+            WHERE event_type = 'finding.sighted' AND json_valid(payload_json)
+              AND json_extract(payload_json, '$.source') = 'review'
+              AND finding_id IN (SELECT value FROM json_each(?))
+            """,
+            (_ids_json(f.id for f in named),),
+        ).fetchall():
+            if row["task_key"]:
+                saw.setdefault(row["finding_id"], set()).add(row["task_key"])
+        return {
+            finding.id: EscapeFacts(
+                merges=merges.get((finding.project_id, finding.introduced_by), ()),
+                collection=collections.get((finding.project_id, finding.introduced_by)),
+                reviews_that_saw=frozenset(saw.get(finding.id, ())),
+            )
+            for finding in named
+        }
 
     def finding_states(self, findings: Sequence[Finding]) -> dict[str, str]:
         """The worked-out state of each finding, by id, in at most two more queries."""

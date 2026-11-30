@@ -324,6 +324,11 @@ foreman finding duplicate <finding> --of <finding> [--json]
 foreman finding severity <finding> S1..S4 [--json]
 foreman finding undo <finding> [--json]
 foreman finding collect <task> [--project P] [--json]
+foreman finding escape <finding> [--introduced-by TASK] [--missed-by WHO] \
+    [--missing-check TEXT] [--clear FIELD ...] [--json]
+foreman finding check <finding> (--path P --task TASK | --note TEXT | --clear) [--json]
+foreman finding escapes <project> [--json]
+foreman finding reviews <project> <task> [--json]
 ```
 
 A finding is named by its id or its key; `--project` picks the project when
@@ -361,6 +366,18 @@ first), except accepting a finding that is open again.
 `foreman backlog list` names the findings a task fixes, and `foreman task
 show` lists them with their states.
 
+## Escapes
+
+How to record, close and read escapes is in the MANUAL ("Escapes: recording,
+closing and reading them"). In short: `finding.introduced_by` is a task key,
+and `domain/escapes.py` works out, from every merge of that task in
+`task_merges`, the state of its review collecting and the reviews that saw the
+finding, whether the finding is an escape (`escape_status`) and when it is
+closed (`escape_progress`); nothing of it is stored but what a person said
+(`introduced_by`, `missed_by`, `missing_check`, how the check was added). The
+git check is `repo/escape_checks.py`. Events: `finding.escape_set`,
+`finding.check_added`, `finding.check_cleared`.
+
 ## API
 
 The same operations, under the dashboard's credential (a project API token is
@@ -375,6 +392,16 @@ refused, ADR-0013, ADR-0017; errors use ADR-0019's envelope):
 - `POST /api/v1/projects/{id}/findings/{finding}/duplicate` `{of}`
 - `POST /api/v1/projects/{id}/findings/{finding}/severity` `{severity}`
 - `POST /api/v1/projects/{id}/findings/{finding}/undo`
+- `GET /api/v1/projects/{id}/findings/escapes`: the escape log, open first
+- `GET /api/v1/projects/{id}/findings/reviews/{task}`: every finding of every review of a task
+- `POST /api/v1/projects/{id}/findings/{finding}/escape` `{introduced_by, missed_by, missing_check, clear: [...]}`:
+  answers with the finding, `notes` and `reviews_of_introducing_task`
+- `POST /api/v1/projects/{id}/findings/{finding}/check` `{path, task}` (verified) or `{note}` (a person's word)
+- `POST /api/v1/projects/{id}/findings/{finding}/check/clear`
+
+`POST /findings` also takes `introduced_by`, `missed_by` and `missing_check`.
+Every finding carries an `escape` block (what a person said, `kind`, `reason`,
+`closed`, `waits_for`, `check`).
 
 Each body may carry `requested_by`. A task's payload (`GET /tasks/{id}`) and
 each backlog row carry `findings`: the findings accepted into it, with their

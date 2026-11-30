@@ -1449,6 +1449,40 @@ MIGRATIONS: list[tuple[int, str, str]] = [
             ON agent_task_filings(project_id, task_key);
         """,
     ),
+    (
+        45,
+        "findings: the escape log, what let a defect through and the check added (ADR-0045 section 5)",
+        """
+        -- A person names the task that let the defect in (`introduced_by`, its
+        -- key, never reused, by no foreign key: a deleted task's merges are
+        -- kept in task_merges), the earliest check that should have caught it
+        -- (`missed_by`) and the check to add (`missing_check`, one line).
+        -- Whether a finding is an escape is worked out
+        -- (foreman.domain.escapes), never stored. The two role columns keep
+        -- who built and who reviewed that task when it was named, so a
+        -- deleted task's runs are not needed later.
+        ALTER TABLE findings ADD COLUMN introduced_by TEXT;
+        ALTER TABLE findings ADD COLUMN missed_by TEXT
+            CHECK (missed_by IS NULL
+                   OR missed_by IN ('criteria', 'tests', 'review', 'person', 'no_check'));
+        ALTER TABLE findings ADD COLUMN missing_check TEXT;
+        ALTER TABLE findings ADD COLUMN introduced_built_by TEXT;
+        ALTER TABLE findings ADD COLUMN introduced_reviewed_by TEXT;
+        -- How the check was recorded as added: `verified` (a path and the
+        -- task whose merge added or modified it, with that merge's commit) or
+        -- `person` (a person's word, with a note).
+        ALTER TABLE findings ADD COLUMN check_kind TEXT
+            CHECK (check_kind IS NULL OR check_kind IN ('verified', 'person'));
+        ALTER TABLE findings ADD COLUMN check_path TEXT;
+        ALTER TABLE findings ADD COLUMN check_task_key TEXT;
+        ALTER TABLE findings ADD COLUMN check_commit TEXT;
+        ALTER TABLE findings ADD COLUMN check_note TEXT;
+        ALTER TABLE findings ADD COLUMN check_added_by TEXT;
+        ALTER TABLE findings ADD COLUMN check_added_at TEXT;
+        CREATE INDEX IF NOT EXISTS idx_findings_introduced
+            ON findings(project_id, introduced_by);
+        """,
+    ),
 ]
 
 
