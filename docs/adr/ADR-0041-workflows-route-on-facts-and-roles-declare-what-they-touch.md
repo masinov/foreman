@@ -663,3 +663,53 @@ An independent review of FOR-121 found these, as built:
   never cut; the reviewer is told only which files are frozen.
 - **Bounds.** Every field of a plan is bounded: 600 characters for a criterion,
   `how`, `path` and `why`, 2000 for `summary` and `decision`.
+
+## Amendment (2026-11-30, FOR-127): sprint 70's final review, write scope and freeze
+
+Decided by Claude, 2026-11-30, on the findings of sprint 70's final review:
+
+- **A merge's own paths follow renames.** `git diff-tree --cc` does not: when
+  the default branch renamed a file the branch edited, a clean merge's new path
+  differs from both parents by path and was blamed on the step. A path the
+  merge took across a rename (read with `-M --combined-all-paths`) is not the
+  merge's own when its content is exactly git's clean three-way merge of the
+  parents' files over the merge base's, with a parent's mode; an edit inside
+  the merge, or a result that leaves one side's change out, still counts.
+- **The loose files' note.** A staged path carries its staged content only
+  where the worktree differs from the index, so staging a file as it is
+  changes nothing. A submodule or nested repository is noted with a digest of
+  its head and its own loose files, so one that was dirty when the step began
+  is blamed when the step changes it; a note from before (the bare
+  `nested-repository`) blames it on nobody.
+- **The engine does not write over a person's acceptance.** A task as read
+  carries the frozen record it was read with (`Task.frozen_read`); the engine's
+  save (`update_task_engine_state`) reads the stored record in its own
+  transaction and, when a person changed it since, writes the two joined
+  (`Frozen.merged`): the files a person pinned anew keep the person's pin and
+  are not touched, every other pin is the engine's, the files are both sets,
+  and a file either side found touched stays touched.
+- **Unblocking a finding added to another reason accepts it.** A write-scope
+  block is told by the latest `engine.write_scope_violation` event's finding
+  being the task's reason or a part of it (a person's Block, or a refused
+  cancel or unblock, that the check of a cut-off step added it to), so its
+  Unblock records `accepted_write_scope`.
+- **The merge lands what its guards judged.** The branch head is read once,
+  before the guards; the frozen check judges it and the merge lands it. A
+  branch whose evidence was built from another head (it moved meanwhile) goes
+  back to be tested and reviewed.
+- **Commits made directly on the default branch are not checked (F2, decided
+  against; the owner, 2026-11-30).** A scoped step runs as the operator and is
+  not sandboxed from the repository, so it can commit onto the default branch
+  in the operator's checkout; the write-scope and branch-leak checks look at
+  the task branch only, and the next sync merges such a commit in as the
+  default branch's own movement. Git cannot tell an agent's commit there from
+  the operator's or from Foreman's own docs commits, so a check would block on
+  the operator's hand-made commits and still not stop a deliberate agent. The
+  fix is the developer sandbox (FOR-105); the reproduction is kept as an
+  expected failure that names it.
+- **Smaller.** The block for an engine error reads the project's definitions
+  inside the check, as a person's Block does, so a definition that does not load
+  is a range that could not be checked, not a second error; a step that ended
+  and was refused (its plan, a leak) is said to have ended, not to have been
+  cut off; a waiting Block with no start to check writes nothing; the task
+  page's "Accept all" names the files it showed.

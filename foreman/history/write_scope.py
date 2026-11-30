@@ -17,6 +17,7 @@ from ..repo.git import (
     commit_exists,
     head_sha,
     is_ancestor,
+    is_nested_repository,
     own_commit_paths,
     uncommitted_snapshot,
 )
@@ -148,13 +149,17 @@ def check_write_scope(
             [
                 path
                 for path, digest in now.items()
-                if earlier.get(path) != digest and path not in skipped
+                if earlier.get(path) != digest
+                and path not in skipped
+                # A start noted before nested repositories carried a digest
+                # cannot tell whether the step changed one: not blamed.
+                and not (earlier.get(path) == NESTED_REPOSITORY and is_nested_repository(digest))
             ],
         )
     if not committed and not loose:
         return None
     if loose:
-        nested = [path for path in loose if now.get(path) == NESTED_REPOSITORY]
+        nested = [path for path in loose if is_nested_repository(now.get(path))]
 
     everything = committed + [p for p in loose if p not in committed]
     parts: list[str] = []

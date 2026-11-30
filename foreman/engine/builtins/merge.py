@@ -296,20 +296,25 @@ class MergeStep(BuiltinExecutorBase):
                 },
             )
 
+        # The commit the guards judge is the commit that lands: the approved
+        # one, or the branch head read once here. A branch that moves while the
+        # guards run is not merged at its new head, which nothing judged.
+        judged = merge_commit or _read_head(project.repo_path, f"refs/heads/{task.branch_name}")
         if settings_of(project).completion_guard_enabled:
             refused = self._guard_completion(
                 project=project,
                 task=task,
                 store=store,
                 evidence_builder=evidence_builder,
-                merge_commit=merge_commit,
+                merge_commit=judged,
+                approved=merge_commit is not None,
             )
             if refused is not None:
                 return refused
         else:
             # A frozen file changed after the freeze is refused whatever the
             # completion guard's setting says (ADR-0041 section 3).
-            refused = self._guard_frozen(project=project, task=task, store=store, merge_commit=merge_commit)
+            refused = self._guard_frozen(project=project, task=task, store=store, merge_commit=judged)
             if refused is not None:
                 return refused
 
@@ -317,7 +322,7 @@ class MergeStep(BuiltinExecutorBase):
         # checkout sitting on the default branch is then brought along, the
         # way a fast-forward pull would (ADR-0031).
         target_before = _read_head(integration_path, f"refs/heads/{project.default_branch}")
-        branch_head = merge_commit or _read_head(project.repo_path, f"refs/heads/{task.branch_name}")
+        branch_head = judged
         # A decision a branch wrote as ``new-<slug>.md`` is numbered in the
         # merge commit, against the default branch as it is now (ADR-0040).
         # The branch is not touched, so what lands is what was tested, and the
@@ -338,9 +343,9 @@ class MergeStep(BuiltinExecutorBase):
 
         result: GitMergeResult = merge_branch(
             integration_path,
-            # The approved commit itself, when a gate approved one: a branch
-            # that moves now is not merged with it.
-            source_branch=merge_commit or task.branch_name,
+            # The commit the guards judged (the approved one, when a gate
+            # approved one): a branch that moves now is not merged with it.
+            source_branch=judged or task.branch_name,
             target_branch=project.default_branch,
             # Only a branch that brings a decision is merged in two steps.
             finish=number_adrs if _brings_adrs(integration_path, project, task, adr_dir) else None,
@@ -385,7 +390,9 @@ class MergeStep(BuiltinExecutorBase):
         when a gate approved one), not as the branch's head does.
         """
 
-        head = _read_head(project.repo_path, f"refs/heads/{task.branch_name}") if task.branch_name else None
+        head = merge_commit or (
+            _read_head(project.repo_path, f"refs/heads/{task.branch_name}") if task.branch_name else None
+        )
         reason = self._frozen_block_reason(project, task, store, head, merge_commit)
         if reason is None:
             return None
@@ -412,8 +419,15 @@ class MergeStep(BuiltinExecutorBase):
         store: ForemanStore | None,
         evidence_builder: Callable[[Task, Project], CompletionEvidence | None] | None,
         merge_commit: str | None = None,
+        approved: bool = False,
     ) -> BuiltinResult | None:
-        """Build the task's evidence and refuse the merge when it falls short."""
+        """Build the task's evidence and refuse the merge when it falls short.
+
+        ``merge_commit`` is the commit the merge lands; ``approved`` says a
+        gate approved it. A branch head read for the merge that is not the
+        head the evidence was built from moved meanwhile: it is tested and
+        reviewed again, as a branch that moved after its tests is.
+        """
 
         evidence = self._build_completion_evidence(
             project=project,
@@ -429,7 +443,13 @@ class MergeStep(BuiltinExecutorBase):
                 event_type="engine.completion_guard",
                 payload={"error": "evidence_build_failed"},
             )
-        if only_stale(evidence):
+        moved = (
+            not approved
+            and merge_commit is not None
+            and bool(evidence.head_sha)
+            and evidence.head_sha != merge_commit
+        )
+        if moved or only_stale(evidence):
             # The branch moved after its tests and review (a commit while the
             # task waited at its gate): it goes back to be tested and
             # reviewed, as a branch brought up to date does, not to a person.

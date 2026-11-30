@@ -222,7 +222,9 @@ class SignalParsingTable(unittest.TestCase):
     def test_wrong_types_in_each_field(self) -> None:
         for name, fields in VALID.items():
             for field in [*fields, "type"]:
-                for wrong in (1, 1.5, True, [], ["x"], {"a": "b"}):
+                for wrong in (1, 1.5, True, [], ["x"], {"a": "b"}, ["x", 1]):
+                    if field == "criteria" and wrong == ["x"]:
+                        continue  # a list of lines is joined (tested with the long signals)
                     with self.subTest(name=name, field=field, wrong=wrong):
                         self.assertInvalid(line({"type": name, **fields, field: wrong}))
 
@@ -238,6 +240,8 @@ class SignalParsingTable(unittest.TestCase):
     def test_oversized_content(self) -> None:
         for name, fields in VALID.items():
             for field, spec in SIGNAL_FIELDS[f"signal.{name}"].items():
+                if not spec.hard:
+                    continue  # cut with a note, not refused (see the long signals)
                 with self.subTest(name=name, field=field):
                     self.assertInvalid(line({"type": name, **fields, field: "S" * (spec.limit + 1)}))
             with self.subTest(name=name, whole=True):
@@ -296,7 +300,7 @@ class BadSignalsInAStep(EngineCase):
         *[line({"type": n, **f})[:-1] + ', "n": ' + "9" * 5000 + "}" for n, f in VALID.items()],
         *[line({"type": n, **f})[:-1] + ', "x": ' + "[" * 45_000 + "]" * 45_000 + "}" for n, f in VALID.items()],
         *[line({"type": n, **{**f, k: {"a": 1}}}) for n, f in VALID.items() for k in f],
-        *[line({"type": n, **{**f, k: "x" * 30_000}}) for n, f in VALID.items() for k in f],
+        *[line({"type": n, **{**f, k: "x" * 30_000}}) for n, f in VALID.items() if n == "finding" for k in f],
         "FOREMAN_SIGNAL: " + json.dumps({"type": "progress", "message": "m", "x": "y" * MAX_SIGNAL_CHARACTERS}),
     ]
 
@@ -322,6 +326,12 @@ class BadSignalsInAStep(EngineCase):
 
 
 class Paths(StoreCase):
+    def setUp(self) -> None:
+        super().setUp()
+        # A worktree is the project's by the key of one of its tasks: P-1 to P-9.
+        for number in range(9):
+            self.store.save_task(Task(id=f"t{number}", sprint_id="s1", project_id="p1", title=f"T{number}"))
+
     def stored(self, path: str, title: str | None = None):
         self.n = getattr(self, "n", 0) + 1
         return self.report(title or f"Defect {self.n}", path=path).finding

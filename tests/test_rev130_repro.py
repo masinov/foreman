@@ -132,6 +132,7 @@ class PathTests(StoreCase):
         link.symlink_to(real, target_is_directory=True)
         self.project.settings["worktree_root"] = str(link)
         self.store.save_project(self.project)
+        self.store.save_task(Task(id="t-one", sprint_id="s1", project_id="p1", title="One"))
         self.assertEqual(self.report(f"{link}/P-1/pkg/mod.py").finding.path, "pkg/mod.py")
         self.assertEqual(self.report(f"{real}/P-1/pkg/mod.py", title="Another").finding.path, "pkg/mod.py")
 

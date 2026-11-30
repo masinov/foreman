@@ -933,7 +933,7 @@ class WorkflowRunnerBase:
                 task,
                 roles=self.roles,
                 workflows=self.workflows,
-                freeze=not step_ran,
+                step_ended=step_ran,
             )
             if account is not None:
                 detail = with_reason(detail, account) or detail

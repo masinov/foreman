@@ -277,8 +277,9 @@ _QUOTES = re.compile(
     "[\"'`«»‘’‚‛“”„‟‹›´]"
 )
 #: Sentence punctuation at the end of a word: ``x != 0`` keeps its ``!``,
-#: ``a.b`` its dot.
-_SENTENCE_PUNCTUATION = re.compile(r"[.,;:!?]+$")
+#: ``a.b`` its dot. Stripped with ``str.rstrip``, never a pattern: a pattern
+#: anchored at the end takes time growing with the square of a long run.
+_SENTENCE_PUNCTUATION = ".,;:!?"
 
 
 def _even_word(word: str) -> str:
@@ -288,7 +289,7 @@ def _even_word(word: str) -> str:
     of its own (``..``, ``!``) or is quoted (``','``) stays what it is.
     """
 
-    unpunctuated = _SENTENCE_PUNCTUATION.sub("", word) or word
+    unpunctuated = word.rstrip(_SENTENCE_PUNCTUATION) or word
     return _QUOTES.sub("", unpunctuated) or unpunctuated
 
 
@@ -354,7 +355,10 @@ def path_without_line(path: str | None) -> str:
     key is stored, so this decides which reports are one.
     """
 
-    text = unicodedata.normalize("NFC", one_line(path)).replace("\\", "/")
+    # A path is at most ``FIELD_LIMITS["path"]`` long where it comes in; the
+    # patterns below take time growing with the square of a long run of
+    # colons, so no longer text is ever given them.
+    text = unicodedata.normalize("NFC", one_line(path)[: FIELD_LIMITS["path"]]).replace("\\", "/")
     previous = None
     while previous != text:
         previous = text
@@ -366,6 +370,10 @@ def path_without_line(path: str | None) -> str:
         return ""
     normal = posixpath.normpath(text)
     return "" if normal == "." else normal
+
+
+#: How much of a text is compared (the detail's limit): what follows it is not.
+MAX_COMPARED_CHARACTERS = 20_000
 
 
 def match_key(path: str | None, title: str, *, text: str | None = None) -> str:
@@ -382,11 +390,19 @@ def match_key(path: str | None, title: str, *, text: str | None = None) -> str:
     be shorter than what is compared.
     """
 
-    key = f"{path_without_line(path)}\n{normalize_title(title)}"
+    key = f"{path_without_line(path)}\n{normalize_title(title[:MAX_COMPARED_CHARACTERS])}"
     if text is None:
         return key
-    digest = hashlib.sha256(normalize_title(text).encode("utf-8", "surrogatepass")).hexdigest()
+    # Only the first ``MAX_COMPARED_CHARACTERS`` are compared, cut before they
+    # are evened out, so the cost never depends on how long a review's text is.
+    compared = normalize_title(text[:MAX_COMPARED_CHARACTERS])
+    digest = hashlib.sha256(compared.encode("utf-8", "surrogatepass")).hexdigest()
     return f"{key}\ntext:{digest}"
+
+
+#: The key of a reported path that is only a folder itself; it stays what it is
+#: when evened out again (``match_key``).
+_OUTSIDE_FOLDER_ITSELF = "(outside)"
 
 
 def outside_path_key(path: str | None) -> str:
@@ -399,7 +415,11 @@ def outside_path_key(path: str | None) -> str:
     """
 
     text = re.sub(r"/{2,}", "/", one_line(path).replace("\\", "/"))
-    return path_without_line(text) or text
+    # A path that is only a folder itself (``.``, ``a/..``, ``.:12``) has
+    # nothing left once its line is gone, and ``match_key`` would even it out
+    # to no path at all, a report with no path. It is marked as one that was
+    # reported, and outside, instead. Every such path is the same folder.
+    return path_without_line(text) or _OUTSIDE_FOLDER_ITSELF
 
 
 def key_number(finding_key: str) -> int:
@@ -616,7 +636,11 @@ def _folder(text: str | None) -> str:
 def _inside(relative: str) -> bool:
     """True when a relative path names something inside the folder it is relative to."""
 
-    normal = posixpath.normpath(path_without_line(relative) or relative)
+    stripped = path_without_line(relative)
+    if not stripped:
+        # Only the folder itself, once its line is left out: ``.``, ``a/..``, ``.:12``.
+        return False
+    normal = posixpath.normpath(stripped)
     return normal not in (".", "..") and not normal.startswith("../")
 
 

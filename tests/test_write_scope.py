@@ -833,14 +833,15 @@ class SnapshotGapTests(OrchestratorTestCase):
         self.assertNotEqual(before["big.bin"], repo_git.uncommitted_snapshot(str(self.repo))["big.bin"])
 
     def test_a_nested_repository_is_named_not_recorded_as_gone(self) -> None:
-        from foreman.repo.git import NESTED_REPOSITORY, uncommitted_snapshot
+        from foreman.repo.git import is_nested_repository, uncommitted_snapshot
 
         nested = self.repo / "vendor/lib"
         nested.mkdir(parents=True)
         self.git(nested, "init", "-q")
         self.write_text(nested / "f.txt", "x\n")
         snapshot = uncommitted_snapshot(str(self.repo))
-        self.assertEqual(snapshot, {"vendor/lib/": NESTED_REPOSITORY})
+        self.assertEqual(list(snapshot), ["vendor/lib/"])
+        self.assertTrue(is_nested_repository(snapshot["vendor/lib/"]))
 
     def test_a_start_without_a_snapshot_blames_no_loose_file(self) -> None:
         from foreman.history.write_scope import check_write_scope

@@ -239,7 +239,8 @@ class TaskMutations(MutationBase):
         """
 
         fresh = self.store.get_task(task.id)
-        if fresh is None or not fresh.block_requested:
+        if fresh is None or not fresh.block_requested or fresh.step_start_step is None:
+            # No start to check: nothing changes, and nothing is written.
             return
         reason = self._account_step_start(fresh)
         if fresh.step_start_step is None or reason is not None:

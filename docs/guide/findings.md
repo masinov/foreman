@@ -126,7 +126,13 @@ even where less is stored and shown:
   evened out as a title is, as a digest on a third line (`match_key`'s
   `text`, `review_match_text`). Two review findings that differ only after
   the first line or after 300 characters are two findings, and a different
-  one is never hidden behind a declined one. A review finding of one line
+  one is never hidden behind a declined one. Only the first 20,000
+  characters (the detail's limit, `MAX_COMPARED_CHARACTERS`) are compared,
+  cut before they are evened out, and punctuation is taken off a word with
+  `str.rstrip`, never a pattern, so comparing takes time in proportion to
+  the text: it runs in the collecting transaction, which holds the write
+  lock. Every pattern run on agent or review text is checked for the same
+  cost (`tests/test_review_text_comparison_cost.py`). A review finding of one line
   (a bullet taken off) keeps the title's own key, so an agent's or a
   person's report of the same line matches it.
 - A path outside the repository is not stored as a path, only in the
@@ -163,11 +169,19 @@ agent's job later (ADR-0045 section 7). Mark them duplicates by hand.
 Every shipped role may send it (`[signals] allowed`); a role file that names
 its signals without `finding` is refused it (`signal.rejected`). The parser
 checks the fields and their limits (title 300, path 500, detail and evidence
-20,000 characters); a bad one is `signal.invalid` with the signal's name and
-the reason, and the step goes on. *A bad signal never fails a step*
+20,000 characters). Hard limits are a finding's alone: a finding past one is
+`signal.invalid` with the signal's name and the reason, and the step goes on.
+A long `message` (`progress`, `blocker`), `description` or `criteria`
+(`task_created`) is cut at 20,000 characters, with a note
+(`[cut at 20000 characters]`), and the signal is read: a long blocker still
+blocks and a long task is still filed. `criteria` may be a list of texts,
+joined into lines; any other wrong type is invalid. The size check is on the
+decoded fields; the raw line has only a loose bound, six times the sum of a
+finding's field limits, so text that JSON escapes (six characters for one
+non-ASCII character) is not refused. *A bad signal never fails a step*
 (FOR-143, rule 2, every signal type): any error in reading or checking one
-(a number with too many digits, nesting too deep, a signal over 100,000
-characters, a field that is not text) is `signal.invalid`. Only a signal's
+(a number with too many digits, nesting too deep, a line over that bound,
+a field that is not text) is `signal.invalid`. Only a signal's
 own fields are kept (`SIGNAL_FIELDS` in `foreman/runner/signals.py`), the
 reason is cut to 500 characters and what is kept of an unreadable signal to
 1,000. A refused or invalid signal is a line in the run's Activity; all of
@@ -192,8 +206,11 @@ a signal (or a verdict) is replaced with U+FFFD as it is parsed
   project's task worktrees and sandboxes are the repository
   (`is_project_checkout`): a worktree still on disk when git links it to
   this repository, and otherwise (it may be gone by the time the report is
-  read) a name of the project's key prefix or of one of its tasks. Another
-  project's folder, and the integration worktree when it is not ours, are
+  read) a name that is the key of one of the project's tasks, or a key in its
+  merges (`task_merges`), not one that only has the project's key prefix.
+  Any error while checking a path (a folder name too long for the disk, an
+  unreadable folder) means the path is outside the repository, and the report
+  is kept. Another project's folder, and the integration worktree when it is not ours, are
   outside. A path is normalised before it is checked and before it is
   stored (`//` is `/`, `.` and `..` resolved), so no stored path is
   absolute or leaves the repository. A path outside the repository
@@ -201,8 +218,14 @@ a signal (or a verdict) is replaced with U+FFFD as it is parsed
   stored as a path; the detail keeps it, with a note that counts towards the
   detail's limit (a report over it is refused). When the project's settings
   do not validate, a report with no path still works (it reads no
-  settings), and one with a path keeps it in the detail, saying why it was
-  not checked. This applies to every surface.
+  settings), and one with an absolute path keeps it in the detail, saying
+  why it was not checked. Only an absolute path reads the settings: a
+  relative path is stored as written, and one through
+  `.foreman/worktrees/<key>/` (when the settings validate) is stored
+  relative to that worktree. A path that is only the repository's own
+  folder (`.`, `./`, `a/..`, `.:12`) is no path: it is not stored, it is
+  outside the repository, and its key is its own, not the key of a report
+  with no path. This applies to every surface.
 - *Seen again.* The signal's digest (task key, step, role and its fields) is
   kept on the finding's event; the same digest again lands on nothing new, so
   a resumed stream or a retried step is one finding. The same defect from
@@ -260,8 +283,10 @@ collect <task>` or `POST /api/v1/projects/{id}/findings/collect` with
 engine, an agent, the manager, a proposal and a policy are refused. The row
 records who (`collected_by`; `failed_at` stays as history), the line says
 "retried by", and a collected row or a task with no merge to collect is
-refused, so nothing is collected twice. A retry that fails is answered with
-its reason (the API's `action_failed`, the command's message) and changes
+refused, so nothing is collected twice. The row outlives its task, so the key
+of a deleted task is accepted when a row exists for it (the CLI also takes
+`--project`); a key no row names is not found. A retry that fails is answered
+with its reason (the API's `action_failed`, the command's message) and changes
 nothing.
 
 *Text from an agent* is cleaned as it comes in, without recursion: the final

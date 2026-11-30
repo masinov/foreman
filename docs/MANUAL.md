@@ -1298,7 +1298,9 @@ After each step whose role's scope is not `"all"`, Foreman checks three things:
   default branch that keeps none of its change to a path (`git merge -s ours`,
   or a conflict resolved to the branch's side): merging the branch back would
   revert that change, so the path counts. A rename counts its source path even
-  when a later commit edits the destination.
+  when a later commit edits the destination. A merge follows renames: when the
+  default branch renamed a file the branch edited, a clean merge of the two is
+  not the step's, while an edit made inside that merge is.
 - **History.** The branch must still hold the head the step began at. A step
   that rewinds or rewrites it (`reset --hard`, `commit --amend`, a rebase)
   blocks the task with its own reason, "the step rewrote the branch's history",
@@ -1307,7 +1309,9 @@ After each step whose role's scope is not `"all"`, Foreman checks three things:
   worktree (untracked ones included, ignored ones not) outside the scope, so a
   role cannot leave files for the next step's `git add -A`. Foreman notes the
   uncommitted files, with a hash of each, when the step starts, and blames the
-  step only for files that are new or whose content changed since. A file an
+  step only for files that are new or whose content changed since (staging a
+  file as it is changes nothing; a nested repository is noted by its head and
+  its own loose files, so changing one that was already dirty counts). A file an
   earlier step left is not its, and a role with `run_scope` `sandbox` or `none`
   (the reviewers) never works in the worktree, so it has none to check.
 
@@ -1327,7 +1331,7 @@ is recorded); if a check cannot run (a git error), the task is blocked saying
 so and the start is kept, so the next attempt checks it again. A range that
 still cannot be checked never traps a task: the next Unblock, a cancel, a mark
 done or a reopen accepts it, recorded as `accepted_unchecked` on the person's
-event. A task whose worktree is gone has its commits checked alone. A later visit of
+event. A task whose worktree is gone has its commits checked alone. The check looks at the task's branch only: agents are not sandboxed from your checkout, so a commit an agent makes directly on the default branch is not noticed (the developer sandbox, FOR-105, is the fix). A later visit of
 the step then starts from its own head, not an old one. A start with no note of
 the loose files (from before the note existed) takes one at its next check, and
 blames none of them. A submodule or nested repository is named as one that
@@ -1550,7 +1554,7 @@ foreman task accept-frozen <task> [--path P ...] --head <sha>   # accepts what t
 
 (or the API, `POST /api/v1/tasks/<id>/accept-frozen` with `{"paths": [...],
 "expected_head": "<sha>"}`, or Accept on the file in the task page's frozen list,
-which sends the head it showed) makes the content the branch head holds of the
+which sends the head it showed; its "Accept all" names the files it showed) makes the content the branch head holds of the
 touched files, or of the `--path` ones, what is frozen, recorded with who
 and when (an `human.frozen_accepted` event and an Activity line naming the
 files). It names the head the person looked at: a branch that moved since is

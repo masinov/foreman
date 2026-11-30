@@ -232,9 +232,15 @@ def is_project_checkout(
 
     if not name or name in (".", ".."):
         return False
-    folder = worktree_root(project) / name
     sandbox = name.startswith(SANDBOX_WORKTREE_PREFIX)
-    if not sandbox and (folder / ".git").exists():
+    folder = worktree_root(project) / name
+    try:
+        linked_checkout = not sandbox and (folder / ".git").exists()
+    except (OSError, ValueError):
+        # A name the system cannot check (too long, an embedded NUL) is no
+        # checkout of the project's: the path is outside the repository.
+        return False
+    if linked_checkout:
         manager = WorktreeManager(project)
         try:
             return manager._is_registered(folder) or manager._is_linked_to_this_repository(folder)
