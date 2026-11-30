@@ -58,6 +58,10 @@ class MutationError(ForemanError):
     """A requested change is not allowed. The message says why."""
 
 
+class FilingRefused(MutationError):
+    """An agent's filing is refused: it repeats a task, or its task is at its limit (ADR-0045 section 4)."""
+
+
 class MutationBase:
     """Who is changing what, and the record every change leaves."""
 

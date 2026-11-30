@@ -106,6 +106,9 @@ class ProjectSettings:
     task_selection_mode: str = "directed"
     max_autonomous_tasks: int = 5
     max_step_visits: int = 5
+    # The most findings and tasks one task's agents may file by signal,
+    # over all its runs (ADR-0045 section 4). 0 lets them file none.
+    max_filings_per_task: int = 10
     test_command: str = ""
     # Wall-clock cap for _builtin:run_tests; 0 disables the timeout.
     test_timeout_seconds: int = 1800
@@ -220,6 +223,7 @@ class ProjectSettings:
             task_selection_mode=_validate_task_selection_mode(raw.get("task_selection_mode")),
             max_autonomous_tasks=_validate_positive_int(raw.get("max_autonomous_tasks"), default=5),
             max_step_visits=_validate_positive_int(raw.get("max_step_visits"), default=5),
+            max_filings_per_task=_validate_filing_limit(raw.get("max_filings_per_task")),
             test_command=str(raw.get("test_command", "") or ""),
             test_timeout_seconds=_validate_non_negative_int(
                 raw.get("test_timeout_seconds"), default=1800
@@ -557,6 +561,23 @@ def _validate_positive_int(value: Any, *, default: int) -> int:
     if int_val <= 0:
         raise SettingsError(f"Expected positive integer for setting, got {int_val!r}")
     return int_val
+
+
+def _validate_filing_limit(value: Any) -> int:
+    """``max_filings_per_task``: a whole number from 0 to 1000, 10 when unset."""
+
+    if value is None:
+        return 10
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise SettingsError(
+            f"max_filings_per_task must be a whole number, got {type(value).__name__!r}"
+        )
+    if isinstance(value, float) and not value.is_integer():
+        raise SettingsError(f"max_filings_per_task must be a whole number, got {value!r}")
+    number = int(value)
+    if not 0 <= number <= 1000:
+        raise SettingsError(f"max_filings_per_task must be from 0 to 1000, got {number!r}")
+    return number
 
 
 def _validate_optional_positive_int(value: Any) -> int | None:

@@ -1424,6 +1424,31 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         END;
         """,
     ),
+    (
+        44,
+        "agent_task_filings: the tasks an agent's signals filed, counted towards a task's limit (ADR-0045 section 4)",
+        """
+        -- One row for each task an agent filed by a `task_created` signal,
+        -- written in the filing's own transaction. `task_key` is the task
+        -- whose step sent the signal, `digest` names the signal (its task,
+        -- step, role and content), so a signal seen again (a resumed stream,
+        -- a retried step) lands on nothing new. The limit
+        -- `max_filings_per_task` counts these rows, so it holds when events
+        -- are pruned or the filed task is deleted. Both are named by their
+        -- keys, never reused, by no foreign key: deleting a task leaves its
+        -- rows.
+        CREATE TABLE IF NOT EXISTS agent_task_filings (
+            project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            digest          TEXT NOT NULL,
+            task_key        TEXT NOT NULL,
+            filed_task_key  TEXT NOT NULL,
+            created_at      TEXT NOT NULL,
+            PRIMARY KEY (project_id, digest)
+        );
+        CREATE INDEX IF NOT EXISTS idx_agent_task_filings_task
+            ON agent_task_filings(project_id, task_key);
+        """,
+    ),
 ]
 
 
