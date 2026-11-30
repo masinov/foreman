@@ -448,6 +448,106 @@ class FormTests(_Workspace):
                 self.assertEqual(again.gates, before.gates)
                 self.assertEqual(again.fallback, before.fallback)
 
+    def test_saving_role_preserves_disallowed_tools_unless_reenabled_or_every(self) -> None:
+        described = describe_project_definitions(self.store, "p1")
+        reviewer = next(role for role in described["roles"] if role["id"] == "code_reviewer")
+        fields = fields_of(reviewer)
+
+        # Unchanged tools preserve disallowed list.
+        again = load_role_text(role_text_from_fields(reviewer["text"], "code_reviewer", fields), "code_reviewer")
+        self.assertEqual(list(again.agent.tools.disallowed), ["Write", "Edit", "NotebookEdit"])
+
+        # Explicitly choosing Write removes it from disallowed while keeping Edit and NotebookEdit disallowed.
+        fields["tools"] = {"every": False, "chosen": ["Read", "Grep", "Glob", "Bash", "Write"]}
+        with_write = load_role_text(role_text_from_fields(reviewer["text"], "code_reviewer", fields), "code_reviewer")
+        self.assertEqual(list(with_write.agent.tools.disallowed), ["Edit", "NotebookEdit"])
+
+        # Choosing every tool clears disallowed.
+        fields["tools"] = {"every": True, "chosen": []}
+        every = load_role_text(role_text_from_fields(reviewer["text"], "code_reviewer", fields), "code_reviewer")
+        self.assertEqual(list(every.agent.tools.disallowed), [])
+
+    def test_workflow_form_preserves_freeze_and_max_visits_on_steps(self) -> None:
+        base_text = """[workflow]
+id = "capped"
+name = "Capped"
+methodology = "development"
+
+[[steps]]
+id = "develop"
+role = "developer"
+freeze = true
+max_visits = 4
+
+[[steps]]
+id = "test"
+role = "_builtin:run_tests"
+
+[[steps]]
+id = "merge"
+role = "_builtin:merge"
+
+[[steps]]
+id = "done"
+role = "_builtin:mark_done"
+
+[[transitions]]
+from = "develop"
+trigger = "completion:done"
+to = "test"
+
+[[transitions]]
+from = "test"
+trigger = "completion:success"
+to = "merge"
+
+[[transitions]]
+from = "test"
+trigger = "completion:failure"
+to = "develop"
+carry_output = true
+
+[[transitions]]
+from = "merge"
+trigger = "completion:success"
+to = "done"
+"""
+        text = workflow_text_from_fields(
+            base_text,
+            "capped",
+            {
+                "name": "Capped renamed",
+                "steps": [
+                    {"id": "develop", "role": "developer", "then": {"done": {"to": "test"}}},
+                    {"id": "test", "role": "_builtin:run_tests", "then": {"success": {"to": "merge"}, "failure": {"to": "develop", "carry_output": True}}},
+                    {"id": "merge", "role": "_builtin:merge", "then": {"success": {"to": "done"}}},
+                    {"id": "done", "role": "_builtin:mark_done", "then": {}},
+                ],
+            },
+        )
+        roles = load_roles()
+        outcomes = {role_id: role.completion.outcomes for role_id, role in roles.items()}
+        again = load_workflow_text(text, "capped", available_role_ids=set(roles), role_outcomes=outcomes)
+        self.assertTrue(again.steps[0].freeze)
+        self.assertEqual(again.steps[0].max_visits, 4)
+
+    def test_new_definition_with_existing_id_is_refused_instead_of_overwriting(self) -> None:
+        described = describe_project_definitions(self.store, "p1")
+        fields = fields_of(next(role for role in described["roles"] if role["id"] == "developer"))
+        from foreman.definitions.layers import DefinitionError
+        from foreman.services.definition_forms import save_from_dashboard
+
+        with self.assertRaises(DefinitionError) as ctx:
+            save_from_dashboard(
+                self.store,
+                "p1",
+                "role",
+                "developer",
+                {"fields": fields, "copy_of": "_blank"},
+                changed_by="tester",
+            )
+        self.assertIn("already exists", str(ctx.exception))
+
 
 class ApiTests(_Workspace):
     def request(self, method: str, path: str, **kwargs):
@@ -494,7 +594,7 @@ class ApiTests(_Workspace):
         saved = project_definitions(self.store, "p1").roles["code_reviewer"]
         self.assertEqual(saved.agent.model, "claude-opus-5-5")
         self.assertEqual(list(saved.agent.tools.allowed), ["Read", "Grep", "Glob", "Bash"])
-        self.assertEqual(list(saved.agent.tools.disallowed), [])
+        self.assertEqual(list(saved.agent.tools.disallowed), ["Write", "Edit", "NotebookEdit"])
         self.assertEqual(saved.completion.timeout_minutes, 20)
         self.assertTrue(saved.completion.output.approve_needs_reading)
         self.assertEqual(self.role("code_reviewer")["origin"], "changed")

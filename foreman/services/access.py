@@ -124,9 +124,11 @@ def create_token(
     project = store.get_project(project_id)
     if project is None:
         raise NotFoundError(f"Project not found: {project_id}")
+    if scopes is not None and len(scopes) == 0:
+        raise InvalidRequestError("Choose at least one scope for the token.", field="scopes")
     try:
         token, secret = store.create_api_token(
-            project_id=project.id, name=name, scopes=scopes or None, created_by=CREATED_BY
+            project_id=project.id, name=name, scopes=scopes, created_by=CREATED_BY
         )
     except (ApiTokenError, ValueError) as exc:
         raise InvalidRequestError(str(exc), field="name" if "name" in str(exc) else "scopes") from exc
