@@ -107,7 +107,7 @@ where a finding was found must belong to the task given.
 - **The verdict a review step stands on** is its latest completed verdict
   before the merge: a later one supersedes an approval whatever it said, a
   failed run is not a verdict, and only an approval is collected (deny,
-  steer and escalate are not).
+  steer and escalate are not). *Replaced 2026-11-30 by rule 3 below.*
 - **Once per task, kept by its key:** a trigger writes a waiting
   `review_collections` row with the task's first `engine.merge` since
   collecting began, in that event's transaction. The findings and the mark
@@ -116,6 +116,58 @@ where a finding was found must belong to the task given.
   start) and a merge step run again, a second merge or a second collector add
   nothing. A failure is recorded on the row and as
   `engine.review_findings_failed`, and is not retried by itself.
+
+*Amended 2026-11-30 (rules 1 to 5, from the review of FOR-130; Claude's
+decisions, built in FOR-142):*
+
+1. **Nothing in collecting reaches the merge.** Every read and write of it is
+   guarded, at the merge step and at an engine start, where one task's error
+   never stops another task's collecting or the rest of the maintenance pass.
+   A failure is recorded on the row (`failed_at`, `error`) with its Activity
+   line, in one transaction; when that write fails too, the row stays waiting
+   and the next start tries again. Findings that were committed are never
+   recorded as a failure: only what happens before the collecting commits
+   counts, and the row's mark is conditional.
+2. **Every finding of a verdict can be collected, and a failed collecting can
+   be retried.** Lone surrogates (half of an escaped emoji) are replaced with
+   U+FFFD as text comes in, for verdicts and signals alike, and again when an
+   older verdict is read. Every S3 and S4 item is collected: its title is its
+   first line that still shows once a bullet or number is taken off, or "A
+   review finding with no title" when none does, so one unusual item never
+   loses the others. A person retries a failed or waiting collecting with
+   `foreman finding collect <task>` or `POST
+   /api/v1/projects/{id}/findings/collect`; only a person may (not the engine,
+   an agent, the manager, a proposal or a policy), the row records who
+   (`collected_by`, the failure kept as history) and the Activity line says
+   "retried by". A collected row is refused, so nothing is collected twice;
+   a task with no merge to collect is refused. The failure's Activity line
+   names the command. Until a row is collected, retention keeps the task's
+   runs, whose verdicts the collecting reads.
+3. **Only reviews of the final work count.** For each review step, its last
+   approving verdict is taken, and only when it was recorded after the last
+   completed run of a step that works on the branch and gives no verdict (an
+   agent's step that is not a review: develop, plan). An approval from before
+   the work was redone judged code that did not land, and is not used even
+   when its step did not run again (in `development_tiered`, a frontier
+   approval of round one, after round two's triage approved alone). Foreman's
+   own steps (bringing the branch up to date, the tests, a gate, the merge)
+   are not work and drop nothing. A work step that ran and changed nothing
+   still counts, so the rule needs no git. A review role is known by its
+   verdicts on the task, so a reviewer's run that returned no record is not
+   work.
+4. **What happened and its Activity line are one write.** The line of a
+   collecting (`engine.review_findings_collected` or `_failed`), and of an
+   agent's finding or sighting (`engine.finding_reported` or `_sighted`), is
+   saved in the transaction that makes the change, so a kill between them
+   cannot lose it or write it twice. Logging and notifications run after the
+   commit (`RunRecords.announce`); an error there loses only the log line or
+   the notice. A merge with nothing to collect adds no line; a person's retry
+   always adds one.
+5. **Collect before pruning.** At an engine start, waiting collectings are
+   handled before retention runs.
+
+Reviews after a task's first recorded merge are not collected: collecting is
+once per task (a second merge, a reopened task's new reviews, add nothing).
 
 Other systems (intake) come later, with trust per token (FOR-84). Reviews
 merged before this lands are not collected; they are the triage agent's first

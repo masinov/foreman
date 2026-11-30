@@ -766,7 +766,7 @@ task key). Only the decision is stored; the state is worked out.
   --json`, in a fixed number of queries per list; `findings_of_tasks()` names
   a task's findings in the backlog and task reads.
 - `foreman/api/routers/findings.py`, `foreman/cli/findings.py` — the routes
-  and `foreman finding add|list|show|accept|decline|duplicate|severity|undo`.
+  and `foreman finding add|list|show|accept|decline|duplicate|severity|undo|collect`.
 - Agents' and reviews' findings (ADR-0045 section 2): `runner/signals.py`
   parses `signal.finding` and checks its fields and `FIELD_LIMITS`;
   `engine/signals.py` (`SignalHandler._report_finding`) reports it with the
@@ -776,9 +776,19 @@ task key). Only the decision is stored; the state is worked out.
   `definitions/roles.py` renders `{signal_format}` from the role's allowed
   signals. At a merge, a trigger writes a waiting `review_collections` row
   (migration 42); `engine/review_findings.py` collects it right after the
-  merge step and, after a restart, in the maintenance pass
-  (`collect_review_findings`, one transaction with marking it collected;
-  `collectable_verdicts` picks each review step's standing approval).
+  merge step and, after a restart, in the maintenance pass before retention
+  (`collect_review_findings`, one transaction with marking it collected and
+  its Activity line; `collectable_verdicts` takes each review step's last
+  approval made after the last work on the branch). Everything in it is
+  guarded, so it never fails the merge step or a start; a failure and its line
+  are one write. A person retries one (`ReviewFindings.retry`, through
+  `services/findings.retry_review_collection` for the CLI and the API).
+  Retention (`store/runs.prune_old_runs`) keeps a task's runs until its row is
+  collected. An event that must commit with the change it records is built
+  with `RunRecords.run_event`, saved inside the change's transaction (the
+  mutation's `activity` callback) and logged and notified after the commit
+  with `RunRecords.announce`. `domain/text.py` replaces lone surrogates in a
+  verdict's record and a signal as they are parsed.
 
 ### Labels and path groups (ADR-0041 section 1)
 
