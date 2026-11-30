@@ -9,8 +9,8 @@ const LANE = 14;
 const RADIUS = 5;
 // The text beside the rail is given the room its longest line needs, between
 // these bounds; a character is about this wide in each of the two sizes.
-const TEXT_MIN = 150;
-const TEXT_MAX = 320;
+const TEXT_MIN = 160;
+const TEXT_MAX = 420;
 const TITLE_CHAR = 7.4;
 const SMALL_CHAR = 6;
 const TURN = 5;
@@ -62,13 +62,13 @@ export function WorkflowGraph({ rows, end, selected, onSelect, label }) {
   const targetLabel = (idx) => (idx >= rows.length ? "Done" : String(idx + 1));
   const sentence = (row, at) =>
     [
+      ...(row.nexts?.length ? [`${row.nexts.join(", ")} ↓ ${targetLabel(at + 1)}`] : []),
       ...Object.entries(
         row.routes.reduce((groups, route) => {
           (groups[route.to] ??= []).push(route.words);
           return groups;
         }, {}),
       ).map(([to, words]) => `${words.join(", ")} ${Number(to) < at ? "↩" : "↪"} ${targetLabel(Number(to))}`),
-      ...(row.nexts?.length ? [`${row.nexts.join(", ")} ↓ ${targetLabel(at + 1)}`] : []),
       ...(row.stops.length ? [`${row.stops.join(", ")}: waits for a user`] : []),
     ].join("  ·  ");
 
@@ -89,79 +89,118 @@ export function WorkflowGraph({ rows, end, selected, onSelect, label }) {
   const height = TOP + (count - 1) * ROW + 30;
   const lineX = (line) => rail - LANE - line.lane * LANE;
 
+  const hasAhead = lines.some((line) => !line.back);
+  const hasBack = lines.some((line) => line.back);
+
   return (
-    <svg className="wf-graph" width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="group" aria-label={label}>
-      {rows.map((row, index) =>
-        // The way down from a step is drawn only where a task can take it.
-        row.on && index + 1 < count ? (
-          <g key={row.key} className="wf-graph__rail">
-            <line x1={rail} y1={y(index) + RADIUS} x2={rail} y2={y(index + 1) - RADIUS - 6} />
-            <path className="wf-graph__arrow" d={`M ${rail} ${y(index + 1) - RADIUS - 1} l -3.5 -6 h 7 z`} />
+    <div className="wf-graph__wrap" role="group" aria-label={label}>
+      <svg className="wf-graph" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+        {rows.map((row, index) =>
+          // The way down from a step is drawn only where a task can take it.
+          row.on && index + 1 < count ? (
+            <g key={row.key} className="wf-graph__rail">
+              <line x1={rail} y1={y(index) + RADIUS} x2={rail} y2={y(index + 1) - RADIUS - 6} />
+              <path className="wf-graph__arrow" d={`M ${rail} ${y(index + 1) - RADIUS - 1} l -3.5 -6 h 7 z`} />
+            </g>
+          ) : null,
+        )}
+        {lines.map((line) => {
+          const x = lineX(line);
+          const targetY = y(line.target);
+          return (
+            <g
+              key={`${line.back}-${line.target}`}
+              className={line.back ? "wf-graph__line wf-graph__line--back" : "wf-graph__line wf-graph__line--ahead"}
+            >
+              <line x1={x} y1={y(line.top) + TURN} x2={x} y2={y(line.bottom) - TURN} />
+              {[line.target, ...line.sources].map((row) => {
+                const rowY = y(row);
+                const bend = row === line.top ? TURN : row === line.bottom ? -TURN : 0;
+                return (
+                  <path
+                    key={row}
+                    d={
+                      bend
+                        ? `M ${rail - RADIUS} ${rowY} H ${x + TURN} Q ${x} ${rowY} ${x} ${rowY + bend}`
+                        : `M ${rail - RADIUS} ${rowY} H ${x}`
+                    }
+                  />
+                );
+              })}
+              <path className="wf-graph__arrow" d={`M ${rail - RADIUS - 1} ${targetY} l -6 -3.5 v 7 z`} />
+            </g>
+          );
+        })}
+        {rows.map((row, index) => {
+          const words = sentence(row, index);
+          return (
+            <g
+              key={row.key}
+              className={row.key === selected ? "wf-graph__step wf-graph__step--selected" : "wf-graph__step"}
+              role="button"
+              tabIndex={0}
+              aria-pressed={row.key === selected}
+              aria-label={`Step ${index + 1}: ${row.title}`}
+              onClick={() => onSelect(row.key)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onSelect(row.key);
+                }
+              }}
+            >
+              <rect className="wf-graph__hit" x={textX - 6} y={y(index) - 15} width={textWidth} height={ROW - 6} rx="3" />
+              <circle className="wf-graph__node" cx={rail} cy={y(index)} r={RADIUS} />
+              <text className="wf-graph__title" x={textX} y={y(index) + 4}>
+                <tspan className="wf-graph__number">{index + 1}</tspan>
+                <tspan dx="8">{row.title}</tspan>
+                <tspan className="wf-graph__who" dx="8">
+                  {row.who}
+                </tspan>
+              </text>
+              <text className="wf-graph__words" x={textX} y={y(index) + 20}>
+                {words ? <title>{words}</title> : null}
+                {words}
+              </text>
+            </g>
+          );
+        })}
+        {end ? (
+          <g className="wf-graph__end">
+            <circle className="wf-graph__node" cx={rail} cy={y(rows.length)} r={RADIUS} />
+            <text className="wf-graph__title" x={textX} y={y(rows.length) + 4}>
+              Done
+            </text>
           </g>
-        ) : null,
-      )}
-      {lines.map((line) => {
-        const x = lineX(line);
-        const targetY = y(line.target);
-        return (
-          <g key={`${line.back}-${line.target}`} className={line.back ? "wf-graph__line" : "wf-graph__line wf-graph__line--ahead"}>
-            <line x1={x} y1={y(line.top) + TURN} x2={x} y2={y(line.bottom) - TURN} />
-            {[line.target, ...line.sources].map((row) => {
-              const rowY = y(row);
-              const bend = row === line.top ? TURN : row === line.bottom ? -TURN : 0;
-              return (
-                <path
-                  key={row}
-                  d={
-                    bend
-                      ? `M ${rail - RADIUS} ${rowY} H ${x + TURN} Q ${x} ${rowY} ${x} ${rowY + bend}`
-                      : `M ${rail - RADIUS} ${rowY} H ${x}`
-                  }
-                />
-              );
-            })}
-            <path className="wf-graph__arrow" d={`M ${rail - RADIUS - 1} ${targetY} l -6 -3.5 v 7 z`} />
-          </g>
-        );
-      })}
-      {rows.map((row, index) => (
-        <g
-          key={row.key}
-          className={row.key === selected ? "wf-graph__step wf-graph__step--selected" : "wf-graph__step"}
-          role="button"
-          tabIndex={0}
-          aria-pressed={row.key === selected}
-          aria-label={`Step ${index + 1}: ${row.title}`}
-          onClick={() => onSelect(row.key)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              onSelect(row.key);
-            }
-          }}
-        >
-          <rect className="wf-graph__hit" x={textX - 6} y={y(index) - 15} width={textWidth} height={ROW - 6} rx="3" />
-          <circle className="wf-graph__node" cx={rail} cy={y(index)} r={RADIUS} />
-          <text className="wf-graph__title" x={textX} y={y(index) + 4}>
-            <tspan className="wf-graph__number">{index + 1}</tspan>
-            <tspan dx="8">{row.title}</tspan>
-            <tspan className="wf-graph__who" dx="8">
-              {row.who}
-            </tspan>
-          </text>
-          <text className="wf-graph__words" x={textX} y={y(index) + 20}>
-            {sentence(row, index)}
-          </text>
-        </g>
-      ))}
-      {end ? (
-        <g className="wf-graph__end">
-          <circle className="wf-graph__node" cx={rail} cy={y(rows.length)} r={RADIUS} />
-          <text className="wf-graph__title" x={textX} y={y(rows.length) + 4}>
-            Done
-          </text>
-        </g>
-      ) : null}
-    </svg>
+        ) : null}
+      </svg>
+      <div className="wf-graph__legend" aria-label="Graph legend">
+        <span className="wf-graph__legend-item">
+          <svg className="wf-graph__swatch wf-graph__swatch--rail" viewBox="0 0 18 10" aria-hidden="true">
+            <line x1="1" y1="5" x2="12" y2="5" />
+            <path d="M 17 5 l -5 -3 v 6 z" />
+          </svg>
+          Next step
+        </span>
+        {hasAhead ? (
+          <span className="wf-graph__legend-item">
+            <svg className="wf-graph__swatch wf-graph__swatch--ahead" viewBox="0 0 18 10" aria-hidden="true">
+              <line x1="1" y1="5" x2="12" y2="5" />
+              <path d="M 17 5 l -5 -3 v 6 z" />
+            </svg>
+            Skip ahead
+          </span>
+        ) : null}
+        {hasBack ? (
+          <span className="wf-graph__legend-item">
+            <svg className="wf-graph__swatch wf-graph__swatch--back" viewBox="0 0 18 10" aria-hidden="true">
+              <line x1="1" y1="5" x2="12" y2="5" />
+              <path d="M 17 5 l -5 -3 v 6 z" />
+            </svg>
+            Send back
+          </span>
+        ) : null}
+      </div>
+    </div>
   );
 }

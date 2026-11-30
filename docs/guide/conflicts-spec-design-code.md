@@ -146,3 +146,11 @@ were then.
   shows workspace-block details and active sprint scope; (3) the Agent side
   bar queues notes safely (`Save for next step`) rather than interrupting and
   restarting a running step (which overlaps `Stop`).
+- Workflow graph and step editor (post-v7 Settings extension, owner feedback
+  2026-11-30): the workflow editor previously used gold for the selected node
+  and blue for skip-ahead arrows (colliding with "Needs you" and "Running"),
+  verbose clipped graph labels, and a read-only lockout for workflows with
+  fact-based `when` routes (ADR-0041). Redesigned to use a neutral selected
+  node, solid neutral next-step rail, solid green skip-ahead lines, dashed
+  quiet send-back lines with a legend, concise graph labels, and full
+  interactive editing of steps and conditional `when` routes in the form.

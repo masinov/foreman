@@ -255,8 +255,11 @@ export const VOCABULARY = {
     { role: "_builtin:mark_done", label: "Mark the task done", outcomes: ["success"] },
     { role: "developer", label: "Developer", outcomes: ["done"] },
     { role: "code_reviewer", label: "Code Reviewer", outcomes: ["approve", "deny", "steer"] },
+    { role: "planner", label: "Planner", outcomes: ["done"] },
   ],
   gate_policies: ["merge_approval", "plan_approval"],
+  labels: ["unclear", "docs"],
+  path_groups: ["docs", "tests"],
 };
 
 export function definitionsPayload({ roles, workflows = [DEVELOPMENT, LIGHT], current = "development", usedBy = ["Foreman"] } = {}) {
