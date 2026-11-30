@@ -324,7 +324,7 @@ describe("Workflow tab", () => {
       ["Develop", "Developer", "agent, project default model", "it reports the work done", ""],
       [
         "Test",
-        "Engine",
+        "Foreman",
         "runs the project's test command",
         "the tests pass",
         "If the tests fail: back to Develop, with its output",
@@ -345,12 +345,12 @@ describe("Workflow tab", () => {
       ],
       [
         "Merge",
-        "Engine",
+        "Foreman",
         "merges the task branch into main",
         "the merge succeeds",
         "If the merge conflicts or the merge fails: back to Develop, with its output",
       ],
-      ["Done", "Engine", "marks the task done", "The last step", ""],
+      ["Done", "Foreman", "marks the task done", "The last step", ""],
     ]);
   });
 

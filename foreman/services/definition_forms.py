@@ -46,12 +46,13 @@ DEFAULT_MARKER = "TASK_COMPLETE"
 
 #: The steps the engine does itself, in the order the editor offers them.
 ENGINE_STEPS: tuple[tuple[str, str], ...] = (
+    ("_builtin:route", "Foreman, from the task's facts"),
     ("_builtin:run_tests", "The tests"),
     ("_builtin:human_gate", "A user"),
     ("_builtin:merge", "The merge"),
     ("_builtin:mark_done", "Mark the task done"),
 )
-_OUTCOME_ORDER = ("done", "success", "approve", "deny", "steer", "escalate", "failure", "conflict", "updated", "blocked", "error")
+_OUTCOME_ORDER = ("done", "success", "go", "approve", "deny", "steer", "escalate", "failure", "conflict", "updated", "blocked", "error")
 _COMPLETION = "completion:"
 
 #: What a new definition is a copy of when it starts empty.
@@ -275,12 +276,25 @@ def _describe_workflow(
     workflow: WorkflowDefinition, definitions: ProjectDefinitions, used_by: list[str]
 ) -> dict[str, Any]:
     then: dict[str, dict[str, Any]] = {}
+    # Every route of a step, in order, with the facts that choose it: a step
+    # may have several routes for one outcome (a routing step always has), so
+    # `then`, one per outcome, cannot show them (ADR-0041 section 1).
+    routes: dict[str, list[dict[str, Any]]] = {}
     for transition in workflow.transitions:
         if transition.trigger.startswith(_COMPLETION):
-            then.setdefault(transition.from_step, {})[transition.trigger[len(_COMPLETION):]] = {
+            outcome = transition.trigger[len(_COMPLETION):]
+            then.setdefault(transition.from_step, {})[outcome] = {
                 "to": transition.to_step,
                 "carry_output": transition.carry_output,
             }
+            routes.setdefault(transition.from_step, []).append(
+                {
+                    "outcome": outcome,
+                    "to": transition.to_step,
+                    "when": list(transition.when),
+                    "carry_output": transition.carry_output,
+                }
+            )
     return {
         "id": workflow.id,
         "name": workflow.name,
@@ -293,9 +307,13 @@ def _describe_workflow(
                 "role": step.role,
                 "policy": step.policy,
                 "then": then.get(step.id, {}),
+                "routes": routes.get(step.id, []),
             }
             for step in workflow.steps
         ],
+        # The form edits one route per outcome; a workflow with routes chosen
+        # by facts is shown, and edited as text.
+        "routes_on_facts": any(transition.when for transition in workflow.transitions),
         "text": _text(workflow.id, definitions.own_workflows, definitions.default_workflows, workflow.source_path),
     }
 

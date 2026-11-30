@@ -6,6 +6,7 @@ import { humanize } from "../../ui/format";
 import { DefinitionDialog } from "./DefinitionDialog";
 import { GATE_POLICY, idFromName, outcomeWords, shortOutcome } from "./definitionWords";
 import { WorkflowGraph } from "./WorkflowGraph";
+import { routeWords } from "./workflowWords";
 
 const GATE = "_builtin:human_gate";
 const LAST = "_builtin:mark_done";
@@ -41,6 +42,12 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
   const whoId = useId();
   // The step shown beside the graph, by its key.
   const [selected, setSelected] = useState(null);
+  // The id of the step that marks a task done, when the form keeps it as "the end".
+  const [closingId, setClosingId] = useState(null);
+  // A workflow with routes chosen by the task's facts (ADR-0041): the form
+  // has one destination per way of ending, so it shows such a workflow and
+  // its text is what changes it.
+  const onFacts = Boolean(workflow?.routes_on_facts) && !isNew;
 
   const doneBy = (role) => vocabulary?.done_by.find((entry) => entry.role === role);
   const outcomesOf = (role) => (role === LAST ? [] : (doneBy(role)?.outcomes ?? []));
@@ -57,6 +64,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
     const keys = Object.fromEntries(shown.map((step, index) => [step.id, `k${index}`]));
     nextKey.current = shown.length;
     setHasEnd(Boolean(closing));
+    setClosingId(closing?.id ?? null);
     setSelected(shown.length ? keys[shown[0].id] : null);
     setSteps(
       shown.map((step, index) => {
@@ -70,7 +78,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
           else if (closing && to === closing.id) then[outcome] = END;
           else then[outcome] = keys[to] ?? STOP;
         }
-        return { key: keys[step.id], label: humanize(step.id), role: step.role, policy: step.policy ?? "", then };
+        return { key: keys[step.id], id: step.id, label: humanize(step.id), role: step.role, policy: step.policy ?? "", then, routes: step.routes ?? [] };
       }),
     );
     // Only a different workflow starts the form over.
@@ -121,6 +129,9 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
   }
 
   function fields() {
+    if (onFacts) {
+      throw new Error("This workflow chooses some routes from the task's facts, which this form cannot change. Use Edit as text.");
+    }
     if (!name.trim()) throw new Error("A workflow needs a name.");
     if (!steps.length) throw new Error("A workflow needs at least one step.");
     const ids = {};
@@ -161,8 +172,27 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
   const step = steps[index];
   const below = steps[index + 1];
 
+  // The graph, for a workflow with routes on facts: every route of each step,
+  // in order, said with the facts that choose it ("if the task has no criteria").
+  const indexOfId = Object.fromEntries(steps.map((entry, at) => [entry.id, at]));
+  const factRows = steps.map((entry, at) => {
+    const routes = [];
+    const nexts = [];
+    let on = false;
+    for (const route of entry.routes ?? []) {
+      const to = route.to === closingId ? steps.length : indexOfId[route.to];
+      if (to === undefined) continue;
+      const words = routeWords(entry.role, route);
+      if (to === at + 1) {
+        on = true;
+        if ((route.when ?? []).length) nexts.push(words);
+      } else routes.push({ to, words });
+    }
+    return { key: entry.key, title: titleOf(entry, at), who: doneBy(entry.role)?.label ?? entry.role, on, routes, stops: [], nexts };
+  });
+
   // The graph: where each ending of each step leads, as rows of the drawing.
-  const rows = steps.map((entry, at) => {
+  const formRows = steps.map((entry, at) => {
     const routes = [];
     const stops = [];
     const nexts = [];
@@ -181,6 +211,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
     });
     return { key: entry.key, title: titleOf(entry, at), who: doneBy(entry.role)?.label ?? entry.role, on, routes, stops, nexts };
   });
+  const rows = onFacts ? factRows : formRows;
 
   return (
     <DefinitionDialog
@@ -196,15 +227,42 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
       className="dialog--workflow"
     >
       <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} data-autofocus />
+      {onFacts ? (
+        <p className="notice" role="note">
+          Some steps of this workflow choose where a task goes from its facts (for example, whether it has criteria). The
+          graph shows every route; this form cannot change them. Use Edit as text to change this workflow.
+        </p>
+      ) : null}
       <div className="wf-editor">
         <div className="wf-editor__graph">
           <div className="wf-editor__heading">
             <span className="field__label">Steps</span>
-            <Button onClick={add}>Add a step</Button>
+            {onFacts ? null : <Button onClick={add}>Add a step</Button>}
           </div>
           <WorkflowGraph rows={rows} end={hasEnd} selected={step?.key} onSelect={setSelected} label="Steps" />
         </div>
-        {step ? (
+        {step && onFacts ? (
+          <div className="wf-editor__step" role="group" aria-label={`Step ${index + 1}`}>
+            <p className="field__label">
+              {index + 1} · {titleOf(step, index)}
+            </p>
+            <p>Done by {doneBy(step.role)?.label ?? step.role}</p>
+            {(step.routes ?? []).length ? (
+              <ul className="task-details__list">
+                {(step.routes ?? []).map((route, at) => {
+                  const to = route.to === closingId ? "the task is done" : titleOf(steps[indexOfId[route.to]] ?? { label: route.to }, indexOfId[route.to] ?? 0);
+                  return (
+                    <li key={at}>
+                      {routeWords(step.role, route)}: {to}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="secondary">The last step.</p>
+            )}
+          </div>
+        ) : step ? (
           <div className="wf-editor__step" role="group" aria-label={`Step ${index + 1}`}>
             <Field
               label="Step name"

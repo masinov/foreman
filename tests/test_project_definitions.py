@@ -405,6 +405,33 @@ class FormTests(_Workspace):
                 self.assertEqual(again.signals, before.signals)
                 self.assertEqual(again.write_scope, before.write_scope)
 
+    def test_the_planned_workflow_is_described_with_every_route_and_its_facts(self) -> None:
+        # The owner (2026-11-30): the editor showed the planned workflow's Route
+        # step as "_builtin:route", connected to nothing. A routing step has
+        # three routes for its one outcome, chosen by facts; one per outcome
+        # cannot show them.
+        described = describe_project_definitions(self.store, "p1")
+        done_by = {entry["role"]: entry for entry in described["vocabulary"]["done_by"]}
+        self.assertEqual(done_by["_builtin:route"]["label"], "Foreman, from the task's facts")
+        self.assertEqual(done_by["_builtin:route"]["outcomes"], ["go"])
+
+        planned = next(workflow for workflow in described["workflows"] if workflow["id"] == "development_planned")
+        self.assertTrue(planned["routes_on_facts"])
+        route = next(step for step in planned["steps"] if step["id"] == "route")
+        self.assertEqual(
+            [(r["outcome"], r["to"], r["when"]) for r in route["routes"]],
+            [
+                ("go", "plan", ["no_criteria"]),
+                ("go", "plan", ["label:unclear", "not:planned"]),
+                ("go", "develop", []),
+            ],
+        )
+        develop = next(step for step in planned["steps"] if step["id"] == "develop")
+        self.assertIn(("plan", ["frozen_touched"]), [(r["to"], r["when"]) for r in develop["routes"]])
+
+        plain = next(workflow for workflow in described["workflows"] if workflow["id"] == "development")
+        self.assertFalse(plain["routes_on_facts"])
+
     def test_a_role_with_no_tool_stays_without_tools(self) -> None:
         described = describe_project_definitions(self.store, "p1")
         triage = next(role for role in described["roles"] if role["id"] == "triage_reviewer")
