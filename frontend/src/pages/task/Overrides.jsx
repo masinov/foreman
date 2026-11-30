@@ -20,7 +20,6 @@ import {
 
 function GateRow({ gate, value, onChange }) {
   const id = useId();
-  const hintId = useId();
   return (
     <div className="overrides__row">
       <label className="field__label" htmlFor={id}>
@@ -29,7 +28,6 @@ function GateRow({ gate, value, onChange }) {
       <select
         id={id}
         className="field__input"
-        aria-describedby={hintId}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -40,9 +38,6 @@ function GateRow({ gate, value, onChange }) {
           </option>
         ))}
       </select>
-      <span id={hintId} className="overrides__hint">
-        Overrides Project settings → General.
-      </span>
     </div>
   );
 }
@@ -50,7 +45,6 @@ function GateRow({ gate, value, onChange }) {
 /** One of the models the project has configured; a model is added on a role, not here. */
 function StepRow({ step, value, models, onChange }) {
   const id = useId();
-  const hintId = useId();
   // What the task already has stays choosable even if no role names it any more.
   const choices = value && !models.includes(value) ? [value, ...models] : models;
   return (
@@ -61,7 +55,6 @@ function StepRow({ step, value, models, onChange }) {
       <select
         id={id}
         className="field__input"
-        aria-describedby={hintId}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -72,9 +65,6 @@ function StepRow({ step, value, models, onChange }) {
           </option>
         ))}
       </select>
-      <span id={hintId} className="overrides__hint">
-        Overrides Settings → Roles.
-      </span>
     </div>
   );
 }
@@ -104,7 +94,7 @@ function StartRow({ value, models, onChange }) {
         ))}
       </select>
       <span id={hintId} className="overrides__hint">
-        The model this task starts on; it moves up only after failures. From Settings → Roles.
+        Starts on this model and moves up only after failures.
       </span>
     </div>
   );
@@ -231,7 +221,11 @@ export function Overrides({ task, workflow, onSaved }) {
 
   return (
     <section className="task-section" aria-labelledby="task-overrides">
-      <SectionHeading id="task-overrides" title="Overrides for this task" />
+      <SectionHeading
+        id="task-overrides"
+        title="Overrides for this task"
+        note="Empty uses Project settings or the role's model."
+      />
       <form className="overrides" onSubmit={save} noValidate>
         {gates.map((gate) => (
           <GateRow

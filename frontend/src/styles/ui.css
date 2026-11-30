@@ -430,8 +430,8 @@
 }
 
 /* A row link is written as a link, or as a button when it acts in place
-   (Rests on, frozen files): never the browser's own button, and underlined
-   faintly as an action picked in place, as a run's facts are (task.css). */
+   (Rests on, frozen files): styled identically to links across the app
+   (no underline, turns gold on hover). */
 button.row-link {
   padding: 0;
   border: 0;
@@ -439,9 +439,7 @@ button.row-link {
   color: var(--color-text);
   font: inherit;
   text-align: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--color-border-control);
-  text-underline-offset: var(--underline-offset);
+  text-decoration: none;
   cursor: pointer;
 }
 
