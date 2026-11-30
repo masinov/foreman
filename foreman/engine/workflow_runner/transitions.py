@@ -8,6 +8,7 @@ from ...definitions.workflows import WorkflowDefinition, WorkflowStep, WorkflowT
 from ...domain.models import Project, Run, Task
 from ...domain.outcomes import DENY, ERROR, FAILURE, KILLED, STEER
 from ...domain.settings import ProjectSettings
+from ...definitions.gate_steps import STEP_TIMED_OUT_EVENT
 from ..gates import blocked_reason_for_unhandled_outcome
 from ..model_selection import resolve_step_model_selection
 from ..step_failures import (
@@ -106,6 +107,14 @@ class Transitions(WorkflowRunnerBase):
                 return None
             return target, TESTS
         return None
+
+    def _stopped_by_time_limit_without_changes(self, run: Run, step_def: WorkflowStep | None) -> bool:
+        """Whether the time limit stopped an agent step whose role writes nothing to the branch."""
+
+        if step_def is None or step_def.role.startswith("_builtin:") or run.status != "timeout":
+            return False
+        role = self.roles.get(step_def.role)
+        return role is not None and role.write_scope == "none"
 
     def _after_branch_update(self, run: Run) -> bool:
         """Whether this run came right after the merge step brought the branch up to date.
@@ -296,6 +305,19 @@ class Transitions(WorkflowRunnerBase):
                     outcome=outcome,
                     detail=detail,
                 )
+                if self._stopped_by_time_limit_without_changes(run, workflow.get_step(step)):
+                    # A review the time limit stopped changed nothing on the
+                    # branch: the task stays at the step, and Unblock runs it
+                    # again instead of starting the workflow over (FOR-134).
+                    # No automatic rerun: the person sees the block first.
+                    self.records.emit_event(
+                        run,
+                        STEP_TIMED_OUT_EVENT,
+                        {"step": step, "reason": task.blocked_reason},
+                    )
+                    self.tasks.save(task)
+                    self.leases.release(task, project)
+                    return None, None
             task.workflow_current_step = None
             task.workflow_carried_output = None
             self.tasks.save(task)

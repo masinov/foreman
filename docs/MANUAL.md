@@ -1074,6 +1074,32 @@ event and a `loop_limit` supervision trigger. The `completion:conflict`
 transition explicitly **resets** the visit budget (emitting
 `workflow.step_visit_reset`) so conflict recovery doesn't starve the loop.
 
+### A step that reaches its time limit
+
+Every agent step has a time limit: the role's `timeout_minutes`, or the
+project's `time_limit_per_run_minutes` when that is set (it replaces the
+role's). Reaching it kills the agent. The run ends `timeout`, the task blocks
+with the reason "Run exceeded time limit." and a person is told. The run is not
+the step's own failure: it never moves a step up its models and is not retried
+by the engine, as an infrastructure error is.
+
+Which step Unblock returns to depends on what the step could have changed:
+
+- **A step that writes nothing to the branch** (a role with `write_scope =
+  "none"`, as the code reviewer): the task stays at the step (its
+  `workflow.step_timed_out` event). Unblock runs that step again with the text
+  it was given, and the develop and test steps before it are **not** repeated.
+  The step's visit count is kept, so `max_step_visits` (and the step's own
+  `max_visits`) still cap how often it can be run again; `--reset-visits`
+  starts the counts over.
+- **Any other step** (the developer): Unblock starts the workflow over, as for
+  any other block.
+
+There is no automatic second run: the person sees the block first. The
+shipped reviewer prompts tell the reviewer its time limit, the project's
+`test_command`, and not to run the whole suite again when the completion
+evidence shows the tests passing on the branch head.
+
 ### Capping a step: `max_visits`
 
 A step may set `max_visits = <n>` (a positive integer):

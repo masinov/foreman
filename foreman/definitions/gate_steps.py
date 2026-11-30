@@ -222,3 +222,29 @@ def unreadable_route_block(store: ForemanStore, task: Task) -> Mapping[str, obje
     if latest.get("step") != task.workflow_current_step or not reason or not (task.blocked_reason or "").startswith(reason):
         return None
     return latest
+
+
+#: The event a task's block carries when the time limit stopped a step that
+#: changed nothing on the branch (a review).
+STEP_TIMED_OUT_EVENT = "workflow.step_timed_out"
+
+
+def timed_out_step_block(store: ForemanStore, task: Task) -> str | None:
+    """The step the time limit stopped and that Unblock runs again, or None.
+
+    Told by the block itself, as for a cap: the latest ``step_timed_out``
+    event names the step the task is parked at and the reason it is blocked
+    with. The step changed nothing on the branch, so unblocking resumes at it
+    and repeats no earlier step.
+    """
+
+    if task.status != "blocked" or not task.workflow_current_step:
+        return None
+    events = [e for e in store.list_events(task_id=task.id) if e.event_type == STEP_TIMED_OUT_EVENT]
+    if not events:
+        return None
+    latest = events[-1].payload
+    reason = str(latest.get("reason") or "")
+    if latest.get("step") != task.workflow_current_step or not reason or not (task.blocked_reason or "").startswith(reason):
+        return None
+    return task.workflow_current_step

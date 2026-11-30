@@ -17,7 +17,7 @@ from ..definitions.roles import RoleDefinition
 from ..store import ForemanStore
 from .branch_sync import task_working_dir
 from .evidence import EvidenceBuilder, branch_diff_content
-from .limits import resolve_project_settings
+from .limits import project_timeout_seconds, resolve_project_settings, time_limit_words
 from .plan import PLAN_KIND, latest_plan, plan_text
 from .verdict import REVIEW_VERDICT
 from .report_words import record_text
@@ -269,6 +269,11 @@ class PromptBuilder:
                 project.repo_path, role.agent.backend
             ),
             "environment_rules": environment_rules(repo_instructions),
+            "test_command": resolve_project_settings(project).test_command.strip()
+            or "(the project sets none)",
+            "time_limit": time_limit_words(
+                project_timeout_seconds(project, role_timeout_minutes=role.completion.timeout_minutes)
+            ),
             "spec_path": project.spec_path or "",
             "previous_feedback": carried_output or "",
             # A reviewer's {previous_output} is the developer's report (the
