@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
@@ -12,17 +12,41 @@ import { SectionHeading } from "../../ui/SectionHeading";
 import { shortCommit } from "../shared/restsOn";
 import { DiffLines } from "./ChangesTab";
 import { parseDiff } from "./diff";
+import { findDocumentSection } from "./documentSection";
 
 /** A document as it was at the commit it was named at, in a dialog. */
 function DocumentDialog({ task, document, onClose }) {
   const file = useResource(["task-document", task.id, document.path, document.heading, document.commit], (client, options) =>
     getTaskDocument(client, task.id, document, options),
   );
+  const textRef = useRef(null);
+  const sectionRef = useRef(null);
+  const section = useMemo(() => (file.data ? findDocumentSection(file.data.text, document.heading) : null), [file.data, document.heading]);
+
+  useLayoutEffect(() => {
+    const container = textRef.current;
+    if (!container) return;
+    const target = sectionRef.current;
+    if (!target) {
+      container.scrollTop = 0;
+      return;
+    }
+    const top =
+      target.offsetParent === container
+        ? target.offsetTop
+        : target.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+    container.scrollTop = Math.max(0, top);
+  }, [file.data, section]);
+
   return (
     <Dialog
       open
       title={document.path}
-      description={`As it was at ${shortCommit(document.commit)}.`}
+      description={
+        document.heading
+          ? `${document.heading} · As it was at ${shortCommit(document.commit)}.`
+          : `As it was at ${shortCommit(document.commit)}.`
+      }
       onClose={onClose}
       className="dialog--wide"
       footer={<Button onClick={onClose}>Close</Button>}
@@ -38,7 +62,21 @@ function DocumentDialog({ task, document, onClose }) {
           The first {file.data.cap_chars.toLocaleString("en-US")} of {file.data.total_chars.toLocaleString("en-US")} characters are shown.
         </p>
       ) : null}
-      {file.data ? <pre className="rests-on__text">{file.data.text}</pre> : null}
+      {file.data ? (
+        <div ref={textRef} className="rests-on__text">
+          {section ? (
+            <>
+              {section.before ? <pre className="rests-on__chunk">{section.before}</pre> : null}
+              <pre ref={sectionRef} className="rests-on__chunk rests-on__section" data-linked-section="true">
+                {section.text}
+              </pre>
+              {section.after ? <pre className="rests-on__chunk">{section.after}</pre> : null}
+            </>
+          ) : (
+            <pre className="rests-on__chunk">{file.data.text}</pre>
+          )}
+        </div>
+      ) : null}
     </Dialog>
   );
 }

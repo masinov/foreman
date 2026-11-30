@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { vi } from "vitest";
 
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import {
@@ -1042,6 +1043,67 @@ describe("the documents a task rests on", () => {
     const dialog = await screen.findByRole("dialog", { name: "docs/adr/ADR-0041.md" });
     expect(await within(dialog).findByText(/The task layer\./)).toBeInTheDocument();
     expect(dialog).toHaveTextContent("As it was at a4c45fa.");
+  });
+
+  it("scrolls to and frames the linked section by default while keeping the whole document scrollable", async () => {
+    const adr45 = { path: "docs/adr/ADR-0045.md", heading: "4. Repeats and limits", commit: "37917af" + "0".repeat(33) };
+    const docText = [
+      "# ADR-0045: Findings",
+      "",
+      "### 3. A finding's state is worked out, never stored twice",
+      "",
+      "Derived from events.",
+      "",
+      "### 4. Repeats and limits",
+      "",
+      "Deduplicated without line numbers.",
+      "",
+      "### 5. An escape",
+      "",
+      "One cause per escape.",
+    ].join("\n");
+    const routes = taskRoutes({ task: taskDetail({ rests_on: [adr45] }) });
+    const query = new URLSearchParams({ path: adr45.path, heading: adr45.heading }).toString();
+    routes[`GET /api/v1/tasks/${TASK_ID}/documents?${query}`] = {
+      task_id: TASK_ID,
+      path: adr45.path,
+      heading: adr45.heading,
+      commit: adr45.commit,
+      text: docText,
+      truncated: false,
+      cap_chars: 200000,
+      total_chars: docText.length,
+    };
+
+    const originalRect = Element.prototype.getBoundingClientRect;
+    const rectSpy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function mockRect() {
+      if (this.classList?.contains("rests-on__text")) {
+        return { top: 100, bottom: 500, left: 0, right: 600, width: 600, height: 400, x: 0, y: 100, toJSON() {} };
+      }
+      if (this.dataset?.linkedSection === "true") {
+        return { top: 420, bottom: 540, left: 0, right: 600, width: 600, height: 120, x: 0, y: 420, toJSON() {} };
+      }
+      return originalRect.call(this);
+    });
+
+    try {
+      await renderTask(BASE, routes);
+      fireEvent.click(await screen.findByRole("button", { name: "docs/adr/ADR-0045.md · 4. Repeats and limits" }));
+      const dialog = await screen.findByRole("dialog", { name: "docs/adr/ADR-0045.md" });
+      expect(await within(dialog).findByText(/Deduplicated without line numbers\./)).toBeInTheDocument();
+      expect(dialog).toHaveTextContent("4. Repeats and limits · As it was at 37917af.");
+      const viewer = dialog.querySelector(".rests-on__text");
+      expect(viewer).not.toBeNull();
+      const linked = viewer.querySelector('[data-linked-section="true"]');
+      expect(linked).not.toBeNull();
+      expect(linked).toHaveTextContent("### 4. Repeats and limits");
+      expect(linked).toHaveTextContent("Deduplicated without line numbers.");
+      expect(viewer).toHaveTextContent("### 3. A finding's state is worked out, never stored twice");
+      expect(viewer).toHaveTextContent("### 5. An escape");
+      expect(viewer.scrollTop).toBe(320);
+    } finally {
+      rectSpy.mockRestore();
+    }
   });
 
   it("is edited from the task's dialog, one per line, and a refusal is shown as a sentence", async () => {
