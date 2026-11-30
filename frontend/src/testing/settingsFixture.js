@@ -101,12 +101,13 @@ const REVIEWER = {
   model: "claude-sonnet-5-5",
 };
 
-const edge = (from, outcome, to, carry = false) => ({
+const edge = (from, outcome, to, carry = false, when = []) => ({
   from,
   trigger: `completion:${outcome}`,
   outcome,
   to,
   carry_output: carry,
+  when,
 });
 
 export const DEVELOPMENT = {
@@ -145,6 +146,34 @@ export const DEVELOPMENT = {
   requirements_enforced: true,
 };
 
+/** The planned workflow: a routing step first, routes chosen by the task's facts (ADR-0041). */
+export const PLANNED = {
+  id: "development_planned",
+  name: "Planned Development",
+  methodology: "development",
+  source_path: "/srv/foreman/foreman/data/workflows/development_planned.toml",
+  steps: [
+    { id: "route", role: "_builtin:route", policy: null },
+    { id: "plan", role: "planner", policy: null },
+    { id: "develop", role: "developer", policy: null },
+    { id: "test", role: "_builtin:run_tests", policy: null },
+    { id: "done", role: "_builtin:mark_done", policy: null },
+  ],
+  transitions: [
+    edge("route", "go", "plan", false, ["no_criteria"]),
+    edge("route", "go", "plan", false, ["label:unclear", "not:planned"]),
+    edge("route", "go", "develop"),
+    edge("plan", "done", "develop", true),
+    edge("develop", "done", "plan", false, ["frozen_touched"]),
+    edge("develop", "done", "test"),
+    edge("test", "success", "done"),
+    edge("test", "failure", "develop", true),
+  ],
+  roles: [{ ...DEVELOPER, id: "planner", name: "Planner" }, DEVELOPER],
+  requirements: [{ id: "tests", kind: "fact", text: "Tests pass at the commit being merged", steps: ["test"] }],
+  requirements_enforced: true,
+};
+
 /** A different workflow: a plan gate, no tests, and one reviewer who may only approve or deny. */
 export const LIGHT = {
   id: "light",
@@ -180,7 +209,11 @@ function editable(workflow, fields = {}) {
           .filter((edge) => edge.from === step.id)
           .map((edge) => [edge.outcome, { to: edge.to, carry_output: edge.carry_output }]),
       ),
+      routes: workflow.transitions
+        .filter((edge) => edge.from === step.id)
+        .map((edge) => ({ outcome: edge.outcome, to: edge.to, when: edge.when ?? [], carry_output: edge.carry_output })),
     })),
+    routes_on_facts: workflow.transitions.some((edge) => (edge.when ?? []).length),
     text: `[workflow]\nid = "${workflow.id}"\n`,
     ...fields,
   };
@@ -215,6 +248,7 @@ export const VOCABULARY = {
   models: ["claude-sonnet-5-5", "claude-opus-5-5"],
   default_model: "claude-sonnet-5-5",
   done_by: [
+    { role: "_builtin:route", label: "Foreman, from the task's facts", outcomes: ["go"] },
     { role: "_builtin:run_tests", label: "The tests", outcomes: ["success", "failure"] },
     { role: "_builtin:human_gate", label: "A user", outcomes: ["approve", "deny", "steer"] },
     { role: "_builtin:merge", label: "The merge", outcomes: ["success", "failure", "conflict"] },

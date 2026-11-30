@@ -13,6 +13,7 @@ const isBuiltin = (role) => role.startsWith(BUILTIN);
 const builtinKind = (role) => role.slice(BUILTIN.length);
 
 const HOW_BUILTIN = {
+  route: () => "chooses the next step from the task's facts; no agent runs",
   run_tests: () => "runs the project's test command",
   merge: ({ defaultBranch }) => `merges the task branch into ${defaultBranch || "the default branch"}`,
   mark_done: () => "marks the task done",
@@ -40,6 +41,47 @@ const OUTCOMES = {
   default: { success: "it succeeds", failure: "it fails", done: "it is done" },
 };
 
+// A fact a route depends on (ADR-0041 section 1), as a clause: "the task
+// has no criteria", "it is labelled unclear and was not planned yet".
+const FACT_WORDS = {
+  no_criteria: ["the task has no criteria", "the task has criteria"],
+  planned: ["it was planned", "it was not planned yet"],
+  frozen_touched: ["a frozen file was changed", "no frozen file was changed"],
+};
+
+export function factWords(fact) {
+  const negated = fact.startsWith("not:");
+  const name = negated ? fact.slice(4) : fact;
+  const known = FACT_WORDS[name];
+  if (known) return known[negated ? 1 : 0];
+  const [kind, value = ""] = name.split(/:(.*)/s);
+  const clause = {
+    label: `it is labelled ${value}`,
+    changed: `it changed files in ${value}`,
+    changed_only: `it changed only files in ${value.split(",").join(" or ")}`,
+    visits: `${value.replace(">=", " was visited ")} times or more`,
+  }[kind];
+  const words = clause ?? humanize(name).toLowerCase();
+  return negated ? `not (${words})` : words;
+}
+
+/** The facts a route depends on, as one condition: "the task has no criteria". */
+export function whenWords(when = []) {
+  return when.map(factWords).join(" and ");
+}
+
+/**
+ * How a route is said: its outcome, and the facts that choose it. A routing
+ * step's only outcome is "go", so its routes are said by their facts alone,
+ * and the one with no facts is "otherwise".
+ */
+export function routeWords(role, transition) {
+  const facts = whenWords(transition.when);
+  if (isBuiltin(role) && builtinKind(role) === "route") return facts ? `if ${facts}` : "otherwise";
+  const outcome = outcomeWords(role, transition.outcome);
+  return facts ? `${outcome} and ${facts}` : outcome;
+}
+
 function outcomeWords(role, outcome) {
   const kind = isBuiltin(role) ? builtinKind(role) : "agent";
   return OUTCOMES[kind]?.[outcome] ?? OUTCOMES.default[outcome] ?? `its outcome is ${outcome}`;
@@ -65,7 +107,7 @@ function doneBy(step, rolesById, decidedBy) {
   if (builtinKind(step.role) === "human_gate") {
     return step.policy ? (decidedBy[step.policy] ?? "A user") : "A user";
   }
-  return "Engine";
+  return "Foreman";
 }
 
 /** How a step is done, as `{ text, model }`. */
@@ -99,16 +141,21 @@ export function stepRows(workflow, { decidedBy = {}, defaultBranch = "" } = {}) 
     const back = outgoing.filter((t) => order.indexOf(t.to) <= index);
 
     const next = order[index + 1];
-    const movesOn = forward.length
-      ? joinOr(shareSubject(forward.map((t) => outcomeWords(step.role, t.outcome)))) +
-        (forward.some((t) => t.to !== next) ? ` (goes to ${joinOr([...new Set(forward.map((t) => stepLabel(t.to)))])})` : "")
-      : null;
+    // Routes chosen by facts are said one by one, each with its step: they
+    // cannot be joined into "it approves or it steers".
+    const chosen = forward.some((t) => (t.when ?? []).length) || isBuiltin(step.role) && builtinKind(step.role) === "route";
+    const movesOn = !forward.length
+      ? null
+      : chosen
+        ? forward.map((t) => `${sentence(routeWords(step.role, t))}: ${stepLabel(t.to)}`).join("; ")
+        : joinOr(shareSubject(forward.map((t) => outcomeWords(step.role, t.outcome)))) +
+          (forward.some((t) => t.to !== next) ? ` (goes to ${joinOr([...new Set(forward.map((t) => stepLabel(t.to)))])})` : "");
 
     const byTarget = new Map();
     for (const transition of back) {
       const key = `${transition.to}:${transition.carry_output}`;
       const entry = byTarget.get(key) ?? { to: transition.to, carry: transition.carry_output, outcomes: [] };
-      entry.outcomes.push(outcomeWords(step.role, transition.outcome));
+      entry.outcomes.push(routeWords(step.role, transition));
       byTarget.set(key, entry);
     }
     const otherwise = [...byTarget.values()].map(
