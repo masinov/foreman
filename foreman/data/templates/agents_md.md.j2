@@ -38,12 +38,17 @@
 
 ## Signals
 
-Emit `FOREMAN_SIGNAL: {{...}}` lines when needed:
+Emit `FOREMAN_SIGNAL: {{...}}` lines when needed. A defect elsewhere is a
+finding, and other work is a task:
 
-- `task_created`: use when you discover follow-up work; include `title` and
-  optionally `task_type`, `description`, and `criteria`
+- `task_created`: use when you discover follow-up work that is not a defect;
+  include `title`; `description` and `criteria` are required; `task_type` is
+  optional
 - `progress`: use for material progress updates; include `message`
 - `blocker`: use when human help is required; include `message`
+- `finding`: use for a defect outside this task's own change; include
+  `title`, `severity` (S1 to S4), `detail` and `evidence`, and optionally
+  `path`; report it and carry on
 
 ## Completion
 

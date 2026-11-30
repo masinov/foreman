@@ -15,6 +15,7 @@ from ..services.findings import (
     read_finding,
     read_findings,
     resolve_finding,
+    retry_review_collection,
 )
 from ..store import ForemanStore
 from .common import (
@@ -356,6 +357,64 @@ def handle_finding_undo(args: argparse.Namespace) -> int:
     )
 
 
+def _collection_of_deleted_task(
+    store: ForemanStore, ref: str, project_id: str | None
+) -> tuple[str, str] | None:
+    """``(project id, task key)`` when ``ref`` is the key of a deleted task whose collection row stays.
+
+    A collection's row outlives its task, so a failed one can still be
+    retried. ``None`` when a task has the reference, or no row names it in
+    exactly one project (the project is then asked for).
+    """
+
+    if store.get_task(ref) is not None or store.find_tasks_by_key(ref, project_id=project_id):
+        return None
+    rows = [row for row in store.review_collections_by_key(ref.strip()) if project_id in (None, row.project_id)]
+    return (rows[0].project_id, rows[0].task_key) if len(rows) == 1 else None
+
+
+def handle_finding_collect(args: argparse.Namespace) -> int:
+    """Handle ``foreman finding collect``: retry collecting a merged task's review findings."""
+
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        located = _collection_of_deleted_task(store, args.task, args.project)
+        if located is None:
+            task = resolve_task_or_print(store, args.task, project_id=args.project)
+            if task is None:
+                return 1
+            located = (task.project_id, task.task_key)
+        project_id, task_key = located
+        project = store.get_project(project_id)
+        if project is None:
+            print(f"Project not found: {project_id}", file=sys.stderr)
+            return 1
+        try:
+            payload = retry_review_collection(store, project, task_key, cli_mutations(store))
+        except MutationError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+
+    if args.as_json:
+        print_json(payload)
+        return 0
+    made = payload["findings"]
+    lines = [
+        f"Collected {len(made)} finding(s) from {payload['task_key']}'s review "
+        f"({payload['reported']} new, {payload['sighted']} seen before)."
+    ]
+    lines.extend(
+        f"  {item['finding_key']} | {item['severity']} | "
+        f"{'seen again' if item['sighting'] else 'new'} | {truncate_text(item['title'])}"
+        for item in made
+    )
+    print_lines(*lines)
+    return 0
+
+
 def register_finding(subparsers: argparse._SubParsersAction) -> None:
     """Add `foreman finding` to the parser."""
 
@@ -464,6 +523,19 @@ def register_finding(subparsers: argparse._SubParsersAction) -> None:
     add_json_option(severity)
     add_db_option(severity, help_text=finding_db_help)
     set_handler(severity, handle_finding_severity, "finding severity")
+
+    collect = commands.add_parser(
+        "collect",
+        help="Retry collecting a merged task's review findings, when it failed or waits. "
+        "Never collects them twice.",
+    )
+    collect.add_argument("task", help="The merged task, by id or key.")
+    collect.add_argument(
+        "--project", help="The project the key belongs to, when several projects have it."
+    )
+    add_json_option(collect)
+    add_db_option(collect, help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}")
+    set_handler(collect, handle_finding_collect, "finding collect")
 
     undo = commands.add_parser(
         "undo", help="Undo the decision on a finding. A task it was accepted into is left alone."

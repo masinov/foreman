@@ -16,6 +16,7 @@ from ...services.findings import FINDINGS_PAGE_LIMIT
 from ..context import MAX_PAGE_LIMIT, ApiContext, split_values
 from ..schemas import (
     FindingAccept,
+    FindingCollect,
     FindingDecline,
     FindingDuplicate,
     FindingReport,
@@ -81,6 +82,18 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 title=body.title,
                 labels=body.labels,
                 requested_by=body.requested_by,
+            )
+        )
+
+    @router.post("/projects/{project_id}/findings/collect")
+    def collect_review_findings(
+        project_id: str, body: FindingCollect = Depends(body_as(FindingCollect))
+    ) -> dict[str, Any]:
+        """Retry collecting a merged task's review findings: a person only, never twice."""
+
+        return with_api(
+            lambda api: api.findings.collect_review_findings(
+                project_id, task=body.task, requested_by=body.requested_by
             )
         )
 

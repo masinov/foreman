@@ -1338,14 +1338,20 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         -- merge and the collecting leaves the row waiting (collected at the
         -- next start), and a merge step run again finds it collected. A
         -- failure is recorded (`failed_at`, `error`) and never retried by
-        -- itself. Named by the task's key, never reused, by no foreign key:
-        -- deleting the task leaves the row.
+        -- itself: a person retries it (`foreman finding collect`, the API),
+        -- which sets `collected_at` and `collected_by` (the failure stays
+        -- as history). The engine's own collecting leaves `collected_by`
+        -- empty. Until `collected_at` is set, retention keeps the task's
+        -- runs, whose verdicts the collecting reads. Named by the task's
+        -- key, never reused, by no foreign key: deleting the task leaves
+        -- the row.
         CREATE TABLE IF NOT EXISTS review_collections (
             project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
             task_key        TEXT NOT NULL,
             merge_event_id  TEXT NOT NULL,
             merged_at       TEXT NOT NULL,
             collected_at    TEXT,
+            collected_by    TEXT,
             reported        INTEGER,
             sighted         INTEGER,
             failed_at       TEXT,

@@ -90,8 +90,13 @@ describe("what a run recorded, in words", () => {
     expect(sayEntry(entry("engine.review_findings_collected", { count: 1, reported: 0, sighted: 1, findings: ["FOR-F4"] })).says).toBe(
       "Collected 1 finding from review, 1 seen before",
     );
-    expect(sayEntry(entry("engine.review_findings_failed", { error: "OperationalError: disk I/O error" }))).toEqual({
-      says: "Could not collect the findings from review. The merge stands.",
+    expect(
+      sayEntry(entry("engine.review_findings_collected", { count: 1, reported: 1, sighted: 0, findings: ["FOR-F4"], retried_by: "ada" })).says,
+    ).toBe("Collected 1 finding from review, retried by ada");
+    expect(
+      sayEntry(entry("engine.review_findings_failed", { error: "OperationalError: disk I/O error", retry: "foreman finding collect FOR-12" })),
+    ).toEqual({
+      says: "Could not collect the findings from review. The merge stands. To try again: foreman finding collect FOR-12",
       body: "OperationalError: disk I/O error",
       tone: "failed",
     });
@@ -213,6 +218,28 @@ describe("a run's story", () => {
     expect(lines.map((line) => line.kind)).toEqual(["engine.test_started", "engine.test_output", "engine.test_run", "agent.message"]);
     expect(lines[1]).toMatchObject({ output: true, body: "line one\nline two" });
     expect(lines[3]).toMatchObject({ body: "The change is right.", prose: true });
+  });
+
+  it("says a refused signal, and makes every refused signal of a run one line with a count", () => {
+    expect(sayEntry(entry("signal.invalid", { signal: "finding", reason: "finding missing required 'title'" }))).toMatchObject({
+      says: "A signal was refused",
+      body: "finding: finding missing required 'title'",
+    });
+    expect(sayEntry(entry("signal.unknown", { type: "nudge", reason: "unknown signal type" })).body).toBe("nudge: unknown signal type");
+    expect(sayEntry(entry("signal.invalid", { raw: "{", reason: "invalid JSON" })).body).toBe("invalid JSON");
+    const refused = Array.from({ length: 7 }, (_, index) => entry("signal.invalid", { reason: `reason ${index + 1}` }));
+    const lines = narrate([
+      entry("signal.progress", { message: "Half done" }),
+      refused[0],
+      entry("signal.rejected", { signal: "task_created", reason: "Role 'x' may not emit task_created." }),
+      ...refused.slice(1),
+    ]);
+    expect(lines.map((line) => line.kind)).toEqual(["signal.progress", "signal.invalid"]);
+    expect(lines[1].says).toBe("8 signals were refused");
+    expect(lines[1].body).toBe(
+      ["reason 1", "task_created: Role 'x' may not emit task_created.", "reason 2", "reason 3", "reason 4", "and 3 more"].join("\n"),
+    );
+    expect(narrate([refused[0]])[0]).toMatchObject({ says: "A signal was refused", body: "reason 1" });
   });
 
   it("is empty for a run that recorded nothing", () => {

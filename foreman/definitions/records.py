@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from ..domain.errors import ForemanError
+from ..domain.text import clean_incoming
 
 #: The info string of the fenced block an agent returns its record in.
 RECORD_FENCE = "foreman-record"
@@ -230,7 +231,9 @@ def read_record(
             first_error = first_error or str(exc)
             continue
         if isinstance(candidate, dict):
-            value = candidate
+            # Half of a surrogate pair is replaced here, as the text comes in,
+            # so the record can be saved and every finding in it collected.
+            value = clean_incoming(candidate)
             break
     if value is None:
         if first_error is None:

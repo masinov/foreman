@@ -29,7 +29,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -180,6 +180,76 @@ def worktree_root(project: Project) -> Path:
     if raw_path.is_absolute():
         return raw_path
     return Path(project.repo_path) / raw_path
+
+
+@dataclass(frozen=True, slots=True)
+class CheckoutFolders:
+    """The folders a path written in one of a project's checkouts may start with.
+
+    Each in two forms, as configured and as resolved, so a symlinked folder
+    works whichever form an agent wrote (its ``pwd`` or its ``pwd -P``).
+    ``shared`` is True when the worktree root is outside the repository's
+    own folder: it may then hold another project's folders too, and only
+    this project's checkouts are the repository (``is_project_checkout``).
+    """
+
+    repo: tuple[str, ...]
+    roots: tuple[str, ...]
+    shared: bool
+
+
+def checkout_folders(project: Project) -> CheckoutFolders:
+    """The project's folder and worktree root, as configured and resolved.
+
+    Raises ``WorktreeError`` when the project's settings do not validate.
+    Reads nothing on disk but symlinks: a folder that is gone resolves to
+    itself.
+    """
+
+    repo = Path(project.repo_path)
+    root = worktree_root(project)
+    repo_forms = tuple(dict.fromkeys((str(repo), str(_resolve(repo)))))
+    root_forms = tuple(dict.fromkeys((str(root), str(_resolve(root)))))
+    resolved_repo = _resolve(repo)
+    shared = not _resolve(root).is_relative_to(resolved_repo)
+    return CheckoutFolders(repo=repo_forms, roots=root_forms, shared=shared)
+
+
+def is_project_checkout(
+    project: Project, name: str, *, is_task_slug: Callable[[str], bool]
+) -> bool:
+    """Whether the folder ``name`` directly under the worktree root is one of the project's checkouts.
+
+    A task's worktree is named after its task (``task_slug``), a review
+    sandbox after it too, with ``SANDBOX_WORKTREE_PREFIX``. A folder may be
+    gone by the time a report that names it is read, so what is on disk
+    decides only where it can: a worktree still there is the project's when
+    git links it to this repository. Otherwise the name decides: the slug of
+    one of the project's tasks (``is_task_slug``). The integration worktree
+    is the project's only when it is there and linked: every project names
+    its own the same.
+    """
+
+    if not name or name in (".", ".."):
+        return False
+    sandbox = name.startswith(SANDBOX_WORKTREE_PREFIX)
+    folder = worktree_root(project) / name
+    try:
+        linked_checkout = not sandbox and (folder / ".git").exists()
+    except (OSError, ValueError):
+        # A name the system cannot check (too long, an embedded NUL) is no
+        # checkout of the project's: the path is outside the repository.
+        return False
+    if linked_checkout:
+        manager = WorktreeManager(project)
+        try:
+            return manager._is_registered(folder) or manager._is_linked_to_this_repository(folder)
+        except (GitError, OSError):
+            return False
+    if name == INTEGRATION_WORKTREE_NAME:
+        return False
+    slug = name.removeprefix(SANDBOX_WORKTREE_PREFIX) if sandbox else name
+    return bool(slug) and is_task_slug(slug)
 
 
 def task_slug(task: Task) -> str:

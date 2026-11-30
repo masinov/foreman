@@ -434,6 +434,7 @@ foreman finding decline <finding> --reason TEXT
 foreman finding duplicate <finding> --of <finding>
 foreman finding severity <finding> S1..S4
 foreman finding undo <finding>       # the task it was accepted into is left alone
+foreman finding collect <task>       # retry collecting a merged task's review findings
 ```
 
 `accept` always makes one new accepted `fix` task in the backlog for all the
@@ -454,14 +455,29 @@ on. A path is stored relative to the repository, whichever checkout it came
 from; a path outside it is kept in the detail. The same signal from the same
 task and step seen again is one finding.
 
-When a task merges, the S3 and S4 findings of each review step's last
-approving verdict (one not superseded by a later verdict of that step) become
-findings, once per task. The merge leaves a waiting row in
-`review_collections`; collecting it is one transaction with the findings, so
-a restart in between is collected at the next engine start and nothing is
-collected twice. A failure is shown in the merge step's Activity and never
-undoes the merge; it is not retried by itself. A task marked done by hand
-collects nothing. Review text past a limit is cut with a note.
+When a task merges, the S3 and S4 findings of the reviews that judged the
+work that merged become findings, once per task (ADR-0045 section 2, rules 1
+to 5): for each review step, its last approving verdict, and only when it was
+recorded after the last completed run of a step that works on the branch and
+gives no verdict (develop, plan). An approval from before the work was redone
+is not used, even if its step did not run again; Foreman's own update of the
+branch drops nothing, and a work step that changed nothing still counts.
+Every item is collected: one with no line that shows is titled "A review
+finding with no title", text past a limit is cut with a note, and half of a
+surrogate pair (in a verdict or a signal) is replaced as it comes in. The
+merge leaves a waiting row in `review_collections`; the findings, the mark and
+the Activity line are one transaction, so a kill in between is collected at
+the next engine start (before retention runs) and nothing is collected twice.
+A merge with nothing to collect adds no line. Reviews after the first merge
+are not collected, and a task marked done by hand collects nothing.
+
+Collecting never fails the merge step or a start: an error is recorded on the
+row with an Activity line saying how to retry, and one task's error never
+stops another's. Until it is collected, retention keeps the task's runs. A
+person retries a failed or waiting collecting with `foreman finding collect
+<task>` or `POST /api/v1/projects/{id}/findings/collect` (`{"task": ...,
+"requested_by": ...}`); nobody else may, who did it is recorded, and a
+collected one is refused.
 
 `foreman task answer <task> --option <n> | --text <words>` answers the question
 an agent asked ([Asking a person](#asking-a-person-the-ask-outcome)). `task
@@ -1104,7 +1120,11 @@ will do, offers accepting only when files are touched and an acceptance could
 take the task past the step, and names the step it would go on to when the
 facts can be read. A git error while Unblock decides leaves the task blocked,
 the reason saying so, with the acceptance kept: unblock again once git
-answers; the step never runs over an acceptance because of it.
+answers; the step never runs over an acceptance because of it. Unblock makes
+every decision git can fail first and changes the task, and records what the
+person accepted, in one transaction, so an error leaves the step start and the
+records as they were. A git error while the planner's files are checked refuses
+the plan (nothing applied or frozen) and blocks the task with the error.
 
 Use `max_visits` when the answer to "it has gone round enough" is a person.
 When the workflow has another path at a count (send it to a different step,
@@ -2290,8 +2310,9 @@ Events are the append-only truth of what happened. Families:
 - **`engine.finding_reported`** / **`engine.finding_sighted`** — on the run
   that sent `signal.finding`: the finding's key, title and severity.
   **`engine.review_findings_collected`** (`count`, `reported`, `sighted`,
-  `findings`) / **`engine.review_findings_failed`** (`error`) — on the merge's
-  run.
+  `findings`, and `retried_by` for a person's retry) /
+  **`engine.review_findings_failed`** (`error`, `retry`: the command) — on the
+  merge's run. Each is written in the transaction of the change it records.
 
 ---
 

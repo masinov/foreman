@@ -111,10 +111,13 @@ boundary the product will need anyway.
 
 If the current sprint is exhausted, take the next work from Foreman's backlog
 (`foreman backlog list <project>`), not from a file: `docs/sprints/backlog.md`
-is only a copy of it, written by Foreman, and never edited. Work you find and
-cannot do in this task is filed there (a `task_created` signal, or `foreman
-backlog add`). Sprint and task state is Foreman's: it is in its database, and
-its copies are written for you.
+is only a copy of it, written by Foreman, and never edited. A defect elsewhere
+is a finding, and other work is a task: a defect outside your task's own change
+is reported as a finding (a `finding` signal, or `foreman finding add`) for a
+person to decide (ADR-0045), and other work you find and cannot do in this task
+is filed in the backlog (a `task_created` signal, or `foreman backlog add`).
+Sprint and task state is Foreman's: it is in its database, and its copies are
+written for you.
 
 The owner's new directions and the design decisions taken with the owner are not
 tasks: put each in its own file, `docs/directions/<slug>.md`, with its date and

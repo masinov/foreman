@@ -355,6 +355,15 @@ class FindingStore(StoreBase):
         ).fetchone()
         return _row_to_collection(row) if row is not None else None
 
+    def review_collections_by_key(self, task_key: str) -> list[ReviewCollection]:
+        """The collectings of every project for a task key (a deleted task's key has no task)."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM review_collections WHERE task_key = ? ORDER BY project_id",
+            (task_key,),
+        ).fetchall()
+        return [_row_to_collection(row) for row in rows]
+
     def waiting_review_collections(self, project_id: str) -> list[ReviewCollection]:
         """The merges of a project whose review findings are still to be collected, oldest first."""
 
@@ -366,20 +375,33 @@ class FindingStore(StoreBase):
         return [_row_to_collection(row) for row in rows]
 
     def mark_review_collected(
-        self, project_id: str, task_key: str, *, at: str, reported: int, sighted: int
+        self,
+        project_id: str,
+        task_key: str,
+        *,
+        at: str,
+        reported: int,
+        sighted: int,
+        by: str | None = None,
+        after_failure: bool = False,
     ) -> bool:
-        """Record that a task's review findings were collected; False when it was already done.
+        """Record that a task's review findings were collected; False when it was not to be.
 
         Conditional, so two collectors cannot both claim it: run inside the
         transaction that makes the findings, the loser's findings roll back.
+        Only a waiting row is claimed, or, with ``after_failure`` (a person's
+        retry), a failed one too; a collected one never is. ``by`` is the
+        person who retried it.
         """
+
+        failed_clause = "" if after_failure else " AND failed_at IS NULL"
 
         def _mark(connection: sqlite3.Connection) -> int:
             return connection.execute(
-                "UPDATE review_collections SET collected_at = ?, reported = ?, sighted = ? "
-                "WHERE project_id = ? AND task_key = ? "
-                "AND collected_at IS NULL AND failed_at IS NULL",
-                (at, reported, sighted, project_id, task_key),
+                "UPDATE review_collections SET collected_at = ?, collected_by = ?, "
+                "reported = ?, sighted = ? "
+                "WHERE project_id = ? AND task_key = ? AND collected_at IS NULL" + failed_clause,
+                (at, by, reported, sighted, project_id, task_key),
             ).rowcount
 
         return self._write(_mark) == 1
@@ -411,4 +433,5 @@ def _row_to_collection(row: sqlite3.Row) -> ReviewCollection:
         sighted=row["sighted"],
         failed_at=row["failed_at"],
         error=row["error"],
+        collected_by=row["collected_by"],
     )

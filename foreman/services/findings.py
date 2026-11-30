@@ -23,7 +23,11 @@ from ..domain.findings import (
     task_link,
 )
 from ..domain.models import Event, Project, Task
-from ..mutations import MutationError
+from ..engine.review_findings import ReviewFindings
+from ..history.records import RunRecords
+from ..mutations import MutationError, Mutations
+from ..mutations.findings import CollectedFindings
+from ..notifications.delivery import NotificationDispatcher
 from ..store import ForemanStore
 from .base import Service
 from .errors import InvalidRequestError, NotFoundError
@@ -284,6 +288,42 @@ def findings_of_tasks(store: ForemanStore, tasks: Iterable[Task]) -> dict[str, l
     }
 
 
+def retry_review_collection(
+    store: ForemanStore, project: Project, task_key: str, by: Mutations
+) -> dict[str, Any]:
+    """A person retries collecting a merged task's review findings (ADR-0045 section 2, rule 2).
+
+    The CLI's ``foreman finding collect`` and the API's
+    ``POST /projects/{id}/findings/collect`` both come here. Refused
+    (``MutationError``) for anyone but a person, a task with no merge to
+    collect, and one already collected.
+    """
+
+    collector = ReviewFindings(store, RunRecords(store, NotificationDispatcher(store)))
+    collected = collector.retry(project, task_key, by)
+    return collected_payload(collected)
+
+
+def collected_payload(collected: CollectedFindings) -> dict[str, Any]:
+    """What a retried collecting made, for the API and ``--json``."""
+
+    return {
+        "task_key": collected.task_key,
+        "reported": collected.reported,
+        "sighted": collected.sighted,
+        "retried_by": collected.retried_by,
+        "findings": [
+            {
+                "finding_key": result.finding.finding_key,
+                "title": result.finding.title,
+                "severity": result.finding.severity,
+                "sighting": result.sighting,
+            }
+            for result in collected.results
+        ],
+    }
+
+
 class FindingService(Service):
     """Findings for the API: lists, one finding, reporting and a person's decisions."""
 
@@ -430,6 +470,28 @@ class FindingService(Service):
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
         return self._decided(finding)
+
+    def collect_review_findings(
+        self, project_id: str, *, task: str, requested_by: str | None = None
+    ) -> dict[str, Any]:
+        """A person retries collecting a merged task's review findings, once."""
+
+        project = self._require_project(project_id)
+        try:
+            found = self._task_in(project_id, task)
+            task_key = found.task_key
+        except NotFoundError:
+            # A collection's row outlives its task: a deleted task's key is
+            # accepted when a row exists for it.
+            if self.store.review_collection(project_id, task.strip()) is None:
+                raise
+            task_key = task.strip()
+        try:
+            return retry_review_collection(
+                self.store, project, task_key, self._mutations(requested_by)
+            )
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
 
     def _task_in(self, project_id: str, ref: str) -> Task:
         """A task of this project by id or key."""

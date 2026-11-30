@@ -14,9 +14,10 @@ new task: findings are never attached to a task somebody else wrote
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
-from dataclasses import dataclass
+import os
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from uuid import uuid4
 
 from ..domain.findings import (
@@ -31,6 +32,7 @@ from ..domain.findings import (
     STATE_WORDS,
     UNDECIDED_STATES,
     Finding,
+    ReviewCollection,
     collectable_verdicts,
     criteria_for,
     cut_to_limit,
@@ -39,17 +41,26 @@ from ..domain.findings import (
     key_number,
     match_key,
     one_line,
+    outside_path_key,
     repo_relative_path,
     review_items,
+    review_match_text,
     review_title,
     too_long,
 )
 from ..domain.models import Event, Project, Task
-from ..repo.worktrees import worktree_root
+from ..repo.worktrees import CheckoutFolders, WorktreeError, checkout_folders, is_project_checkout
 from .base import MutationBase, MutationError
 
 #: States a repeat is a sighting on whenever a match is in one (rule 4).
 _STANDING_STATES: frozenset[str] = frozenset({OPEN, OPEN_AGAIN, BEING_FIXED})
+
+#: Makes the Activity line of a collecting, from its row and what it made;
+#: None for no line.
+CollectionActivity = Callable[[ReviewCollection, "CollectedFindings"], Event | None]
+
+#: The role review findings are reported under, by the engine or a person's retry.
+_COLLECTOR_ROLE = "_builtin:merge"
 
 #: Surfaces that are never a person, whatever role they carry.
 _NOT_A_PERSON_VIA: frozenset[str] = frozenset({"engine", "policy"})
@@ -68,6 +79,8 @@ class ReportedFinding:
     came_back: Finding | None = None
     #: The same agent signal was recorded before (``signal_digest``): nothing new was written.
     already_seen: bool = False
+    #: The Activity line written with it, in its transaction (``activity``), if any.
+    activity: Event | None = None
 
 
 @dataclass(frozen=True)
@@ -76,6 +89,10 @@ class CollectedFindings:
 
     task_key: str
     results: tuple[ReportedFinding, ...]
+    #: The Activity line written with it, in its transaction, if any.
+    activity: Event | None = None
+    #: The person who retried it; None when the engine collected it at the merge.
+    retried_by: str | None = None
 
     @property
     def reported(self) -> int:
@@ -139,14 +156,23 @@ class FindingMutations(MutationBase):
         found_run_id: str | None = None,
         found_commit: str | None = None,
         signal_digest: str | None = None,
+        match_text: str | None = None,
+        activity: Callable[[ReportedFinding], Event | None] | None = None,
     ) -> ReportedFinding:
         """Record a finding, or a sighting of one already there (ADR-0045 section 4).
 
         Every text field has a limit (``FIELD_LIMITS``); a longer one is
         refused, naming the field and the limit. A path is stored relative to
         the repository, whichever checkout it was written from (the project's
-        folder, the task's worktree, the review sandbox); a path outside the
-        repository is not stored as one, and is kept in the detail.
+        folder, the task's worktree, the review sandbox; ``_where``); a path
+        outside the repository is not stored as one: it is kept in the
+        detail, with a note that counts towards the detail's limit, and in
+        the match key, evened out as paths are (FOR-143, rules 1 and 3).
+
+        ``match_text`` is the whole text the title was made from, when the
+        title is shorter (a review finding's): the match key holds it as a
+        digest, so what tells two reports apart is all compared even where
+        less is stored (FOR-143, rule 1).
 
         ``signal_digest`` names an agent's signal (its task, step and
         content): a signal recorded before lands on nothing new, so a resumed
@@ -161,6 +187,12 @@ class FindingMutations(MutationBase):
 
         ``found_task`` is the task it was found at, recorded by its key; a
         run given with it must be one of that task's.
+
+        ``activity`` makes the line a task's Activity shows for it (an agent's
+        report or sighting, ADR-0045 section 2, rule 4): it is saved in the
+        same transaction, so a kill cannot keep the finding without its line,
+        and a signal sent again after one finds both. It is not called for a
+        signal already recorded.
         """
 
         for name, value in (("title", title), ("path", path), ("detail", detail), ("evidence", evidence)):
@@ -181,14 +213,21 @@ class FindingMutations(MutationBase):
             raise MutationError(
                 "A finding's source is `person` exactly when a person reports it."
             )
-        clean_path, inside = repo_relative_path(
-            path, repo=str(project.repo_path), worktree_root=str(worktree_root(project))
-        )
+        clean_path, path_note = self._where(project, path)
         detail = (detail or "").strip() or None
-        if not inside:
-            outside = f"Reported path, outside the repository: {one_line(path)}"
-            detail = f"{detail}\n\n{outside}" if detail else outside
-        key = match_key(clean_path, clean_title)
+        key_path = clean_path
+        if path_note is not None:
+            # Not stored as the path, but kept in the detail and in the key:
+            # two different outside paths are two findings (FOR-143, rule 1).
+            key_path = outside_path_key(path)
+            detail = f"{detail}\n\n{path_note}" if detail else path_note
+            reason = too_long("detail", detail)
+            if reason:
+                raise MutationError(
+                    f"Refused: {reason}, with the note about its path ({len(path_note)} "
+                    "characters) that counts towards it."
+                )
+        key = match_key(key_path, clean_title, text=match_text)
         reporter = (reported_by or self.actor or self.role or "").strip() or "unknown"
         found_at = {
             "source": source,
@@ -219,7 +258,9 @@ class FindingMutations(MutationBase):
                         evidence=(evidence or "").strip() or None,
                         **found_at,
                     )
-                    return ReportedFinding(finding=repeated, sighting=True)
+                    return self._with_activity(
+                        ReportedFinding(finding=repeated, sighting=True), activity
+                    )
                 came_back = repeated
             now = self._now().isoformat()
             finding = self.store.save_finding(
@@ -254,7 +295,127 @@ class FindingMutations(MutationBase):
                 ),
                 **found_at,
             )
-        return ReportedFinding(finding=finding, came_back=came_back)
+            return self._with_activity(
+                ReportedFinding(finding=finding, came_back=came_back), activity
+            )
+
+    def _where(self, project: Project, path: str | None) -> tuple[str | None, str | None]:
+        """A reported path as stored, and the note the detail keeps when it is not stored.
+
+        ``(path, None)`` for a path inside the repository, relative to it;
+        ``(None, None)`` for no path. A report with no path reads no settings.
+        A path is checked against the project's folder and worktree root, as
+        configured and as resolved; under a root another project may share,
+        only this project's own task worktrees and sandboxes are the
+        repository (``is_project_checkout``), decided by name where the
+        folder is gone. When the project's settings do not validate, the
+        path is not checked: it is kept in the detail, which says why
+        (FOR-143, rule 3).
+        """
+
+        written = one_line(path)
+        if not written:
+            return None, None
+        relative_text = written.replace("\\", "/")
+        if not (relative_text.startswith(("/", "~")) or re.match(r"^[A-Za-z]:/", relative_text)):
+            return self._where_relative(project, path)
+        try:
+            folders = checkout_folders(project)
+        except WorktreeError as exc:
+            return None, (
+                "Reported path, not checked because the project's settings do not "
+                f"validate ({one_line(str(exc))[:300]}): {written}"
+            )
+        checkout = self._checkout_test(project, folders)
+
+        clean, inside = repo_relative_path(
+            path, repo=folders.repo, worktree_root=folders.roots, checkout=checkout
+        )
+        if not inside and written.startswith("/"):
+            # Written through a symlink the configured folders do not name
+            # (a root configured as its real path, written through a link):
+            # the path as resolved, as far as it still exists.
+            try:
+                resolved = os.path.realpath(re.sub(r"/{2,}", "/", written))
+            except (OSError, ValueError):
+                resolved = written
+            if resolved != written:
+                clean, inside = repo_relative_path(
+                    resolved, repo=folders.repo, worktree_root=folders.roots, checkout=checkout
+                )
+        if inside:
+            return clean, None
+        return None, f"Reported path, outside the repository: {written}"
+
+    def _where_relative(self, project: Project, path: str | None) -> tuple[str | None, str | None]:
+        """A relative path as stored: it reads no settings to be kept.
+
+        It is relative to the checkout it was written in, so it is stored as
+        written, normalised. When the settings validate, one that goes
+        through the project's worktree root (``.foreman/worktrees/<key>/``)
+        is stored relative to that worktree. One that climbs out of its
+        folder is outside the repository.
+        """
+
+        clean, inside = repo_relative_path(path, repo=())
+        if not inside:
+            return None, f"Reported path, outside the repository: {one_line(path)}"
+        try:
+            folders = checkout_folders(project)
+            absolute = f"{folders.repo[0]}/{clean}"
+            through, within = repo_relative_path(
+                absolute,
+                repo=folders.repo,
+                worktree_root=folders.roots,
+                checkout=self._checkout_test(project, folders),
+            )
+        except (WorktreeError, OSError, ValueError):
+            return clean, None
+        return (through, None) if within and through else (clean, None)
+
+    def _checkout_test(self, project: Project, folders: CheckoutFolders) -> Callable[[str], bool] | None:
+        """Whether a folder under a shared worktree root is the project's: an error says it is not."""
+
+        if not folders.shared:
+            return None
+
+        def checkout(name: str) -> bool:
+            try:
+                return is_project_checkout(
+                    project, name, is_task_slug=lambda slug: self._is_task_slug(project, slug)
+                )
+            except Exception:  # noqa: BLE001 - a path that cannot be checked is outside
+                return False
+
+        return checkout
+
+    def _is_task_slug(self, project: Project, slug: str) -> bool:
+        """True when ``slug`` is the key of one of the project's tasks, or a key in its merges.
+
+        A task deleted since is still known by its merge (``task_merges``).
+        Another project that derives the same key prefix is not matched by
+        the prefix: only a key this project has.
+        """
+
+        return (
+            self.store.task_by_key(project.id, slug) is not None
+            or bool(self.store.task_merges(project.id, slug))
+        )
+
+    def _with_activity(
+        self,
+        reported: ReportedFinding,
+        activity: Callable[[ReportedFinding], Event | None] | None,
+    ) -> ReportedFinding:
+        """Save the Activity line of a report, inside the report's transaction."""
+
+        if activity is None:
+            return reported
+        event = activity(reported)
+        if event is None:
+            return reported
+        self.store.save_event(event)
+        return replace(reported, activity=event)
 
     def _repeated(self, project_id: str, key: str) -> tuple[Finding | None, bool]:
         """The finding an exact repeat lands on, and whether it is a sighting (rule 4).
@@ -328,26 +489,54 @@ class FindingMutations(MutationBase):
 
     # ── a review's findings, at the merge ────────────────────────────────
 
-    def collect_review_findings(self, project: Project, task_key: str) -> CollectedFindings | None:
+    def collect_review_findings(
+        self,
+        project: Project,
+        task_key: str,
+        *,
+        activity: CollectionActivity | None = None,
+        retry: bool = False,
+    ) -> CollectedFindings | None:
         """Make findings of a merged task's review, once (ADR-0045 section 2).
 
-        Collects only a task whose merge is waiting for it
-        (``review_collections``, written with the task's merge). For each
-        review step, the S3 and S4 findings of the verdict it stands on, when
-        that verdict approved (``collectable_verdicts``), each go through
-        ``report_finding``: an exact repeat is a sighting. Text longer than a
-        field's limit is cut, with a note, never refused. The findings and
-        the record that they were collected are one transaction, so a restart
-        part way leaves it waiting, and a second collector finds it done.
-        ``None`` when there is nothing waiting for the task.
+        Collects only a task whose merge left a ``review_collections`` row.
+        For each review step, the S3 and S4 findings of the approving
+        verdict that judged the work that merged (``collectable_verdicts``,
+        rule 3) each go through ``report_finding``: an exact repeat is a
+        sighting. Every item is collected: one with no line that shows is
+        titled ``FALLBACK_REVIEW_TITLE``, and text longer than a field's
+        limit is cut, with a note, never refused. The findings, the record
+        that they were collected and the Activity line ``activity`` makes
+        (rule 4) are one transaction, so a kill part way leaves it waiting,
+        and a second collector finds it done.
+
+        The engine (``retry`` False) collects a waiting row, and returns
+        ``None`` when there is none. A person's retry (``retry`` True, rule
+        2) collects a waiting or a failed one, and is refused for anyone but
+        a person, for a task with no such merge, and for a row already
+        collected: nothing collected is ever collected again. It records who
+        retried it.
         """
 
+        if retry:
+            self._require_person_to_collect()
         with self._one_transaction():
             collection = self.store.review_collection(project.id, task_key)
-            if collection is None or not collection.waiting:
+            if retry:
+                self._require_collectable(project, task_key, collection)
+            elif collection is None or not collection.waiting:
                 return None
+            assert collection is not None
             task = self.store.task_by_key(project.id, task_key)
             results: list[ReportedFinding] = []
+            # The findings are the review's, whoever collects them: a person's
+            # retry reports them as the merge step would, through the
+            # person's surface, and the row records who retried.
+            reporter = (
+                type(self)(self.store, via=self.via, actor=self.actor, role=_COLLECTOR_ROLE, now=self._now)
+                if retry
+                else self
+            )
             if task is not None:
                 runs = self.store.list_runs(task_id=task.id)
                 for run in collectable_verdicts(
@@ -355,11 +544,13 @@ class FindingMutations(MutationBase):
                 ):
                     for severity, text in review_items(run):
                         results.append(
-                            self.report_finding(
+                            reporter.report_finding(
                                 project,
                                 title=review_title(text),
+                                match_text=review_match_text(text),
                                 severity=severity,
-                                detail=cut_to_limit("detail", text),
+                                detail=cut_to_limit("detail", text)
+                                or "The review gave this finding no text.",
                                 evidence=cut_to_limit(
                                     "evidence",
                                     f"The {run.workflow_step} step's approving verdict "
@@ -372,23 +563,85 @@ class FindingMutations(MutationBase):
                                 found_commit=run.commit_sha,
                             )
                         )
-            collected = CollectedFindings(task_key=task_key, results=tuple(results))
+            retried_by = (self.actor or "person") if retry else None
+            collected = CollectedFindings(
+                task_key=task_key, results=tuple(results), retried_by=retried_by
+            )
             if not self.store.mark_review_collected(
                 project.id,
                 task_key,
                 at=self._now().isoformat(),
                 reported=collected.reported,
                 sighted=collected.sighted,
+                by=retried_by,
+                after_failure=retry,
             ):
                 raise MutationError(f"{task_key}'s review findings were already collected.")
+            if activity is not None:
+                event = activity(collection, collected)
+                if event is not None:
+                    self.store.save_event(event)
+                    collected = replace(collected, activity=event)
         return collected
 
-    def record_review_collection_failed(self, project: Project, task_key: str, error: str) -> bool:
-        """Record why a task's review findings could not be collected; it is not tried again."""
+    def record_review_collection_failed(
+        self,
+        project: Project,
+        task_key: str,
+        error: str,
+        *,
+        activity: Callable[[ReviewCollection], Event | None] | None = None,
+    ) -> Event | None:
+        """Record why a task's review findings could not be collected, with its Activity line.
 
-        return self.store.mark_review_collection_failed(
-            project.id, task_key, at=self._now().isoformat(), error=error
-        )
+        One transaction: the row is marked failed and the line written, or
+        neither (the row then stays waiting, and the next start tries again).
+        A row already collected or failed is left as it is, and nothing is
+        written. Returns the line written, if any. It is not tried again by
+        itself; a person retries it (``collect_review_findings`` with
+        ``retry``).
+        """
+
+        with self._one_transaction():
+            collection = self.store.review_collection(project.id, task_key)
+            if collection is None or not collection.waiting:
+                return None
+            if not self.store.mark_review_collection_failed(
+                project.id, task_key, at=self._now().isoformat(), error=error
+            ):
+                return None
+            event = activity(collection) if activity is not None else None
+            if event is not None:
+                self.store.save_event(event)
+        return event
+
+    def _require_person_to_collect(self) -> None:
+        if not self.acting_as_person():
+            who = self.actor or self.role
+            raise MutationError(
+                "Only a person may retry collecting a review's findings (ADR-0045 section 2); "
+                f"{who} ({self.role}, via {self.via}) may not."
+            )
+
+    def _require_collectable(
+        self, project: Project, task_key: str, collection: ReviewCollection | None
+    ) -> None:
+        """Refuse a retry with nothing to collect. Inside the transaction."""
+
+        if collection is None:
+            task = self.store.task_by_key(project.id, task_key)
+            if task is None:
+                raise MutationError(f"Unknown task: {task_key}")
+            raise MutationError(
+                f"{task_key} has no merge whose review findings are to be collected: "
+                "they are collected at a task's first merge (ADR-0045 section 2)."
+            )
+        if collection.collected:
+            who = f" by {collection.collected_by}" if collection.collected_by else ""
+            raise MutationError(
+                f"{task_key}'s review findings were already collected "
+                f"({collection.collected_at}{who}); they are never collected twice."
+            )
 
     # ── a person's decisions ─────────────────────────────────────────────
 
@@ -634,16 +887,6 @@ class FindingMutations(MutationBase):
         for name in Finding.__slots__:
             setattr(finding, name, getattr(fresh, name))
         return finding
-
-    @contextmanager
-    def _one_transaction(self) -> Iterator[None]:
-        """One transaction for the whole change, or the one a caller already holds."""
-
-        if getattr(self.store._connection, "_atomic", False):
-            yield
-            return
-        with self.store.atomic():
-            yield
 
     def _finding_event(self, finding: Finding, event_type: str, **payload: object) -> Event:
         """Record a change to a finding, saying who made it and through which surface."""

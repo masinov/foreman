@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.conftest import scrub_git_environment
+from tests.conftest import refuse_editors, scrub_git_environment
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -25,6 +25,25 @@ class ScrubTests(unittest.TestCase):
         }
         scrub_git_environment(env)
         self.assertEqual(env, {"GIT_EDITOR": "true", "PATH": "/bin"})
+
+
+class EditorTests(unittest.TestCase):
+    def test_an_inherited_editor_is_replaced_by_one_that_fails(self) -> None:
+        env = {
+            "GIT_EDITOR": "true", "GIT_SEQUENCE_EDITOR": ":", "EDITOR": "true",
+            "VISUAL": "true", "PATH": "/bin",
+        }
+        refuse_editors(env)
+        self.assertEqual(
+            env, {"GIT_EDITOR": "false", "GIT_SEQUENCE_EDITOR": "false", "PATH": "/bin"}
+        )
+
+    def test_git_in_a_test_cannot_open_an_editor(self) -> None:
+        result = subprocess.run(
+            ["git", "var", "GIT_EDITOR"], capture_output=True, text=True, check=True
+        )
+        self.assertEqual(result.stdout.strip(), "false")
+        self.assertEqual(os.environ.get("GIT_SEQUENCE_EDITOR"), "false")
 
 
 class PushGuardEnvironmentTests(unittest.TestCase):

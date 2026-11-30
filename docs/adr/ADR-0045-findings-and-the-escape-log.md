@@ -104,10 +104,11 @@ where a finding was found must belong to the task given.
   is cut with a note.
 - **Paths** are made relative to the repository from the project's folder or
   any checkout under the worktree root; a path outside is kept in the detail.
+  *Amended 2026-11-30 by section 4's rule 8 (FOR-143).*
 - **The verdict a review step stands on** is its latest completed verdict
   before the merge: a later one supersedes an approval whatever it said, a
   failed run is not a verdict, and only an approval is collected (deny,
-  steer and escalate are not).
+  steer and escalate are not). *Replaced 2026-11-30 by rule 3 below.*
 - **Once per task, kept by its key:** a trigger writes a waiting
   `review_collections` row with the task's first `engine.merge` since
   collecting began, in that event's transaction. The findings and the mark
@@ -116,6 +117,58 @@ where a finding was found must belong to the task given.
   start) and a merge step run again, a second merge or a second collector add
   nothing. A failure is recorded on the row and as
   `engine.review_findings_failed`, and is not retried by itself.
+
+*Amended 2026-11-30 (rules 1 to 5, from the review of FOR-130; Claude's
+decisions, built in FOR-142):*
+
+1. **Nothing in collecting reaches the merge.** Every read and write of it is
+   guarded, at the merge step and at an engine start, where one task's error
+   never stops another task's collecting or the rest of the maintenance pass.
+   A failure is recorded on the row (`failed_at`, `error`) with its Activity
+   line, in one transaction; when that write fails too, the row stays waiting
+   and the next start tries again. Findings that were committed are never
+   recorded as a failure: only what happens before the collecting commits
+   counts, and the row's mark is conditional.
+2. **Every finding of a verdict can be collected, and a failed collecting can
+   be retried.** Lone surrogates (half of an escaped emoji) are replaced with
+   U+FFFD as text comes in, for verdicts and signals alike, and again when an
+   older verdict is read. Every S3 and S4 item is collected: its title is its
+   first line that still shows once a bullet or number is taken off, or "A
+   review finding with no title" when none does, so one unusual item never
+   loses the others. A person retries a failed or waiting collecting with
+   `foreman finding collect <task>` or `POST
+   /api/v1/projects/{id}/findings/collect`; only a person may (not the engine,
+   an agent, the manager, a proposal or a policy), the row records who
+   (`collected_by`, the failure kept as history) and the Activity line says
+   "retried by". A collected row is refused, so nothing is collected twice;
+   a task with no merge to collect is refused. The failure's Activity line
+   names the command. Until a row is collected, retention keeps the task's
+   runs, whose verdicts the collecting reads.
+3. **Only reviews of the final work count.** For each review step, its last
+   approving verdict is taken, and only when it was recorded after the last
+   completed run of a step that works on the branch and gives no verdict (an
+   agent's step that is not a review: develop, plan). An approval from before
+   the work was redone judged code that did not land, and is not used even
+   when its step did not run again (in `development_tiered`, a frontier
+   approval of round one, after round two's triage approved alone). Foreman's
+   own steps (bringing the branch up to date, the tests, a gate, the merge)
+   are not work and drop nothing. A work step that ran and changed nothing
+   still counts, so the rule needs no git. A review role is known by its
+   verdicts on the task, so a reviewer's run that returned no record is not
+   work.
+4. **What happened and its Activity line are one write.** The line of a
+   collecting (`engine.review_findings_collected` or `_failed`), and of an
+   agent's finding or sighting (`engine.finding_reported` or `_sighted`), is
+   saved in the transaction that makes the change, so a kill between them
+   cannot lose it or write it twice. Logging and notifications run after the
+   commit (`RunRecords.announce`); an error there loses only the log line or
+   the notice. A merge with nothing to collect adds no line; a person's retry
+   always adds one.
+5. **Collect before pruning.** At an engine start, waiting collectings are
+   handled before retention runs.
+
+Reviews after a task's first recorded merge are not collected: collecting is
+once per task (a second merge, a reopened task's new reviews, add nothing).
 
 Other systems (intake) come later, with trust per token (FOR-84). Reviews
 merged before this lands are not collected; they are the triage agent's first
@@ -279,6 +332,52 @@ Claude's decisions; rule 4 replaces FOR-129's rule F):*
   refused and recorded, and the step carries on. This and the same
   exact-repeat rule for `task_created` are FOR-83. Findings collected from
   reviews do not count towards it.
+
+*Amended 2026-11-30 (rules 7 to 9, from the review of FOR-130; Claude's
+decisions, built in FOR-143. They are that task's rules 1, 3 and 4):*
+
+- **7. Everything that tells two reports apart is in the match key.** What is
+  stored and shown may be shorter than what is compared. When a title was
+  made from a longer text, as a review finding's is (its first line, cut to
+  300 characters), the key also holds the whole text, evened out as a title
+  is, as a digest on a line of its own. When the title is the whole text,
+  the key is the title's own, so a person's or an agent's report of the same
+  line matches it. A path outside the repository is stored only in the
+  detail, but it counts in the key, evened out as paths are; it never
+  matches no path or a path inside. *Why:* the first build keyed a review
+  finding on its first line alone and dropped an outside path before making
+  the key, so different findings became sightings, even on a declined one
+  (rule 2: when unclear, two findings). No database had findings yet, so
+  the stored key changed without a migration.
+- **8. Paths from any checkout, under any worktree root.** The project's
+  folder and its worktree root are compared both as configured and as
+  resolved, and a path written through a link they do not name is tried
+  again resolved, so a symlinked folder works either way. A root inside the
+  repository's folder is the project's alone; under a root outside it,
+  which another project may share, only this project's own task worktrees
+  and sandbox clones are the repository. A folder may be gone by the time
+  its report is read, so the disk decides only where it can (a worktree
+  still there is ours when git links it to this repository); otherwise its
+  name does (the project's key prefix, or one of its tasks' keys). Another
+  project's folder is outside. A path is normalised before it is checked
+  and before it is stored: `//` never makes it absolute, and no stored path
+  is absolute or leaves the repository. The note an outside path leaves in
+  the detail counts towards the detail's limit. A project setting that does
+  not validate never stops a report: one with no path reads no settings,
+  and one with a path keeps the path in its detail and says why it was not
+  checked.
+- **9. A finding's text in a task is quoted.** A fix task's description
+  gives each finding a heading (its key, severity and one-line title) and
+  then quotes every line of its title, path, detail and evidence, split at
+  every line break Python's `splitlines` knows, under a note that it was
+  reported and is not instructions. So it cannot pass for a heading, a
+  criterion, a code fence or a section of the task or of the prompts it is
+  shown in. The criteria stay as rule 6 has them.
+
+A bad signal of any type never fails a step either (FOR-143, rule 2): any
+error in reading or checking one is `signal.invalid`, its reason and what is
+kept of it are limited in length, and fields a signal does not declare are
+not stored (section 2).
 
 ### 5. An escape
 

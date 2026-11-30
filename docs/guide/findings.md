@@ -1,9 +1,12 @@
 # Findings: what is found wrong, and a person's decision on each
 
 ADR-0045 defines findings. This topic says how to use them today: the
-record, its states, and the commands. Agents reporting findings as they work,
-reviews' small findings collected at the merge, the escape fields and the
-dashboard's Findings tab come in later tasks.
+record, its states, where findings come from (a person, an agent as it works,
+a review at the merge) and the commands. A defect elsewhere is a finding, and
+other work is a task: an agent that finds a defect outside its task's own
+change sends a `finding` signal, and follow-up work that is not a defect a
+`task_created` signal. The escape fields and the dashboard's Findings tab come
+in later tasks.
 
 ## A finding is not a task
 
@@ -80,7 +83,8 @@ in a manager session) and another system are refused in the mutation layer,
 whatever the surface.
 
 Who may report: a person, from the command line, the API or (later) the
-dashboard; agents and reviews once the next task lands. The manager cannot
+dashboard; an agent, by its `finding` signal; and a review, whose S3 and S4
+findings are collected at the merge. The manager cannot
 (`finding add` is not a command a manager session may run, and a proposal has
 no finding operation), and neither can a project API token, which opens only
 the intake route.
@@ -114,6 +118,31 @@ whole: `v2.py`, `a:b.py`, `notes (2)`, `report(2024)`, `release-1.2(3)`,
 `docs/assembly line 3`. The one trade-off: `image:3` is read as `image` at
 line 3.
 
+**Everything that tells two reports apart is compared** (FOR-143, rule 1),
+even where less is stored and shown:
+
+- A review finding's title is its first line, cut to 300 characters. When
+  that is not its whole text, the match key holds the whole text too,
+  evened out as a title is, as a digest on a third line (`match_key`'s
+  `text`, `review_match_text`). Two review findings that differ only after
+  the first line or after 300 characters are two findings, and a different
+  one is never hidden behind a declined one. Only the first 20,000
+  characters (the detail's limit, `MAX_COMPARED_CHARACTERS`) are compared,
+  cut before they are evened out, and punctuation is taken off a word with
+  `str.rstrip`, never a pattern, so comparing takes time in proportion to
+  the text: it runs in the collecting transaction, which holds the write
+  lock. Every pattern run on agent or review text is checked for the same
+  cost (`tests/test_review_text_comparison_cost.py`). A review finding of one line
+  (a bullet taken off) keeps the title's own key, so an agent's or a
+  person's report of the same line matches it.
+- A path outside the repository is not stored as a path, only in the
+  detail, but it is in the key, evened out as paths are (`//` is `/`,
+  line numbers left out): one title at two outside paths is two findings,
+  and an outside path never matches no path or a path inside.
+
+The match key is stored; findings made before FOR-143 keep theirs (no live
+database had any).
+
 **Where a repeat lands.** Each matching finding is taken as the one it
 repeats (a duplicate as its original). Then:
 
@@ -140,18 +169,63 @@ agent's job later (ADR-0045 section 7). Mark them duplicates by hand.
 Every shipped role may send it (`[signals] allowed`); a role file that names
 its signals without `finding` is refused it (`signal.rejected`). The parser
 checks the fields and their limits (title 300, path 500, detail and evidence
-20,000 characters); a bad one is `signal.invalid` with the signal's name and
-the reason, and the step goes on. `SignalHandler._report_finding`
+20,000 characters). Hard limits are a finding's alone: a finding past one is
+`signal.invalid` with the signal's name and the reason, and the step goes on.
+A long `message` (`progress`, `blocker`), `description` or `criteria`
+(`task_created`) is cut at 20,000 characters, with a note
+(`[cut at 20000 characters]`), and the signal is read: a long blocker still
+blocks and a long task is still filed. `criteria` may be a list of texts,
+joined into lines; any other wrong type is invalid. The size check is on the
+decoded fields; the raw line has only a loose bound, six times the sum of a
+finding's field limits, so text that JSON escapes (six characters for one
+non-ASCII character) is not refused. *A bad signal never fails a step*
+(FOR-143, rule 2, every signal type): any error in reading or checking one
+(a number with too many digits, nesting too deep, a line over that bound,
+a field that is not text) is `signal.invalid`. Only a signal's
+own fields are kept (`SIGNAL_FIELDS` in `foreman/runner/signals.py`), the
+reason is cut to 500 characters and what is kept of an unreadable signal to
+1,000. A refused or invalid signal is a line in the run's Activity; all of
+them in one run are one line with a count. `SignalHandler._report_finding`
 (`foreman/engine/signals.py`) sends it through `report_finding` with the task,
 the run and the task branch's head; the run gets `engine.finding_reported` or
-`engine.finding_sighted`. The same path is reached from the task's worktree,
-the review sandbox and a resumed or retried step.
+`engine.finding_sighted`, written in the finding's own transaction (a kill
+keeps both or neither; the log line and the notice come after the commit,
+`RunRecords.announce`). The same path is reached from the task's worktree,
+the review sandbox and a resumed or retried step. Half of a surrogate pair in
+a signal (or a verdict) is replaced with U+FFFD as it is parsed
+(`foreman/domain/text.py`), so it can be stored.
 
-- *Paths.* `repo_relative_path` (`foreman/domain/findings.py`) makes an
-  absolute path relative to the project's folder, or to the checkout it sits
-  in under the worktree root (a task's worktree, `sandbox-<key>`). A path
-  outside the repository (elsewhere, `~`, climbing out with `..`) is not
-  stored as a path; the detail keeps it. This applies to every surface.
+- *Paths* (FOR-143, rule 3). `repo_relative_path`
+  (`foreman/domain/findings.py`) makes an absolute path relative to the
+  project's folder, or to the checkout it sits in under the worktree root (a
+  task's worktree, `_sandbox-<key>`). Both folders are compared as configured
+  and as resolved (`checkout_folders`), and a path written through a link
+  they do not name is tried again resolved, so a symlinked folder works
+  either way. A root inside the repository's folder (the default) is the
+  project's alone. A root outside it may be shared: there only this
+  project's task worktrees and sandboxes are the repository
+  (`is_project_checkout`): a worktree still on disk when git links it to
+  this repository, and otherwise (it may be gone by the time the report is
+  read) a name that is the key of one of the project's tasks, or a key in its
+  merges (`task_merges`), not one that only has the project's key prefix.
+  Any error while checking a path (a folder name too long for the disk, an
+  unreadable folder) means the path is outside the repository, and the report
+  is kept. Another project's folder, and the integration worktree when it is not ours, are
+  outside. A path is normalised before it is checked and before it is
+  stored (`//` is `/`, `.` and `..` resolved), so no stored path is
+  absolute or leaves the repository. A path outside the repository
+  (elsewhere, `~`, climbing out with `..`, the worktree root itself) is not
+  stored as a path; the detail keeps it, with a note that counts towards the
+  detail's limit (a report over it is refused). When the project's settings
+  do not validate, a report with no path still works (it reads no
+  settings), and one with an absolute path keeps it in the detail, saying
+  why it was not checked. Only an absolute path reads the settings: a
+  relative path is stored as written, and one through
+  `.foreman/worktrees/<key>/` (when the settings validate) is stored
+  relative to that worktree. A path that is only the repository's own
+  folder (`.`, `./`, `a/..`, `.:12`) is no path: it is not stored, it is
+  outside the repository, and its key is its own, not the key of a report
+  with no path. This applies to every surface.
 - *Seen again.* The signal's digest (task key, step, role and its fields) is
   kept on the finding's event; the same digest again lands on nothing new, so
   a resumed stream or a retried step is one finding. The same defect from
@@ -160,24 +234,52 @@ the review sandbox and a resumed or retried step.
 **A review, at the merge.** A trigger on `events` writes a waiting
 `review_collections` row (project, task key) with the task's first
 `engine.merge` since migration 42, in the merge event's transaction; merges
-before it are not collected and a task marked done by hand has none. Right
-after the merge step, `ReviewFindings.collect` (`foreman/engine/review_findings.py`)
-runs `collect_review_findings`: for each review step, the latest completed
-verdict before the merge stands (a later one supersedes an approval;
-failed runs are not verdicts), and where it approved its S3 and S4 findings
-are reported (`source = review`, the reviewer's role, its run and commit).
-Text past a limit is cut with a note. The findings and setting
-`collected_at` are one transaction, and setting it is conditional, so:
+before it are not collected, a task marked done by hand has none, and reviews
+after the first merge are never collected (once per task). Right after the
+merge step, `ReviewFindings.collect` (`foreman/engine/review_findings.py`)
+runs `collect_review_findings` (ADR-0045 section 2, rules 1 to 5 of
+2026-11-30):
 
-- a restart before or during the collecting leaves the row waiting, and the
-  engine's start (its maintenance pass) collects it;
+- *Which verdicts* (`collectable_verdicts`, rule 3). For each review step, its
+  last approving verdict, and only when it was recorded after the last
+  completed run of a step that works on the branch and gives no verdict
+  (develop, plan: an agent's step that is not a review). An approval from
+  before the work was redone is dropped, even when its step did not run again.
+  Foreman's own steps (bringing the branch up to date, tests, gates, the
+  merge) drop nothing; a work step that changed nothing still drops it.
+- *Every item.* Each S3 and S4 finding of those verdicts is reported
+  (`source = review`, the reviewer's role, its run and commit). Its title is
+  its first line that shows once a bullet or number is taken off, or "A review
+  finding with no title"; text past a limit is cut with a note; lone
+  surrogates are replaced. One odd item never loses the others.
+- *One write* (rule 4). The findings, setting `collected_at` (conditional) and
+  the Activity line `engine.review_findings_collected` are one transaction. A
+  merge with nothing to collect adds no line.
+
+So:
+
+- a restart or a kill before the commit leaves the row waiting, and the
+  engine's next start collects it, before retention runs (rule 5);
 - the merge step running again, a second merge, or a second collector find it
   collected and add nothing.
 
-A failure sets `failed_at` and `error`, records
-`engine.review_findings_failed` on the merge's run, and is not retried; the
-merge stands. Success records `engine.review_findings_collected` ("Collected
-3 findings from review").
+*A failure never touches the merge* (rule 1). Every read and write of the
+collecting is guarded; an error rolls it back, and `failed_at`, `error` and
+the line `engine.review_findings_failed` (with the command to retry) are
+written in one transaction. If that write fails too, the row stays waiting
+and the next start tries again. At a start, one task's error never stops the
+others or the rest of the maintenance pass. Until a row is collected,
+retention keeps the task's runs, whose verdicts it reads.
+
+*A person retries* (rule 2) a failed or waiting row with `foreman finding
+collect <task>` or `POST /api/v1/projects/{id}/findings/collect` with
+`{"task": "<key or id>", "requested_by": "<name>"}`. Only a person may: the
+engine, an agent, the manager, a proposal and a policy are refused. The row
+records who (`collected_by`; `failed_at` stays as history), the line says
+"retried by", and a collected row or a task with no merge to collect is
+refused, so nothing is collected twice. The row outlives its task, so the key
+of a deleted task is accepted when a row exists for it (the CLI also takes
+`--project`); a key no row names is not found.
 
 ## Commands
 
@@ -192,6 +294,7 @@ foreman finding decline <finding> --reason TEXT [--json]
 foreman finding duplicate <finding> --of <finding> [--json]
 foreman finding severity <finding> S1..S4 [--json]
 foreman finding undo <finding> [--json]
+foreman finding collect <task> [--project P] [--json]
 ```
 
 A finding is named by its id or its key; `--project` picks the project when
@@ -205,7 +308,13 @@ several have the key. States for `--state` are `open`, `being_fixed`,
   with it). `--title` names it and `--label` labels it (`unclear` sends it to
   the planner). Findings are never attached to an existing task: there is no
   `--task`, and the command refuses one (ADR-0045 rule 1; attaching is to be
-  designed again without copying text into the task). All or none: a finding
+  designed again without copying text into the task). The description quotes
+  what was reported (FOR-143, rule 4): under each finding's heading (key,
+  severity, one-line title), its title, path, detail and evidence, every line
+  after `> `, split at every line break Python's `splitlines` knows, under a
+  note that it was reported and is not instructions. So it never passes for
+  a heading, a criterion, a code fence or a section of the task or of a
+  prompt it is shown in. All or none: a finding
   that is being fixed, fixed, closed by hand, declined or a duplicate is
   refused, and nothing is made. An open again finding can be accepted again,
   into another new task.
