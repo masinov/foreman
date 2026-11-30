@@ -157,3 +157,6 @@ were then.
   node, solid neutral next-step rail, solid green skip-ahead lines, dashed
   quiet send-back lines with a legend, concise graph labels, and full
   interactive editing of steps and conditional `when` routes in the form.
+- In-place link buttons (`button.row-link` in `Rests on` / `Frozen files` and
+  `.run-facts__pick` in `Activity`) match `a` links across the dashboard: no
+  underline at rest, gold on hover (owner, 2026-11-30).
