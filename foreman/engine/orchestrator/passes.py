@@ -97,10 +97,12 @@ class ProjectPass(OrchestratorBase):
         workflow = self._load_workflow_for_project(project)
         self.task_worktrees.preflight(project)
         if maintenance:
+            # A merge whose review findings a restart left uncollected, before
+            # retention prunes the verdicts it reads (ADR-0045 section 2,
+            # rule 5). It never raises: one task's error stops nothing else.
+            ReviewFindings(self.store, self.records).collect_waiting(project)
             self.retention.prune_old_history(project, settings=settings)
             self.recovery.recover_orphaned_tasks(project.id)
-            # A merge whose review findings a restart left uncollected.
-            ReviewFindings(self.store, self.records).collect_waiting(project)
             self.task_worktrees.remove_stale_sandboxes(project)
 
         executed_task_ids: list[str] = []

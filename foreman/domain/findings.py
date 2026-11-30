@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from .models import Run
+from .text import without_lone_surrogates
 
 #: Severities, with the reviewers' meanings (ADR-0045 section 1).
 SEVERITIES: tuple[str, ...] = ("S1", "S2", "S3", "S4")
@@ -139,7 +140,9 @@ class ReviewCollection:
     Made with the task's first merge recorded since collecting began, in the
     merge event's own transaction. ``collected_at`` is set in the same
     transaction as the findings it made; ``failed_at`` and ``error`` say why
-    it could not be done. Waiting: neither is set.
+    it could not be done. Waiting: neither is set. Failed: ``failed_at`` is
+    set and ``collected_at`` is not; a person may retry it, which sets
+    ``collected_at`` and ``collected_by`` and keeps the failure as history.
     """
 
     project_id: str
@@ -151,10 +154,19 @@ class ReviewCollection:
     sighted: int | None = None
     failed_at: str | None = None
     error: str | None = None
+    collected_by: str | None = None
 
     @property
     def waiting(self) -> bool:
         return self.collected_at is None and self.failed_at is None
+
+    @property
+    def failed(self) -> bool:
+        return self.collected_at is None and self.failed_at is not None
+
+    @property
+    def collected(self) -> bool:
+        return self.collected_at is not None
 
 
 def parse_time(text: str | None) -> datetime | None:
@@ -508,38 +520,89 @@ COLLECTED_SEVERITIES: tuple[str, ...] = ("S3", "S4")
 def collectable_verdicts(
     runs: Sequence[Run], *, merged_at: str, task_created_at: str | None = None
 ) -> list[Run]:
-    """The verdict each review step stands on at the merge, where it approved.
+    """The approving verdicts that judged the work that merged (ADR-0045 section 2, rule 3).
 
     ``runs`` are the task's runs, oldest first. A verdict is a completed run
-    that returned a ``review_verdict`` record with a decision; a failed run
-    returned none. For each step, the latest verdict before the merge is the
-    one that stands: it is used when it approved, and nothing of the step is
-    when it denied, steered or escalated. An approval followed by a later
-    verdict of the same step is superseded, whatever that one said. Runs
-    before ``task_created_at`` belong to a task deleted before this one had
-    its id, and are left out.
+    that returned a ``review_verdict`` record with a decision. For each review
+    step, its last approving verdict is used, and only when it was recorded
+    after the last completed run of a step that works on the branch and gives
+    no verdict (``is_branch_work``: develop, plan, any agent's step but a
+    review). An approval from before the work was redone judged code that did
+    not land, so it is not used, even when its step did not run again. Foreman's
+    own steps (updating the branch, running the tests, a gate, the merge) are
+    not work and drop nothing; a work step that ran and changed nothing still
+    counts, so the rule needs no git.
+
+    Only runs made before the merge count. Runs before ``task_created_at``
+    belong to a task deleted before this one had its id, and are left out.
     """
 
     merged = parse_time(merged_at)
     created = parse_time(task_created_at)
-    standing: dict[str, Run] = {}
+    considered: list[Run] = []
     for run in runs:
-        record = run.record if isinstance(run.record, Mapping) else None
-        if record is None or record.get("kind") != REVIEW_VERDICT_KIND:
-            continue
-        if run.status != "completed" or not run.outcome or run.outcome == "error":
-            continue
         made = parse_time(run.created_at)
         if merged is not None and made is not None and made > merged:
             continue
         if created is not None and made is not None and made < created:
             continue
-        standing[run.workflow_step] = run
-    return [run for run in standing.values() if run.outcome == "approve"]
+        considered.append(run)
+    reviewing = {run.role_id for run in considered if _is_verdict(run)}
+    last_work = -1
+    for index, run in enumerate(considered):
+        if is_branch_work(run, reviewing):
+            last_work = index
+    approving: dict[str, Run] = {}
+    for run in considered[last_work + 1 :]:
+        if _is_verdict(run) and run.outcome == "approve":
+            approving[run.workflow_step] = run
+    return list(approving.values())
+
+
+def _is_verdict(run: Run) -> bool:
+    record = run.record if isinstance(run.record, Mapping) else None
+    return (
+        record is not None
+        and record.get("kind") == REVIEW_VERDICT_KIND
+        and run.status == "completed"
+        and bool(run.outcome)
+        and run.outcome != "error"
+    )
+
+
+#: Foreman's own steps, which never work on the branch as an agent does.
+_BUILTIN_PREFIX = "_builtin:"
+
+
+def is_branch_work(run: Run, reviewing_roles: frozenset[str] | set[str] = frozenset()) -> bool:
+    """True for a completed run of a step that works on the branch and gives no verdict.
+
+    An agent's step, whatever it did: a developer's or a planner's. Not a
+    review (its record is a verdict, or its role gave verdicts on the task),
+    and not one of Foreman's own steps (``_builtin:``), such as bringing the
+    branch up to date, which drops no approval.
+    """
+
+    if run.status != "completed" or (run.role_id or "").startswith(_BUILTIN_PREFIX):
+        return False
+    record = run.record if isinstance(run.record, Mapping) else None
+    if record is not None and record.get("kind") == REVIEW_VERDICT_KIND:
+        return False
+    return run.role_id not in reviewing_roles
+
+
+#: A collected finding's title when its text has no line that shows.
+FALLBACK_REVIEW_TITLE = "A review finding with no title"
 
 
 def review_items(run: Run) -> list[tuple[str, str]]:
-    """The S3 and S4 findings of a verdict: ``(severity, text)``, in the verdict's order."""
+    """The S3 and S4 findings of a verdict: ``(severity, text)``, in the verdict's order.
+
+    Every one of them, an empty one too: what it is titled is
+    ``review_title``'s, and one odd item never loses the others. Half of a
+    surrogate pair, from a verdict saved before text was cleaned as it came
+    in, is replaced here.
+    """
 
     fields = (run.record or {}).get("fields")
     entries = fields.get("findings") if isinstance(fields, Mapping) else None
@@ -548,17 +611,25 @@ def review_items(run: Run) -> list[tuple[str, str]]:
         if not isinstance(entry, Mapping):
             continue
         severity = str(entry.get("severity") or "").strip().upper()
-        text = str(entry.get("finding") or "").strip()
-        if severity in COLLECTED_SEVERITIES and has_visible(text):
-            items.append((severity, text))
+        if severity not in COLLECTED_SEVERITIES:
+            continue
+        text = entry.get("finding")
+        items.append((severity, without_lone_surrogates(str(text if text is not None else "")).strip()))
     return items
 
 
-_BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+_BULLET = re.compile(r"^\s*(?:[-*+•]|\d+[.)])(?:\s+|$)")
 
 
 def review_title(text: str) -> str:
-    """A collected finding's title: the first line of the review's text, cut to the limit."""
+    """A collected finding's title, cut to the limit.
 
-    first = next((line for line in text.splitlines() if has_visible(line)), text)
-    return cut_to_limit("title", one_line(_BULLET.sub("", first))) or ""
+    The first line that still shows once its bullet or number is taken off
+    (``- ``, ``* ``, ``1. ``); ``FALLBACK_REVIEW_TITLE`` when no line does.
+    """
+
+    for line in without_lone_surrogates(text or "").splitlines():
+        title = one_line(_BULLET.sub("", line, count=1))
+        if has_visible(title):
+            return cut_to_limit("title", title) or FALLBACK_REVIEW_TITLE
+    return FALLBACK_REVIEW_TITLE

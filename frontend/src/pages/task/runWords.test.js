@@ -90,8 +90,13 @@ describe("what a run recorded, in words", () => {
     expect(sayEntry(entry("engine.review_findings_collected", { count: 1, reported: 0, sighted: 1, findings: ["FOR-F4"] })).says).toBe(
       "Collected 1 finding from review, 1 seen before",
     );
-    expect(sayEntry(entry("engine.review_findings_failed", { error: "OperationalError: disk I/O error" }))).toEqual({
-      says: "Could not collect the findings from review. The merge stands.",
+    expect(
+      sayEntry(entry("engine.review_findings_collected", { count: 1, reported: 1, sighted: 0, findings: ["FOR-F4"], retried_by: "ada" })).says,
+    ).toBe("Collected 1 finding from review, retried by ada");
+    expect(
+      sayEntry(entry("engine.review_findings_failed", { error: "OperationalError: disk I/O error", retry: "foreman finding collect FOR-12" })),
+    ).toEqual({
+      says: "Could not collect the findings from review. The merge stands. To try again: foreman finding collect FOR-12",
       body: "OperationalError: disk I/O error",
       tone: "failed",
     });

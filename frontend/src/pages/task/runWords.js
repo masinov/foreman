@@ -294,11 +294,16 @@ export function sayEntry(entry) {
         says: join([
           `Collected ${plural(d.count, "finding")} from review`,
           d.sighted ? `${d.sighted} seen before` : "",
+          d.retried_by ? `retried by ${d.retried_by}` : "",
         ], ", "),
         body: (d.findings || []).join(", "),
       };
     case "engine.review_findings_failed":
-      return { says: "Could not collect the findings from review. The merge stands.", body: d.error || "", tone: "failed" };
+      return {
+        says: `Could not collect the findings from review. The merge stands. To try again: ${d.retry || "foreman finding collect <task>"}`,
+        body: d.error || "",
+        tone: "failed",
+      };
     case "signal.progress":
       return { says: "Reported progress", body: d.message || "", prose: true };
     case "signal.blocker":

@@ -144,12 +144,16 @@ checks the fields and their limits (title 300, path 500, detail and evidence
 the reason, and the step goes on. `SignalHandler._report_finding`
 (`foreman/engine/signals.py`) sends it through `report_finding` with the task,
 the run and the task branch's head; the run gets `engine.finding_reported` or
-`engine.finding_sighted`. The same path is reached from the task's worktree,
-the review sandbox and a resumed or retried step.
+`engine.finding_sighted`, written in the finding's own transaction (a kill
+keeps both or neither; the log line and the notice come after the commit,
+`RunRecords.announce`). The same path is reached from the task's worktree,
+the review sandbox and a resumed or retried step. Half of a surrogate pair in
+a signal (or a verdict) is replaced with U+FFFD as it is parsed
+(`foreman/domain/text.py`), so it can be stored.
 
 - *Paths.* `repo_relative_path` (`foreman/domain/findings.py`) makes an
   absolute path relative to the project's folder, or to the checkout it sits
-  in under the worktree root (a task's worktree, `sandbox-<key>`). A path
+  in under the worktree root (a task's worktree, `_sandbox-<key>`). A path
   outside the repository (elsewhere, `~`, climbing out with `..`) is not
   stored as a path; the detail keeps it. This applies to every surface.
 - *Seen again.* The signal's digest (task key, step, role and its fields) is
@@ -160,24 +164,50 @@ the review sandbox and a resumed or retried step.
 **A review, at the merge.** A trigger on `events` writes a waiting
 `review_collections` row (project, task key) with the task's first
 `engine.merge` since migration 42, in the merge event's transaction; merges
-before it are not collected and a task marked done by hand has none. Right
-after the merge step, `ReviewFindings.collect` (`foreman/engine/review_findings.py`)
-runs `collect_review_findings`: for each review step, the latest completed
-verdict before the merge stands (a later one supersedes an approval;
-failed runs are not verdicts), and where it approved its S3 and S4 findings
-are reported (`source = review`, the reviewer's role, its run and commit).
-Text past a limit is cut with a note. The findings and setting
-`collected_at` are one transaction, and setting it is conditional, so:
+before it are not collected, a task marked done by hand has none, and reviews
+after the first merge are never collected (once per task). Right after the
+merge step, `ReviewFindings.collect` (`foreman/engine/review_findings.py`)
+runs `collect_review_findings` (ADR-0045 section 2, rules 1 to 5 of
+2026-11-30):
 
-- a restart before or during the collecting leaves the row waiting, and the
-  engine's start (its maintenance pass) collects it;
+- *Which verdicts* (`collectable_verdicts`, rule 3). For each review step, its
+  last approving verdict, and only when it was recorded after the last
+  completed run of a step that works on the branch and gives no verdict
+  (develop, plan: an agent's step that is not a review). An approval from
+  before the work was redone is dropped, even when its step did not run again.
+  Foreman's own steps (bringing the branch up to date, tests, gates, the
+  merge) drop nothing; a work step that changed nothing still drops it.
+- *Every item.* Each S3 and S4 finding of those verdicts is reported
+  (`source = review`, the reviewer's role, its run and commit). Its title is
+  its first line that shows once a bullet or number is taken off, or "A review
+  finding with no title"; text past a limit is cut with a note; lone
+  surrogates are replaced. One odd item never loses the others.
+- *One write* (rule 4). The findings, setting `collected_at` (conditional) and
+  the Activity line `engine.review_findings_collected` are one transaction. A
+  merge with nothing to collect adds no line.
+
+So:
+
+- a restart or a kill before the commit leaves the row waiting, and the
+  engine's next start collects it, before retention runs (rule 5);
 - the merge step running again, a second merge, or a second collector find it
   collected and add nothing.
 
-A failure sets `failed_at` and `error`, records
-`engine.review_findings_failed` on the merge's run, and is not retried; the
-merge stands. Success records `engine.review_findings_collected` ("Collected
-3 findings from review").
+*A failure never touches the merge* (rule 1). Every read and write of the
+collecting is guarded; an error rolls it back, and `failed_at`, `error` and
+the line `engine.review_findings_failed` (with the command to retry) are
+written in one transaction. If that write fails too, the row stays waiting
+and the next start tries again. At a start, one task's error never stops the
+others or the rest of the maintenance pass. Until a row is collected,
+retention keeps the task's runs, whose verdicts it reads.
+
+*A person retries* (rule 2) a failed or waiting row with `foreman finding
+collect <task>` or `POST /api/v1/projects/{id}/findings/collect` with
+`{"task": "<key or id>", "requested_by": "<name>"}`. Only a person may: the
+engine, an agent, the manager, a proposal and a policy are refused. The row
+records who (`collected_by`; `failed_at` stays as history), the line says
+"retried by", and a collected row or a task with no merge to collect is
+refused, so nothing is collected twice.
 
 ## Commands
 
@@ -192,6 +222,7 @@ foreman finding decline <finding> --reason TEXT [--json]
 foreman finding duplicate <finding> --of <finding> [--json]
 foreman finding severity <finding> S1..S4 [--json]
 foreman finding undo <finding> [--json]
+foreman finding collect <task> [--project P] [--json]
 ```
 
 A finding is named by its id or its key; `--project` picks the project when

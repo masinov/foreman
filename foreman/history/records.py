@@ -205,7 +205,27 @@ class RunRecords:
     ) -> Event:
         """Record one event of a run of a task."""
 
-        event = Event(
+        event = self.run_event(run, event_type, payload, role_id=role_id, timestamp=timestamp)
+        return self._keep(event, step=run.workflow_step)
+
+    def run_event(
+        self,
+        run: Run,
+        event_type: str,
+        payload: dict[str, Any],
+        *,
+        role_id: str | None = None,
+        timestamp: str | None = None,
+    ) -> Event:
+        """An event of a run of a task, not yet saved.
+
+        For an event that must be written in the transaction of the change
+        it records (a finding, a collecting: ADR-0045 section 2, rule 4): the
+        caller saves it inside that transaction, then hands it to
+        ``announce`` once it has committed.
+        """
+
+        return Event(
             id=new_id("event"),
             run_id=run.id,
             task_id=run.task_id,
@@ -215,7 +235,6 @@ class RunRecords:
             role_id=role_id or run.role_id,
             payload=payload,
         )
-        return self._keep(event, step=run.workflow_step)
 
     def emit_sprint_event(
         self, sprint: Sprint, event_type: str, payload: dict[str, Any]
@@ -269,6 +288,15 @@ class RunRecords:
         """Save an event, write it to the process log and offer it to the notifier."""
 
         self.store.save_event(event)
+        return self.announce(event, step=step)
+
+    def announce(self, event: Event, *, step: str | None = None) -> Event:
+        """Write a saved event to the process log and offer it to the notifier.
+
+        Outside any transaction: what is logged and notified is what was
+        committed.
+        """
+
         # Mirror every persisted event to the process log so `foreman serve`,
         # which has no terminal, can be understood from its log alone. The
         # level comes from the event family: the narrative at INFO, the agent

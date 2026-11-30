@@ -104,6 +104,20 @@ def build(store: ForemanStore, tmp: str) -> None:
     _task(store, "running", "in_progress", OLD.format(8))
     run = _run(store, "running", "develop", "developer", OLD.format(8), cost=1.5, status="running")
     _event(store, run, "workflow.step_started", OLD.format(8), step="develop")
+    settle_review_collections(store)
+
+
+def settle_review_collections(store: ForemanStore, project_id: str = "p1") -> None:
+    """Mark each merge's review findings collected, as the merge step does.
+
+    Retention keeps a merged task's runs until they are (ADR-0045 section 2,
+    rule 2); these numbers are about retention after that.
+    """
+
+    for collection in store.waiting_review_collections(project_id):
+        store.mark_review_collected(
+            project_id, collection.task_key, at=collection.merged_at, reported=0, sighted=0
+        )
 
 
 def prune(store: ForemanStore, settings: dict[str, int]) -> None:

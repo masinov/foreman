@@ -14,9 +14,9 @@ new task: findings are never attached to a task somebody else wrote
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import uuid4
 
 from ..domain.findings import (
@@ -31,6 +31,7 @@ from ..domain.findings import (
     STATE_WORDS,
     UNDECIDED_STATES,
     Finding,
+    ReviewCollection,
     collectable_verdicts,
     criteria_for,
     cut_to_limit,
@@ -51,6 +52,13 @@ from .base import MutationBase, MutationError
 #: States a repeat is a sighting on whenever a match is in one (rule 4).
 _STANDING_STATES: frozenset[str] = frozenset({OPEN, OPEN_AGAIN, BEING_FIXED})
 
+#: Makes the Activity line of a collecting, from its row and what it made;
+#: None for no line.
+CollectionActivity = Callable[[ReviewCollection, "CollectedFindings"], Event | None]
+
+#: The role review findings are reported under, by the engine or a person's retry.
+_COLLECTOR_ROLE = "_builtin:merge"
+
 #: Surfaces that are never a person, whatever role they carry.
 _NOT_A_PERSON_VIA: frozenset[str] = frozenset({"engine", "policy"})
 
@@ -68,6 +76,8 @@ class ReportedFinding:
     came_back: Finding | None = None
     #: The same agent signal was recorded before (``signal_digest``): nothing new was written.
     already_seen: bool = False
+    #: The Activity line written with it, in its transaction (``activity``), if any.
+    activity: Event | None = None
 
 
 @dataclass(frozen=True)
@@ -76,6 +86,10 @@ class CollectedFindings:
 
     task_key: str
     results: tuple[ReportedFinding, ...]
+    #: The Activity line written with it, in its transaction, if any.
+    activity: Event | None = None
+    #: The person who retried it; None when the engine collected it at the merge.
+    retried_by: str | None = None
 
     @property
     def reported(self) -> int:
@@ -139,6 +153,7 @@ class FindingMutations(MutationBase):
         found_run_id: str | None = None,
         found_commit: str | None = None,
         signal_digest: str | None = None,
+        activity: Callable[[ReportedFinding], Event | None] | None = None,
     ) -> ReportedFinding:
         """Record a finding, or a sighting of one already there (ADR-0045 section 4).
 
@@ -161,6 +176,12 @@ class FindingMutations(MutationBase):
 
         ``found_task`` is the task it was found at, recorded by its key; a
         run given with it must be one of that task's.
+
+        ``activity`` makes the line a task's Activity shows for it (an agent's
+        report or sighting, ADR-0045 section 2, rule 4): it is saved in the
+        same transaction, so a kill cannot keep the finding without its line,
+        and a signal sent again after one finds both. It is not called for a
+        signal already recorded.
         """
 
         for name, value in (("title", title), ("path", path), ("detail", detail), ("evidence", evidence)):
@@ -219,7 +240,9 @@ class FindingMutations(MutationBase):
                         evidence=(evidence or "").strip() or None,
                         **found_at,
                     )
-                    return ReportedFinding(finding=repeated, sighting=True)
+                    return self._with_activity(
+                        ReportedFinding(finding=repeated, sighting=True), activity
+                    )
                 came_back = repeated
             now = self._now().isoformat()
             finding = self.store.save_finding(
@@ -254,7 +277,24 @@ class FindingMutations(MutationBase):
                 ),
                 **found_at,
             )
-        return ReportedFinding(finding=finding, came_back=came_back)
+            return self._with_activity(
+                ReportedFinding(finding=finding, came_back=came_back), activity
+            )
+
+    def _with_activity(
+        self,
+        reported: ReportedFinding,
+        activity: Callable[[ReportedFinding], Event | None] | None,
+    ) -> ReportedFinding:
+        """Save the Activity line of a report, inside the report's transaction."""
+
+        if activity is None:
+            return reported
+        event = activity(reported)
+        if event is None:
+            return reported
+        self.store.save_event(event)
+        return replace(reported, activity=event)
 
     def _repeated(self, project_id: str, key: str) -> tuple[Finding | None, bool]:
         """The finding an exact repeat lands on, and whether it is a sighting (rule 4).
@@ -328,26 +368,54 @@ class FindingMutations(MutationBase):
 
     # ── a review's findings, at the merge ────────────────────────────────
 
-    def collect_review_findings(self, project: Project, task_key: str) -> CollectedFindings | None:
+    def collect_review_findings(
+        self,
+        project: Project,
+        task_key: str,
+        *,
+        activity: CollectionActivity | None = None,
+        retry: bool = False,
+    ) -> CollectedFindings | None:
         """Make findings of a merged task's review, once (ADR-0045 section 2).
 
-        Collects only a task whose merge is waiting for it
-        (``review_collections``, written with the task's merge). For each
-        review step, the S3 and S4 findings of the verdict it stands on, when
-        that verdict approved (``collectable_verdicts``), each go through
-        ``report_finding``: an exact repeat is a sighting. Text longer than a
-        field's limit is cut, with a note, never refused. The findings and
-        the record that they were collected are one transaction, so a restart
-        part way leaves it waiting, and a second collector finds it done.
-        ``None`` when there is nothing waiting for the task.
+        Collects only a task whose merge left a ``review_collections`` row.
+        For each review step, the S3 and S4 findings of the approving
+        verdict that judged the work that merged (``collectable_verdicts``,
+        rule 3) each go through ``report_finding``: an exact repeat is a
+        sighting. Every item is collected: one with no line that shows is
+        titled ``FALLBACK_REVIEW_TITLE``, and text longer than a field's
+        limit is cut, with a note, never refused. The findings, the record
+        that they were collected and the Activity line ``activity`` makes
+        (rule 4) are one transaction, so a kill part way leaves it waiting,
+        and a second collector finds it done.
+
+        The engine (``retry`` False) collects a waiting row, and returns
+        ``None`` when there is none. A person's retry (``retry`` True, rule
+        2) collects a waiting or a failed one, and is refused for anyone but
+        a person, for a task with no such merge, and for a row already
+        collected: nothing collected is ever collected again. It records who
+        retried it.
         """
 
+        if retry:
+            self._require_person_to_collect()
         with self._one_transaction():
             collection = self.store.review_collection(project.id, task_key)
-            if collection is None or not collection.waiting:
+            if retry:
+                self._require_collectable(project, task_key, collection)
+            elif collection is None or not collection.waiting:
                 return None
+            assert collection is not None
             task = self.store.task_by_key(project.id, task_key)
             results: list[ReportedFinding] = []
+            # The findings are the review's, whoever collects them: a person's
+            # retry reports them as the merge step would, through the
+            # person's surface, and the row records who retried.
+            reporter = (
+                type(self)(self.store, via=self.via, actor=self.actor, role=_COLLECTOR_ROLE, now=self._now)
+                if retry
+                else self
+            )
             if task is not None:
                 runs = self.store.list_runs(task_id=task.id)
                 for run in collectable_verdicts(
@@ -355,11 +423,12 @@ class FindingMutations(MutationBase):
                 ):
                     for severity, text in review_items(run):
                         results.append(
-                            self.report_finding(
+                            reporter.report_finding(
                                 project,
                                 title=review_title(text),
                                 severity=severity,
-                                detail=cut_to_limit("detail", text),
+                                detail=cut_to_limit("detail", text)
+                                or "The review gave this finding no text.",
                                 evidence=cut_to_limit(
                                     "evidence",
                                     f"The {run.workflow_step} step's approving verdict "
@@ -372,23 +441,85 @@ class FindingMutations(MutationBase):
                                 found_commit=run.commit_sha,
                             )
                         )
-            collected = CollectedFindings(task_key=task_key, results=tuple(results))
+            retried_by = (self.actor or "person") if retry else None
+            collected = CollectedFindings(
+                task_key=task_key, results=tuple(results), retried_by=retried_by
+            )
             if not self.store.mark_review_collected(
                 project.id,
                 task_key,
                 at=self._now().isoformat(),
                 reported=collected.reported,
                 sighted=collected.sighted,
+                by=retried_by,
+                after_failure=retry,
             ):
                 raise MutationError(f"{task_key}'s review findings were already collected.")
+            if activity is not None:
+                event = activity(collection, collected)
+                if event is not None:
+                    self.store.save_event(event)
+                    collected = replace(collected, activity=event)
         return collected
 
-    def record_review_collection_failed(self, project: Project, task_key: str, error: str) -> bool:
-        """Record why a task's review findings could not be collected; it is not tried again."""
+    def record_review_collection_failed(
+        self,
+        project: Project,
+        task_key: str,
+        error: str,
+        *,
+        activity: Callable[[ReviewCollection], Event | None] | None = None,
+    ) -> Event | None:
+        """Record why a task's review findings could not be collected, with its Activity line.
 
-        return self.store.mark_review_collection_failed(
-            project.id, task_key, at=self._now().isoformat(), error=error
-        )
+        One transaction: the row is marked failed and the line written, or
+        neither (the row then stays waiting, and the next start tries again).
+        A row already collected or failed is left as it is, and nothing is
+        written. Returns the line written, if any. It is not tried again by
+        itself; a person retries it (``collect_review_findings`` with
+        ``retry``).
+        """
+
+        with self._one_transaction():
+            collection = self.store.review_collection(project.id, task_key)
+            if collection is None or not collection.waiting:
+                return None
+            if not self.store.mark_review_collection_failed(
+                project.id, task_key, at=self._now().isoformat(), error=error
+            ):
+                return None
+            event = activity(collection) if activity is not None else None
+            if event is not None:
+                self.store.save_event(event)
+        return event
+
+    def _require_person_to_collect(self) -> None:
+        if not self.acting_as_person():
+            who = self.actor or self.role
+            raise MutationError(
+                "Only a person may retry collecting a review's findings (ADR-0045 section 2); "
+                f"{who} ({self.role}, via {self.via}) may not."
+            )
+
+    def _require_collectable(
+        self, project: Project, task_key: str, collection: ReviewCollection | None
+    ) -> None:
+        """Refuse a retry with nothing to collect. Inside the transaction."""
+
+        if collection is None:
+            task = self.store.task_by_key(project.id, task_key)
+            if task is None:
+                raise MutationError(f"Unknown task: {task_key}")
+            raise MutationError(
+                f"{task_key} has no merge whose review findings are to be collected: "
+                "they are collected at a task's first merge (ADR-0045 section 2)."
+            )
+        if collection.collected:
+            who = f" by {collection.collected_by}" if collection.collected_by else ""
+            raise MutationError(
+                f"{task_key}'s review findings were already collected "
+                f"({collection.collected_at}{who}); they are never collected twice."
+            )
 
     # ── a person's decisions ─────────────────────────────────────────────
 

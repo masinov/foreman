@@ -12,8 +12,9 @@ import json
 import logging
 from collections.abc import Mapping
 
-from ..domain.models import TASK_TYPES, Project, Run, Task
+from ..domain.models import TASK_TYPES, Event, Project, Run, Task
 from ..mutations import Mutations, MutationError
+from ..mutations.findings import ReportedFinding
 from ..repo.git import GitError, head_sha
 from ..definitions.roles import RoleDefinition
 from ..store import ForemanStore
@@ -189,6 +190,25 @@ class SignalHandler:
         recorded as ``signal.rejected``; the step carries on either way.
         """
 
+        def activity(reported: ReportedFinding) -> Event | None:
+            finding = reported.finding
+            return self.records.run_event(
+                run,
+                "engine.finding_sighted" if reported.sighting else "engine.finding_reported",
+                {
+                    "finding_id": finding.id,
+                    "finding_key": finding.finding_key,
+                    "title": finding.title,
+                    "severity": finding.severity,
+                    "path": finding.path,
+                    **(
+                        {"came_back": reported.came_back.finding_key}
+                        if reported.came_back is not None
+                        else {}
+                    ),
+                },
+            )
+
         try:
             reported = Mutations(
                 self.store, via="engine", actor=f"agent:{role_id}", role=role_id
@@ -205,6 +225,9 @@ class SignalHandler:
                 found_run_id=run.id,
                 found_commit=self._branch_head(project, task),
                 signal_digest=_finding_digest(task, run, role_id, payload),
+                # Its Activity line is written in the finding's transaction
+                # (ADR-0045 section 2, rule 4): a kill keeps both or neither.
+                activity=activity,
             )
         except MutationError as exc:
             self._reject_finding(run, role_id, str(exc))
@@ -213,25 +236,11 @@ class SignalHandler:
             _LOGGER.exception("Could not record a finding of run %s", run.id)
             self._reject_finding(run, role_id, f"Could not be recorded: {exc}")
             return
-        if reported.already_seen:
-            return
-        finding = reported.finding
-        self.records.emit_event(
-            run,
-            "engine.finding_sighted" if reported.sighting else "engine.finding_reported",
-            {
-                "finding_id": finding.id,
-                "finding_key": finding.finding_key,
-                "title": finding.title,
-                "severity": finding.severity,
-                "path": finding.path,
-                **(
-                    {"came_back": reported.came_back.finding_key}
-                    if reported.came_back is not None
-                    else {}
-                ),
-            },
-        )
+        if reported.activity is not None:
+            try:
+                self.records.announce(reported.activity, step=run.workflow_step)
+            except Exception:  # noqa: BLE001 - the line is saved; only its log or notice is lost
+                _LOGGER.exception("Could not announce event %s", reported.activity.id)
 
     def _reject_finding(self, run: Run, role_id: str, reason: str) -> None:
         self.records.emit_event(
