@@ -284,7 +284,7 @@ class SprintService(Service):
                     "gate_policy": self._gate_policy(task, gates),
                     # What a row's Approve names: the branch's head or the plan.
                     "gate_version": self._gate_version(task, project, gates),
-                    "blocked_kind": blocked_kind(task, gates),
+                    "blocked_kind": blocked_kind(task, gates, self.store),
                     "executor_overrides": task.executor_overrides,
                     "source": task_source(task),
                     "checks": _serialize_task_checks(task.completion_evidence),

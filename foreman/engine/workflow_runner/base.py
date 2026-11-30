@@ -783,6 +783,8 @@ class WorkflowRunnerBase:
             # Choose the route before anything is charged or saved: a route on
             # change facts reads git, and a failure there must leave the step
             # that finished as finished (unblocking resumes at the route).
+            # A label added while the step ran is the route's to see.
+            self.tasks.adopt_edits(current_task)
             try:
                 route = resolve_route(
                     workflow, project, current_task, current_step, f"completion:{outcome}", store=self.store

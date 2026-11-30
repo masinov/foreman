@@ -437,7 +437,7 @@ class GateMutations(MutationBase):
             )
         project = self.store.get_project(task.project_id)
         gates = resolve_gate_steps(self.store, project)
-        if blocked_kind(task, gates) == "gate":
+        if blocked_kind(task, gates, self.store) == "gate":
             return self.decide_gate(task, "deny", clean).task
         unblocked = self.unblock_task(task)
         self.record_guidance(unblocked, clean)
