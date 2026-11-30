@@ -357,6 +357,22 @@ def handle_finding_undo(args: argparse.Namespace) -> int:
     )
 
 
+def _collection_of_deleted_task(
+    store: ForemanStore, ref: str, project_id: str | None
+) -> tuple[str, str] | None:
+    """``(project id, task key)`` when ``ref`` is the key of a deleted task whose collection row stays.
+
+    A collection's row outlives its task, so a failed one can still be
+    retried. ``None`` when a task has the reference, or no row names it in
+    exactly one project (the project is then asked for).
+    """
+
+    if store.get_task(ref) is not None or store.find_tasks_by_key(ref, project_id=project_id):
+        return None
+    rows = [row for row in store.review_collections_by_key(ref.strip()) if project_id in (None, row.project_id)]
+    return (rows[0].project_id, rows[0].task_key) if len(rows) == 1 else None
+
+
 def handle_finding_collect(args: argparse.Namespace) -> int:
     """Handle ``foreman finding collect``: retry collecting a merged task's review findings."""
 
@@ -365,15 +381,19 @@ def handle_finding_collect(args: argparse.Namespace) -> int:
         return 1
     with ForemanStore(db_path) as store:
         store.initialize()
-        task = resolve_task_or_print(store, args.task, project_id=args.project)
-        if task is None:
-            return 1
-        project = store.get_project(task.project_id)
+        located = _collection_of_deleted_task(store, args.task, args.project)
+        if located is None:
+            task = resolve_task_or_print(store, args.task, project_id=args.project)
+            if task is None:
+                return 1
+            located = (task.project_id, task.task_key)
+        project_id, task_key = located
+        project = store.get_project(project_id)
         if project is None:
-            print(f"Project not found: {task.project_id}", file=sys.stderr)
+            print(f"Project not found: {project_id}", file=sys.stderr)
             return 1
         try:
-            payload = retry_review_collection(store, project, task.task_key, cli_mutations(store))
+            payload = retry_review_collection(store, project, task_key, cli_mutations(store))
         except MutationError as exc:
             print(str(exc), file=sys.stderr)
             return 1

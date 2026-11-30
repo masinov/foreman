@@ -477,10 +477,18 @@ class FindingService(Service):
         """A person retries collecting a merged task's review findings, once."""
 
         project = self._require_project(project_id)
-        found = self._task_in(project_id, task)
+        try:
+            found = self._task_in(project_id, task)
+            task_key = found.task_key
+        except NotFoundError:
+            # A collection's row outlives its task: a deleted task's key is
+            # accepted when a row exists for it.
+            if self.store.review_collection(project_id, task.strip()) is None:
+                raise
+            task_key = task.strip()
         try:
             return retry_review_collection(
-                self.store, project, found.task_key, self._mutations(requested_by)
+                self.store, project, task_key, self._mutations(requested_by)
             )
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc

@@ -49,8 +49,7 @@ from ..domain.findings import (
     too_long,
 )
 from ..domain.models import Event, Project, Task
-from ..repo.worktrees import WorktreeError, checkout_folders, is_project_checkout
-from ..store import derive_task_key_prefix
+from ..repo.worktrees import CheckoutFolders, WorktreeError, checkout_folders, is_project_checkout
 from .base import MutationBase, MutationError
 
 #: States a repeat is a sighting on whenever a match is in one (rule 4).
@@ -317,6 +316,9 @@ class FindingMutations(MutationBase):
         written = one_line(path)
         if not written:
             return None, None
+        relative_text = written.replace("\\", "/")
+        if not (relative_text.startswith(("/", "~")) or re.match(r"^[A-Za-z]:/", relative_text)):
+            return self._where_relative(project, path)
         try:
             folders = checkout_folders(project)
         except WorktreeError as exc:
@@ -324,10 +326,7 @@ class FindingMutations(MutationBase):
                 "Reported path, not checked because the project's settings do not "
                 f"validate ({one_line(str(exc))[:300]}): {written}"
             )
-        checkout = None
-        if folders.shared:
-            def checkout(name: str) -> bool:
-                return is_project_checkout(project, name, is_task_slug=lambda slug: self._is_task_slug(project, slug))
+        checkout = self._checkout_test(project, folders)
 
         clean, inside = repo_relative_path(
             path, repo=folders.repo, worktree_root=folders.roots, checkout=checkout
@@ -336,7 +335,10 @@ class FindingMutations(MutationBase):
             # Written through a symlink the configured folders do not name
             # (a root configured as its real path, written through a link):
             # the path as resolved, as far as it still exists.
-            resolved = os.path.realpath(re.sub(r"/{2,}", "/", written))
+            try:
+                resolved = os.path.realpath(re.sub(r"/{2,}", "/", written))
+            except (OSError, ValueError):
+                resolved = written
             if resolved != written:
                 clean, inside = repo_relative_path(
                     resolved, repo=folders.repo, worktree_root=folders.roots, checkout=checkout
@@ -345,18 +347,60 @@ class FindingMutations(MutationBase):
             return clean, None
         return None, f"Reported path, outside the repository: {written}"
 
-    def _is_task_slug(self, project: Project, slug: str) -> bool:
-        """True when ``slug`` names a worktree of one of the project's tasks, made now or before.
+    def _where_relative(self, project: Project, path: str | None) -> tuple[str | None, str | None]:
+        """A relative path as stored: it reads no settings to be kept.
 
-        A task key of the project's prefix (``FOR-12``) or a task of the
-        project with that key; a task deleted since is still known by its
-        prefix.
+        It is relative to the checkout it was written in, so it is stored as
+        written, normalised. When the settings validate, one that goes
+        through the project's worktree root (``.foreman/worktrees/<key>/``)
+        is stored relative to that worktree. One that climbs out of its
+        folder is outside the repository.
         """
 
-        prefix = (project.task_key_prefix or "").strip() or derive_task_key_prefix(project.name)
-        if re.fullmatch(rf"{re.escape(prefix)}-\d+", slug):
-            return True
-        return self.store.task_by_key(project.id, slug) is not None
+        clean, inside = repo_relative_path(path, repo=())
+        if not inside:
+            return None, f"Reported path, outside the repository: {one_line(path)}"
+        try:
+            folders = checkout_folders(project)
+            absolute = f"{folders.repo[0]}/{clean}"
+            through, within = repo_relative_path(
+                absolute,
+                repo=folders.repo,
+                worktree_root=folders.roots,
+                checkout=self._checkout_test(project, folders),
+            )
+        except (WorktreeError, OSError, ValueError):
+            return clean, None
+        return (through, None) if within and through else (clean, None)
+
+    def _checkout_test(self, project: Project, folders: CheckoutFolders) -> Callable[[str], bool] | None:
+        """Whether a folder under a shared worktree root is the project's: an error says it is not."""
+
+        if not folders.shared:
+            return None
+
+        def checkout(name: str) -> bool:
+            try:
+                return is_project_checkout(
+                    project, name, is_task_slug=lambda slug: self._is_task_slug(project, slug)
+                )
+            except Exception:  # noqa: BLE001 - a path that cannot be checked is outside
+                return False
+
+        return checkout
+
+    def _is_task_slug(self, project: Project, slug: str) -> bool:
+        """True when ``slug`` is the key of one of the project's tasks, or a key in its merges.
+
+        A task deleted since is still known by its merge (``task_merges``).
+        Another project that derives the same key prefix is not matched by
+        the prefix: only a key this project has.
+        """
+
+        return (
+            self.store.task_by_key(project.id, slug) is not None
+            or bool(self.store.task_merges(project.id, slug))
+        )
 
     def _with_activity(
         self,
