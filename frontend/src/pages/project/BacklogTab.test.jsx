@@ -48,7 +48,7 @@ describe("the backlog tab", () => {
     expect(within(rows[1]).getByRole("link", { name: ACCEPTED[0].title })).toHaveAttribute("href", "/dashboard/tasks/task-a");
     expect(within(rows[1]).getByText(/carried from Sprint 56: engine truthfulness/)).toBeInTheDocument();
     expect(within(rows[2]).getByText(/ada via github/)).toBeInTheDocument();
-    expect(within(rows[3]).getByText("feature")).toBeInTheDocument();
+    expect(within(rows[3]).getByText("Feature")).toBeInTheDocument();
     for (const row of rows) expect(within(row).getByRole("button", { name: /^Decline / })).toBeInTheDocument();
   });
 
@@ -101,6 +101,10 @@ describe("accepting and declining a request", () => {
     };
 
     fireEvent.click(within(requestsSection()).getByRole("button", { name: `${button} ${FILED.title}` }));
+    if (button === "Decline") {
+      const dialog = screen.getByRole("dialog", { name: "Decline this task" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Decline task" }));
+    }
     expect(await screen.findByText(sentence)).toBeInTheDocument();
     expect(calls(fetchImpl, "POST", `/api/v1/tasks/task-filed/${endpoint}`)).toHaveLength(1);
     await waitFor(() => expect(screen.queryByRole("region", { name: /^Requests/ })).toBeNull());
@@ -113,6 +117,8 @@ describe("accepting and declining a request", () => {
     routes["POST /api/v1/tasks/task-a/decline"] = { id: "task-a" };
     const { fetchImpl } = await renderBacklog(routes);
     fireEvent.click(within(backlogSection()).getByRole("button", { name: `Decline ${ACCEPTED[0].title}` }));
+    const dialog = screen.getByRole("dialog", { name: "Decline this task" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Decline task" }));
     expect(await screen.findByText(`Declined ${ACCEPTED[0].title}.`)).toBeInTheDocument();
     expect(calls(fetchImpl, "POST", "/api/v1/tasks/task-a/decline")).toHaveLength(1);
   });

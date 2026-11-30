@@ -90,8 +90,10 @@ export function TaskLayout({ taskId, children }) {
 
   const current = task.data;
 
-  function deleted() {
-    navigate(current.in_backlog ? paths.projectBacklog(current.project_id) : paths.sprint(current.sprint_id));
+  function deleted(sentence) {
+    if (sentence) show(sentence);
+    const dest = current.in_backlog || !current.sprint_id ? paths.projectBacklog(current.project_id) : paths.sprint(current.sprint_id);
+    navigate(dest);
   }
 
   return (

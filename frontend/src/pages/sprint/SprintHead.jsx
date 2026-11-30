@@ -14,6 +14,7 @@ import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { formatDay, shortSha } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
+import { useToast } from "../../ui/Toast";
 import { useLinesBeside } from "../../ui/useLinesBeside";
 import { TaskCounts } from "../shared/TaskCounts";
 import { ReasonDialog } from "../shared/ReasonDialog";
@@ -23,9 +24,25 @@ import { EditSprintDialog } from "./EditSprintDialog";
 
 // The one state change that applies to a sprint now.
 const STATE_ACTIONS = {
-  [SPRINT_STATUSES.planned]: { label: "Start sprint", doing: "Starting…", target: SPRINT_STATUSES.active },
-  [SPRINT_STATUSES.active]: { label: "Finish sprint", doing: "Finishing…", target: SPRINT_STATUSES.completed },
-  [SPRINT_STATUSES.completed]: { label: "Reopen sprint", doing: "Reopening…", target: SPRINT_STATUSES.active },
+  [SPRINT_STATUSES.planned]: {
+    label: "Start sprint",
+    doing: "Starting…",
+    target: SPRINT_STATUSES.active,
+    done: "Started the sprint.",
+  },
+  [SPRINT_STATUSES.active]: {
+    label: "Finish sprint",
+    doing: "Finishing…",
+    target: SPRINT_STATUSES.completed,
+    confirm: true,
+    done: "Finished the sprint.",
+  },
+  [SPRINT_STATUSES.completed]: {
+    label: "Reopen sprint",
+    doing: "Reopening…",
+    target: SPRINT_STATUSES.active,
+    done: "Reopened the sprint.",
+  },
 };
 
 /**
@@ -43,6 +60,7 @@ export const SPRINT_ACTIONS = {
     required: true,
     confirm: "Block sprint",
     doing: "Blocking…",
+    done: "Blocked the sprint.",
     run: (client, sprint, reason) => blockSprint(client, sprint.id, reason),
   },
   plan: {
@@ -52,6 +70,7 @@ export const SPRINT_ACTIONS = {
       "The manager reads the sprint's goal, the spec and the repository, and proposes the tasks that reach the goal. The proposal appears in the manager's side bar. Who confirms it is this project's \u201cApprove plans\u201d setting.",
     confirm: "Ask the manager",
     doing: "Asking…",
+    done: "Asked the manager to plan this sprint.",
     run: async (client, sprint) => askManager(planSprintRequest(sprint)),
   },
   cancel: {
@@ -61,6 +80,8 @@ export const SPRINT_ACTIONS = {
       "The sprint is closed as cancelled and nothing in it runs again. Its tasks and their history stay. It cannot be reopened.",
     confirm: "Cancel sprint",
     doing: "Cancelling…",
+    danger: true,
+    done: "Cancelled the sprint.",
     run: (client, sprint) => transitionSprint(client, sprint.id, SPRINT_STATUSES.cancelled),
   },
   delete: {
@@ -69,6 +90,8 @@ export const SPRINT_ACTIONS = {
     effect: "The sprint, its tasks, their runs and their history are deleted. This cannot be undone.",
     confirm: "Delete sprint",
     doing: "Deleting…",
+    danger: true,
+    done: "Deleted the sprint.",
     run: (client, sprint) => deleteSprint(client, sprint.id),
   },
 };
@@ -76,8 +99,11 @@ export const SPRINT_ACTIONS = {
 export function sprintActionsFor(sprint) {
   const open = sprint.status === SPRINT_STATUSES.planned || sprint.status === SPRINT_STATUSES.active;
   if (!open) return ["delete"];
-  // A blocked sprint is unblocked beside its title, not from More.
-  const block = sprint.block ? [] : ["block"];
+  // A blocked sprint is unblocked beside its title, not from More; a workspace-blocked
+  // or ready-to-finish sprint cannot be blocked here either.
+  const blocked = Boolean(sprint.block) || sprint.work?.state === "blocked";
+  const ready = sprint.status === SPRINT_STATUSES.active && (sprint.ready_to_finish || sprint.work?.state === "ready_to_finish");
+  const block = blocked || ready ? [] : ["block"];
   // Planning starts from the goal: a sprint without one has nothing to plan from.
   return (sprint.goal || "").trim() ? ["plan", ...block, "cancel", "delete"] : [...block, "cancel", "delete"];
 }
@@ -136,7 +162,9 @@ function stateSentence(sprint) {
  */
 export function SprintHead({ sprint, onChanged }) {
   const client = useApiClient();
+  const { show } = useToast();
   const [editing, setEditing] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState(null);
   const action = STATE_ACTIONS[sprint.status] ?? null;
@@ -146,12 +174,19 @@ export function SprintHead({ sprint, onChanged }) {
   // The goal shows as much as fits beside the Details, then "Show all".
   const goalColumn = useRef(null);
   const detailsColumn = useRef(null);
+  const blocked = Boolean(sprint.block) || sprint.work?.state === "blocked";
 
   async function changeState() {
+    if (action?.confirm) {
+      setRefusal(null);
+      setFinishing(true);
+      return;
+    }
     setPending(true);
     setRefusal(null);
     try {
       await transitionSprint(client, sprint.id, action.target);
+      if (action?.done) show(action.done);
       onChanged();
     } catch (error) {
       setRefusal(errorSentence(error));
@@ -195,7 +230,11 @@ export function SprintHead({ sprint, onChanged }) {
           ) : null}
           <Button onClick={() => setEditing(true)}>Edit</Button>
           {action ? (
-            <Button disabled={pending} onClick={changeState}>
+            <Button
+              disabled={pending || (sprint.status === SPRINT_STATUSES.planned && blocked)}
+              title={sprint.status === SPRINT_STATUSES.planned && blocked ? "Unblock before starting this sprint." : undefined}
+              onClick={changeState}
+            >
               {pending ? action.doing : action.label}
             </Button>
           ) : null}
@@ -207,11 +246,34 @@ export function SprintHead({ sprint, onChanged }) {
             items={sprintActionsFor(sprint).map((name) => ({
               key: name,
               label: SPRINT_ACTIONS[name].label,
-              onSelect: () => setChosen(name),
+              danger: Boolean(SPRINT_ACTIONS[name].danger),
+              divider: name === "cancel" || (name === "delete" && !sprintActionsFor(sprint).includes("cancel")),
+              onSelect: () => {
+                setRefusal(null);
+                setChosen(name);
+              },
             }))}
           />
         </div>
       </div>
+      <ReasonDialog
+        open={finishing}
+        title="Finish this sprint"
+        effect={
+          sprint.ready_to_finish
+            ? "Closes the sprint, writes its checkpoint and sprint copies, and tags the repository."
+            : "Closes the sprint, writes its checkpoint and sprint copies, and tags the repository. Unresolved tasks prevent finishing."
+        }
+        confirm="Finish sprint"
+        doing="Finishing…"
+        run={() => transitionSprint(client, sprint.id, SPRINT_STATUSES.completed)}
+        onClose={() => setFinishing(false)}
+        onDone={() => {
+          setFinishing(false);
+          show("Finished the sprint.");
+          onChanged();
+        }}
+      />
       <ReasonDialog
         open={Boolean(more)}
         title={more?.title}
@@ -219,13 +281,16 @@ export function SprintHead({ sprint, onChanged }) {
         ask={more?.ask}
         hint={more?.hint}
         required={Boolean(more?.required)}
+        danger={Boolean(more?.danger)}
         confirm={more?.confirm}
         doing={more?.doing}
         run={(text) => more.run(client, sprint, text)}
         onClose={() => setChosen(null)}
         onDone={() => {
           const name = chosen;
+          const done = SPRINT_ACTIONS[name]?.done;
           setChosen(null);
+          if (done) show(done);
           // A deleted sprint has no page; go to the project it was in.
           if (name === "delete") navigate(paths.project(sprint.project_id));
           else onChanged();
@@ -265,6 +330,7 @@ export function SprintHead({ sprint, onChanged }) {
         onClose={() => setEditing(false)}
         onSaved={() => {
           setEditing(false);
+          show("Saved.");
           onChanged();
         }}
       />
