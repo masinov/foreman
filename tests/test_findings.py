@@ -964,6 +964,9 @@ class RetentionAndOutcomesTests(ReviewCase):
         merge = self.run_(self.store, "t1", "merge", "_builtin:merge", OLD.format(8))
         self.event(self.store, merge, "workflow.step_started", OLD.format(8), step="merge")
         self.event(self.store, merge, "engine.merge", OLD.format(9), sha="abc")
+        from outcomes_scenario import settle_review_collections
+
+        settle_review_collections(self.store)
 
     def _retention(self) -> None:
         from foreman.engine.retention import Retention
