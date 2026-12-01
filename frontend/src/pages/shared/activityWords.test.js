@@ -1,5 +1,5 @@
 import { stepRows } from "../task/taskWords";
-import { FOREMAN, modelSourceWords, runBy, runResult, runRole, stepOutcome, testCountWords, whoWord } from "./activityWords";
+import { FOREMAN, modelSourceWords, runBy, runResult, runRole, stepEvent, stepOutcome, testCountWords, whoWord } from "./activityWords";
 
 // A run as the task's own record has it (`workflow_step`, `agent_backend`).
 const run = (fields) => ({ status: "completed", agent_backend: "claude_code", model: "sonnet-5-5", ...fields });
@@ -214,5 +214,27 @@ describe("a step moving up its role's models", () => {
     expect(modelSourceWords({ source: "ladder", moves_up: 1 })).toMatch(/moved up the role's models/);
     expect(modelSourceWords({ source: "ladder", moves_up: 0 })).toMatch(/first model/);
     expect(modelSourceWords({ source: "role" })).toBe("set by the role");
+  });
+});
+
+describe("sprint activity events", () => {
+  it("matches ActivityTab wording for auto-approved gates and test counts", () => {
+    const autoGate = {
+      source: "run",
+      role_id: "_builtin:human_gate",
+      agent_backend: "builtin",
+      outcome: "approve",
+      outcome_detail: "Auto-approved by policy.",
+    };
+    expect(stepEvent(autoGate)).toEqual({ tone: "idle", word: "Approved by setting", why: "By the project setting" });
+
+    const passedTests = {
+      source: "run",
+      role_id: "_builtin:run_tests",
+      agent_backend: "builtin",
+      outcome: "success",
+      tests: { tests: 1599, passed: 1599, failed: 0, skipped: 0 },
+    };
+    expect(stepEvent(passedTests)).toMatchObject({ tone: "passed", word: "Tests passed · 1,599 tests" });
   });
 });

@@ -565,4 +565,22 @@ describe("Editing a workflow's steps", () => {
     expect(sent(fetchImpl, "PUT")[0].url).toBe(`${WORKFLOW_URL}/careful_development`);
     expect(sent(fetchImpl, "PUT")[0].body.copy_of).toBe("development");
   });
+
+  it("shows definitions load failures and lets users edit inactive project workflows", async () => {
+    const failedRoutes = settingsRoutes();
+    failedRoutes[DEFINITIONS_URL] = reply(500, { error: "Could not read definitions." });
+    renderApp(WORKFLOW, createFakeFetch(failedRoutes));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not read definitions.");
+
+    const routes = settingsRoutes();
+    const payload = definitionsPayload();
+    payload.workflows = payload.workflows.map((wf) => (wf.id === "light" ? { ...wf, origin: "own" } : wf));
+    routes[DEFINITIONS_URL] = payload;
+    renderApp(WORKFLOW, createFakeFetch(routes));
+    const others = await screen.findByRole("region", { name: "Other workflows" });
+    expect(others).toHaveTextContent("Light Review");
+    expect(others).toHaveTextContent("this project's own");
+    fireEvent.click(within(others).getByRole("button", { name: "Edit workflow Light Review" }));
+    expect(await screen.findByRole("dialog", { name: "Light Review" })).toBeInTheDocument();
+  });
 });

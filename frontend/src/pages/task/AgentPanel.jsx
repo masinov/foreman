@@ -14,7 +14,10 @@ import { Spend } from "../../ui/Spend";
 import { stageOf } from "../sprint/taskStage";
 import { narrate } from "./runWords";
 import { RunLine, withDays } from "./RunStory";
-import { runBy, runResult, runTook } from "../shared/activityWords";
+import { runRole, runTook, stepOutcome } from "../shared/activityWords";
+import { useProjectEngine } from "../shared/useProjectEngine";
+import { DeveloperReport, developerReport } from "./DeveloperReport";
+import { ReviewVerdict, reviewVerdict } from "./ReviewVerdict";
 import { agentAtWork, noteState, TellAgent } from "./TellAgent";
 import { useTaskPulse } from "./useTaskPulse";
 
@@ -67,15 +70,22 @@ function StepStory({ run, pulse }) {
   if (!output.data) return <p className="manager__quiet">Reading what it did.</p>;
   const told = output.data.transcript.filter((entry) => !SAID_ELSEWHERE.has(entry.kind));
   const lines = withDays(narrate(told), run.started_at);
-  if (lines.length === 0) {
+  const hasReport = Boolean(developerReport(run.record) || reviewVerdict(run.record));
+  if (!hasReport && lines.length === 0) {
     return run.status === "running" ? <p className="manager__quiet">Nothing to read yet.</p> : null;
   }
   return (
-    <ol className="run-story agent__story" aria-label={`What ${humanize(run.step).toLowerCase()} did`}>
-      {lines.map((line, index) => (
-        <RunLine key={index} line={line} />
-      ))}
-    </ol>
+    <>
+      <DeveloperReport record={run.record} />
+      <ReviewVerdict record={run.record} confirmed={output.data.confirmed_commands ?? []} />
+      {lines.length ? (
+        <ol className="run-story agent__story" aria-label={`What ${humanize(run.step).toLowerCase()} did`}>
+          {lines.map((line, index) => (
+            <RunLine key={index} line={line} />
+          ))}
+        </ol>
+      ) : null}
+    </>
   );
 }
 
@@ -84,10 +94,11 @@ function StepStory({ run, pulse }) {
  * it ended, who did it, how long it took and what it cost, and under it, when
  * open, what was said and done.
  */
-function Step({ run, task, open, pulse, onToggle }) {
+function Step({ run, previous, task, open, pulse, onToggle }) {
   const bodyId = useId();
-  const result = runResult(run);
-  const facts = [runBy(run, task), runTook(run)].filter(Boolean);
+  const result = stepOutcome(run, previous);
+  const by = runRole(run, task);
+  const took = runTook(run);
   const spend = run.cost_usd ? <Spend amount={run.cost_usd} where="row" /> : null;
   return (
     <li className="agent__step">
@@ -95,8 +106,10 @@ function Step({ run, task, open, pulse, onToggle }) {
         <span className="agent__step-name">{humanize(run.step)}</span>
         <span className={`agent__step-result tone-${result.tone}`}>{result.word}</span>
         <span className="agent__step-facts">
-          {facts.join(" · ")}
-          {spend ? (facts.length ? " · " : "") : null}
+          {by.text ? <span title={by.title || undefined}>{by.text}</span> : null}
+          {by.text && took ? " · " : null}
+          {took || null}
+          {spend ? (by.text || took ? " · " : "") : null}
           {spend}
         </span>
       </button>
@@ -138,6 +151,7 @@ const moment = (entry) => String(entry.note ? entry.note.recorded_at : entry.run
 export function AgentPanel({ task, onClose }) {
   const headingId = useId();
   const overlay = useOverlay();
+  const engine = useProjectEngine(task?.project_id);
   const { refresh } = useDataRefresh();
   const taskId = task?.id ?? null;
   const runs = useResource(
@@ -162,6 +176,7 @@ export function AgentPanel({ task, onClose }) {
     return [...steps, ...said].sort((a, b) => moment(a).localeCompare(moment(b)));
   }, [runs.data, task]);
   const steps = entries.filter((entry) => entry.run).map((entry) => entry.run);
+  const previousById = new Map(steps.map((run, index) => [run.id, index > 0 ? steps[index - 1] : null]));
   const inProgress = steps.find((run) => run.status === "running") ?? null;
   const atWork = steps.find(agentAtWork) ?? null;
   const shown = inProgress ?? [...steps].reverse().find((run) => run.role_id !== HUMAN_GATE) ?? steps[steps.length - 1] ?? null;
@@ -233,7 +248,7 @@ export function AgentPanel({ task, onClose }) {
         {task ? <span className="manager__project">{task.task_key || task.title}</span> : null}
         {task ? (
           <span className="manager__where">
-            {inProgress ? `${humanize(inProgress.step)} is running` : stageOf(task).word}
+            {inProgress ? `${humanize(inProgress.step)} is running` : stageOf(task, engine).word}
           </span>
         ) : null}
         <Button variant="quiet" inRow className="manager__close" onClick={onClose}>
@@ -265,6 +280,7 @@ export function AgentPanel({ task, onClose }) {
                 <Step
                   key={entry.run.id}
                   run={entry.run}
+                  previous={previousById.get(entry.run.id) ?? null}
                   task={task}
                   open={isOpen(entry.run)}
                   pulse={entry.run === inProgress ? pulse : 0}

@@ -2411,4 +2411,42 @@ describe("The agent's side bar", () => {
     fireEvent.click(within(box).getByRole("button", { name: "Save for next step" }));
     expect(await within(box).findByRole("alert")).toHaveTextContent("Task cannot accept guidance.");
   });
+
+  it("uses Activity vocabulary, role names, and inline developer reports inside open steps", async () => {
+    const devRecord = {
+      kind: "developer_report",
+      fields: {
+        summary: "Updated parser.",
+        criteria: [{ criterion: "Handles empty lines", verification: "Ran `vitest`", verified: true }],
+      },
+    };
+    const runs = [
+      runItem("run-9", "develop", {
+        started_at: on("11-12"),
+        finished_at: on("11-12"),
+        status: "completed",
+        outcome: "done",
+        commit_sha: COMMIT,
+        record: devRecord,
+      }),
+      runItem("run-8", "test", {
+        role_id: "_builtin:run_tests",
+        backend: "builtin",
+        model: null,
+        status: "completed",
+        outcome: "success",
+        tests: { tests: 42, passed: 42, failed: 0, skipped: 0 },
+      }),
+    ];
+    const { panel } = await open(runs, { status: "in_progress", blocked_kind: null });
+    const testHead = within(panel).getByRole("button", { name: /^Test/ });
+    expect(testHead).toHaveTextContent("Passed · 42 tests");
+    expect(testHead).toHaveTextContent("Foreman");
+    const devHead = within(panel).getByRole("button", { name: /^Develop/ });
+    expect(devHead).toHaveTextContent("Committed");
+    expect(devHead).toHaveTextContent("Developer");
+    const report = await within(panel).findByRole("region", { name: "Developer's report" });
+    expect(report).toHaveTextContent("Updated parser.");
+    expect(report).toHaveTextContent("Handles empty lines");
+  });
 });

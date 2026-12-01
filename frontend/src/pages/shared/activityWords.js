@@ -340,12 +340,16 @@ export function stepEvent(item) {
   const why = result.note;
   const as = (word) => ({ tone: result.tone, word, why });
   if (role === TESTS) {
-    if (outcome === "success") return as("Tests passed");
-    if (BAD.has(outcome)) return as("Tests failed");
+    const counted = testCountWords(item.tests);
+    if (outcome === "success") return as(counted ? `Tests passed · ${counted}` : "Tests passed");
+    if (BAD.has(outcome)) return as(counted ? `Tests failed · ${counted}` : "Tests failed");
   }
   if (REVIEWER.test(role) || REVIEWER.test(step)) {
     if (BAD.has(outcome) || item.status === "failed") return as("Review failed");
     return as(result.word);
+  }
+  if (role === HUMAN_GATE && backendOf(item) !== "human" && outcome === "approve") {
+    return { tone: "idle", word: "Approved by setting", why };
   }
   if (role === MERGE || role === HUMAN_GATE || role === ORCHESTRATOR) return as(result.word);
   if (outcome === "done") {

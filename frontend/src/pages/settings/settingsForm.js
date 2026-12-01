@@ -26,9 +26,9 @@ function minutes(factor) {
   };
 }
 
-function whole({ required = false, positive = false } = {}) {
+function whole({ required = false, positive = false, zeroIsEmpty = false } = {}) {
   return {
-    read: (value) => (value === null || value === undefined ? "" : String(value)),
+    read: (value) => (value === null || value === undefined || (zeroIsEmpty && value <= 0) ? "" : String(value)),
     write: (text, { empty }) => {
       const trimmed = String(text).trim();
       if (!trimmed) return required ? { error: "Enter a whole number." } : { value: empty };
@@ -84,7 +84,7 @@ export const CODECS = {
   cost_limit_per_sprint_usd: money,
   time_limit_per_task_ms: minutes(60000),
   max_step_visits: { ...whole({ required: true, positive: true }) },
-  max_live_worktrees: { ...whole(), empty: 0 },
+  max_live_worktrees: { ...whole({ zeroIsEmpty: true }), empty: 0 },
   default_model: text,
   meta_agent_model: text,
   test_command: { ...text, required: "Name the command that runs the tests; without one the test step fails." },
