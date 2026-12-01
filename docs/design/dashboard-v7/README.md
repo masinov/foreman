@@ -49,7 +49,10 @@ Workspace / Project / Sprint / Task.
   (General and Workflow) are pages of their own, each with a breadcrumb step,
   reached from two buttons in the project's title row. (Revised 2026-11-13;
   `03-project-backlog.html` still draws the backlog as a tab and is kept for
-  its content, not its placement.)
+  its content, not its placement. Backlog tables also show each task's monospace
+  `Key` column alongside its title, and the sprint page's wide "Add from
+  backlog" picker shows task keys with search and `Load more` without `Show
+  fewer`, owner 2026-12-01.)
 - **Sprint** has its goal (four lines, then "Show all") beside its
   details (state, tasks, spend), as a task's Overview sets what it is
   beside its facts, then two tabs: Tasks, as a list or a board (one column

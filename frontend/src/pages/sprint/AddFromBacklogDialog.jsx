@@ -5,9 +5,10 @@ import { BACKLOG_STATES, listBacklog, planBacklog } from "../../api/backlog";
 import { errorSentence } from "../../api/client";
 import { usePagedList } from "../../api/usePagedList";
 import { Button } from "../../ui/Button";
-import { ListPager } from "../../ui/ListPager";
 import { Dialog } from "../../ui/Dialog";
-import { plural } from "../../ui/format";
+import { Field } from "../../ui/Field";
+import { Mono } from "../../ui/Mono";
+import { humanize, plural } from "../../ui/format";
 
 const PAGE = 25;
 
@@ -18,9 +19,21 @@ const PAGE = 25;
  */
 export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlanned }) {
   const client = useApiClient();
+  const [filter, setFilter] = useState("");
+  const trimmed = filter.trim();
+  const [q, setQ] = useState(trimmed);
+  useEffect(() => {
+    if (!trimmed) {
+      setQ("");
+      return undefined;
+    }
+    const timer = setTimeout(() => setQ(trimmed), 200);
+    return () => clearTimeout(timer);
+  }, [trimmed]);
+
   const list = usePagedList(
-    ["sprint-add-backlog", projectId],
-    (apiClient, options) => listBacklog(apiClient, projectId, { ...options }),
+    ["sprint-add-backlog", projectId, q],
+    (apiClient, options) => listBacklog(apiClient, projectId, { q: q || undefined, ...options }),
     { pageSize: PAGE, enabled: open && Boolean(projectId) },
   );
   const [selected, setSelected] = useState(() => new Set());
@@ -29,6 +42,8 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
 
   useEffect(() => {
     if (open) {
+      setFilter("");
+      setQ("");
       setSelected(new Set());
       setError(null);
     }
@@ -36,7 +51,8 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
 
   const foremanStarts = Boolean(list.meta?.foreman?.starts);
   const items = (list.items ?? []).filter((task) => !foremanStarts || task.state === BACKLOG_STATES.accepted);
-  const chosen = items.filter((task) => selected.has(task.id));
+  const selectedIds = Array.from(selected);
+  const chosenCount = selectedIds.length;
 
   function toggle(task) {
     setSelected((previous) => {
@@ -49,12 +65,12 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
 
   async function submit(event) {
     event.preventDefault();
-    if (chosen.length === 0) return;
+    if (chosenCount === 0) return;
     setSaving(true);
     setError(null);
     try {
-      await planBacklog(client, projectId, { taskIds: chosen.map((task) => task.id), sprintId: sprint.id });
-      onPlanned(chosen.length);
+      await planBacklog(client, projectId, { taskIds: selectedIds, sprintId: sprint.id });
+      onPlanned(chosenCount);
     } catch (failure) {
       setError(errorSentence(failure));
     } finally {
@@ -65,6 +81,7 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
   return (
     <Dialog
       open={open}
+      className="dialog--wide"
       title="Add from backlog"
       description={
         foremanStarts
@@ -79,11 +96,21 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
             {list.error}
           </p>
         ) : null}
+        {!list.error && (items.length > 0 || Boolean(q)) ? (
+          <Field
+            label="Filter the backlog"
+            hideLabel
+            type="search"
+            placeholder="Filter by title or key"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+        ) : null}
         {list.items && items.length === 0 ? (
-          <p className="empty">Nothing is waiting to be planned.</p>
+          <p className="empty">{q ? `No backlog tasks match "${q}".` : "Nothing is waiting to be planned."}</p>
         ) : null}
         {items.length > 0 ? (
-          <ul className="choice-list">
+          <ul className="choice-list choice-list--picker">
             {items.map((task) => (
               <li key={task.id} className="choice-list__item">
                 <label className="choice-list__label">
@@ -93,21 +120,24 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
                     checked={selected.has(task.id)}
                     onChange={() => toggle(task)}
                   />
-                  <span>{task.title}</span>
-                  <span className="quiet">{task.task_type}</span>
+                  {task.task_key ? <Mono quiet>{task.task_key}</Mono> : null}
+                  <span className="choice-list__title">{task.title}</span>
+                  <span className="choice-list__meta quiet">{humanize(task.task_type)}</span>
                 </label>
               </li>
             ))}
           </ul>
         ) : null}
-        <ListPager
-          more="Show more"
-          loading={list.loadingMore}
-          hasMore={list.hasMore}
-          expanded={list.expanded}
-          onMore={() => list.loadMore()}
-          onFewer={list.collapse}
-        />
+        {list.hasMore ? (
+          <div className="choice-list__footer">
+            <span className="quiet">
+              Showing {items.length} of {list.total}
+            </span>
+            <Button variant="quiet" disabled={list.loadingMore} onClick={() => list.loadMore()}>
+              {list.loadingMore ? "Loading…" : "Load more"}
+            </Button>
+          </div>
+        ) : null}
         {error ? (
           <p className="notice notice--error" role="alert">
             {error}
@@ -115,8 +145,8 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
         ) : null}
         <div className="dialog__footer">
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={saving || chosen.length === 0}>
-            {saving ? "Planning…" : chosen.length ? `Plan ${plural(chosen.length, "task")}` : "Plan"}
+          <Button type="submit" disabled={saving || chosenCount === 0}>
+            {saving ? "Planning…" : chosenCount ? `Plan ${plural(chosenCount, "task")}` : "Plan"}
           </Button>
         </div>
       </form>

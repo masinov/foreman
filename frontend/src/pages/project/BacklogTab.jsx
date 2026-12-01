@@ -11,6 +11,7 @@ import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { ListPager } from "../../ui/ListPager";
 import { Field } from "../../ui/Field";
+import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
 import { formatDay, humanize, plural } from "../../ui/format";
@@ -229,6 +230,12 @@ export function BacklogTab({ projectId, revision, onChanged }) {
     </Button>
   );
   const type = (task) => <span className="secondary">{humanize(task.task_type)}</span>;
+  const keyColumn = {
+    key: "key",
+    header: "Key",
+    className: "backlog__key",
+    render: (task) => <Mono quiet>{task.task_key || "—"}</Mono>,
+  };
 
   const requestColumns = [
     {
@@ -247,6 +254,7 @@ export function BacklogTab({ projectId, revision, onChanged }) {
       className: "backlog__select",
       render: pick,
     },
+    keyColumn,
     { key: "title", header: "Request", render: (task) => <TaskLink task={task} /> },
     { key: "type", header: "Type", className: "backlog__type", render: type },
     { key: "by", header: "Filed by", className: "backlog__by", render: by },
@@ -288,6 +296,7 @@ export function BacklogTab({ projectId, revision, onChanged }) {
       className: "backlog__select",
       render: pick,
     },
+    keyColumn,
     { key: "title", header: "Task", render: (task) => <TaskLink task={task} /> },
     { key: "type", header: "Type", className: "backlog__type", render: type },
     { key: "by", header: "Filed by", className: "backlog__by", render: by },

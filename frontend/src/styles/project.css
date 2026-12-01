@@ -196,6 +196,10 @@ a.button:hover {
   width: var(--space-6);
 }
 
+.backlog__key {
+  white-space: nowrap;
+}
+
 .backlog__type {
   white-space: nowrap;
 }

@@ -72,6 +72,7 @@
   /* Menu, dialog, fields */
   --menu-min-width: 240px;
   --menu-max-height: 60vh;
+  --choice-list-picker-max-height: 50vh;
   --dialog-width: 460px;
   --dialog-width-wide: 720px;
   --dialog-width-workflow: 960px;

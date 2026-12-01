@@ -77,6 +77,21 @@ describe("the backlog tab", () => {
     expect(screen.queryByRole("region", { name: /^Requests/ })).toBeNull();
   });
 
+  it("shows each task's key column in both the backlog and requests tables", async () => {
+    const req = backlogTask("task-req-key", "Filed with key", "filed", {
+      task_key: "FOR-21",
+      created_by: "manager",
+    });
+    const acc = backlogTask("task-acc-key", "Accepted with key", "accepted", {
+      task_key: "FOR-22",
+    });
+    await renderBacklog(backlogRoutes([req, acc], STARTS));
+    expect(within(requestsSection()).getByRole("columnheader", { name: "Key" })).toBeInTheDocument();
+    expect(within(requestsSection()).getByText("FOR-21")).toBeInTheDocument();
+    expect(within(backlogSection()).getByRole("columnheader", { name: "Key" })).toBeInTheDocument();
+    expect(within(backlogSection()).getByText("FOR-22")).toBeInTheDocument();
+  });
+
   it("says the backlog is empty when it is", async () => {
     await renderBacklog(backlogRoutes([]));
     expect(within(backlogSection()).getByText("The backlog is empty.")).toBeInTheDocument();

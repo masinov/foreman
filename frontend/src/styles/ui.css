@@ -1038,6 +1038,37 @@ select.field__input {
   white-space: nowrap;
 }
 
+.choice-list--picker {
+  max-height: var(--choice-list-picker-max-height);
+  border-block: var(--line-width) solid var(--color-line-structural);
+}
+
+.choice-list--picker .choice-list__item + .choice-list__item {
+  border-top: var(--line-width) solid var(--color-line-row);
+}
+
+.choice-list--picker .choice-list__label {
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.choice-list__title {
+  flex: 1;
+  min-width: 0;
+}
+
+.choice-list__meta {
+  flex: none;
+  white-space: nowrap;
+}
+
+.choice-list__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 /* A heading that folds: title, count and note are one button. The heading
    looks like any other; only the caret says it folds. */
 .section-heading__fold {
