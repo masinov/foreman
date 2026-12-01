@@ -478,8 +478,8 @@ describe("new task in the sprint", () => {
 
 describe("add from backlog", () => {
   const accepted = [
-    backlogTask("task-a", "Resume a stale agent step in place", "accepted"),
-    backlogTask("task-b", "Check the lease fencing token", "accepted"),
+    backlogTask("task-a", "Resume a stale agent step in place", "accepted", { task_key: "FOR-81" }),
+    backlogTask("task-b", "Check the lease fencing token", "accepted", { task_key: "FOR-82" }),
   ];
   const withAccepted = () => {
     const routes = sprintRoutes();
@@ -493,7 +493,10 @@ describe("add from backlog", () => {
     const { fetchImpl } = await renderSprint("/dashboard/sprints/sprint-56", routes);
     fireEvent.click(screen.getByRole("button", { name: "Add from backlog" }));
     const dialog = await screen.findByRole("dialog", { name: "Add from backlog" });
+    expect(dialog).toHaveClass("dialog--wide");
     expect(await within(dialog).findByText("Resume a stale agent step in place")).toBeInTheDocument();
+    expect(within(dialog).getByText("FOR-81")).toBeInTheDocument();
+    expect(within(dialog).getByText("FOR-82")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Plan" })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Check the lease fencing token/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Plan 1 task" }));
@@ -505,6 +508,54 @@ describe("add from backlog", () => {
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("status")).toHaveTextContent("1 task planned into Sprint 56: engine truthfulness.");
+  });
+
+  it("filters by key or title, pages with Load more without Show fewer, and keeps selections", async () => {
+    const page2 = [backlogTask("task-c", "Follow-up task on page two", "accepted", { task_key: "FOR-83" })];
+    const routes = sprintRoutes();
+    routes[ACCEPTED_URL] = { tasks: accepted, total: 3, counts: { accepted: 3 }, triage: "human" };
+    routes["GET /api/v1/projects/foreman/backlog?limit=25&offset=2"] = {
+      tasks: page2,
+      total: 3,
+      counts: { accepted: 3 },
+      triage: "human",
+    };
+    routes["GET /api/v1/projects/foreman/backlog?q=FOR-82&limit=25&offset=0"] = {
+      tasks: [accepted[1]],
+      total: 1,
+      counts: { accepted: 3 },
+      triage: "human",
+    };
+    routes["POST /api/v1/projects/foreman/backlog/plan"] = { planned: 2 };
+
+    const { fetchImpl } = await renderSprint("/dashboard/sprints/sprint-56", routes);
+    fireEvent.click(screen.getByRole("button", { name: "Add from backlog" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add from backlog" });
+    expect(await within(dialog).findByText("Showing 2 of 3")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Show fewer/ })).toBeNull();
+
+    // Select a task on page 1, load page 2, confirm selection survives and Show fewer never appears.
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Resume a stale/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Load more" }));
+    expect(await within(dialog).findByText("FOR-83")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Show fewer/ })).toBeNull();
+
+    // Filter the list by key, select another task, and verify both selected IDs submit cleanly.
+    fireEvent.change(within(dialog).getByLabelText("Filter the backlog"), { target: { value: "FOR-82" } });
+    await waitFor(() =>
+      expect(
+        fetchImpl.calls.some((entry) => entry.method === "GET" && entry.url.includes("q=FOR-82")),
+      ).toBe(true),
+    );
+    expect(await within(dialog).findByText("FOR-82")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Check the lease fencing token/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Plan 2 tasks" }));
+    await waitFor(() =>
+      expect(calls(fetchImpl, "POST", "/api/v1/projects/foreman/backlog/plan")[0].body).toEqual({
+        task_ids: ["task-a", "task-b"],
+        sprint_id: "sprint-56",
+      }),
+    );
   });
 
   it("shows the API's sentence when planning is refused, and keeps the dialog open", async () => {
