@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from typing import Callable
@@ -716,6 +717,95 @@ def commit_changes(repo_path: str | Path, from_sha: str, to_sha: str) -> list[Fi
     """
 
     return _diff_changes(repo_path, [from_sha, to_sha])
+
+
+_HUNK_HEADER_RE = re.compile(rb"^@@ [^@]+ @@(.*)$")
+
+
+def _normalize_zero_context_patch(patch: bytes) -> bytes:
+    """Drop blob index hashes and line numbers from a ``--unified=0`` patch.
+
+    When the default branch edits another part of a file that a waived branch
+    also touched and merges cleanly, line numbers and base blob hashes shift
+    while the hunks added or removed by the branch do not.
+    """
+
+    lines: list[bytes] = []
+    for line in patch.splitlines():
+        if line.startswith(b"index "):
+            continue
+        match = _HUNK_HEADER_RE.match(line)
+        if match:
+            lines.append(b"@@" + match.group(1))
+        else:
+            lines.append(line)
+    return b"\n".join(lines)
+
+
+def same_branch_diff(
+    repo_path: str | Path,
+    *,
+    waiver_base: str,
+    waiver_head: str,
+    current_base: str,
+    current_head: str,
+) -> bool:
+    """Return whether ``current_head`` introduces the same diff over ``current_base``
+    as ``waiver_head`` introduced over ``waiver_base``.
+
+    Used to keep a merge waiver valid when the default branch moves and is
+    merged into (or rebased under) the task branch without changing the branch's
+    own diff. Fails closed (returns ``False``) on any git or OS error.
+    """
+
+    try:
+        waived_mb = merge_base(repo_path, waiver_base, waiver_head)
+        current_mb = merge_base(repo_path, current_base, current_head)
+        if not waived_mb or not current_mb:
+            return False
+
+        w_code, w_names = _git_bytes(
+            repo_path, ["diff", "--name-only", "-z", waived_mb, waiver_head]
+        )
+        c_code, c_names = _git_bytes(
+            repo_path, ["diff", "--name-only", "-z", current_mb, current_head]
+        )
+        if w_code != 0 or c_code != 0:
+            return False
+
+        w_paths = sorted(p for p in w_names.split(b"\0") if p)
+        c_paths = sorted(p for p in c_names.split(b"\0") if p)
+        if w_paths != c_paths:
+            return False
+        if not w_paths:
+            return True
+
+        for raw_path in w_paths:
+            path = raw_path.decode("utf-8", errors="surrogateescape")
+            same_base_blob = tree_entry_at(repo_path, waived_mb, path) == tree_entry_at(
+                repo_path, current_mb, path
+            )
+            diff_args = ["diff", "--binary", "--no-ext-diff", "--no-color"]
+            if not same_base_blob:
+                diff_args.append("--unified=0")
+            w_pcode, w_patch = _git_bytes(
+                repo_path, [*diff_args, waived_mb, waiver_head, "--", path]
+            )
+            c_pcode, c_patch = _git_bytes(
+                repo_path, [*diff_args, current_mb, current_head, "--", path]
+            )
+            if w_pcode != 0 or c_pcode != 0:
+                return False
+            if same_base_blob:
+                if w_patch != c_patch:
+                    return False
+            elif _normalize_zero_context_patch(w_patch) != _normalize_zero_context_patch(
+                c_patch
+            ):
+                return False
+        return True
+    except (GitError, OSError):
+        return False
 
 
 def own_commit_changes(
@@ -1637,13 +1727,26 @@ def keep_object(repo_path: str | Path, ref: str, sha: str) -> None:
 
 
 def drop_kept_objects(repo_path: str | Path, prefix: str) -> int:
-    """Delete every ref under ``prefix`` (the refs ``keep_object`` made); returns how many."""
+    """Delete every ref under ``prefix`` (the refs ``keep_object`` made); returns how many.
 
-    listed = run_git(repo_path, "for-each-ref", "--format=%(refname)", prefix.rstrip("/") + "/", check=False)
+    Raises ``GitError`` when listing or deleting a ref fails so callers know
+    which keep-refs were left behind.
+    """
+
+    listed = run_git(repo_path, "for-each-ref", "--format=%(refname)", prefix.rstrip("/") + "/", check=True)
     names = [name for name in listed.stdout.splitlines() if name.strip()]
+    removed = 0
+    failed: list[str] = []
     for name in names:
-        run_git(repo_path, "update-ref", "-d", name, check=False)
-    return len(names)
+        result = run_git(repo_path, "update-ref", "-d", name, check=False)
+        if result.returncode == 0:
+            removed += 1
+        else:
+            detail = result.stderr or result.stdout or "update-ref failed"
+            failed.append(f"{name} ({detail})")
+    if failed:
+        raise GitError(f"could not remove kept refs in {repo_path}: {', '.join(failed)}")
+    return removed
 
 
 def merge_file_bytes(ours: bytes, base: bytes, theirs: bytes) -> bytes | None:

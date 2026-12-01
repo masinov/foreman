@@ -128,7 +128,7 @@ class EngineService(Service):
                     project_id=project_id,
                     command="run_task",
                     requested_by=who,
-                    task_id=task_id,
+                    task_id=task.id,
                 )
             )
 

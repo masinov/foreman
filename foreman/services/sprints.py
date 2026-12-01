@@ -445,7 +445,11 @@ class SprintService(Service):
             raise NotFoundError(f"Sprint not found: {sprint_id}")
         project_id = sprint.project_id
         try:
-            self._mutations().delete_sprint(sprint)
+            removal = self._mutations().delete_sprint(sprint)
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
-        return {"ok": "deleted", "sprint_id": sprint_id, "project_id": project_id}
+        payload: dict[str, Any] = {"ok": "deleted", "sprint_id": sprint_id, "project_id": project_id}
+        if removal.warnings:
+            payload["warning"] = removal.warning
+            payload["warnings"] = list(removal.warnings)
+        return payload

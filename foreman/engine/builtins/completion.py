@@ -13,6 +13,7 @@ from ...definitions.layers import project_definitions
 from ...domain.frozen import touched_text
 from ...domain.models import CompletionEvidence, Project, Task
 from ...repo.frozen import refresh_touched
+from ...repo.git import same_branch_diff
 from ...store import ForemanStore
 from ..evidence import EvidenceBuilder
 from .base import BuiltinExecutorBase
@@ -200,13 +201,17 @@ class CompletionGuard(BuiltinExecutorBase):
 
         if not evidence.changed_files:
             block_reason = "Blocking merge because the task branch has no file changes."
-            if not self._active_waiver_applies(store, task, evidence, "no_code_delta"):
+            if not self._active_waiver_applies(
+                store, task, evidence, "no_code_delta", project=project
+            ):
                 return block_reason
         if self._changes_are_docs_or_tests_only(evidence.changed_files):
             block_reason = (
                 "Blocking merge because only docs or tests changed for an implementation task."
             )
-            if not self._active_waiver_applies(store, task, evidence, "docs_only_impl_task"):
+            if not self._active_waiver_applies(
+                store, task, evidence, "docs_only_impl_task", project=project
+            ):
                 return block_reason
         # Gate on proof status - require explicit "passed"
         if evidence.proof_status != "passed":
@@ -214,7 +219,9 @@ class CompletionGuard(BuiltinExecutorBase):
             # A waiver can cover missing or unmet criteria, never tests or review.
             waiver_type = self._waiver_type_for_proof_failure(evidence.failure_reasons)
             if waiver_type:
-                if not self._active_waiver_applies(store, task, evidence, waiver_type):
+                if not self._active_waiver_applies(
+                    store, task, evidence, waiver_type, project=project
+                ):
                     return block_reason
             else:
                 return block_reason
@@ -253,7 +260,9 @@ class CompletionGuard(BuiltinExecutorBase):
         refresh_touched(project.repo_path, task, project.default_branch, commit=merge_commit)
         if not task.frozen.touched:
             return None
-        if self._waiver_applies(store, task, head_sha, "frozen_files_touched"):
+        if self._waiver_applies(
+            store, task, head_sha, "frozen_files_touched", project=project
+        ):
             return None
         return frozen_refusal_text(task)
 
@@ -293,20 +302,48 @@ class CompletionGuard(BuiltinExecutorBase):
         task: Task,
         evidence: CompletionEvidence,
         waiver_type: str,
+        *,
+        project: Project | None = None,
     ) -> bool:
         """Return True if an active waiver of the given type exists for the task/branch."""
-        return self._waiver_applies(store, task, evidence.head_sha, waiver_type)
+        return self._waiver_applies(
+            store, task, evidence.head_sha, waiver_type, project=project
+        )
 
     def _waiver_applies(
-        self, store: ForemanStore | None, task: Task, head_sha: str | None, waiver_type: str
+        self,
+        store: ForemanStore | None,
+        task: Task,
+        head_sha: str | None,
+        waiver_type: str,
+        *,
+        project: Project | None = None,
     ) -> bool:
         if not store or not task.branch_name or not head_sha:
             return False
         # Of its own type: another waiver on the same commit must not hide it.
-        return (
-            store.get_active_merge_waiver(task.id, task.branch_name, head_sha, waiver_type)
+        if (
+            store.get_active_merge_waiver(
+                task.id, task.branch_name, head_sha, waiver_type
+            )
             is not None
-        )
+        ):
+            return True
+        if project is None or not project.repo_path:
+            return False
+        default_ref = f"refs/heads/{project.default_branch}"
+        for waiver in store.list_active_merge_waivers(
+            task.id, task.branch_name, waiver_type
+        ):
+            if same_branch_diff(
+                project.repo_path,
+                waiver_base=waiver.base_sha or default_ref,
+                waiver_head=waiver.head_sha,
+                current_base=default_ref,
+                current_head=head_sha,
+            ):
+                return True
+        return False
 
     def _changes_are_docs_or_tests_only(self, changed_files: tuple[str, ...]) -> bool:
         """Return True when every changed path is documentation or test-only."""

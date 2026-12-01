@@ -2076,9 +2076,18 @@ The dashboard exposes the same via `POST /api/tasks/{id}/approve|deny` and the
 gates endpoints.
 
 **Merge waivers** let a human override a *criteria-based* completion-guard block
-(missing/incomplete criteria, docs-only-on-impl-task), or a merge refused for
-a frozen file a later step changed (`--type frozen_files_touched`; for frozen files `foreman task accept-frozen` is the documented way), but never a
-test-failure or reviewer-denial block:
+(missing/incomplete criteria, docs-only-on-impl-task, or no code delta), or a
+merge refused for a frozen file a later step changed (`--type frozen_files_touched`;
+for frozen files `foreman task accept-frozen` is the documented way), but never a
+test-failure or reviewer-denial block.
+
+A waiver covers the task branch's diff against the default branch for that
+specific waiver type. It continues to hold after `foreman task unblock` even if
+the default branch moves and is merged into (or rebased under) the task branch,
+as long as the branch's own diff against the default branch stays the same. Any
+change to the branch's own content (or a conflict resolution that alters its diff
+against the default branch), or revoking or expiring the waiver, requires a new
+waiver:
 
 ```bash
 foreman waive-merge <task-id>

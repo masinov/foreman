@@ -85,16 +85,18 @@ def kept_prefix(task_id: str) -> str:
     return f"refs/foreman/frozen/{task_id}"
 
 
-def forget_frozen(repo_path: str, task: Task) -> None:
-    """Let go of the refs that keep a task's frozen versions, once the task is done or cancelled.
+def forget_frozen(repo_path: str, task: Task) -> str | None:
+    """Let go of the refs that keep a task's frozen versions, once the task is done, cancelled, or deleted.
 
-    Best effort: a repository that cannot be read keeps its refs, which are small.
+    Best effort: never raises, and returns a warning naming what was left behind when removal failed.
     """
 
+    prefix = kept_prefix(task.id)
     try:
-        drop_kept_objects(repo_path, kept_prefix(task.id))
-    except (GitError, OSError):
-        pass
+        drop_kept_objects(repo_path, prefix)
+    except (GitError, OSError) as exc:
+        return f"Warning: could not remove frozen refs {prefix}/*: {exc}."
+    return None
 
 
 def _version_at(repo_path: str, ref: str, path: str) -> Version:

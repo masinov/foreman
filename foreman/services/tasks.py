@@ -567,10 +567,13 @@ class TaskService(Service):
         task = self._require_task(task_id)
         project_id = task.project_id
         try:
-            self._mutations().delete_task(task)
+            removal = self._mutations().delete_task(task)
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
-        return {"ok": "deleted", "task_id": task_id, "project_id": project_id}
+        payload: dict[str, Any] = {"ok": "deleted", "task_id": task_id, "project_id": project_id}
+        if removal.warning is not None:
+            payload["warning"] = removal.warning
+        return payload
 
     def approve_task(self, task_id: str, *, version: str | None = None) -> dict[str, Any]:
         """Resume one human gate with an approval outcome.
