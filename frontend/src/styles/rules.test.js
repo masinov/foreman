@@ -26,23 +26,9 @@ function stripComments(css) {
   return css.replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
-// Sizes written in a stylesheet before these rules could read it (they read
-// nothing until 2026-11-30). Each is to move into tokens.css (a backlog task);
-// a new one is refused. Keyed by file and declaration, not by line.
-const KNOWN_OFFENCES = new Set([
-  "./activity.css width: 8rem;",
-  "./activity.css width: 7rem;",
-  "./activity.css width: 4.5rem;",
-  "./activity.css width: 9rem;",
-  "./activity.css width: 8.5rem;",
-  "./activity.css width: 5rem;",
-  "./activity.css width: 6.5rem;",
-  "./activity.css width: 7.5rem;",
-  "./sprint.css flex: 999 1 28rem;",
-  "./sprint.css bottom: var(--board-scrollbar, 0px);",
-  "./task.css padding-block: 2px;",
-  "./ui.css max-width: 420px;",
-]);
+// Sizes written before this check read stylesheets have all moved into
+// tokens.css (FOR-157); keep this list empty.
+const KNOWN_OFFENCES = new Set();
 
 describe("design rules", () => {
   it("styles a button written as a row link like a link, not like the browser's button", () => {
@@ -72,6 +58,7 @@ describe("design rules", () => {
   });
 
   it("keeps colours, sizes and line weights in tokens.css", () => {
+    expect(KNOWN_OFFENCES.size).toBe(0);
     const offences = [];
     for (const [file, css] of Object.entries(stylesheets)) {
       if (file === "./tokens.css") continue;

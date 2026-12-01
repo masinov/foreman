@@ -14,21 +14,21 @@
 }
 
 .activity-table .activity-table__when {
-  width: 8rem;
+  width: var(--activity-when-width);
 }
 
 .activity-table .activity-table__project {
-  width: 7rem;
+  width: var(--activity-project-width);
 }
 
 /* A task's key, as wide as the task list's Key column; a sprint's name or
    "Engine" needs a little more. */
 .activity-table .activity-table__key {
-  width: 4.5rem;
+  width: var(--activity-key-width);
 }
 
 .activity-table .activity-table__key--wide {
-  width: 7rem;
+  width: var(--activity-key-wide-width);
 }
 
 .activity-table .activity-table__event {
@@ -36,20 +36,20 @@
 }
 
 .activity-table .activity-table__by {
-  width: 8.5rem;
+  width: var(--activity-by-width);
   color: var(--color-text-secondary);
 }
 
 .activity-table .activity-table__commit {
-  width: 5rem;
+  width: var(--activity-commit-width);
 }
 
 .activity-table .activity-table__took {
-  width: 6.5rem;
+  width: var(--activity-took-width);
 }
 
 .activity-table .activity-table__spend {
-  width: 4.5rem;
+  width: var(--activity-spend-width);
 }
 
 .activity-table__subject-text {

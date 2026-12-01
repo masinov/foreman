@@ -1076,7 +1076,7 @@ select.field__input {
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
-  max-width: 420px;
+  max-width: var(--toast-max-width);
   padding: var(--space-2) var(--space-3);
   background: var(--color-selected);
   border: var(--line-width) solid var(--color-border-control);
