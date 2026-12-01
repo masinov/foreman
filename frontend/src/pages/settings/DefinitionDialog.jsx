@@ -26,6 +26,8 @@ export function DefinitionDialog({
   copyOf,
   name,
   fields,
+  dirty = false,
+  existingIds = [],
   onClose,
   onSaved,
   children,
@@ -39,6 +41,7 @@ export function DefinitionDialog({
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
 
   useEffect(() => {
     if (!open) return;
@@ -46,11 +49,32 @@ export function DefinitionDialog({
     setText(definition?.text ?? "");
     setError(null);
     setConfirmingReset(false);
+    setPendingAction(null);
     // Reset only when opening or switching definition, never on background text refreshes while editing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, definition?.id]);
 
   const id = isNew ? idFromName(name) : definition.id;
+  const textDirty = text !== (definition?.text ?? "");
+  const hasUnsaved = asText ? textDirty : Boolean(dirty);
+
+  function requestClose() {
+    if (busy) return;
+    if (hasUnsaved) {
+      setPendingAction("close");
+      return;
+    }
+    onClose();
+  }
+
+  function requestToggleMode() {
+    if (busy) return;
+    if (hasUnsaved) {
+      setPendingAction("toggle-mode");
+      return;
+    }
+    setAsText(!asText);
+  }
 
   async function act(request, sentence) {
     setBusy(true);
@@ -84,6 +108,10 @@ export function DefinitionDialog({
         setError(`A ${kind} needs a name that starts with a letter.`);
         return;
       }
+      if (existingIds.includes(id)) {
+        setError(`A ${kind} named "${name.trim()}" already exists. Choose another name, or edit the existing ${kind}.`);
+        return;
+      }
       body.copy_of = copyOf;
     }
     act(() => saveDefinition(client, projectId, kind, id, body), `Saved ${body.fields.name || name || kind}.`);
@@ -107,7 +135,7 @@ export function DefinitionDialog({
       <Dialog
         open={open}
         title={isNew ? `New ${kind}` : definition.name}
-        onClose={onClose}
+        onClose={requestClose}
         busy={busy}
         className={className}
         footer={
@@ -123,12 +151,12 @@ export function DefinitionDialog({
                 </Button>
               ) : null}
               {isNew ? null : (
-                <Button variant="quiet" disabled={busy} onClick={() => setAsText(!asText)}>
+                <Button variant="quiet" disabled={busy} onClick={requestToggleMode}>
                   {asText ? "Edit as a form" : "Edit as text"}
                 </Button>
               )}
             </span>
-            <Button variant="quiet" disabled={busy} onClick={onClose}>
+            <Button variant="quiet" disabled={busy} onClick={requestClose}>
               Cancel
             </Button>
             <Button type="submit" form={formId} disabled={busy}>
@@ -171,6 +199,33 @@ export function DefinitionDialog({
           setConfirmingReset(false);
           show(origin === "own" ? `Removed ${definition.name}.` : `Restored ${definition.name}.`);
           onSaved(result);
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(pendingAction)}
+        title={
+          pendingAction === "close"
+            ? "Discard unsaved changes?"
+            : asText
+              ? "Switch back to the form?"
+              : "Switch to TOML text?"
+        }
+        description={
+          pendingAction === "close"
+            ? `Your unsaved changes to ${definition?.name || name?.trim() || kind} will be lost.`
+            : asText
+              ? "Unsaved TOML edits will not appear in the form, and saving the form will overwrite them."
+              : "Unsaved form edits are not carried over into the TOML text."
+        }
+        confirmLabel={pendingAction === "close" ? "Discard changes" : "Switch anyway"}
+        cancelLabel="Keep editing"
+        danger
+        onClose={() => setPendingAction(null)}
+        onConfirm={() => {
+          const action = pendingAction;
+          setPendingAction(null);
+          if (action === "close") onClose();
+          else setAsText((current) => !current);
         }}
       />
     </>

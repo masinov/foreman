@@ -39,7 +39,7 @@ function targetOptions({ steps, index, stepKey, below, hasEnd, allowNext, chosen
     const prefix = other < index ? "back to" : other === index + 1 ? "on to" : "ahead to";
     options.push({ value: entry.key, label: `${prefix} ${other + 1} · ${entry.title}` });
   });
-  if (hasEnd && (!allowNext || chosen === END)) {
+  if (hasEnd && (!allowNext || Boolean(below) || chosen === END)) {
     options.push({ value: END, label: "the task is done" });
   }
   options.push({ value: STOP, label: "stop and wait for a user" });
@@ -70,12 +70,13 @@ function factError(fact, stepTitle) {
  * Steps are held by a key of their own, so renaming a step keeps what points
  * at it; the ids are made from the names when the form is saved.
  */
-export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocabulary, onClose, onSaved }) {
+export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocabulary, existingIds = [], onClose, onSaved }) {
   const [name, setName] = useState("");
   const [steps, setSteps] = useState([]);
   // Whether the workflow ends with the one step that marks a task done, which
   // the form then keeps out of sight as "the end".
   const [hasEnd, setHasEnd] = useState(true);
+  const [initialSnapshot, setInitialSnapshot] = useState("");
   const nextKey = useRef(0);
   const nextRule = useRef(0);
   const whoId = useId();
@@ -91,7 +92,8 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
 
   useEffect(() => {
     if (!open || !workflow) return;
-    setName(isNew ? "" : workflow.name);
+    const initName = isNew ? "" : workflow.name;
+    setName(initName);
     const all = workflow.steps;
     const ends = all.filter((step) => step.role === LAST);
     const closing = ends.length === 1 && all[all.length - 1].role === LAST && all.length > 1 ? all[all.length - 1] : null;
@@ -102,71 +104,72 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
     setHasEnd(Boolean(closing));
     setSelected(shown.length ? keys[shown[0].id] : null);
 
-    setSteps(
-      shown.map((step, index) => {
-        const below = shown[index + 1]?.id ?? closing?.id;
-        const outcomesList =
-          step.role === LAST ? [] : (vocabulary.done_by.find((entry) => entry.role === step.role)?.outcomes ?? []);
-        const rawRoutes = Array.isArray(step.routes) && step.routes.length
-          ? step.routes
-          : Object.entries(step.then ?? {}).map(([outcome, target]) => ({
-              outcome,
-              to: target?.to ?? "",
-              when: [],
-              carry_output: Boolean(target?.carry_output),
-            }));
+    const initSteps = shown.map((step, index) => {
+      const below = shown[index + 1]?.id ?? closing?.id;
+      const outcomesList =
+        step.role === LAST ? [] : (vocabulary.done_by.find((entry) => entry.role === step.role)?.outcomes ?? []);
+      const rawRoutes = Array.isArray(step.routes) && step.routes.length
+        ? step.routes
+        : Object.entries(step.then ?? {}).map(([outcome, target]) => ({
+            outcome,
+            to: target?.to ?? "",
+            when: [],
+            carry_output: Boolean(target?.carry_output),
+          }));
 
-        const outcomes = {};
-        outcomesList.forEach((outcome, at) => {
-          const matching = rawRoutes.filter((route) => route.outcome === outcome);
-          const condRoutes = matching.filter((route) => (route.when ?? []).length > 0);
-          const defaultRoute = [...matching].reverse().find((route) => !(route.when ?? []).length) ?? null;
+      const outcomes = {};
+      outcomesList.forEach((outcome, at) => {
+        const matching = rawRoutes.filter((route) => route.outcome === outcome);
+        const condRoutes = matching.filter((route) => (route.when ?? []).length > 0);
+        const defaultRoute = [...matching].reverse().find((route) => !(route.when ?? []).length) ?? null;
 
-          const rules = condRoutes.map((route) => {
-            let to = STOP;
-            if (closing && route.to === closing.id) to = END;
-            else if (route.to && keys[route.to]) to = keys[route.to];
-            return {
-              id: `r${ruleCounter++}`,
-              when: [...(route.when ?? [])],
-              to,
-              carry_output: Boolean(route.carry_output),
-            };
-          });
-
-          let fallbackTo = STOP;
-          if (defaultRoute?.to) {
-            if (at === 0 && step.role !== ROUTE && defaultRoute.to === below) fallbackTo = NEXT;
-            else if (closing && defaultRoute.to === closing.id) fallbackTo = END;
-            else fallbackTo = keys[defaultRoute.to] ?? STOP;
-          }
-          outcomes[outcome] = {
-            rules,
-            fallback: {
-              to: fallbackTo,
-              carry_output: defaultRoute ? Boolean(defaultRoute.carry_output) : null,
-            },
+        const rules = condRoutes.map((route) => {
+          let to = STOP;
+          if (closing && route.to === closing.id) to = END;
+          else if (route.to && keys[route.to]) to = keys[route.to];
+          return {
+            id: `r${ruleCounter++}`,
+            when: [...(route.when ?? [])],
+            to,
+            carry_output: Boolean(route.carry_output),
           };
         });
 
-        return {
-          key: keys[step.id],
-          originalId: step.id,
-          label: humanize(step.id),
-          role: step.role,
-          policy: step.policy ?? "",
-          freeze: Boolean(step.freeze),
-          maxVisits: step.max_visits ?? null,
-          outcomes,
+        let fallbackTo = STOP;
+        if (defaultRoute?.to) {
+          if (at === 0 && step.role !== ROUTE && defaultRoute.to === below) fallbackTo = NEXT;
+          else if (closing && defaultRoute.to === closing.id) fallbackTo = END;
+          else fallbackTo = keys[defaultRoute.to] ?? STOP;
+        }
+        outcomes[outcome] = {
+          rules,
+          fallback: {
+            to: fallbackTo,
+            carry_output: defaultRoute ? Boolean(defaultRoute.carry_output) : null,
+          },
         };
-      }),
-    );
+      });
+
+      return {
+        key: keys[step.id],
+        originalId: step.id,
+        label: humanize(step.id),
+        role: step.role,
+        policy: step.policy ?? "",
+        freeze: Boolean(step.freeze),
+        maxVisits: step.max_visits ?? null,
+        outcomes,
+      };
+    });
+    setSteps(initSteps);
+    setInitialSnapshot(JSON.stringify({ name: initName, steps: initSteps }));
     nextRule.current = ruleCounter;
     // Only a different workflow starts the form over.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, workflow?.id, isNew]);
 
   if (!workflow) return null;
+  const dirty = Boolean(initialSnapshot) && JSON.stringify({ name, steps }) !== initialSnapshot;
 
   /** Default outcomes for a step put at `index`: on, and otherwise back to the work. */
   function defaultOutcomes(role, index, list) {
@@ -200,6 +203,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
     );
     change(step.key, {
       role,
+      policy: role === GATE ? step.policy : "",
       outcomes,
       maxVisits: role === GATE ? null : step.maxVisits,
     });
@@ -489,6 +493,8 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
       copyOf={workflow.id}
       name={name}
       fields={fields}
+      dirty={dirty}
+      existingIds={existingIds}
       onClose={onClose}
       onSaved={onSaved}
       className="dialog--workflow"

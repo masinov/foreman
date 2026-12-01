@@ -107,6 +107,7 @@ export function RolesTab({ projectId = null }) {
         role={edited}
         isNew={Boolean(editing?.isNew)}
         vocabulary={vocabulary}
+        existingIds={roles.map((entry) => entry.id)}
         onClose={() => setEditing(null)}
         onSaved={() => {
           setEditing(null);

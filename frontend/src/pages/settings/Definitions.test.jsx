@@ -583,4 +583,65 @@ describe("Editing a workflow's steps", () => {
     fireEvent.click(within(others).getByRole("button", { name: "Edit workflow Light Review" }));
     expect(await screen.findByRole("dialog", { name: "Light Review" })).toBeInTheDocument();
   });
+
+  it("keeps 'the task is done' selectable on non-last steps and clears stale gate policy", async () => {
+    const { fetchImpl, dialog } = await openSteps();
+    choose(dialog, "Develop");
+    const dest = within(dialog).getByLabelText("Develop: when it says it is done");
+    expect(within(dest).getByRole("option", { name: "the task is done" })).toBeInTheDocument();
+    fireEvent.change(dest, { target: { value: "_end" } });
+    expect(picked(dialog, "Develop: when it says it is done")).toHaveTextContent("the task is done");
+
+    choose(dialog, "Merge approval");
+    expect(within(dialog).getByLabelText("It stops for a user when")).toHaveValue("merge_approval");
+    fireEvent.change(within(dialog).getByLabelText("Who does Merge approval"), { target: { value: "code_reviewer" } });
+    fireEvent.change(within(dialog).getByLabelText("Who does Merge approval"), { target: { value: "_builtin:human_gate" } });
+    expect(within(dialog).getByLabelText("It stops for a user when")).toHaveValue("");
+
+    fetchImpl.routes[`PUT ${WORKFLOW_URL}/development`] = definitionsPayload();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
+  });
+});
+
+describe("Definition editor safety and Codex backend support", () => {
+  it("switches a role's backend to Codex and shows the Codex tool hint when unticking every tool", async () => {
+    const { fetchImpl, dialog } = await openRole();
+    fetchImpl.routes[`PUT ${ROLE_URL}/code_reviewer`] = definitionsPayload();
+    fireEvent.change(within(dialog).getByLabelText("Runs on"), { target: { value: "codex" } });
+    expect(within(dialog).getByLabelText("Every tool the agent program has")).toBeChecked();
+
+    fireEvent.click(within(dialog).getByLabelText("Every tool the agent program has"));
+    expect(within(dialog).getByText(/Codex does not list individual tools here/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("Read")).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
+    expect(sent(fetchImpl, "PUT")[0].body.fields.backend).toBe("codex");
+  });
+
+  it("warns before discarding unsaved edits on Cancel or Edit as text, and blocks duplicate new names", async () => {
+    const { fetchImpl, dialog } = await openRole();
+    fireEvent.change(within(dialog).getByLabelText("What it does"), { target: { value: "Changed description" } });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Edit as text" }));
+    const modeConfirm = await screen.findByRole("dialog", { name: "Switch to TOML text?" });
+    fireEvent.click(within(modeConfirm).getByRole("button", { name: "Keep editing" }));
+    expect(within(dialog).getByLabelText("What it does")).toHaveValue("Changed description");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    const closeConfirm = await screen.findByRole("dialog", { name: "Discard unsaved changes?" });
+    fireEvent.click(within(closeConfirm).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "New role" }));
+    const start = await screen.findByRole("dialog", { name: "New role" });
+    fireEvent.click(within(start).getByRole("button", { name: "Continue" }));
+    const newDialog = await screen.findByRole("dialog", { name: "New role" });
+    await within(newDialog).findByLabelText("Name");
+    fireEvent.change(within(newDialog).getByLabelText("Name"), { target: { value: "Code Reviewer" } });
+    fireEvent.click(within(newDialog).getByRole("button", { name: "Save" }));
+    expect(await within(newDialog).findByRole("alert")).toHaveTextContent('A role named "Code Reviewer" already exists.');
+    expect(sent(fetchImpl, "PUT")).toHaveLength(0);
+  });
 });

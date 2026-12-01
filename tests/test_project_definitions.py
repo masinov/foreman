@@ -618,6 +618,30 @@ class FormTests(_Workspace):
         self.assertEqual(list(again.agent.tools.allowed), [])
         self.assertEqual(again.agent.escalate_after, 4)
 
+    def test_role_editor_supports_switching_backend_to_codex_and_validates_backend(self) -> None:
+        described = describe_project_definitions(self.store, "p1")
+        self.assertEqual(described["vocabulary"]["backends"], ["claude_code", "codex"])
+        developer = next(role for role in described["roles"] if role["id"] == "developer")
+        fields = fields_of(developer)
+
+        # Omitting backend leaves the role's existing backend intact.
+        kept = load_role_text(role_text_from_fields(developer["text"], "developer", fields), "developer")
+        self.assertEqual(kept.agent.backend, "claude_code")
+
+        # Switching a branch-scoped role to Codex updates backend and clears Claude-only disallowed tools.
+        with_disallowed = developer["text"].replace("disallowed = []", 'disallowed = ["Bash"]', 1)
+        codex_fields = {**fields, "backend": "codex", "tools": {"every": False, "chosen": []}}
+        codex_role = load_role_text(
+            role_text_from_fields(with_disallowed, "developer", codex_fields),
+            "developer",
+        )
+        self.assertEqual(codex_role.agent.backend, "codex")
+        self.assertEqual(list(codex_role.agent.tools.disallowed), [])
+        self.assertTrue(codex_role.agent.tools.none)
+
+        with self.refused("'backend' must be one of claude_code, codex"):
+            role_text_from_fields(developer["text"], "developer", {**fields, "backend": "unknown"})
+
     def test_step_changed_to_human_gate_drops_max_visits(self) -> None:
         base_text = """[workflow]
 id = "capped"
