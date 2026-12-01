@@ -35,6 +35,8 @@ export function Table({
   onRowClick = null,
   rowHref = null,
   arrived = null,
+  isExpanded = null,
+  renderExpanded = null,
   tinted = false,
   hideHeader = false,
   placeholderRows = null,
@@ -81,27 +83,37 @@ export function Table({
                   ))}
                 </tr>
               ))
-            : rows.map((row) => (
-                <tr
-                  key={rowKey(row)}
-                  className={
-                    [
-                      selected?.(row) ? "table__row--selected" : "",
-                      onRowClick || rowHref?.(row) ? "table__row--pickable" : "",
-                      arrived?.(row) ? "table__row--arrived" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ") || undefined
-                  }
-                  onClick={onRowClick ? pick(row) : rowHref ? follow(row) : undefined}
-                >
-                  {columns.map((column) => (
-                    <td key={column.key} className={cellClass(column)}>
-                      {column.render(row)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+            : rows.map((row) => {
+                const key = rowKey(row);
+                const open = Boolean(isExpanded?.(row) && renderExpanded);
+                return (
+                  <React.Fragment key={key}>
+                    <tr
+                      className={
+                        [
+                          selected?.(row) ? "table__row--selected" : "",
+                          onRowClick || rowHref?.(row) ? "table__row--pickable" : "",
+                          arrived?.(row) ? "table__row--arrived" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ") || undefined
+                      }
+                      onClick={onRowClick ? pick(row) : rowHref ? follow(row) : undefined}
+                    >
+                      {columns.map((column) => (
+                        <td key={column.key} className={cellClass(column)}>
+                          {column.render(row)}
+                        </td>
+                      ))}
+                    </tr>
+                    {open ? (
+                      <tr className="table__detail-row">
+                        <td colSpan={columns.length}>{renderExpanded(row)}</td>
+                      </tr>
+                    ) : null}
+                  </React.Fragment>
+                );
+              })}
         </tbody>
       </table>
     </div>

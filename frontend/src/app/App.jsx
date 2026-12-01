@@ -53,7 +53,7 @@ function TopBarRight({ route, params, manager }) {
   if (route.level === "project") {
     // The project page shows its work in the page. The pages below it
     // (settings, backlog) are pages of their own, so the work is in the bar.
-    return route.name.startsWith("project-settings") || route.name === "project-backlog" ? (
+    return route.name.startsWith("project-settings") || route.name === "project-backlog" || route.name === "project-findings" ? (
       <>
         <WorkMenu projectId={params.projectId} />
         {manager}
@@ -111,6 +111,8 @@ function SignedInApp() {
         title = projectName.loaded ? route.title.replace(/^Project settings\b/, `${projectName.loaded} settings`) : route.title;
       } else if (route.name === "project-backlog") {
         title = projectName.loaded ? `Backlog · ${projectName.loaded}` : route.title;
+      } else if (route.name === "project-findings") {
+        title = projectName.loaded ? `Findings · ${projectName.loaded}` : route.title;
       } else {
         title = projectName.loaded ? route.title.replace(/^Project\b/, projectName.loaded) : route.title;
       }

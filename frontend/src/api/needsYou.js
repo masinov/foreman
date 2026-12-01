@@ -6,6 +6,7 @@ import { queryString, segment } from "./client";
  */
 export const NEEDS_YOU_KINDS = {
   acceptFiledWork: "accept_filed_work",
+  decideFindings: "decide_findings",
   // Not a task: the requests waiting in a project's backlog, counted (`count`).
   answerRequests: "answer_requests",
   approvePlan: "approve_plan",

@@ -185,6 +185,20 @@ function Details({ task, workflow }) {
     task.needed_by?.length
       ? { key: "needed", term: "Needed by", value: <Dependencies items={task.needed_by} engine={engine} /> }
       : null,
+    task.findings?.length
+      ? {
+          key: "fixes-findings",
+          term: "Fixes findings",
+          value: <FindingsSummary projectId={task.project_id} items={task.findings} />,
+        }
+      : null,
+    task.reported_findings?.length
+      ? {
+          key: "reported-findings",
+          term: "Findings reported",
+          value: <FindingsSummary projectId={task.project_id} items={task.reported_findings} />,
+        }
+      : null,
     task.priority
       ? {
           key: "priority",
@@ -272,5 +286,23 @@ export function OverviewTab({ task, changed }) {
         {finished ? null : <Overrides task={task} workflow={workflow.data} onSaved={() => changed(null)} />}
       </aside>
     </div>
+  );
+}
+
+/** Findings fixed by or reported on this task, each linked to the Findings tab. */
+function FindingsSummary({ projectId, items }) {
+  return (
+    <ul className="task-details__list">
+      {items.map((item) => (
+        <li key={item.id}>
+          <Link className="row-link" href={paths.projectFindings(projectId, { q: item.finding_key })}>
+            <Mono quiet>{item.finding_key}</Mono> {item.title}
+          </Link>{" "}
+          <span className="quiet">
+            {item.severity} · {item.state_words || humanize(item.state)}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

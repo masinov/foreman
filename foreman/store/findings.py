@@ -200,6 +200,19 @@ class FindingStore(StoreBase):
         ).fetchall()
         return [_row_to_finding(row) for row in rows]
 
+    def list_findings_for_projects(self, project_ids: Iterable[str]) -> list[Finding]:
+        """Every finding across the named projects, newest first, in one query."""
+
+        ids = sorted({pid for pid in project_ids if pid})
+        if not ids:
+            return []
+        rows = self._connection.execute(
+            "SELECT * FROM findings WHERE project_id IN (SELECT value FROM json_each(?)) "
+            "ORDER BY created_at DESC, rowid DESC",
+            (_ids_json(ids),),
+        ).fetchall()
+        return [_row_to_finding(row) for row in rows]
+
     def findings_by_ids(self, ids: Iterable[str]) -> dict[str, Finding]:
         rows = self._connection.execute(
             "SELECT * FROM findings WHERE id IN (SELECT value FROM json_each(?))",
@@ -239,6 +252,25 @@ class FindingStore(StoreBase):
         found: dict[TaskLink, list[Finding]] = {}
         for row in rows:
             found.setdefault((row["project_id"], row["task_key"]), []).append(_row_to_finding(row))
+        return found
+
+    def findings_reported_on_tasks(
+        self, links: Iterable[TaskLink]
+    ) -> dict[TaskLink, list[Finding]]:
+        """Findings reported while each task ran, by ``(project_id, found_task_key)``."""
+
+        rows = self._connection.execute(
+            "SELECT f.* FROM findings f JOIN json_each(?) AS j "
+            "ON f.project_id = json_extract(j.value, '$[0]') "
+            "AND f.found_task_key = json_extract(j.value, '$[1]') "
+            "ORDER BY f.created_at DESC, f.rowid DESC",
+            (_links_json(links),),
+        ).fetchall()
+        found: dict[TaskLink, list[Finding]] = {}
+        for row in rows:
+            found.setdefault((row["project_id"], row["found_task_key"]), []).append(
+                _row_to_finding(row)
+            )
         return found
 
     def finding_task_facts(self, links: Iterable[TaskLink | None]) -> dict[TaskLink, TaskFacts]:

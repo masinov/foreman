@@ -757,6 +757,36 @@ describe("requests in Needs you", () => {
   });
 });
 
+describe("findings in project Needs you", () => {
+  it("shows undecided S1 and S2 findings on the project page", async () => {
+    const routes = projectRoutes();
+    routes[PROJECT_NEEDS_YOU_URL] = {
+      items: [
+        {
+          kind: "decide_findings",
+          project_id: "foreman",
+          project_name: "Foreman",
+          sprint_id: null,
+          sprint_title: null,
+          task_id: null,
+          task_key: null,
+          task_title: null,
+          since: "2026-11-30T10:00:00Z",
+          count: 1,
+        },
+      ],
+      total: 1,
+    };
+    renderApp("/dashboard/projects/foreman", createFakeFetch(routes));
+    const link = await screen.findByRole("link", { name: "1 finding to decide" });
+    expect(link).toHaveAttribute(
+      "href",
+      "/dashboard/projects/foreman/findings?state=open%2Copen_again&severity=S1%2CS2",
+    );
+    expect(link.closest("tr")).toHaveTextContent("Decide findings");
+  });
+});
+
 describe("the Needs you surface", () => {
   it("runs the line between rows from edge to edge: the room at the sides is the cells'", () => {
     const css = readFileSync(join(process.cwd(), "src", "styles", "lists.css"), "utf8");

@@ -68,6 +68,7 @@ export function useAgentOpen() {
 const PROJECT_PAGES = {
   project: "Sprints",
   "project-backlog": "Backlog",
+  "project-findings": "Findings",
   "project-activity": "Activity",
   "project-settings": "Settings",
   "project-settings-workflow": "Workflow settings",

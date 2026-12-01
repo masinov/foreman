@@ -53,7 +53,14 @@ Workspace / Project / Sprint / Task.
   `Key` column alongside its title, and the sprint page's wide "Add from
   backlog" picker aligns task keys, loads up to 100 tasks per page with search,
   puts `Load more (N remaining)` at the bottom of the scroll list, and keeps a
-  steady count in the dialog footer without `Show fewer`, owner 2026-12-01.)
+  steady count in the dialog footer without `Show fewer`, owner 2026-12-01.
+  The Backlog page has two tabs, **Backlog** (with `New task` on the tab line)
+  and **Findings** (counting open findings on the tab, with `Report finding`
+  on the tab line): one dense list ordered open first then by severity, with
+  search, state, severity and `Only escapes` filters, expandable row details,
+  multi-select acceptance into a single new fix task, decline/duplicate/
+  severity/undo and escape/check dialogs; read-only viewers see no controls,
+  ADR-0045 section 6.)
 - **Sprint** has its goal (four lines, then "Show all") beside its
   details (state, tasks, spend), as a task's Overview sets what it is
   beside its facts, then two tabs: Tasks, as a list or a board (one column
@@ -63,7 +70,8 @@ Workspace / Project / Sprint / Task.
 - **Task** shows the pending decision first, then four tabs: Overview,
   Changes, Checks, Activity. Overview is the steps, the description and
   the acceptance criteria as filed (formatted), and every detail beside
-  them at once. It has no checks summary and no "More details" (owner,
+  them at once, including any findings the task fixes and findings reported
+  while it ran. It has no checks summary and no "More details" (owner,
   2026-11-22): the Steps table and the Checks tab say it.
 - **Manager** is one conversation per project. It is a side bar on the
   right of a project's pages and its sprints, toggled from the same place in
@@ -112,7 +120,10 @@ Workspace / Project / Sprint / Task.
   task is done or cancelled, where a user finishes sprints. That row has a
   Finish button (owner, 2026-11-24). A sprint a user blocked is one too
   ("Blocked sprint", its reason, Unblock; ADR-0043). The workspace's own
-  block is lifted from above its projects (Unblock all).
+  block is lifted from above its projects (Unblock all). Each project with
+  undecided S1 or S2 findings also has one line ("N findings to decide",
+  linking to the Findings tab filtered to open S1/S2; S3 and S4 never ask
+  for attention, ADR-0045 section 6).
 - **Work flows one way:** filed, accepted, planned into a sprint. Foreman
   runs only the active sprint. A task an agent creates goes to the backlog.
 - **History is one click away, not in the way.** The project shows the

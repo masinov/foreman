@@ -2460,3 +2460,43 @@ describe("The agent's side bar", () => {
     expect(report).toHaveTextContent("Handles empty lines");
   });
 });
+
+describe("task Overview findings", () => {
+  it("lists findings fixed by the task and findings reported while it ran", async () => {
+    const task = taskDetail({
+      findings: [
+        {
+          id: "f-fix",
+          finding_key: "FOR-F10",
+          title: "Parser panics on empty input",
+          severity: "S1",
+          state: "being_fixed",
+          state_words: "being fixed",
+        },
+      ],
+      reported_findings: [
+        {
+          id: "f-rep",
+          finding_key: "FOR-F11",
+          title: "Side effect in logging helper",
+          severity: "S3",
+          state: "open",
+          state_words: "open",
+          source: "agent",
+          sightings: 0,
+        },
+      ],
+    });
+    await renderTask(BASE, taskRoutes({ task }));
+    const details = await screen.findByRole("region", { name: "Details" });
+    const fixedLink = within(details).getByRole("link", { name: /FOR-F10 Parser panics on empty input/ });
+    expect(fixedLink).toHaveAttribute("href", "/dashboard/projects/foreman/findings?q=FOR-F10");
+    expect(fixedLink.closest(".details-list__row")).toHaveTextContent("Fixes findings");
+    expect(fixedLink.closest(".details-list__row")).toHaveTextContent("S1 · being fixed");
+
+    const repLink = within(details).getByRole("link", { name: /FOR-F11 Side effect in logging helper/ });
+    expect(repLink).toHaveAttribute("href", "/dashboard/projects/foreman/findings?q=FOR-F11");
+    expect(repLink.closest(".details-list__row")).toHaveTextContent("Findings reported");
+    expect(repLink.closest(".details-list__row")).toHaveTextContent("S3 · open");
+  });
+});

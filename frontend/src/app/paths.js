@@ -9,6 +9,18 @@ export const paths = {
   workspaceSettings: () => `${DASHBOARD}/settings`,
   project: (projectId) => `${DASHBOARD}/projects/${enc(projectId)}`,
   projectBacklog: (projectId) => `${paths.project(projectId)}/backlog`,
+  projectFindings: (projectId, filters = null) => {
+    const base = `${paths.project(projectId)}/findings`;
+    if (!filters) return base;
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined && value !== null && value !== "" && value !== false) {
+        query.set(key, value === true ? "1" : String(value));
+      }
+    }
+    const text = query.toString();
+    return text ? `${base}?${text}` : base;
+  },
   projectActivity: (projectId) => `${paths.project(projectId)}/activity`,
   projectSettings: (projectId) => `${paths.project(projectId)}/settings`,
   projectSettingsWorkflow: (projectId) => `${paths.project(projectId)}/settings/workflow`,
