@@ -369,7 +369,7 @@ class WorkflowRunnerBase:
                     if choice is not None:
                         record_route_taken(self.records, current_task, current_step, choice)
                     self.records.emit_event(
-                        run, "engine.merge_blocked", {**payload, "retest_step": retest}
+                        run, "engine.merge_retest", {**payload, "retest_step": retest}
                     )
                     current_task.workflow_current_step = retest
                     current_task.workflow_carried_output = None

@@ -382,7 +382,7 @@ class MergeGateFlowTests(unittest.TestCase):
                 ["git", "rev-parse", "main"], cwd=repo, check=True, capture_output=True, text=True
             ).stdout.strip()
             self.assertEqual(main_after, main_before, "nothing was merged")
-            moved = [e for e in store.list_events(task_id=task.id) if e.event_type == "engine.merge_blocked"]
+            moved = [e for e in store.list_events(task_id=task.id) if e.event_type == "engine.merge_retest"]
             self.assertEqual(moved[-1].payload["reason"], "moved_after_approval")
             self.assertEqual(moved[-1].payload["retest_step"], "test")
 

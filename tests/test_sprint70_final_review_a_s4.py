@@ -265,11 +265,25 @@ class EngineSideTests(_base.CutOffScopedStepTests):
                 ("*.txt",), developer, handlers={("code_reviewer", n): APPROVE for n in range(1, 5)}
             )
         self.assertTrue(moved and moved[0], "the guard judged a head")
+        merges = [e for e in store.list_events(task_id=task.id) if e.event_type == "engine.merge"]
+        self.assertEqual(len(merges), 2)
+        first_merge = merges[0].payload["sha"]
+        first_tree = self.git(self.repo_path, "ls-tree", "-r", "--name-only", first_merge).stdout
+        self.assertIn("ready.txt", first_tree)
+        self.assertNotIn("late.txt", first_tree)
+        first_parents = self.git(
+            self.repo_path, "rev-list", "--parents", "-n", "1", first_merge
+        ).stdout.split()
+        self.assertEqual(first_parents[-1], moved[0])
+        retests = [
+            e for e in store.list_events(task_id=task.id) if e.event_type == "engine.merge_retest"
+        ]
+        self.assertEqual(len(retests), 1)
+        self.assertEqual(retests[0].payload["reason"], "branch_moved_during_merge")
         on_main = self.git(self.repo_path, "ls-tree", "-r", "--name-only", "main").stdout
         self.assertIn("ready.txt", on_main)
-        self.assertNotIn("late.txt", on_main)
-        parents = self.git(self.repo_path, "rev-list", "--parents", "-n", "1", "main").stdout.split()
-        self.assertEqual(parents[-1], moved[0])
+        self.assertIn("late.txt", on_main)
+        self.assertEqual(store.get_task(task.id).status, "done")
 
 
 if __name__ == "__main__":

@@ -179,24 +179,82 @@ def uncommitted_paths(repo_path: str | Path) -> list[str]:
 #: blamed when the step changes it again.
 NESTED_REPOSITORY = "nested-repository"
 
+#: Upper bounds on full-content hashing of untracked/loose files inside one
+#: nested repository before falling back to stat metadata (FOR-154).
+_NESTED_MAX_HASHED_FILES = 200
+_NESTED_MAX_HASHED_BYTES = 8 * 1024 * 1024
+
+
+def _nested_entry_digest(
+    root: Path,
+    name: str,
+    code: str,
+    staged: dict[str, str],
+    remaining_files: int,
+    remaining_bytes: int,
+) -> tuple[str, int, int, bool]:
+    target = root / name
+    used_bound = False
+    try:
+        if target.is_symlink():
+            text = hashlib.sha256(
+                os.readlink(target).encode("utf-8", "surrogateescape")
+            ).hexdigest()
+        elif target.is_dir() and (target / ".git").exists() or name.endswith("/"):
+            sub_head = run_git(target, "rev-parse", "--verify", "-q", "HEAD", check=False)
+            text = (
+                f"{NESTED_REPOSITORY}:{sub_head.stdout.strip()}"
+                if sub_head.returncode == 0
+                else f"{NESTED_REPOSITORY}:no-head"
+            )
+        elif target.is_file():
+            st = target.stat()
+            if remaining_files > 0 and st.st_size <= remaining_bytes:
+                text = _hash_file(target)
+                remaining_files -= 1
+                remaining_bytes -= st.st_size
+            else:
+                text = f"stat:{st.st_size}:{st.st_mtime_ns}"
+                used_bound = True
+        else:
+            text = "gone"
+    except OSError:
+        text = "unreadable"
+    if code[0] not in " ?" and code[1] != " " and name in staged:
+        text = f"{text}+staged:{staged[name]}"
+    return text, remaining_files, remaining_bytes, used_bound
+
 
 def _nested_state(path: Path) -> str:
     """``NESTED_REPOSITORY`` with a digest of a nested repository's head and loose files.
 
     What cannot be read is part of the digest as such (``unreadable``), never a
-    reason to fail the snapshot.
+    reason to fail the snapshot. On large untracked trees, full content hashing
+    stops after ``_NESTED_MAX_HASHED_FILES`` files or ``_NESTED_MAX_HASHED_BYTES``
+    bytes and hashes file size + mtime metadata for the rest so snapshots stay
+    bounded.
     """
 
     digest = hashlib.sha256()
     head = run_git(path, "rev-parse", "--verify", "-q", "HEAD", check=False)
     digest.update(head.stdout.strip().encode() if head.returncode == 0 else b"no-head")
     try:
-        loose = uncommitted_snapshot(path)
+        entries = sorted(_status_entries(path), key=lambda item: item[0])
+        staged = _index_blobs(path) if any(code[0] not in " ?" for _, code in entries) else {}
     except (GitError, OSError):
         digest.update(b"\0unreadable")
     else:
-        for name in sorted(loose):
-            digest.update(f"\0{name}\0{loose[name]}".encode("utf-8", "surrogateescape"))
+        remaining_files = _NESTED_MAX_HASHED_FILES
+        remaining_bytes = _NESTED_MAX_HASHED_BYTES
+        bounded = False
+        for name, code in entries:
+            text, remaining_files, remaining_bytes, entry_bounded = _nested_entry_digest(
+                path, name, code, staged, remaining_files, remaining_bytes
+            )
+            bounded = bounded or entry_bounded
+            digest.update(f"\0{name}\0{text}".encode("utf-8", "surrogateescape"))
+        if bounded:
+            digest.update(b"\0bounded")
     return f"{NESTED_REPOSITORY}:{digest.hexdigest()}"
 
 
@@ -1323,7 +1381,26 @@ def _makes_commit(entry: _ReflogEntry) -> bool:
 
 
 _COMMITTING_OPERATIONS = frozenset(
-    {"commit", "commit (initial)", "commit (amend)", "commit (merge)", "cherry-pick", "revert"}
+    {
+        "commit",
+        "commit (initial)",
+        "commit (amend)",
+        "commit (merge)",
+        "cherry-pick",
+        "revert",
+        "rebase (pick)",
+        "rebase (reword)",
+        "rebase (edit)",
+        "rebase (squash)",
+        "rebase (fixup)",
+        "rebase (continue)",
+        "rebase -i (pick)",
+        "rebase -i (reword)",
+        "rebase -i (edit)",
+        "rebase -i (squash)",
+        "rebase -i (fixup)",
+        "rebase -i (continue)",
+    }
 )
 
 
@@ -1334,11 +1411,13 @@ def _is_merge_operation(operation: str) -> bool:
 def _surely_makes_commit(entry: _ReflogEntry) -> bool:
     """Whether the entry's operation is one known to make the commit it records.
 
-    A commit, an amend, a cherry-pick, a revert, or a merge or pull that git
-    says made a merge commit. A ``rebase`` is not: git 2.25 writes its start
-    (which names the commit it rebases onto) and its picks alike. Nor is a
-    ``pull --rebase``, which git 2.25 writes as ``pull ...: checkout <sha>``
-    at its start and ``pull ...: <message>`` at its picks.
+    A commit, an amend, a cherry-pick, a revert, a merge or pull that git
+    says made a merge commit, or a rebase pick/reword/edit/squash/fixup/continue
+    on git 2.26+ or interactive ``rebase -i`` (FOR-153). Bare ``rebase`` is not:
+    git 2.25 writes its start (which names the commit it rebases onto) and its
+    picks alike. Nor is a ``pull --rebase``, which git 2.25 writes as
+    ``pull ...: checkout <sha>`` at its start and ``pull ...: <message>`` at
+    its picks.
     """
 
     if entry.operation in _COMMITTING_OPERATIONS:
@@ -1503,10 +1582,11 @@ def task_commits_on_default_branch(
     another branch, put on the default branch and then merged into the task
     branch, is a leak. "Records as made there" means only an operation known
     to make the commit it names (``_surely_makes_commit``: a commit, an amend,
-    a cherry-pick, a revert, a merge that made a merge commit); a ``rebase``
-    entry is not enough, since git 2.25 writes a rebase's start, which names
-    the commit it rebases onto, the same as its picks. Without a worktree of
-    its own, or without its HEAD reflog, the rule above holds as it is.
+    a cherry-pick, a revert, a merge that made a merge commit, or a rebase pick
+    on git 2.26+ / ``rebase -i``); a bare ``rebase`` entry is not enough, since
+    git 2.25 writes a rebase's start, which names the commit it rebases onto,
+    the same as its picks. Without a worktree of its own, or without its HEAD
+    reflog, the rule above holds as it is.
 
     A missing or cut-off reflog on either branch (the default branch's names
     none of the seen commits), a commit a reflog never shows, or a git error
@@ -1603,11 +1683,16 @@ def merge_preflight(
     *,
     source_branch: str,
     target_branch: str,
+    source_commit: str | None = None,
 ) -> MergePreflightResult:
     """Validate repository state before attempting a merge.
 
+    When ``source_commit`` is given, the delta check compares that exact
+    commit against ``target_branch`` rather than the live ``source_branch``
+    tip.
+
     Checks:
-    - source branch exists
+    - source branch (and ``source_commit``, if given) exists
     - target branch exists
     - worktree is clean
     - source is not the same as target
@@ -1618,6 +1703,12 @@ def merge_preflight(
         return MergePreflightResult(
             success=False,
             detail=f"Source branch {source_branch!r} does not exist.",
+            reason="missing_source",
+        )
+    if source_commit is not None and head_sha(repo_path, f"{source_commit}^{{commit}}") is None:
+        return MergePreflightResult(
+            success=False,
+            detail=f"Source commit {source_commit!r} does not exist.",
             reason="missing_source",
         )
 
@@ -1646,11 +1737,12 @@ def merge_preflight(
         )
 
     # Source must have commits ahead of target
+    source_ref = source_commit or source_branch
     result = run_git(
         repo_path,
         "log",
         "--oneline",
-        f"{target_branch}..{source_branch}",
+        f"{target_branch}..{source_ref}",
         check=False,
     )
     if result.returncode != 0 or not result.stdout.strip():

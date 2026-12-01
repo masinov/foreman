@@ -223,6 +223,12 @@ export function sayEntry(entry) {
       return { says: `Merge conflict with ${d.target}`, body: d.error || "", tone: "failed" };
     case "engine.merge_failed":
       return { says: "The merge failed", body: d.error || "", tone: "failed" };
+    case "engine.merge_retest":
+      return d.reason === "branch_moved_during_merge"
+        ? { says: `Branch moved to ${shortSha(d.head_sha)} while ${shortSha(d.landed_sha)} was merging; returning to test` }
+        : {
+            says: `Branch moved after approval (${shortSha(d.approved_sha)} to ${shortSha(d.head_sha)}); returning to ${humanize(d.retest_step || "test")}`,
+          };
     case "engine.branch_sync":
       return {
         says: join(["Brought the branch up to date", d.commits_behind ? `it was ${plural(d.commits_behind, "commit")} behind` : ""], ": "),
