@@ -358,6 +358,7 @@ def handle_engine_command(args: argparse.Namespace) -> int:
         return 1
 
     task_id = getattr(args, "task_id", None)
+    resolved_task_id: str | None = None
     requested_by = args.by or default_command_requester()
     with ForemanStore(db_path) as store:
         store.initialize()
@@ -375,12 +376,13 @@ def handle_engine_command(args: argparse.Namespace) -> int:
                     file=sys.stderr,
                 )
                 return 1
+            resolved_task_id = task.id
         resident = store.get_engine_lock(project.id)
         command = store.enqueue_engine_command(
             project_id=project.id,
             command=args.engine_command_name,
             requested_by=requested_by,
-            task_id=task_id,
+            task_id=resolved_task_id,
         )
         db_path = store.db_path
 

@@ -29,7 +29,7 @@ from ..domain.models import (
 )
 from ..domain.frozen import FROZEN_ACCEPTED_EVENT
 from ..repo import rests_on as rests_on_repo
-from ..repo.frozen import accept_frozen as accept_frozen_files, forget_frozen, judge_touched
+from ..repo.frozen import accept_frozen as accept_frozen_files, judge_touched
 from ..history.step_start import UNCHECKED_WORDS, StartAccount, account_for_step_start, with_reason
 from ..definitions.layers import project_definitions
 from ..history.records import RunRecords
@@ -38,7 +38,7 @@ from ..history.routes import RouteChoice, record_route_taken, resolve_route
 from ..repo.git import GitError
 from .backlog import PLANNABLE_SPRINT_STATUSES
 from ..history.capped import PastCap, past_cap, settled_words
-from .base import _RESOLVED_TASK_STATUSES, MutationBase, MutationError, slug_id
+from .base import _RESOLVED_TASK_STATUSES, MutationBase, MutationError, _join_warnings, slug_id
 
 #: Task fields a person may edit, and the statuses whose edits an agent must
 #: hear about (they are recorded as ``human.task_edited``).
@@ -565,13 +565,6 @@ class TaskMutations(MutationBase):
         )
         return fresh
 
-    def _forget_frozen(self, task: Task) -> None:
-        """A task that is finished keeps no refs for its frozen versions."""
-
-        project = self.store.get_project(task.project_id) if task.frozen else None
-        if project is not None:
-            forget_frozen(project.repo_path, task)
-
     def cancel_task(self, task: Task) -> TaskRemoval:
         """Cancel a task and remove its worktree. Cancelling twice changes nothing."""
 
@@ -593,9 +586,13 @@ class TaskMutations(MutationBase):
         removed, warning = self._discard_worktree(task)
         self.store.save_task(task)
         self.store.clear_task_hold(task.id)
-        self._forget_frozen(task)
+        frozen_warning = self._forget_frozen(task)
         self._audit(task, "human.task_cancelled", step="cancel", from_status=from_status, **unchecked)
-        return TaskRemoval(task=task, removed_worktree=removed, warning=warning)
+        return TaskRemoval(
+            task=task,
+            removed_worktree=removed,
+            warning=_join_warnings(warning, frozen_warning),
+        )
 
     def complete_task(self, task: Task, reason: str) -> Task:
         """Mark a task done on a person's word, without running its workflow.
@@ -680,16 +677,22 @@ class TaskMutations(MutationBase):
         return self.join_sprint_pause(self.store.get_task(task.id) or task)
 
     def delete_task(self, task: Task) -> TaskRemoval:
-        """Delete a task with its history and its worktree.
+        """Delete a task with its history, its worktree, and its frozen keep-refs.
 
         There is no audit event: the events of a deleted task are deleted
-        with it.
+        with it. Cleanup failures do not block deletion and are reported on
+        the returned ``TaskRemoval.warning``.
         """
 
         self._refuse_if_running(task, "delete")
         removed, warning = self._discard_worktree(task)
+        frozen_warning = self._forget_frozen(task)
         self.store.delete_task(task.id)
-        return TaskRemoval(task=task, removed_worktree=removed, warning=warning)
+        return TaskRemoval(
+            task=task,
+            removed_worktree=removed,
+            warning=_join_warnings(warning, frozen_warning),
+        )
 
     def edit_task(
         self,

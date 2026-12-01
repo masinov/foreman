@@ -212,6 +212,28 @@ class GateStore(StoreBase):
         ).fetchone()
         return _row_to_merge_waiver(row) if row else None
 
+    def list_active_merge_waivers(
+        self,
+        task_id: str,
+        branch_name: str,
+        waiver_type: str | None = None,
+    ) -> list[MergeWaiver]:
+        """Return active (non-revoked, non-expired) waivers for a task and branch."""
+        now = utc_now_text()
+        rows = self._connection.execute(
+            """
+            SELECT * FROM merge_waivers
+            WHERE task_id = ?
+              AND branch_name = ?
+              AND revoked_at IS NULL
+              AND (expires_at IS NULL OR expires_at > ?)
+              AND (? IS NULL OR waiver_type = ?)
+            ORDER BY approved_at DESC
+            """,
+            (task_id, branch_name, now, waiver_type, waiver_type),
+        ).fetchall()
+        return [_row_to_merge_waiver(row) for row in rows]
+
     @retried_on_lock
     def revoke_merge_waiver(self, waiver_id: str) -> bool:
         """Revoke a merge waiver by setting revoked_at. Returns True if found and revoked."""

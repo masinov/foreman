@@ -2881,3 +2881,51 @@ class EngineCommandCliTests(unittest.TestCase):
         self.assertEqual(command.status, "completed")
         self.assertTrue(command.acknowledged_at)
         self.assertIn("task-1", command.result_detail or "")
+
+    def test_run_task_resolves_a_task_key_to_its_id(self) -> None:
+        task = self.store.get_task("task-1")
+        assert task is not None
+        self.assertTrue(task.task_key)
+
+        result = self.run_cli(
+            "engine", "run-task", "project-1", task.task_key, "--db", str(self.db_path)
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        command = self._only_command()
+        self.assertEqual(command.command, "run_task")
+        self.assertEqual(command.task_id, "task-1")
+        self.assertIn("task-1", result.stdout)
+
+    def test_run_task_refuses_unknown_or_other_project_key_without_db_error(self) -> None:
+        self.store.save_project(
+            Project(
+                id="project-2",
+                name="Other",
+                repo_path=self._tmp.name,
+                workflow_id="development",
+            )
+        )
+        self.store.save_sprint(
+            Sprint(id="sprint-2", project_id="project-2", title="S", status="active")
+        )
+        self.store.save_task(
+            Task(
+                id="task-2",
+                task_key="OTHER-2",
+                sprint_id="sprint-2",
+                project_id="project-2",
+                title="Theirs",
+                status="todo",
+            )
+        )
+
+        for ref in ("PROJ-999", "OTHER-2"):
+            with self.subTest(ref=ref):
+                result = self.run_cli(
+                    "engine", "run-task", "project-1", ref, "--db", str(self.db_path)
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Unknown task", result.stderr)
+                self.assertNotIn("FOREIGN KEY", result.stderr)
+                self.assertEqual(self.store.list_engine_commands("project-1"), [])

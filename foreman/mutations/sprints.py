@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from ..domain.models import (
@@ -27,6 +28,19 @@ SPRINT_TRANSITIONS: dict[str, tuple[SprintStatus, ...]] = {
 
 #: Sprint fields a person may edit outside its lifecycle.
 SPRINT_EDIT_FIELDS: tuple[str, ...] = ("title", "goal", "order_index")
+
+
+@dataclass(frozen=True)
+class SprintRemoval:
+    """What deleting a sprint did to its tasks' worktrees and frozen keep-refs."""
+
+    sprint: Sprint
+    removed_worktrees: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
+
+    @property
+    def warning(self) -> str | None:
+        return "\n".join(self.warnings) if self.warnings else None
 
 
 class SprintMutations(MutationBase):
@@ -207,12 +221,29 @@ class SprintMutations(MutationBase):
                     self.store.save_sprint(entry)
         return next(entry for entry in planned if entry.id == sprint.id)
 
-    def delete_sprint(self, sprint: Sprint) -> None:
-        """Delete a sprint with its tasks, runs and events."""
+    def delete_sprint(self, sprint: Sprint) -> SprintRemoval:
+        """Delete a sprint with its tasks, runs, events, worktrees, and frozen keep-refs."""
 
         if sprint.is_backlog:
             raise MutationError("The backlog is not a sprint and cannot be deleted.")
-        for task in self.store.list_tasks(sprint_id=sprint.id):
+        tasks = self.store.list_tasks(sprint_id=sprint.id)
+        for task in tasks:
             self._refuse_if_running(task, "delete")
+        removed_worktrees: list[str] = []
+        warnings: list[str] = []
+        for task in tasks:
+            removed, wt_warning = self._discard_worktree(task)
+            if removed is not None:
+                removed_worktrees.append(removed)
+            if wt_warning is not None:
+                warnings.append(wt_warning)
+            frozen_warning = self._forget_frozen(task)
+            if frozen_warning is not None:
+                warnings.append(frozen_warning)
         self.store.delete_sprint(sprint.id)
         self.store.delete_level_block("sprint", sprint.id)
+        return SprintRemoval(
+            sprint=sprint,
+            removed_worktrees=tuple(removed_worktrees),
+            warnings=tuple(warnings),
+        )

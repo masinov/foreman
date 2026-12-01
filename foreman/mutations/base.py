@@ -29,9 +29,18 @@ from ..domain.policy import PolicyMatrix
 from ..domain.rests_on import DocumentRef, RestsOnError
 from ..domain.settings import SettingsError, settings_of
 from ..notifications.delivery import NotificationDispatcher
+from ..repo.frozen import forget_frozen
+from ..repo.git import run_git
 from ..repo.rests_on import name_documents
 from ..repo.worktrees import WorktreeError, WorktreeManager
 from ..store import ForemanStore
+
+
+def _join_warnings(*warnings: str | None) -> str | None:
+    """Combine non-empty cleanup warnings with newlines, or return ``None``."""
+
+    parts = [warning for warning in warnings if warning]
+    return "\n".join(parts) if parts else None
 
 _RESOLVED_TASK_STATUSES = frozenset({"done", "cancelled"})
 
@@ -208,6 +217,21 @@ class MutationBase:
                 f"Run `foreman worktree prune {project.id}` to clean it up."
             )
         return None
+
+    def _forget_frozen(self, task: Task) -> str | None:
+        """Drop a task's frozen keep-refs; return a warning when removal failed."""
+
+        project = self.store.get_project(task.project_id)
+        if project is None:
+            return None
+        if not task.frozen:
+            repo_path = Path(project.repo_path)
+            if not repo_path.is_dir() or run_git(repo_path, "rev-parse", "--git-dir", check=False).returncode != 0:
+                return None
+        if self.defer_side_effects:
+            self.deferred.append(lambda: forget_frozen(project.repo_path, task))
+            return None
+        return forget_frozen(project.repo_path, task)
 
     @contextmanager
     def _one_transaction(self) -> Iterator[None]:
