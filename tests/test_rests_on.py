@@ -231,8 +231,39 @@ class DashboardApiTests(_Repo):
 
         self.assertIn("The task layer.", document.text)
         self.assertEqual(document.commit, self.first)
+        self.assertEqual(document.window_start, 0)
         with self.assertRaises(InvalidRequestError):
             TaskReads(self.store).get_document(task["id"], SPEC)
+
+    def test_an_oversized_document_is_windowed_around_its_named_heading(self) -> None:
+        long_doc = "\n".join(
+            [
+                "# ADR-0041",
+                *[f"Intro paragraph {i}: " + ("filler " * 8) for i in range(12)],
+                "",
+                "### 18. Deeply Buried Rule",
+                "Must stay visible even past cap.",
+                "",
+                "### 19. Epilogue",
+                ("Closing filler " * 10).strip(),
+            ]
+        )
+        (self.repo / ADR).write_text(long_doc, encoding="utf-8")
+        self.commit("docs: expand ADR")
+        task = Services(self.store).tasks.create_task(
+            "s1", title="T", rests_on=[f"{ADR}#18. Deeply Buried Rule"]
+        )
+
+        document = TaskReads(self.store).get_document(
+            task["id"], ADR, "18. Deeply Buried Rule", cap_chars=260
+        )
+
+        self.assertTrue(document.truncated)
+        self.assertEqual(document.cap_chars, 260)
+        self.assertEqual(document.total_chars, len(long_doc))
+        self.assertGreater(document.window_start, 0)
+        self.assertLessEqual(len(document.text), 260)
+        self.assertIn("### 18. Deeply Buried Rule\nMust stay visible even past cap.", document.text)
 
 
 class IntakeTests(_Repo):

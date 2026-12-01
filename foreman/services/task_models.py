@@ -81,6 +81,8 @@ class TaskDocument(BaseModel):
     truncated: bool
     cap_chars: int
     total_chars: int
+    #: Character offset in the full file where ``text`` starts (0 from the start).
+    window_start: int = 0
 
 
 class TaskDocumentChange(BaseModel):

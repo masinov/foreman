@@ -1106,6 +1106,42 @@ describe("the documents a task rests on", () => {
     }
   });
 
+  it("says when a large document is windowed around the linked section and still scrolls to it", async () => {
+    const adr45 = { path: "docs/adr/ADR-0045.md", heading: "4. Repeats and limits", commit: "37917af" + "0".repeat(33) };
+    const docText = [
+      "### 3. Prior Rule",
+      "",
+      "Before.",
+      "",
+      "### 4. Repeats and limits",
+      "",
+      "Deduplicated without line numbers.",
+    ].join("\n");
+    const routes = taskRoutes({ task: taskDetail({ rests_on: [adr45] }) });
+    const query = new URLSearchParams({ path: adr45.path, heading: adr45.heading }).toString();
+    routes[`GET /api/v1/tasks/${TASK_ID}/documents?${query}`] = {
+      task_id: TASK_ID,
+      path: adr45.path,
+      heading: adr45.heading,
+      commit: adr45.commit,
+      text: docText,
+      truncated: true,
+      cap_chars: 200000,
+      total_chars: 500000,
+      window_start: 210000,
+    };
+
+    await renderTask(BASE, routes);
+    fireEvent.click(await screen.findByRole("button", { name: "docs/adr/ADR-0045.md · 4. Repeats and limits" }));
+    const dialog = await screen.findByRole("dialog", { name: "docs/adr/ADR-0045.md" });
+    expect(await within(dialog).findByText(/Deduplicated without line numbers\./)).toBeInTheDocument();
+    const expectedEnd = (210000 + docText.length).toLocaleString("en-US");
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      `Showing characters 210,001–${expectedEnd} of 500,000, centered on this section.`,
+    );
+    expect(dialog.querySelector('[data-linked-section="true"]')).toHaveTextContent("### 4. Repeats and limits");
+  });
+
   it("is edited from the task's dialog, one per line, and a refusal is shown as a sentence", async () => {
     const routes = taskRoutes({ task: taskDetail({ rests_on: RESTS_ON }) });
     routes[`PATCH /api/v1/tasks/${TASK_ID}`] = reply(422, {

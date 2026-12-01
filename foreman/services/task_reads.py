@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ..domain.document_section import slice_document
 from ..domain.rests_on import DocumentRef
 from ..engine.document_changes import changes_by_document
 from ..engine.verdict import REVIEW_VERDICT, command_was_run, session_commands
@@ -220,7 +221,14 @@ class TaskReads:
             raise InvalidRequestError(f"{named!r} is not a document this task rests on.")
         return ref
 
-    def get_document(self, task_id: str, path: str, heading: str | None = None) -> TaskDocument:
+    def get_document(
+        self,
+        task_id: str,
+        path: str,
+        heading: str | None = None,
+        *,
+        cap_chars: int = DIFF_CAP_CHARS,
+    ) -> TaskDocument:
         """A document the task names, read at the commit its entry was named at.
 
         Only a path the task names is handed to git.
@@ -234,15 +242,17 @@ class TaskReads:
             text = None
         if text is None:
             raise NotFoundError(f"{ref.path} is not in the repository at {ref.commit[:10]}.")
+        window = slice_document(text, ref.heading, cap_chars)
         return TaskDocument(
             task_id=task.id,
             path=ref.path,
             heading=ref.heading,
             commit=ref.commit,
-            text=text[:DIFF_CAP_CHARS],
-            truncated=len(text) > DIFF_CAP_CHARS,
-            cap_chars=DIFF_CAP_CHARS,
+            text=window.text,
+            truncated=window.truncated,
+            cap_chars=cap_chars,
             total_chars=len(text),
+            window_start=window.window_start,
         )
 
     def get_document_change(self, task_id: str, path: str, heading: str | None = None) -> TaskDocumentChange:

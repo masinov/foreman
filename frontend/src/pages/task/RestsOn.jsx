@@ -59,7 +59,9 @@ function DocumentDialog({ task, document, onClose }) {
       {file.loading && !file.data ? <p className="notice">Loading document…</p> : null}
       {file.data?.truncated ? (
         <p className="notice" role="status">
-          The first {file.data.cap_chars.toLocaleString("en-US")} of {file.data.total_chars.toLocaleString("en-US")} characters are shown.
+          {(file.data.window_start ?? 0) > 0
+            ? `Showing characters ${(file.data.window_start + 1).toLocaleString("en-US")}–${(file.data.window_start + file.data.text.length).toLocaleString("en-US")} of ${file.data.total_chars.toLocaleString("en-US")}, centered on this section.`
+            : `The first ${file.data.cap_chars.toLocaleString("en-US")} of ${file.data.total_chars.toLocaleString("en-US")} characters are shown.`}
         </p>
       ) : null}
       {file.data ? (
