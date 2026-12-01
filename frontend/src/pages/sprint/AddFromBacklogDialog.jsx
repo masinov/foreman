@@ -10,7 +10,7 @@ import { Field } from "../../ui/Field";
 import { Mono } from "../../ui/Mono";
 import { humanize, plural } from "../../ui/format";
 
-const PAGE = 25;
+const PAGE = 100;
 
 /**
  * Accepted backlog work to plan into this sprint (ADR-0021). Choosing tasks
@@ -53,6 +53,11 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
   const items = (list.items ?? []).filter((task) => !foremanStarts || task.state === BACKLOG_STATES.accepted);
   const selectedIds = Array.from(selected);
   const chosenCount = selectedIds.length;
+  const remaining = Math.max(0, (list.total ?? 0) - (list.items?.length ?? 0));
+  const summary =
+    list.total === null
+      ? null
+      : `${chosenCount ? `${chosenCount} selected · ` : ""}${q ? plural(list.total, "match", "matches") : plural(list.total, "task")}`;
 
   function toggle(task) {
     setSelected((previous) => {
@@ -126,17 +131,14 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
                 </label>
               </li>
             ))}
+            {list.hasMore ? (
+              <li className="choice-list__more">
+                <Button variant="quiet" disabled={list.loadingMore} onClick={() => list.loadMore()}>
+                  {list.loadingMore ? "Loading…" : `Load more (${remaining} remaining)`}
+                </Button>
+              </li>
+            ) : null}
           </ul>
-        ) : null}
-        {list.hasMore ? (
-          <div className="choice-list__footer">
-            <span className="quiet">
-              Showing {items.length} of {list.total}
-            </span>
-            <Button variant="quiet" disabled={list.loadingMore} onClick={() => list.loadMore()}>
-              {list.loadingMore ? "Loading…" : "Load more"}
-            </Button>
-          </div>
         ) : null}
         {error ? (
           <p className="notice notice--error" role="alert">
@@ -144,6 +146,7 @@ export function AddFromBacklogDialog({ open, projectId, sprint, onClose, onPlann
           </p>
         ) : null}
         <div className="dialog__footer">
+          {summary ? <span className="dialog__footer-note quiet">{summary}</span> : null}
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={saving || chosenCount === 0}>
             {saving ? "Planning…" : chosenCount ? `Plan ${plural(chosenCount, "task")}` : "Plan"}
