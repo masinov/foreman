@@ -254,6 +254,7 @@ export function WorkflowTab({ projectId }) {
         workflow={edited}
         isNew={Boolean(editing?.isNew)}
         vocabulary={definitions.data?.vocabulary}
+        existingIds={(definitions.data?.workflows ?? []).map((entry) => entry.id)}
         onClose={() => setEditing(null)}
         onSaved={() => {
           setEditing(null);

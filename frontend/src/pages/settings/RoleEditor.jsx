@@ -102,7 +102,10 @@ function scopeMode(scope) {
   return Array.isArray(scope) ? "paths" : scope;
 }
 
-export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, onClose, onSaved }) {
+const BACKEND_NAMES = { claude_code: "Claude Code", codex: "Codex" };
+
+export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, existingIds = [], onClose, onSaved }) {
+  const backendId = useId();
   const escalateId = useId();
   const endsId = useId();
   const everyId = useId();
@@ -110,6 +113,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
   const scopeId = useId();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [backend, setBackend] = useState("claude_code");
   // Its models, cheapest first; the first may be empty (the project's default).
   const [models, setModels] = useState([""]);
   const [escalateAfter, setEscalateAfter] = useState("2");
@@ -125,31 +129,97 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
   const [minutes, setMinutes] = useState("");
   const [cost, setCost] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [initialSnapshot, setInitialSnapshot] = useState("");
 
   useEffect(() => {
     if (!open || !role) return;
-    setName(isNew ? "" : role.name);
-    setDescription(role.description);
-    setModels(role.models?.length ? role.models : role.model ? [role.model] : [""]);
-    setEscalateAfter(String(role.escalate_after ?? 2));
-    setEvery(role.tools.every);
-    setTools(role.tools.chosen);
-    setEnds(role.ends);
-    setDecisions(role.decisions);
-    setApproveNeeds(role.approve_needs ?? "checked");
+    const initName = isNew ? "" : role.name;
+    const initDescription = role.description;
+    const initBackend = role.backend || "claude_code";
+    const initModels = role.models?.length ? role.models : role.model ? [role.model] : [""];
+    const initEscalate = String(role.escalate_after ?? 2);
+    const initEvery = role.tools.every;
+    const initTools = role.tools.chosen;
+    const initEnds = role.ends;
+    const initDecisions = role.decisions;
+    const initApproveNeeds = role.approve_needs ?? "checked";
     // A role with no branch to change keeps what it says: "not said" stays, so saving an
     // unrelated field does not turn the check on.
-    setScopeKind(scopeMode(role.write_scope));
-    setScopePaths(Array.isArray(role.write_scope) ? role.write_scope.join("\n") : "");
-    setMinutes(String(role.timeout_minutes));
-    setCost(String(role.max_cost_usd));
-    setPrompt(role.prompt);
+    const initScopeKind = scopeMode(role.write_scope);
+    const initScopePaths = Array.isArray(role.write_scope) ? role.write_scope.join("\n") : "";
+    const initMinutes = String(role.timeout_minutes);
+    const initCost = String(role.max_cost_usd);
+    const initPrompt = role.prompt;
+
+    setName(initName);
+    setDescription(initDescription);
+    setBackend(initBackend);
+    setModels(initModels);
+    setEscalateAfter(initEscalate);
+    setEvery(initEvery);
+    setTools(initTools);
+    setEnds(initEnds);
+    setDecisions(initDecisions);
+    setApproveNeeds(initApproveNeeds);
+    setScopeKind(initScopeKind);
+    setScopePaths(initScopePaths);
+    setMinutes(initMinutes);
+    setCost(initCost);
+    setPrompt(initPrompt);
+    setInitialSnapshot(
+      JSON.stringify({
+        name: initName,
+        description: initDescription,
+        backend: initBackend,
+        models: initModels,
+        escalateAfter: initEscalate,
+        every: initEvery,
+        tools: initTools,
+        ends: initEnds,
+        decisions: initDecisions,
+        approveNeeds: initApproveNeeds,
+        scopeKind: initScopeKind,
+        scopePaths: initScopePaths,
+        minutes: initMinutes,
+        cost: initCost,
+        prompt: initPrompt,
+      }),
+    );
     // The role is read again while the dialog is open; only a different role starts the form over.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, role?.id, isNew]);
 
   if (!role) return null;
-  const known = vocabulary.tools[role.backend] ?? [];
+  const known = vocabulary.tools?.[backend] ?? [];
+  const backends = vocabulary.backends ?? ["claude_code", "codex"];
+  const dirty =
+    Boolean(initialSnapshot) &&
+    JSON.stringify({
+      name,
+      description,
+      backend,
+      models,
+      escalateAfter,
+      every,
+      tools,
+      ends,
+      decisions,
+      approveNeeds,
+      scopeKind,
+      scopePaths,
+      minutes,
+      cost,
+      prompt,
+    }) !== initialSnapshot;
+
+  function changeBackend(nextBackend) {
+    const nextKnown = vocabulary.tools?.[nextBackend] ?? [];
+    setBackend(nextBackend);
+    setTools((current) => current.filter((item) => nextKnown.includes(item)));
+    if (nextKnown.length === 0 && !every && tools.length > 0) {
+      setEvery(true);
+    }
+  }
 
   function fields() {
     const timeout = Number(minutes);
@@ -175,6 +245,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
     return {
       name: name.trim(),
       description: description.trim(),
+      ...(backend && backend !== role.backend ? { backend } : {}),
       models: named.filter(Boolean),
       escalate_after: failures,
       tools: { every, chosen: every ? [] : tools },
@@ -198,11 +269,30 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
       copyOf={role.id}
       name={name}
       fields={fields}
+      dirty={dirty}
+      existingIds={existingIds}
       onClose={onClose}
       onSaved={onSaved}
     >
       <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} data-autofocus />
       <Field label="What it does" value={description} onChange={(event) => setDescription(event.target.value)} />
+      <div className="field">
+        <label className="field__label" htmlFor={backendId}>
+          Runs on
+        </label>
+        <select
+          id={backendId}
+          className="field__input"
+          value={backend}
+          onChange={(event) => changeBackend(event.target.value)}
+        >
+          {backends.map((entry) => (
+            <option key={entry} value={entry}>
+              {BACKEND_NAMES[entry] ?? entry}
+            </option>
+          ))}
+        </select>
+      </div>
       <ModelPicker
         // A different role starts the pickers over, so a typed model id is read again.
         key={`${role.id}-${isNew}-first`}
@@ -267,8 +357,16 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, o
           />
           Every tool the agent program has
         </label>
-        {every ? null : <Ticks legend="Tools it may use" names={known} chosen={tools} onChange={setTools} />}
-        {!every && !tools.length ? <span className="field__hint">With none ticked it has no tool at all.</span> : null}
+        {every ? null : known.length ? (
+          <Ticks legend="Tools it may use" names={known} chosen={tools} onChange={setTools} />
+        ) : (
+          <span className="field__hint">
+            {BACKEND_NAMES[backend] ?? backend} does not list individual tools here; unticking Every tool runs it with no tools at all.
+          </span>
+        )}
+        {!every && known.length > 0 && !tools.length ? (
+          <span className="field__hint">With none ticked it has no tool at all.</span>
+        ) : null}
       </div>
 
       <div className="field">

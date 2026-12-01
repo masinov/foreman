@@ -30,6 +30,7 @@ from ..runner.model_check import check_model
 from ..domain.outcomes import CANONICAL_OUTCOMES
 from ..definitions.roles import (
     APPROVE_NEEDS,
+    BACKENDS,
     DEFAULT_ESCALATE_AFTER,
     KNOWN_TOOLS,
     WRITE_SCOPE_WORDS,
@@ -407,6 +408,7 @@ def describe_project_definitions(store, project_id: str | None) -> dict[str, Any
             for workflow in definitions.workflows.values()
         ],
         "vocabulary": {
+            "backends": list(BACKENDS),
             "tools": {backend: list(names) for backend, names in KNOWN_TOOLS.items()},
             "decisions": list(DECISIONS),
             "models": models,
@@ -469,6 +471,12 @@ def role_text_from_fields(base_text: str, role_id: str, fields: Mapping[str, Any
     role["description"] = _string(fields, "description").strip()
     if not role["name"]:
         raise DefinitionError("A role needs a name.")
+    previous_backend = str(agent.get("backend", ""))
+    if "backend" in fields:
+        backend = _string(fields, "backend").strip()
+        if backend not in BACKENDS:
+            raise DefinitionError(f"'backend' must be one of {', '.join(BACKENDS)}.")
+        agent["backend"] = backend
     models = _role_models(fields)
     agent["model"] = models[0] if models else ""
     # One model never moves up, so it is the role's model and no ladder.
@@ -499,10 +507,15 @@ def role_text_from_fields(base_text: str, role_id: str, fields: Mapping[str, Any
             )
 
     tools = fields.get("tools") or {}
-    known = KNOWN_TOOLS.get(str(agent.get("backend", "")), ())
+    current_backend = str(agent.get("backend", ""))
+    known = KNOWN_TOOLS.get(current_backend, ())
     tools_table = _table(agent, "tools")
     existing_allowed = [str(item) for item in (tools_table.get("allowed") or [])]
-    existing_disallowed = [str(item) for item in (tools_table.get("disallowed") or [])]
+    existing_disallowed = (
+        []
+        if current_backend != previous_backend and not known
+        else [str(item) for item in (tools_table.get("disallowed") or [])]
+    )
     existing_none = bool(tools_table.get("none"))
     if tools.get("every"):
         tools_table["allowed"] = []
