@@ -18,7 +18,7 @@
    the state action, ADR-0043) before they wrap under it; a long title takes
    a second line instead. */
 .sprint__title {
-  flex: 999 1 28rem;
+  flex: 999 1 var(--sprint-title-min-width);
   min-width: 0;
 }
 
@@ -107,7 +107,7 @@
   content: "";
   position: absolute;
   top: 0;
-  bottom: var(--board-scrollbar, 0px);
+  bottom: var(--board-scrollbar);
   z-index: 1;
   width: var(--board-fade-width);
   pointer-events: none;

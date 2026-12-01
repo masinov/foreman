@@ -77,6 +77,14 @@
   --dialog-width-workflow: 960px;
   --activity-table-min-width: 50rem;
   --activity-event-width: 10.5rem;
+  --activity-when-width: 8rem;
+  --activity-project-width: 7rem;
+  --activity-key-width: 4.5rem;
+  --activity-key-wide-width: 7rem;
+  --activity-by-width: 8.5rem;
+  --activity-commit-width: 5rem;
+  --activity-took-width: 6.5rem;
+  --activity-spend-width: 4.5rem;
   --activity-table-narrow-min-width: 26rem;
   --activity-when-narrow-width: 6.75rem;
   --activity-event-narrow-width: 9.5rem;
@@ -98,6 +106,7 @@
   /* How far a toast is lifted where the manager side bar covers the page,
      so it sits above the bar's composer. */
   --toast-manager-clearance: 120px;
+  --toast-max-width: 420px;
 
   /* Status */
   --status-dot-size: 6px;
@@ -155,6 +164,7 @@
   /* Task changes: the file list beside the diff */
   --changes-files-width: 300px;
   --run-time-width: 64px;
+  --run-change-padding-block: 2px;
   --changes-files-max-width: 400px;
   --changes-diff-min-width: 520px;
   --changes-list-offset: 140px;
@@ -181,6 +191,8 @@
   --board-column-width: 272px;
   /* How far into the board a cut-off edge fades. */
   --board-fade-width: 24px;
+  --sprint-title-min-width: 28rem;
+  --board-scrollbar: 0px;
   /* Every scrollbar in the app (base.css): thin, a grey thumb, no track. */
   --scrollbar-size: 8px;
   --color-scrollbar-thumb: #2e2e35;

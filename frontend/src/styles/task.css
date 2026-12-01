@@ -444,7 +444,7 @@
   display: flex;
   justify-content: space-between;
   gap: var(--space-2);
-  padding-block: 2px;
+  padding-block: var(--run-change-padding-block);
 }
 
 .run-changes__path {
@@ -459,7 +459,7 @@
 .run-changes__commit {
   display: flex;
   gap: var(--space-2);
-  padding-block: 2px;
+  padding-block: var(--run-change-padding-block);
 }
 
 .run-changes__commit > :first-child {
