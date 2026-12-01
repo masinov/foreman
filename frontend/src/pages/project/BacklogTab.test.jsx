@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import {
   ACCEPTED,
+  ACTIVE,
   backlogPayload,
   backlogRoutes,
   backlogTask,
@@ -10,6 +11,7 @@ import {
   FILED,
   FOREMAN_STARTS,
   PLANNED,
+  QUEUE_URL,
 } from "../../testing/projectFixture";
 
 const PATH = "/dashboard/projects/foreman/backlog";
@@ -65,6 +67,9 @@ describe("the backlog tab", () => {
     expect(within(backlog).getByText("Foreman has started 1 of 5 this sprint")).toBeInTheDocument();
     // A request can be planned straight into a sprint: it is selectable too.
     expect(within(requests).getByRole("checkbox", { name: `Select: ${FILED.title}` })).toBeInTheDocument();
+    const selectAllReqs = within(requests).getByRole("checkbox", { name: "Select every request" });
+    fireEvent.click(selectAllReqs);
+    expect(within(requests).getByRole("checkbox", { name: `Select: ${FILED.title}` })).toBeChecked();
   });
 
   it("has no requests list when there are none", async () => {
@@ -350,6 +355,22 @@ describe("paging and filtering", () => {
 
     fireEvent.change(box, { target: { value: "zzz" } });
     expect(await screen.findByText("Nothing in the backlog matches “zzz”.")).toBeInTheDocument();
+  });
+
+  it("falls back to A new sprint when a chosen sprint disappears after reload", async () => {
+    const routes = backlogRoutes();
+    const { fetchImpl } = await renderBacklog(routes);
+    const select = within(backlogSection()).getByRole("combobox", { name: "Plan selected into" });
+    fireEvent.change(select, { target: { value: "sprint-57" } });
+    expect(select).toHaveValue("sprint-57");
+
+    fetchImpl.routes[QUEUE_URL] = {
+      sprints: [ACTIVE],
+      total: 1,
+    };
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(2));
+    expect(select).toHaveValue("new");
   });
 });
 

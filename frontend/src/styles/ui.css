@@ -1105,8 +1105,15 @@ select.field__input {
   color: var(--color-text);
 }
 
-/* Phone width: across the bottom, inside the gutter. Where the manager side
-   bar covers the page it is lifted above the bar's composer. */
+/* Where the manager side bar covers the page (tablet and phone widths),
+   the toast lifts above the bar's composer. */
+@media (max-width: 960px) {
+  body:has(.manager-slot[data-open="true"]) .toast-region {
+    bottom: calc(var(--space-4) + var(--toast-manager-clearance));
+  }
+}
+
+/* Phone width: across the bottom, inside the gutter. */
 @media (max-width: 640px) {
   .toast-region {
     inset-inline: var(--page-gutter-narrow);
@@ -1115,10 +1122,6 @@ select.field__input {
   .toast {
     max-width: none;
     width: 100%;
-  }
-
-  body:has(.manager-slot[data-open="true"]) .toast-region {
-    bottom: calc(var(--space-4) + var(--toast-manager-clearance));
   }
 }
 

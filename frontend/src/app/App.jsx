@@ -67,7 +67,8 @@ function TopBarRight({ route, params, manager }) {
 
 function useProjectName(projectId) {
   const { data } = useResource(["workspace"], getWorkspace, { enabled: Boolean(projectId) });
-  return data?.projects.find((project) => project.id === projectId)?.name || projectId;
+  const loaded = data?.projects.find((project) => project.id === projectId)?.name || "";
+  return { loaded, display: loaded || projectId };
 }
 
 /** The application behind its sign-in: see SignInGate. */
@@ -95,12 +96,31 @@ function SignedInApp() {
   const panelOpen = onTask ? agentOpen : managerOpen;
   const setPanel = onTask ? setAgentOpen : setManagerOpen;
   const projectName = useProjectName(target.projectId);
+  const sprint = useResource(
+    ["sprint", params.sprintId],
+    (client, options) => getSprint(client, params.sprintId, options),
+    { enabled: route.level === "sprint" },
+  );
   useEffect(() => onManagerRequest(() => setManagerOpen(true)), [setManagerOpen]);
   useLiveData({ projectId: target.projectId, poll: route.name === "workspace" });
 
   useEffect(() => {
-    document.title = `${route.title} · Foreman`;
-  }, [route]);
+    let title = route.title;
+    if (route.level === "project") {
+      if (route.name.startsWith("project-settings")) {
+        title = projectName.loaded ? route.title.replace(/^Project settings\b/, `${projectName.loaded} settings`) : route.title;
+      } else if (route.name === "project-backlog") {
+        title = projectName.loaded ? `Backlog · ${projectName.loaded}` : route.title;
+      } else {
+        title = projectName.loaded ? route.title.replace(/^Project\b/, projectName.loaded) : route.title;
+      }
+    } else if (route.level === "sprint") {
+      title = sprint.data?.title || route.title;
+    } else if (route.level === "task") {
+      title = [target.task?.task_key, target.task?.title].filter(Boolean).join(" ") || route.title;
+    }
+    document.title = `${title} · Foreman`;
+  }, [route, projectName.loaded, sprint.data?.title, target.task?.task_key, target.task?.title]);
 
   let page;
   if (route.name === "not-found") {
@@ -134,7 +154,7 @@ function SignedInApp() {
           <ManagerPanel
             key={target.projectId || "no-project"}
             projectId={target.projectId}
-            projectName={projectName}
+            projectName={projectName.display}
             page={target.page}
             context={target.context}
             onClose={() => setPanel(false)}

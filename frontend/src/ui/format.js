@@ -82,7 +82,7 @@ export function formatCount(count) {
 
 export function formatTokens(count) {
   const value = Number(count) || 0;
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (value >= 999_950) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
   if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
   return String(value);
 }
@@ -93,7 +93,9 @@ export function formatTokens(count) {
  * Empty for no value.
  */
 export function formatDuration(seconds) {
-  if (seconds === null || seconds === undefined || Number.isNaN(Number(seconds))) return "";
+  if (seconds === null || seconds === undefined || (typeof seconds === "string" && seconds.trim() === "") || Number.isNaN(Number(seconds))) {
+    return "";
+  }
   const value = Math.max(0, Number(seconds));
   if (value < 10) return `${value.toFixed(1).replace(/\.0$/, "")} s`;
   const whole = Math.round(value);

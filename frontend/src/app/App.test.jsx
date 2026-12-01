@@ -6,6 +6,8 @@ import { RebuildingPage } from "../pages/status/RebuildingPage";
 import { createFakeFetch, renderApp, reply } from "../testing/fakeApi";
 import { workspaceRoutes } from "../testing/workspaceFixture";
 import { settingsRoutes } from "../testing/settingsFixture";
+import { sprintRoutes, SPRINT_URL } from "../testing/sprintFixture";
+import { taskRoutes, TASK_ID } from "../testing/taskFixture";
 
 function goBack() {
   return act(async () => {
@@ -110,6 +112,36 @@ describe("App routing and shell", () => {
     link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: true }));
     expect(preventedByApp).toBe(false);
     expect(window.location.pathname).toBe("/dashboard/settings");
+  });
+
+  it("sets contextual document titles for project, settings, sprint, and task routes", async () => {
+    renderApp("/dashboard/projects/foreman", createFakeFetch(workspaceRoutes()));
+    await screen.findByRole("heading", { level: 1, name: "Foreman" });
+    await waitFor(() => expect(document.title).toBe("Foreman, Sprints · Foreman"));
+
+    renderApp("/dashboard/projects/foreman/settings/workflow", createFakeFetch(settingsRoutes()));
+    await waitFor(() => expect(document.title).toBe("Foreman settings, Workflow · Foreman"));
+
+    renderApp("/dashboard/sprints/sprint-56", createFakeFetch(sprintRoutes()));
+    await waitFor(() => expect(document.title).toBe("Sprint 56: engine truthfulness · Foreman"));
+
+    renderApp(`/dashboard/tasks/${TASK_ID}`, createFakeFetch(taskRoutes()));
+    await waitFor(() => expect(document.title).toBe("FOR-14 Make the test step report what happened · Foreman"));
+  });
+
+  it("omits empty breadcrumb items while sprint and project labels are still loading", async () => {
+    let resolveSprint;
+    const sprintPromise = new Promise((resolve) => (resolveSprint = resolve));
+    const routes = {
+      ...sprintRoutes(),
+      [SPRINT_URL]: () => sprintPromise,
+    };
+    renderApp("/dashboard/sprints/sprint-56", createFakeFetch(routes));
+    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumbs).queryAllByRole("listitem")).toHaveLength(0);
+
+    await act(async () => resolveSprint(reply(200, sprintRoutes()[SPRINT_URL])));
+    await waitFor(() => expect(within(crumbs).getAllByRole("listitem")).toHaveLength(2));
   });
 });
 

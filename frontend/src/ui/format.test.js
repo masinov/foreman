@@ -1,9 +1,11 @@
-import { formatDay, formatDuration, formatMoney, humanize, plural, shortSha, splitTitle } from "./format";
+import { formatDay, formatDuration, formatMoney, formatTokens, humanize, plural, shortSha, splitTitle } from "./format";
 
 describe("format", () => {
-  it("formats amounts, identifiers and shas", () => {
+  it("formats amounts, tokens, identifiers and shas", () => {
     expect(formatMoney(1.314)).toBe("$1.31");
     expect(formatMoney(undefined)).toBe("$0.00");
+    expect(formatTokens(999_950)).toBe("1M");
+    expect(formatTokens(28_500)).toBe("28.5K");
     expect(humanize("merge_approval")).toBe("Merge approval");
     expect(humanize("")).toBe("");
     expect(shortSha("b232eb1aa0")).toBe("b232eb1");
@@ -31,6 +33,8 @@ describe("dates and titles", () => {
 describe("formatDuration", () => {
   it("says seconds, then minutes and seconds, then hours and minutes", () => {
     expect(formatDuration(null)).toBe("");
+    expect(formatDuration("")).toBe("");
+    expect(formatDuration("   ")).toBe("");
     expect(formatDuration(7)).toBe("7 s");
     expect(formatDuration(0.12)).toBe("0.1 s");
     expect(formatDuration(17.2)).toBe("17 s");

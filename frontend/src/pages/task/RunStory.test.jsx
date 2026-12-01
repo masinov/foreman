@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-import { lastLines, RunLine } from "./RunStory";
+import { lastLines, PRINTED_CHARS, RunLine } from "./RunStory";
 
 function heights(full, shown) {
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(full);
@@ -72,5 +72,12 @@ describe("a line of a run's story", () => {
     story({ body: "Ran 9 tests\n\nOK" });
     expect(screen.queryByRole("button")).toBeNull();
     expect(lastLines("a\nb\nc\n\n")).toEqual({ text: "a\nb\nc", more: false });
+  });
+
+  it("folds oversized single-line printed output with Show all", () => {
+    const oversized = "x".repeat(PRINTED_CHARS + 50);
+    story({ body: oversized, output: true });
+    expect(screen.getByRole("button", { name: "Show all" })).toBeInTheDocument();
+    expect(lastLines(oversized)).toEqual({ text: `…${"x".repeat(PRINTED_CHARS)}`, more: true });
   });
 });

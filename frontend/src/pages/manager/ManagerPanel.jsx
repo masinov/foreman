@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
@@ -95,6 +95,14 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
   // it: a new turn, a reply as it grows, and a proposal card that loads after
   // the reply it belongs to. Scrolling up to read stops the following.
   const following = useRef(true);
+  const restoreScroll = useRef(null);
+  useLayoutEffect(() => {
+    const saved = restoreScroll.current;
+    const node = thread.current;
+    if (!saved || !node) return;
+    node.scrollTop = saved.scrollTop + (node.scrollHeight - saved.scrollHeight);
+    restoreScroll.current = null;
+  }, [turns]);
   useEffect(() => {
     const node = thread.current;
     if (node && following.current) node.scrollTop = node.scrollHeight;
@@ -108,6 +116,15 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
     observer.observe(node, { childList: true, subtree: true, characterData: true });
     return () => observer.disconnect();
   }, []);
+
+  function loadOlder() {
+    const node = thread.current;
+    if (node) {
+      following.current = false;
+      restoreScroll.current = { scrollHeight: node.scrollHeight, scrollTop: node.scrollTop };
+    }
+    conversation.loadOlder();
+  }
 
   function onThreadScroll() {
     const node = thread.current;
@@ -171,10 +188,10 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
         </Button>
       </div>
 
-      <div className="manager__thread" role="log" aria-live="polite" aria-busy={streaming} ref={thread} onScroll={onThreadScroll}>
+      <div className="manager__thread" role="log" aria-live={streaming ? "off" : "polite"} aria-busy={streaming} ref={thread} onScroll={onThreadScroll}>
         {conversation.hasMore ? (
           <div className="manager__older">
-            <Button variant="quiet" inRow onClick={conversation.loadOlder} disabled={conversation.loadingOlder}>
+            <Button variant="quiet" inRow onClick={loadOlder} disabled={conversation.loadingOlder}>
               {conversation.loadingOlder ? "Loading earlier messages" : "Earlier messages"}
             </Button>
             {conversation.olderError ? <span className="manager__error">{conversation.olderError}</span> : null}
@@ -213,9 +230,16 @@ export function ManagerPanel({ projectId, projectName, page, context, onClose })
           <Button variant="quiet" onClick={() => setAsking(true)} disabled={streaming || turns.length === 0}>
             Start a new conversation
           </Button>
-          <Button type="submit" disabled={!draft.trim() || streaming || !projectId}>
-            {streaming ? "Replying" : "Send"}
-          </Button>
+          <div className="manager__send">
+            {conversation.canStop ? (
+              <Button variant="quiet" onClick={conversation.stop}>
+                Stop
+              </Button>
+            ) : null}
+            <Button type="submit" disabled={!draft.trim() || streaming || !projectId}>
+              {streaming ? "Replying" : "Send"}
+            </Button>
+          </div>
         </div>
       </form>
 

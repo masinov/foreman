@@ -1,0 +1,6 @@
+# Dashboard coherence and polish fixes
+
+- Fix token rounding boundary (`999_950` -> `1M`), blank duration formatting, sub-cent row spend omission, and separate hover/focus toast holds including tablet overlay clearance.
+- Set contextual `document.title` values across project, sprint, and task routes, avoid empty breadcrumb separators while parent/leaf labels load, and keep Sign out available in `UserMenu` if `/session` fails while a token is stored.
+- Add a Stop control for active Manager replies (wiring `AbortSignal` to `postLines` reader cancellation), turn off `aria-live` chatter during streaming, preserve scroll offset when loading earlier Manager turns, show proposed `description` and `acceptance_criteria` on `edit_task` proposal cards, and widen `--proposal-term-width` to `76px`.
+- Polish task Activity and backlog/sprint lists: hide zero spend summaries with no runs, warn on missing `?run=` deep links, fold oversized single-line printed output, debounce backlog and finished-sprint search inputs, fix empty finished-sprint copy, guard stale sprint plan targets, add Select all to Backlog Requests, disable `Remove unused` when all working copies are in use, and prevent `.activity-table` from collapsing its Subject column below readable width.

@@ -149,6 +149,15 @@ export function createApiClient({
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
+    const abortError = () => {
+      const aborted = new Error("Aborted");
+      aborted.name = "AbortError";
+      return aborted;
+    };
+    const onAbort = () => {
+      reader.cancel().catch(() => {});
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     const parse = (line) => {
       if (!line.trim()) return [];
       try {
@@ -158,14 +167,16 @@ export function createApiClient({
       }
     };
     try {
+      if (signal?.aborted) throw abortError();
       while (true) {
         let chunk;
         try {
           chunk = await reader.read();
         } catch (error) {
-          if (error?.name === "AbortError") throw error;
+          if (error?.name === "AbortError" || signal?.aborted) throw abortError();
           throw new ApiError(UNREACHABLE, { code: "network_error", status: 0 });
         }
+        if (signal?.aborted) throw abortError();
         if (chunk.done) break;
         buffer += decoder.decode(chunk.value, { stream: true });
         const lines = buffer.split("\n");
@@ -174,6 +185,7 @@ export function createApiClient({
       }
       yield* parse(buffer + decoder.decode());
     } finally {
+      signal?.removeEventListener("abort", onAbort);
       reader.cancel().catch(() => {});
     }
   }

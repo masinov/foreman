@@ -328,6 +328,7 @@ export function ActivityTab({ task, revision }) {
   }, [named]);
   const items = runs.items ?? [];
   const selected = items.find((run) => run.id === picked) ?? items[0] ?? null;
+  const missingPicked = picked && items.length > 0 && !items.some((run) => run.id === picked);
 
   // The runs that were not in the list the last time it was drawn.
   const known = useRef(null);
@@ -362,6 +363,7 @@ export function ActivityTab({ task, revision }) {
   };
 
   const totals = task.totals ?? {};
+  const hasCost = (runs.total ?? 0) > 0 || (totals.total_cost_usd ?? 0) > 0;
   return (
     <div className="task-activity">
       <section className="task-section" aria-labelledby="task-runs">
@@ -369,11 +371,16 @@ export function ActivityTab({ task, revision }) {
           id="task-runs"
           title="Steps"
           count={runs.total ?? undefined}
-          note={<><Spend amount={totals.total_cost_usd} /> in all</>}
+          note={hasCost ? <><Spend amount={totals.total_cost_usd} /> in all</> : undefined}
         />
         {runs.error ? (
           <p className="notice notice--error" role="alert">
             {runs.error}
+          </p>
+        ) : null}
+        {missingPicked ? (
+          <p className="notice">
+            {runs.hasMore ? "That step is earlier than the ones shown. Click Earlier to load it." : "That step was not found on this task."}
           </p>
         ) : null}
         {runs.items && items.length === 0 ? <p className="empty">Nothing has run on this task yet.</p> : null}

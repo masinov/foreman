@@ -1,7 +1,7 @@
 import React from "react";
 
 import { getSession } from "../api/access";
-import { clearDashboardToken } from "../api/token";
+import { clearDashboardToken, readDashboardToken } from "../api/token";
 import { useResource } from "../api/useResource";
 import { Icon } from "../ui/Icon";
 import { Menu } from "../ui/Menu";
@@ -22,6 +22,39 @@ export function UserMenu() {
   const { data: session, error } = useResource(["session"], getSession);
 
   if (error || !session) {
+    const hasToken = Boolean(readDashboardToken());
+    if (error && hasToken) {
+      return (
+        <Menu
+          label="You"
+          className="user-menu"
+          triggerClassName="user-menu__trigger"
+          triggerLabel="You: Workspace settings, sign out"
+          trigger={
+            <>
+              <Icon name="user" />
+              <span className="user-menu__name topbar__word">You</span>
+            </>
+          }
+          items={[
+            {
+              key: "settings",
+              label: "Workspace settings",
+              href: paths.workspaceSettings(),
+              current: route.name === "workspace-settings",
+            },
+            {
+              key: "sign-out",
+              label: "Sign out",
+              onSelect: () => {
+                clearDashboardToken();
+                window.location.reload();
+              },
+            },
+          ]}
+        />
+      );
+    }
     // The menu's other job does not depend on knowing the name.
     return error ? (
       <Link className="topbar__link" href={paths.workspaceSettings()}>

@@ -222,6 +222,7 @@ describe("the conversation", () => {
 
     // Nothing yet but the cursor.
     expect(document.querySelector(".manager__cursor")).not.toBeNull();
+    expect(thread).toHaveAttribute("aria-live", "off");
     await stream.push({ type: "text_delta", text: "It touches " });
     expect(await within(thread).findByText(/It touches/)).toBeInTheDocument();
     expect(within(thread).queryByText(/the engine/)).toBeNull();
@@ -233,7 +234,26 @@ describe("the conversation", () => {
     await stream.push({ type: "done", session_id: "s1" });
     await stream.end();
     await waitFor(() => expect(document.querySelector(".manager__cursor")).toBeNull());
+    expect(thread).toHaveAttribute("aria-live", "polite");
     expect(within(panel()).getByRole("button", { name: "Send" })).toBeDisabled(); // empty draft
+  });
+
+  it("stops an active reply when Stop is clicked and marks it interrupted", async () => {
+    const stream = controlledStream();
+    const fetchImpl = await openAt("/dashboard/projects/foreman", projectRoutes());
+    fetchImpl.routes[MESSAGE] = () => stream.response;
+    const box = within(panel()).getByRole("textbox", { name: "Message to the manager" });
+    fireEvent.change(box, { target: { value: "Plan something" } });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Send" }));
+
+    const thread = within(panel()).getByRole("log");
+    await stream.push({ type: "text_delta", text: "Partial reply" });
+    expect(await within(thread).findByText("Partial reply")).toBeInTheDocument();
+
+    fireEvent.click(within(panel()).getByRole("button", { name: "Stop" }));
+    expect(await within(thread).findByText("This reply was cut short.")).toBeInTheDocument();
+    expect(within(panel()).getByRole("button", { name: "Send" })).toBeInTheDocument();
+    expect(within(panel()).queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
   it("sends with Enter and keeps a new line for Shift+Enter", async () => {

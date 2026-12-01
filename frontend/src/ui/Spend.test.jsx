@@ -25,4 +25,9 @@ describe("Spend", () => {
     expect(spendWords(0, 1200)).toBe("1.2K tokens");
     expect(spendWords(0, 1200, "row")).toBe("1.2K tokens");
   });
+
+  it("omits sub-cent costs that would render as $0.00 in table rows", () => {
+    expect(spendWords(0.001, 0, "row")).toBe("");
+    expect(spendWords(0.001, 500, "row")).toBe("500 tokens");
+  });
 });

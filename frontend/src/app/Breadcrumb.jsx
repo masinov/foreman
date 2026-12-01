@@ -62,44 +62,54 @@ function ProjectSwitcher({ projectId, current = true }) {
   );
 }
 
-function SprintCrumb({ sprintId }) {
-  return useLabel(["sprint", sprintId], (client, options) => getSprint(client, sprintId, options), (s) => s.title);
-}
-
-/**
- * The project above a sprint: a link back to it with what waits for a person
- * there. Until the sprint says which project it belongs to, nothing shows.
- */
 function SprintProjectCrumb({ sprintId }) {
   const { data: sprint } = useResource(["sprint", sprintId], (client, options) => getSprint(client, sprintId, options));
   if (!sprint?.project_id) return null;
-  return (
-    <li className="breadcrumb__item">
-      <ProjectLink projectId={sprint.project_id} />
-    </li>
-  );
+  return <ProjectLinkItem projectId={sprint.project_id} />;
 }
 
-/** A link to a project with what waits for a person there. */
-function ProjectLink({ projectId }) {
+/** A link to a project with what waits for a person there, as its own list item. */
+function ProjectLinkItem({ projectId }) {
   const projects = useProjects();
   const project = projects?.find((entry) => entry.id === projectId);
   if (!project?.name) return null;
   return (
-    <Link className="breadcrumb__link breadcrumb__project" href={paths.project(projectId)}>
-      <span>{project.name}</span>
-      {project.needs_you > 0 ? (
-        <span className="breadcrumb__count">
-          {project.needs_you}
-          <span className="visually-hidden"> need you</span>
-        </span>
-      ) : null}
-    </Link>
+    <li className="breadcrumb__item">
+      <Link className="breadcrumb__link breadcrumb__project" href={paths.project(projectId)}>
+        <span>{project.name}</span>
+        {project.needs_you > 0 ? (
+          <span className="breadcrumb__count">
+            {project.needs_you}
+            <span className="visually-hidden"> need you</span>
+          </span>
+        ) : null}
+      </Link>
+    </li>
   );
 }
 
-function TaskCrumb({ taskId }) {
-  return useLabel(["task", taskId], (client, options) => getTask(client, taskId, options), (t) => t.task_key || t.title);
+function SprintLeafCrumb({ sprintId }) {
+  const title = useLabel(["sprint", sprintId], (client, options) => getSprint(client, sprintId, options), (s) => s.title);
+  if (!title) return null;
+  return (
+    <li className="breadcrumb__item">
+      <span className="breadcrumb__current" aria-current="page">
+        {title}
+      </span>
+    </li>
+  );
+}
+
+function TaskLeafCrumb({ taskId }) {
+  const title = useLabel(["task", taskId], (client, options) => getTask(client, taskId, options), (t) => t.task_key || t.title);
+  if (!title) return null;
+  return (
+    <li className="breadcrumb__item">
+      <span className="breadcrumb__current" aria-current="page">
+        {title}
+      </span>
+    </li>
+  );
 }
 
 /**
@@ -109,13 +119,15 @@ function TaskCrumb({ taskId }) {
  */
 function TaskParentCrumb({ taskId, level }) {
   const { data: task } = useResource(["task", taskId], (client, options) => getTask(client, taskId, options));
+  const sprintId = level === "sprint" && task && !task.in_backlog ? task.sprint_id : null;
+  const { data: sprint } = useResource(
+    ["sprint", sprintId],
+    (client, options) => getSprint(client, sprintId, options),
+    { enabled: Boolean(sprintId) },
+  );
   if (!task?.project_id) return null;
   if (level === "project") {
-    return (
-      <li className="breadcrumb__item">
-        <ProjectLink projectId={task.project_id} />
-      </li>
-    );
+    return <ProjectLinkItem projectId={task.project_id} />;
   }
   if (task.in_backlog) {
     return (
@@ -126,11 +138,11 @@ function TaskParentCrumb({ taskId, level }) {
       </li>
     );
   }
-  if (!task.sprint_id) return null;
+  if (!sprint?.title) return null;
   return (
     <li className="breadcrumb__item">
       <Link className="breadcrumb__link" href={paths.sprint(task.sprint_id)}>
-        <SprintCrumb sprintId={task.sprint_id} />
+        {sprint.title}
       </Link>
     </li>
   );
@@ -147,7 +159,7 @@ export function crumbsFor(route, params) {
     case "project": {
       if (route.name.startsWith("project-settings")) {
         return [
-          { key: "project", custom: <ProjectLink projectId={params.projectId} /> },
+          { key: "project", ownItem: <ProjectLinkItem projectId={params.projectId} /> },
           { key: "settings", href: paths.projectSettings(params.projectId), label: "Settings" },
         ];
       }
@@ -156,7 +168,7 @@ export function crumbsFor(route, params) {
       // appears here.
       if (route.name === "project-backlog") {
         return [
-          { key: "project", custom: <ProjectLink projectId={params.projectId} /> },
+          { key: "project", ownItem: <ProjectLinkItem projectId={params.projectId} /> },
           { key: "backlog", href: paths.projectBacklog(params.projectId), label: "Backlog" },
         ];
       }
@@ -165,13 +177,13 @@ export function crumbsFor(route, params) {
     case "sprint":
       return [
         { key: "project", ownItem: <SprintProjectCrumb sprintId={params.sprintId} /> },
-        { key: "sprint", href: paths.sprint(params.sprintId), label: <SprintCrumb sprintId={params.sprintId} /> },
+        { key: "sprint", ownItem: <SprintLeafCrumb sprintId={params.sprintId} /> },
       ];
     case "task":
       return [
         { key: "project", ownItem: <TaskParentCrumb taskId={params.taskId} level="project" /> },
         { key: "sprint", ownItem: <TaskParentCrumb taskId={params.taskId} level="sprint" /> },
-        { key: "task", href: paths.task(params.taskId), label: <TaskCrumb taskId={params.taskId} /> },
+        { key: "task", ownItem: <TaskLeafCrumb taskId={params.taskId} /> },
       ];
     default:
       if (route.name === "workspace-settings") {

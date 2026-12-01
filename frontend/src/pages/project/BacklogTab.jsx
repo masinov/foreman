@@ -67,7 +67,16 @@ function Notice({ notice }) {
 export function BacklogTab({ projectId, revision, onChanged }) {
   const client = useApiClient();
   const [filter, setFilter] = useState("");
-  const q = filter.trim();
+  const trimmed = filter.trim();
+  const [q, setQ] = useState(trimmed);
+  useEffect(() => {
+    if (!trimmed) {
+      setQ("");
+      return undefined;
+    }
+    const timer = setTimeout(() => setQ(trimmed), 200);
+    return () => clearTimeout(timer);
+  }, [trimmed]);
   const list = usePagedList(
     ["backlog", projectId, q],
     (apiClient, options) => listBacklog(apiClient, projectId, { q, ...options }),
@@ -104,6 +113,7 @@ export function BacklogTab({ projectId, revision, onChanged }) {
   const counts = list.meta?.counts ?? {};
   const foreman = list.meta?.foreman ?? { starts: false, limit: 0, started: null, ready: 0 };
   const planTargets = sprints.data?.items ?? [];
+  const effectiveTarget = target === NEW_SPRINT || planTargets.some((entry) => entry.id === target) ? target : NEW_SPRINT;
   // Requests are their own list only where accepting one has an effect.
   const requests = foreman.starts ? filed : [];
   const work = foreman.starts ? accepted : items;
@@ -112,10 +122,15 @@ export function BacklogTab({ projectId, revision, onChanged }) {
   // Only rows still in the list count as selected: a reload can remove them.
   const chosen = useMemo(() => items.filter((task) => selected.has(task.id)), [items, selected]);
   const allChosen = work.length > 0 && work.every((task) => selected.has(task.id));
+  const allRequestsChosen = requests.length > 0 && requests.every((task) => selected.has(task.id));
   const selectAll = useRef(null);
+  const selectAllRequests = useRef(null);
+  const workIndeterminate = work.some((task) => selected.has(task.id)) && !allChosen;
+  const requestsIndeterminate = requests.some((task) => selected.has(task.id)) && !allRequestsChosen;
   useEffect(() => {
-    if (selectAll.current) selectAll.current.indeterminate = work.some((task) => selected.has(task.id)) && !allChosen;
-  }, [work, selected, allChosen]);
+    if (selectAll.current) selectAll.current.indeterminate = workIndeterminate;
+    if (selectAllRequests.current) selectAllRequests.current.indeterminate = requestsIndeterminate;
+  }, [workIndeterminate, requestsIndeterminate]);
 
   function toggle(task) {
     setSelected((previous) => {
@@ -126,11 +141,11 @@ export function BacklogTab({ projectId, revision, onChanged }) {
     });
   }
 
-  function toggleAll() {
+  function toggleGroup(group, allInGroup) {
     setSelected((previous) => {
       const next = new Set(previous);
-      for (const task of work) {
-        if (allChosen) next.delete(task.id);
+      for (const task of group) {
+        if (allInGroup) next.delete(task.id);
         else next.add(task.id);
       }
       return next;
@@ -176,12 +191,12 @@ export function BacklogTab({ projectId, revision, onChanged }) {
 
   async function planSelected() {
     if (chosen.length === 0) return;
-    if (target === NEW_SPRINT) {
+    if (effectiveTarget === NEW_SPRINT) {
       setNamingSprint(true);
       return;
     }
-    const sprint = planTargets.find((entry) => entry.id === target);
-    const refusal = await plan({ sprintId: target }, sprint?.title ?? "the sprint");
+    const sprint = planTargets.find((entry) => entry.id === effectiveTarget);
+    const refusal = await plan({ sprintId: effectiveTarget }, sprint?.title ?? "the sprint");
     if (refusal) setNotice({ error: true, text: refusal });
   }
 
@@ -216,7 +231,22 @@ export function BacklogTab({ projectId, revision, onChanged }) {
   const type = (task) => <span className="secondary">{humanize(task.task_type)}</span>;
 
   const requestColumns = [
-    { key: "select", header: <span className="visually-hidden">Select</span>, className: "backlog__select", render: pick },
+    {
+      key: "select",
+      header: (
+        <input
+          ref={selectAllRequests}
+          type="checkbox"
+          className="checkbox"
+          aria-label="Select every request"
+          checked={allRequestsChosen}
+          disabled={requests.length === 0}
+          onChange={() => toggleGroup(requests, allRequestsChosen)}
+        />
+      ),
+      className: "backlog__select",
+      render: pick,
+    },
     { key: "title", header: "Request", render: (task) => <TaskLink task={task} /> },
     { key: "type", header: "Type", className: "backlog__type", render: type },
     { key: "by", header: "Filed by", className: "backlog__by", render: by },
@@ -252,7 +282,7 @@ export function BacklogTab({ projectId, revision, onChanged }) {
           aria-label="Select every task in the backlog"
           checked={allChosen}
           disabled={work.length === 0}
-          onChange={toggleAll}
+          onChange={() => toggleGroup(work, allChosen)}
         />
       ),
       className: "backlog__select",
@@ -269,7 +299,12 @@ export function BacklogTab({ projectId, revision, onChanged }) {
       <label className="backlog__plan-label" htmlFor="backlog-plan-into">
         Plan selected into
       </label>
-      <select id="backlog-plan-into" className="field__input" value={target} onChange={(event) => setTarget(event.target.value)}>
+      <select
+        id="backlog-plan-into"
+        className="field__input"
+        value={effectiveTarget}
+        onChange={(event) => setTarget(event.target.value)}
+      >
         <option value={NEW_SPRINT}>A new sprint</option>
         {planTargets.map((sprint) => (
           <option key={sprint.id} value={sprint.id}>

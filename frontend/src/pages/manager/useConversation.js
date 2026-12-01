@@ -53,6 +53,7 @@ export function useConversation(projectId, context, { onSettled } = {}) {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const counter = useRef(0);
   const controller = useRef(null);
+  const stoppedByUser = useRef(false);
   const contextRef = useRef(context);
   contextRef.current = context;
   const settledRef = useRef(onSettled);
@@ -125,6 +126,7 @@ export function useConversation(projectId, context, { onSettled } = {}) {
 
       const abort = new AbortController();
       controller.current = abort;
+      stoppedByUser.current = false;
       let finished = false;
       try {
         for await (const line of sendManagerMessage(client, projectId, text, contextRef.current, { signal: abort.signal }, plan)) {
@@ -154,7 +156,13 @@ export function useConversation(projectId, context, { onSettled } = {}) {
         }
         if (!finished) update(() => ({ state: "failed", error: STOPPED_EARLY }));
       } catch (error) {
-        if (error?.name === "AbortError") return;
+        if (error?.name === "AbortError") {
+          if (stoppedByUser.current) {
+            stoppedByUser.current = false;
+            update(() => ({ state: "interrupted" }));
+          }
+          return;
+        }
         update(() => ({ state: "failed", error: errorSentence(error) }));
       }
     },
@@ -187,10 +195,18 @@ export function useConversation(projectId, context, { onSettled } = {}) {
     if (cleared?.declined_proposals?.length) settledRef.current?.();
   }, [client, projectId]);
 
+  const stop = useCallback(() => {
+    if (!writingHere) return;
+    stoppedByUser.current = true;
+    controller.current?.abort();
+  }, [writingHere]);
+
   return {
     plan,
     turns,
     streaming,
+    canStop: writingHere,
+    stop,
     hasMore,
     loadOlder,
     loadingOlder,

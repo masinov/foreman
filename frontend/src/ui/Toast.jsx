@@ -19,8 +19,10 @@ const ToastContext = createContext(null);
  */
 export function ToastProvider({ children }) {
   const [toast, setToast] = useState(null);
-  const [held, setHeld] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const counter = useRef(0);
+  const held = hovered || focused;
 
   const show = useCallback((text) => {
     const said = String(text ?? "").trim();
@@ -38,7 +40,10 @@ export function ToastProvider({ children }) {
     return () => clearTimeout(timer);
   }, [id, held]);
   useEffect(() => {
-    if (!toast) setHeld(false);
+    if (!toast) {
+      setHovered(false);
+      setFocused(false);
+    }
   }, [toast]);
 
   const value = useMemo(() => ({ show, dismiss }), [show, dismiss]);
@@ -50,10 +55,12 @@ export function ToastProvider({ children }) {
           <div
             className="toast"
             key={toast.id}
-            onMouseEnter={() => setHeld(true)}
-            onMouseLeave={() => setHeld(false)}
-            onFocus={() => setHeld(true)}
-            onBlur={() => setHeld(false)}
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            onFocus={() => setFocused(true)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+            }}
           >
             <span className="toast__text">{toast.text}</span>
             <button type="button" className="toast__close" aria-label="Dismiss" onClick={dismiss}>

@@ -73,7 +73,7 @@ describe("the project page head", () => {
       ["Activity", "/dashboard/projects/foreman/activity"],
     ]);
     expect(within(tabs).getByRole("link", { name: currentTab === "Sprints" ? "Sprints 2" : currentTab })).toHaveAttribute("aria-current", "page");
-    expect(document.title).toBe(`Project, ${currentTab} · Foreman`);
+    expect(document.title).toBe(`Foreman, ${currentTab} · Foreman`);
   });
 
   it("says when there is no such project", async () => {
@@ -448,6 +448,16 @@ describe("the Sprints tab", () => {
 
     fireEvent.change(filter, { target: { value: "nothing" } });
     expect(await screen.findByText("No finished sprint matches “nothing”.")).toBeInTheDocument();
+  });
+
+  it("shows No sprint has finished yet when the finished list becomes empty without a filter", async () => {
+    const routes = projectRoutes();
+    routes[finishedUrl({ limit: 1 })] = { sprints: [FINISHED[0]], total: 1 };
+    routes[finishedUrl()] = { sprints: [], total: 0 };
+    await renderProject("/dashboard/projects/foreman", routes);
+    fireEvent.click(await screen.findByRole("button", { name: /^Finished 1/ }));
+    expect(await screen.findByText("No sprint has finished yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/matches “”/)).toBeNull();
   });
 
   it("has two headings of one kind: Active and planned, open, and Finished, folded until opened", async () => {

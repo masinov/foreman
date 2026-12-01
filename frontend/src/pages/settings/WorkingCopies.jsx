@@ -72,6 +72,9 @@ export function WorkingCopies({ projectId }) {
 
   const data = list.data;
   const forTasks = data ? data.copies.filter((copy) => !copy.is_integration).length : null;
+  const unusedCount = data
+    ? data.copies.filter((copy) => !copy.is_integration && (!copy.exists || !copy.task_id || FINISHED.has(copy.task_status))).length
+    : 0;
   return (
     <section className="settings-section" aria-labelledby="settings-copies">
       <SectionHeading
@@ -86,7 +89,11 @@ export function WorkingCopies({ projectId }) {
             : null
         }
         actions={
-          <Button disabled={busy || !data} onClick={removeUnused}>
+          <Button
+            disabled={busy || !data || unusedCount === 0}
+            title={data && unusedCount === 0 ? "Every working copy is in use." : undefined}
+            onClick={removeUnused}
+          >
             {busy ? "Removing…" : "Remove unused"}
           </Button>
         }

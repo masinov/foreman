@@ -13,10 +13,11 @@ import { Mono } from "./Mono";
 export function spendWords(amount, tokens = 0, where = "details") {
   const money = Number(amount) || 0;
   const count = Number(tokens) || 0;
+  const showMoney = Boolean(money) && !(where === "row" && Math.abs(money) < 0.005);
   const parts = [];
-  if (money || (where === "details" && !count)) parts.push(formatMoney(money));
+  if (showMoney || (where === "details" && !count)) parts.push(formatMoney(showMoney ? money : 0));
   if (count) parts.push(`${formatTokens(count)} tokens`);
-  return where === "row" && !money && !count ? "" : parts.join(" · ");
+  return where === "row" && !showMoney && !count ? "" : parts.join(" · ");
 }
 
 export function Spend({ amount, tokens = 0, where = "details", quiet = false, className = "" }) {
