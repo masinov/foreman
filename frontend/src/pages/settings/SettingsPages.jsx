@@ -1,11 +1,12 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 
 import { useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
-import { Link } from "../../app/router";
+import { Link, useNavigate } from "../../app/router";
 import { Mono } from "../../ui/Mono";
 import { Tabs } from "../../ui/Tabs";
+import { ConfirmDialog } from "../workspaceSettings/ConfirmDialog";
 import { GeneralTab } from "./GeneralTab";
 import { RolesTab } from "./RolesTab";
 import { WorkflowTab } from "./WorkflowTab";
@@ -18,7 +19,7 @@ import "../../styles/settings.css";
  * its two tabs, and nothing of the project page's head (no engine row, no
  * Needs you). The engine and manager are in the top bar.
  */
-function SettingsLayout({ projectId, children }) {
+function SettingsLayout({ projectId, onBeforeNavigate = null, children }) {
   const workspace = useResource(["workspace"], getWorkspace);
   const project = workspace.data?.projects.find((entry) => entry.id === projectId) ?? null;
   if (workspace.data && !project) {
@@ -47,6 +48,7 @@ function SettingsLayout({ projectId, children }) {
       ) : null}
       <Tabs
         label="Project settings"
+        onBeforeNavigate={onBeforeNavigate}
         items={[
           { href: paths.projectSettings(projectId), label: "General" },
           { href: paths.projectSettingsWorkflow(projectId), label: "Workflow" },
@@ -70,10 +72,44 @@ const TABS = {
  * The head and the tab bar stay as they are when the tab changes.
  */
 export function ProjectSettingsPage({ params, routeName }) {
+  const [generalDirty, setGeneralDirty] = useState(false);
+  const [pendingHref, setPendingHref] = useState(null);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (routeName !== "project-settings") {
+      setGeneralDirty(false);
+      setPendingHref(null);
+    }
+  }, [routeName]);
+
   const Tab = TABS[routeName] ?? GeneralTab;
+  const tabProps = routeName === "project-settings" ? { onDirtyChange: setGeneralDirty } : {};
+  const onBeforeNavigate = (href) => {
+    if (routeName === "project-settings" && generalDirty) {
+      setPendingHref(href);
+      return false;
+    }
+    return true;
+  };
+
   return (
-    <SettingsLayout projectId={params.projectId}>
-      <Tab projectId={params.projectId} />
+    <SettingsLayout projectId={params.projectId} onBeforeNavigate={onBeforeNavigate}>
+      <Tab projectId={params.projectId} {...tabProps} />
+      <ConfirmDialog
+        open={Boolean(pendingHref)}
+        title="Discard unsaved settings?"
+        description="You have unsaved changes on General. Switching tabs discards them."
+        confirmLabel="Discard changes"
+        cancelLabel="Keep editing"
+        onConfirm={() => {
+          const next = pendingHref;
+          setPendingHref(null);
+          setGeneralDirty(false);
+          navigate(next);
+        }}
+        onClose={() => setPendingHref(null)}
+      />
     </SettingsLayout>
   );
 }

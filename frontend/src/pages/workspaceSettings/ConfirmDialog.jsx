@@ -13,6 +13,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  cancelLabel = "Cancel",
   busyLabel,
   danger = true,
   onConfirm,
@@ -48,7 +49,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="quiet" disabled={busy} onClick={onClose} data-autofocus>
-            Cancel
+            {cancelLabel}
           </Button>
           <Button variant={danger ? "danger" : "default"} disabled={busy} onClick={confirm}>
             {busy ? busyLabel : confirmLabel}

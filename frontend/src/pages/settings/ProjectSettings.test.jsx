@@ -582,3 +582,26 @@ describe("General: a background refresh", () => {
     expect(screen.getByLabelText("Spend per task")).toHaveValue("42");
   });
 });
+
+describe("General: zero-limit display and unsaved-tab guard", () => {
+  it("shows max_live_worktrees 0 as empty because empty means no limit", async () => {
+    await renderGeneral(settingsRoutes({ effective: { max_live_worktrees: 0 } }));
+    expect(screen.getByLabelText("Tasks in progress at once")).toHaveValue("");
+  });
+
+  it("asks before switching away from General when edits are unsaved", async () => {
+    await renderGeneral();
+    fireEvent.change(screen.getByLabelText("Spend per task"), { target: { value: "42" } });
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Project settings" })).getByRole("link", { name: "Workflow" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Discard unsaved settings?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByLabelText("Spend per task")).toHaveValue("42");
+
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Project settings" })).getByRole("link", { name: "Workflow" }));
+    const confirm = await screen.findByRole("dialog", { name: "Discard unsaved settings?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Discard changes" }));
+    expect(await screen.findByRole("table", { name: "Steps of the workflow" })).toBeInTheDocument();
+  });
+});

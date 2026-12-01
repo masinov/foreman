@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 import { useApiClient } from "../../api/ApiProvider";
 import { ApiError, errorSentence } from "../../api/client";
@@ -59,7 +59,7 @@ function MachineValue({ value, empty }) {
  * only the settings that changed; a refusal from the API is shown beside the
  * setting it names, and what could not be tied to one shows beside Save.
  */
-function GeneralForm({ projectId, settings, onSaved }) {
+function GeneralForm({ projectId, settings, onSaved, onDirtyChange }) {
   const client = useApiClient();
   // The page reads its data again whenever the project changes (app/useLiveData).
   // The draft starts over only when the values read are different, never
@@ -81,6 +81,21 @@ function GeneralForm({ projectId, settings, onSaved }) {
   const [shownProject, setShownProject] = useState(projectId);
   const [justSaved, setJustSaved] = useState(false);
   const dirty = changedKeys(initial, draft).length > 0;
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warn = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
   if (shownProject !== projectId || (shown !== read && (dirtyKeys.size === 0 || justSaved))) {
     setShownProject(projectId);
     setShown(read);
@@ -365,7 +380,7 @@ function GeneralForm({ projectId, settings, onSaved }) {
 }
 
 /** /dashboard/projects/{id}/settings: the General tab. */
-export function GeneralTab({ projectId }) {
+export function GeneralTab({ projectId, onDirtyChange }) {
   const settings = useResource(["project-settings", projectId], (client, options) =>
     getProjectSettings(client, projectId, options),
   );
@@ -377,5 +392,5 @@ export function GeneralTab({ projectId }) {
     );
   }
   if (!settings.data) return <p className="notice">Loading settings…</p>;
-  return <GeneralForm projectId={projectId} settings={settings.data} onSaved={settings.reload} />;
+  return <GeneralForm projectId={projectId} settings={settings.data} onSaved={settings.reload} onDirtyChange={onDirtyChange} />;
 }

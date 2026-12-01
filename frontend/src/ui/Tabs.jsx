@@ -13,7 +13,7 @@ import { normalizePath } from "../app/paths";
  * the current tab's own controls, on the tab line at its right, so they
  * leave no row of their own under it.
  */
-export function Tabs({ label, items, controls = null }) {
+export function Tabs({ label, items, controls = null, onBeforeNavigate = null }) {
   const { pathname } = useRoute();
   const current = normalizePath(pathname);
   return (
@@ -28,6 +28,11 @@ export function Tabs({ label, items, controls = null }) {
                   href={item.href}
                   className={["tabs__link", selected ? "tabs__link--current" : ""].filter(Boolean).join(" ")}
                   aria-current={selected ? "page" : undefined}
+                  onClick={(event) => {
+                    if (!selected && onBeforeNavigate && onBeforeNavigate(item.href) === false) {
+                      event.preventDefault();
+                    }
+                  }}
                 >
                   {item.label}
                   {item.count !== undefined && item.count !== null ? (

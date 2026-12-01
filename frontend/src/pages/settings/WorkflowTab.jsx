@@ -145,9 +145,17 @@ export function WorkflowTab({ projectId }) {
     settings.reload();
     definitions.reload();
   };
+  const otherWorkflows = (definitions.data?.workflows ?? []).filter(
+    (entry) => entry.id !== definition.id && (entry.origin === "own" || entry.origin === "changed"),
+  );
 
   return (
     <div className="workflow">
+      {definitions.error ? (
+        <p className="notice notice--error" role="alert">
+          {definitions.error}
+        </p>
+      ) : null}
       <section className="settings-section" aria-labelledby="workflow-steps">
         <SectionHeading
           id="workflow-steps"
@@ -187,6 +195,38 @@ export function WorkflowTab({ projectId }) {
         <SectionHeading id="workflow-roles" title="Roles in this workflow" />
         <Roles roles={definition.roles} />
       </section>
+
+      {otherWorkflows.length ? (
+        <section className="settings-section" aria-labelledby="workflow-others">
+          <SectionHeading id="workflow-others" title="Other workflows" />
+          <Table
+            caption="Other workflows"
+            rows={otherWorkflows}
+            rowKey={(row) => row.id}
+            columns={[
+              {
+                key: "name",
+                header: "Workflow",
+                render: (row) => (
+                  <>
+                    {row.name} <Mono quiet>{row.id}</Mono>
+                  </>
+                ),
+              },
+              { key: "origin", header: "Origin", render: (row) => ORIGIN[row.origin] || "" },
+              {
+                key: "action",
+                header: "",
+                render: (row) => (
+                  <Button variant="quiet" inRow aria-label={`Edit workflow ${row.name}`} onClick={() => setEditing({ id: row.id })}>
+                    Edit
+                  </Button>
+                ),
+              },
+            ]}
+          />
+        </section>
+      ) : null}
 
       <ChangeWorkflowDialog
         open={changing}
