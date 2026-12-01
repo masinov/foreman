@@ -655,8 +655,13 @@ button.row-link:disabled {
 .dialog__footer {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+.dialog__footer-note {
+  margin-right: auto;
 }
 
 /* Field */
@@ -1043,7 +1048,12 @@ select.field__input {
   border-block: var(--line-width) solid var(--color-line-structural);
 }
 
-.choice-list--picker .choice-list__item + .choice-list__item {
+.choice-list--picker .mono {
+  min-width: var(--activity-key-width);
+}
+
+.choice-list--picker .choice-list__item + .choice-list__item,
+.choice-list--picker .choice-list__more {
   border-top: var(--line-width) solid var(--color-line-row);
 }
 
@@ -1062,11 +1072,10 @@ select.field__input {
   white-space: nowrap;
 }
 
-.choice-list__footer {
+.choice-list__more {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+  justify-content: center;
+  padding-block: var(--space-2);
 }
 
 /* A heading that folds: title, count and note are one button. The heading

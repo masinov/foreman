@@ -51,8 +51,9 @@ Workspace / Project / Sprint / Task.
   `03-project-backlog.html` still draws the backlog as a tab and is kept for
   its content, not its placement. Backlog tables also show each task's monospace
   `Key` column alongside its title, and the sprint page's wide "Add from
-  backlog" picker shows task keys with search and `Load more` without `Show
-  fewer`, owner 2026-12-01.)
+  backlog" picker aligns task keys, loads up to 100 tasks per page with search,
+  puts `Load more (N remaining)` at the bottom of the scroll list, and keeps a
+  steady count in the dialog footer without `Show fewer`, owner 2026-12-01.)
 - **Sprint** has its goal (four lines, then "Show all") beside its
   details (state, tasks, spend), as a task's Overview sets what it is
   beside its facts, then two tabs: Tasks, as a list or a board (one column

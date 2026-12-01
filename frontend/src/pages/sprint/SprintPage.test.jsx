@@ -510,17 +510,17 @@ describe("add from backlog", () => {
     expect(screen.getByRole("status")).toHaveTextContent("1 task planned into Sprint 56: engine truthfulness.");
   });
 
-  it("filters by key or title, pages with Load more without Show fewer, and keeps selections", async () => {
+  it("filters by key or title, pages inside the list without jumping height, and keeps selections", async () => {
     const page2 = [backlogTask("task-c", "Follow-up task on page two", "accepted", { task_key: "FOR-83" })];
     const routes = sprintRoutes();
     routes[ACCEPTED_URL] = { tasks: accepted, total: 3, counts: { accepted: 3 }, triage: "human" };
-    routes["GET /api/v1/projects/foreman/backlog?limit=25&offset=2"] = {
+    routes["GET /api/v1/projects/foreman/backlog?limit=100&offset=2"] = {
       tasks: page2,
       total: 3,
       counts: { accepted: 3 },
       triage: "human",
     };
-    routes["GET /api/v1/projects/foreman/backlog?q=FOR-82&limit=25&offset=0"] = {
+    routes["GET /api/v1/projects/foreman/backlog?q=FOR-82&limit=100&offset=0"] = {
       tasks: [accepted[1]],
       total: 1,
       counts: { accepted: 3 },
@@ -531,13 +531,16 @@ describe("add from backlog", () => {
     const { fetchImpl } = await renderSprint("/dashboard/sprints/sprint-56", routes);
     fireEvent.click(screen.getByRole("button", { name: "Add from backlog" }));
     const dialog = await screen.findByRole("dialog", { name: "Add from backlog" });
-    expect(await within(dialog).findByText("Showing 2 of 3")).toBeInTheDocument();
+    const list = await within(dialog).findByRole("list");
+    expect(within(dialog).getByText("3 tasks")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /Show fewer/ })).toBeNull();
 
-    // Select a task on page 1, load page 2, confirm selection survives and Show fewer never appears.
+    // Select a task on page 1, load page 2 via the in-list Load more row, confirm selection survives.
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Resume a stale/ }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Load more" }));
+    expect(within(dialog).getByText("1 selected · 3 tasks")).toBeInTheDocument();
+    fireEvent.click(within(list).getByRole("button", { name: "Load more (1 remaining)" }));
     expect(await within(dialog).findByText("FOR-83")).toBeInTheDocument();
+    expect(within(dialog).getByText("1 selected · 3 tasks")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /Show fewer/ })).toBeNull();
 
     // Filter the list by key, select another task, and verify both selected IDs submit cleanly.
@@ -548,6 +551,7 @@ describe("add from backlog", () => {
       ).toBe(true),
     );
     expect(await within(dialog).findByText("FOR-82")).toBeInTheDocument();
+    expect(within(dialog).getByText("1 selected · 1 match")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Check the lease fencing token/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Plan 2 tasks" }));
     await waitFor(() =>
