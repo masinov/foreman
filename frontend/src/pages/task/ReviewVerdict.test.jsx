@@ -94,4 +94,28 @@ describe("the review's verdict", () => {
     expect(container).toBeEmptyDOMElement();
     expect(reviewVerdict(undefined)).toBeNull();
   });
+
+  it("formats inline markdown in criteria, evidence, and findings and renders evidence as prose", () => {
+    const formatted = record({
+      criteria: [
+        {
+          criterion: "Uses `slice_document` for **large** docs",
+          status: "verified",
+          evidence: "Checked `document_section.py` with **zero** issues.",
+        },
+      ],
+      findings: [{ severity: "S1", finding: "Breaks `get_document` on **binary** files." }],
+    });
+    render(<ReviewVerdict record={formatted} />);
+    const region = screen.getByRole("region", { name: "Review verdict" });
+    expect(region).not.toHaveTextContent("`");
+    expect(region.querySelector("pre")).toBeNull();
+    const criterion = within(region).getByRole("list", { name: "Criteria checked" }).querySelector("li");
+    expect(criterion.querySelector("code.markdown__inline-code")).toHaveTextContent("slice_document");
+    expect(criterion.querySelector("strong")).toHaveTextContent("large");
+    const finding = within(region).getByRole("list", { name: "Findings" }).querySelector("li");
+    expect(finding.querySelector(".run-report__severity--s1")).toHaveTextContent("S1");
+    expect(finding.querySelector("code.markdown__inline-code")).toHaveTextContent("get_document");
+    expect(finding.querySelector("strong")).toHaveTextContent("binary");
+  });
 });

@@ -1,6 +1,7 @@
 import React from "react";
 
 import { LongText } from "../../ui/LongText";
+import { InlineMarkdown, Markdown } from "../../ui/Markdown";
 import { StatusDot } from "../../ui/StatusDot";
 
 /** The kind of record a reviewer's step returns (ADR-0042). */
@@ -116,11 +117,11 @@ export function ReviewVerdict({ record, confirmed = [] }) {
             return (
               <li key={index} className="run-report__criterion">
                 <p className="run-report__what">
-                  {entry.criterion} <StatusDot tone={status.tone}>{status.word}</StatusDot>
+                  <InlineMarkdown text={entry.criterion} /> <StatusDot tone={status.tone}>{status.word}</StatusDot>
                 </p>
                 {entry.evidence ? (
-                  <LongText output className="run-report__how">
-                    {entry.evidence}
+                  <LongText brief className="run-report__how">
+                    <Markdown text={entry.evidence} />
                   </LongText>
                 ) : null}
                 <Basis entry={entry} confirmed={confirmed} />
@@ -142,7 +143,7 @@ export function ReviewVerdict({ record, confirmed = [] }) {
               >
                 {entry.severity}
               </span>{" "}
-              {entry.finding}
+              <InlineMarkdown text={entry.finding} />
             </li>
           ))}
         </ul>

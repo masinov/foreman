@@ -1,7 +1,7 @@
 import React from "react";
 
 import { LongText } from "../../ui/LongText";
-import { Markdown } from "../../ui/Markdown";
+import { InlineMarkdown, Markdown } from "../../ui/Markdown";
 import { StatusDot } from "../../ui/StatusDot";
 
 /** The kind of record the developer's step returns (ADR-0042). */
@@ -55,11 +55,12 @@ export function DeveloperReport({ record }) {
             {report.criteria.map((entry, index) => (
               <li key={index} className="run-report__criterion">
                 <p className="run-report__what">
-                  {entry.criterion} <StatusDot tone={entry.verified ? "passed" : "attention"}>{entry.verified ? "Verified" : "Not verified"}</StatusDot>
+                  <InlineMarkdown text={entry.criterion} />{" "}
+                  <StatusDot tone={entry.verified ? "passed" : "attention"}>{entry.verified ? "Verified" : "Not verified"}</StatusDot>
                 </p>
                 {entry.how ? (
-                  <LongText output className="run-report__how">
-                    {entry.how}
+                  <LongText brief className="run-report__how">
+                    <Markdown text={entry.how} />
                   </LongText>
                 ) : null}
               </li>
@@ -72,7 +73,9 @@ export function DeveloperReport({ record }) {
           <h4 className="run-report__heading">{list.title}</h4>
           <ul className="run-report__list" aria-label={list.title}>
             {list.items.map((item, index) => (
-              <li key={index}>{item}</li>
+              <li key={index}>
+                <InlineMarkdown text={item} />
+              </li>
             ))}
           </ul>
         </React.Fragment>

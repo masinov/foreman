@@ -1,6 +1,6 @@
 import React from "react";
 
-import { Markdown } from "../../ui/Markdown";
+import { InlineMarkdown, Markdown } from "../../ui/Markdown";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
@@ -14,9 +14,9 @@ const COLUMNS = [
   { key: "detail", header: "Detail", className: "secondary", render: (row) => row.detail },
 ];
 
-// A criterion is written as a list item in the task; the dash is the list's,
-// not the criterion's.
-const criterionText = (text) => String(text ?? "").replace(/^\s*[-*]\s+/, "");
+// A criterion is written as a list item in the task; the dash or number is the
+// list's, not the criterion's.
+const criterionText = (text) => String(text ?? "").replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "");
 // What evidence recorded before the criteria judge was removed says for a
 // criterion nobody checked. The Result column already says so, and for a
 // criterion the approving review covers the Review row names the commit.
@@ -90,7 +90,9 @@ function claimRows(claims) {
         <span className="cell-stack">
           <Markdown text={criterionText(item.criterion)} />
           {item.evidence && item.evidence !== UNJUDGED_EVIDENCE && item.status !== "covered" ? (
-            <span className="quiet">{item.evidence}</span>
+            <span className="quiet">
+              <InlineMarkdown text={item.evidence} />
+            </span>
           ) : null}
         </span>
       ),

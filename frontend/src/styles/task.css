@@ -106,6 +106,19 @@
   color: var(--color-text-secondary);
 }
 
+.decision__detail {
+  margin: 0;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.decision__moved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
 .decision__sprint {
   width: auto;
 }
@@ -575,6 +588,8 @@
   gap: var(--space-1);
   max-width: var(--text-measure);
   margin-bottom: var(--space-4);
+  padding-bottom: var(--space-4);
+  border-bottom: var(--line-width) solid var(--color-line-row);
 }
 
 .run-report__title,
@@ -589,7 +604,21 @@
   color: var(--color-text-secondary);
 }
 
-.run-report__criteria,
+.run-report__criteria {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-report__criterion {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .run-report__list {
   display: flex;
   flex-direction: column;
@@ -604,6 +633,10 @@
   overflow-wrap: anywhere;
 }
 
+.run-report__how {
+  color: var(--color-text-secondary);
+}
+
 /* A reviewer's verdict reuses the report's layout; a finding leads with its severity. */
 .run-report__finding {
   overflow-wrap: anywhere;
@@ -616,7 +649,10 @@
   color: var(--color-text-secondary);
 }
 
-.run-report__severity--s1,
+.run-report__severity--s1 {
+  color: var(--color-red);
+}
+
 .run-report__severity--s2 {
   color: var(--color-gold);
 }
@@ -692,6 +728,10 @@
   align-items: baseline;
   gap: var(--space-2);
   cursor: pointer;
+}
+
+.question__radio {
+  accent-color: var(--color-gold);
 }
 
 .question__words {

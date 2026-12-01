@@ -5,6 +5,7 @@ import { errorSentence } from "../../api/client";
 import { answerTask } from "../../api/tasks";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
+import { InlineMarkdown } from "../../ui/Markdown";
 import { Surface } from "../../ui/Surface";
 import { humanize } from "../../ui/format";
 import { taskName } from "../shared/decisionWords";
@@ -26,6 +27,7 @@ export function QuestionDecision({ task, onDecided }) {
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState(null);
+  const options = Array.isArray(asked.options) ? asked.options : [];
   const recommended = asked.recommendation?.option;
   const ready = option !== null || text.trim() !== "";
 
@@ -48,46 +50,49 @@ export function QuestionDecision({ task, onDecided }) {
     <Surface as="section" className="decision decision--question" aria-labelledby="task-decision">
       <form className="decision__body" onSubmit={answer} noValidate>
         <h2 className="decision__question" id="task-decision">
-          {asked.question}
+          <InlineMarkdown text={asked.question} />
         </h2>
         <p className="decision__detail">
           {asked.role_id ? `${humanize(asked.role_id)} asked this` : "An agent asked this"}
           {asked.step ? ` at ${humanize(asked.step)}` : ""}. Its step goes on with your answer.
         </p>
-        <fieldset className="question__options">
-          <legend className="visually-hidden">Options</legend>
-          {asked.options.map((words, index) => {
-            const number = index + 1;
-            return (
-              <label className="question__option" key={number}>
-                <input
-                  type="radio"
-                  className="checkbox"
-                  name={`question-${task.id}`}
-                  checked={option === number}
-                  onChange={() => setOption(number)}
-                  // A chosen option is cleared by choosing it again, so a
-                  // person can still answer in words alone.
-                  onClick={() => {
-                    if (option === number) setOption(null);
-                  }}
-                />
-                <span className="question__words">
-                  {number}. {words}
-                  {number === recommended ? <span className="question__recommended"> Recommended</span> : null}
-                </span>
-              </label>
-            );
-          })}
-        </fieldset>
+        {options.length ? (
+          <fieldset className="question__options">
+            <legend className="visually-hidden">Options</legend>
+            {options.map((words, index) => {
+              const number = index + 1;
+              return (
+                <label className="question__option" key={number}>
+                  <input
+                    type="radio"
+                    className="question__radio"
+                    name={`question-${task.id}`}
+                    checked={option === number}
+                    onChange={() => setOption(number)}
+                    // A chosen option is cleared by choosing it again, so a
+                    // person can still answer in words alone.
+                    onClick={() => {
+                      if (option === number) setOption(null);
+                    }}
+                  />
+                  <span className="question__words">
+                    {number}. <InlineMarkdown text={words} />
+                    {number === recommended ? <span className="question__recommended"> Recommended</span> : null}
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+        ) : null}
         {recommended ? (
           <p className="decision__detail question__why">
-            Recommended: option {recommended}. {asked.recommendation.why}
+            Recommended: option {recommended}.{" "}
+            {asked.recommendation?.why ? <InlineMarkdown text={asked.recommendation.why} /> : null}
           </p>
         ) : null}
         <Field
           label="Or answer in your own words"
-          hint="Alone, or beside an option. Click a chosen option again to clear it."
+          hint={options.length ? "Alone, or beside an option. Click a chosen option again to clear it." : undefined}
           multiline
           value={text}
           onChange={(event) => setText(event.target.value)}

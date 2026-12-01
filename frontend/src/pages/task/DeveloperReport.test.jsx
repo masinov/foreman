@@ -50,4 +50,20 @@ describe("the developer's report", () => {
     expect(container).toBeEmptyDOMElement();
     expect(developerReport(undefined)).toBeNull();
   });
+
+  it("formats inline markdown in criteria, verification prose, and lists without pre tags", () => {
+    const formatted = record({
+      criteria: [{ criterion: "Reads `task.rests_on` **safely**", verification: "Ran `vitest` and saw **all** pass.", verified: true }],
+      docs_touched: ["Updated `docs/adr/ADR-0041.md` **section 6**"],
+    });
+    render(<DeveloperReport record={formatted} />);
+    const report = screen.getByRole("region", { name: "Developer's report" });
+    expect(report).not.toHaveTextContent("`");
+    expect(report.querySelector("pre")).toBeNull();
+    const criterion = within(report).getByRole("list", { name: "Acceptance criteria" }).querySelector("li");
+    expect(criterion.querySelector("code.markdown__inline-code")).toHaveTextContent("task.rests_on");
+    expect(criterion.querySelector("strong")).toHaveTextContent("safely");
+    const docsList = within(report).getByRole("list", { name: "Docs touched" });
+    expect(docsList.querySelector("code.markdown__inline-code")).toHaveTextContent("docs/adr/ADR-0041.md");
+  });
 });
