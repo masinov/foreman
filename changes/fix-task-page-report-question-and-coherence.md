@@ -1,0 +1,5 @@
+# Fix Task-page report, question, checks, and diff formatting coherence
+
+- Render inline Markdown consistently across `InlineMarkdown` (`markdown__inline-code`), `ReviewVerdict`, `DeveloperReport`, `Plan`, `QuestionDecision`, and `ChecksTab`, switching criterion verification/evidence back from monospace `<pre>` dumps to folded body prose (`frontend/src/ui/Markdown.jsx`, `frontend/src/styles/ui.css`, `frontend/src/pages/task/ReviewVerdict.jsx`, `frontend/src/pages/task/DeveloperReport.jsx`, `frontend/src/pages/task/Plan.jsx`, `frontend/src/pages/task/QuestionDecision.jsx`, `frontend/src/pages/task/ChecksTab.jsx`).
+- Restore missing `.decision__detail` / `.decision__moved` rules, add divider/proximity spacing in `.run-report` and `.run-report__criteria`, color `S1` findings red (`--color-red`), and give `QuestionDecision` its own `.question__radio` rule and empty-options guard (`frontend/src/styles/task.css`, `frontend/src/pages/task/QuestionDecision.jsx`).
+- Strip numbered criterion prefixes (`1. `, `2) `) in `ChecksTab.jsx` and preserve line numbers on bare empty context lines inside `parseDiff` (`frontend/src/pages/task/diff.js`).

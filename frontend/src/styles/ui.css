@@ -767,7 +767,8 @@ button.row-link:disabled {
   margin-top: var(--space-1);
 }
 
-.markdown code {
+.markdown code,
+.markdown__inline-code {
   font-family: var(--font-mono);
   font-size: var(--font-size-mono);
   color: var(--color-text-secondary);

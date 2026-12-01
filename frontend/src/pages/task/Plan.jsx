@@ -74,7 +74,8 @@ export function PlannedCriteria({ task }) {
             </div>
             {item ? (
               <div className="secondary plan-check">
-                {CHECK_WORDS[item.check] ?? item.check}: {item.check === "judgement" ? item.how : <Mono quiet>{item.how}</Mono>}
+                {CHECK_WORDS[item.check] ?? item.check}:{" "}
+                {item.check === "judgement" ? <InlineMarkdown text={item.how} /> : <Mono quiet>{item.how}</Mono>}
               </div>
             ) : null}
           </li>
@@ -101,13 +102,13 @@ export function Plan({ task }) {
         {plural(criteria.length, "criterion", "criteria")}, {plural(criteria.filter((item) => item.check !== "judgement").length, "check")},{" "}
         {plural(files.length, "expected file")}.
       </p>
-      <h4 className="run-report__heading">Expected files</h4>
+      <h3 className="run-report__heading">Expected files</h3>
       {files.length ? (
         <ul className="task-details__list quiet plan-check" aria-label="Expected files">
           {files.map((file) => (
             <li key={file.path}>
               <Mono quiet>{file.path}</Mono>
-              <span className="secondary"> {file.why}</span>
+              <span className="secondary"> <InlineMarkdown text={file.why} /></span>
             </li>
           ))}
         </ul>

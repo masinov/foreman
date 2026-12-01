@@ -33,4 +33,15 @@ describe("parseDiff", () => {
       { kind: "note", sign: "", text: "something else", oldLine: null, newLine: null },
     ]);
   });
+
+  it("keeps line numbers accurate across bare empty context lines without adding a trailing EOF row", () => {
+    const diffWithBlankContext = ["@@ -5,3 +5,4 @@", " before", "", "+added", " after", ""].join("\n");
+    expect(parseDiff(diffWithBlankContext)).toEqual([
+      { kind: "hunk", sign: "", text: "@@ -5,3 +5,4 @@", oldLine: null, newLine: null },
+      { kind: "context", sign: " ", text: "before", oldLine: 5, newLine: 5 },
+      { kind: "context", sign: " ", text: "", oldLine: 6, newLine: 6 },
+      { kind: "add", sign: "+", text: "added", oldLine: null, newLine: 7 },
+      { kind: "context", sign: " ", text: "after", oldLine: 7, newLine: 8 },
+    ]);
+  });
 });

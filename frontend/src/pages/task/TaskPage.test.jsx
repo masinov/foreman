@@ -507,6 +507,20 @@ describe("the decision", () => {
       fireEvent.click(within(region).getByRole("button", { name: "Answer" }));
       expect(await within(region).findByRole("alert")).toHaveTextContent("answer with a number from 1 to 2");
     });
+
+    it("handles missing options cleanly and renders inline markdown in question text", async () => {
+      const noOptions = asked();
+      noOptions.question.options = undefined;
+      noOptions.question.recommendation = null;
+      noOptions.question.question = "Which `path` should **win**?";
+      await renderTask(BASE, taskRoutes({ task: noOptions }));
+      const heading = await screen.findByRole("heading", { level: 2, name: /Which/ });
+      expect(heading).toHaveTextContent("Which path should win?");
+      expect(heading.querySelector("code.markdown__inline-code")).toHaveTextContent("path");
+      expect(heading.querySelector("strong")).toHaveTextContent("win");
+      const region = heading.closest("section");
+      expect(within(region).queryAllByRole("radio")).toHaveLength(0);
+    });
   });
 
   it.each([
@@ -1607,6 +1621,21 @@ describe("Checks", () => {
     const failed = within(row).getByRole("list", { name: "Failed tests" });
     const items = within(failed).getAllByRole("listitem").map((item) => item.textContent);
     expect(items).toEqual(["test_token_is_required tests.test_api.ApiTests", "test_alone ", "and 51 more"]);
+  });
+
+  it("strips numbered prefixes from criteria so they are not double-numbered", async () => {
+    const checks = checksPayload();
+    checks.claims.criteria = [
+      { criterion: "1. First `rule` holds", status: "covered", evidence: "See **review**" },
+      { criterion: "2) Second rule holds", status: "unverified", evidence: "Checked `a.py`" },
+    ];
+    await renderTask(`${BASE}/checks`, taskRoutes({ checks }));
+    const claims = await screen.findByRole("table", { name: "Reported by an agent" });
+    expect(claims).toHaveTextContent("Criterion 1");
+    expect(claims).toHaveTextContent("First rule holds");
+    expect(claims).not.toHaveTextContent("1. First");
+    expect(claims).not.toHaveTextContent("2) Second");
+    expect(claims).not.toHaveTextContent("`");
   });
 
   it("says when nothing was claimed and the tests did not run", async () => {

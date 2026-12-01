@@ -22,7 +22,15 @@ function inline(text, keyPrefix) {
     if (match.index > last) parts.push(text.slice(last, match.index));
     const key = `${keyPrefix}-${index++}`;
     // Bold can hold code ("**Tests in `x.py`:**"); code holds nothing but itself.
-    parts.push(match[1] !== undefined ? <code key={key}>{match[1]}</code> : <strong key={key}>{inline(match[2], key)}</strong>);
+    parts.push(
+      match[1] !== undefined ? (
+        <code key={key} className="markdown__inline-code">
+          {match[1]}
+        </code>
+      ) : (
+        <strong key={key}>{inline(match[2], key)}</strong>
+      ),
+    );
     last = pattern.lastIndex;
   }
   if (last < text.length) parts.push(text.slice(last));
