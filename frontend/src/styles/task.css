@@ -462,6 +462,11 @@
   padding-block: 2px;
 }
 
+.run-changes__commit > :first-child {
+  flex: none;
+  white-space: nowrap;
+}
+
 .run-changes__subject {
   min-width: 0;
   overflow: hidden;
@@ -762,4 +767,12 @@
 
 .task-frozen > .notice + .task-details__list {
   margin-top: var(--space-1);
+}
+
+@media (max-width: 640px) {
+  .task-checks__check,
+  .task-checks__result {
+    width: auto;
+    white-space: normal;
+  }
 }

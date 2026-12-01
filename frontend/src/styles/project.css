@@ -253,3 +253,14 @@ a.button:hover {
   display: inline-flex;
   gap: var(--space-1);
 }
+
+@media (max-width: 640px) {
+  .backlog__group .table {
+    min-width: 0;
+  }
+
+  .backlog__type,
+  .backlog__by {
+    display: none;
+  }
+}

@@ -224,9 +224,10 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange }) {
   }
 
   return (
-    <form className="settings" onSubmit={save} onReset={(event) => { event.preventDefault(); discard(); }} noValidate>
-      <SettingsSection
-        id="settings-who"
+    <div className="settings">
+      <form className="settings" onSubmit={save} onReset={(event) => { event.preventDefault(); discard(); }} noValidate>
+        <SettingsSection
+          id="settings-who"
         title="Who decides"
       >
         {choiceRow("plan_approval", "Approve plans", DECIDERS, "A plan the manager proposes")}
@@ -344,6 +345,21 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange }) {
         )}
       </SettingsSection>
 
+      <div className="settings__actions">
+        <Button type="submit" variant="default" disabled={!dirty || saving}>
+          {saving ? "Saving…" : "Save changes"}
+        </Button>
+        <Button type="reset" variant="quiet" disabled={!dirty || saving}>
+          Discard
+        </Button>
+        {notice ? (
+          <span className="notice notice--error" role="alert">
+            {notice.text}
+          </span>
+        ) : null}
+      </div>
+      </form>
+
       <WorkingCopies projectId={projectId} />
 
       <SettingsSection
@@ -361,21 +377,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange }) {
           </ReadOnlyRow>
         ))}
       </SettingsSection>
-
-      <div className="settings__actions">
-        <Button type="submit" variant="default" disabled={!dirty || saving}>
-          {saving ? "Saving…" : "Save changes"}
-        </Button>
-        <Button type="reset" variant="quiet" disabled={!dirty || saving}>
-          Discard
-        </Button>
-        {notice ? (
-          <span className="notice notice--error" role="alert">
-            {notice.text}
-          </span>
-        ) : null}
-      </div>
-    </form>
+    </div>
   );
 }
 
