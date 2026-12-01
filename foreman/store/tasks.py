@@ -140,7 +140,7 @@ class TaskStore(StoreBase):
                 written_frozen.append(frozen)
             return cursor.rowcount
 
-        if self._write(_write) > 0:
+        if self._write_immediate(_write) > 0:
             task.frozen = task.frozen_read = written_frozen[0]
             return True
         return False if self.get_task(task.id) is not None else None

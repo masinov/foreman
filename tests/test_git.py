@@ -678,6 +678,80 @@ class OwnWorktreeLeakTests(unittest.TestCase):
             self.git(self.tree, "rebase", "-q", "-i", "main")
         self.assertEqual(self.leaked(), ())
 
+    def test_branch_leak_catches_rebased_commit_made_in_task_worktree_put_on_main_first(
+        self,
+    ) -> None:
+        # Interactive rebase (git 2.25 and 2.26+) writes distinct start/pick ops:
+        # a commit picked in the task's worktree, put on main first, then merged
+        # into the task branch is caught as made in the task's worktree.
+        self.commit(self.tree, "a.py", "feat: a")
+        base_main = self.main_moves("upstream.py")
+        self.git(self.tree, "checkout", "-q", "-b", "scratch")
+        with mock.patch.dict(os.environ, {"GIT_SEQUENCE_EDITOR": ":"}):
+            self.git(self.tree, "rebase", "-q", "-i", "main")
+        picked = self.git(self.tree, "rev-parse", "HEAD")
+        self.git(self.tree, "update-ref", "refs/heads/main", picked)
+        self.git(self.tree, "checkout", "-q", "feat/a")
+        self.git(self.tree, "merge", "-q", "--no-edit", "main")
+        leaked = self.leaked()
+        self.assertIn(picked, leaked)
+        self.assertNotIn(base_main, leaked)
+
+    def test_git_2_26_rebase_picks_count_as_made_in_worktree_while_start_does_not(
+        self,
+    ) -> None:
+        # Non-interactive `git rebase` on git 2.26+ writes `rebase (start)` for
+        # the upstream commit it moves onto and `rebase (pick|reword|edit|
+        # squash|fixup|continue)` for the commits it builds there.
+        from foreman.repo.git import _parse_reflog_entry, _surely_makes_commit
+
+        for op in (
+            "rebase (pick)",
+            "rebase (reword)",
+            "rebase (edit)",
+            "rebase (squash)",
+            "rebase (fixup)",
+            "rebase (continue)",
+            "rebase -i (pick)",
+            "rebase -i (reword)",
+            "rebase -i (edit)",
+            "rebase -i (squash)",
+            "rebase -i (fixup)",
+            "rebase -i (continue)",
+        ):
+            parsed = _parse_reflog_entry(
+                f"{'1' * 40} HEAD@{{1700000100}} {op}: feat: picked"
+            )
+            assert parsed is not None
+            self.assertTrue(_surely_makes_commit(parsed), op)
+
+        for start_op in ("rebase (start)", "rebase -i (start)", "rebase"):
+            parsed = _parse_reflog_entry(
+                f"{'2' * 40} HEAD@{{1700000100}} {start_op}: checkout main"
+            )
+            assert parsed is not None
+            self.assertFalse(_surely_makes_commit(parsed), start_op)
+
+        # End-to-end with git 2.26+ HEAD reflog lines: picked commit put on
+        # main first is caught; the upstream `rebase (start)` commit is not.
+        other = self.main_moves("upstream2.py")
+        self.git(self.tree, "checkout", "-q", "--detach", "main")
+        picked = self.commit(self.tree, "rebased.py", "feat: rebased")
+        self.git(self.repo, "update-ref", "refs/heads/main", picked)
+        self.git(self.tree, "checkout", "-q", "feat/a")
+        self.git(self.tree, "merge", "-q", "--no-edit", "main")
+        head_log = Path(self.git(self.tree, "rev-parse", "--absolute-git-dir")) / "logs" / "HEAD"
+        head_log.write_text(
+            f"{self.seen} {other} Test <t@example.com> 1700000020 +0000\t"
+            "rebase (start): checkout main\n"
+            f"{other} {picked} Test <t@example.com> 1700000030 +0000\t"
+            "rebase (pick): feat: rebased\n",
+            encoding="utf-8",
+        )
+        leaked = self.leaked()
+        self.assertIn(picked, leaked)
+        self.assertNotIn(other, leaked)
+
     def test_pulling_main_with_rebase_with_commits_of_its_own(self) -> None:
         # git 2.25 writes the start as ``pull ...: checkout <main's tip>``.
         self.commit(self.tree, "a.py", "feat: a")

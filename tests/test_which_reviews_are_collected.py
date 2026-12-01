@@ -339,7 +339,7 @@ class WhichReviewsAreCollectedThroughTheEngine(EngineCase):
         self.write_text(tree / "docs" / "notes.md", "rewritten by hand\n")
         self.commit_all(tree, "docs: rewritten by hand")
         orchestrator.run_project(self.project.id)
-        moved = self.events("engine.merge_blocked")
+        moved = self.events("engine.merge_retest")
         self.assertEqual([e.payload["reason"] for e in moved], ["moved_after_approval"])
         orchestrator.resume_human_gate("task-1", outcome="approve")
         self.assertEqual(self.store.get_task("task-1").status, "done")

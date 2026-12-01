@@ -212,6 +212,23 @@ class StoreBase:
 
         return _retry_when_locked(transaction, self._write_retries)
 
+    def _write_immediate(self, operation: Callable[[sqlite3.Connection], _T]) -> _T:
+        """Run a read-modify-write operation under an immediate SQLite write lock.
+
+        Joins an enclosing :meth:`atomic` block; otherwise opens a single
+        ``BEGIN IMMEDIATE`` transaction so reads inside ``operation`` cannot
+        be interleaved with another writer before the update commits.
+        """
+
+        if self._connection._atomic:
+            return operation(self._connection)
+
+        def transaction() -> _T:
+            with self.atomic():
+                return operation(self._connection)
+
+        return _retry_when_locked(transaction, self._write_retries)
+
     @contextmanager
     def atomic(self, *, commit: bool = True) -> Iterator[None]:
         """Hold one write transaction open across several store calls.

@@ -94,17 +94,19 @@ def _read_head(repo_path: Path | str, ref: str) -> str | None:
         return None
 
 
-def _merge_message(project: Project, task: Task) -> str:
+def _merge_message(project: Project, task: Task, *, commit: str | None = None) -> str:
     """The merge commit's message (ADR-0040): the task's key and title, then its change file's text.
 
-    The change file is the branch's own, ``changes/<task key>.md`` (a branch
+    The change file is read from ``commit`` (what the merge actually lands)
+    falling back to the branch ref, at ``changes/<task key>.md`` (a branch
     with no key uses its name, slashes as dashes). A branch without one gets
     the first line only.
     """
 
     key = task.task_key or (task.branch_name or "").replace("/", "-")
     subject = f"Merge {key}: {task.title}".strip() if key else f"Merge {task.title}".strip()
-    change = read_file_at(project.repo_path, task.branch_name or "", f"changes/{key}.md") if key else None
+    ref = commit or task.branch_name or ""
+    change = read_file_at(project.repo_path, ref, f"changes/{key}.md") if key and ref else None
     body = (change or "").strip()
     return f"{subject}\n\n{body}" if body else subject
 
@@ -277,12 +279,18 @@ class MergeStep(BuiltinExecutorBase):
         except WorktreeError as exc:
             return _merge_failed(task.branch_name, str(exc))
 
+        # The commit the guards judge is the commit that lands: the approved
+        # one, or the branch head read once here. A branch that moves while the
+        # guards run is not merged at its new head, which nothing judged.
+        judged = merge_commit or _read_head(project.repo_path, f"refs/heads/{task.branch_name}")
+
         # Run full merge preflight in the integration worktree: the tree the
         # merge will actually happen in is the one that has to be clean.
         preflight = merge_preflight(
             integration_path,
             source_branch=task.branch_name,
             target_branch=project.default_branch,
+            source_commit=judged,
         )
         if not preflight.success:
             return self._block_task(
@@ -296,10 +304,6 @@ class MergeStep(BuiltinExecutorBase):
                 },
             )
 
-        # The commit the guards judge is the commit that lands: the approved
-        # one, or the branch head read once here. A branch that moves while the
-        # guards run is not merged at its new head, which nothing judged.
-        judged = merge_commit or _read_head(project.repo_path, f"refs/heads/{task.branch_name}")
         if settings_of(project).completion_guard_enabled:
             refused = self._guard_completion(
                 project=project,
@@ -348,8 +352,10 @@ class MergeStep(BuiltinExecutorBase):
             source_branch=judged or task.branch_name,
             target_branch=project.default_branch,
             # Only a branch that brings a decision is merged in two steps.
-            finish=number_adrs if _brings_adrs(integration_path, project, task, adr_dir) else None,
-            message=_merge_message(project, task),
+            finish=number_adrs
+            if _brings_adrs(integration_path, project, task, adr_dir, commit=judged)
+            else None,
+            message=_merge_message(project, task, commit=judged),
         )
         if result.refused:
             return self._block_task(
@@ -370,7 +376,7 @@ class MergeStep(BuiltinExecutorBase):
                 },
             )
         if result.success:
-            return _landed(
+            landed = _landed(
                 project,
                 task,
                 integration_path,
@@ -379,6 +385,32 @@ class MergeStep(BuiltinExecutorBase):
                 branch_head=branch_head,
                 settlements=tuple(settled),
             )
+            # If the branch moved while the merge ran, do not mark the task done
+            # and silently abandon the new commit: record a retest event and
+            # route back to test (FOR-154).
+            after_head = _read_head(project.repo_path, f"refs/heads/{task.branch_name}")
+            if judged and after_head and after_head != judged:
+                retest_event = BuiltinEventRecord(
+                    event_type="engine.merge_retest",
+                    payload={
+                        "branch": task.branch_name,
+                        "target": project.default_branch,
+                        "reason": "branch_moved_during_merge",
+                        "landed_sha": judged,
+                        "head_sha": after_head,
+                        "sha": result.sha,
+                    },
+                )
+                return BuiltinResult(
+                    outcome="updated",
+                    detail=(
+                        f"{landed.detail}\nBranch {task.branch_name!r} moved to "
+                        f"{after_head[:7]} while {judged[:7]} was merging. "
+                        "Returning to test before marking done."
+                    ),
+                    events=(*landed.events, retest_event),
+                )
+            return landed
         return _not_landed(project, task, result)
 
     def _guard_frozen(
@@ -588,17 +620,25 @@ class MergeStep(BuiltinExecutorBase):
         )
 
 
-def _brings_adrs(integration_path: Path, project: Project, task: Task, adr_dir: str) -> bool:
-    """Whether the task's branch changes the project's decisions since the default branch."""
+def _brings_adrs(
+    integration_path: Path,
+    project: Project,
+    task: Task,
+    adr_dir: str,
+    *,
+    commit: str | None = None,
+) -> bool:
+    """Whether the commit being merged changes the project's decisions since the default branch."""
 
     if not adr_dir:
         return False
+    source_ref = commit or task.branch_name
     changed = run_git(
         integration_path,
         "diff",
         "--name-only",
         "-z",
-        f"{project.default_branch}...{task.branch_name}",
+        f"{project.default_branch}...{source_ref}",
         "--",
         adr_dir,
         check=False,

@@ -242,6 +242,31 @@ describe("a run's story", () => {
     expect(narrate([refused[0]])[0]).toMatchObject({ says: "A signal was refused", body: "reason 1" });
   });
 
+  it("describes merge retest events without calling them a blocked merge", () => {
+    const movedAfterApproval = sayEntry(
+      entry("engine.merge_retest", {
+        reason: "moved_after_approval",
+        approved_sha: "abcdef1234567",
+        head_sha: "9876543210abc",
+        retest_step: "test",
+      }),
+    );
+    expect(movedAfterApproval.says).toContain("returning to Test");
+    expect(movedAfterApproval.says.toLowerCase()).not.toContain("blocked");
+    expect(movedAfterApproval.tone).toBeUndefined();
+
+    const movedDuringMerge = sayEntry(
+      entry("engine.merge_retest", {
+        reason: "branch_moved_during_merge",
+        landed_sha: "abcdef1234567",
+        head_sha: "9876543210abc",
+      }),
+    );
+    expect(movedDuringMerge.says).toContain("returning to test");
+    expect(movedDuringMerge.says.toLowerCase()).not.toContain("blocked");
+    expect(movedDuringMerge.tone).toBeUndefined();
+  });
+
   it("is empty for a run that recorded nothing", () => {
     expect(narrate([])).toEqual([]);
     expect(narrate(undefined)).toEqual([]);
