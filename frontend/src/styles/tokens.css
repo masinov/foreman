@@ -77,6 +77,9 @@
   --dialog-width-workflow: 960px;
   --activity-table-min-width: 50rem;
   --activity-event-width: 10.5rem;
+  --activity-table-narrow-min-width: 26rem;
+  --activity-when-narrow-width: 6.75rem;
+  --activity-event-narrow-width: 9.5rem;
   --wf-step-width: 340px;
   --graph-line-width: 1.5px;
   --graph-dash: 4 3;

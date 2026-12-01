@@ -76,6 +76,10 @@
 /* A phone keeps when, the subject (its key where it has one) and what
    happened. */
 @media (max-width: 640px) {
+  .table.activity-table {
+    min-width: var(--activity-table-narrow-min-width);
+  }
+
   .activity-table .activity-table__subject--titled,
   .activity-table .activity-table__project,
   .activity-table .activity-table__by,
@@ -86,10 +90,10 @@
   }
 
   .activity-table .activity-table__when {
-    width: 7.5rem;
+    width: var(--activity-when-narrow-width);
   }
 
   .activity-table .activity-table__event {
-    width: 8rem;
+    width: var(--activity-event-narrow-width);
   }
 }

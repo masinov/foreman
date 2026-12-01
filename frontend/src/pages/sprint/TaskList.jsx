@@ -43,12 +43,14 @@ export function TaskList({ tasks, engine, busy, onApprove }) {
       key: "runs",
       header: "Runs",
       numeric: true,
+      className: "task-list__runs",
       render: (task) => <Mono>{task.totals?.run_count ?? 0}</Mono>,
     },
     {
       key: "spend",
       header: "Spend",
       numeric: true,
+      className: "task-list__spend",
       render: (task) => <Spend amount={task.totals?.total_cost_usd} where="row" />,
     },
     {

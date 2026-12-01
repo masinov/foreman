@@ -58,6 +58,14 @@ describe("design rules", () => {
     expect(buttons.length).toBeGreaterThan(0);
   });
 
+  it("keeps the commit sha in Brought in on one line without shrinking", () => {
+    const taskCss = stripComments(stylesheets["./task.css"]);
+    const rule = taskCss.match(/\.run-changes__commit\s*>\s*:first-child\s*\{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    expect(rule[1]).toContain("flex: none");
+    expect(rule[1]).toContain("white-space: nowrap");
+  });
+
   it("has a token stylesheet and stylesheets per area", () => {
     expect(Object.keys(stylesheets)).toEqual(expect.arrayContaining(["./tokens.css", "./base.css", "./shell.css", "./ui.css"]));
     for (const [name, css] of Object.entries(stylesheets)) expect(css.length, `${name} was read`).toBeGreaterThan(0);

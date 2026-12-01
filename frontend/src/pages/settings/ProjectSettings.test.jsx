@@ -568,6 +568,14 @@ describe("General: working copies", () => {
     expect(await within(section()).findByRole("alert")).toHaveTextContent("git worktree remove failed.");
   });
 
+  it("keeps Working copies and This machine outside the settings form", async () => {
+    await renderGeneral();
+    const form = screen.getByRole("button", { name: "Save changes" }).closest("form");
+    expect(form).not.toBeNull();
+    expect(form).not.toContainElement(screen.getByRole("region", { name: /Working copies/ }));
+    expect(form).not.toContainElement(screen.getByRole("region", { name: "This machine" }));
+  });
+
   it("disables Remove unused when every working copy is in use", async () => {
     const routes = settingsRoutes();
     routes[COPIES_URL] = { ...COPIES, worktrees: COPIES.worktrees.filter((entry) => entry.slug !== "FOR-10") };

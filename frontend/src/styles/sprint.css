@@ -286,3 +286,15 @@
   left: auto;
   right: 0;
 }
+
+@media (max-width: 640px) {
+  .task-list {
+    min-width: 0;
+  }
+
+  .task-list__checks,
+  .task-list__runs,
+  .task-list__spend {
+    display: none;
+  }
+}
