@@ -567,6 +567,14 @@ describe("General: working copies", () => {
     fireEvent.click(within(section()).getByRole("button", { name: "Remove unused" }));
     expect(await within(section()).findByRole("alert")).toHaveTextContent("git worktree remove failed.");
   });
+
+  it("disables Remove unused when every working copy is in use", async () => {
+    const routes = settingsRoutes();
+    routes[COPIES_URL] = { ...COPIES, worktrees: COPIES.worktrees.filter((entry) => entry.slug !== "FOR-10") };
+    await renderGeneral(routes);
+    await within(section()).findByRole("table");
+    expect(within(section()).getByRole("button", { name: "Remove unused" })).toBeDisabled();
+  });
 });
 
 describe("General: a background refresh", () => {

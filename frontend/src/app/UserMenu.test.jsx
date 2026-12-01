@@ -98,4 +98,33 @@ describe("The user menu", () => {
     expect(link).toHaveAttribute("href", "/dashboard/settings");
     expect(within(screen.getByRole("banner")).queryByRole("button", { name: /^You/ })).toBeNull();
   });
+
+  it("still offers Sign out when a dashboard token is stored and the session cannot be read", async () => {
+    window.localStorage.setItem("foreman.dashboard.token", "dash-secret");
+    const reload = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...original, pathname: original.pathname, reload },
+    });
+    try {
+      renderApp(
+        "/dashboard",
+        createFakeFetch({
+          ...workspaceRoutes(),
+          "GET /api/v1/session": reply(500, { error: "Internal error. See the dashboard log.", code: "internal_error" }),
+        }),
+      );
+      const button = await waitFor(() =>
+        within(screen.getByRole("banner")).getByRole("button", { name: "You: Workspace settings, sign out" }),
+      );
+      fireEvent.click(button);
+      const menu = screen.getByRole("menu", { name: "You" });
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
+      expect(window.localStorage.getItem("foreman.dashboard.token")).toBeNull();
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: original });
+    }
+  });
 });

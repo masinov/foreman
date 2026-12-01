@@ -91,6 +91,28 @@ describe("Toast", () => {
     expect(again).toBeTruthy();
   });
 
+  it("keeps the toast held when focus leaves while the pointer hovers or the pointer leaves while focused", () => {
+    setup();
+    fireEvent.click(screen.getByText("one"));
+    const toast = screen.getByRole("status").firstElementChild;
+    const dismiss = screen.getByRole("button", { name: "Dismiss" });
+
+    fireEvent.mouseEnter(toast);
+    fireEvent.focus(dismiss);
+    fireEvent.blur(dismiss);
+    act(() => vi.advanceTimersByTime(TOAST_MS * 2));
+    expect(screen.getByRole("status")).toHaveTextContent("Approved FOR-1.");
+
+    fireEvent.focus(dismiss);
+    fireEvent.mouseLeave(toast);
+    act(() => vi.advanceTimersByTime(TOAST_MS * 2));
+    expect(screen.getByRole("status")).toHaveTextContent("Approved FOR-1.");
+
+    fireEvent.blur(dismiss);
+    act(() => vi.advanceTimersByTime(TOAST_MS + 100));
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
   it("has a close control", () => {
     setup();
     fireEvent.click(screen.getByText("one"));

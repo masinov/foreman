@@ -43,6 +43,14 @@ describe("a proposal in words", () => {
     [{ kind: "plan_tasks", task_ids: ["t1", "t2"], sprint_id: "s2" }, [["Into", null, "Sprint 2", false], ["Plan in", null, "One", false], ["", null, "Two", false]]],
     [{ kind: "unplan_task", task_id: "t1" }, [["Move back", "FOR-1 One", "to the backlog", false]]],
     [{ kind: "edit_task", task_id: "t1", title: "Uno", priority: 1 }, [["Change", "FOR-1 One", "its title and priority", false], ["Title", null, "Uno", false]]],
+    [
+      { kind: "edit_task", task_id: "t1", description: "New body.", acceptance_criteria: "It passes." },
+      [
+        ["Change", "FOR-1 One", "its description and acceptance criteria", false],
+        ["What", null, "New body.", false],
+        ["Done when", null, "It passes.", false],
+      ],
+    ],
     [{ kind: "block_task", task_id: "t1", reason: "Wait." }, [["Block", "FOR-1 One", null, false], ["Why", null, "Wait.", false]]],
     [{ kind: "unblock_task", task_id: "t1" }, [["Unblock", "FOR-1 One", null, false]]],
     [{ kind: "cancel_task", task_id: "t1" }, [["Cancel", "FOR-1 One", null, false]]],

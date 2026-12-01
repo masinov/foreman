@@ -112,6 +112,10 @@ function rowsOf(operation, names) {
       const fields = Object.keys(TASK_FIELDS).filter((name) => operation[name] !== undefined);
       const rows = [{ term: "Change", task, text: `its ${list(fields.map((name) => TASK_FIELDS[name]))}` }];
       if (operation.title !== undefined) rows.push({ term: "Title", text: operation.title });
+      if (operation.description !== undefined)
+        rows.push({ term: "What", text: operation.description || "no description" });
+      if (operation.acceptance_criteria !== undefined)
+        rows.push({ term: "Done when", text: operation.acceptance_criteria || "no acceptance criteria" });
       if (operation.rests_on !== undefined)
         rows.push({ term: "Rests on", text: operation.rests_on.length ? documentsWords(operation.rests_on) : "no document" });
       return rows;

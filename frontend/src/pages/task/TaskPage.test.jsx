@@ -1880,6 +1880,16 @@ describe("Activity", () => {
     expect(screen.queryByRole("button", { name: "Earlier" })).toBeNull();
   });
 
+  it("omits $0.00 in all when there are no runs and warns when a deep-linked run is not shown", async () => {
+    const zeroTask = taskDetail({ totals: { total_cost_usd: 0, total_token_count: 0 } });
+    await renderTask(`${BASE}/activity`, taskRoutes({ task: zeroTask, runs: [] }));
+    const heading = (await screen.findByRole("heading", { name: /^Steps/ })).closest(".section-heading");
+    expect(heading).not.toHaveTextContent("$0.00 in all");
+
+    await renderTask(`${BASE}/activity?run=run-missing`, taskRoutes());
+    expect(await screen.findByText("That step was not found on this task.")).toBeInTheDocument();
+  });
+
   it("tells the run as one kind of line, with its facts beside it and the whole record to download", async () => {
     const at = "2026-11-12T18:27:39Z";
     const routes = taskRoutes({

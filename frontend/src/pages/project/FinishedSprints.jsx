@@ -53,7 +53,16 @@ const COLUMNS = [
 
 function FinishedList({ projectId }) {
   const [filter, setFilter] = useState("");
-  const q = filter.trim();
+  const trimmed = filter.trim();
+  const [q, setQ] = useState(trimmed);
+  useEffect(() => {
+    if (!trimmed) {
+      setQ("");
+      return undefined;
+    }
+    const timer = setTimeout(() => setQ(trimmed), 200);
+    return () => clearTimeout(timer);
+  }, [trimmed]);
   const list = usePagedList(
     ["finished-sprints", projectId, q],
     (client, options) => listProjectSprints(client, projectId, finished(projectId, { q, ...options })),
@@ -76,7 +85,9 @@ function FinishedList({ projectId }) {
           {list.error}
         </p>
       ) : null}
-      {list.items && list.items.length === 0 ? <p className="empty">No finished sprint matches “{q}”.</p> : null}
+      {list.items && list.items.length === 0 ? (
+        <p className="empty">{q ? `No finished sprint matches “${q}”.` : "No sprint has finished yet."}</p>
+      ) : null}
       {list.items && list.items.length > 0 ? <Table caption="Finished sprints" columns={COLUMNS} rows={list.items} /> : null}
       <ListPager
         more={`Show ${Math.min(FINISHED_PAGE, (list.total ?? 0) - (list.items?.length ?? 0))} more`}

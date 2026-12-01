@@ -7,8 +7,9 @@ import { Mono } from "../../ui/Mono";
 import { formatClock, formatDay } from "../../ui/format";
 import { Spend, spendWords } from "../../ui/Spend";
 
-/** How many lines of what a program printed show before Show all. */
+/** How many lines (or characters) of what a program printed show before Show all. */
 export const PRINTED_LINES = 3;
+export const PRINTED_CHARS = 600;
 
 /** The story with a line naming the day wherever it changes from the day the run started. */
 export function withDays(lines, startedAt) {
@@ -24,9 +25,13 @@ export function withDays(lines, startedAt) {
 }
 
 /** The last lines of a text, where a program says how it ended; blank lines at the end do not count. */
-export function lastLines(text, count = PRINTED_LINES) {
+export function lastLines(text, count = PRINTED_LINES, maxChars = PRINTED_CHARS) {
   const lines = String(text ?? "").replace(/\s+$/, "").split("\n");
-  return { text: lines.slice(-count).join("\n"), more: lines.length > count };
+  const joined = lines.slice(-count).join("\n");
+  if (joined.length > maxChars) {
+    return { text: `…${joined.slice(-maxChars)}`, more: true };
+  }
+  return { text: joined, more: lines.length > count };
 }
 
 /**
