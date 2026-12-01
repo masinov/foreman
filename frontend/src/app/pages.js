@@ -16,6 +16,7 @@ export const BUILT_PAGES = {
   "workspace-settings": WorkspaceSettingsPage,
   project: ProjectPage,
   "project-backlog": ProjectBacklogPage,
+  "project-findings": ProjectBacklogPage,
   "project-activity": ProjectPage,
   "project-settings": ProjectSettingsPage,
   "project-settings-workflow": ProjectSettingsPage,
@@ -32,6 +33,7 @@ export const BUILT_PAGES = {
 // The page a route belongs to, where several routes are tabs of one page.
 const TAB_OF = {
   "project-activity": "project",
+  "project-findings": "project-backlog",
   "project-settings-workflow": "project-settings",
   "project-settings-roles": "project-settings",
   "sprint-board": "sprint",

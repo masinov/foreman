@@ -452,6 +452,17 @@ is refused on every surface. A title is one line (line breaks become spaces).
 A finding links a task by its key, and any merge of that task after the
 acceptance fixes it.
 
+In the dashboard, the Backlog page (`/dashboard/projects/<id>/backlog`) has
+a **Findings** tab (`/dashboard/projects/<id>/findings`) counting open findings.
+Findings are ordered open first and then by severity, with filters for search,
+state, severity and `Only escapes`; rows expand in place for detail, evidence,
+sightings, duplicates and escape state; actions include reporting, multi-select
+accepting into one new fix task, declining, marking duplicates, correcting
+severity, undoing decisions, setting escapes and recording checks. **Needs
+you** shows one line per project counting undecided S1 and S2 findings and links
+straight to the tab filtered to them (S3 and S4 never appear in Needs you);
+each task's **Overview** details list findings fixed by and reported on it.
+
 #### Escapes: recording, closing and reading them
 
 An **escape** is a defect that got past the checks (ADR-0045 section 5). A

@@ -36,6 +36,12 @@ export const ROUTES = [
     title: "Backlog",
   },
   {
+    name: "project-findings",
+    pattern: "/projects/:projectId/findings",
+    level: "project",
+    title: "Findings",
+  },
+  {
     name: "project-activity",
     pattern: "/projects/:projectId/activity",
     level: "project",

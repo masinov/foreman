@@ -12,3 +12,10 @@
   agent session.
 - The setting is multi-user and multi-project, and identity is needed.
 - First case: a DesktopApp MCP server developed on a Windows machine.
+
+## 2026-12-01 (the owner)
+
+> Good. Go with it, but we will pause before Phase 3 because I think I want
+> multitenancy and server based consumption of the service first. I need to
+> solve some problems that can only be solved from windows (DesktopApp plugin
+> implementation) so the sprint level workflow can wait.

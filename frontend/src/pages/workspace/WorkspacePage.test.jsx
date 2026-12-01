@@ -352,3 +352,34 @@ describe("adding a project", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Repo path does not exist: /nowhere");
   });
 });
+
+describe("findings in Needs you", () => {
+  it("shows one line per project for undecided S1 and S2 findings linking to the filtered tab", async () => {
+    const routes = workspaceRoutes();
+    routes["GET /api/v1/needs-you?limit=5&offset=0"] = {
+      items: [
+        {
+          kind: "decide_findings",
+          project_id: "foreman",
+          project_name: "Foreman",
+          sprint_id: null,
+          sprint_title: null,
+          task_id: null,
+          task_key: null,
+          task_title: null,
+          since: "2026-11-30T10:00:00Z",
+          count: 2,
+        },
+      ],
+      total: 1,
+    };
+    renderApp("/dashboard", createFakeFetch(routes));
+    const link = await screen.findByRole("link", { name: "2 findings to decide" });
+    expect(link).toHaveAttribute(
+      "href",
+      "/dashboard/projects/foreman/findings?state=open%2Copen_again&severity=S1%2CS2",
+    );
+    expect(link.closest("tr")).toHaveTextContent("Decide findings");
+    expect(link.closest("tr")).toHaveTextContent("Findings · S1 and S2");
+  });
+});

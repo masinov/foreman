@@ -18,6 +18,7 @@ from ..domain.findings import (
     FINDING_STATES,
     SEVERITIES,
     STATE_WORDS,
+    UNDECIDED_STATES,
     Finding,
     TaskLink,
     is_finding_key,
@@ -36,6 +37,7 @@ from .escapes import escape_block, read_escapes, review_findings_of_task
 
 #: Default page size of a findings list.
 FINDINGS_PAGE_LIMIT = 50
+_SEVERITY_ORDER = {severity: index for index, severity in enumerate(SEVERITIES)}
 
 
 class FindingQueryError(ForemanError):
@@ -179,15 +181,16 @@ def read_findings(
     *,
     states: Sequence[str] | None = None,
     severities: Sequence[str] | None = None,
+    only_escapes: bool = False,
     query: str | None = None,
     limit: int | None = FINDINGS_PAGE_LIMIT,
     offset: int = 0,
 ) -> dict[str, Any]:
-    """One page of a project's findings, newest first, with each one's state.
+    """One page of a project's findings, open ones first and then by severity, with each one's state.
 
-    ``states`` and ``severities`` keep only those; ``query`` matches part of
-    the title, key or path. ``counts`` is every finding of the project by
-    state, ``total`` the matches before paging.
+    ``states``, ``severities`` and ``only_escapes`` keep only those; ``query``
+    matches part of the title, key or path. ``counts`` is every finding of the
+    project by state, ``total`` the matches before paging.
     """
 
     unknown = sorted(set(states or ()) - set(FINDING_STATES))
@@ -220,6 +223,20 @@ def read_findings(
             or needle in (finding.path or "").casefold()
         )
     ]
+    if only_escapes:
+        facts = store.escape_facts(matches)
+        matches = [
+            finding
+            for finding in matches
+            if escape_block(finding, all_states[finding.id], facts.get(finding.id))["is_escape"]
+        ]
+    # ADR-0045 section 6: open ones first, then by severity, newest first within each group.
+    matches.sort(
+        key=lambda finding: (
+            0 if all_states[finding.id] in UNDECIDED_STATES else 1,
+            _SEVERITY_ORDER.get(finding.severity, 99),
+        )
+    )
     page = matches[offset : offset + limit if limit is not None else None]
     return {
         "project_id": project.id,
@@ -291,10 +308,41 @@ def findings_of_tasks(store: ForemanStore, tasks: Iterable[Task]) -> dict[str, l
                 "title": finding.title,
                 "severity": finding.severity,
                 "state": states[finding.id],
+                "state_words": STATE_WORDS[states[finding.id]],
             }
             for finding in findings
         ]
         for link, findings in accepted.items()
+    }
+
+
+def findings_reported_on_tasks(
+    store: ForemanStore, tasks: Iterable[Task]
+) -> dict[str, list[dict[str, Any]]]:
+    """Findings reported while each task ran, by task id, as a task read names them."""
+
+    by_link = {
+        (task.project_id, task.task_key): task.id for task in tasks if task.task_key
+    }
+    reported = store.findings_reported_on_tasks(by_link)
+    flat = [finding for findings in reported.values() for finding in findings]
+    states = store.finding_states(flat) if flat else {}
+    sightings = store.sighting_counts(finding.id for finding in flat) if flat else {}
+    return {
+        by_link[link]: [
+            {
+                "id": finding.id,
+                "finding_key": finding.finding_key,
+                "title": finding.title,
+                "severity": finding.severity,
+                "state": states[finding.id],
+                "state_words": STATE_WORDS[states[finding.id]],
+                "source": finding.source,
+                "sightings": sightings.get(finding.id, 0),
+            }
+            for finding in findings
+        ]
+        for link, findings in reported.items()
     }
 
 
@@ -361,27 +409,33 @@ class FindingService(Service):
         *,
         states: Sequence[str] | None = None,
         severities: Sequence[str] | None = None,
+        only_escapes: bool = False,
         query: str | None = None,
         limit: int = FINDINGS_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
         project = self._require_project(project_id)
         try:
-            return read_findings(
+            payload = read_findings(
                 self.store,
                 project,
                 states=states,
                 severities=severities,
+                only_escapes=only_escapes,
                 query=query,
                 limit=limit,
                 offset=offset,
             )
         except FindingQueryError as exc:
             raise InvalidRequestError(str(exc)) from exc
+        payload["can_decide"] = self._mutations().acting_as_person()
+        return payload
 
     def get_finding(self, project_id: str, ref: str) -> dict[str, Any]:
         self._require_project(project_id)
-        return read_finding(self.store, self._finding(ref, project_id))
+        payload = read_finding(self.store, self._finding(ref, project_id))
+        payload["can_decide"] = self._mutations().acting_as_person()
+        return payload
 
     def report_finding(
         self,

@@ -166,7 +166,7 @@ export function crumbsFor(route, params) {
       // The backlog is a place below the project, like a sprint: it has its
       // own page, so it has its own step. A tab is not a place and never
       // appears here.
-      if (route.name === "project-backlog") {
+      if (route.name === "project-backlog" || route.name === "project-findings") {
         return [
           { key: "project", ownItem: <ProjectLinkItem projectId={params.projectId} /> },
           { key: "backlog", href: paths.projectBacklog(params.projectId), label: "Backlog" },

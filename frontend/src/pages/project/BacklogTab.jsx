@@ -65,7 +65,7 @@ function Notice({ notice }) {
  * Paging and the filter are the server's; the list is reloaded after every
  * change through `onChanged`, which also re-reads the count in the project head.
  */
-export function BacklogTab({ projectId, revision, onChanged }) {
+export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
   const client = useApiClient();
   const [filter, setFilter] = useState("");
   const trimmed = filter.trim();
@@ -335,6 +335,7 @@ export function BacklogTab({ projectId, revision, onChanged }) {
 
   return (
     <div className="backlog">
+      {tabLine ? tabLine(<Button icon="plus" onClick={() => setFiling(true)}>New task</Button>) : null}
       <div className="backlog__bar">
         <Field
           label="Filter the backlog"
@@ -345,9 +346,11 @@ export function BacklogTab({ projectId, revision, onChanged }) {
           onChange={(event) => setFilter(event.target.value)}
           className="backlog__filter"
         />
-        <Button icon="plus" onClick={() => setFiling(true)}>
-          New task
-        </Button>
+        {tabLine ? null : (
+          <Button icon="plus" onClick={() => setFiling(true)}>
+            New task
+          </Button>
+        )}
       </div>
       <Notice notice={notice} />
       {list.error ? (

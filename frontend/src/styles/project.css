@@ -208,6 +208,7 @@ a.button:hover {
   white-space: nowrap;
 }
 
+.table th.backlog__actions,
 .backlog__actions {
   text-align: right;
   white-space: nowrap;
@@ -258,13 +259,131 @@ a.button:hover {
   gap: var(--space-1);
 }
 
+/* Findings tab */
+.findings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.findings__standalone {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.findings__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.findings__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.findings__select {
+  width: auto;
+  min-width: var(--column-min-width);
+}
+
+.findings .table {
+  min-width: var(--table-min-width);
+}
+
+.findings__title-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.findings__tag {
+  font-size: var(--font-size-control);
+  white-space: nowrap;
+}
+
+.findings__severity,
+.findings__state,
+.findings__sightings {
+  white-space: nowrap;
+}
+
+.findings__row-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.findings__more.menu__trigger.menu__trigger--button {
+  height: var(--control-height-row);
+}
+
+.table__detail-row td {
+  background: var(--color-inset);
+  padding: var(--space-3) var(--space-4);
+}
+
+.findings__detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.findings__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.findings__escape,
+.findings__escape-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.findings__escape-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.findings__escape-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 @media (max-width: 640px) {
-  .backlog__group .table {
+  .backlog__group .table,
+  .findings .table {
     min-width: 0;
   }
 
   .backlog__type,
-  .backlog__by {
+  .backlog__by,
+  .findings__sightings {
     display: none;
+  }
+
+  .findings__bar,
+  .findings__filters {
+    align-items: stretch;
+  }
+
+  .findings__select {
+    width: 100%;
+  }
+
+  .findings__filters .backlog__filter {
+    width: 100%;
+    min-width: 0;
   }
 }

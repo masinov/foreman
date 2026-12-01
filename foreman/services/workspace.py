@@ -21,6 +21,7 @@ from ..definitions.gate_steps import (
     blocked_kind,
     resolve_gate_steps,
 )
+from ..domain.findings import UNDECIDED_STATES
 from ..domain.holds import LevelBlock
 from ..domain.models import DecisionGate, Project, Task, sprint_ready_to_finish
 from ..engine.control import (
@@ -53,6 +54,7 @@ __all__ = [
 #: until someone lifts the block, so it waits for a user like a blocked task.
 NEEDS_YOU_KINDS: tuple[str, ...] = (
     "accept_filed_work",
+    "decide_findings",
     "approve_plan",
     "approve_merge",
     "unblock",
@@ -104,7 +106,8 @@ class WorkspaceReader:
         page = items[offset : offset + limit]
         wanted: set[str] = set()
         for item in page:
-            wanted.add(item.sprint_id)
+            if item.sprint_id:
+                wanted.add(item.sprint_id)
             if item.gate is not None:
                 wanted.update(item.gate.suggested_order)
         sprints = self._sprint_titles(wanted)
@@ -118,7 +121,11 @@ class WorkspaceReader:
         }
 
     def _attention(
-        self, projects: dict[str, Project], project_id: str | None
+        self,
+        projects: dict[str, Project],
+        project_id: str | None,
+        *,
+        urgent_findings: dict[str, tuple[str, int]] | None = None,
     ) -> list[_Attention]:
         found: list[_Attention] = []
         # Requests waiting in a backlog, by project: (backlog id, newest moment, how many).
@@ -183,7 +190,41 @@ class WorkspaceReader:
                     count=number,
                 )
             )
+        if urgent_findings is None:
+            target_ids = [project_id] if project_id is not None else list(projects)
+            urgent_findings, _ = self._open_findings_summary(target_ids)
+        for pid, (newest, number) in urgent_findings.items():
+            found.append(
+                _Attention(
+                    "decide_findings",
+                    pid,
+                    "",
+                    newest,
+                    f"findings:{pid}",
+                    count=number,
+                )
+            )
         return found
+
+    def _open_findings_summary(
+        self, project_ids: Sequence[str]
+    ) -> tuple[dict[str, tuple[str, int]], dict[str, int]]:
+        """Return ``(urgent_s1_s2_by_project, open_findings_by_project)``."""
+
+        rows = self.store.list_findings_for_projects(project_ids)
+        if not rows:
+            return {}, {}
+        states = self.store.finding_states(rows)
+        urgent: dict[str, tuple[str, int]] = {}
+        open_counts: dict[str, int] = {}
+        for finding in rows:
+            if states[finding.id] not in UNDECIDED_STATES:
+                continue
+            open_counts[finding.project_id] = open_counts.get(finding.project_id, 0) + 1
+            if finding.severity in ("S1", "S2"):
+                newest, number = urgent.get(finding.project_id, ("", 0))
+                urgent[finding.project_id] = (max(newest, finding.created_at), number + 1)
+        return urgent, open_counts
 
     def _sprints_ready_to_finish(
         self, projects: dict[str, Project], project_id: str | None
@@ -308,11 +349,13 @@ class WorkspaceReader:
         planned = self.store.planned_sprint_counts()
         latest = self.store.latest_milestones()
 
+        urgent_findings, open_findings = self._open_findings_summary(list(by_id))
         needs_by_project: dict[str, int] = {}
         needs_by_sprint: dict[str, int] = {}
-        for item in self._attention(by_id, None):
+        for item in self._attention(by_id, None, urgent_findings=urgent_findings):
             needs_by_project[item.project_id] = needs_by_project.get(item.project_id, 0) + 1
-            needs_by_sprint[item.sprint_id] = needs_by_sprint.get(item.sprint_id, 0) + 1
+            if item.sprint_id:
+                needs_by_sprint[item.sprint_id] = needs_by_sprint.get(item.sprint_id, 0) + 1
 
         workspace_block = self.store.get_workspace_block()
         entries = []
@@ -367,6 +410,7 @@ class WorkspaceReader:
                     "planned_sprints": planned.get(project.id, 0),
                     "needs_you": needs_by_project.get(project.id, 0),
                     "backlog": backlog.get(project.id, 0),
+                    "open_findings": open_findings.get(project.id, 0),
                     "latest_milestone": (
                         _serialize_milestone(milestone) if milestone else None
                     ),
