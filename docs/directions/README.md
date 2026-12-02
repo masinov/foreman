@@ -54,6 +54,7 @@ The repository and the agents' view of it:
 
 - [How a project's repository is organised](how-a-repository-is-organised.md) (ADR-0040)
 - [A code map for agents](code-map-for-agents.md)
+- [How tests are recorded and laid out, and tidy layouts in every repository](how-tests-are-recorded-and-laid-out.md) (2026-11-30)
 - [Statuses stay strings](statuses-stay-strings.md)
 - [Agents report the bugs they find, and a gate turns them into tasks](agents-report-the-bugs-they-find.md) (2026-11-29)
 - [A memory Foreman keeps, and loads into each step](a-memory-foreman-keeps-and-loads.md) (2026-11-27)

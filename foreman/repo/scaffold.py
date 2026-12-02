@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from ..domain.errors import ForemanError
 from ..data import TEMPLATES_DIR
+from .adrs import MARKER as ADR_INDEX_MARKER
 
 _TEMPLATES_DIR = TEMPLATES_DIR
 DEFAULT_CONTEXT_DIR = ".foreman"
@@ -91,14 +92,21 @@ def scaffold_repository(
     default_branch: str,
     test_command: str,
 ) -> ScaffoldResult:
-    """Create the minimal spec-defined repository scaffold."""
+    """Create the minimal spec-defined repository scaffold without overwriting user files."""
 
     root = Path(repo_path).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
 
+    stacks = detect_repo_layouts(root)
+    layout_block = render_layout_block(root, test_command=test_command, stacks=stacks)
+
     artifacts: list[ScaffoldArtifact] = []
     docs_dir = root / "docs"
     adr_dir = docs_dir / "adr"
+    adr_readme = adr_dir / "README.md"
+    changes_dir = root / "changes"
+    changes_readme = changes_dir / "README.md"
+    architecture_path = docs_dir / "ARCHITECTURE.md"
     context_dir = root / DEFAULT_CONTEXT_DIR
     gitignore_path = root / ".gitignore"
     agents_path = root / "AGENTS.md"
@@ -106,6 +114,32 @@ def scaffold_repository(
     docs_dir.mkdir(parents=True, exist_ok=True)
     artifacts.append(
         ScaffoldArtifact(path="docs/adr/", action=_ensure_directory(adr_dir))
+    )
+    artifacts.append(
+        ScaffoldArtifact(
+            path="docs/adr/README.md",
+            action=_ensure_file_if_absent(adr_readme, _render_adr_readme(project_name)),
+        )
+    )
+    changes_dir.mkdir(parents=True, exist_ok=True)
+    artifacts.append(
+        ScaffoldArtifact(
+            path="changes/README.md",
+            action=_ensure_file_if_absent(changes_readme, _render_changes_readme()),
+        )
+    )
+    artifacts.append(
+        ScaffoldArtifact(
+            path="docs/ARCHITECTURE.md",
+            action=_ensure_file_if_absent(
+                architecture_path,
+                _render_architecture_md(
+                    project_name=project_name,
+                    spec_path=spec_path,
+                    stacks=stacks,
+                ),
+            ),
+        )
     )
     artifacts.append(
         ScaffoldArtifact(path=f"{DEFAULT_CONTEXT_DIR}/", action=_ensure_directory(context_dir))
@@ -122,6 +156,8 @@ def scaffold_repository(
                 spec_path=spec_path,
                 default_branch=default_branch,
                 test_command=test_command,
+                layout_block=layout_block,
+                repo_path=root,
             ),
         )
     )
@@ -166,16 +202,201 @@ def load_agents_template() -> str:
     return template_path.read_text(encoding="utf-8")
 
 
+LAYOUT_START = "<!-- foreman:layout -->"
+LAYOUT_END = "<!-- /foreman:layout -->"
+
+
+@dataclass(frozen=True, slots=True)
+class DetectedStack:
+    """One language or build stack detected in a repository."""
+
+    name: str
+    source_hint: str
+    test_hint: str
+    test_command: str
+
+
+def _has_dotnet_files(root: Path) -> bool:
+    patterns = ("*.sln", "*.csproj", "*/*.sln", "*/*.csproj")
+    return any(next(root.glob(pattern), None) is not None for pattern in patterns)
+
+
+def detect_repo_layouts(repo_path: str | Path) -> tuple[DetectedStack, ...]:
+    """Inspect ``repo_path`` without changing anything and return detected stacks."""
+
+    root = Path(repo_path).expanduser().resolve()
+    if not root.exists():
+        return ()
+
+    stacks: list[DetectedStack] = []
+    if (
+        (root / "pyproject.toml").is_file()
+        or (root / "setup.py").is_file()
+        or (root / "setup.cfg").is_file()
+    ):
+        src = "src/" if (root / "src").is_dir() else "top-level package directory"
+        cmd = (
+            "./venv/bin/python -m pytest tests -q"
+            if (root / "venv").exists()
+            else "pytest tests -q"
+        )
+        stacks.append(
+            DetectedStack(
+                name="Python",
+                source_hint=src,
+                test_hint="tests/ grouped by component or behaviour",
+                test_command=cmd,
+            )
+        )
+
+    has_root_js = (root / "package.json").is_file()
+    has_frontend_js = (root / "frontend" / "package.json").is_file()
+    if has_root_js or has_frontend_js:
+        if has_frontend_js and not has_root_js:
+            js_src = "frontend/src/"
+            js_tests = "frontend/src/**/*.test.{js,jsx,ts,tsx} beside the components tested"
+            js_cmd = "npm --prefix frontend test -- --run"
+        elif has_frontend_js and has_root_js:
+            js_src = "src/ and frontend/src/"
+            js_tests = "co-located *.test.{js,jsx,ts,tsx} and tests/"
+            js_cmd = "npm test -- --run && npm --prefix frontend test -- --run"
+        else:
+            js_src = "src/"
+            js_tests = "co-located *.test.{js,jsx,ts,tsx} or tests/"
+            js_cmd = "npm test -- --run"
+        stacks.append(
+            DetectedStack(
+                name="JavaScript / TypeScript",
+                source_hint=js_src,
+                test_hint=js_tests,
+                test_command=js_cmd,
+            )
+        )
+
+    if (root / "go.mod").is_file():
+        stacks.append(
+            DetectedStack(
+                name="Go",
+                source_hint="packages by area (cmd/, internal/, pkg/)",
+                test_hint="*_test.go beside the code under test",
+                test_command="go test ./...",
+            )
+        )
+
+    if (root / "Cargo.toml").is_file():
+        stacks.append(
+            DetectedStack(
+                name="Rust",
+                source_hint="src/",
+                test_hint="unit tests inside src/ modules; integration tests in tests/",
+                test_command="cargo test",
+            )
+        )
+
+    if _has_dotnet_files(root):
+        stacks.append(
+            DetectedStack(
+                name="C# / .NET",
+                source_hint="<Project>/ project folders referenced by the solution (.sln/.csproj)",
+                test_hint="<Project>.Tests/ (*Tests.cs)",
+                test_command="dotnet test",
+            )
+        )
+
+    return tuple(stacks)
+
+
+def render_layout_block(
+    repo_path: str | Path | None = None,
+    *,
+    test_command: str = "",
+    stacks: tuple[DetectedStack, ...] | None = None,
+) -> str:
+    """Render the marked layout section for AGENTS.md (ADR-0040 item 10)."""
+
+    detected = (
+        stacks
+        if stacks is not None
+        else (detect_repo_layouts(repo_path) if repo_path is not None else ())
+    )
+    lines = [LAYOUT_START, "## Code and Test Layout", ""]
+    if detected:
+        for stack in detected:
+            lines.append(
+                f"- **{stack.name}**: code in `{stack.source_hint}`; "
+                f"tests in `{stack.test_hint}`; run `{stack.test_command}`"
+            )
+    else:
+        cmd_note = f" (configured test command: `{test_command}`)" if test_command else ""
+        lines.append(
+            "- No language stack marker was detected at initialization. Document source "
+            f"directories, test directories (grouped by component or behaviour), and the "
+            f"test command here once added{cmd_note}."
+        )
+    lines.extend(["", LAYOUT_END])
+    return "\n".join(lines)
+
+
+def _render_adr_readme(project_name: str) -> str:
+    return (
+        f"# ADRs\n\n"
+        f"Architectural Decision Records for {project_name} belong in this directory.\n\n"
+        "Create one as `docs/adr/new-<slug>.md` with `# ADR-XXXX: <Title>` and a "
+        "`- Status: accepted` line; Foreman numbers it on merge and maintains the index below.\n\n"
+        f"{ADR_INDEX_MARKER}\n\n"
+        "## Index\n\n"
+        "| ADR | Title | Status |\n"
+        "|---|---|---|\n"
+    )
+
+
+def _render_changes_readme() -> str:
+    return (
+        "# Change files\n\n"
+        "Describe each change in `changes/<task key>.md` (a short title line followed by bullets).\n"
+        "Foreman folds these into `CHANGELOG.md` and removes them when a sprint finishes.\n"
+    )
+
+
+def _render_architecture_md(
+    *, project_name: str, spec_path: str, stacks: tuple[DetectedStack, ...]
+) -> str:
+    lines = [
+        f"# Architecture — {project_name}",
+        "",
+        f"- **Spec:** `{spec_path}`",
+        "",
+        "## Stack and Layout",
+        "",
+    ]
+    if stacks:
+        for stack in stacks:
+            lines.append(
+                f"- **{stack.name}**: `{stack.source_hint}` (tests: `{stack.test_hint}`)"
+            )
+    else:
+        lines.append("- Initial repository scaffold; update as modules and test suites land.")
+    lines.append("")
+    return "\n".join(lines)
+
+
 def render_agents_md(
     *,
     project_name: str,
     spec_path: str,
     default_branch: str,
     test_command: str,
+    layout_block: str | None = None,
+    repo_path: str | Path | None = None,
 ) -> str:
     """Render the generated AGENTS.md content."""
 
     template = load_agents_template()
+    resolved_layout = (
+        layout_block
+        if layout_block is not None
+        else render_layout_block(repo_path, test_command=test_command)
+    )
     return template.format_map(
         {
             "project_name": project_name,
@@ -184,6 +405,7 @@ def render_agents_md(
             "test_command": test_command,
             "completion_marker": "TASK_COMPLETE",
             "context_dir": DEFAULT_CONTEXT_DIR,
+            "layout_block": resolved_layout,
         }
     ).rstrip() + os.linesep
 
@@ -192,6 +414,14 @@ def _ensure_directory(path: Path) -> ArtifactAction:
     if path.is_dir():
         return "unchanged"
     path.mkdir(parents=True, exist_ok=True)
+    return "created"
+
+
+def _ensure_file_if_absent(path: Path, content: str) -> ArtifactAction:
+    if path.exists():
+        return "unchanged"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
     return "created"
 
 
@@ -232,6 +462,8 @@ def _ensure_agents_file(
     spec_path: str,
     default_branch: str,
     test_command: str,
+    layout_block: str | None = None,
+    repo_path: Path | None = None,
 ) -> ArtifactAction:
     if path.exists():
         return "unchanged"
@@ -240,6 +472,8 @@ def _ensure_agents_file(
         spec_path=spec_path,
         default_branch=default_branch,
         test_command=test_command,
+        layout_block=layout_block,
+        repo_path=repo_path,
     )
     path.write_text(content, encoding="utf-8")
     return "created"
