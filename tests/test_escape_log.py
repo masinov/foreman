@@ -764,7 +764,7 @@ class OutcomeNumberTests(EscapeCase):
         self.assertEqual(escapes["total"], 4)
         self.assertEqual((escapes["open"], escapes["closed"]), (3, 1))
         self.assertEqual(escapes["by_missed_by"], {
-            "criteria": 0, "tests": 2, "review": 1, "person": 0, "no_check": 0})
+            "criteria": 0, "tests": 2, "review": 1, "caught_by_review": 0, "person": 0, "no_check": 0})
         self.assertEqual(escapes["missed_by_not_named"], 1)
         self.assertEqual(escapes["by_built_role"], {"developer": 2, "developer-2": 2})
         self.assertEqual(escapes["by_reviewed_role"], {"reviewer": 4})

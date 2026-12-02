@@ -59,6 +59,7 @@ from ..domain.findings import (
     normalize_title,
     one_line,
     outside_path_key,
+    parse_time,
     review_items,
     review_match_text,
     review_title,
@@ -548,15 +549,15 @@ class FindingMutations(MutationBase):
             return self._stored(clean, kind, written)
         try:
             folders = checkout_folders(project)
-            repo, roots = folders.repo[0], folders.roots
+            repos, roots = folders.repo, folders.roots
             checkout = self._checkout_test(project, folders)
         except (WorktreeError, OSError, ValueError):
             # Not checked against this project's worktrees: the default root,
             # and any folder under it.
-            repo, roots, checkout = "/repo", (f"/repo/{DEFAULT_WORKTREE_ROOT}",), None
+            repos, roots, checkout = ("/repo",), (f"/repo/{DEFAULT_WORKTREE_ROOT}",), None
         try:
             through, through_kind = classify_path(
-                f"{repo}/{clean}", repo=repo, worktree_root=roots, checkout=checkout
+                f"{repos[0]}/{clean}", repo=repos, worktree_root=roots, checkout=checkout
             )
         except (OSError, ValueError):
             return clean, None, False
@@ -1235,6 +1236,23 @@ class FindingMutations(MutationBase):
                 raise MutationError(f"Refused: {why}.")
             check_task = (task_key or "").strip()
             merges = self.store.task_merges(project.id, check_task)
+            if merges:
+                reported = parse_time(finding.created_at)
+                eligible = [
+                    merge
+                    for merge in merges
+                    if (merged := parse_time(merge.merged_at)) is not None
+                    and reported is not None
+                    and merged > reported
+                ]
+                if not eligible:
+                    raise MutationError(
+                        f"Refused: the check at {clean_path} is not verified. "
+                        f"{check_task} has no merge recorded strictly after {key} was reported "
+                        f"({finding.created_at}). If it cannot be verified from git, record it "
+                        "as a person's word with --note."
+                    )
+                merges = eligible
             result = verify_check(
                 project.repo_path, project.default_branch, merges, clean_path, task_key=check_task
             )

@@ -108,12 +108,16 @@ def _review_lines(reviews: dict[str, Any]) -> list[str]:
     if not reviews["task_exists"]:
         return [f"{key} is deleted, and its reviews went with it: nothing to read."]
     if not reviews["reviews"]:
+        if reviews.get("reviews_pruned"):
+            return [f"{key}'s reviews were pruned by retention: nothing left to read."]
         return [f"{key} has no review verdict recorded."]
     lines = [
         f"Every finding of every review of {key}, at every severity. Read them: if one "
         "already caught this defect, it is not an escape, and Foreman does not decide by "
         "matching words."
     ]
+    if reviews.get("reviews_pruned"):
+        lines.append("Note: earlier review verdicts for this task were pruned by retention.")
     for review in reviews["reviews"]:
         refused = " (refused by Foreman)" if review["refused"] else ""
         lines.append(
@@ -245,15 +249,21 @@ def handle_finding_add(args: argparse.Namespace) -> int:
             print(str(exc), file=sys.stderr)
             return 1
         payload = read_finding(store, reported.finding)
+        reviews = (
+            review_findings_of_task(store, project.id, reported.finding.introduced_by)
+            if reported.finding.introduced_by
+            else None
+        )
 
     if args.as_json:
-        print_json(
-            {
-                "sighting": reported.sighting,
-                "came_back_from": reported.came_back.finding_key if reported.came_back else None,
-                "finding": payload,
-            }
-        )
+        out_payload: dict[str, Any] = {
+            "sighting": reported.sighting,
+            "came_back_from": reported.came_back.finding_key if reported.came_back else None,
+            "finding": payload,
+        }
+        if reviews is not None:
+            out_payload["reviews_of_introducing_task"] = reviews
+        print_json(out_payload)
         return 0
     if reported.sighting:
         head = [
@@ -270,6 +280,7 @@ def handle_finding_add(args: argparse.Namespace) -> int:
         f"Severity: {payload['severity']}",
         f"Id: {payload['id']}",
         *_escape_lines(payload),
+        *(_review_lines(reviews) if reviews is not None else []),
     )
     return 0
 
