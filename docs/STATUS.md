@@ -6,7 +6,11 @@ Project: Foreman. Default branch: main. Schema version: 46.
 
 ## Active sprint
 
-None is active.
+Sprint 73: the project model ADR and the dashboard leftovers (started 2026-12-02): 1 done, 2 todo.
+
+ADR-0046 (what a project consists of) is recorded as done; the workflow pages and dashboard fixes that FOR-156 and FOR-161 left open are finished: API test of a planned save, freeze and max_visits on the Workflow tab, where each override is set, S1 tests for Edit task and Overrides, and the named toasts, messages and drafts.
+
+The tasks are in `docs/sprints/current.md`.
 
 ## Held or blocked
 
@@ -14,7 +18,7 @@ Nothing is held or blocked.
 
 ## Last finished sprints
 
-- Sprint 72: tightening and safety fixes, finished 2026-12-02: 11 of 11 tasks done.
+- Sprint 72: tightening and safety fixes, finished 2026-12-02: 11 of 11 tasks done, tag `checkpoint-20261202-sprint-72-tightening-and-safety-fixes`.
 - Sprint 71: findings and the escape log, finished 2026-11-30: 21 of 21 tasks done, tag `checkpoint-20261130-sprint-71-findings-and-the-escape-log`.
 - Sprint 70: write scope, frozen checks and the planner, finished 2026-11-28: 12 of 12 tasks done, tag `checkpoint-20261128-sprint-70-write-scope-frozen-checks-and-the-plan`.
 - Sprint 69: routes on facts, a cap per step, a question to a person, finished 2026-11-28: 5 of 5 tasks done, tag `checkpoint-20261128-sprint-69-routes-on-facts-a-cap-per-step-a-quest`.
