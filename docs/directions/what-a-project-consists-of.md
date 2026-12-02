@@ -169,6 +169,36 @@ capability is already "a request an actor can make of the system"), and
   as today, by its review and merge. A goal above tasks closes under the
   policy `goal_closing` (the manager by default, or automatic, or a person).
 
+On a task's parent, after Claude explained it as "a goal or a rule":
+
+> "Not following much. Why are you mixing goals and rules and (did we agree on
+> features?) as if they were equivalent objects or sources of category?"
+
+On "a fix always says which rule it restores":
+
+> ""A fix always says which rule it restores". Unsure about what you mean by
+> this. Why should a fix be tied to a rule? We discussed that for instance the
+> optimization model's constraints were rules. But a dropdown may not work or a
+> backend endpoint may have a bug in how it traverses a set of indexes in a
+> list. Does that fix a rule?"
+
+> "Can you think carefully? I we have been going back and forth with it a few
+> turns and you keep leaping into things you shouldnt. I think you are mostly
+> there, but because you tend to leap to a conclusion too fast i want you to
+> actually sit carefully and think whether you have everything tied."
+
+**Claude's correction, awaiting the owner's word** (the ADR's draft follows it;
+the decisions above stand until the owner answers):
+1. Decision 2 becomes: a task is a goal; its parent, when it has one, is a
+   goal; a sprint carries goals; every task is placed in the system by the
+   files it changes, through their functions.
+2. The model drops "a rule is a standing goal" and "a defect is a result that
+   breaks a rule". A defect is the system not doing what it should: most break
+   a capability (no result, or a wrong one), some break a rule. A defect does
+   not write a rule.
+3. A repository that two systems use is a system of its own.
+4. A goal stays within one system.
+
 ## Claude's notes for the ADR (2026-12-02)
 
 - **A capability spans repositories.** Client A's load zones touch the DesktopApp plugin, the API and the optimizer. Client B's prescription touches the backend and the frontend. Each repository is a Foreman project today, so this needs a level above the repository, which the central server needs too. That is why the ADR comes before the central server's schema.
