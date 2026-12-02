@@ -7,6 +7,137 @@ memory changes rather than versioned product releases.
 
 <!-- foreman:changelog - sprints below, newest first; earlier history follows -->
 
+## Sprint 72: tightening and safety fixes (2026-12-02)
+
+### feat-rests-on-scroll-to-section: Scroll the `Rests on` document viewer to the linked section by default
+
+- Opening a `Rests on` link with a heading (`path · heading`) now locates the referenced Markdown section in the document viewer, frames it quietly, and scrolls directly to it while keeping the rest of the document scrollable above and below (`frontend/src/pages/task/RestsOn.jsx`, `frontend/src/pages/task/documentSection.js`, `frontend/src/styles/task.css`).
+
+### feat-rests-on-windowed-document-slice: Window oversized `Rests on` documents around the linked section
+
+- `TaskReads.get_document` now centers its `200,000`-character slice around the referenced Markdown section (`window_start`) whenever that section would otherwise be cut off, snapping the window start to a non-fenced line boundary so headings still match cleanly (`foreman/domain/document_section.py`, `foreman/services/task_models.py`, `foreman/services/task_reads.py`).
+- `DocumentDialog` in `frontend/src/pages/task/RestsOn.jsx` displays the character window range when `window_start > 0`.
+
+### feat-workflow-editor-fact-routes-and-graph: Editable fact-routed workflows and clearer workflow graph
+
+- Workflows with conditional `when` routes (such as Planned Development) are now fully editable in the Settings → Workflow step editor: add/remove/reorder steps, edit step names and roles, edit/add/reorder/remove conditional fact rules (`If` / `And` / `Go to`) and default `Otherwise` destinations, and save directly from the form while preserving `carry_output`, `freeze`, and `max_visits`.
+- Task labels and path groups used by fact routes are now manageable directly in Project settings → General (`Labels and path groups`), and the workflow editor shows configured labels/path groups with their descriptions (using a static label display rather than a dead 1-option dropdown when only one is configured).
+- Workflow graph labels now use concise, readable fact phrasing (`no criteria`, `label: unclear & not planned`, `frozen file changed`) with full hover tooltips and wider text room so labels do not clip.
+- Replaced status-colliding gold/blue graph accents with a neutral selected node, solid neutral next-step rail, solid green skip-ahead lines, and dashed quiet send-back lines, separated overlapping node arrowheads with crossing-free vertical port spreading, and added an inline legend explaining each line kind.
+
+### fix-add-from-backlog-picker-polish: Polish Add from backlog picker alignment, paging, and footer
+
+- Aligned task keys to a consistent column width (`--activity-key-width`) inside `.choice-list--picker` so titles line up regardless of key length.
+- Raised the picker page size to 100, moved `Load more (N remaining)` to the end of the scrollable list so new items appear in place, and placed the steady count (`N selected · M tasks`) in the dialog footer so modal height stays stable.
+
+### fix-backlog-task-keys-and-picker-modal: Show task keys in backlog lists and fix the Add from backlog picker
+
+- Added a monospace `Key` (`FOR-xxx`) column to both tables on the project Backlog page and added the task key before the title inside the sprint page's `Add from backlog` modal.
+- Widened the `Add from backlog` modal (`dialog--wide`), added search filtering by title or key (`Filter by title or key`) with selections preserved across queries/pages, increased the scroll container height (`--choice-list-picker-max-height`), and replaced the `Show more / Show fewer` pager with a clean count and `Load more` footer.
+
+### fix-dashboard-coherence-and-polish: Dashboard coherence and polish fixes
+
+- Fix token rounding boundary (`999_950` -> `1M`), blank duration formatting, sub-cent row spend omission, and separate hover/focus toast holds including tablet overlay clearance.
+- Set contextual `document.title` values across project, sprint, and task routes, avoid empty breadcrumb separators while parent/leaf labels load, and keep Sign out available in `UserMenu` if `/session` fails while a token is stored.
+- Add a Stop control for active Manager replies (wiring `AbortSignal` to `postLines` reader cancellation), turn off `aria-live` chatter during streaming, preserve scroll offset when loading earlier Manager turns, show proposed `description` and `acceptance_criteria` on `edit_task` proposal cards, and widen `--proposal-term-width` to `76px`.
+- Polish task Activity and backlog/sprint lists: hide zero spend summaries with no runs, warn on missing `?run=` deep links, fold oversized single-line printed output, debounce backlog and finished-sprint search inputs, fix empty finished-sprint copy, guard stale sprint plan targets, add Select all to Backlog Requests, disable `Remove unused` when all working copies are in use, and prevent `.activity-table` from collapsing its Subject column below readable width.
+
+### fix-dashboard-review-followups-and-start-on: Dashboard review follow-ups and scoped Start on override
+
+- Prevented live-refreshed forms (General settings, Edit sprint, Edit task, and Task overrides) from silently overwriting changes made elsewhere: untouched fields adopt fresh server values, Save sends only changed fields, and concurrent edits to the same field warn before overwriting (FOR-161).
+- Fixed stacked dialog scroll-lock restoration (shared open-dialog refcount), restored keyboard focus and Escape handling after refused requests, fixed `WorkMenu` active-sprint scope detection across sprint and task pages, restricted red danger styling strictly to irreversible actions, restored disabled `Sprint blocked` / `Workspace blocked` indicators, aligned Agent side bar wording with ADR-0033, hid `Stop` / `Stop all` once already stopping under a block, named the task in Decline dialogs, clamped menus on narrow viewports, and fixed Codex no-tools, unchanged "every tool except X" saves, `max_visits` on human gates, and `escalate_after` on 1-model roles (FOR-161).
+- Scoped **Start on** (`ladder_start`) in task overrides so it appears only when a workflow role lists multiple models (or the task already has one set to clear), offers only those ladder models, and shows where each override's setting lives (FOR-156).
+
+### fix-dashboard-ux-data-loss-and-controls: Fix dashboard data-loss bugs, modal dismissal, and action/hold controls
+
+- Prevent creating a new role or workflow from silently overwriting an existing definition with the same id, and preserve `[agent.tools] disallowed` as well as workflow step `freeze` and `max_visits` attributes when saving from Settings forms.
+- Harden shared UI primitives: add a header close button, backdrop dismissal, scroll lock, and in-flight mutation locking to `Dialog` (fixing unclosable `Rests on` modals and protecting one-time API token secrets from accidental `Escape` dismissal); add a red `danger` button variant and menu item styling; fix disabled gold button contrast (`1.63:1` -> readable); add `.row-link` button reset; guard `Table` `onRowClick` against nested buttons; restore `LongText` line breaks and `ResizeObserver` re-measurement.
+- Stop live background refreshes from wiping unsaved typing in `GeneralTab`, `EditTaskDialog`, `EditSprintDialog`, and `Overrides`; fix client-side settings validation (negatives and zero on positive-only settings), `Changelog`/`Status and sprint copies` On/Off labels, token scope spacing, and `NewTokenDialog`/`AddChannelDialog` project-load races.
+- Align hold and action controls across Workspace, Project, Sprint, and Task: add confirmations and danger styling for `Stop all`, `Finish sprint`, `Decline` in Backlog, and definition resets/removals; add a visible workspace-block banner; keep `Stop` available while a post-block step finishes; show active sprint scope and workspace-block details in `WorkMenu`; wire confirmation toasts on Sprint actions; and replace `"Interrupt and tell it now"` in the Agent sidebar with safe guidance queueing (`"Save for next step"`).
+- Fix UI polish and state bugs across `NeedsYou` (Reject busy label, preserving expanded view), `SprintsTab` (phantom Start copy), `AddFromBacklogDialog` (filed tasks when Foreman does not auto-start), `PlanNewSprintDialog` (`try/catch/finally`), `ManagerPanel` (mobile header close order, empty-thread loading flicker), `Breadcrumb` (dangling `/` separators), `ChangesTab` (narrow sticky overlay), `WorkflowTab`/`WorkflowGraph` (`model_ladder`, humanized backend, `Done` target label, mobile divider), and `ActivityTable`/`MilestoneTable` (`1 needs you`, non-develop step labels, workspace milestones).
+
+### fix-dashboard-visual-spotcheck-bugs: Dashboard visual spot-check layout fixes
+
+- Keep the 7-character commit SHA in Task Activity `Brought in` on one line without wrapping vertically across desktop and mobile.
+- Let Task Checks `Check` and `Result` columns relax their fixed desktop widths at phone width so `Detail` no longer crushes mid-word.
+- Preserve horizontal scrolling on the Workflow Settings step table at phone width instead of clipping `Otherwise` at the edge.
+- Adjust phone-width `.activity-table` column widths via tokens so `Review attempt 2` and `"Approved by setting"` fit cleanly without awkward truncation.
+- Hide secondary columns on Backlog and Sprint task tables at phone width so task titles wrap cleanly without right-edge clipping.
+- Place `Working copies` and read-only `This machine` outside the General settings `<form>` so `Save changes` and `Discard` sit directly beneath the editable settings.
+
+### fix-definition-editor-safety-and-codex-backend: Harden definition editors and add Codex backend support in RoleEditor
+
+- Guard unsaved edits in `DefinitionDialog` when closing via `Cancel`/`Escape`/backdrop or toggling between form and TOML text, and catch name collisions for new definitions before submitting (`frontend/src/pages/settings/DefinitionDialog.jsx`).
+- Add a `"Runs on"` backend selector (`claude_code`, `codex`) across `RoleEditor` and `definition_forms.py`, handle backends without per-tool checklists cleanly in `RoleEditor`, and clear stale Claude-only disallowed tool entries when switching backends (`foreman/services/definition_forms.py`, `frontend/src/pages/settings/RoleEditor.jsx`, `frontend/src/pages/settings/RolesTab.jsx`).
+- Keep `"the task is done"` selectable on non-last workflow steps and clear stale gate policy when switching a step away from `A user` (`frontend/src/pages/settings/WorkflowEditor.jsx`, `frontend/src/pages/settings/WorkflowTab.jsx`).
+
+### fix-engine-run-task-delete-cleanup-and-waivers: Resolve engine run-task keys, clean up deleted task/sprint artifacts, and preserve merge waivers across main moves
+
+- `foreman engine run-task <project> <key>` now resolves a task key to its internal task ID before queueing the engine command instead of failing with a foreign-key error (and `EngineService.start_agent` passes the resolved `task.id`).
+- Deleting a task now removes `refs/foreman/frozen/<task>/` keep-refs alongside its worktree, and deleting a sprint cleans up every sprint task's worktree and frozen keep-refs; any cleanup failure is returned as a warning naming what was left behind without aborting deletion.
+- Merge waivers now stay valid after `foreman task unblock` when the default branch moves and is merged into (or rebased under) the task branch as long as the branch's own diff against the default branch is unchanged, while any edit to the branch's own content still requires a new waiver (and updated `docs/MANUAL.md`).
+
+### fix-merge-commit-freeze-race-and-rebase-leak: Judge the merged commit, guard frozen updates with BEGIN IMMEDIATE, and catch git 2.26+ rebase picks
+
+- `_builtin:merge` preflight, change-file merge message, and ADR check now inspect the exact commit being merged instead of reading the live branch tip; commits made while merging or after gate approval record `engine.merge_retest` and route back to test cleanly instead of failing as a blocked merge or abandoning commits.
+- `update_task_engine_state` now runs its read-merge-write inside a `BEGIN IMMEDIATE` SQLite transaction (`_write_immediate`), `_nested_state` bounds full content hashing on large untracked nested repositories, and `docs/MANUAL.md` / `ADR-0041` reflect these rules.
+- The branch-leak check now treats git 2.26+ and `rebase -i` pick operations (`rebase (pick)`, `rebase (reword)`, `rebase (edit)`, `rebase (squash)`, `rebase (fixup)`, `rebase (continue)`) in the task worktree as commits made there while still keeping rebases onto a moved default branch clean.
+
+### fix-settings-workflow-and-agent-panel-coherence: Protect unsaved General settings and align Workflow, Agent panel, and Sprint activity
+
+- Warn before leaving Project settings → General with unsaved edits on tab switches or page unloads, and display `max_live_worktrees = 0` as empty to match its "Empty: no limit" hint (`frontend/src/ui/Tabs.jsx`, `frontend/src/pages/workspaceSettings/ConfirmDialog.jsx`, `frontend/src/pages/settings/GeneralTab.jsx`, `frontend/src/pages/settings/SettingsPages.jsx`, `frontend/src/pages/settings/settingsForm.js`).
+- Surface definition load failures on `WorkflowTab` and list inactive custom/changed project workflows under `Other workflows` so they can be edited directly (`frontend/src/pages/settings/WorkflowTab.jsx`).
+- Bring `AgentPanel` and sprint activity into parity with `ActivityTab` by rendering `DeveloperReport`/`ReviewVerdict`, using `stepOutcome`, `runRole`, `stageOf(task, engine)`, test counts, and `"Approved by setting"` (`frontend/src/pages/task/AgentPanel.jsx`, `frontend/src/pages/shared/activityWords.js`).
+
+### fix-task-page-report-question-and-coherence: Fix Task-page report, question, checks, and diff formatting coherence
+
+- Render inline Markdown consistently across `InlineMarkdown` (`markdown__inline-code`), `ReviewVerdict`, `DeveloperReport`, `Plan`, `QuestionDecision`, and `ChecksTab`, switching criterion verification/evidence back from monospace `<pre>` dumps to folded body prose (`frontend/src/ui/Markdown.jsx`, `frontend/src/styles/ui.css`, `frontend/src/pages/task/ReviewVerdict.jsx`, `frontend/src/pages/task/DeveloperReport.jsx`, `frontend/src/pages/task/Plan.jsx`, `frontend/src/pages/task/QuestionDecision.jsx`, `frontend/src/pages/task/ChecksTab.jsx`).
+- Restore missing `.decision__detail` / `.decision__moved` rules, add divider/proximity spacing in `.run-report` and `.run-report__criteria`, color `S1` findings red (`--color-red`), and give `QuestionDecision` its own `.question__radio` rule and empty-options guard (`frontend/src/styles/task.css`, `frontend/src/pages/task/QuestionDecision.jsx`).
+- Strip numbered criterion prefixes (`1. `, `2) `) in `ChecksTab.jsx` and preserve line numbers on bare empty context lines inside `parseDiff` (`frontend/src/pages/task/diff.js`).
+
+### fix-ui-coherence-overrides-and-row-links: Coherent link styling and cleaner Task overrides layout
+
+- Removed repetitive per-row footnotes under Task overrides (`Who decides…` / `Model for…`), moving the note once onto the `SectionHeading` (matching every other section in the dashboard) and fixing `.overrides` row vs hint spacing so any hint on `Start on` sits tightly under its own control.
+- Removed the inconsistent underline from `button.row-link` (used by `Rests on` and `Frozen files`) and `.run-facts__pick` so in-place links match the clean no-underline, gold-on-hover link style used everywhere else in Foreman.
+
+### fix-workflow-pages-show-routes-on-facts: The workflow pages show a routing step and the routes chosen by a task's facts
+
+- The planned workflow's first step, Route, showed `_builtin:route` as who does it and was connected to nothing in Settings › Workflow and in its editor. It is now "Foreman, from the task's facts". Each route is drawn and said with the facts that choose it: "if the task has no criteria", "if it is labelled unclear and it was not planned yet", otherwise Develop; Develop goes back to Plan "if a frozen file was changed".
+- The editor's data carries every route of a step with its facts (`routes`, `routes_on_facts`). A workflow with such routes is shown in the editor with a note that the form cannot change them; it is edited as text, as before. Foreman's own steps are said to be done by "Foreman", as the design names them.
+
+### FOR-132: Dashboard Findings tab, Needs you line, and task page findings (FOR-132)
+
+- Added the **Findings** tab to the Backlog page (`/dashboard/projects/{id}/findings`) with open-first then severity ordering, state/severity/escape/search filters, expandable finding details (evidence, path, sightings, duplicates, escape log & check state), multi-select accept into a new fix task, decline/duplicate/severity/undo/report/escape/check actions, server refusal messages, and control hiding when `can_decide` is false.
+- Added the per-project **Needs you** line for undecided S1 and S2 findings (never S3/S4), linking directly to the filtered Findings tab, plus `open_findings` counts and `finding_id` in project SSE events.
+- Added **Fixes findings** and **Findings reported** rows to the task Overview Details panel and `reported_findings` to the task API response.
+- Recorded the owner's 2026-12-01 roadmap direction prioritizing multi-user central server and remote Windows worker support ahead of Phase 3 sprint workflows (`docs/directions/central-server-and-workers.md`, `docs/ROADMAP.md`).
+
+### FOR-147: Scaffold multi-stack repository layout in `foreman init` and propose cross-stack test/code layouts
+
+- Added read-only multi-stack layout detection (`detect_repo_layouts` and `render_layout_block` in `foreman/repo/scaffold.py`) for Python, JavaScript/TypeScript, Go, Rust, and C#/.NET repositories, emitted inside `<!-- foreman:layout -->` in new `AGENTS.md` files.
+- Updated `scaffold_repository` to scaffold `docs/adr/README.md` (with `<!-- foreman:adr-index -->`), `changes/README.md`, and a short `docs/ARCHITECTURE.md` when absent, preserving any existing user files.
+- Brought `docs/directions/how-tests-are-recorded-and-laid-out.md` onto `main`, added `docs/proposals/2026-12-01-code-and-test-layouts.md` (FOR-147), and updated `docs/MANUAL.md`.
+
+### FOR-158: Collapse repo-folder line numbers and worktree roots, top-level oversized signal types, and move cut-criteria notes to descriptions
+
+- `classify_path` and `_where_relative` now collapse `<repo>/:<line>`, `<checkout>/:<line>`, and repo-internal `.foreman/worktrees` paths (with or without line numbers) to `OWN_FOLDER` / `OWN_FOLDER_KEY` instead of `NO_PATH` or uncollapsed repo paths (`foreman/domain/findings.py`, `foreman/mutations/findings.py`).
+- Oversized signal fallback (`_too_large_event` in `foreman/runner/signals.py`) now reads `"type"` only when it appears as the first or last top-level JSON key inside `_SEEN_WITHIN`.
+- When `task_created` criteria are cut at `FIELD_LIMITS["detail"]`, `_cut_lines` trims cleanly at a line break and records `[criteria cut at ...]` in `description` rather than appending a fake criterion.
+
+### FOR-159: Tighten escape log accounting, duplicate review catches, verified checks, and pruned-review reporting
+
+- Count review catches through duplicate findings (both `source = 'review'` duplicates and `finding.sighted` review events on duplicates) in `escape_facts` (`foreman/store/findings.py`).
+- Verify `record_check_added` only against merges of the check task recorded strictly after the finding was reported (`foreman/mutations/findings.py`).
+- Include `reviews_of_introducing_task` on `POST /projects/{id}/findings` and `foreman finding add --introduced-by` (`foreman/services/findings.py`, `foreman/cli/findings.py`).
+- Add `caught_by_review` to `MISSED_BY` (`foreman/domain/escapes.py`), the `findings` table CHECK constraint (migration 46 in `foreman/store/migrations.py`), and the dashboard UI (`frontend/src/api/findings.js`).
+- Track pruned review verdict runs (`tasks.runs_pruned`, `review_findings_of_task`, `foreman finding reviews`) and bound escape share of merged tasks at `1.0` via `count_merged_tasks` (`foreman/store/runs.py`, `foreman/services/escapes.py`).
+
+### refactor-for-157-css-sizes-to-tokens: FOR-157: Move hardcoded CSS sizes into tokens.css
+
+- Moved all remaining hardcoded sizes from `activity.css`, `sprint.css`, `task.css`, and `ui.css` into named custom properties in `tokens.css`.
+- Defined `--board-scrollbar: 0px` default in `tokens.css` so `.board-frame--cut-left::before` / `.board-frame--cut-right::after` avoid an inline `0px` fallback.
+- Emptied `KNOWN_OFFENCES` in `frontend/src/styles/rules.test.js` and enforced zero exceptions with matching layouts verified via screenshots at `1440` and `390`.
+
 ## Sprint 71: findings and the escape log (2026-11-30)
 
 ### docs-findings-and-the-escape-log: Findings and the escape log: the decision

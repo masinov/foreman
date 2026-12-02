@@ -6,7 +6,7 @@ The work filed in Foreman's backlog and not yet in a sprint, by priority (a lowe
 
 The owner's directions and the design decisions taken with the owner are not tasks. They are one file each in [`docs/directions/`](../directions/README.md).
 
-Filed 2, accepted 33.
+Filed 2, accepted 24.
 
 ## Filed, not accepted (2)
 
@@ -15,7 +15,7 @@ Filed 2, accepted 33.
 | FOR-43 | Proposal card: the 'Then' row for a send-back and a summary line for earlier proposals | feature | 0 | agent:developer | 2026-11-12 |
 | FOR-138 | Findings: design attaching findings to an existing task again, without copying text | feature | 0 | agent:developer | 2026-11-29 |
 
-## Accepted, not planned (33)
+## Accepted, not planned (24)
 
 | Key | Task | Type | Priority | Filed by | Filed |
 |-----|------|------|----------|----------|-------|
@@ -31,8 +31,6 @@ Filed 2, accepted 33.
 | FOR-89 | The sprint stream wakes on a write instead of polling | refactor | 0 | masis | 2026-11-26 |
 | FOR-90 | Motion for live data | feature | 0 | masis | 2026-11-26 |
 | FOR-98 | A project's own copy of a role says when the shipped role changed under it | feature | 0 | masis | 2026-11-27 |
-| FOR-99 | A merge waiver never applies after the task is unblocked | fix | 0 | masis | 2026-11-27 |
-| FOR-102 | The merge step judges what it merges, not the branch's head | fix | 0 | masis | 2026-11-27 |
 | FOR-103 | A dead worker's engine lease is taken over at once on the same machine | fix | 0 | masis | 2026-11-27 |
 | FOR-104 | Reads before the first edit: a heredoc piped into Python, and &> and >\| writes | fix | 0 | masis | 2026-11-27 |
 | FOR-105 | The developer step runs as the operator, unsandboxed | feature | 0 | masis | 2026-11-27 |
@@ -42,13 +40,6 @@ Filed 2, accepted 33.
 | FOR-141 | Older gaps from the FOR-128 review: a lost finished step, a planner's unread answer, carried text | fix | 0 | masis | 2026-11-29 |
 | FOR-145 | When main and a planned task change the same test file, a person decides; one list of touched files (redesign) | feature | 0 | masis | 2026-11-30 |
 | FOR-146 | Test files are named for what they test, not for a task, sprint or review | chore | 0 | masis | 2026-11-30 |
-| FOR-147 | Proposal: code and test layouts for Foreman and every repository it builds, and a record of each test | spike | 0 | masis | 2026-11-30 |
-| FOR-149 | foreman engine run-task fails with a database error when given a task key | fix | 0 | masis | 2026-11-30 |
-| FOR-152 | Deleting a task or a sprint leaves its worktrees and frozen keep-refs behind | fix | 0 | masis | 2026-11-30 |
-| FOR-153 | The branch-leak check: rebase picks on git 2.26 and later count as commits made in the worktree | fix | 0 | masis | 2026-11-30 |
-| FOR-154 | A person's frozen acceptance read outside the write's transaction, and a commit made while the merge runs is left behind silently | fix | 0 | masis | 2026-11-30 |
 | FOR-156 | The workflow pages do not understand the route step or routes on facts, and "Start on" shows where no role has several models | fix | 0 | masis | 2026-11-30 |
-| FOR-157 | Move the sizes written in stylesheets into tokens.css | chore | 0 | masis | 2026-11-30 |
-| FOR-158 | A path to the repository's folder with a line number, and a too-large line's type read only at its top level | fix | 0 | masis | 2026-11-30 |
-| FOR-159 | The escape log: a review that caught it through a duplicate, a check added after the report, and reviews shown wherever a task is named | fix | 0 | masis | 2026-11-30 |
-| FOR-132 | The dashboard's Findings tab, one line in Needs you, and escapes | feature | 0 | masis | 2026-11-29 |
+| FOR-161 | Dashboard fixes after the page review of the merged UX changes | fix | 0 | masis | 2026-11-30 |
+| FOR-162 | Finding triage agent and automatic decisions (ADR-0045 §7), on runs not owned by a task | feature | 0 | masis | 2026-12-02 |

@@ -1,4 +1,0 @@
-# The workflow pages show a routing step and the routes chosen by a task's facts
-
-- The planned workflow's first step, Route, showed `_builtin:route` as who does it and was connected to nothing in Settings › Workflow and in its editor. It is now "Foreman, from the task's facts". Each route is drawn and said with the facts that choose it: "if the task has no criteria", "if it is labelled unclear and it was not planned yet", otherwise Develop; Develop goes back to Plan "if a frozen file was changed".
-- The editor's data carries every route of a step with its facts (`routes`, `routes_on_facts`). A workflow with such routes is shown in the editor with a note that the form cannot change them; it is edited as text, as before. Foreman's own steps are said to be done by "Foreman", as the design names them.

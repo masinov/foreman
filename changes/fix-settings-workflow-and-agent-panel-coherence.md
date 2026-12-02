@@ -1,5 +1,0 @@
-# Protect unsaved General settings and align Workflow, Agent panel, and Sprint activity
-
-- Warn before leaving Project settings → General with unsaved edits on tab switches or page unloads, and display `max_live_worktrees = 0` as empty to match its "Empty: no limit" hint (`frontend/src/ui/Tabs.jsx`, `frontend/src/pages/workspaceSettings/ConfirmDialog.jsx`, `frontend/src/pages/settings/GeneralTab.jsx`, `frontend/src/pages/settings/SettingsPages.jsx`, `frontend/src/pages/settings/settingsForm.js`).
-- Surface definition load failures on `WorkflowTab` and list inactive custom/changed project workflows under `Other workflows` so they can be edited directly (`frontend/src/pages/settings/WorkflowTab.jsx`).
-- Bring `AgentPanel` and sprint activity into parity with `ActivityTab` by rendering `DeveloperReport`/`ReviewVerdict`, using `stepOutcome`, `runRole`, `stageOf(task, engine)`, test counts, and `"Approved by setting"` (`frontend/src/pages/task/AgentPanel.jsx`, `frontend/src/pages/shared/activityWords.js`).
