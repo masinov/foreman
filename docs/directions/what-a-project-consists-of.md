@@ -4,8 +4,9 @@
 - Survey: [`docs/proposals/2026-12-02-what-a-project-consists-of-survey.md`](../proposals/2026-12-02-what-a-project-consists-of-survey.md).
   Parts of it are superseded by the model below. Areas are dropped, and its
   capability is narrowed.
-- Leads to: an ADR on the model and its data, before the central server's schema;
-  then a design pass for its pages (Foreman's backlog).
+- Leads to: an ADR on the model and its data, before the central server's schema
+  (`docs/adr/ADR-0046-what-a-project-consists-of.md`, FOR-165); then a design pass
+  for its pages (FOR-166).
 
 ## The owner's words
 
@@ -123,6 +124,8 @@ Worked examples:
 
 ### What we intend: goals
 
+*Corrected on 2026-12-03 (the decisions below): a rule is not a goal, a defect does not write a rule, and a task's parent, when it has one, is a goal.*
+
 - **Goals form one tree, of any depth.** There are no fixed levels such as epic or story (KAOS refinement).
 - **A task is a leaf goal.** Its title is the statement, its acceptance criteria the done condition, and its role the agent.
 - **A sprint carries a goal; it is not one.** When a sprint has a theme, its title becomes a goal with a done condition. A mixed sprint lists the goals it advances.
@@ -137,13 +140,100 @@ Worked examples:
 ## The decisions (owner, 2026-12-02)
 
 1. **The words:** capability, rule, element, function, and feature as the name of a change. These are the meanings above.
-2. **Every task has a parent** goal or rule. A task is itself a goal, and the sprint carries a goal.
+2. **Every task has a parent** goal or rule. A task is itself a goal, and the sprint carries a goal. *(Revised 2026-12-03, below: a task's parent, when it has one, is a goal.)*
 3. **Capabilities and rules are product decisions,** taken by the project's owner, or by its manager under the owner's policy. Agents propose. A rename, split or merge is a recorded operation. They may also be drawn autonomously from the project's sources (documentation, mails, transcripts). That is a gate, closed by default, and the project's owner decides. For a project with an Assay base, such proposals come from Assay's commitments.
 4. **No separate areas.** Path groups stay as they are: named sets of file patterns, used for routing (`changed:<group>`). Navigation uses the directory tree and the path groups a project names. A function links any set of files (a file, a directory or a path group) to a capability or a rule. Entry points (pages, API endpoints, CLI and CAD commands) are the next granularity if one is ever needed, ahead of functions or classes.
 5. **Qualities are rules,** not capabilities.
 6. **Elements are files for now.** Finer granularity only if a need appears.
 
 The earlier question, whether a backlog task can be marked done, is superseded. A task is classified by its parent goal or rule, not by its sprint.
+
+## On the ADR's draft (owner, 2026-12-03)
+
+The draft named the level above the repository "product":
+
+> "Instead of product, perhaps we can call it group, like github and gitlab do?
+> Just a thought. Mostly because I am not sure if everything that will be
+> developed with foreman will be products, which somewhat implies selling it."
+
+Claude proposed "system" (the repositories an actor's requests cross; a
+capability is already "a request an actor can make of the system"), and
+"group" for people and permissions on the central server:
+
+> "Good, system is okay. About goal closing: I am okay by it being closed by a
+> decision, but i disagree about that decision being taken always by a person.
+> If that is the case every task will essentially require human interaction,
+> since basically all tasks are goals."
+
+- **The level above the repository is a system.** (Claude also proposed
+  "group" for people and permissions; the owner had meant grouping, linking
+  things together, which is settled below as one system using another.)
+- **A goal closes by a decision, and policy says who takes it.** A task closes
+  as today, by its review and merge. A goal above tasks closes under the
+  policy `goal_closing` (the manager by default, or automatic, or a person).
+
+On a task's parent, after Claude explained it as "a goal or a rule":
+
+> "Not following much. Why are you mixing goals and rules and (did we agree on
+> features?) as if they were equivalent objects or sources of category?"
+
+On "a fix always says which rule it restores":
+
+> ""A fix always says which rule it restores". Unsure about what you mean by
+> this. Why should a fix be tied to a rule? We discussed that for instance the
+> optimization model's constraints were rules. But a dropdown may not work or a
+> backend endpoint may have a bug in how it traverses a set of indexes in a
+> list. Does that fix a rule?"
+
+> "Can you think carefully? I we have been going back and forth with it a few
+> turns and you keep leaping into things you shouldnt. I think you are mostly
+> there, but because you tend to leap to a conclusion too fast i want you to
+> actually sit carefully and think whether you have everything tied."
+
+**Claude's correction** (the ADR follows it):
+1. Decision 2 becomes: a task is a goal; its parent, when it has one, is a
+   goal; a sprint carries goals; every task is placed in the system by the
+   files it changes, through their functions.
+2. The model drops "a rule is a standing goal" and "a defect is a result that
+   breaks a rule". A defect is the system not doing what it should: most break
+   a capability (no result, or a wrong one), some break a rule. A defect does
+   not write a rule.
+3. A repository that two systems use is a system of its own.
+4. A goal stays within one system.
+
+On points 3 and 4:
+
+> "I don't quite get how you propose to manage this. I am not opposed in
+> principle, in fact I can see applications for it, for instance we spoke (not
+> going to implement it, but we talked about it) about a common login system
+> for all the internal projects. Would make sense that it could be included as
+> part of other complex systems so that it could be developed in parallel to
+> other components maybe to ensure compatibility. That is an application I
+> see. But how would the grouping work?"
+
+Claude: the grouping is a link, not a container. The common login is a system
+of its own, with its own owner. A record of Client A rests on a record of the
+login system (the rule "every layout request comes from a signed-in designer"
+rests on the capability "verify an identity"), so a change to the login
+system's record tells every system resting on it ("the basis changed"). A goal
+belongs to one system, and its tasks may be in projects of the systems it uses;
+each decision stays with the owner of what it changes.
+
+> "Good. I agree with you. Just to clarify when i mentioned groups i meant the
+> act of grouping or linking things together, not groups of people or anything
+> of the sort. But yes, agreed."
+
+**Decided (owner, 2026-12-03), revising decision 2 and the model above:**
+1. A task is a goal. Its parent, when it has one, is a goal. A sprint carries
+   goals. Every task is placed in the system by the files it changes, through
+   their functions.
+2. A rule is not a goal, and a defect does not write a rule. A defect is the
+   system not doing what it should: most break a capability (no result, or a
+   wrong one), some break a rule.
+3. A repository that several systems use is a system of its own. One system
+   uses another by resting its capabilities and rules on the other's.
+4. A goal belongs to one system. Its tasks may be in its own system's projects
+   and in projects of the systems it uses.
 
 ## Claude's notes for the ADR (2026-12-02)
 
@@ -167,3 +257,30 @@ The earlier question, whether a backlog task can be marked done, is superseded. 
 
   Pages come only after a design pass (`docs/directions/the-views-as-one-system.md`).
 - **Two words collide with Assay:** "finding" and "rests on". The ADR should choose Foreman's names deliberately.
+
+## The words on the screens (owner, 2026-12-03)
+
+Asked whether Foreman's project should be shown as "repository" and the
+system as "project":
+
+> "I'd go with project so it can be clearly distinguished from the
+> github/gitlab repository."
+
+Foreman's project stays "project" (one repository and its work); the level
+above is "system".
+
+## Changes nobody declared (owner, 2026-12-03)
+
+Claude proposed that a task's reviewer send back a task that changes what an
+actor gets (the system's user, not an agent) without declaring it:
+
+> "Okay, but maybe a different role is appropriate for this? One that maybe
+> triggers once per sprint instead of on every task? In a normal business i
+> think that the product manager or product owner or something like that that
+> ensures the product stays within a certain standard? Unsure. We could add it
+> to the reviewer role if you consider that's better."
+
+Claude agreed: once per sprint, in the review of the whole sprint planned for
+the sprint workflows (phase 3). It reads the sprint's merges against the
+system's capabilities and rules. A wanted change becomes a proposed revision
+for the owner; an unwanted one becomes a finding.

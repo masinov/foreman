@@ -19,3 +19,17 @@
 > multitenancy and server based consumption of the service first. I need to
 > solve some problems that can only be solved from windows (DesktopApp plugin
 > implementation) so the sprint level workflow can wait.
+
+## 2026-12-02 (the owner)
+
+On Claude's plan to survey the tools before the central server's ADR (runners
+such as GitHub's and GitLab's for work on other machines; OAuth or a built-in
+sign-in):
+
+> "We have a gitlab runner at work that we use. Ideally, if you are thinking of
+> using a CI/CD runner, it would be appropriate that users/admins could
+> configure foreman to point to an existing runner. Good on oauth."
+
+- If work runs through a CI/CD runner, Foreman points at a runner the users or
+  admins already have, set in its configuration; it does not bring its own.
+- Sign-in is through OAuth.
