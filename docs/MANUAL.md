@@ -265,6 +265,14 @@ project's own. The workflow and its roles are checked against the roles and
 workflows that project runs with (its own over the workspace's over the
 shipped ones, ADR-0024). An unknown id fails with `Unknown workflow: <id>`.
 
+When initializing a repository, `foreman init` detects existing language stacks
+read-only (Python, JavaScript/TypeScript, Go, Rust, and C#/.NET via `.sln`/`.csproj`)
+and writes a `<!-- foreman:layout -->` section into a newly created `AGENTS.md`
+(naming source folders, test layout, and test commands), plus starter
+`docs/adr/README.md` (with `<!-- foreman:adr-index -->`), `changes/README.md`, and
+`docs/ARCHITECTURE.md` files only when absent. Existing `AGENTS.md` and project
+docs are never overwritten.
+
 Settings › Runners (`GET /api/v1/runners`) lists, for each agent program, the
 models roles use as each project resolves them: the shipped roles with the
 workspace's and then each project's own laid over them. A model that only an
