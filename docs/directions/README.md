@@ -52,6 +52,7 @@ The dashboard and its views:
 
 The repository and the agents' view of it:
 
+- [What a project consists of: capabilities, rules, elements, functions and goals](what-a-project-consists-of.md) (2026-12-02)
 - [How a project's repository is organised](how-a-repository-is-organised.md) (ADR-0040)
 - [A code map for agents](code-map-for-agents.md)
 - [How tests are recorded and laid out, and tidy layouts in every repository](how-tests-are-recorded-and-laid-out.md) (2026-11-30)

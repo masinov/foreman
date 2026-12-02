@@ -207,6 +207,12 @@ existing tools come before each marked phase, and stage 6 is the largest.
   central-server consumption and remote workers (Phase 4 / Phase 6) so
   Windows-only work (DesktopApp plugin implementation) can run first
   (`docs/directions/central-server-and-workers.md`).
+- **Changed on 2026-12-02 (owner):** what a project consists of
+  (capabilities, rules, elements, functions, goals;
+  `docs/directions/what-a-project-consists-of.md`) gets its ADR before the
+  central server's schema, because a capability spans repositories and the
+  server needs a level above the repository. Its pages wait for a design
+  pass and come after the central-server work.
 - **The architect** of spec §3.3 and §5.2 is not built as a role: the
   manager proposes a sprint's tasks from the spec and a person confirms
   (phase 4; owner, 2026-11-27). The spec is revised when it lands
