@@ -4,8 +4,9 @@
 - Survey: [`docs/proposals/2026-12-02-what-a-project-consists-of-survey.md`](../proposals/2026-12-02-what-a-project-consists-of-survey.md).
   Parts of it are superseded by the model below. Areas are dropped, and its
   capability is narrowed.
-- Leads to: an ADR on the model and its data, before the central server's schema;
-  then a design pass for its pages (Foreman's backlog).
+- Leads to: an ADR on the model and its data, before the central server's schema
+  (`docs/adr/new-what-a-project-consists-of.md`, FOR-165); then a design pass
+  for its pages (FOR-166).
 
 ## The owner's words
 
