@@ -175,7 +175,21 @@ def escape_outcome_numbers(
     if task_keys is not None:
         wanted = set(task_keys)
         rows = [row for row in rows if row.finding.introduced_by in wanted]
-    return escape_numbers(rows, merged_tasks=merged_tasks)
+    deleted_merged = (
+        store.count_merged_tasks(project.id, deleted_only=True) if task_keys is None else 0
+    )
+    tasks_with_escape = len(
+        {
+            row.finding.introduced_by
+            for row in rows
+            if counts_as_escape(row.finding, row.state)
+            and row.status.is_escape
+            and row.finding.introduced_by
+        }
+    )
+    return escape_numbers(
+        rows, merged_tasks=max(merged_tasks + deleted_merged, tasks_with_escape)
+    )
 
 
 def review_findings_of_task(
@@ -186,12 +200,13 @@ def review_findings_of_task(
     A person who says a task let a defect through reads these to see whether
     one of its reviews already caught it, in a deny or a steer too, which
     Foreman does not collect. Wording differs, so Foreman does not decide by
-    matching: the person does. A deleted task's runs went with it.
+    matching: the person does. A deleted task's runs went with it; if a live
+    task's reviews were pruned by retention, ``reviews_pruned`` says so.
     """
 
     task = store.task_by_key(project_id, task_key)
     if task is None:
-        return {"task_key": task_key, "task_exists": False, "reviews": []}
+        return {"task_key": task_key, "task_exists": False, "reviews_pruned": False, "reviews": []}
     reviews: list[dict[str, Any]] = []
     for run in store.list_runs(task_id=task.id):
         record = run.record if isinstance(run.record, Mapping) else None
@@ -220,4 +235,14 @@ def review_findings_of_task(
                 "findings": findings,
             }
         )
-    return {"task_key": task_key, "task_exists": True, "reviews": reviews}
+    pruned = store.task_reviews_pruned(task.id)
+    if not pruned and not reviews:
+        collection = store.review_collection(project_id, task_key)
+        if collection is not None and (collection.reported > 0 or collection.sighted > 0):
+            pruned = True
+    return {
+        "task_key": task_key,
+        "task_exists": True,
+        "reviews_pruned": pruned,
+        "reviews": reviews,
+    }

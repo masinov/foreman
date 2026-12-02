@@ -484,11 +484,16 @@ class FindingService(Service):
             )
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
-        return {
+        payload = {
             "sighting": reported.sighting,
             "came_back_from": reported.came_back.finding_key if reported.came_back else None,
             "finding": self._decided(reported.finding),
         }
+        if reported.finding.introduced_by:
+            payload["reviews_of_introducing_task"] = review_findings_of_task(
+                self.store, project_id, reported.finding.introduced_by
+            )
+        return payload
 
     def accept_findings(
         self,

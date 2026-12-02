@@ -437,13 +437,18 @@ class Paths(StoreCase):
         root = worktree_root(self.project)
         self.assertInside(f"{self.repo}/docs/../pkg/mod.py")
         self.assertInside("docs/../pkg/mod.py")
+        shared = self.tmp / "shared-root"
+        self.use_root(shared)
         for path in (f"{self.repo}/../x.py", "../x.py", "pkg/../../x.py", f"{root}/P-1/../../../../x.py",
-                     f"{root}/P-1/.."):
+                     f"{shared}/P-1/.."):
             with self.subTest(path):
                 self.assertOutside(path)
-        finding = self.stored(f"{root}/P-1")
-        self.assertIsNone(finding.path)
-        self.assertIn("the repository's own folder", finding.detail or "")
+        self.use_root(root)
+        for path in (f"{root}/P-1", f"{root}/P-1/.."):
+            with self.subTest(path):
+                finding = self.stored(path)
+                self.assertIsNone(finding.path)
+                self.assertIn("the repository's own folder", finding.detail or "")
 
     def test_no_stored_path_is_absolute_or_leaves_the_repository(self) -> None:
         root = worktree_root(self.project)

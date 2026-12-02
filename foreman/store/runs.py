@@ -437,6 +437,20 @@ class RunStore(StoreBase):
 
         with self._connection:
             self._connection.execute(
+                f"""
+                UPDATE tasks
+                SET runs_pruned = 1
+                WHERE id IN (
+                    SELECT DISTINCT task_id FROM runs
+                    WHERE id IN ({qualifying_sql})
+                      AND task_id IS NOT NULL
+                      AND json_valid(record_json)
+                      AND json_extract(record_json, '$.kind') = 'review_verdict'
+                )
+                """,
+                qualifying_params,
+            )
+            self._connection.execute(
                 f"DELETE FROM events WHERE run_id IN ({qualifying_sql})",
                 qualifying_params,
             )
@@ -451,6 +465,15 @@ class RunStore(StoreBase):
                 qualifying_params,
             )
         return int(cursor.rowcount)
+
+    def task_reviews_pruned(self, task_id: str) -> bool:
+        """Whether retention has pruned completed ``review_verdict`` runs for ``task_id``."""
+
+        row = self._connection.execute(
+            "SELECT runs_pruned FROM tasks WHERE id = ?",
+            (task_id,),
+        ).fetchone()
+        return bool(row["runs_pruned"]) if row is not None else False
 
     @retried_on_lock
     def strip_old_run_prompts(

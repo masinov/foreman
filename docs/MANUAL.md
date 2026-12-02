@@ -467,9 +467,11 @@ each task's **Overview** details list findings fixed by and reported on it.
 
 An **escape** is a defect that got past the checks (ADR-0045 section 5). A
 person says which task let it in (`--introduced-by`, a task of the same
-project, by id or key; the key is stored), which of five things should have
+project, by id or key; the key is stored), which of six things should have
 caught it first (`--missed-by`: `criteria` the criteria or the plan, `tests`,
-`review`, `person` a person's gate, `no_check` nothing of that kind exists yet)
+`review`, `caught_by_review` a review already caught it in a finding that did not
+stop the merge, `person` a person's gate, `no_check` nothing of that kind exists
+yet)
 and the check to add (`--missing-check`, one line, as a title is). Set them on
 `foreman finding add`, or later with `foreman finding escape FOR-F12 ...`
 (`--clear missed_by` empties a field). Only a person sets them.
@@ -478,17 +480,20 @@ Whether the finding **is** an escape is worked out, never stored: some
 recorded merge of `introduced_by` is earlier than the report (a task that
 merged, had the defect reported and merged again is one; merges are kept after
 retention and after the task is deleted), and the finding was not collected
-from that task's own review (its source and any review sighting of it are
-read). Setting `introduced_by` on a finding that is not an escape is allowed;
+from that task's own review (its source and any review sighting of it — including
+through duplicate findings — are read). Setting `introduced_by` on a finding
+that is not an escape is allowed;
 every surface says why it is not one ("no recorded merge", "reported before
 any merge", "came from its own review"). While that task's review findings
 are still waiting to be collected, or failed to be (`foreman finding collect`
 retries), Foreman cannot tell whether its review knew of the finding and says
-so instead of counting it. Setting `introduced_by` shows every finding of all
+so instead of counting it. Setting `introduced_by` (on `finding add` or `finding
+escape`) shows every finding of all
 that task's reviews (approved, denied and steered, every severity): a review
 that caught the problem in a deny is not collected, and wording differs, so
 you decide by reading them (`foreman finding reviews <project> <task>` shows
-them again). Declined findings and duplicates are never counted.
+them again, and says when older reviews were pruned by retention). Declined
+findings and duplicates are never counted.
 
 Accepting an escape makes its missing check a criterion of the new fix task.
 A finding that becomes an escape after it was accepted does not change its
@@ -498,7 +503,8 @@ finding.
 Record the check as added, one of two ways (`foreman finding check`):
 
 - **verified**: `--path tests/test_x.py --task FOR-40`. Foreman requires that
-  a recorded merge of that task added or modified the path, and that the path
+  a recorded merge of that task strictly after the finding was reported added or
+  modified the path, and that the path
   is a file on the default branch now. It judges from git (the default
   branch's commit before the merge against the merge's commit), not from the
   merge event's list of files, which may be cut off. It refuses, saying which

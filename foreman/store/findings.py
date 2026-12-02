@@ -376,7 +376,39 @@ class FindingStore(StoreBase):
                 (links,),
             ).fetchall()
         }
-        saw: dict[str, set[str]] = {}
+        named_ids = {f.id for f in named}
+        canon_ids = {f.duplicate_of for f in named if f.decision == "duplicate" and f.duplicate_of}
+        review_hits: dict[str, set[str]] = {}
+        canon_to_dups: dict[str, set[str]] = {}
+        dup_ids: set[str] = set()
+        for row in self._connection.execute(
+            """
+            SELECT id, duplicate_of, source, found_task_key
+            FROM findings
+            WHERE decision = 'duplicate'
+              AND duplicate_of IN (SELECT value FROM json_each(?))
+            """,
+            (_ids_json(named_ids | canon_ids),),
+        ).fetchall():
+            dup_id = row["id"]
+            canonical_id = row["duplicate_of"]
+            dup_ids.add(dup_id)
+            if canonical_id:
+                canon_to_dups.setdefault(canonical_id, set()).add(dup_id)
+            if row["source"] == "review" and row["found_task_key"]:
+                review_hits.setdefault(dup_id, set()).add(row["found_task_key"])
+        if canon_ids:
+            for row in self._connection.execute(
+                """
+                SELECT id, source, found_task_key
+                FROM findings
+                WHERE id IN (SELECT value FROM json_each(?))
+                """,
+                (_ids_json(canon_ids),),
+            ).fetchall():
+                if row["source"] == "review" and row["found_task_key"]:
+                    review_hits.setdefault(row["id"], set()).add(row["found_task_key"])
+        all_ids = named_ids | canon_ids | dup_ids
         for row in self._connection.execute(
             """
             SELECT finding_id, json_extract(payload_json, '$.found_task_key') AS task_key
@@ -385,18 +417,60 @@ class FindingStore(StoreBase):
               AND json_extract(payload_json, '$.source') = 'review'
               AND finding_id IN (SELECT value FROM json_each(?))
             """,
-            (_ids_json(f.id for f in named),),
+            (_ids_json(all_ids),),
         ).fetchall():
             if row["task_key"]:
-                saw.setdefault(row["finding_id"], set()).add(row["task_key"])
+                review_hits.setdefault(row["finding_id"], set()).add(row["task_key"])
+
+        def _saw_for(finding: Finding) -> frozenset[str]:
+            seen = set(review_hits.get(finding.id, ()))
+            for dup_id in canon_to_dups.get(finding.id, ()):
+                seen.update(review_hits.get(dup_id, ()))
+            if finding.decision == "duplicate" and finding.duplicate_of:
+                seen.update(review_hits.get(finding.duplicate_of, ()))
+            return frozenset(seen)
+
         return {
             finding.id: EscapeFacts(
                 merges=merges.get((finding.project_id, finding.introduced_by), ()),
                 collection=collections.get((finding.project_id, finding.introduced_by)),
-                reviews_that_saw=frozenset(saw.get(finding.id, ())),
+                reviews_that_saw=_saw_for(finding),
             )
             for finding in named
         }
+
+    def count_merged_tasks(
+        self,
+        project_id: str,
+        *,
+        task_keys: Sequence[str] | None = None,
+        deleted_only: bool = False,
+    ) -> int:
+        """Distinct merged task keys kept in ``task_merges`` for the project (or subset)."""
+
+        deleted_clause = (
+            " AND NOT EXISTS (SELECT 1 FROM tasks t "
+            "WHERE t.project_id = m.project_id AND t.task_key = m.task_key)"
+            if deleted_only
+            else ""
+        )
+        if task_keys is not None:
+            keys = sorted({k for k in task_keys if k})
+            if not keys:
+                return 0
+            row = self._connection.execute(
+                f"SELECT COUNT(DISTINCT m.task_key) AS n FROM task_merges m "
+                f"WHERE m.project_id = ?{deleted_clause} "
+                f"AND m.task_key IN (SELECT value FROM json_each(?))",
+                (project_id, json.dumps(keys)),
+            ).fetchone()
+            return int(row["n"]) if row is not None else 0
+        row = self._connection.execute(
+            f"SELECT COUNT(DISTINCT m.task_key) AS n FROM task_merges m "
+            f"WHERE m.project_id = ?{deleted_clause}",
+            (project_id,),
+        ).fetchone()
+        return int(row["n"]) if row is not None else 0
 
     def finding_states(self, findings: Sequence[Finding]) -> dict[str, str]:
         """The worked-out state of each finding, by id, in at most two more queries."""

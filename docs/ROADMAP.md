@@ -200,10 +200,13 @@ existing tools come before each marked phase, and stage 6 is the largest.
   `docs/adr/ADR-0045-findings-and-the-escape-log.md`). Phase 2 ends at sprint 73,
   and the later phases move by three.
 - **Changed on 2026-12-01 (owner):** Phase 2 continues through its
-  findings/triage and layout items, then Foreman pauses before Phase 3 (sprint
-  workflows) to move up multi-user / multitenant central-server consumption and
-  remote workers (Phase 4 / Phase 6) so Windows-only work (DesktopApp plugin
-  implementation) can run first (`docs/directions/central-server-and-workers.md`).
+  findings/escape tightening and layout items, while the finding triage agent of
+  sprint 72 (ADR-0045 §7) is deferred to the remote-worker run model (runs not
+  owned by a task; parked on `spike/findings-triage-agent`). Foreman then pauses
+  before Phase 3 (sprint workflows) to move up multi-user / multitenant
+  central-server consumption and remote workers (Phase 4 / Phase 6) so
+  Windows-only work (DesktopApp plugin implementation) can run first
+  (`docs/directions/central-server-and-workers.md`).
 - **The architect** of spec §3.3 and §5.2 is not built as a role: the
   manager proposes a sprint's tasks from the spec and a person confirms
   (phase 4; owner, 2026-11-27). The spec is revised when it lands

@@ -289,4 +289,17 @@ describe("the Findings tab", () => {
     expect(screen.queryByRole("button", { name: "Edit escape" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Record check" })).toBeNull();
   });
+
+  it("offers caught_by_review in the escape log dialog", async () => {
+    await renderFindings("/dashboard/projects/foreman/findings", findingsRoutes([F1]));
+    fireEvent.click(screen.getByRole("button", { name: F1.title }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit escape" }));
+    const dialog = await screen.findByRole("dialog", { name: "Escape log for FOR-F1" });
+    const select = within(dialog).getByLabelText("Missed by");
+    expect(
+      within(select).getByRole("option", {
+        name: "A review already caught it, in a finding that did not stop the merge",
+      }),
+    ).toHaveValue("caught_by_review");
+  });
 });

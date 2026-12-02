@@ -141,22 +141,29 @@ class AnUnclosedSignalIsReadInLinearTime(unittest.TestCase):
 
 
 class CutCriteria(unittest.TestCase):
+    def task_event(self, lines: list[str], *, description: str = "D"):
+        return read({"type": "task_created", "title": "T", "description": description, "criteria": lines}, escaped=False)
+
     def criteria(self, lines: list[str]) -> str:
-        event = read({"type": "task_created", "title": "T", "description": "D", "criteria": lines}, escaped=False)
-        return event.payload["criteria"]
+        return self.task_event(lines).payload["criteria"]
 
-    def test_the_note_is_a_line_after_the_last_whole_criterion(self) -> None:
-        kept = self.criteria([f"Criterion {n} holds." for n in range(3_000)]).splitlines()
-        self.assertEqual(kept[-1], f"[cut at {DETAIL} characters]")
-        self.assertTrue(all(line.startswith("Criterion ") and line.endswith("holds.") for line in kept[:-1]))
+    def test_the_note_goes_into_description_not_criteria(self) -> None:
+        event = self.task_event([f"Criterion {n} holds." for n in range(3_000)])
+        kept = event.payload["criteria"].splitlines()
+        self.assertTrue(all(line.startswith("Criterion ") and line.endswith("holds.") for line in kept))
+        self.assertNotIn("cut at", event.payload["criteria"])
+        self.assertIn(f"[criteria cut at {DETAIL} characters]", event.payload["description"])
 
-    def test_bulleted_criteria_get_a_bullet_of_their_own_for_the_note(self) -> None:
-        kept = self.criteria([f"- Criterion {n} holds." for n in range(3_000)]).splitlines()
-        self.assertEqual(kept[-1], f"- [cut at {DETAIL} characters]")
-        self.assertTrue(all(line.endswith("holds.") for line in kept[:-1]))
+    def test_bulleted_criteria_do_not_get_a_fake_cut_bullet(self) -> None:
+        event = self.task_event([f"- Criterion {n} holds." for n in range(3_000)])
+        kept = event.payload["criteria"].splitlines()
+        self.assertTrue(all(line.startswith("- Criterion ") and line.endswith("holds.") for line in kept))
+        self.assertIn(f"[criteria cut at {DETAIL} characters]", event.payload["description"])
 
     def test_criteria_that_fit_are_not_touched(self) -> None:
-        self.assertEqual(self.criteria(["a", "b"]), "a\nb")
+        event = self.task_event(["a", "b"])
+        self.assertEqual(event.payload["criteria"], "a\nb")
+        self.assertEqual(event.payload["description"], "D")
 
 
 class PathCase(unittest.TestCase):

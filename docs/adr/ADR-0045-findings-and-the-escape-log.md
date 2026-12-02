@@ -494,6 +494,20 @@ by the role that did the work and the one that reviewed it, and as a share of
 merged tasks. A cause that repeats is the reason to add a rule to `AGENTS.md`
 (ADR-0040); Foreman shows the repeat and a person adds the rule.
 
+*Amended 2026-12-01 (FOR-159):*
+- `missed_by` includes `caught_by_review` (a review already caught it, in a finding
+  that did not stop the merge).
+- Review catches count through duplicate findings (both a duplicate collected
+  from the introducing task's review and a `finding.sighted` review event on a
+  duplicate).
+- Verified checks only accept merges of the check task recorded strictly after
+  the finding was reported.
+- Escape share of merged tasks counts kept `task_merges` for deleted tasks and
+  is bounded at `1.0`.
+- `review_findings_of_task` / `foreman finding reviews` distinguish live tasks
+  whose review runs were pruned by retention (`reviews_pruned`) from tasks with no
+  recorded review verdict.
+
 ### 6. Who decides, and where it is shown
 
 In the first version a person decides every finding, whatever `triage` says.
@@ -504,6 +518,10 @@ project counting its undecided S1 and S2 findings. S3 and S4 findings never
 ask for attention; the tab counts them.
 
 ### 7. The triage agent and automatic decisions (next, not in the first version)
+
+*2026-12-01, owner:* deferred until runs can belong to something other than a
+task (remote-worker run model, `docs/directions/central-server-and-workers.md`);
+parked on `spike/findings-triage-agent`.
 
 These are settled now; the details come in an amendment when they are built,
 informed by what the first version collects:

@@ -18,6 +18,7 @@ export const MISSED_BY_OPTIONS = [
   { value: "criteria", label: "Criteria or plan" },
   { value: "tests", label: "Tests" },
   { value: "review", label: "Review" },
+  { value: "caught_by_review", label: "A review already caught it, in a finding that did not stop the merge" },
   { value: "person", label: "A person's gate" },
   { value: "no_check", label: "No check exists yet" },
 ];

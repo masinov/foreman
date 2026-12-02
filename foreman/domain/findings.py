@@ -645,29 +645,38 @@ def classify_path(
     if not text.startswith("/") and not re.match(r"^[A-Za-z]:/", text):
         return _kept_relative(text)
     text = posixpath.normpath(text)
-    roots = [(folder, False) for folder in _forms(repo)]
-    roots += [(folder, True) for folder in _forms(worktree_root)]
+    repo_forms = _forms(repo)
+    worktree_forms = _forms(worktree_root)
+    roots = [(folder, False) for folder in repo_forms] + [
+        (folder, True) for folder in worktree_forms
+    ]
     # The worktree root usually sits inside the repository's own folder, so
     # the longer root is tried first.
     for root, nested in sorted(roots, key=lambda item: len(item[0]), reverse=True):
-        if nested and text == root:
-            # The worktree root itself is no checkout's.
-            return None, OUTSIDE
         if not root or root == "/":
             continue
+        under_repo = nested and any(
+            root.startswith(folder + "/") for folder in repo_forms if folder and folder != "/"
+        )
+        if nested and text == root:
+            # The worktree root inside this repo collapses to the repo folder;
+            # a shared external worktree root belongs to no checkout.
+            return (None, OWN_FOLDER) if under_repo else (None, OUTSIDE)
         if text == root:
             return None, OWN_FOLDER
         if not text.startswith(root + "/"):
             continue
         rest = text[len(root) + 1 :]
         if nested:
+            if _LINE_ONLY.match(rest[: FIELD_LIMITS["path"]]):
+                return (None, OWN_FOLDER) if under_repo else (None, OUTSIDE)
             # A folder under the worktree root is a checkout of its own, when
             # it is one of this project's.
             name, _, rest = rest.partition("/")
             if checkout is not None and not checkout(name):
                 return None, OUTSIDE
-            if not rest:
-                return None, OWN_FOLDER
+        if not rest or _LINE_ONLY.match(rest[: FIELD_LIMITS["path"]]):
+            return None, OWN_FOLDER
         return _kept_relative(rest)
     return None, OUTSIDE
 

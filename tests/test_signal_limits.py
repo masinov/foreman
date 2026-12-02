@@ -67,7 +67,8 @@ class TaskCreatedIsCutNotRefused(unittest.TestCase):
         event = parse({**self.BASE, "criteria": "- A criterion.\n" * 3_000})
         self.assertEqual(event.event_type, "signal.task_created")
         self.assertLessEqual(len(event.payload["criteria"]), DETAIL)
-        self.assertTrue(event.payload["criteria"].endswith("characters]"))
+        self.assertNotIn("characters]", event.payload["criteria"])
+        self.assertIn("[criteria cut at", event.payload["description"])
 
     def test_criteria_as_a_list_of_lines_is_joined(self) -> None:
         event = parse({**self.BASE, "criteria": ["It is split.", "Its tests pass."]})

@@ -146,21 +146,23 @@ def _take_signal(first: str, lines: list[str], next_index: int) -> tuple[str, in
 
 #: How much at the start and at the end of a signal too large to read is looked at for its type.
 _SEEN_WITHIN = 65_536
-_SEEN_TYPE = re.compile(r'"type"\s*:\s*"([A-Za-z_]{1,50})"')
+_FIRST_TOP_TYPE = re.compile(r'^\s*\{\s*"type"\s*:\s*"([A-Za-z_]{1,50})"\s*(?:,|\})')
+_LAST_TOP_TYPE = re.compile(r',\s*"type"\s*:\s*"([A-Za-z_]{1,50})"\s*\}\s*$')
 
 
 def _too_large_event(text: str, timestamp: str | None) -> AgentEvent:
     """What a line past the memory bound is: a blocker still blocks, any other is invalid.
 
-    The text is not read as JSON; its ``"type"`` is looked for at its start
-    and its end (``_SEEN_WITHIN``). A blocker too large to read blocks the task
-    (the agent said it could not go on), and any other signal is recorded as
-    invalid, with its type when it can be seen.
+    The text is not read as JSON; ``"type"`` is read only when it sits as
+    the first or last top-level JSON key inside ``_SEEN_WITHIN`` characters
+    (never inside a nested object or a string value). A blocker too large
+    to read blocks the task (the agent said it could not go on), and any
+    other signal is recorded as invalid, with its type when it can be seen.
     """
 
     reason = f"the signal is longer than {MAX_SIGNAL_CHARACTERS} characters"
-    match = _SEEN_TYPE.search(text, 0, _SEEN_WITHIN) or _SEEN_TYPE.search(
-        text, max(0, len(text) - _SEEN_WITHIN)
+    match = _FIRST_TOP_TYPE.match(text[:_SEEN_WITHIN]) or _LAST_TOP_TYPE.search(
+        text[max(0, len(text) - _SEEN_WITHIN) :]
     )
     seen = match.group(1) if match else None
     if seen == "blocker":
@@ -240,28 +242,22 @@ def _cut_with_note(text: str, limit: int) -> str:
     return text[: limit - len(note)].rstrip() + note
 
 
-_ITEM_START = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
-
-
-def _cut_lines_with_note(text: str, limit: int) -> str:
+def _cut_lines(text: str, limit: int) -> str:
     """Lines of text (criteria) cut to ``limit`` characters at a line break.
 
-    The note is a line of its own after the last whole line, a bullet of its
-    own when the lines are bulleted, so it is never inside the last item.
-    Text with no line break within the limit is cut where it is.
+    No note is added to the criteria themselves so every kept line remains a
+    criterion; the caller records the cut in ``description``. Text with no
+    line break within the limit is cut where it is.
     """
 
     if len(text) <= limit:
         return text
-    bulleted = any(_ITEM_START.match(line) for line in text.splitlines())
-    tail = f"\n{'- ' if bulleted else ''}[cut at {limit} characters]"
-    room = limit - len(tail)
-    head = text[:room]
-    if text[room : room + 1] != "\n":
+    head = text[:limit]
+    if text[limit : limit + 1] != "\n":
         at = head.rfind("\n")
         if at > 0:
             head = head[:at]
-    return head.rstrip() + tail
+    return head.rstrip()
 
 
 def _parse_signal_payload(
@@ -310,6 +306,7 @@ def _read_signal(payload_text: str, *, timestamp: str | None) -> AgentEvent:
         )
     fields = SIGNAL_FIELDS[signal_type]
     kept: dict[str, Any] = {}
+    cut_lines_notes: list[str] = []
     for name, field in fields.items():
         value = payload.get(name)
         if value is None:
@@ -326,12 +323,24 @@ def _read_signal(payload_text: str, *, timestamp: str | None) -> AgentEvent:
                     f"the limit is {field.limit}",
                     timestamp,
                 )
-            value = (
-                _cut_lines_with_note(value, field.limit)
-                if field.lines
-                else _cut_with_note(value, field.limit)
-            )
+            if field.lines:
+                value = _cut_lines(value, field.limit)
+                cut_lines_notes.append(f"[{name} cut at {field.limit} characters]")
+            else:
+                value = _cut_with_note(value, field.limit)
         kept[name] = clean_incoming(value)
+    if cut_lines_notes and (kept.get("description") or "").strip():
+        desc_limit = fields["description"].limit if "description" in fields else FIELD_LIMITS["detail"]
+        suffix = "\n\n" + " ".join(cut_lines_notes)
+        desc = kept["description"]
+        cut_marker = f" [cut at {desc_limit} characters]"
+        if len(desc) + len(suffix) <= desc_limit:
+            kept["description"] = desc + suffix
+        elif desc.endswith(cut_marker):
+            room = max(0, desc_limit - len(cut_marker) - len(suffix))
+            kept["description"] = desc[:room].rstrip() + cut_marker + suffix
+        else:
+            kept["description"] = desc[: max(0, desc_limit - len(suffix))].rstrip() + suffix
     error = _VALIDATORS[signal_type](kept)
     if error:
         return _rejected(signal_type, error, timestamp)

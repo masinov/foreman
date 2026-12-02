@@ -29,13 +29,21 @@ from .findings import (
 )
 from .models import Run
 
-#: The five things that can have missed a defect, earliest first.
-MISSED_BY: tuple[str, ...] = ("criteria", "tests", "review", "person", "no_check")
+#: The six things that can have missed a defect, earliest first.
+MISSED_BY: tuple[str, ...] = (
+    "criteria",
+    "tests",
+    "review",
+    "caught_by_review",
+    "person",
+    "no_check",
+)
 
 MISSED_BY_WORDS: dict[str, str] = {
     "criteria": "the criteria or the plan",
     "tests": "the tests",
     "review": "the review",
+    "caught_by_review": "a review already caught it, in a finding that did not stop the merge",
     "person": "a person's gate",
     "no_check": "no check of that kind exists yet",
 }
@@ -223,6 +231,7 @@ def escape_numbers(rows: Sequence[EscapeRow], *, merged_tasks: int) -> dict[str,
         built[row.finding.introduced_built_by or "unknown"] += 1
         reviewed[row.finding.introduced_reviewed_by or "unknown"] += 1
     closed = sum(1 for row in escapes if row.progress.closed)
+    tasks_with_escape = len({row.finding.introduced_by for row in escapes})
     return {
         "total": len(escapes),
         "open": len(escapes) - closed,
@@ -234,12 +243,12 @@ def escape_numbers(rows: Sequence[EscapeRow], *, merged_tasks: int) -> dict[str,
         "by_reviewed_role": dict(sorted(reviewed.items())),
         "merged_tasks": merged_tasks,
         "share_of_merged_tasks": (
-            round(len({row.finding.introduced_by for row in escapes}) / merged_tasks, 4)
+            min(1.0, round(tasks_with_escape / merged_tasks, 4))
             if merged_tasks
             else None
         ),
         "escapes_per_merged_task": round(len(escapes) / merged_tasks, 4) if merged_tasks else None,
-        "tasks_with_an_escape": len({row.finding.introduced_by for row in escapes}),
+        "tasks_with_an_escape": tasks_with_escape,
     }
 
 

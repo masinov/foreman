@@ -1483,6 +1483,16 @@ MIGRATIONS: list[tuple[int, str, str]] = [
             ON findings(project_id, introduced_by);
         """,
     ),
+    (
+        46,
+        "findings: missed_by may be caught_by_review; tasks.runs_pruned (FOR-159)",
+        """
+        -- Its work is in PYTHON_MIGRATIONS: rebuilds findings to allow
+        -- 'caught_by_review' in missed_by, and adds tasks.runs_pruned
+        -- so pruned review runs are distinguished from never-reviewed tasks.
+        SELECT 1;
+        """,
+    ),
 ]
 
 
@@ -1550,9 +1560,49 @@ def _add_drifted_columns(connection: sqlite3.Connection) -> None:
             connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
+def _migrate_46_missed_by_and_runs_pruned(connection: sqlite3.Connection) -> None:
+    """Allow ``caught_by_review`` in ``findings.missed_by`` and add ``tasks.runs_pruned``."""
+
+    objects = connection.execute(
+        "SELECT type, name, sql FROM sqlite_master"
+        " WHERE tbl_name = 'findings' AND sql IS NOT NULL"
+    ).fetchall()
+    table_sql = next((sql for kind, _name, sql in objects if kind == "table"), None)
+    if table_sql is not None and "'caught_by_review'" not in table_sql:
+        columns = [row[1] for row in connection.execute("PRAGMA table_info(findings)")]
+        rebuilt_sql, replaced = re.subn(
+            r"CHECK\s*\(\s*missed_by\s+IS\s+NULL\s+OR\s+missed_by\s+IN\s*\([^)]*\)\s*\)",
+            "CHECK (missed_by IS NULL OR missed_by IN ('criteria', 'tests', 'review', 'caught_by_review', 'person', 'no_check'))",
+            table_sql,
+            count=1,
+        )
+        if replaced != 1:
+            raise RuntimeError("Could not rewrite missed_by CHECK constraint on findings table")
+        rebuilt_sql = re.sub(
+            r'^CREATE TABLE\s+"?findings"?', "CREATE TABLE findings_v46", rebuilt_sql, count=1
+        )
+        connection.execute(rebuilt_sql)
+        names = ", ".join(f'"{column}"' for column in columns)
+        connection.execute(
+            f"INSERT INTO findings_v46 ({names}) SELECT {names} FROM findings ORDER BY rowid"
+        )
+        connection.execute("DROP TABLE findings")
+        connection.execute("ALTER TABLE findings_v46 RENAME TO findings")
+        for kind, _name, sql in objects:
+            if kind in ("index", "trigger"):
+                connection.execute(sql)
+
+    task_columns = {row[1] for row in connection.execute("PRAGMA table_info(tasks)")}
+    if "runs_pruned" not in task_columns:
+        connection.execute(
+            "ALTER TABLE tasks ADD COLUMN runs_pruned INTEGER NOT NULL DEFAULT 0"
+        )
+
+
 # Migrations that are code, not a script, by version: the runner calls the
 # function inside the migration's transaction, with foreign keys off.
 PYTHON_MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {
     33: _drop_tasks_complexity,
     36: _add_drifted_columns,
+    46: _migrate_46_missed_by_and_runs_pruned,
 }
