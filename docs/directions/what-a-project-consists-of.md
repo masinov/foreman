@@ -268,3 +268,19 @@ system as "project":
 
 Foreman's project stays "project" (one repository and its work); the level
 above is "system".
+
+## Changes nobody declared (owner, 2026-12-03)
+
+Claude proposed that a task's reviewer send back a task that changes what an
+actor gets (the system's user, not an agent) without declaring it:
+
+> "Okay, but maybe a different role is appropriate for this? One that maybe
+> triggers once per sprint instead of on every task? In a normal business i
+> think that the product manager or product owner or something like that that
+> ensures the product stays within a certain standard? Unsure. We could add it
+> to the reviewer role if you consider that's better."
+
+Claude agreed: once per sprint, in the review of the whole sprint planned for
+the sprint workflows (phase 3). It reads the sprint's merges against the
+system's capabilities and rules. A wanted change becomes a proposed revision
+for the owner; an unwanted one becomes a finding.

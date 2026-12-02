@@ -221,6 +221,23 @@ or task, the operation, and the drafted fields).
 - A change that must be different once the work shows more is drafted again
   and decided again.
 
+**Checked once per sprint: changes nobody declared.** A task may change what
+an actor (the system's user: the designer, the plant operator, another
+system) can ask or get, or one of the system's musts, without declaring it:
+a fix that makes the optimizer refuse drawings without load zones. The
+description and the code then disagree, and nobody decided it.
+- **The sprint's review finds them** (owner, 2026-12-03), not each task's.
+  It reads the sprint's merges against the system's capabilities and rules,
+  sees what several tasks do together, and adds no loop to every task. It is
+  the product owner's check of the increment, and it is part of "a review of
+  the whole sprint" in the sprint workflows (`docs/ROADMAP.md`, phase 3).
+- **What it finds goes through what exists:** a change that is wanted
+  becomes a proposed capability or rule revision, decided under
+  `system_decisions`; a change that is not wanted becomes a finding, and a
+  fix.
+- **Until the sprint workflows land,** after the records of this ADR, nothing
+  checks it by itself; the manager can be asked to at a sprint's end.
+
 **Worked out: where work lands.** Work is placed in the system without anyone
 typing it:
 - a merged task lands on the capabilities and rules served by the files its
@@ -374,10 +391,8 @@ hold:
   `docs/directions/dependencies-across-sprints.md`).
 - **Entry points** (pages, API endpoints, CLI and CAD commands) as elements,
   if file level ever proves too coarse (decision 4).
-- **An undeclared change to what an actor gets.** A task that changes a
-  capability's behaviour without declaring it is caught only by its review.
-  Whether the reviewer checks a task's behaviour against its declared changes
-  is for the method's roles (ADR-0040, ADR-0041).
+- **The role of the sprint's review** (§5): which role runs it and what it
+  is given are for the sprint workflows' ADR.
 - **The pages:** a design pass first (FOR-166,
   `docs/directions/the-views-as-one-system.md`).
 - **The Assay adapter:** after Assay's S4 (`docs/directions/assay-and-foreman.md`).
