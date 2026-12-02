@@ -96,10 +96,10 @@ the Foreman project:
   (Client A's load zones has tasks in the plugin, the API and the optimizer) and
   in projects of the systems it uses (§2a).
 
-The words stay as they are for now: Foreman's "project" is one repository and
-its work, and "system" is the level above. Client A and Client B are systems of
-three and two projects. Whether the user-facing words change (the owner calls
-Client A a project) is left open (§12).
+**The words (owner, 2026-12-03):** Foreman's "project" stays "project", in
+the records and on the screens. It is one repository and its work, and the
+word keeps it apart from the repository on GitHub or GitLab. "System" is the
+level above. Client A and Client B are systems of three and two projects.
 
 ### 2a. One system uses another through its records
 
@@ -367,9 +367,6 @@ hold:
 
 ### 12. Left open
 
-- **The user-facing words:** whether Foreman's "project" is shown as
-  "repository" and the system as "project", as the owner names Client A. For the
-  owner, with the central server's ADR and before the design pass.
 - **Work across systems where none uses another,** such as "upgrade Python in
   every repository": one goal per system for now.
 - **Sprints across projects:** a sprint stays in one project

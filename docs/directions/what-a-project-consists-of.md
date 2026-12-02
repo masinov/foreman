@@ -257,3 +257,14 @@ each decision stays with the owner of what it changes.
 
   Pages come only after a design pass (`docs/directions/the-views-as-one-system.md`).
 - **Two words collide with Assay:** "finding" and "rests on". The ADR should choose Foreman's names deliberately.
+
+## The words on the screens (owner, 2026-12-03)
+
+Asked whether Foreman's project should be shown as "repository" and the
+system as "project":
+
+> "I'd go with project so it can be clearly distinguished from the
+> github/gitlab repository."
+
+Foreman's project stays "project" (one repository and its work); the level
+above is "system".
