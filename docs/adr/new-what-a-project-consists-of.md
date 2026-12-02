@@ -1,4 +1,4 @@
-# ADR-XXXX: A Product Is Capabilities And Rules, Its Files Serve Them, And Every Task Has A Parent
+# ADR-XXXX: A System Is Capabilities And Rules, Its Files Serve Them, And Every Task Has A Parent
 
 - **Status:** proposed (Claude's draft for the owner to correct, 2026-12-02;
   the model and decisions 1 to 6 are the owner's, the records below are
@@ -58,9 +58,13 @@ placed by asking in order, and the first yes wins:
   changes touch a capability or a rule. A goal that changes only elements is a
   refactor. Both are worked out from the goal's changes (§3), never typed.
 
-### 2. A product, above the repository
+### 2. A system, above the repository
 
-**A product is what has capabilities and rules.** It is a new record above
+**A system is what has capabilities and rules: the repositories an actor's
+requests cross on their way to a result.** Client A's layout request crosses the
+DesktopApp plugin, the API and the optimizer, so they are one system. Foreman is
+a system of one repository. The word implies nothing about selling: a library,
+an internal tool or research code is a system too. It is a new record above
 the Foreman project:
 
 | Field | Meaning |
@@ -68,21 +72,26 @@ the Foreman project:
 | `id`, `name`, `key_prefix` | as a project's; keys of its records are `<prefix>-C<n>` (capability), `-R<n>` (rule), `-G<n>` (goal) |
 | `settings_json` | its policies (§5) |
 
-- **Every Foreman project belongs to exactly one product** (`projects.product_id`).
-  A product may have one project or several. A project made by `foreman init`
-  gets a product of its own, with the same name and key prefix, unless it is
+- **Every Foreman project belongs to exactly one system** (`projects.system_id`).
+  A system may have one project or several. A project made by `foreman init`
+  gets a system of its own, with the same name and key prefix, unless it is
   added to an existing one. Existing projects get one each, by migration.
-- **Capabilities, rules and goals belong to the product.** Tasks, sprints,
+- **Capabilities, rules and goals belong to the system.** Tasks, sprints,
   findings, merges, path groups and files stay with the project, because they
   belong to one repository.
-- **A task's parent must be in its project's product.** A goal may have tasks
+- **A task's parent must be in its project's system.** A goal may have tasks
   in several projects: Client A's load zones has tasks in the plugin, the API and
   the optimizer.
 
 The words stay as they are for now: Foreman's "project" is one repository and
-its work, and "product" is the level above. Client A and Client B are products of
+its work, and "system" is the level above. Client A and Client B are systems of
 three and two projects. Whether the user-facing words change (the owner calls
 Client A a project) is left open (§10).
+
+**A system is not a group.** A group, as GitHub and GitLab use the word, is a
+container for people and permissions: it holds whatever is put in it, and one
+group may hold several systems. Foreman will need groups on the central server
+(§9, §10). They are not what capabilities belong to.
 
 ### 3. The records
 
@@ -105,7 +114,7 @@ The current state is the latest revision.
 | Field | Meaning |
 |---|---|
 | `key`, `statement` | `CLA-R12`, "A sheet never spans two load zones" |
-| `scope` | one of: a capability (on its requests or its results); the product (a quality, across capabilities); a set of files in one project (on elements, such as "the frontend never imports the backend") |
+| `scope` | one of: a capability (on its requests or its results); the system (a quality, across capabilities); a set of files in one project (on elements, such as "the frontend never imports the backend") |
 | `checks` | how it is checked: a test path, a review criterion, a person's word, or nothing yet; the same forms as an escape's check (ADR-0045 §5) |
 | `rests_on` | as a capability's |
 | `state` | `active`, `retired`, `split`, `merged` |
@@ -142,12 +151,22 @@ covers are counted, not refused.
 - **A task is a leaf goal.** Its title is the statement, its criteria the done
   condition and its role the agent. Tasks stay in their table and gain a
   parent: `tasks.parent_goal_id` or `tasks.parent_rule_id`, exactly one.
-- **A goal is met by a decision,** not by its last task merging. When every
-  task under it is done, the manager proposes closing it, and a person (or the
-  manager under policy, §5) confirms. On that decision its intended revisions
-  apply, each naming the goal, so a rule's history says "changed by CLA-G4,
-  Layouts honour load zones". A goal open with no merge under it for a number
-  of sprints (a project setting) is shown as stale.
+- **Every goal closes by a decision, and policy says who takes it,** as for
+  every gate (ADR-0014). Nothing here adds a person to a task's way:
+  - **a task** closes as today: its review judges its criteria and its merge
+    follows the `merge_approval` policy, which can be automatic;
+  - **a goal above tasks** is checked when every task and goal under it is
+    done. The policy `goal_closing` says who judges its done condition against
+    what merged: `manager` (the default: the manager decides and records its
+    reasons under its name), `auto` (closed as soon as everything under it is
+    done; for a goal whose done condition says no more than that), or `human`.
+    A goal that is judged not met stays open, with the reason, and the manager
+    may propose the task that is missing.
+- **Closing a goal decides nothing about the system.** Its intended capability
+  and rule revisions were decided when the goal was accepted (§5). Closing only
+  applies them, each naming the goal, so a rule's history says "changed by
+  CLA-G4, Layouts honour load zones". A goal open with no merge under it for a
+  number of sprints (a project setting) is shown as stale.
 - **A sprint carries a goal; it is not one.** A sprint may name its theme
   goal (`sprints.goal_id`). The goals it advances are worked out from its
   tasks' parents. The free text `sprints.goal` stays as the sprint's summary.
@@ -164,7 +183,7 @@ covers are counted, not refused.
   new ones. A dependent cannot be moved mechanically, because only a person
   knows which of the new ones it serves. Each one is listed as **to
   reassign** on the operation until someone does. The manager proposes the
-  assignments (ADR-0022) and a person confirms them. The product's page counts
+  assignments (ADR-0022) and a person confirms them. The system's page counts
   operations with dependents left to reassign.
 - **Retire**: the record stays, with its history. Its rules retire with it.
   Its functions and goals are listed to reassign, as for a split.
@@ -173,8 +192,8 @@ covers are counted, not refused.
 
 | Record | Proposes | Decides |
 |---|---|---|
-| Capability, rule, and their revisions and operations | agents, the manager, a person, and proposals drawn from sources (below) | the product's owner; the manager, if the product's policy `product_decisions = manager` allows (default `owner`) |
-| Goal | agents, the manager, intake | a person, as for tasks (acceptance is the permission, ADR-0028); its intended revisions are decided as capability and rule revisions |
+| Capability, rule, and their revisions and operations | agents, the manager, a person, and proposals drawn from sources (below) | the system's owner; the manager, if the system's policy `system_decisions = manager` allows (default `owner`) |
+| Goal | agents, the manager, intake | accepted as tasks are (acceptance is the permission, ADR-0028); its intended revisions are decided then, as capability and rule revisions; closed under `goal_closing` (§3) |
 | A task's parent | worked out (§6), or the manager | a person; the manager under the same policy as `triage` |
 | Function | agents, the manager | a person in the project, or the manager |
 | Element (file) | nobody: it is what the repository holds | — |
@@ -187,9 +206,9 @@ covers are counted, not refused.
   Each carries its source (`source_system`, `source_ref`, `source_url`, as
   intake's do, ADR-0013) and the exact words it was drawn from. The policy is
   `from_sources`. Its default is `closed`: each such proposal waits for the
-  product's owner. The only other value is `manager`. Nothing drawn from a
+  system's owner. The only other value is `manager`. Nothing drawn from a
   source is applied without a decision recorded under a name.
-- Until people land (stage 2), the product's owner is whoever operates
+- Until people land (stage 2), the system's owner is whoever operates
   Foreman, as for every gate today.
 
 ### 6. Every task has a parent
@@ -209,7 +228,7 @@ The parent is rarely typed by hand:
      `findings.breaks_rule_id`), the fix's parent is that rule;
   3. otherwise the rule was never written. The fix's parent is a rule proposal
      drawn from the finding: the statement is the must that was broken, and the
-     escape's `missing_check` is its check. The product's owner decides the
+     escape's `missing_check` is its check. The system's owner decides the
      proposal like any other rule. Until then, the fix waits in triage.
 - **Anything else:** the manager proposes a parent, and a person accepts or
   changes it.
@@ -253,7 +272,7 @@ never stored as truth. Any index they use can be rebuilt from the records.
   files are left out, and a pair is shown from 5 shared merges up (code-maat's
   defaults). Both numbers are project settings.
 - **What a capability or rule spans:** the files its functions name, and the
-  merges under its goals, across every project of the product.
+  merges under its goals, across every project of the system.
 - **The guards on what people declare,** as counts: files no function covers;
   capabilities with no merge under them for a number of sprints; open goals
   without a merge; tasks without a parent; split operations with dependents left
@@ -263,27 +282,34 @@ never stored as truth. Any index they use can be rebuilt from the records.
 
 This ADR is an input to the central server's schema ADR. That schema must
 hold:
-- **the product,** above the project, with the project's `product_id`; the
-  product's capabilities, rules, goals and functions, with their revisions and
+- **the system,** above the project, with the project's `system_id`; the
+  system's capabilities, rules, goals and functions, with their revisions and
   operations;
-- **keys per product** for capabilities, rules and goals, and per project for
+- **keys per system** for capabilities, rules and goals, and per project for
   tasks and findings, as today;
 - **a goal whose tasks are in several projects,** possibly on several
   machines: the goal's state and its "every task done" proposal read every
-  project of the product;
-- **people on the product:** the owner who decides capabilities and rules is
-  the product's. Whether a project can also have members of its own is for the
+  project of the system;
+- **people on the system:** the owner who decides capabilities and rules is
+  the system's. Whether a project can also have members of its own is for the
   people ADR (stage 2);
-- **the history queries across a product's projects,** so a capability's page
+- **groups, apart from systems:** a container for people and permissions, as
+  GitHub's and GitLab's are, which may hold several systems. A group in
+  Foreman can then match a GitLab group without changing what a capability
+  belongs to;
+- **the history queries across a system's projects,** so a capability's page
   can show merges from the plugin, the API and the optimizer together.
 
 ### 10. Left open
 
 - **The user-facing words:** whether Foreman's "project" is shown as
-  "repository" and the product as "project", as the owner names Client A. This is
+  "repository" and the system as "project", as the owner names Client A. This is
   for the owner, with the central server's ADR and before the design pass.
+- **Groups:** what a group holds, whether groups nest, and how people's roles
+  on a group reach its systems and projects. For the central server's and the
+  people ADRs.
 - **Sprints across projects:** a sprint stays in one project. Whether a
-  product can run one sprint across its repositories is for the central server
+  system can run one sprint across its repositories is for the central server
   (`docs/directions/several-tasks-at-once.md`,
   `docs/directions/dependencies-across-sprints.md`).
 - **Entry points** (pages, API endpoints, CLI and CAD commands) as elements,
@@ -302,7 +328,7 @@ hold:
    and an API read come first; pages wait for FOR-166.
 2. **Refuse generated copies as a basis (§7).** Small, and it can land at any
    time.
-3. **The product, capabilities, rules and their operations, and the
+3. **The system, capabilities, rules and their operations, and the
    proposals,** in the schema the central server's ADR settles, so the tables
    are made once.
 4. **Goals and a task's parent,** with the escape-log rules (§6) and
@@ -322,5 +348,5 @@ hold:
 - The declared layer can decay, as capability maps do. It is kept to names,
   statements and links. Everything else is worked out, and every gap is a
   visible count.
-- A product of one project, the common case, costs one row and changes
+- A system of one project, the common case, costs one row and changes
   nothing a user sees until it gets a second project.
