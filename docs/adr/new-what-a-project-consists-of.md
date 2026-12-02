@@ -1,8 +1,9 @@
-# ADR-XXXX: A System Is Capabilities And Rules, Its Files Serve Them, And Every Task Has A Parent
+# ADR-XXXX: A System Is Capabilities And Rules That Its Files Serve, And The Work Is A Tree Of Goals
 
-- **Status:** proposed (Claude's draft for the owner to correct, 2026-12-02;
-  the model and decisions 1 to 6 are the owner's, the records below are
-  Claude's)
+- **Status:** proposed (Claude's draft for the owner to correct, 2026-12-02,
+  revised 2026-12-03; the model and decisions 1 to 6 are the owner's, the
+  records below are Claude's; four points await the owner's word, listed at
+  the end)
 - **Date:** 2026-12-02
 - **Direction:** `docs/directions/what-a-project-consists-of.md`
 - **Survey:** `docs/proposals/2026-12-02-what-a-project-consists-of-survey.md`
@@ -19,8 +20,9 @@ Foreman's past is a flat list: 20 sprints, 166 tasks and 111 recorded merges
 in Foreman's own project by 2026-12-02. The only grouping is the sprint, which
 groups by time. The owner asked for a structure that tells what a project
 consists of and what each piece is for, without epics. The model was settled
-with the owner on 2026-12-02. This ADR decides its records, who writes them,
-what Foreman derives, and what the central server's schema must take from it.
+with the owner on 2026-12-02 and corrected on 2026-12-03. This ADR decides its
+records, who writes them, what Foreman works out, and what the central
+server's schema must take from it.
 
 Two facts shape the records:
 - **A capability spans repositories.** Client A's sheet layout is the DesktopApp
@@ -35,28 +37,34 @@ Two facts shape the records:
 
 ## Decision
 
-### 1. The kinds, and the test for each
+### 1. Two sides, kept apart
 
-The words are the owner's decision 1, with these meanings. A statement is
-placed by asking in order, and the first yes wins:
+**The system** is what exists. Nothing in it closes:
 
-| Order | Question | Kind |
+| Kind | What it is | Test |
 |---|---|---|
-| 1 | Can you point to it? | **Element**: a file (decision 6) |
-| 2 | Does it say must, never, at most or within? | **Rule** |
-| 3 | Can an actor ask for it and walk away with a result? | **Capability** |
-| 4 | Does it say what a part is for? | **Function** |
-| 5 | Does it describe something added or changed? | **Goal** (a feature, when it changes what an actor gets) |
+| **Element** | a part of the implementation: a file (decision 6) | you can point to it |
+| **Rule** | a must or never about a capability's requests or results, about the whole system (a quality, decision 5), or about the code | it says must, never, at most or within, and it can be checked against one result or against the code |
+| **Capability** | a request an actor can make, and the result it gets back | the actor can ask for it and walk away with something it values. Its identity is actor + kind of request + kind of result; a parameter does not make a new one |
+| **Function** | the link from files to the capability or rule they serve | "this exists so that…", naming one capability or rule |
 
-- **A capability's identity is actor + kind of request + kind of result.** A
-  parameter does not make a new capability: Client B's 15-, 30- and 45-minute
-  forecasts are one. A different kind of result does: top-sheet layout and
-  beam-and-block layout are two.
-- **A rule can be checked** against one result or against the code. Breaking
-  it makes a result wrong, not missing. A quality is a rule (decision 5).
-- **A feature is not a record.** It is the name of an achieve goal whose
-  changes touch a capability or a rule. A goal that changes only elements is a
-  refactor. Both are worked out from the goal's changes (§3), never typed.
+**The work** is what we intend. Everything in it closes:
+
+| Kind | What it is |
+|---|---|
+| **Goal** | something to achieve, with a done condition. Goals form one tree of any depth, with no fixed levels such as epic and story |
+| **Task** | the smallest goal: its title is the statement, its criteria the done condition, its role the agent |
+
+- **A statement is placed by asking in order:** can you point to it (element)?
+  Does it say must, never, at most or within (rule)? Can an actor ask for it and
+  walk away with a result (capability)? Does it say what a part is for
+  (function)? Does it describe something to add, change or remove (goal)?
+- **A feature is not a record.** It is the name people give a goal that
+  changes what an actor can ask, get, or how it reaches it ("load zones").
+- **The kind of work stays the task's type**, as today: `feature`, `fix`,
+  `refactor`, `docs`, `chore`, `spike`. A goal above tasks has no type.
+- **A rule is not a goal,** and a goal is never placed under a rule. The two
+  sides meet only through the links of §5.
 
 ### 2. A system, above the repository
 
@@ -70,33 +78,38 @@ the Foreman project:
 | Field | Meaning |
 |---|---|
 | `id`, `name`, `key_prefix` | as a project's; keys of its records are `<prefix>-C<n>` (capability), `-R<n>` (rule), `-G<n>` (goal) |
-| `settings_json` | its policies (§5) |
+| `settings_json` | its policies (§8) |
 
 - **Every Foreman project belongs to exactly one system** (`projects.system_id`).
   A system may have one project or several. A project made by `foreman init`
   gets a system of its own, with the same name and key prefix, unless it is
   added to an existing one. Existing projects get one each, by migration.
+- **A repository that two systems use is a system of its own,** whose actor
+  is the other system: a shared optimizer library offers "solve this model,
+  get a solution". How one system records that it uses another is left open
+  (§12). *(Awaits the owner.)*
 - **Capabilities, rules and goals belong to the system.** Tasks, sprints,
   findings, merges, path groups and files stay with the project, because they
   belong to one repository.
-- **A task's parent must be in its project's system.** A goal may have tasks
-  in several projects: Client A's load zones has tasks in the plugin, the API and
-  the optimizer.
+- **A goal stays within one system.** Its tasks may be in several of the
+  system's projects: Client A's load zones has tasks in the plugin, the API and
+  the optimizer. A goal across systems waits for groups (§12). *(Awaits the
+  owner.)*
 
 The words stay as they are for now: Foreman's "project" is one repository and
 its work, and "system" is the level above. Client A and Client B are systems of
 three and two projects. Whether the user-facing words change (the owner calls
-Client A a project) is left open (§10).
+Client A a project) is left open (§12).
 
 **A system is not a group.** A group, as GitHub and GitLab use the word, is a
 container for people and permissions: it holds whatever is put in it, and one
 group may hold several systems. Foreman will need groups on the central server
-(§9, §10). They are not what capabilities belong to.
+(§11). They are not what capabilities belong to.
 
-### 3. The records
+### 3. The system's records
 
-Nothing is overwritten. Capabilities, rules and goals keep every revision.
-The current state is the latest revision.
+Nothing is overwritten. Capabilities and rules keep every revision; the
+current state is the latest.
 
 **Capability** (`capabilities`, `capability_revisions`):
 
@@ -106,7 +119,7 @@ The current state is the latest revision.
 | `actor` | who asks: "the designer", "the plant operator", "another system" |
 | `request` | the kind of request: "a top-sheet problem with its drawing" |
 | `result` | the kind of result: "a sheet layout" |
-| `rests_on` | the documents, or with an Assay base the commitments, it rests on (§7) |
+| `rests_on` | the documents, or with an Assay base the commitments, it rests on (§9) |
 | `state` | `active`, `retired`, `split`, `merged` |
 
 **Rule** (`rules`, `rule_revisions`):
@@ -114,15 +127,12 @@ The current state is the latest revision.
 | Field | Meaning |
 |---|---|
 | `key`, `statement` | `CLA-R12`, "A sheet never spans two load zones" |
-| `scope` | one of: a capability (on its requests or its results); the system (a quality, across capabilities); a set of files in one project (on elements, such as "the frontend never imports the backend") |
+| `scope` | one of: a capability (its requests or its results); the system (a quality, across capabilities); a set of files in one project (the code, such as "the frontend never imports the backend") |
 | `checks` | how it is checked: a test path, a review criterion, a person's word, or nothing yet; the same forms as an escape's check (ADR-0045 §5) |
 | `rests_on` | as a capability's |
 | `state` | `active`, `retired`, `split`, `merged` |
 
-A rule is a standing goal: it never closes. It can be broken (a defect, §6)
-and restored (a fix).
-
-**Function** (`functions`), the link from files to what they serve:
+**Function** (`functions`):
 
 | Field | Meaning |
 |---|---|
@@ -131,71 +141,125 @@ and restored (a fix).
 | `because` | "this exists so that…", one sentence |
 | `added_by`, `added_at`, `removed_by`, `removed_at` | a function is added and removed, never edited |
 
-There are no areas. Path groups stay as they are (ADR-0041 §1), named sets of
-file patterns used for routing, and a function may name one. Navigation is the
-directory tree and the path groups a project names. Files that no function
-covers are counted, not refused.
+- A file that serves several capabilities has several functions. A test file's
+  function names what it checks.
+- There are no areas. Path groups stay as they are (ADR-0041 §1), named sets
+  of file patterns used for routing, and a function may name one. Navigation is
+  the directory tree and the path groups a project names.
+- A new way to reach a capability (a CLI command for what the API already
+  does) is new files whose function serves that capability. It needs no field
+  of its own.
 
-**Goal** (`goals`, `goal_revisions`), an achieve goal above the task:
+### 4. The work's records
+
+**Goal** (`goals`, `goal_revisions`), a goal above the task:
 
 | Field | Meaning |
 |---|---|
 | `key`, `statement` | `CLA-G4`, "Layouts honour load zones" |
-| `parent` | a goal, a rule, or none (a top goal) |
+| `parent` | a goal, or none (a top goal) |
 | `done_when` | the done condition |
-| `changes` | the capability and rule revisions it intends, each a draft held until the goal is met (§5) |
-| `state` | `open`, `met`, `dropped`, with who and when |
+| `state` | `open`, `met`, `dropped`, with who, when and why |
 
-- **Goals form one tree of any depth.** There are no levels such as epic and
-  story.
-- **A task is a leaf goal.** Its title is the statement, its criteria the done
-  condition and its role the agent. Tasks stay in their table and gain a
-  parent: `tasks.parent_goal_id` or `tasks.parent_rule_id`, exactly one.
-- **Every goal closes by a decision, and policy says who takes it,** as for
-  every gate (ADR-0014). Nothing here adds a person to a task's way:
-  - **a task** closes as today: its review judges its criteria and its merge
-    follows the `merge_approval` policy, which can be automatic;
-  - **a goal above tasks** is checked when every task and goal under it is
-    done. The policy `goal_closing` says who judges its done condition against
-    what merged: `manager` (the default: the manager decides and records its
-    reasons under its name), `auto` (closed as soon as everything under it is
-    done; for a goal whose done condition says no more than that), or `human`.
-    A goal that is judged not met stays open, with the reason, and the manager
-    may propose the task that is missing.
-- **Closing a goal decides nothing about the system.** Its intended capability
-  and rule revisions were decided when the goal was accepted (§5). Closing only
-  applies them, each naming the goal, so a rule's history says "changed by
-  CLA-G4, Layouts honour load zones". A goal open with no merge under it for a
-  number of sprints (a project setting) is shown as stale.
-- **A sprint carries a goal; it is not one.** A sprint may name its theme
-  goal (`sprints.goal_id`). The goals it advances are worked out from its
-  tasks' parents. The free text `sprints.goal` stays as the sprint's summary.
+- **A task's parent, when it has one, is a goal** of its project's system
+  (`tasks.parent_goal_id`). A task may have none: loose work is legitimate (the
+  owner: "a task does not necessarily have to belong to a feature"). It is
+  still placed in the system by its files (§5). *(The owner's decision 2 said
+  every task has a parent goal or rule; this changes it, and awaits the owner.)*
+- **A sprint carries goals; it is not one.** A sprint may name its theme goal
+  (`sprints.goal_id`). The goals it advances are worked out from its tasks'
+  parents. The free text `sprints.goal` stays as the sprint's summary.
+- **A task closes as today:** its review judges its criteria, and its merge
+  follows the `merge_approval` policy, which can be automatic.
+- **A goal above tasks closes by a decision, and policy says who takes it**
+  (ADR-0014). It is checked when every task and goal under it is done. The
+  policy `goal_closing` says who judges its done condition against what merged:
+  `manager` (the default; the manager records its reasons under its name),
+  `auto` (closed as soon as everything under it is done), or `human`. A goal
+  judged not met stays open, with the reason, and the manager may propose the
+  missing task. A goal is dropped by the same decider, with a reason.
+- A goal open with no merge under it for a number of sprints (a project
+  setting) is shown as stale.
 
-### 4. Revisions and operations
+### 5. How the two sides meet
+
+**Declared: a change to the system.** A goal or a task may declare that it
+adds, changes or retires a capability or a rule (`intended_changes`: the goal
+or task, the operation, and the drafted fields).
+- Each intended change is a product decision, taken under `system_decisions`
+  (§8).
+- **A goal or task that declares a change is accepted only once every change
+  it declares is decided.** Work never starts on a change nobody decided. A
+  goal or task that declares none is accepted as today.
+- The change applies when its goal closes (for a task, at its merge), and the
+  revision names the goal: "changed by CLA-G4, Layouts honour load zones". A
+  goal dropped discards its changes, and says so.
+- A change that must be different once the work shows more is drafted again
+  and decided again.
+
+**Worked out: where work lands.** Work is placed in the system without anyone
+typing it:
+- a merged task lands on the capabilities and rules served by the files its
+  merge changed, through their functions;
+- a finding lands through its file (`findings.path`) in the same way, and so
+  does the task that fixes it, before its merge;
+- a goal lands where its tasks land, and where its declared changes point.
+
+A task that is neither merged nor from a finding is not placed yet: it is found
+by its goal, if it has one, or by its words.
+
+A finding may also name the rule it breaks, when it breaks one
+(`findings.breaks_rule_id`, set by whoever decides the finding).
+
+### 6. Defects and fixes
+
+- **A defect is the system not doing what it should:** a capability gives no
+  result or a wrong one (a dropdown that does not open, an endpoint that walks
+  an index wrongly), or a rule is broken (a sheet across a load zone). Most
+  defects break a capability, not a rule.
+- **A fix is a task of type `fix`,** usually accepted from a finding
+  (ADR-0045). Its parent:
+  - the goal of the task that let the defect in (`introduced_by`), if that goal
+    is still open: the goal is not really met, and it cannot close until the
+    fix merges;
+  - otherwise none.
+- **What a fix repaired** is where it lands (§5): the capabilities and rules
+  its files serve, and the rule its finding names, if any.
+- **The escape log is unchanged:** it asks for the missing check, a test or a
+  review criterion. A defect does not write a rule. When a defect shows a must
+  that nobody wrote and that matters to the system, anyone may propose the rule,
+  and it is decided like any other (§8). The fix does not wait for it. If the
+  rule is accepted, the escape's check can be listed among its checks.
+
+### 7. Revisions and operations
 
 - **Every change to a capability, rule or goal is a new revision,** with who,
-  when, why and, for a capability or rule, the goal that changed it if any.
+  when, why, and for a capability or rule the goal that changed it, if any.
 - **Rename** is a revision. The key stays.
 - **Merge** (several into one): the others become `merged`, pointing at the
-  survivor. Their rules, functions, goals and task parents move to the
-  survivor mechanically, and each move is recorded.
+  survivor. The rules scoped to them and the functions serving them move to the
+  survivor, and each move is recorded. History (revisions, declared changes,
+  findings that named them) keeps the old key, which points at the survivor.
 - **Split** (one into several): the old one becomes `split`, pointing at the
-  new ones. A dependent cannot be moved mechanically, because only a person
-  knows which of the new ones it serves. Each one is listed as **to
-  reassign** on the operation until someone does. The manager proposes the
-  assignments (ADR-0022) and a person confirms them. The system's page counts
-  operations with dependents left to reassign.
-- **Retire**: the record stays, with its history. Its rules retire with it.
-  Its functions and goals are listed to reassign, as for a split.
+  new ones. Its rules and functions cannot be moved mechanically, because only
+  a person knows which new one each serves. Each is listed as **to reassign**
+  on the operation. The manager proposes the assignments (ADR-0022) and a
+  person confirms them.
+- **Retire**: the record stays, with its history. The decision lists the rules
+  scoped to it, which retire with it, and its functions, for removal or
+  reassignment.
+- Operations are themselves intended changes: a goal that retires Client B's
+  stop risk declares the retirement, and it is decided like any other change.
 
-### 5. Who writes what
+### 8. Who writes what
 
 | Record | Proposes | Decides |
 |---|---|---|
-| Capability, rule, and their revisions and operations | agents, the manager, a person, and proposals drawn from sources (below) | the system's owner; the manager, if the system's policy `system_decisions = manager` allows (default `owner`) |
-| Goal | agents, the manager, intake | accepted as tasks are (acceptance is the permission, ADR-0028); its intended revisions are decided then, as capability and rule revisions; closed under `goal_closing` (§3) |
-| A task's parent | worked out (§6), or the manager | a person; the manager under the same policy as `triage` |
+| Capability, rule, their intended changes and operations | agents, the manager, a person, and proposals drawn from sources (below) | the system's owner; the manager, if the system's policy `system_decisions = manager` allows (default `owner`) |
+| Goal | agents, the manager, intake, a person | accepted as tasks are (`triage`, ADR-0028), once its declared changes are decided (§5); closed or dropped under `goal_closing` |
+| A task's parent | set at filing (filed under a goal; a fix, §6), or proposed by the manager; a task a developer files from inside its task proposes its own task's parent | a person; the manager under `triage` |
 | Function | agents, the manager | a person in the project, or the manager |
+| A finding's broken rule | the finding's reporter | whoever decides the finding (ADR-0045) |
 | Element (file) | nobody: it is what the repository holds | — |
 
 - **Agents propose and never decide** (decision 3). A role's proposal is a
@@ -211,39 +275,14 @@ covers are counted, not refused.
 - Until people land (stage 2), the system's owner is whoever operates
   Foreman, as for every gate today.
 
-### 6. Every task has a parent
+### 9. Two words that collide with Assay
 
-**A task is accepted only with a parent,** a goal or a rule (decision 2).
-Filing does not need one. Tasks accepted before this ADR's code keep none,
-and are listed as without a parent. The manager may propose parents for them.
-
-The parent is rarely typed by hand:
-- **A task filed under a goal** gets that goal. A task a developer files from
-  inside its task (`signal.task_created`) gets its own task's parent.
-- **A fix gets its parent from the escape log** (ADR-0045 §5), when the
-  finding is accepted as a task:
-  1. if the finding names the task that let the defect in (`introduced_by`)
-     and that task's parent goal is still open, the fix's parent is that goal;
-  2. otherwise, if the finding names the rule it breaks (a new field,
-     `findings.breaks_rule_id`), the fix's parent is that rule;
-  3. otherwise the rule was never written. The fix's parent is a rule proposal
-     drawn from the finding: the statement is the must that was broken, and the
-     escape's `missing_check` is its check. The system's owner decides the
-     proposal like any other rule. Until then, the fix waits in triage.
-- **Anything else:** the manager proposes a parent, and a person accepts or
-  changes it.
-
-A defect is a result that breaks a rule, often one nobody wrote. Step 3 is how
-the rule gets written, and with it the check the escape log asks for.
-
-### 7. Two words that collide with Assay
-
-- **"Finding" stays Foreman's word for something found wrong** (ADR-0045):
-  a result that breaks a rule, or an element that breaks one. Assay's finding is
-  something else: a dependent whose basis changed. In Foreman that is
-  **"the basis changed"**, the notice that a task's document changed (FOR-94),
-  extended to capabilities and rules. An Assay propagation finding that
-  reaches Foreman through intake is shown under that name, never as a finding.
+- **"Finding" stays Foreman's word for something found wrong** (ADR-0045).
+  Assay's finding is something else: a dependent whose basis changed. In
+  Foreman that is **"the basis changed"**, the notice that a task's document
+  changed (FOR-94), extended to capabilities and rules. An Assay propagation
+  finding that reaches Foreman through intake is shown under that name, never
+  as a finding.
 - **"Rests on" keeps its name, because it means the same in both:** what a
   thing is built on, so that it falls if its basis falls. Tasks, capabilities
   and rules rest on documents by path, heading and commit. With an Assay base
@@ -254,99 +293,114 @@ the rule gets written, and with it the check the escape log asks for.
   `docs/sprints/backlog.md`, the archive files it wrote, `CHANGELOG.md`, the
   ADR index below its marker line, and any summary an agent generated.
 
-### 8. What Foreman works out from its own records
+### 10. What Foreman works out from its own records
 
 These are queries over records Foreman keeps. They are never declared and
 never stored as truth. Any index they use can be rebuilt from the records.
 
 - **A file's history:** the merges that changed it, newest first, each with
-  its task, sprint, the task's parent, its verdict and its findings. The file
+  its task, the task's goal, its sprint, its verdict and its findings. The file
   list comes from the `engine.merge` event. When a merge lists fewer files than
   `files_total`, or lists none (older merges, Assay's 17), it comes from git:
   the diff between `target_before` and the merge commit. Renames follow git's
   rename detection, which is a similarity threshold and is shown as such.
+- **A capability's or rule's history:** its revisions with the goals that made
+  them, the merges that landed on it (§5), the findings that landed on it or
+  named it, across every project of the system.
 - **Defects per file:** findings by `findings.path`, and escapes by the files
   their `introduced_by` task's merge changed.
 - **What changes together:** pairs of files, path groups or functions changed
   by the same merges. Foreman's generated files and merges of more than 30
   files are left out, and a pair is shown from 5 shared merges up (code-maat's
   defaults). Both numbers are project settings.
-- **What a capability or rule spans:** the files its functions name, and the
-  merges under its goals, across every project of the system.
-- **The guards on what people declare,** as counts: files no function covers;
-  capabilities with no merge under them for a number of sprints; open goals
-  without a merge; tasks without a parent; split operations with dependents left
-  to reassign.
+- **Counts that show where the declared side is thin:** files no function
+  covers; capabilities with no merge landing on them for a number of sprints;
+  open goals without a merge; splits with dependents left to reassign; tasks
+  without a goal, by the capability they land on (when one capability gathers
+  many, the manager may propose a goal for them).
 
-### 9. What the central server's schema must take
+### 11. What the central server's schema must take
 
 This ADR is an input to the central server's schema ADR. That schema must
 hold:
 - **the system,** above the project, with the project's `system_id`; the
-  system's capabilities, rules, goals and functions, with their revisions and
-  operations;
+  system's capabilities, rules, functions and goals, with their revisions,
+  intended changes and operations;
 - **keys per system** for capabilities, rules and goals, and per project for
   tasks and findings, as today;
 - **a goal whose tasks are in several projects,** possibly on several
-  machines: the goal's state and its "every task done" proposal read every
-  project of the system;
+  machines: its "everything under it is done" check reads every project of the
+  system;
 - **people on the system:** the owner who decides capabilities and rules is
   the system's. Whether a project can also have members of its own is for the
   people ADR (stage 2);
 - **groups, apart from systems:** a container for people and permissions, as
-  GitHub's and GitLab's are, which may hold several systems. A group in
-  Foreman can then match a GitLab group without changing what a capability
-  belongs to;
+  GitHub's and GitLab's are, which may hold several systems. A group in Foreman
+  can then match a GitLab group without changing what a capability belongs to;
 - **the history queries across a system's projects,** so a capability's page
   can show merges from the plugin, the API and the optimizer together.
 
-### 10. Left open
+### 12. Left open
 
 - **The user-facing words:** whether Foreman's "project" is shown as
-  "repository" and the system as "project", as the owner names Client A. This is
-  for the owner, with the central server's ADR and before the design pass.
-- **Groups:** what a group holds, whether groups nest, and how people's roles
-  on a group reach its systems and projects. For the central server's and the
-  people ADRs.
-- **Sprints across projects:** a sprint stays in one project. Whether a
-  system can run one sprint across its repositories is for the central server
+  "repository" and the system as "project", as the owner names Client A. For the
+  owner, with the central server's ADR and before the design pass.
+- **Groups:** what a group holds, whether groups nest, how people's roles on a
+  group reach its systems and projects, and whether a goal across systems
+  belongs to a group. For the central server's and the people ADRs.
+- **A system using another:** how Client A records that it uses a shared library
+  that is a system of its own.
+- **Sprints across projects:** a sprint stays in one project
   (`docs/directions/several-tasks-at-once.md`,
   `docs/directions/dependencies-across-sprints.md`).
 - **Entry points** (pages, API endpoints, CLI and CAD commands) as elements,
   if file level ever proves too coarse (decision 4).
+- **An undeclared change to what an actor gets.** A task that changes a
+  capability's behaviour without declaring it is caught only by its review.
+  Whether the reviewer checks a task's behaviour against its declared changes
+  is for the method's roles (ADR-0040, ADR-0041).
 - **The pages:** a design pass first (FOR-166,
   `docs/directions/the-views-as-one-system.md`).
 - **The Assay adapter:** after Assay's S4 (`docs/directions/assay-and-foreman.md`).
 - **Mails and transcripts** have no route into Foreman yet, apart from intake.
   The gate is decided here; the readers are not.
 
+## Awaiting the owner's word (2026-12-03)
+
+1. **Decision 2 changes** from "every task has a parent goal or rule" to: a
+   task is a goal; its parent, when it has one, is a goal; a sprint carries
+   goals; every task is placed in the system by the files it changes (§4, §5).
+2. **The model drops two lines** of the direction: "a rule is a standing
+   goal" and "a defect is a result that breaks a rule" (§1, §6).
+3. **A repository two systems use is a system of its own** (§2).
+4. **A goal stays within one system** (§2).
+
 ## Build order
 
-1. **What Foreman works out (§8):** file history, defects per file, what
-   changes together, and the git fallback for long or missing file lists. No
-   new records. It can land at any time and is useful on its own. A CLI read
-   and an API read come first; pages wait for FOR-166.
-2. **Refuse generated copies as a basis (§7).** Small, and it can land at any
-   time.
-3. **The system, capabilities, rules and their operations, and the
-   proposals,** in the schema the central server's ADR settles, so the tables
-   are made once.
-4. **Goals and a task's parent,** with the escape-log rules (§6) and
-   acceptance needing a parent.
-5. **Functions,** and the guards' counts.
+1. **What Foreman works out from files and findings (§10):** file history,
+   defects per file, what changes together, and the git fallback for long or
+   missing file lists. No new records. It can land at any time; a CLI read and
+   an API read first, pages after FOR-166.
+2. **Refuse generated copies as a basis (§9).** Small, at any time.
+3. **The system, capabilities, rules, operations and the proposals,** in the
+   schema the central server's ADR settles, so the tables are made once.
+4. **Goals, a task's parent, intended changes** with the acceptance rule of
+   §5, `goal_closing`, and the fix's parent (§6).
+5. **Functions,** the placement of §5, and the counts of §10.
 6. **The gate for proposals drawn from sources,** with the first source.
 
 ## Consequences
 
-- The past can be read by what it is for (capability and rule), by where it is
-  (file and path group) and by intent (goal), not only by sprint.
-- Maintenance needs no bucket. A fix sits under the rule it restores. A
-  dependency bump sits under the goal or rule a person gives it, and the files
-  it touched show it in their history.
-- Every new task carries one more field, but the field is usually filled
-  without anyone typing it.
-- The declared layer can decay, as capability maps do. It is kept to names,
-  statements and links. Everything else is worked out, and every gap is a
-  visible count.
-- A system of one project, the common case, costs one row and changes
-  nothing a user sees until it gets a second project.
+- The past can be read three ways: by what it serves (capability and rule), by
+  where it is (file and path group), and by intent (goal). The sprint is only
+  when.
+- Every merged task and every finding is placed in the system, loose work
+  included, without anyone typing it. Only work that belongs to a bigger
+  intention gets a goal.
+- The system's description changes only by decisions, each naming the goal that
+  made it. Fixes and refactors change the code and never the description.
+- The declared side can decay, as capability maps do. It is kept to names,
+  statements and links; everything else is worked out, and every thin spot is
+  a visible count.
+- A system of one project, the common case, costs one row and changes nothing
+  a user sees until it gets a second project.
