@@ -146,6 +146,29 @@ Worked examples:
 
 The earlier question, whether a backlog task can be marked done, is superseded. A task is classified by its parent goal or rule, not by its sprint.
 
+## On the ADR's draft (owner, 2026-12-03)
+
+The draft named the level above the repository "product":
+
+> "Instead of product, perhaps we can call it group, like github and gitlab do?
+> Just a thought. Mostly because I am not sure if everything that will be
+> developed with foreman will be products, which somewhat implies selling it."
+
+Claude proposed "system" (the repositories an actor's requests cross; a
+capability is already "a request an actor can make of the system"), and
+"group" for people and permissions on the central server:
+
+> "Good, system is okay. About goal closing: I am okay by it being closed by a
+> decision, but i disagree about that decision being taken always by a person.
+> If that is the case every task will essentially require human interaction,
+> since basically all tasks are goals."
+
+- **The level above the repository is a system.** A group is a container for
+  people and permissions, left to the central server.
+- **A goal closes by a decision, and policy says who takes it.** A task closes
+  as today, by its review and merge. A goal above tasks closes under the
+  policy `goal_closing` (the manager by default, or automatic, or a person).
+
 ## Claude's notes for the ADR (2026-12-02)
 
 - **A capability spans repositories.** Client A's load zones touch the DesktopApp plugin, the API and the optimizer. Client B's prescription touches the backend and the frontend. Each repository is a Foreman project today, so this needs a level above the repository, which the central server needs too. That is why the ADR comes before the central server's schema.
