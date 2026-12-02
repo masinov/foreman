@@ -1,10 +1,10 @@
 # ADR-XXXX: A System Is Capabilities And Rules That Its Files Serve, And The Work Is A Tree Of Goals
 
-- **Status:** proposed (Claude's draft for the owner to correct, 2026-12-02,
-  revised 2026-12-03; the model and decisions 1 to 6 are the owner's, the
-  records below are Claude's; corrected with the owner on 2026-12-03: a
-  task's parent is a goal, a defect does not write a rule, and one system uses
-  another through its records)
+- **Status:** accepted (owner, 2026-12-03: "1, 2 and 3: Ok."; the model and
+  its decisions are the owner's, the records are Claude's; corrected with the
+  owner on 2026-12-03: a task's parent is a goal, a defect does not write a
+  rule, one system uses another through its records, and changes nobody
+  declared are found by the sprint's review)
 - **Date:** 2026-12-02
 - **Direction:** `docs/directions/what-a-project-consists-of.md`
 - **Survey:** `docs/proposals/2026-12-02-what-a-project-consists-of-survey.md`

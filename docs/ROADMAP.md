@@ -212,7 +212,7 @@ existing tools come before each marked phase, and stage 6 is the largest.
   `docs/directions/what-a-project-consists-of.md`) gets its ADR before the
   central server's schema, because a capability spans repositories and the
   server needs a level above the repository. Its pages wait for a design
-  pass and come after the central-server work. The ADR, proposed:
+  pass and come after the central-server work. The ADR, accepted 2026-12-03:
   `docs/adr/new-what-a-project-consists-of.md` (a system above the project;
   its §9 is an input to the central server's schema).
 - **Decided on 2026-12-02 (owner), for the central server's survey:** work run
