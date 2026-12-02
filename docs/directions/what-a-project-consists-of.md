@@ -124,6 +124,8 @@ Worked examples:
 
 ### What we intend: goals
 
+*Corrected on 2026-12-03 (the decisions below): a rule is not a goal, a defect does not write a rule, and a task's parent, when it has one, is a goal.*
+
 - **Goals form one tree, of any depth.** There are no fixed levels such as epic or story (KAOS refinement).
 - **A task is a leaf goal.** Its title is the statement, its acceptance criteria the done condition, and its role the agent.
 - **A sprint carries a goal; it is not one.** When a sprint has a theme, its title becomes a goal with a done condition. A mixed sprint lists the goals it advances.
@@ -138,7 +140,7 @@ Worked examples:
 ## The decisions (owner, 2026-12-02)
 
 1. **The words:** capability, rule, element, function, and feature as the name of a change. These are the meanings above.
-2. **Every task has a parent** goal or rule. A task is itself a goal, and the sprint carries a goal.
+2. **Every task has a parent** goal or rule. A task is itself a goal, and the sprint carries a goal. *(Revised 2026-12-03, below: a task's parent, when it has one, is a goal.)*
 3. **Capabilities and rules are product decisions,** taken by the project's owner, or by its manager under the owner's policy. Agents propose. A rename, split or merge is a recorded operation. They may also be drawn autonomously from the project's sources (documentation, mails, transcripts). That is a gate, closed by default, and the project's owner decides. For a project with an Assay base, such proposals come from Assay's commitments.
 4. **No separate areas.** Path groups stay as they are: named sets of file patterns, used for routing (`changed:<group>`). Navigation uses the directory tree and the path groups a project names. A function links any set of files (a file, a directory or a path group) to a capability or a rule. Entry points (pages, API endpoints, CLI and CAD commands) are the next granularity if one is ever needed, ahead of functions or classes.
 5. **Qualities are rules,** not capabilities.
@@ -163,8 +165,9 @@ capability is already "a request an actor can make of the system"), and
 > If that is the case every task will essentially require human interaction,
 > since basically all tasks are goals."
 
-- **The level above the repository is a system.** A group is a container for
-  people and permissions, left to the central server.
+- **The level above the repository is a system.** (Claude also proposed
+  "group" for people and permissions; the owner had meant grouping, linking
+  things together, which is settled below as one system using another.)
 - **A goal closes by a decision, and policy says who takes it.** A task closes
   as today, by its review and merge. A goal above tasks closes under the
   policy `goal_closing` (the manager by default, or automatic, or a person).
@@ -187,8 +190,7 @@ On "a fix always says which rule it restores":
 > there, but because you tend to leap to a conclusion too fast i want you to
 > actually sit carefully and think whether you have everything tied."
 
-**Claude's correction, awaiting the owner's word** (the ADR's draft follows it;
-the decisions above stand until the owner answers):
+**Claude's correction** (the ADR follows it):
 1. Decision 2 becomes: a task is a goal; its parent, when it has one, is a
    goal; a sprint carries goals; every task is placed in the system by the
    files it changes, through their functions.
@@ -198,6 +200,40 @@ the decisions above stand until the owner answers):
    not write a rule.
 3. A repository that two systems use is a system of its own.
 4. A goal stays within one system.
+
+On points 3 and 4:
+
+> "I don't quite get how you propose to manage this. I am not opposed in
+> principle, in fact I can see applications for it, for instance we spoke (not
+> going to implement it, but we talked about it) about a common login system
+> for all the internal projects. Would make sense that it could be included as
+> part of other complex systems so that it could be developed in parallel to
+> other components maybe to ensure compatibility. That is an application I
+> see. But how would the grouping work?"
+
+Claude: the grouping is a link, not a container. The common login is a system
+of its own, with its own owner. A record of Client A rests on a record of the
+login system (the rule "every layout request comes from a signed-in designer"
+rests on the capability "verify an identity"), so a change to the login
+system's record tells every system resting on it ("the basis changed"). A goal
+belongs to one system, and its tasks may be in projects of the systems it uses;
+each decision stays with the owner of what it changes.
+
+> "Good. I agree with you. Just to clarify when i mentioned groups i meant the
+> act of grouping or linking things together, not groups of people or anything
+> of the sort. But yes, agreed."
+
+**Decided (owner, 2026-12-03), revising decision 2 and the model above:**
+1. A task is a goal. Its parent, when it has one, is a goal. A sprint carries
+   goals. Every task is placed in the system by the files it changes, through
+   their functions.
+2. A rule is not a goal, and a defect does not write a rule. A defect is the
+   system not doing what it should: most break a capability (no result, or a
+   wrong one), some break a rule.
+3. A repository that several systems use is a system of its own. One system
+   uses another by resting its capabilities and rules on the other's.
+4. A goal belongs to one system. Its tasks may be in its own system's projects
+   and in projects of the systems it uses.
 
 ## Claude's notes for the ADR (2026-12-02)
 

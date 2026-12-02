@@ -2,8 +2,9 @@
 
 - **Status:** proposed (Claude's draft for the owner to correct, 2026-12-02,
   revised 2026-12-03; the model and decisions 1 to 6 are the owner's, the
-  records below are Claude's; four points await the owner's word, listed at
-  the end)
+  records below are Claude's; corrected with the owner on 2026-12-03: a
+  task's parent is a goal, a defect does not write a rule, and one system uses
+  another through its records)
 - **Date:** 2026-12-02
 - **Direction:** `docs/directions/what-a-project-consists-of.md`
 - **Survey:** `docs/proposals/2026-12-02-what-a-project-consists-of-survey.md`
@@ -84,27 +85,50 @@ the Foreman project:
   A system may have one project or several. A project made by `foreman init`
   gets a system of its own, with the same name and key prefix, unless it is
   added to an existing one. Existing projects get one each, by migration.
-- **A repository that two systems use is a system of its own,** whose actor
-  is the other system: a shared optimizer library offers "solve this model,
-  get a solution". How one system records that it uses another is left open
-  (§12). *(Awaits the owner.)*
+- **A repository that several systems use is a system of its own,** with its
+  own owner: a common login offers "an internal app asks who the user is and
+  gets a verified identity". If it belonged to one of them, a change to sign-in
+  would have no clear decider. The others use it through their records (§2a).
 - **Capabilities, rules and goals belong to the system.** Tasks, sprints,
   findings, merges, path groups and files stay with the project, because they
   belong to one repository.
-- **A goal stays within one system.** Its tasks may be in several of the
-  system's projects: Client A's load zones has tasks in the plugin, the API and
-  the optimizer. A goal across systems waits for groups (§12). *(Awaits the
-  owner.)*
+- **A goal belongs to one system.** Its tasks may be in that system's projects
+  (Client A's load zones has tasks in the plugin, the API and the optimizer) and
+  in projects of the systems it uses (§2a).
 
 The words stay as they are for now: Foreman's "project" is one repository and
 its work, and "system" is the level above. Client A and Client B are systems of
 three and two projects. Whether the user-facing words change (the owner calls
 Client A a project) is left open (§12).
 
-**A system is not a group.** A group, as GitHub and GitLab use the word, is a
-container for people and permissions: it holds whatever is put in it, and one
-group may hold several systems. Foreman will need groups on the central server
-(§11). They are not what capabilities belong to.
+### 2a. One system uses another through its records
+
+**A capability or rule of one system may rest on a capability or rule of
+another** (§9). Client A's rule "every layout request comes from a signed-in
+designer" rests on the login system's capability "verify an identity".
+- **The two stay compatible while each is developed on its own.** When the
+  used record is revised, every record resting on it gets "the basis changed"
+  (§9).
+- **The used system shows, for each capability and rule, the systems that
+  rest on it,** so its owner sees whom a change reaches before deciding it.
+- **"Client A uses the login system" is worked out from these links,** never
+  stored.
+- **A new link is decided by both owners:** the one whose record rests on the
+  other, and the one whose record is now depended on.
+
+**A goal may have tasks in the projects of systems it uses.** A goal
+"Designers sign in with the common login" (Client A) has a task in the login
+repository (register Client A as a client), one in Client A's API (verify tokens)
+and one in its plugin (the sign-in flow).
+- **Each decision stays with the owner of what it changes:** a task lives in
+  its project and is accepted under that project's `triage`; a change it
+  declares to the login system's capabilities or rules is decided by that
+  system's owner; the goal, and whether it is met, are Client A's.
+- **The test:** a goal's tasks are in its own system's projects or in projects
+  of a system it uses. A goal that starts the use declares the new link as one
+  of its changes (§5).
+- **The used system shows such a task as work for the other system,** beside
+  its own goals.
 
 ### 3. The system's records
 
@@ -161,11 +185,11 @@ current state is the latest.
 | `done_when` | the done condition |
 | `state` | `open`, `met`, `dropped`, with who, when and why |
 
-- **A task's parent, when it has one, is a goal** of its project's system
-  (`tasks.parent_goal_id`). A task may have none: loose work is legitimate (the
-  owner: "a task does not necessarily have to belong to a feature"). It is
-  still placed in the system by its files (§5). *(The owner's decision 2 said
-  every task has a parent goal or rule; this changes it, and awaits the owner.)*
+- **A task's parent, when it has one, is a goal** of its project's system or
+  of a system that uses it (§2a) (`tasks.parent_goal_id`). A task may have
+  none: loose work is legitimate (the owner: "a task does not necessarily have
+  to belong to a feature"). It is still placed in the system by its files (§5).
+  This revises the owner's decision 2 (owner, 2026-12-03).
 - **A sprint carries goals; it is not one.** A sprint may name its theme goal
   (`sprints.goal_id`). The goals it advances are worked out from its tasks'
   parents. The free text `sprints.goal` stays as the sprint's summary.
@@ -285,8 +309,10 @@ A finding may also name the rule it breaks, when it breaks one
   as a finding.
 - **"Rests on" keeps its name, because it means the same in both:** what a
   thing is built on, so that it falls if its basis falls. Tasks, capabilities
-  and rules rest on documents by path, heading and commit. With an Assay base
-  they rest on commitments by id and snapshot. Sent to Assay at merge, a task's
+  and rules rest on documents by path, heading and commit. Capabilities and
+  rules may also rest on another system's capability or rule, by key and
+  revision (§2a). With an Assay base they rest on commitments by id and
+  snapshot. Sent to Assay at merge, a task's
   entries are bindings without a role.
 - **A generated copy is never a basis** (Assay: no digests). "Rests on"
   refuses the files Foreman writes: `docs/STATUS.md`, `docs/sprints/current.md`,
@@ -331,12 +357,11 @@ hold:
 - **a goal whose tasks are in several projects,** possibly on several
   machines: its "everything under it is done" check reads every project of the
   system;
-- **people on the system:** the owner who decides capabilities and rules is
-  the system's. Whether a project can also have members of its own is for the
-  people ADR (stage 2);
-- **groups, apart from systems:** a container for people and permissions, as
-  GitHub's and GitLab's are, which may hold several systems. A group in Foreman
-  can then match a GitLab group without changing what a capability belongs to;
+- **records resting on another system's records, and goals with tasks in
+  projects of the systems they use** (§2a), possibly on several machines;
+- **an owner per system,** who decides its capabilities and rules. Who else
+  belongs to a system or a project, and what they may do, is for the people
+  ADR (stage 2);
 - **the history queries across a system's projects,** so a capability's page
   can show merges from the plugin, the API and the optimizer together.
 
@@ -345,11 +370,8 @@ hold:
 - **The user-facing words:** whether Foreman's "project" is shown as
   "repository" and the system as "project", as the owner names Client A. For the
   owner, with the central server's ADR and before the design pass.
-- **Groups:** what a group holds, whether groups nest, how people's roles on a
-  group reach its systems and projects, and whether a goal across systems
-  belongs to a group. For the central server's and the people ADRs.
-- **A system using another:** how Client A records that it uses a shared library
-  that is a system of its own.
+- **Work across systems where none uses another,** such as "upgrade Python in
+  every repository": one goal per system for now.
 - **Sprints across projects:** a sprint stays in one project
   (`docs/directions/several-tasks-at-once.md`,
   `docs/directions/dependencies-across-sprints.md`).
@@ -364,16 +386,6 @@ hold:
 - **The Assay adapter:** after Assay's S4 (`docs/directions/assay-and-foreman.md`).
 - **Mails and transcripts** have no route into Foreman yet, apart from intake.
   The gate is decided here; the readers are not.
-
-## Awaiting the owner's word (2026-12-03)
-
-1. **Decision 2 changes** from "every task has a parent goal or rule" to: a
-   task is a goal; its parent, when it has one, is a goal; a sprint carries
-   goals; every task is placed in the system by the files it changes (§4, §5).
-2. **The model drops two lines** of the direction: "a rule is a standing
-   goal" and "a defect is a result that breaks a rule" (§1, §6).
-3. **A repository two systems use is a system of its own** (§2).
-4. **A goal stays within one system** (§2).
 
 ## Build order
 
