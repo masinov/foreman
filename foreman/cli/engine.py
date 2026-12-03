@@ -24,7 +24,7 @@ from ..notifications.delivery import (
 )
 from ..runner.process import EngineShutdown, install_shutdown_handlers
 from ..services import Services
-from ..store import ForemanStore, SchemaVersionError
+from ..store import ForemanStore, SchemaVersionError, database_folder, redacted_address
 from .common import (
     read_or_print,
     DB_OPTION_NOTE,
@@ -130,7 +130,7 @@ def handle_run(args: argparse.Namespace) -> int:
 
     print_lines(
         "Run",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Project: {project.id} | {project.name}",
         (f"Scope: task {args.task}" if args.task is not None else "Scope: project"),
         (
@@ -185,7 +185,10 @@ def _log_schema_refusal(db_path, project_id: str, message: str) -> None:
         with ForemanStore(db_path) as store:
             log_path = serve_log_path(store.get_project(project_id))
     except Exception:  # noqa: BLE001 - the schema may not be readable
-        log_path = Path(db_path).parent / DEFAULT_CONTEXT_DIR / SERVE_LOG_NAME
+        # A database that is not a file has no folder beside it; a path made
+        # from its address would be made from its login.
+        folder = database_folder(str(db_path)) or Path.cwd()
+        log_path = folder / DEFAULT_CONTEXT_DIR / SERVE_LOG_NAME
     try:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).isoformat()
@@ -388,7 +391,7 @@ def handle_engine_command(args: argparse.Namespace) -> int:
 
     lines = [
         f"Queued engine command: {command.command}",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Project: {project.id} | {project.name}",
         f"Command id: {command.id}",
         f"Requested by: {command.requested_by}",

@@ -7,7 +7,7 @@ import sys
 
 from ..mutations import MutationError
 from ..services import Services
-from ..store import ForemanStore
+from ..store import ForemanStore, redacted_address
 from .common import (
     read_or_print,
     DB_OPTION_NOTE,
@@ -47,7 +47,7 @@ def handle_sprint_add(args: argparse.Namespace) -> int:
 
     print_lines(
         "Created sprint",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Project: {project.id} | {project.name}",
         f"Sprint: {sprint.id} | {sprint.title}",
         f"Goal: {sprint.goal or 'n/a'}",
@@ -79,7 +79,7 @@ def handle_sprint_activate(args: argparse.Namespace) -> int:
 
     print_lines(
         "Activated sprint",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Project: {sprint.project_id} | {project.name if project is not None else 'unknown'}",
         f"Sprint: {sprint.id} | {sprint.title}",
         f"Status: {sprint.status}",
@@ -139,7 +139,7 @@ def handle_sprint_complete(args: argparse.Namespace) -> int:
 
     lines = [
         "Completed sprint",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Project: {sprint.project_id} | {project.name if project is not None else 'unknown'}",
         f"Sprint: {sprint.id} | {sprint.title}",
         f"Status: {sprint.status}",

@@ -39,9 +39,11 @@ class RecordingSpawner:
     def __init__(self, pid: int = 4242) -> None:
         self.pid = pid
         self.calls: list[tuple[tuple[str, ...], str]] = []
+        self.envs: list[dict[str, str] | None] = []
 
-    def __call__(self, command, log_path) -> ServeSpawn:
+    def __call__(self, command, log_path, env=None) -> ServeSpawn:
         self.calls.append((tuple(command), str(log_path)))
+        self.envs.append(env)
         return ServeSpawn(pid=self.pid, command=tuple(command), log_path=str(log_path))
 
 
