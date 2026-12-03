@@ -4,8 +4,11 @@ Runs on SQLite and on Postgres (the ``store`` fixture). On Postgres the copy is
 a database and a role of its own in a Postgres container Foreman starts (never
 the server the store is on), dropped with the step. The Postgres cases need a
 container runtime with the image. CI has Docker and pulls the image, so there they
-run, and a missing runtime fails (``FOREMAN_REQUIRE_POSTGRES``) instead of skipping:
-a skipped copy test would be a copy path nobody runs (FOR-F22).
+run, and a missing runtime fails (``CI``, or ``FOREMAN_REQUIRE_CONTAINER_RUNTIME``)
+instead of skipping: a skipped copy test would be a copy path nobody runs (FOR-F22).
+``FOREMAN_REQUIRE_POSTGRES`` does not decide it: Foreman sets it for every step of a
+project with ``agent_test_postgres``, and a review's sandbox cannot reach Docker, so
+there the copy tests skip (FOR-F75).
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -45,6 +49,14 @@ def _runtime_with_the_image() -> str | None:
 
 
 RUNTIME = _runtime_with_the_image()
+REQUIRE_RUNTIME_ENV = "FOREMAN_REQUIRE_CONTAINER_RUNTIME"
+
+
+def runtime_is_required(environ=os.environ) -> bool:
+    """Whether a missing container runtime fails the copy tests: in CI, or when asked for by a variable of its own."""
+
+    asked = environ.get(REQUIRE_RUNTIME_ENV, "").strip().lower() in ("1", "true", "yes")
+    return asked or bool(environ.get("CI"))
 
 
 @pytest.fixture(scope="module")
@@ -53,7 +65,7 @@ def shared():
 
     if RUNTIME is None:
         reason = f"no container runtime with the image {IMAGE}"
-        if os.environ.get("FOREMAN_REQUIRE_POSTGRES", "").strip().lower() in ("1", "true", "yes") or os.environ.get("CI"):
+        if runtime_is_required():
             pytest.fail(f"{reason}: CI runs the Postgres copy paths and must not skip them (FOR-F22)")
         pytest.skip(reason)
     base = Path(tempfile.mkdtemp(prefix="fs-"))
@@ -369,13 +381,13 @@ def test_the_copy_is_one_snapshot_whatever_the_engine_writes_while_it_reads(
     fill(store)
     real, written = module._columns, []
 
-    def columns(connection, table):
+    def columns(connection, table, *schema):
         # The first read of ``tasks`` is the source's, after ``sprints`` was read from it.
         if table == "tasks" and not written:
             written.append(True)
             store.save_sprint(Sprint(id="s-new", project_id="mine", title="New", status="completed"))
             store.save_task(Task(id="t-new", sprint_id="s-new", project_id="mine", title="New"))
-        return real(connection, table)
+        return real(connection, table, *schema)
 
     with mock.patch.object(module, "_columns", columns):
         copy = copy_of(store, "mine", tmp_path / ".review", factory)
@@ -427,13 +439,13 @@ def test_a_write_to_the_live_database_from_the_copy_is_refused(
     refused: list[str] = []
     real = module._columns
 
-    def columns(connection, table):
+    def columns(connection, table, *schema):
         if not refused and table == "tasks":
             try:
                 connection.execute("UPDATE schema_migrations SET version = version")
             except Exception as error:  # noqa: BLE001
                 refused.append(str(error))
-        return real(connection, table)
+        return real(connection, table, *schema)
 
     with mock.patch.object(module, "_columns", columns):
         copy = copy_of(store, "mine", tmp_path / ".review", factory)
@@ -458,8 +470,8 @@ def _roles(container: PostgresContainer) -> list[str]:
         return [r[0] for r in connection.execute("SELECT rolname FROM pg_roles WHERE rolname LIKE 'fm\\_%'").fetchall()]
 
 
-def test_a_failed_copy_is_reported_to_the_reviewer(store: ForemanStore, tmp_path: Path, caplog) -> None:
-    """No container to make it in: the review is told in a file and the log, not left to run silently."""
+def test_a_failed_copy_is_reported_in_a_file(store: ForemanStore, tmp_path: Path) -> None:
+    """No container to make it in: the review is told in a file, not left to run silently."""
 
     if not is_database_address(store.location):
         pytest.skip("Postgres only")
@@ -468,10 +480,8 @@ def test_a_failed_copy_is_reported_to_the_reviewer(store: ForemanStore, tmp_path
     def no_container():
         raise PostgresContainerError("neither docker nor podman")
 
-    with caplog.at_level("WARNING"):
-        assert copy_of(store, "mine", tmp_path / ".review", no_container) is None
+    assert copy_of(store, "mine", tmp_path / ".review", no_container) is None
     assert "neither docker nor podman" in (tmp_path / ".review" / "copy-failed.txt").read_text()
-    assert "could not be made" in caplog.text
 
 
 def test_a_copy_that_fails_midway_leaves_nothing_and_says_so(store: ForemanStore, tmp_path: Path, factory) -> None:
@@ -588,3 +598,218 @@ def test_the_sandbox_can_read_the_copys_socket_directory_and_nothing_else_new() 
     given = _with_socket_dir(policy, Path("/s"))
     assert given.allow_unix_sockets and Path("/s") in given.read_paths
     assert replace(given, allow_unix_sockets=policy.allow_unix_sockets, read_paths=policy.read_paths) == policy
+
+
+# --- FOR-F75: a step with a Postgres but no container runtime ---
+
+
+def test_only_ci_or_a_variable_of_its_own_requires_the_container_runtime() -> None:
+    assert runtime_is_required({"CI": "true"})
+    assert runtime_is_required({REQUIRE_RUNTIME_ENV: "1"})
+    # Foreman sets this for every step of a project with a Postgres, whose sandbox cannot reach Docker.
+    assert not runtime_is_required({"FOREMAN_REQUIRE_POSTGRES": "1"})
+    assert not runtime_is_required({})
+
+
+def test_a_review_step_with_a_postgres_but_no_container_runtime_passes_the_copy_tests(tmp_path: Path) -> None:
+    """What a review sandbox is: ``FOREMAN_REQUIRE_POSTGRES=1``, a Postgres address, and no Docker to reach."""
+
+    from postgres_support import ADMIN_URL_ENV, admin_address
+
+    if admin_address() is None:
+        pytest.skip("needs a Postgres address: the case is a Postgres run without a container runtime")
+    environment = {k: v for k, v in os.environ.items() if k not in ("CI", REQUIRE_RUNTIME_ENV)}
+    environment.update({
+        "DOCKER_HOST": f"unix://{tmp_path}/no-such.sock", "FOREMAN_REQUIRE_POSTGRES": "1",
+        "PATH": "/usr/bin:/bin" if shutil.which("podman") is None else environment.get("PATH", ""),
+    })
+    environment.pop("CONTAINER_HOST", None)
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", str(Path(__file__)), "-q", "-n", "0", "-p", "no:cacheprovider",
+         "-k", "not passes_the_copy_tests", "--no-header"],
+        capture_output=True, text=True, env=environment, stdin=subprocess.DEVNULL, timeout=600,
+        cwd=Path(__file__).resolve().parent.parent,
+    )
+    assert done.returncode == 0, done.stdout[-1500:]
+    assert " error" not in done.stdout.splitlines()[-1], done.stdout[-500:]
+    assert ADMIN_URL_ENV  # the variable the run was given
+
+
+# --- FOR-F76: a failed copy is told to the reviewer ---
+
+
+def _sandboxed_step(tmp_path: Path, store, *, after_copy):
+    """A sandboxed step with the copy made by ``after_copy``; returns what the step's executor was given."""
+
+    box_path = tmp_path / "box"
+    box_path.mkdir(exist_ok=True)
+    seen: dict[str, object] = {}
+
+    @contextmanager
+    def sandbox(_task):
+        yield _Box(box_path)
+
+    def execute_in(**kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace()
+
+    runner = AgentStepRunner(
+        agent_executor=None, agent_runners={}, leases=mock.Mock(), records=SimpleNamespace(store=store),
+        runner_sleep=None, utc_now=mock.Mock(), heartbeat_seconds=1.0, poll_commands=mock.Mock(),
+    )
+    swept: list[int] = []
+    runner.sweep_stale_postgres = lambda: swept.append(1) or 0
+    project = Project(id="mine", name="mine", repo_path=str(tmp_path), workflow_id="development")
+    task = Task(id="t-mine", sprint_id="s-mine", project_id="mine", title="T")
+    with mock.patch("foreman.engine.agent_step.WorktreeManager") as manager, mock.patch(
+        "foreman.engine.agent_step.resolve_project_settings",
+        return_value=SimpleNamespace(sandbox_database_copy=True),
+    ), mock.patch.object(runner, "_execute_in", side_effect=execute_in), mock.patch(
+        "foreman.engine.agent_step.make_review_copy", side_effect=after_copy
+    ):
+        manager.return_value.sandbox = sandbox
+        runner._execute_sandboxed(
+            role=mock.Mock(), project=project, task=task, workflow_step="review", prompt="Review it.",
+            session_id=None, carried_output=None, model=None, event_recorder=None, fallback_prompt="Whole prompt.",
+        )
+    seen["swept"] = swept
+    return seen
+
+
+def test_a_reviewer_whose_copy_failed_is_told_so_in_its_prompt(store: ForemanStore, tmp_path: Path) -> None:
+    from foreman.store.review_copy import _report_failure
+
+    def failing_copy(_store, _project, directory, **_kwargs):
+        directory.mkdir(parents=True, exist_ok=True)
+        _report_failure(directory, PostgresContainerError("neither docker nor podman"))
+        return None
+
+    seen = _sandboxed_step(tmp_path, store, after_copy=failing_copy)
+    for prompt in (seen["prompt"], seen["fallback_prompt"]):
+        assert "could not be made" in prompt and "neither docker nor podman" in prompt
+    assert seen["prompt"].startswith("Review it.")
+    assert seen["fallback_prompt"].startswith("Whole prompt.")
+
+
+def test_a_reviewer_whose_copy_was_made_is_told_nothing_of_it(store: ForemanStore, tmp_path: Path) -> None:
+    seen = _sandboxed_step(
+        tmp_path, store, after_copy=lambda *_a, **_k: SimpleNamespace(socket_dir=None, drop=lambda: None)
+    )
+    assert seen["prompt"] == "Review it."
+
+
+def test_the_screenshot_script_says_why_it_has_no_database(tmp_path: Path, monkeypatch, capsys) -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "review_screenshots_under_test", Path(__file__).resolve().parent.parent / "scripts" / "review_screenshots.py"
+    )
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, stdin=subprocess.DEVNULL)
+    (tmp_path / ".review").mkdir()
+    (tmp_path / ".review" / "copy-failed.txt").write_text(
+        "The review's database copy could not be made, so there is no database:\nPostgresContainerError: no docker\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("FOREMAN_DATABASE_URL", raising=False)
+    monkeypatch.setattr(sys, "argv", ["review_screenshots.py", "/dashboard"])
+    assert script.main() == 2
+    error = capsys.readouterr().err
+    assert "no docker" in error and "copy-failed.txt" in error
+    assert "No database at" not in error
+    # Without a failure to report, it names where it looked.
+    (tmp_path / ".review" / "copy-failed.txt").unlink()
+    assert script.main() == 2
+    assert "No database at" in capsys.readouterr().err
+
+
+# --- FOR-F77: leftovers of the copy ---
+
+
+def test_live_url_is_created_private_whatever_the_umask(store: ForemanStore, tmp_path: Path, factory) -> None:
+    if factory is None:
+        pytest.skip("Postgres only")
+    fill(store)
+    before = os.umask(0)
+    try:
+        copy = copy_of(store, "mine", tmp_path / ".review", factory)
+    finally:
+        os.umask(before)
+    assert copy is not None
+    try:
+        assert (copy.file.stat().st_mode & 0o777) == 0o600
+    finally:
+        copy.drop()
+
+
+def test_a_copy_follows_the_stores_search_path(store: ForemanStore, tmp_path: Path, factory) -> None:
+    """The store honours ``options=-c search_path=...``: its tables may not be in ``public``."""
+
+    if factory is None:
+        pytest.skip("Postgres only")
+    fill(store)
+    connection = store._connection
+    connection.executescript("ALTER SCHEMA public RENAME TO elsewhere; CREATE SCHEMA public")
+    try:
+        moved = SimpleNamespace(location=f"{store.location}?options=-c%20search_path%3Delsewhere")
+        copy = copy_of(moved, "mine", tmp_path / ".review", factory)
+        assert copy is not None, (tmp_path / ".review" / "copy-failed.txt").read_text()
+        try:
+            with ForemanStore(copy.location) as held:
+                assert [r[0] for r in held._connection.execute("SELECT id FROM projects").fetchall()] == ["mine"]
+                assert count(held, "tasks") == 1
+        finally:
+            copy.drop()
+        # A path that finds no store says so, rather than an undefined table (or an empty copy).
+        nowhere = SimpleNamespace(location=f"{store.location}?options=-c%20search_path%3Dpg_catalog")
+        assert copy_of(nowhere, "mine", tmp_path / ".review2", factory) is None
+        assert "not a Foreman store" in (tmp_path / ".review2" / "copy-failed.txt").read_text()
+    finally:
+        connection.executescript("DROP SCHEMA public; ALTER SCHEMA elsewhere RENAME TO public")
+
+
+def test_a_sqlite_review_never_touches_docker(tmp_path: Path) -> None:
+    """Stale Postgres leftovers and no Docker must not fail a review whose store is SQLite."""
+
+    from foreman.store.postgres_container import sweep_stale
+
+    path = tmp_path / "foreman.db"
+    with ForemanStore(path) as sqlite_store:
+        sqlite_store.initialize()
+        fill(sqlite_store)
+        seen = _sandboxed_step(tmp_path, sqlite_store, after_copy=make_review_copy)
+        assert seen["swept"] == [], "no sweep of Postgres containers for a SQLite store"
+        assert seen["prompt"] == "Review it."
+        assert callable(sweep_stale)
+
+
+def test_a_failed_copy_is_reported_without_depending_on_the_loggers_propagation(
+    store: ForemanStore, tmp_path: Path
+) -> None:
+    """``foreman`` sets ``propagate = False`` once JSON logging is set up: ``caplog`` then sees nothing."""
+
+    import logging
+
+    if not is_database_address(store.location):
+        pytest.skip("Postgres only")
+    fill(store)
+    messages: list[str] = []
+
+    class Collect(logging.Handler):
+        def emit(self, record):
+            messages.append(record.getMessage())
+
+    logger = logging.getLogger("foreman.store.review_copy")
+    handler, level = Collect(), logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.WARNING)
+    try:
+        def no_container():
+            raise PostgresContainerError("neither docker nor podman")
+
+        assert copy_of(store, "mine", tmp_path / ".review", no_container) is None
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+    assert any("could not be made" in message for message in messages)

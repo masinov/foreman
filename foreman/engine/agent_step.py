@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 import contextvars
+import logging
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
@@ -28,7 +29,7 @@ from ..runner import AgentRunConfig, PreflightError, run_with_retry
 from ..domain.sandbox import SandboxPolicy
 from ..domain.settings import REQUIRE_POSTGRES_ENV, TEST_POSTGRES_URL_ENV, without_database_env
 from ..store.postgres_container import ContainerLogin, PostgresContainer, PostgresContainerError, sweep_stale
-from ..store.review_copy import ReviewCopy, make_review_copy
+from ..store.review_copy import ReviewCopy, copy_failure, copy_needs_a_container, make_review_copy
 from ..runner.base import AgentRunner as NativeAgentRunner
 from ..runner.env import passthrough_env, resolve_env
 from ..runner.process import EngineShutdown
@@ -54,6 +55,8 @@ COMMAND_POLL_SECONDS = 5.0
 #: Where a sandbox is given its database (``scripts/review_screenshots.py`` reads it).
 REVIEW_COPY_DIRECTORY = ".review"
 
+logger = logging.getLogger(__name__)
+
 
 #: The login of the Postgres container the step being run was given, for the
 #: config that step's runner is started with (``AgentStepRunner._test_postgres``).
@@ -69,6 +72,24 @@ CODEX_POSTGRES_NOTE = (
     "reached through), so FOREMAN_TEST_POSTGRES_URL is not set here and the Postgres test cases "
     "are skipped. Do not report them as passed: say in your report that they were not run."
 )
+
+
+#: Said to a review whose database copy could not be made; ``{reason}`` is what the copy said.
+NO_REVIEW_DATABASE_NOTE = (
+    "Database: this project gives a review a copy of its database, and the copy could not be made, "
+    "so there is none: `scripts/review_screenshots.py` has no database to serve and will say so. "
+    "Do not report pages you could not see as checked; say in your review that they were not looked at. "
+    "Why: {reason}"
+)
+
+
+def _release_quietly(container: Any) -> None:
+    """Remove a step's container; a failure is logged, never raised over what ended the step."""
+
+    try:
+        container.release()
+    except Exception as error:  # noqa: BLE001
+        logger.warning("the step's Postgres container was not removed: %s", error)
 
 
 class _NoTestPostgres(Exception):
@@ -291,19 +312,22 @@ class AgentStepRunner:
             container = self.postgres_container_factory()
             container.ensure_running()
             login = container.create_login(f"{task.id}-{workflow_step}", create_databases=True)
-        except PostgresContainerError as exc:
+        except BaseException as exc:
+            # Whatever went wrong, what was started goes, and never with an error of its own over this one.
             if container is not None:
-                container.release()
-            raise _NoTestPostgres(
-                f"This project gives its steps a Postgres to test against "
-                f"(agent_test_postgres) and it could not be made: {exc}"
-            ) from exc
+                _release_quietly(container)
+            if isinstance(exc, PostgresContainerError):
+                raise _NoTestPostgres(
+                    f"This project gives its steps a Postgres to test against "
+                    f"(agent_test_postgres) and it could not be made: {exc}"
+                ) from exc
+            raise
         token = _STEP_POSTGRES.set((login, container.socket_dir))
         try:
             yield
         finally:
             _STEP_POSTGRES.reset(token)
-            container.release()
+            _release_quietly(container)
 
     def _dispatch(
         self,
@@ -372,6 +396,14 @@ class AgentStepRunner:
                 try:
                     if resolve_project_settings(project).sandbox_database_copy:
                         copy = self._give_database_copy(box.path, project.id)
+                        if copy is None:
+                            # Reported, not hidden: the reviewer is told why it has no database.
+                            reason = copy_failure(box.path / REVIEW_COPY_DIRECTORY)
+                            if reason:
+                                note = NO_REVIEW_DATABASE_NOTE.format(reason=reason)
+                                prompt = f"{prompt}\n\n{note}"
+                                if fallback_prompt is not None:
+                                    fallback_prompt = f"{fallback_prompt}\n\n{note}"
                     result = self._execute_in(
                         role=role,
                         project=project,
@@ -439,8 +471,14 @@ class AgentStepRunner:
         if store is None:
             return None
         # One an engine that died left behind goes first; a Postgres copy is made
-        # in a container of its own, that its drop removes.
-        self.sweep_stale_postgres()
+        # in a container of its own, that its drop removes. A SQLite store has no
+        # container to sweep, and a machine without Docker must not fail it.
+        if copy_needs_a_container(store):
+            try:
+                self.sweep_stale_postgres()
+            except PostgresContainerError as error:
+                # The copy says why it cannot be made, and the reviewer is told.
+                logger.warning("stale Postgres containers were not swept: %s", error)
         return make_review_copy(
             store, project_id, sandbox_path / REVIEW_COPY_DIRECTORY,
             container_factory=self.postgres_container_factory,

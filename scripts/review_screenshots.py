@@ -29,7 +29,9 @@ import urllib.request
 
 from foreman.store import ForemanStore
 from foreman.store.dialect import database_location, is_database_address
-from foreman.store.review_copy import POSTGRES_COPY_FILE, SQLITE_COPY_FILE, backup_database, make_review_copy
+from foreman.store.review_copy import (
+    POSTGRES_COPY_FILE, SQLITE_COPY_FILE, backup_database, copy_failure, make_review_copy,
+)
 
 WIDTHS = ((1440, 900), (390, 844))
 BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
@@ -96,6 +98,19 @@ def preview_database(source: str, out: Path, *, given_by_review: bool):
     return str(target), lambda: None, None
 
 
+def missing_database_message(source: str, out: Path) -> str:
+    """What to say when there is no database: why the review's copy failed, when it did, else where none was found."""
+
+    reason = copy_failure(out)
+    if reason:
+        return (
+            "This review has no database: the copy Foreman was to give it could not be made "
+            f"(.review/copy-failed.txt).\n{reason}\nSay in your review that no page could be looked at, "
+            "or give a database with --db."
+        )
+    return f"No database at {source}; give one with --db."
+
+
 def wait_for(url: str, seconds: float = 30.0) -> None:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -153,7 +168,7 @@ def main() -> int:
         source = str(main_checkout(root) / ".foreman.db")
     source = str(database_location(source))
     if not is_database_address(source) and not Path(source).is_file():
-        print(f"No database at {source}; give one with --db.", file=sys.stderr)
+        print(missing_database_message(source, out), file=sys.stderr)
         return 2
     if not args.no_build:
         # No update check: in a review sandbox the registry is out of reach.
