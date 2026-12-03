@@ -24,7 +24,7 @@ from ..domain.text import clean_incoming
 from ..definitions.roles import COMMAND_TOOLS, RoleDefinition
 from ..runner import AgentRunConfig, PreflightError, run_with_retry
 from ..domain.sandbox import SandboxPolicy
-from ..domain.settings import without_database_env
+from ..domain.settings import names_the_same_server, test_postgres_environment, without_database_env
 from ..store.review_copy import ReviewCopy, make_review_copy
 from ..runner.base import AgentRunner as NativeAgentRunner
 from ..runner.env import passthrough_env, resolve_env
@@ -507,6 +507,28 @@ class AgentStepRunner:
                 ),
                 failure_type="preflight",
             )
+        settings = resolve_project_settings(project)
+        if settings.test_postgres_url:
+            live = self.records.store.location if self.records is not None else ""
+            if names_the_same_server(settings.test_postgres_url, live):
+                detail = (
+                    "test_postgres_url names the server Foreman's own database is on: the "
+                    "Postgres cases create and drop databases, so it must be a throwaway "
+                    "server of its own (docs/TESTING.md)."
+                )
+                return AgentExecutionResult(
+                    outcome=ERROR,
+                    detail=detail,
+                    status="failed",
+                    model=model or None,
+                    events=(
+                        AgentEventRecord(
+                            event_type="agent.error",
+                            payload={"error": detail, "preflight_failed": True},
+                        ),
+                    ),
+                    failure_type="preflight",
+                )
         # What the backend already counted for the session being resumed; the
         # runner takes it off, so this run is charged only for itself.
         session_baseline_usd = (
@@ -534,10 +556,15 @@ class AgentStepRunner:
             # variables every agent gets (ADR-0023).
             # Never FOREMAN_DB, whatever a role's [agent.env] says: the agent
             # runs in a worktree, out of the live database's reach (FOR-101).
-            env=without_database_env({
-                **passthrough_env(resolve_project_settings(project).agent_env_passthrough),
-                **resolved_env,
-            }),
+            env={
+                **without_database_env({
+                    **passthrough_env(settings.agent_env_passthrough),
+                    **resolved_env,
+                }),
+                # The project's throwaway Postgres for the tests a step runs, set
+                # last: neither a role nor the host's environment names another.
+                **test_postgres_environment(settings.test_postgres_url),
+            },
             timeout_seconds=project_timeout_seconds(
                 project,
                 role_timeout_minutes=role.completion.timeout_minutes,

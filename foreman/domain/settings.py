@@ -34,6 +34,7 @@ HOST_LEVEL_SETTINGS: frozenset[str] = frozenset(
         "sandbox_read_paths",
         "sandbox_allow_unix_sockets",
         "sandbox_database_copy",
+        "test_postgres_url",
     }
 )
 
@@ -197,6 +198,14 @@ class ProjectSettings:
     # the dashboard from one. Only the project's own rows, without
     # credentials or destinations. Host-level.
     sandbox_database_copy: bool = False
+    # The address (``postgresql://...``) of a throwaway Postgres server for the
+    # tests an agent's step runs: the developer's and the reviewer's steps get it
+    # as ``FOREMAN_TEST_POSTGRES_URL`` with ``FOREMAN_REQUIRE_POSTGRES=1``, so the
+    # Postgres cases fail rather than skip, and a review sandbox may reach its
+    # host. Empty: none. Never a server anything else uses, never the database
+    # Foreman itself runs on (a step is refused when it is). Host-level: it
+    # hands an agent a server's address and password. docs/TESTING.md.
+    test_postgres_url: str = ""
     # The labels a task may carry, each with a one-line meaning, and the
     # path groups (names of lists of repository-relative, gitignore-style
     # patterns) a change is sorted into. The facts ``label:``, ``changed:``
@@ -286,6 +295,7 @@ class ProjectSettings:
             sandbox_database_copy=_validate_bool(
                 raw.get("sandbox_database_copy"), key="sandbox_database_copy"
             ),
+            test_postgres_url=_validate_postgres_address(raw.get("test_postgres_url")),
             labels=_validate_labels(raw.get("labels")),
             path_groups=_validate_path_groups(raw.get("path_groups")),
             merge_approval=_validate_policy_default(raw, "merge_approval"),
@@ -395,6 +405,62 @@ def _validate_env_names(value: Any) -> tuple[str, ...]:
         if name not in names:
             names.append(name)
     return tuple(names)
+
+
+#: What the step is given when a project names a test server (``tests/postgres_support.py``).
+TEST_POSTGRES_URL_ENV = "FOREMAN_TEST_POSTGRES_URL"
+REQUIRE_POSTGRES_ENV = "FOREMAN_REQUIRE_POSTGRES"
+
+_POSTGRES_SCHEMES = ("postgresql", "postgres")
+
+
+def postgres_server_of(address: str) -> tuple[str, int] | None:
+    """The (host, port) a ``postgresql://`` address names, or None when it is not one."""
+
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(address.strip())
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in _POSTGRES_SCHEMES or not host:
+        return None
+    return host.lower(), port or 5432
+
+
+def _same_machine(first: str, second: str) -> bool:
+    local = {"localhost", "127.0.0.1", "::1", ""}
+    return first == second or (first in local and second in local)
+
+
+def names_the_same_server(first: str, second: str) -> bool:
+    """Whether two addresses are of one Postgres server (the same host and port)."""
+
+    a, b = postgres_server_of(first), postgres_server_of(second)
+    return a is not None and b is not None and a[1] == b[1] and _same_machine(a[0], b[0])
+
+
+def test_postgres_environment(address: str) -> dict[str, str]:
+    """What a step is given for the project's test server: its address, and that Postgres cases must run."""
+
+    if not address:
+        return {}
+    return {TEST_POSTGRES_URL_ENV: address, REQUIRE_POSTGRES_ENV: "1"}
+
+
+def _validate_postgres_address(value: Any) -> str:
+    """A ``postgresql://`` address with a host, or empty for none."""
+
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if postgres_server_of(text) is None:
+        raise SettingsError(
+            "test_postgres_url must be the address of a Postgres server, "
+            "postgresql://user:password@host:port/postgres, or empty for none."
+        )
+    return text
 
 
 def _validate_bool(value: Any, *, key: str, default: bool = False) -> bool:

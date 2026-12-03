@@ -61,6 +61,7 @@ const MACHINE_ROWS = {
   sandbox_read_paths: { label: "Extra paths a review sandbox may read", empty: "None" },
   sandbox_allow_unix_sockets: { label: "A review sandbox may use unix sockets (a browser)", empty: "No" },
   sandbox_database_copy: { label: "A review sandbox gets a copy of this project's records", empty: "No" },
+  test_postgres_url: { label: "A throwaway Postgres for the tests agents run", empty: "None" },
 };
 
 /**
@@ -77,7 +78,11 @@ export function machineRows(hostLevel, effective) {
   });
   return keys.map((key) => {
     const raw = effective?.[key];
-    const value = Array.isArray(raw) ? raw.join(", ") : raw === true ? "Yes" : raw;
+    let value = Array.isArray(raw) ? raw.join(", ") : raw === true ? "Yes" : raw;
+    // A server's address carries its password; the page shows where, not how in.
+    if (key === "test_postgres_url" && typeof value === "string") {
+      value = value.replace(/^([a-z]+:\/\/[^:/@]*):[^@]*@/i, "$1:***@");
+    }
     return {
       key,
       label: MACHINE_ROWS[key]?.label ?? humanize(key),

@@ -36,7 +36,13 @@ from pathlib import Path
 
 from ..domain.errors import ForemanError
 from ..domain.models import Project, Task
-from ..domain.settings import ProjectSettings, SettingsError, settings_of, without_database_env
+from ..domain.settings import (
+    ProjectSettings,
+    SettingsError,
+    postgres_server_of,
+    settings_of,
+    without_database_env,
+)
 from ..domain.sandbox import SandboxPolicy
 from ..store import ForemanStore
 from .git import (
@@ -543,7 +549,8 @@ class WorktreeManager:
         repository sits in (other projects) are closed, except the sandbox
         itself, the repository's objects (the clone shares them), what
         ``worktree_link_paths`` links in, and the project's own
-        ``sandbox_read_paths``. Hosts: the project's ``sandbox_allowed_hosts``.
+        ``sandbox_read_paths``. Hosts: the project's ``sandbox_allowed_hosts`` and the
+        host of its ``test_postgres_url``.
         """
 
         settings = _settings(self.project)
@@ -559,8 +566,13 @@ class WorktreeManager:
         roots = [_resolve(Path.home())]
         if repo.parent != repo.parent.parent:
             roots.append(repo.parent)
+        # The project's test server is reachable: the review runs its Postgres cases.
+        test_server = postgres_server_of(settings.test_postgres_url)
+        hosts = settings.sandbox_allowed_hosts
+        if test_server is not None and test_server[0] not in hosts:
+            hosts = (*hosts, test_server[0])
         return SandboxPolicy(
-            allowed_hosts=settings.sandbox_allowed_hosts,
+            allowed_hosts=hosts,
             deny_roots=tuple(dict.fromkeys(roots)),
             read_paths=tuple(dict.fromkeys(readable)),
             allow_unix_sockets=settings.sandbox_allow_unix_sockets,

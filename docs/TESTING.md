@@ -90,7 +90,10 @@ The store runs on SQLite and Postgres until the cutover
 (`docs/guide/moving-the-store-to-postgres.md`). The `store`, `blank_database`
 and `engine` fixtures in `tests/conftest.py` run a test once per engine, and
 `tests/test_postgres_schema.py` compares the two schemas (tables, columns,
-nullability, keys, indexes) and fails on any difference. The `database`
+nullability, keys, indexes, each column's default, the CHECKs, the index
+predicates (`WHERE`), the triggers that do work, and whole-number width: SQLite's
+`INTEGER` is 64-bit, so Postgres's is `bigint`) and fails on any difference. Its
+second test changes one thing at a time on Postgres and expects each to be seen. The `database`
 fixture gives the location of the store's database, for a test that opens a second
 connection; a test that reopens a store takes `store.location`, not `store.db_path`
 (which hides a password). Every store module has moved. The modules' own cases:
@@ -110,8 +113,15 @@ in the test and in each `foreman` command it starts (`tests/pg_redirect/` is put
 on `PYTHONPATH` for them; a test that builds a child's environment keeps
 `PYTHONPATH`). A test that works on the SQLite file itself (migrating an old
 schema up, `PRAGMA`s, WAL, a file's bytes, a repo-local `.foreman.db`) carries
-`@pytest.mark.sqlite_only` and is skipped there; a new one that is not about
-SQLite does not. Times written as `…+00:00` come back as `…Z` on Postgres, and
+`@pytest.mark.sqlite_only(REASON)` and is skipped there; a new one that is not
+about SQLite does not. The reason is one of `tests/sqlite_reasons.py` (old-schema
+migration, PRAGMA/WAL/busy, file bytes, repo-local discovery, SQLite's catalog, a
+review copy file, a dropped guard trigger, migration numbers, the schema
+comparison), and `tests/test_sqlite_only_marks.py` lists every marked test: a
+new mark is a line there, which a review reads. A mark without a reason fails the
+collection. Before adding one, make the test portable: the error is
+`INTEGRITY_ERRORS`, not `sqlite3.IntegrityError`; the printed address is
+`store.db_path`; the time is `...Z` in the far future, not `'2999'`. Times written as `…+00:00` come back as `…Z` on Postgres, and
 a JSON object's text comes back as written; a test that reads a time back
 compares instants.
 
@@ -130,7 +140,10 @@ docker rm -f foreman-test-pg     # when done
 ```
 
 `FOREMAN_TEST_POSTGRES_URL` is the address of the server's maintenance
-database, with the right to create databases. Never point it at a server
+database, with the right to create databases. The test databases are made
+`LC_COLLATE 'C'`, as the store requires (it refuses a database that sorts text by
+a locale: `initialize`, `check_schema` and `upgrade` say so, with the statement
+that makes a right one). Never point it at a server
 anything else uses: each test run builds a template database with the current
 schema, makes a database of its own for each test from it, and drops it when the
 test ends (a name `foreman_tpl_*` or `foreman_test_*`). Each pytest-xdist worker
@@ -140,6 +153,27 @@ CI runs the whole suite once on each engine: the `python` job's matrix has
 SQLite on Python 3.10 and 3.12 and `FOREMAN_TEST_ENGINE=postgresql` on 3.12, each
 with a Postgres 13 service and `FOREMAN_REQUIRE_POSTGRES=1`, so a missing server
 fails there instead of skipping.
+
+### A Postgres for an agent's steps
+
+The developer's and the reviewer's steps run the Postgres cases too, or the
+review approves what it could not run (sprint 74's defects were approved so: its
+sandbox has no Docker daemon). The operator starts a throwaway server (as above,
+on a machine the steps can reach) and names it in the project's settings, at a
+terminal:
+
+```bash
+./venv/bin/foreman config foreman --set test_postgres_url=postgresql://postgres:foreman@127.0.0.1:55432/postgres
+```
+
+Every agent step of the project then has `FOREMAN_TEST_POSTGRES_URL` set to it and
+`FOREMAN_REQUIRE_POSTGRES=1`, so a Postgres case that cannot run **fails**
+instead of skipping, and a review sandbox may reach the server's host. It is a
+host-level setting (the dashboard cannot change it) and never reaches a role's
+own `[agent.env]`. The server is a throwaway of its own: never one anything else
+uses, and never the server Foreman's database is on (a step whose
+`test_postgres_url` names the same host and port is refused). Its password is the
+throwaway's: the Settings page hides it, `foreman config` prints it.
 
 ## Slice coverage that exists today
 

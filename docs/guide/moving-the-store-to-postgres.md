@@ -38,17 +38,30 @@ only what ADR-0047 quotes them on.
   text; Postgres refuses a NUL character and a JSON document with `\u0000` or a
   lone surrogate (an emoji cut in two). An agent's output can carry them, and a
   step must not fail for that, so the seam replaces each with U+FFFD before it
-  writes (`clean_parameter` in `postgres.py`).
+  writes (`clean_parameter` in `postgres.py`). A NUL goes from any text; the
+  JSON escapes only from a parameter the server says is bound to a `json`
+  column (the statement is prepared and described, in the rare case that a
+  text looks like JSON and holds one), so a task's title `[draft] \u0000` is
+  kept as written. The `?` to `%s` translation reads code only: not strings
+  (`'..'`, `E'..'`, `$$..$$`), comments, or quoted names; `??` is a literal `?`
+  (the `jsonb` operator). `json_text` and `json_path_text` give text on both
+  engines: `5`, `true`, `1.5`, never SQLite's number and `1`.
 - **Text sorts by bytes on both.** A Postgres database for the store is created
   with `LC_COLLATE 'C'`, as SQLite sorts, so a tie broken by `id` orders the
   same rows the same way (a locale's rules ignore punctuation). The test
   databases are made so; the server set-up of task 6 creates the live one so.
+  A database that is not is refused: `initialize`, `upgrade` and `check_schema`
+  read `pg_database` and say how to create a right one.
   A `NULL` sorts first ascending on SQLite and last on Postgres: a query that
   orders by a nullable column says `NULLS LAST` or `NULLS FIRST`.
 - **The Postgres schema starts from one baseline migration** that builds the
   schema SQLite has at that version, under the same version number. Every
   later migration is written for both. A test compares the two schemas:
-  tables, columns, nullability, keys and indexes.
+  tables, columns, nullability, keys, indexes, defaults, CHECKs (SQLite's
+  `*_guard` triggers stand for them), index predicates, the triggers that do
+  work, and integer width. SQLite's `INTEGER` is 64 bits, so Postgres's whole
+  numbers are `bigint`: migration 48, on both engines (a no-op on SQLite),
+  widens the baseline's `integer` columns.
 - **Tests run on both.** The `store` fixture is parametrized over the engines.
   A test module joins the Postgres run when its store module has moved. Each
   test run gets its own database, created from a template, on a Postgres
@@ -72,6 +85,13 @@ only what ADR-0047 quotes them on.
   number in its project, not from its time: events whose clocks disagree with
   their commit order are not skipped. No query orders by `rowid` any more where
   it orders events, runs or commands: ties break by number or by `id`.
+- **A stream's first page goes by number too.** The newest events of a run,
+  task, project or sprint are the highest numbers (`list_recent_events`,
+  `list_recent_sprint_events`), so the one a reader goes on from
+  (`after_event_id`) is the last committed, and an event that committed later
+  with an earlier time is not sent twice. `save_event` asks whether the event
+  exists inside its write transaction (the writers' lock), so two writers saving
+  one new id make one event.
 - **The doorbell is sent by the seam.** `PostgresConnection.commit()` sends
   `pg_notify('foreman_changes', '')` before it commits a transaction that
   wrote, so a notice goes out with the commit and not if it rolls back.
