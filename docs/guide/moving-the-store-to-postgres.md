@@ -119,8 +119,8 @@ only what ADR-0047 quotes them on.
   `INTEGRITY_ERRORS`; nothing else imports `sqlite3` or `psycopg`. Two rules
   hold it: a `forbidden` contract in `.importlinter` (Python 3.11 and later) and
   `DatabaseDriversStayInTheStoreTests` in `tests/test_layers.py`. The one
-  exception is a review's copy of the database in `foreman/engine/agent_step.py`
-  (and `scripts/review_screenshots.py`), which task 5 moves.
+  exception was a review's copy of the database, which task 5 moved into the
+  store (below).
 - **The suite runs on both engines.** `FOREMAN_TEST_ENGINE=postgresql` makes a
   store opened on a path open a Postgres database of its own, named from the
   path, in the test's process and in every `foreman` command it starts
@@ -129,6 +129,33 @@ only what ADR-0047 quotes them on.
   WAL, a file's bytes, a discovered `.foreman.db`) carries
   `@pytest.mark.sqlite_only` and is skipped there. CI runs the whole suite
   once on each engine.
+
+## How task 5 landed (a review's copy of the database)
+
+- **`foreman/store/review_copy.py`** makes the copy for either engine, and
+  `agent_step.py` and `scripts/review_screenshots.py` use it without a driver.
+  The emptied tables (tokens, notification destinations and deliveries, the
+  manager's sessions and turns, leases) are `TABLES_EMPTIED_IN_A_COPY`.
+- **On Postgres a review gets a database and a role of its own**, named
+  `foreman_review_<random>`, with a password made for it, created from the
+  server's own login. The role owns that database alone, can neither create
+  databases or roles nor connect to others' data, and its address is written to
+  `.review/live.url`. The schema is built by the migrations, as the live one
+  was; the rows are copied table by table in foreign-key order, only the
+  project's own, and the ledger is the copy's own. The agent is never given the
+  server's address or password: `without_database_env` now takes out
+  `FOREMAN_DATABASE_URL` as well as `FOREMAN_DB`.
+- **It is dropped when the step ends**, in a `finally`, so also when the step
+  fails (`DROP DATABASE ... WITH (FORCE)`, then the role). A copy that could
+  not be made leaves nothing behind and the review runs without one.
+- **The script works on both**: a SQLite path is copied to `.review/review.db`;
+  `.review/live.url` (a sandbox's own) is used as it is; any other address
+  (`--db`, `$FOREMAN_DATABASE_URL`) is copied into a database and role of the
+  script's own, dropped when it ends. The address goes to the dashboard by
+  environment, not by argument.
+- *Known gap:* a process killed hard leaves its `foreman_review_*` database and
+  role on the server; task 6's server set-up should sweep them. The server's
+  login needs `CREATEDB` and `CREATEROLE`.
 
 ## The order of the tasks
 

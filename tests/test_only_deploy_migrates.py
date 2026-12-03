@@ -253,7 +253,7 @@ class ReviewDatabaseCopyTests(unittest.TestCase):
     @pytest.mark.sqlite_only
     def test_the_copy_keeps_only_the_project_and_drops_credentials_and_chat(self) -> None:
         from foreman.domain.models import NotificationDestination, Project
-        from foreman.engine.agent_step import _keep_only_project
+        from foreman.store.review_copy import keep_only_project as _keep_only_project
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "copy.db"

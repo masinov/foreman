@@ -460,7 +460,7 @@ The current runtime supports:
   when the sandbox opened and **puts it back** if it moved; the step fails
   (`failure_type` `sandbox`). It also runs when the step is killed.
   For a project with `sandbox_database_copy`, `AgentStepRunner._give_database_copy`
-  puts a SQLite backup of the database at `.review/live.db`, with only that
+  puts a copy of the database in `.review/` (a SQLite backup at `live.db`; on Postgres a database and role of its own, its address in `live.url`, dropped when the step ends; `foreman/store/review_copy.py`), with only that
   project's rows and without tokens, notification destinations or the
   manager's conversations, vacuumed. The step runs with `--setting-sources
   user` and `disableAllHooks` (the branch's `.claude/settings.json` sets

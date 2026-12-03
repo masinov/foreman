@@ -133,10 +133,6 @@ class CliReadsThroughServicesTests(unittest.TestCase):
 #: where import-linter runs (Python 3.11 and later); this one runs everywhere.
 DRIVERS = frozenset({"sqlite3", "psycopg", "psycopg_pool", "psycopg2", "asyncpg"})
 
-#: A review's copy of the database is still a SQLite file until task 5 of the
-#: move to Postgres (docs/guide/moving-the-store-to-postgres.md).
-REVIEW_COPY = {"engine/agent_step.py": {"sqlite3"}}
-
 
 def _imported_drivers(tree: ast.AST) -> set[str]:
     found = set()
@@ -156,13 +152,6 @@ class DatabaseDriversStayInTheStoreTests(unittest.TestCase):
             if relative.parts[0] == "store":
                 continue
             drivers = _imported_drivers(ast.parse(path.read_text()))
-            drivers -= REVIEW_COPY.get(relative.as_posix(), set())
             if drivers:
                 found.append(f"{relative}: {', '.join(sorted(drivers))}")
         self.assertEqual(found, [], "a module outside foreman/store imports a database driver")
-
-    def test_the_review_copy_is_still_there_to_be_moved(self) -> None:
-        # When task 5 moves it, this and REVIEW_COPY go.
-        for relative, drivers in REVIEW_COPY.items():
-            found = _imported_drivers(ast.parse((ROOT / relative).read_text()))
-            self.assertEqual(found, drivers, f"{relative} no longer imports {drivers}: remove it from REVIEW_COPY")
