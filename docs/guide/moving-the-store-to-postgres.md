@@ -239,8 +239,12 @@ only what ADR-0047 quotes them on.
   reviewer is told it has no database. A drop drops the role and what it owns
   (`PostgresContainer.drop`), then the container, and logs each step that fails.
   The Postgres cases of `tests/test_review_database_copy.py` need a container
-  runtime with the image and are skipped without one, and never run in CI, as
-  `tests/test_postgres_container.py`.
+  runtime with the image: on a developer's machine without one they are skipped;
+  CI pulls `postgres:13-alpine` and the cases there fail rather than skip
+  (FOR-F22). Two of them fail on the old code by construction: the duplicate is
+  made to come before its original (every new session of the source reads by
+  sequential scan), and a sprint and its task are written between the reads of
+  `sprints` and `tasks`, which only one snapshot survives.
 - *Known gap:* a process killed hard leaves its step's container; the next step
   removes it (`sweep_stale`). The server's
   login needs `CREATEDB` and `CREATEROLE`.

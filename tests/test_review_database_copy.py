@@ -3,8 +3,9 @@
 Runs on SQLite and on Postgres (the ``store`` fixture). On Postgres the copy is
 a database and a role of its own in a Postgres container Foreman starts (never
 the server the store is on), dropped with the step. The Postgres cases need a
-container runtime with the image (a developer's machine; never in CI), as
-``test_postgres_container.py`` does.
+container runtime with the image. CI has Docker and pulls the image, so there they
+run, and a missing runtime fails (``FOREMAN_REQUIRE_POSTGRES``) instead of skipping:
+a skipped copy test would be a copy path nobody runs (FOR-F22).
 """
 
 from __future__ import annotations
@@ -35,8 +36,6 @@ from foreman.store.postgres_container import (
 
 
 def _runtime_with_the_image() -> str | None:
-    if os.environ.get("CI"):
-        return None
     try:
         runtime = container_runtime()
     except PostgresContainerError:
@@ -53,7 +52,10 @@ def shared():
     """One container for the module's copies (not private: a copy's drop leaves it running)."""
 
     if RUNTIME is None:
-        pytest.skip(f"no container runtime with the image {IMAGE} (never in CI)")
+        reason = f"no container runtime with the image {IMAGE}"
+        if os.environ.get("FOREMAN_REQUIRE_POSTGRES", "").strip().lower() in ("1", "true", "yes") or os.environ.get("CI"):
+            pytest.fail(f"{reason}: CI runs the Postgres copy paths and must not skip them (FOR-F22)")
+        pytest.skip(reason)
     base = Path(tempfile.mkdtemp(prefix="fs-"))
     container = PostgresContainer(state_dir=base / "c", runtime=RUNTIME)
     container.ensure_running()
@@ -318,20 +320,71 @@ def _finding(pid: str, fid: str, **extra):
     )
 
 
+def _read_in_physical_order(store: ForemanStore) -> None:
+    """Make every new connection to the source read by a sequential scan, which returns rows in stored order."""
+
+    name = store._connection.execute("SELECT current_database()").fetchone()[0]
+    for setting in ("enable_indexscan", "enable_bitmapscan", "enable_indexonlyscan"):
+        store._connection.execute(f'ALTER DATABASE "{name}" SET {setting} = off')
+
+
 def test_a_duplicate_stored_before_its_original_is_copied(store: ForemanStore, tmp_path: Path, factory) -> None:
+    """The old copy read rows in stored order and inserted B (duplicate_of A) before A: a foreign-key error."""
+
     if factory is None:
         pytest.skip("Postgres only")
     fill(store)
     original = store.save_finding(_finding("mine", "f-a"))
     store.save_finding(_finding("mine", "f-b", duplicate_of="f-a", decision="duplicate"))
-    # Writing the original again moves its row after the duplicate's on Postgres.
+    # Writing the original again stores its new version after the duplicate.
     original.severity = "S2"
     store.save_finding(original)
+    _read_in_physical_order(store)
+    from foreman.store.postgres import PostgresConnection
+
+    with PostgresConnection(store.location) as fresh:  # a new session takes the database's settings
+        stored = [r[0] for r in fresh.execute("SELECT id FROM findings WHERE project_id = 'mine'").fetchall()]
+    assert stored == ["f-b", "f-a"], "the source must hand the duplicate over before its original"
     copy = copy_of(store, "mine", tmp_path / ".review", factory)
     assert copy is not None, (tmp_path / ".review" / "copy-failed.txt").read_text()
     try:
         with ForemanStore(copy.location) as held:
             assert count(held, "findings") == 2
+            assert held._connection.execute(
+                "SELECT duplicate_of FROM findings WHERE id = 'f-b'"
+            ).fetchone()[0] == "f-a"
+    finally:
+        copy.drop()
+
+
+def test_the_copy_is_one_snapshot_whatever_the_engine_writes_while_it_reads(
+    store: ForemanStore, tmp_path: Path, factory
+) -> None:
+    """A task written (with its new sprint) between the reads of sprints and tasks is in the copy whole or not at all."""
+
+    if factory is None:
+        pytest.skip("Postgres only")
+    import foreman.store.review_copy as module
+
+    fill(store)
+    real, written = module._columns, []
+
+    def columns(connection, table):
+        # The first read of ``tasks`` is the source's, after ``sprints`` was read from it.
+        if table == "tasks" and not written:
+            written.append(True)
+            store.save_sprint(Sprint(id="s-new", project_id="mine", title="New", status="completed"))
+            store.save_task(Task(id="t-new", sprint_id="s-new", project_id="mine", title="New"))
+        return real(connection, table)
+
+    with mock.patch.object(module, "_columns", columns):
+        copy = copy_of(store, "mine", tmp_path / ".review", factory)
+    assert written, "the engine wrote while the copy read"
+    assert copy is not None, (tmp_path / ".review" / "copy-failed.txt").read_text()
+    try:
+        with ForemanStore(copy.location) as held:
+            assert [r[0] for r in held._connection.execute("SELECT id FROM sprints").fetchall()] == ["s-mine"]
+            assert [r[0] for r in held._connection.execute("SELECT id FROM tasks").fetchall()] == ["t-mine"]
     finally:
         copy.drop()
 
@@ -397,6 +450,7 @@ def test_a_shutdown_mid_copy_leaves_no_database_or_role(store: ForemanStore, tmp
 def test_a_shutdown_mid_copy_removes_a_private_container(store: ForemanStore, tmp_path: Path) -> None:
     if not is_database_address(store.location):
         pytest.skip("Postgres only")
+    assert RUNTIME is not None or not os.environ.get("CI"), "CI must have a container runtime"
     if RUNTIME is None:
         pytest.skip("no container runtime")
     base = Path(tempfile.mkdtemp(prefix="fs-"))
