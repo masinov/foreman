@@ -6,6 +6,8 @@
 // differs from what was read are sent.
 
 const WHOLE = /^\d+$/;
+// A whole number that is zero or below: said as what is allowed, not as "not a number".
+const NOT_POSITIVE = /^(-\d+|0+)$/;
 
 function parseNumber(text) {
   const trimmed = String(text).trim();
@@ -20,7 +22,8 @@ function minutes(factor) {
     write: (text) => {
       if (!String(text).trim()) return { value: 0 };
       const number = parseNumber(text);
-      if (number === null || number < 0) return { error: "Enter a number of minutes." };
+      if (number !== null && number < 0) return { error: "Enter 0 or more minutes." };
+      if (number === null) return { error: "Enter a number of minutes." };
       return { value: Math.round(number * factor) };
     },
   };
@@ -32,9 +35,12 @@ function whole({ required = false, positive = false, zeroIsEmpty = false } = {})
     write: (text, { empty }) => {
       const trimmed = String(text).trim();
       if (!trimmed) return required ? { error: "Enter a whole number." } : { value: empty };
-      if (!WHOLE.test(trimmed)) return { error: "Enter a whole number." };
+      if (!WHOLE.test(trimmed)) {
+        if (/^-\d+$/.test(trimmed)) return { error: positive ? "Enter 1 or more." : "Enter 0 or more." };
+        return { error: "Enter a whole number." };
+      }
       const number = Number(trimmed);
-      if (positive && number < 1) return { error: "Enter a whole number of at least 1." };
+      if (positive && number < 1) return { error: "Enter 1 or more." };
       return { value: number };
     },
   };
@@ -50,7 +56,8 @@ const money = {
   write: (value) => {
     if (!String(value).trim()) return { value: 0 };
     const number = parseNumber(value);
-    return number === null || number < 0 ? { error: "Enter an amount in dollars." } : { value: number };
+    if (number !== null && number < 0) return { error: "Enter 0 or more dollars." };
+    return number === null ? { error: "Enter an amount in dollars." } : { value: number };
   },
 };
 
@@ -59,7 +66,8 @@ const days = {
   write: (value) => {
     const trimmed = String(value).trim();
     if (!trimmed) return { value: null };
-    if (!WHOLE.test(trimmed) || Number(trimmed) < 1) return { error: "Enter a number of days." };
+    if (NOT_POSITIVE.test(trimmed)) return { error: "Enter 1 or more days." };
+    if (!WHOLE.test(trimmed)) return { error: "Enter a number of days." };
     return { value: Number(trimmed) };
   },
 };

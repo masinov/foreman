@@ -142,7 +142,7 @@ describe("the work row", () => {
       "Unblock",
     ]);
     fireEvent.click(within(row).getByRole("button", { name: "Unblock" }));
-    expect(await screen.findByText("Unblocked the sprint.")).toBeInTheDocument();
+    expect(await screen.findByText("Unblocked Sprint 56: engine truthfulness.")).toBeInTheDocument();
     expect(calls(fetchImpl, "POST", "/api/v1/sprints/sprint-56/unblock")).toHaveLength(1);
   });
 

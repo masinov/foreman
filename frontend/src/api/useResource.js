@@ -23,6 +23,29 @@ function cacheOf(client) {
 }
 
 /**
+ * Forget what was loaded for each of the given keys (and any key that
+ * continues one), so the next page to ask starts with nothing, not with a
+ * figure from before a change. Use it after a change that makes a cached
+ * page wrong (a deleted task's sprint counts), just before moving there.
+ */
+export function useForgetResources() {
+  const client = useApiClient();
+  return useCallback(
+    (...keys) => {
+      const cache = cacheOf(client);
+      for (const key of keys) {
+        const exact = keyOf(key);
+        const continued = typeof key === "string" ? null : `${exact.slice(0, -1)},`;
+        for (const stored of [...cache.keys()]) {
+          if (stored === exact || (continued && stored.startsWith(continued))) cache.delete(stored);
+        }
+      }
+    },
+    [client],
+  );
+}
+
+/**
  * Load one resource and keep it current.
  *
  * `key` names the resource (`["project", id]`); a new key starts a new

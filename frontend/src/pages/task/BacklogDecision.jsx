@@ -135,8 +135,8 @@ export function BacklogDecision({ task, onDecided }) {
       </div>
       <ReasonDialog
         open={declining}
-        title="Decline this task"
-        effect="The task stays in the backlog, marked declined. Nothing runs it."
+        title={`Decline ${task.task_key || task.title}`}
+        effect={`“${task.title}” stays in the backlog, marked declined. Nothing runs it.`}
         ask="Why it is declined"
         hint="Optional. Kept with the task in the backlog."
         required={false}
@@ -146,7 +146,7 @@ export function BacklogDecision({ task, onDecided }) {
         onClose={() => setDeclining(false)}
         onDone={() => {
           setDeclining(false);
-          onDecided("Declined.");
+          onDecided(`Declined ${task.task_key || "the task"}.`);
         }}
       />
       <PlanNewSprintDialog

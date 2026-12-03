@@ -50,7 +50,7 @@ export function WorkMenu({ projectId, viewedSprintId = null }) {
 
   const actionItems = [
     applies.unblock
-      ? { key: "unblock", label: "Unblock", onSelect: () => act("unblock", (c) => unblockSprint(c, sprintId), () => "Unblocked the sprint.") }
+      ? { key: "unblock", label: "Unblock", onSelect: () => act("unblock", (c) => unblockSprint(c, sprintId), () => `Unblocked ${activeSprint.title || "the sprint"}.`) }
       : null,
     applies.resume
       ? { key: "resume", label: "Resume", onSelect: () => act("resume", (c) => resumeSprint(c, sprintId), (r) => changedSentence("Resumed", keys(r))) }

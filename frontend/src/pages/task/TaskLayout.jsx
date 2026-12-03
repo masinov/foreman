@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { getTask, getTaskChanges, getTaskChecks } from "../../api/tasks";
-import { useResource } from "../../api/useResource";
+import { useForgetResources, useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
 import { onProjectEvent } from "../../app/projectEvents";
 import { Link, useNavigate } from "../../app/router";
@@ -51,6 +51,7 @@ export function TaskLayout({ taskId, children }) {
   const changes = useResource(["task-changes", taskId], (client, options) => getTaskChanges(client, taskId, options));
   const [revision, setRevision] = useState(0);
   const { show } = useToast();
+  const forget = useForgetResources();
 
   const reloadTask = task.reload;
   const reloadChecks = checks.reload;
@@ -92,6 +93,8 @@ export function TaskLayout({ taskId, children }) {
 
   function deleted(sentence) {
     if (sentence) show(sentence);
+    // The sprint's counts and its queue row were read with the task still in it.
+    forget(["sprint", current.sprint_id], ["sprint-tasks", current.sprint_id], ["sprint-queue", current.project_id]);
     const dest = current.in_backlog || !current.sprint_id ? paths.projectBacklog(current.project_id) : paths.sprint(current.sprint_id);
     navigate(dest);
   }

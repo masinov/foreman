@@ -19,7 +19,7 @@ export const CLOSE_WAYS = [
     confirm: "Cancel task",
     doing: "Cancelling…",
     run: (client, task) => cancelTask(client, task.id),
-    done: "Cancelled.",
+    done: (task) => `Cancelled ${task.task_key || "the task"}.`,
   },
   {
     key: "complete",
@@ -30,7 +30,7 @@ export const CLOSE_WAYS = [
     ask: "Why it is done",
     hint: "For example where it was merged. Shown on the task.",
     run: (client, task, reason) => completeTask(client, task.id, reason),
-    done: "Marked done.",
+    done: (task) => `Marked ${task.task_key || "the task"} done.`,
   },
 ];
 
@@ -73,7 +73,7 @@ export function CloseTaskDialog({ open, task, onClose, onDone }) {
     setRefusal(null);
     try {
       await way.run(client, task, reason.trim());
-      onDone(way.done);
+      onDone(way.done(task));
     } catch (error) {
       setRefusal(errorSentence(error));
     } finally {
