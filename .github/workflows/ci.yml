@@ -78,7 +78,7 @@ jobs:
           python -m venv venv
           ./venv/bin/pip install -e ".[dev]"
       - name: Store tests on Postgres
-        run: ./venv/bin/python -m pytest tests/test_store_engines.py tests/test_postgres_schema.py tests/test_store_projects_sprints_tasks.py -q
+        run: ./venv/bin/python -m pytest tests/test_store_engines.py tests/test_postgres_schema.py tests/test_store_projects_sprints_tasks.py tests/test_store_runs_events_commands_leases.py -q
 
   frontend:
     runs-on: ubuntu-latest

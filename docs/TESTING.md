@@ -95,7 +95,11 @@ joins the Postgres run when the store modules it uses have moved. The `database`
 fixture gives the location of the store's database, for a test that opens a second
 connection. The moved modules so far: projects, sprints and tasks
 (`tests/test_store_projects_sprints_tasks.py`, which includes two connections
-allocating task keys at once).
+allocating task keys at once), and runs, events, commands and leases
+(`tests/test_store_runs_events_commands_leases.py`: two writers numbering events
+while a reader never skips one, the `NOTIFY` doorbell waking the stream, the slow
+poll delivering when the listener is away, and a stale lease holder's write refused
+by its fencing token).
 
 Without a Postgres the Postgres cases are skipped, with the reason. To run
 them, start a throwaway server of your own (rootless Docker works; version 13

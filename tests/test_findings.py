@@ -216,7 +216,7 @@ class MigrationFrom40Tests(unittest.TestCase):
 
             store = ForemanStore(db_path)
             self.addCleanup(store.close)
-            self.assertEqual(store.upgrade(), [41, 42, 43, 44, 45, 46])
+            self.assertEqual(store.upgrade(), [41, 42, 43, 44, 45, 46, 47])
             self.assertEqual(store.upgrade(), [])
             columns = {row[1] for row in store._connection.execute("PRAGMA table_info(findings)")}
             self.assertLessEqual(
@@ -1976,7 +1976,7 @@ class TaskMergesMigrationTests(unittest.TestCase):
 
             store = ForemanStore(Path(tmp) / "foreman.db")
             self.addCleanup(store.close)
-            self.assertEqual(store.upgrade(), [41, 42, 43, 44, 45, 46])
+            self.assertEqual(store.upgrade(), [41, 42, 43, 44, 45, 46, 47])
             got = {(m.event_id, m.project_id, m.task_key, m.merged_at, m.sha, m.target_before)
                    for key in ("FOR-1", "FOR-2") for m in store.task_merges("p1", key)}
             self.assertEqual(got, {
@@ -2355,8 +2355,9 @@ class Rev136MergeCase(Rev136Case):
 
     def raw(self, event_id, at="2026-01-01T00:00:00Z", payload="{}", verb="INSERT", commit=True) -> None:
         self.store._connection.execute(
-            f"{verb} INTO events (id, run_id, task_id, project_id, event_type, timestamp, payload_json) "
-            "VALUES (?, 'r1', 't1', 'p1', 'engine.merge', ?, ?)", (event_id, at, payload))
+            f"{verb} INTO events (id, run_id, task_id, project_id, event_type, timestamp, payload_json, seq) "
+            "VALUES (?, 'r1', 't1', 'p1', 'engine.merge', ?, ?, ?)",
+            (event_id, at, payload, self.store._next_event_number(self.store._connection, "p1")))
         if commit:
             self.store._connection.commit()
 

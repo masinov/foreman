@@ -47,6 +47,39 @@ only what ADR-0047 quotes them on.
   are deleted, and the SQL is written with `%s` and `RETURNING` directly. The
   scaffolding above is for the move only. It does not survive it.
 
+## How task 3 landed (events, the doorbell, the lease)
+
+- **Events carry a number.** Migration 47, on both engines, adds
+  `projects.event_seq` and `events.seq` (unique with the project). `save_event`
+  takes the next number with `UPDATE projects SET event_seq = event_seq + 1`
+  and reads it back (SQLite 3.31 has no `RETURNING`), in the same transaction as
+  the insert; the row's lock holds to the commit. An event for a project that
+  does not exist is refused. A cursor (`after_event_id`) goes on from the event's
+  number in its project, not from its time: events whose clocks disagree with
+  their commit order are not skipped. No query orders by `rowid` any more where
+  it orders events, runs or commands: ties break by number or by `id`.
+- **The doorbell is sent by the seam.** `PostgresConnection.commit()` sends
+  `pg_notify('foreman_changes', '')` before it commits a transaction that
+  wrote, so a notice goes out with the commit and not if it rolls back.
+  `store.watch_changes()` gives a stream or loop something to wait on: on
+  Postgres one direct connection that listens (a pool never would hold a
+  `LISTEN`), `True` when it heard, when it had been away, or when the slow poll
+  (5 s) is due; on SQLite `PRAGMA data_version` on a connection of its own.
+  `data_version()` on a Postgres store counts the notices it has heard.
+- **Leases.** The lease keeps one row for each holding (history stays), and its
+  fencing number is one above the resource's highest, taken by the same
+  `INSERT ... SELECT ... ON CONFLICT DO NOTHING` that takes the lease, so
+  two engines arriving together leave one winner. Expiry, renewal and release
+  are conditional updates against the database's clock (`foreman_clock()` on
+  SQLite, a function of the process, microseconds; `clock_timestamp()` on
+  Postgres). A write under a lease (`update_task_engine_state(fencing_token=...)`)
+  locks that lease's row (`FOR SHARE`) before it checks for a newer one, so a
+  takeover waits for a write in flight. A holder whose lease had already lapsed
+  and not yet been taken over is not stopped until the takeover commits.
+- **Known limit.** Two transactions that take the project row's lock and a
+  task's row in opposite orders can deadlock on Postgres, as SQLite's single
+  writer never does; Postgres aborts one with an error. No code does so today.
+
 ## The order of the tasks
 
 1. The store opens a Postgres database: the seam, `dialect.py`, the loaders,

@@ -504,7 +504,7 @@ class FindingStore(StoreBase):
         """A finding's own events, oldest first."""
 
         rows = self._connection.execute(
-            "SELECT * FROM events WHERE finding_id = ? ORDER BY timestamp, rowid",
+            "SELECT * FROM events WHERE finding_id = ? ORDER BY timestamp, seq",
             (finding_id,),
         ).fetchall()
         return [_row_to_event(row) for row in rows]
@@ -552,7 +552,7 @@ class FindingStore(StoreBase):
               AND e.event_type IN ('finding.reported', 'finding.sighted')
               AND json_valid(e.payload_json)
               AND json_extract(e.payload_json, '$.signal') = ?
-            ORDER BY e.rowid LIMIT 1
+            ORDER BY e.seq LIMIT 1
             """,
             (project_id, signal_digest),
         ).fetchone()

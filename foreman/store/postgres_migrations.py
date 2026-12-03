@@ -506,4 +506,19 @@ POSTGRES_MIGRATIONS: list[tuple[int, str, str]] = [
         "baseline: the schema SQLite has at this version",
         _BASELINE,
     ),
+    (
+        47,
+        "events are numbered per project in commit order: projects.event_seq, events.seq (ADR-0047 section 2)",
+        """
+ALTER TABLE projects ADD COLUMN event_seq INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
+UPDATE events SET seq = n FROM (
+    SELECT id, ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY timestamp, id) AS n
+    FROM events
+) numbered WHERE numbered.id = events.id;
+UPDATE projects SET event_seq = COALESCE(
+    (SELECT MAX(seq) FROM events WHERE events.project_id = projects.id), 0);
+CREATE UNIQUE INDEX idx_events_project_seq ON events(project_id, seq);
+""",
+    ),
 ]

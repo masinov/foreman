@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from typing import Any, Sequence
 
 from ..domain.activity import WhoRule
@@ -21,6 +20,14 @@ from .rows import (
     _row_to_run,
     _token_usage_from_row,
 )
+
+
+def _json_field(name: str) -> str:
+    """A payload field's name, checked: it goes into SQL text, so it is never a caller's free text."""
+
+    if not name.replace("_", "").isalnum():
+        raise ValueError(f"Not a payload field name: {name!r}")
+    return name
 
 
 def _json_object(text: Any) -> dict[str, Any] | None:
@@ -41,7 +48,7 @@ class RunStore(StoreBase):
     def save_run(self, run: Run) -> Run:
         """Insert or update a run record."""
 
-        def _write_run(connection: sqlite3.Connection) -> None:
+        def _write_run(connection: Any) -> None:
             connection.execute(
                 """
                 INSERT INTO runs (
@@ -111,7 +118,7 @@ class RunStore(StoreBase):
                     run.commit_sha,
                     run.session_cost_usd,
                     json.dumps(run.record) if run.record is not None else None,
-                    1 if run.verdict_refused else 0,
+                    bool(run.verdict_refused),
                 ),
             )
 
@@ -157,7 +164,7 @@ class RunStore(StoreBase):
         sql = "SELECT * FROM runs"
         if filters:
             sql = f"{sql} WHERE {' AND '.join(filters)}"
-        sql = f"{sql} ORDER BY created_at ASC, rowid ASC"
+        sql = f"{sql} ORDER BY created_at ASC, id ASC"
 
         rows = self._connection.execute(sql, tuple(params)).fetchall()
         return [_row_to_run(row) for row in rows]
@@ -184,31 +191,32 @@ class RunStore(StoreBase):
         kept on the task is about it, and is listed (ADR-0037).
         """
 
+        json_text = self._dialect.json_text
         commit_sql = "r.commit_sha"
         commit_params: list[Any] = []
         for event_type, field in commit_events:
             commit_sql += (
-                ", (SELECT json_extract(e.payload_json, ?) FROM events e"
+                f", (SELECT {json_text('e.payload_json', _json_field(field))} FROM events e"
                 " WHERE e.run_id = r.id AND e.event_type = ?"
-                " ORDER BY e.timestamp DESC LIMIT 1)"
+                " ORDER BY e.timestamp DESC, e.seq DESC LIMIT 1)"
             )
-            commit_params.extend([f"$.{field}", event_type])
+            commit_params.append(event_type)
         report_sql = "NULL"
         report_params: list[Any] = []
         if report_event is not None:
             report_sql = (
-                "(SELECT json_extract(e.payload_json, ?) FROM events e"
+                f"(SELECT {json_text('e.payload_json', _json_field(report_event[1]))} FROM events e"
                 " WHERE e.run_id = r.id AND e.event_type = ?"
-                " ORDER BY e.timestamp DESC LIMIT 1)"
+                " ORDER BY e.timestamp DESC, e.seq DESC LIMIT 1)"
             )
-            report_params = [f"$.{report_event[1]}", report_event[0]]
+            report_params = [report_event[0]]
         marks = ", ".join("?" for _ in skip_roles) or "NULL"
         steps_sql = f"""
             WITH numbered AS (
-                SELECT r.*, r.rowid AS run_rowid,
+                SELECT r.*,
                        ROW_NUMBER() OVER (
-                           PARTITION BY r.workflow_step, r.role_id = COALESCE(?, '')
-                           ORDER BY r.created_at, r.rowid
+                           PARTITION BY r.workflow_step, r.role_id = CAST(COALESCE(?, '') AS TEXT)
+                           ORDER BY r.created_at, r.id
                        ) AS attempt,
                        COALESCE({commit_sql}, NULL) AS step_commit,
                        {report_sql} AS step_report
@@ -221,10 +229,10 @@ class RunStore(StoreBase):
             engine_role, *commit_params, *report_params, task_id, *skip_roles,
         ]
         total = self._connection.execute(
-            f"SELECT COUNT(*) FROM ({steps_sql})", params
+            f"SELECT COUNT(*) FROM ({steps_sql}) AS steps", params
         ).fetchone()[0]
         rows = self._connection.execute(
-            f"{steps_sql} ORDER BY created_at DESC, run_rowid DESC LIMIT ? OFFSET ?",
+            f"{steps_sql} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
             [*params, limit, offset],
         ).fetchall()
         return [
@@ -263,6 +271,7 @@ class RunStore(StoreBase):
         def marks(values: Sequence[str]) -> str:
             return ", ".join("?" for _ in values) or "NULL"
 
+        json_text = self._dialect.json_text
         hand_types = list(hand_events)
         rows_sql = f"""
             SELECT 'run' AS source, r.id AS id, r.task_id AS task_id,
@@ -286,8 +295,8 @@ class RunStore(StoreBase):
             SELECT 'event', e.id, e.task_id, e.timestamp, NULL, 'human', 'human', NULL,
                    'completed',
                    CASE e.event_type {" ".join("WHEN ? THEN ?" for _ in hand_types)} END,
-                   json_extract(e.payload_json, '$.reason'), NULL, NULL, 0,
-                   json_extract(e.payload_json, '$.by'), ?
+                   {json_text("e.payload_json", "reason")}, NULL, NULL, 0,
+                   {json_text("e.payload_json", "by")}, ?
             FROM events e JOIN tasks t ON t.id = e.task_id
             WHERE t.sprint_id = ? AND e.event_type IN ({marks(hand_types)})
         """
@@ -324,7 +333,7 @@ class RunStore(StoreBase):
         ).fetchone()[0]
         rows = self._connection.execute(
             f"SELECT a.* FROM ({rows_sql}) a {where}"
-            " ORDER BY julianday(a.at) DESC, a.id DESC LIMIT ? OFFSET ?",
+            f" ORDER BY {self._dialect.as_instant('a.at')} DESC, a.id DESC LIMIT ? OFFSET ?",
             [*params, limit, offset],
         ).fetchall()
         return [dict(row) for row in rows], int(total), present
@@ -336,7 +345,7 @@ class RunStore(StoreBase):
             """
             SELECT * FROM runs
             WHERE task_id = ?
-            ORDER BY created_at DESC, rowid DESC
+            ORDER BY created_at DESC, id DESC
             LIMIT 1
             """,
             (task_id,),
@@ -355,7 +364,7 @@ class RunStore(StoreBase):
             WHERE session_id = ?
               AND agent_backend = ?
               AND session_cost_usd IS NOT NULL
-            ORDER BY created_at DESC, rowid DESC
+            ORDER BY created_at DESC, id DESC
             LIMIT 1
             """,
             (session_id, agent_backend),
@@ -379,7 +388,7 @@ class RunStore(StoreBase):
               AND agent_backend = ?
               AND session_id IS NOT NULL
               AND session_id != ''
-            ORDER BY created_at DESC, rowid DESC
+            ORDER BY created_at DESC, id DESC
             LIMIT 1
             """,
             (task_id, role_id, agent_backend),
@@ -439,13 +448,13 @@ class RunStore(StoreBase):
             self._connection.execute(
                 f"""
                 UPDATE tasks
-                SET runs_pruned = 1
+                SET runs_pruned = TRUE
                 WHERE id IN (
                     SELECT DISTINCT task_id FROM runs
                     WHERE id IN ({qualifying_sql})
                       AND task_id IS NOT NULL
-                      AND json_valid(record_json)
-                      AND json_extract(record_json, '$.kind') = 'review_verdict'
+                      AND {self._dialect.json_is_valid("record_json")}
+                      AND {self._dialect.json_text("record_json", "kind")} = 'review_verdict'
                 )
                 """,
                 qualifying_params,

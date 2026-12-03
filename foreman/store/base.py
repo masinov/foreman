@@ -11,7 +11,14 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence, TypeVar
 
 from ..domain.errors import ForemanError
-from .dialect import MIGRATION_ADVISORY_LOCK, POSTGRES, SQLITE, Dialect, is_database_address
+from .dialect import (
+    MIGRATION_ADVISORY_LOCK,
+    POSTGRES,
+    SQLITE,
+    Dialect,
+    is_database_address,
+    sqlite_clock,
+)
 
 #: Lease resource type for the per-project engine lock. Defined here rather
 #: than imported from ``foreman.engine.lock`` because that module imports the
@@ -149,6 +156,10 @@ class StoreBase:
 
     #: The engine's statements; SQLite unless the store was opened on an address.
     _dialect: Dialect = SQLITE
+    #: The Postgres address, kept for the listener's own connection.
+    _address: str = ""
+    #: The listener behind ``data_version`` on Postgres, opened when first asked.
+    _version_watcher: Any = None
     #: Default wait for a busy database before a write attempt fails.
     DEFAULT_BUSY_TIMEOUT_SECONDS = 30.0
     #: Retries for hot writes after the busy timeout expires.
@@ -173,6 +184,7 @@ class StoreBase:
             from .postgres import PostgresConnection, redacted_address
 
             self._dialect = POSTGRES
+            self._address = str(db_path).strip()
             # What is shown never carries the password.
             self.db_path = redacted_address(str(db_path).strip())
             self._connection: Any = _Connection(PostgresConnection(str(db_path).strip()))
@@ -188,6 +200,8 @@ class StoreBase:
             sqlite3.connect(self.db_path, timeout=self._busy_timeout_seconds)
         )
         self._connection.row_factory = sqlite3.Row
+        self._connection.create_function("foreman_clock", 0, sqlite_clock)
+        self._connection.create_function("foreman_clock", 1, sqlite_clock)
         self._connection.execute("PRAGMA foreign_keys = ON")
         if self.db_path != ":memory:":
             self._configure_file_database()
@@ -287,9 +301,27 @@ class StoreBase:
     def __exit__(self, *_: object) -> None:
         self.close()
 
-    def close(self) -> None:
-        """Close the underlying SQLite connection."""
+    def watch_changes(self) -> Any:
+        """A watcher a stream or a loop waits on: ``wait(timeout)`` is True when it should read.
 
+        On SQLite it watches ``data_version``; on Postgres it listens, on its
+        own direct connection, for the doorbell every committed write rings,
+        and says "read" now and then without one (``changes.py``). Close it
+        when done.
+        """
+
+        from .changes import PostgresChangeWatcher, SqliteChangeWatcher
+
+        if self._dialect is POSTGRES:
+            return PostgresChangeWatcher(self._address)
+        return SqliteChangeWatcher(self.db_path, self.data_version)
+
+    def close(self) -> None:
+        """Close the underlying connection, and the listener if one was opened."""
+
+        if self._version_watcher is not None:
+            self._version_watcher.close()
+            self._version_watcher = None
         self._connection.close()
 
     def initialize(self) -> list[int]:
@@ -386,19 +418,22 @@ class StoreBase:
             )
 
     def data_version(self) -> int:
-        """Return SQLite's ``PRAGMA data_version`` for this connection.
+        """A number that changes when something has been committed to the database.
 
-        The value changes whenever *another* connection commits to the
-        database. A reader holding its own connection (a stream or watch loop)
-        can poll this cheaply and skip its expensive query when nothing has
-        changed since the last tick.
+        On SQLite it is ``PRAGMA data_version``: it changes whenever *another*
+        connection commits. On Postgres it moves when a notice of a committed
+        write has reached this store's listener (any connection's, this one's
+        too). A reader holding its own connection (a stream or watch loop) can
+        poll this cheaply and skip its expensive query when nothing has changed
+        since the last tick.
         """
 
         if self._dialect is not SQLITE:
-            raise NotImplementedError(
-                "A Postgres store has no data_version: the stream listens for NOTIFY "
-                "(moving-the-store-to-postgres.md, task 3)."
-            )
+            if self._version_watcher is None:
+                from .changes import PostgresChangeWatcher
+
+                self._version_watcher = PostgresChangeWatcher(self._address)
+            return self._version_watcher.version()
         row = self._connection.execute("PRAGMA data_version").fetchone()
         if row is None:
             return 0

@@ -168,7 +168,7 @@ class CaughtByReviewAndMigration46Tests(EscapeCase):
 
             reopened = ForemanStore(db_path)
             self.addCleanup(reopened.close)
-            self.assertEqual(reopened.upgrade(), [46])
+            self.assertEqual(reopened.upgrade(), [46, 47])
             self.assertEqual(reopened.upgrade(), [])
 
             kept = reopened.get_finding("f1")
