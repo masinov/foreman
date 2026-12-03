@@ -75,3 +75,4 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0044 | The Reviewer Runs In The Backend's Sandbox, In Its Own Clone | accepted |
 | ADR-0045 | What Is Found Is A Finding, And An Escape Is One Kind | accepted |
 | ADR-0046 | A System Is Capabilities And Rules That Its Files Serve, And The Work Is A Tree Of Goals | accepted |
+| ADR-0047 | One Foreman Server Per Company, Postgres, Its Own Sign-In, And Workers That Connect Out | accepted |

@@ -1,7 +1,7 @@
 # One central Foreman server, with workers on other machines
 
 - Date: 2026-11-18
-- Moved from the hand-written `docs/sprints/backlog.md` on 2026-11-26 (FOR-70). The words below are as they were written; only a reference to another section is now a link.
+- Moved from the hand-written `docs/sprints/backlog.md` on 2026-11-26 (FOR-70). The words below are as they were written; only a reference to another section is now a link. On 2026-12-03 the owner's own examples (a product and their machines) were taken out of this file, here and in the quotes below, because the repository is public.
 
 **One central Foreman server, with workers on other machines.**
 - A worker program on each machine connects out to the server, keeps a
@@ -11,14 +11,14 @@
   and installed software. A task stays on the machine that holds its
   agent session.
 - The setting is multi-user and multi-project, and identity is needed.
-- First case: a DesktopApp MCP server developed on a Windows machine.
+- First case: work that can only be done on a Windows machine.
 
 ## 2026-12-01 (the owner)
 
 > Good. Go with it, but we will pause before Phase 3 because I think I want
 > multitenancy and server based consumption of the service first. I need to
-> solve some problems that can only be solved from windows (DesktopApp plugin
-> implementation) so the sprint level workflow can wait.
+> solve some problems that can only be solved from windows [...] so the sprint
+> level workflow can wait.
 
 ## 2026-12-02 (the owner)
 
@@ -33,3 +33,48 @@ sign-in):
 - If work runs through a CI/CD runner, Foreman points at a runner the users or
   admins already have, set in its configuration; it does not bring its own.
 - Sign-in is through OAuth.
+
+## 2026-12-03 (the owner)
+
+After the survey (`docs/proposals/2026-12-03-central-server-and-workers-survey.md`),
+answering its questions (the parts about the owner's own machines are left
+out, since this repository is public):
+
+> "No, one server per company was my idea. Postgres okay. [...] API key for
+> credentials."
+
+- **One Foreman server per company.** One server never hosts two companies.
+- **Postgres** is the database.
+- **Model credentials are API keys.**
+
+Later the same day, after Claude's draft named GitLab as the sign-in provider
+and asked which provider the company uses:
+
+> "DId we not agree that you would build a sign in? I am not following what
+> you are talking about. I am not going to get the project blocked until i set
+> up all the bureaucracy to enable authentication with google. Oauth is a
+> protocol, not something we need to depend on anyone for. Single machine can
+> use postgres too, not a problem. But should clients also install postgres
+> and set up a postgres database? That i dont see."
+
+- **Foreman builds its own sign-in** (as decided on 2026-11-19 in
+  `the-manager-and-people.md`), and OAuth is the protocol of its own tokens. No
+  outside identity provider is needed to start.
+- **Postgres on a single machine too.** Nobody installing Foreman should have
+  to set up a Postgres database by hand.
+
+On Claude's proposal that Foreman bring its own Postgres in a container:
+
+> "I agree with the postgres suggestions. Container is acceptable yes. I'd keep
+> both options: container or pointed to existing database."
+
+- **Both options stay:** Foreman starts its own Postgres in a container, or it
+  is pointed at an existing database.
+
+On the repository being public:
+
+> "We are developing a public product."
+
+- **No company's own machines, addresses or examples go into the repository's
+  documents.** Examples the owner gives are references for Claude, not text for
+  the documentation.

@@ -107,8 +107,8 @@ installation; sign-in through stage 2's identity, replaceable by the
 company's; a worker program per machine that connects out, works in its own
 clones and sends events and branches back; machines carry labels and steps
 state what they need. Alongside: the database out of the repository,
-migrations as a deploy step, a deployment guide. First case: the DesktopApp
-MCP server on Windows.
+migrations as a deploy step, a deployment guide. First case: a worker on
+Windows.
 
 ### Stage 7 — a fleet of harnesses
 
@@ -185,7 +185,7 @@ existing tools come before each marked phase, and stage 6 is the largest.
 | 3 | 74–75, ADR | **Sprint workflows, moved up from stage 8:** steps before and after a sprint's tasks (plan, checks on the integrated `main`, a review of the whole sprint, fix tasks into the same sprint until its checks pass, the sprint's records closed); runs that belong to a sprint. Survey Temporal, Hatchet and DBOS first, which may also carry stage 6 | 2 |
 | 4 | 76–79, ADR | **Stage 2, people:** sign-in and a name on every decision, owner and member; responsible and accepted, handing over, notices, what waits on whom; one manager conversation per person per project, which proposes a sprint's tasks from the spec; requests for others' work, out-of-date changes refused, the record closed at `main` | 2 |
 | 5 | 80–81, ADR | **Stage 4, resources, environments and deployment targets:** resources with where they live, who made them, how to remove them and a reference to their secret; per-run environments; a project's deployment targets (staging, production, a model registry) with their approval policy | 4 |
-| 6 | 82–86, ADR | **Stage 6, the central server and workers:** the database out of the repository (FOR-88), a service user, many users on one server; a worker per machine that connects out; machine labels; several tasks at once and dependencies across sprints; a default retention (FOR-81); a deployment guide. First case: DesktopApp on Windows | 4, 5 |
+| 6 | 82–86, ADR | **Stage 6, the central server and workers:** the database out of the repository (FOR-88), a service user, many users on one server; a worker per machine that connects out; machine labels; several tasks at once and dependencies across sprints; a default retention (FOR-81); a deployment guide. First case: a worker on Windows | 4, 5 |
 | 7 | 87–88, ADR | **Stage 8, releases and deployment through CI/CD:** a version cut behind a gate, the pipeline started for a target and followed, CI checks on a task's branch | 3, 5, 6 |
 | 8 | after | **Stage 7, harnesses** (Codex made real, runner profiles, ladders chosen by facts) and **stage 9, memory** | 2, 6 |
 
@@ -205,7 +205,7 @@ existing tools come before each marked phase, and stage 6 is the largest.
   owned by a task; parked on `spike/findings-triage-agent`). Foreman then pauses
   before Phase 3 (sprint workflows) to move up multi-user / multitenant
   central-server consumption and remote workers (Phase 4 / Phase 6) so
-  Windows-only work (DesktopApp plugin implementation) can run first
+  Windows-only work can run first
   (`docs/directions/central-server-and-workers.md`).
 - **Changed on 2026-12-02 (owner):** what a project consists of
   (capabilities, rules, elements, functions, goals;
@@ -217,9 +217,13 @@ existing tools come before each marked phase, and stage 6 is the largest.
   its §9 is an input to the central server's schema).
 - **Decided on 2026-12-02 (owner), for the central server's survey:** work run
   through a CI/CD runner goes to a runner the users or admins already have,
-  which Foreman is configured to point at (the owner's company uses a GitLab
-  runner); sign-in through OAuth
+  which Foreman is configured to point at; sign-in through OAuth
   (`docs/directions/central-server-and-workers.md`).
+- **2026-12-03 (owner), the central server's ADR, accepted:**
+  `docs/adr/ADR-0047-central-server-and-workers.md`. One server per company;
+  Postgres, an existing one or one Foreman starts in a container; its own
+  sign-in, with OAuth for its tokens; workers that connect out over Foreman's
+  own protocol; an existing CI runner for bounded steps only. Its build order starts with Postgres.
 - **The architect** of spec §3.3 and §5.2 is not built as a role: the
   manager proposes a sprint's tasks from the spec and a person confirms
   (phase 4; owner, 2026-11-27). The spec is revised when it lands
