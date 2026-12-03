@@ -49,6 +49,7 @@ class RunStore(StoreBase):
         """Insert or update a run record."""
 
         def _write_run(connection: Any) -> None:
+            self.check_task_fence(connection, run.task_id)
             connection.execute(
                 """
                 INSERT INTO runs (

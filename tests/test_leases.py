@@ -549,17 +549,17 @@ class FencedTaskWriteTests(unittest.TestCase):
             self.store.update_task_engine_state(self.task, fencing_token=old.fencing_token)
         self.assertIsNone(self.store.get_task("t1").workflow_current_step)
 
-    def test_a_lapsed_lease_nobody_took_over_still_writes(self) -> None:
-        # Only a newer holder fences a write out; a lease that merely lapsed
-        # under a busy database does not cost the work it vouched for.
+    def test_a_lapsed_lease_nobody_took_over_is_refused(self) -> None:
+        # A lease whose time has passed stops its holder's writes at once
+        # (FOR-F17), not only when another engine takes the task over.
         lease = self.lease("a")
         self.store.expire_resource_leases(
             project_id="p1", resource_type="task", resource_id="t1", force=True
         )
         self.task.workflow_current_step = "test"
-        self.assertTrue(
+        with self.assertRaises(FencedWriteError):
             self.store.update_task_engine_state(self.task, fencing_token=lease.fencing_token)
-        )
+        self.assertIsNone(self.store.get_task("t1").workflow_current_step)
 
     def test_a_write_without_a_lease_is_not_fenced(self) -> None:
         self.lease("a")

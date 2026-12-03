@@ -37,6 +37,7 @@ from ...runner.process import EngineShutdown
 from ...store import ForemanStore
 from ..agent_step import AgentStepRunner
 from ..branch_sync import prepare_task_branch_for_step
+from ...domain.errors import FencedWriteError
 from ..builtins import BuiltinExecutor
 from ..errors import (
     LeaseLostError,
@@ -249,6 +250,15 @@ class WorkflowRunnerBase:
         ):
             # Each of these settles its own run on the way out.
             raise
+        except FencedWriteError as exc:
+            # A write was refused because the lease it was made under lapsed or
+            # was taken over: the task is another engine's now. Walk away
+            # without writing, as a refused renewal does.
+            self.leases.forget(task.id)
+            raise LeaseLostError(
+                f"Lease on task {task.id!r} lapsed or was taken over by another engine; "
+                f"this engine's write was refused and it stops. {exc}"
+            ) from exc
         except Exception as exc:
             # Anything else escaped between a run being opened and closed (a
             # git failure in a built-in, an unknown built-in, a bookkeeping

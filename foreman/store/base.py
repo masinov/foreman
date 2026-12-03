@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence, TypeVar
 
-from ..domain.errors import ForemanError
+from ..domain.errors import FencedWriteError, ForemanError
 from .dialect import (
     MIGRATION_ADVISORY_LOCK,
     POSTGRES,
@@ -193,6 +193,7 @@ class StoreBase:
         busy_timeout_seconds: float = DEFAULT_BUSY_TIMEOUT_SECONDS,
         write_retries: int = DEFAULT_WRITE_RETRIES,
     ) -> None:
+        self._task_fences: dict[str, tuple[str, int]] = {}
         self._busy_timeout_seconds = float(busy_timeout_seconds)
         self._write_retries = max(0, int(write_retries))
         if is_database_address(str(db_path)):
@@ -220,6 +221,80 @@ class StoreBase:
         self._connection.execute("PRAGMA foreign_keys = ON")
         if self.db_path != ":memory:":
             self._configure_file_database()
+
+    def fence_task(self, project_id: str, task_id: str, fencing_token: int) -> None:
+        """Guard every write this store makes for a task by the lease the caller holds.
+
+        From now on this store's events, runs and task saves that name the task
+        are written only while the lease with this fencing number is the
+        task's active, unlapsed one (see :meth:`check_task_fence`). The engine
+        fences a task when it takes the lease and lifts it when it lets it go.
+        """
+
+        self._task_fences[task_id] = (project_id, int(fencing_token))
+
+    def unfence_task(self, task_id: str) -> None:
+        """Lift the guard :meth:`fence_task` set; writes for the task are unguarded again."""
+
+        self._task_fences.pop(task_id, None)
+
+    def check_task_fence(self, connection: Any, task_id: str | None) -> None:
+        """Refuse, with ``FencedWriteError``, a write for a fenced task that its lease no longer covers.
+
+        Runs inside the write's own transaction. A task this store has not
+        fenced is not checked.
+        """
+
+        fence = self._task_fences.get(task_id) if task_id else None
+        if fence is not None:
+            self._hold_task_lease(connection, fence[0], str(task_id), fence[1])
+
+    def assert_task_fence(self, task_id: str | None) -> None:
+        """Check a fenced task's lease now, for an action that is not a database write (a merge)."""
+
+        if task_id and task_id in self._task_fences:
+            self._write(lambda connection: self.check_task_fence(connection, task_id))
+
+    def _hold_task_lease(
+        self, connection: Any, project_id: str, task_id: str, fencing_token: int
+    ) -> None:
+        """Lock the writer's lease against a takeover and require it to be live.
+
+        The lease must be the task's active one, with this number and an expiry
+        not yet passed on the database's clock. Its row is locked (``FOR SHARE``
+        on Postgres, the writer lock on SQLite) until the write commits, so
+        the other engine's expiry of it waits for the commit and the check
+        cannot go stale before the write lands. A holder whose lease lapsed,
+        taken over or not, is refused.
+        """
+
+        held = connection.execute(
+            f"""
+            SELECT 1 FROM leases
+            WHERE project_id = ? AND resource_type = 'task' AND resource_id = ?
+              AND status = 'active' AND fencing_token = ?
+              AND expires_at >= {self._dialect.clock_now} {self._dialect.lock_share}
+            """,
+            (project_id, task_id, fencing_token),
+        ).fetchall()
+        if held:
+            return
+        newest = connection.execute(
+            """
+            SELECT MAX(fencing_token) AS newest FROM leases
+            WHERE project_id = ? AND resource_type = 'task' AND resource_id = ?
+            """,
+            (project_id, task_id),
+        ).fetchone()["newest"]
+        if newest is not None and newest > fencing_token:
+            raise FencedWriteError(
+                f"Task {task_id!r} is held under lease {newest}; this write was "
+                f"made under lease {fencing_token} and is refused."
+            )
+        raise FencedWriteError(
+            f"Lease {fencing_token} on task {task_id!r} has lapsed or been released; "
+            "this write was made under it and is refused."
+        )
 
     @property
     def location(self) -> str:

@@ -54,6 +54,7 @@ class EventStore(StoreBase):
 
         def _write_event(connection: Any) -> None:
             written.clear()
+            self.check_task_fence(connection, event.task_id)
             fields = (
                 event.run_id,
                 event.task_id,
