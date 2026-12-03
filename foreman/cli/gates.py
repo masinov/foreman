@@ -9,7 +9,7 @@ from ..engine.errors import OrchestratorError
 from ..engine.orchestrator import ForemanOrchestrator
 from ..mutations import MutationError
 from ..mutations.gates import MERGE_WAIVER_TYPES
-from ..store import ForemanStore
+from ..store import ForemanStore, redacted_address
 from .common import (
     DB_OPTION_NOTE,
     add_db_option,
@@ -78,7 +78,7 @@ def handle_waive_merge(args: argparse.Namespace) -> int:
 
     print_lines(
         "Waiver created",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task ID: {task.id}",
         f"Type: {waiver.waiver_type}",
         f"Reason: {args.reason}",
@@ -110,7 +110,7 @@ def handle_revoke_waiver(args: argparse.Namespace) -> int:
 
     print_lines(
         "Waiver revoked",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Waiver ID: {args.waiver_id}",
         f"Task ID: {waiver.task_id}",
     )
@@ -148,7 +148,7 @@ def _handle_human_gate_decision(args: argparse.Namespace, *, outcome: str) -> in
     action = "Approved" if outcome == "approve" else "Denied"
     lines = [
         f"{action} task",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task ID: {result.task.id}",
         f"Resume from: {result.paused_step}",
         f"Next step: {result.next_step}",

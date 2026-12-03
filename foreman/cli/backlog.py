@@ -8,7 +8,7 @@ import sys
 from ..domain.models import BACKLOG_STATES, TASK_TYPES
 from ..mutations import MutationError
 from ..services.backlog import BACKLOG_PAGE_LIMIT, BacklogQueryError, read_backlog
-from ..store import ForemanStore
+from ..store import ForemanStore, redacted_address
 from .common import (
     DB_OPTION_NOTE,
     add_db_option,
@@ -130,7 +130,7 @@ def handle_backlog_add(args: argparse.Namespace) -> int:
     state = "accepted, not planned" if task.status == "todo" else "filed, not accepted"
     print_lines(
         "Filed task into the backlog",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Project: {project.id} | {project.name}",
         f"Task: {task.id} | {task.task_key} | {task.title}",
         f"Type: {task.task_type}",
@@ -161,7 +161,7 @@ def handle_backlog_decline(args: argparse.Namespace) -> int:
 
     print_lines(
         "Declined task",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         "It stays in the backlog, marked declined. "
         "`foreman backlog list --status declined` shows it.",
@@ -213,7 +213,7 @@ def handle_backlog_plan(args: argparse.Namespace) -> int:
     created = " (new)" if planned.created_sprint else ""
     print_lines(
         f"Planned {len(planned.tasks)} task(s)",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Sprint: {planned.sprint.id} | {planned.sprint.title}{created} | "
         f"status={planned.sprint.status}",
         *(f"Task: {task.id} | {task.title}" for task in planned.tasks),
@@ -242,7 +242,7 @@ def handle_backlog_unplan(args: argparse.Namespace) -> int:
 
     print_lines(
         "Moved task back to the backlog",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"From sprint: {from_sprint}",
     )

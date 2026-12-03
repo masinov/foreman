@@ -24,7 +24,7 @@ from ..repo.scaffold import (
     DEFAULT_DB_FILENAME,
 )
 from ..services.errors import InvalidRequestError, NotFoundError
-from ..store import ForemanStore, database_location
+from ..store import ForemanStore, database_location, redact_text
 
 #: Exit code of ``foreman run`` when the pass stopped because the agent backend's
 #: usage quota ran out (BSD ``EX_TEMPFAIL``): nothing is broken, try again later.
@@ -72,7 +72,7 @@ def print_json(payload: Any) -> None:
 def print_lines(*lines: str) -> None:
     try:
         for line in lines:
-            print(line)
+            print(redact_text(line))
     except BrokenPipeError:  # pragma: no cover - depends on shell piping
         raise SystemExit(0) from None
 
@@ -80,7 +80,7 @@ def print_lines(*lines: str) -> None:
 def print_stream_lines(*lines: str) -> None:
     try:
         for line in lines:
-            print(line, flush=True)
+            print(redact_text(line), flush=True)
     except BrokenPipeError:  # pragma: no cover - depends on shell piping
         raise SystemExit(0) from None
 

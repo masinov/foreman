@@ -16,9 +16,8 @@ from __future__ import annotations
 import re
 import time
 from typing import Any, Iterable, Sequence
-from urllib.parse import urlsplit, urlunsplit
 
-from .dialect import POSTGRES
+from .dialect import POSTGRES, redacted_address, scrub_secrets  # noqa: F401 - redacted_address is re-exported
 
 #: The channel a committed write rings: a doorbell, not a log. A listener that
 #: hears it reads the tables; one that was away reads them anyway (``changes.py``).
@@ -132,21 +131,6 @@ def clean_parameter(value: Any) -> Any:
     return value
 
 
-def redacted_address(address: str) -> str:
-    """The address with its password hidden, for messages and ``foreman db``."""
-
-    parts = urlsplit(address)
-    if parts.password is None:
-        return address
-    host = parts.hostname or ""
-    if ":" in host:
-        host = f"[{host}]"
-    netloc = f"{parts.username or ''}:***@{host}"
-    if parts.port:
-        netloc += f":{parts.port}"
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
-
-
 class Row(tuple):
     """A result row that reads by column name and by position, as ``sqlite3.Row``."""
 
@@ -224,16 +208,32 @@ class PostgresConnection:
     POOL_SIZE = 4
 
     def __init__(self, address: str, busy_timeout_seconds: float = 30.0) -> None:
+        import psycopg
         from psycopg_pool import ConnectionPool
 
+        try:
+            self._pool = self._open_pool(ConnectionPool, address, busy_timeout_seconds)
+        except Exception as exc:  # noqa: BLE001 - said without the password the driver may quote
+            # A malformed address makes the driver quote it ("invalid
+            # percent-encoded token: ..."), password included.
+            message = scrub_secrets(str(exc), [address])
+            raise psycopg.OperationalError(message) from None
+        # The connection holding the open write transaction, if any.
+        self._held: Any = None
+        # Whether the open transaction wrote: only a write rings the doorbell.
+        self._wrote = False
+        # ``sqlite3``'s ``set_trace_callback``: told each statement as it runs.
+        self._trace: Any = None
+
+    def _open_pool(self, pool_class: Any, address: str, busy_timeout_seconds: float) -> Any:
         # Autocommit, with transactions begun and ended here: a read leaves
         # nothing open, and a write is a transaction until ``commit()``.
-        self._pool = ConnectionPool(
+        pool = pool_class(
             address,
             min_size=1,
             max_size=self.POOL_SIZE,
             open=False,
-            check=ConnectionPool.check_connection,
+            check=pool_class.check_connection,
             configure=_register_loaders,
             kwargs={
                 "autocommit": True,
@@ -241,13 +241,12 @@ class PostgresConnection:
                 "options": connection_options(address, busy_timeout_seconds),
             },
         )
-        self._pool.open(wait=True, timeout=busy_timeout_seconds)
-        # The connection holding the open write transaction, if any.
-        self._held: Any = None
-        # Whether the open transaction wrote: only a write rings the doorbell.
-        self._wrote = False
-        # ``sqlite3``'s ``set_trace_callback``: told each statement as it runs.
-        self._trace: Any = None
+        try:
+            pool.open(wait=True, timeout=busy_timeout_seconds)
+        except BaseException:
+            pool.close()
+            raise
+        return pool
 
     def set_trace_callback(self, callback: Any) -> None:
         self._trace = callback

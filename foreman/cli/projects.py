@@ -26,7 +26,7 @@ from ..repo.scaffold import (
     scaffold_repository,
 )
 from ..services import Services
-from ..store import ForemanStore
+from ..store import ForemanStore, redacted_address
 from .common import (
     read_or_print,
     DB_OPTION_NOTE,
@@ -144,7 +144,7 @@ def handle_init(args: argparse.Namespace) -> int:
 
     lines = [
         "Initialized project" if existing is None else "Updated project",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Project ID: {project.id}",
         f"Project name: {project.name}",
         f"Repo: {project.repo_path}",
@@ -274,7 +274,7 @@ def handle_config(args: argparse.Namespace) -> int:
 
     lines = [
         "Updated config" if assignment_summary is not None else "Config",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Project: {project.id} | {project.name}",
         f"Workflow: {project.workflow_id} | default_branch={project.default_branch}",
     ]

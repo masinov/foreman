@@ -22,6 +22,7 @@ from ..engine.control import (
     ServeSpawner,
     describe_engine,
     serve_command,
+    serve_environment,
     serve_log_path,
     spawn_serve,
 )
@@ -154,7 +155,12 @@ class EngineService(Service):
         log_path = serve_log_path(project)
         command = serve_command(project.id, self.store.location)
         try:
-            spawn = self._spawn_serve(command, log_path)
+            env = serve_environment(self.store.location)
+            spawn = (
+                self._spawn_serve(command, log_path, env=env)
+                if env
+                else self._spawn_serve(command, log_path)
+            )
         except OSError as exc:
             raise ActionFailedError(
                 f"Could not start a resident engine for {project.id}: {exc}"

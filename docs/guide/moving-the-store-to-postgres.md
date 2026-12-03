@@ -123,13 +123,23 @@ only what ADR-0047 quotes them on.
   (`events.seq`; a merge whose event retention pruned is older than any that has
   one), the rest by `id`. `INSERT OR REPLACE` and `INSERT OR IGNORE` are
   `ON CONFLICT`.
-- **The store hands out its location.** `store.db_path` is for showing (on
-  Postgres the password is `***`); `store.location` is what a process started to
-  use the same database is given: the engine lock's and a task lease's
-  heartbeat, a resident engine's `--db`, a manager session's `FOREMAN_DB`.
-  *Known gap, for task 6:* the address, password included, is an argument of
-  the spawned `foreman serve` and shows in `ps`; the server set-up passes it by
-  environment.
+- **The store hands out its location, and the password goes nowhere else.**
+  `store.db_path` is for showing; `store.location` is what a process of ours
+  that uses the same database is given (the engine lock's and a task lease's
+  heartbeat). The password of an address is hidden wherever it is shown:
+  `redacted_address` hides it in the login (read by hand, so an unencoded `#`,
+  `/`, `?` or `@` in it does not escape) and in `?password=`; `print_lines`
+  redacts any address in a line; and a driver error that quotes the address
+  (`invalid percent-encoded token`) is scrubbed where the connection is made and
+  where the CLI prints it (`scrub_secrets`). Nothing is made from an address as
+  a path. A process we start gets the address by environment, never as an
+  argument (`database_handoff`: a resident `foreman serve` reads
+  `FOREMAN_DATABASE_URL`). A session that runs a model with a shell gets no
+  address of the server's: the manager's session gets a role made for it
+  (`foreman.store.session_login`: no `CREATEDB`/`CREATEROLE`, owns nothing, no
+  rights to `api_tokens`, reads only `leases` and the notification tables,
+  dropped when the session ends) and, if the server will not make one, no
+  database. The test is `tests/test_password_leaks.py`.
 - **Drivers stay in `foreman/store/`.** The CLI and the manager catch
   `foreman.store.DATABASE_ERRORS`, and a test of a constraint raises
   `INTEGRITY_ERRORS`; nothing else imports `sqlite3` or `psycopg`. Two rules
