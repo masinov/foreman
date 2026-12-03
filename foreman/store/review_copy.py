@@ -5,10 +5,14 @@ serves the dashboard from one. ``make_review_copy`` gives it a database of its
 own, on whichever engine the store runs:
 
 - SQLite: a snapshot (the backup API, never the live file) at ``live.db``.
-- Postgres: a database and a role made for this review, holding the same rows
-  and nothing else; ``live.url`` holds its address. The role owns that
-  database alone and has a password made for it, so the review never gets the
-  server's credentials. ``drop`` removes both when the step ends.
+- Postgres: a database and a role made for this review in a Postgres
+  container of Foreman's own (``postgres_container.py``, the owner's decision of
+  2026-12-03), never on the server the live database is on or any server named
+  in the configuration. The copy holds the same rows and nothing else;
+  ``live.url`` holds its address, which names a unix socket (the sandbox has no
+  network) and is built here alone: no option of the live address reaches it.
+  The role owns that database and can reach nothing else in the container.
+  ``drop`` removes the role and database, and the container when the copy made it.
 
 Either way another project's rows are taken out, and so is every table that
 holds a credential, a destination, a conversation or a lease
@@ -17,14 +21,19 @@ holds a credential, a destination, a conversation or a lease
 
 from __future__ import annotations
 
-import secrets
+import logging
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote, urlsplit, urlunsplit
+from typing import Any, Callable
 
 from .dialect import is_database_address
+
+logger = logging.getLogger(__name__)
+
+#: Written beside a copy that could not be made, so the review is told and does not run silently without one.
+COPY_FAILED_FILE = "copy-failed.txt"
 
 #: Tables a review's copy never carries, whatever the project: credentials,
 #: where notifications go and what they said, the manager's conversations
@@ -55,25 +64,54 @@ class ReviewCopy:
     location: str
     #: The file the location was written to.
     file: Path
-    _admin: str | None = None
-    _database: str = ""
-    _role: str = ""
+    #: The directory of the unix socket a Postgres copy is reached through; the sandbox must read it.
+    socket_dir: Path | None = None
+    _container: Any = None
+    _login: Any = None
+    _owns_container: bool = False
 
     def drop(self) -> None:
-        """Remove the copy. Safe to call twice, and when part of it never existed."""
+        """Remove the copy. Safe to call twice, and when part of it never existed.
+
+        Never raises: what cannot be removed is logged, with what is left on the server.
+        """
 
         self.file.unlink(missing_ok=True)
-        if self._admin is None:
+        if self._container is None:
             return
-        _drop_postgres(self._admin, self._database, self._role)
+        container, login, owns = self._container, self._login, self._owns_container
+        self._container = None
+        try:
+            if login is not None:
+                try:
+                    container.drop(login)
+                except Exception as error:  # noqa: BLE001
+                    logger.warning(
+                        "review copy: the role %s and its database were not dropped and can still log in: %s",
+                        getattr(login, "role", login), error,
+                    )
+        finally:
+            if owns:
+                try:
+                    container.release()
+                except Exception as error:  # noqa: BLE001
+                    logger.warning("review copy: its Postgres container was not removed: %s", error)
 
 
-def make_review_copy(store: object, project_id: str | None, directory: Path) -> ReviewCopy | None:
+def make_review_copy(
+    store: object,
+    project_id: str | None,
+    directory: Path,
+    *,
+    container_factory: Callable[[], Any] | None = None,
+) -> ReviewCopy | None:
     """A copy of ``store``'s database with only ``project_id``'s rows, or None if it cannot be made.
 
     ``project_id`` None keeps every project (a person's own preview of their
     database); the tables above are emptied all the same. Nothing is left
-    behind when the copy fails.
+    behind when the copy fails. A Postgres copy is made in a container of its
+    own from ``container_factory`` (``PostgresContainer.private`` by default),
+    removed with the copy.
     """
 
     location = getattr(store, "location", "")
@@ -81,7 +119,7 @@ def make_review_copy(store: object, project_id: str | None, directory: Path) -> 
         return None
     directory.mkdir(parents=True, exist_ok=True)
     if is_database_address(location):
-        return _postgres_copy(location, project_id, directory / POSTGRES_COPY_FILE)
+        return _postgres_copy(location, project_id, directory / POSTGRES_COPY_FILE, container_factory)
     if not Path(location).is_file():
         return None
     return _sqlite_copy(Path(location), project_id, directory / SQLITE_COPY_FILE)
@@ -99,6 +137,20 @@ def backup_database(source: Path, target: Path) -> None:
         src.backup(dst)
 
 
+def _report_failure(directory: Path, error: BaseException) -> None:
+    """Say that the copy was not made: in the log, and in a file the reviewer finds where the copy would be."""
+
+    message = f"{type(error).__name__}: {error}"
+    logger.warning("a review's database copy could not be made: %s", message)
+    try:
+        (directory / COPY_FAILED_FILE).write_text(
+            "The review's database copy could not be made, so there is no database:\n" + message + "\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+
 # --- SQLite ---
 
 
@@ -106,8 +158,9 @@ def _sqlite_copy(source: Path, project_id: str | None, target: Path) -> ReviewCo
     try:
         backup_database(source, target)
         keep_only_project(target, project_id)
-    except sqlite3.Error:
+    except sqlite3.Error as error:
         target.unlink(missing_ok=True)
+        _report_failure(target.parent, error)
         return None
     return ReviewCopy(location=str(target), file=target)
 
@@ -148,66 +201,52 @@ def keep_only_project(path: Path, project_id: str | None) -> None:
 # --- Postgres ---
 
 
-def _with_login(address: str, user: str, password: str, database: str) -> str:
-    parts = urlsplit(address)
-    host = parts.hostname or ""
-    if ":" in host:
-        host = f"[{host}]"
-    netloc = f"{quote(user, safe='')}:{quote(password, safe='')}@{host}"
-    if parts.port:
-        netloc += f":{parts.port}"
-    return urlunsplit((parts.scheme, netloc, "/" + database, parts.query, parts.fragment))
-
-
-def _postgres_copy(address: str, project_id: str | None, target: Path) -> ReviewCopy | None:
+def _postgres_copy(
+    address: str, project_id: str | None, target: Path, container_factory: Callable[[], Any] | None
+) -> ReviewCopy | None:
     from .postgres import PostgresConnection
+    from .postgres_container import PostgresContainer
 
-    token = secrets.token_hex(6)
-    database = role = f"foreman_review_{token}"
-    password = secrets.token_hex(24)
-    copy_address = _with_login(address, role, password, database)
-    copy = ReviewCopy(location=copy_address, file=target, _admin=address, _database=database, _role=role)
+    copy = ReviewCopy(location="", file=target)
     source = None
-    admin = None
     try:
-        admin = PostgresConnection(address)
-        # Names and password are hex made here: safe to write into the statements.
-        admin.execute(f"CREATE ROLE \"{role}\" LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE")
-        # The creator joins the role to give it a database (needed before Postgres 16 without superuser).
-        try:
-            admin.execute(f'GRANT "{role}" TO CURRENT_USER')
-        except Exception:  # noqa: BLE001 - already allowed, or not needed
-            pass
-        # Byte order, as SQLite sorts text (docs/guide/moving-the-store-to-postgres.md).
-        admin.execute(
-            f'CREATE DATABASE "{database}" OWNER "{role}" TEMPLATE template0 '
-            "ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'"
-        )
-        admin.execute(f'REVOKE ALL ON DATABASE "{database}" FROM PUBLIC')
-        admin.execute(f'GRANT CONNECT ON DATABASE "{database}" TO "{role}"')
+        container = (container_factory or PostgresContainer.private)()
+        copy._container = container
+        # A shared container outlives the copy; a private one goes with it.
+        copy._owns_container = bool(getattr(container, "is_private", True))
+        container.ensure_running()
+        # The role and database are the container's to make, in its own server;
+        # the address is built from them, and from nothing of ``address``.
+        login = container.create_database("review")
+        copy._login = login
+        copy.location = login.address
+        copy.socket_dir = container.socket_dir
         from . import ForemanStore
 
         # The schema is made by the migrations, as the live one was, as the review's own role.
-        with ForemanStore(copy_address) as fresh:
+        with ForemanStore(login.address) as fresh:
             fresh.initialize()
         source = PostgresConnection(address)
-        source.execute("SET default_transaction_read_only = on")
-        target_connection = PostgresConnection(copy_address)
+        target_connection = PostgresConnection(login.address)
         try:
+            # One moment for every table: a repeatable-read snapshot, read only.
+            source.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             _copy_rows(source, target_connection, project_id)
+            source.rollback()
             target_connection.commit()
         finally:
             target_connection.close()
-        target.write_text(copy_address + "\n", encoding="utf-8")
+        target.write_text(copy.location + "\n", encoding="utf-8")
         target.chmod(0o600)
-    except Exception:  # noqa: BLE001 - the review runs without a copy; nothing is left of this one
+    except BaseException as error:  # noqa: BLE001 - nothing is left of this copy, a shutdown included
         copy.drop()
+        if not isinstance(error, Exception):
+            raise
+        _report_failure(target.parent, error)
         return None
     finally:
         if source is not None:
             source.close()
-        if admin is not None:
-            admin.close()
     return copy
 
 
@@ -268,6 +307,13 @@ def _copy_rows(source, target, project_id: str | None) -> None:
         listed = ", ".join(f'"{name}"' for name in columns)
         insert = f'INSERT INTO "{table}" ({listed}) VALUES ({", ".join("?" for _ in columns)})'
         cursor = source.execute(f'SELECT {listed} FROM "{table}"{where}', params)
+        own = _self_references(source, table)
+        if own:
+            # A row may be stored before the row it points at: parents first.
+            rows = _parents_first([tuple(row) for row in cursor.fetchall()], columns, own)
+            for start in range(0, len(rows), _BATCH):
+                target.executemany(insert, rows[start : start + _BATCH])
+            continue
         while True:
             batch = cursor.fetchmany(_BATCH)
             if not batch:
@@ -275,17 +321,44 @@ def _copy_rows(source, target, project_id: str | None) -> None:
             target.executemany(insert, [tuple(row) for row in batch])
 
 
-def _drop_postgres(address: str, database: str, role: str) -> None:
-    from .postgres import PostgresConnection
+def _self_references(source, table: str) -> list[str]:
+    """The columns of ``table`` that point at its own rows (``findings.duplicate_of``)."""
 
-    try:
-        admin = PostgresConnection(address)
-    except Exception:  # noqa: BLE001 - the server is gone; nothing to drop
-        return
-    try:
-        admin.execute(f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)')
-        admin.execute(f'DROP ROLE IF EXISTS "{role}"')
-    except Exception:  # noqa: BLE001 - reported by the caller's logs; never fails a step
-        pass
-    finally:
-        admin.close()
+    names: list[str] = []
+    for (attributes,) in source.execute(
+        "SELECT ARRAY(SELECT a.attname FROM unnest(c.conkey) k JOIN pg_attribute a "
+        "ON a.attrelid = c.conrelid AND a.attnum = k) FROM pg_constraint c "
+        "WHERE c.contype = 'f' AND c.conrelid = c.confrelid AND c.conrelid = ?::regclass",
+        (f'public."{table}"',),
+    ).fetchall():
+        names.extend(attributes)
+    return names
+
+
+def _parents_first(rows: list[tuple], columns: list[str], references: list[str]) -> list[tuple]:
+    """``rows`` ordered so a row follows every row its self-referencing columns name (by ``id``)."""
+
+    if "id" not in columns:
+        return rows
+    key = columns.index("id")
+    pointers = [columns.index(name) for name in references if name in columns]
+    by_id = {row[key]: row for row in rows}
+    ordered: list[tuple] = []
+    seen: set = set()
+    for row in rows:
+        # Depth first, parents before the row; ``seen`` is set on entry so a cycle ends.
+        stack = [(row, False)]
+        while stack:
+            current, expanded = stack.pop()
+            if expanded:
+                ordered.append(current)
+                continue
+            if current[key] in seen:
+                continue
+            seen.add(current[key])
+            stack.append((current, True))
+            for i in pointers:
+                parent = by_id.get(current[i]) if current[i] is not None else None
+                if parent is not None and parent[key] not in seen:
+                    stack.append((parent, False))
+    return ordered
