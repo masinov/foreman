@@ -257,7 +257,7 @@ def _role_exists(address: str, role: str) -> bool:
         return store._connection.execute("SELECT 1 FROM pg_roles WHERE rolname = ?", (role,)).fetchone() is not None
 
 
-def test_a_session_role_that_planted_objects_is_still_dropped_and_cannot_create_in_public(served_address):
+def test_a_session_role_that_planted_objects_is_still_dropped_and_cannot_create_in_public(superuser_server, served_address):
     from foreman.store.dialect import address_for_database
 
     login = make_session_login(served_address)
@@ -301,7 +301,7 @@ def _connect(address: str):
     return closing(PostgresConnection(address))
 
 
-def test_an_expired_session_role_left_by_a_crash_is_swept_and_only_this_installs(served_address):
+def test_an_expired_session_role_left_by_a_crash_is_swept_and_only_this_installs(createrole_server, served_address):
     import uuid
 
     from foreman.store.session_login import session_role_prefix
@@ -329,8 +329,10 @@ def test_an_expired_session_role_left_by_a_crash_is_swept_and_only_this_installs
                 store._connection.execute(f'DROP ROLE IF EXISTS "{name}"')
 
 
-def test_a_session_login_under_a_createrole_login_that_is_no_superuser_is_dropped_or_refused(postgres_server):
+def test_a_session_login_under_a_createrole_login_that_is_no_superuser_is_dropped_or_refused(createrole_server):
     """The setup NO_SESSION_LOGIN tells people to make: CREATEROLE, no superuser, owns the database (FOR-F78)."""
+
+    postgres_server = createrole_server
 
     import uuid
 

@@ -71,6 +71,7 @@ ALLOWED = {
     "test_only_deploy_migrates.py::ReviewDatabaseCopyTests::test_the_copy_keeps_only_the_project_and_drops_credentials_and_chat": R.REVIEW_COPY,
     "test_postgres_schema.py::*": R.SCHEMA_COMPARISON,
     "test_review_collecting_first_merge.py::AMergeBeforeTheUpgrade::test_a_database_at_schema_42_with_an_earlier_merge": R.OLD_SCHEMA,
+    "test_review_database_copy.py::test_a_sqlite_review_never_touches_docker": R.SQLITE_STORE,
     "test_run_retention.py::Migration2IndexTests::test_idx_runs_project_completed_exists": R.CATALOG,
     "test_schema_deploy_step.py::DriftMigrationTests::test_each_missing_column_is_added_by_the_migration_only": R.OLD_SCHEMA,
     "test_schema_deploy_step.py::DriftMigrationTests::test_initializing_a_store_at_the_latest_version_repairs_nothing": R.OLD_SCHEMA,

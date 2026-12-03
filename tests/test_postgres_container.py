@@ -1,8 +1,9 @@
 """The Postgres container an agent's steps test against (the owner's decision, 2026-12-03).
 
 These start real containers, so they run where a container runtime and the image
-are present (a developer's machine) and are skipped otherwise: never in CI, whose
-Postgres is a service of its own. The sandbox case also needs ``bwrap``. Each uses
+are present (a developer's machine) and are skipped otherwise. In CI (``CI`` set)
+they are never skipped: the workflow pulls the image, and a runner without a runtime
+fails them rather than hiding them (FOR-F90). The sandbox case also needs ``bwrap``. Each uses
 a state directory of its own, never the operator's.
 """
 
@@ -33,8 +34,6 @@ from foreman.store.postgres_container import (
 
 
 def _runtime_with_the_image() -> str | None:
-    if os.environ.get("CI"):
-        return None
     try:
         runtime = container_runtime()
     except PostgresContainerError:
@@ -46,8 +45,9 @@ def _runtime_with_the_image() -> str | None:
 
 
 RUNTIME = _runtime_with_the_image()
+IN_CI = bool(os.environ.get("CI"))
 needs_a_container = pytest.mark.skipif(
-    RUNTIME is None, reason=f"no container runtime with the image {IMAGE} (never in CI)"
+    RUNTIME is None and not IN_CI, reason=f"no container runtime with the image {IMAGE}"
 )
 
 
@@ -435,7 +435,10 @@ def test_a_directory_swept_between_opening_and_locking_is_held_again(base) -> No
     import time
 
     time.sleep(0.3)
-    shutil.rmtree(made.state_dir)
+    # As ``release`` removes it: the holder keeps making ``alive`` again while
+    # it waits, so a removal that stops on "directory not empty" is the race
+    # under test, not a failure of it.
+    shutil.rmtree(made.state_dir, ignore_errors=True)
     sweeper.close()
     holder.join(timeout=10)
     assert not holder.is_alive()
@@ -459,3 +462,16 @@ def test_another_steps_state_made_later_is_closed_to_a_review_sandbox(base) -> N
     resolved = password.resolve()
     assert any(resolved == path or path in resolved.parents for path in closed), closed
     assert not any(mine.socket_dir.resolve() == path or path in mine.socket_dir.resolve().parents for path in closed)
+
+
+def test_a_test_that_would_use_the_real_state_directory_fails_by_name(monkeypatch) -> None:
+    """The guard of tests/conftest.py: with ``XDG_STATE_HOME`` unset, choosing the directory fails the test."""
+
+    from foreman.store import postgres_container
+
+    assert postgres_container.default_state_dir().parent.parent == Path(os.environ["XDG_STATE_HOME"])
+    monkeypatch.delenv("XDG_STATE_HOME")
+    with pytest.raises(pytest.fail.Exception, match="under the real"):
+        postgres_container.default_state_dir()
+    with pytest.raises(pytest.fail.Exception, match="under the real"):
+        PostgresContainer()
