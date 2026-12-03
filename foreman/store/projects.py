@@ -30,25 +30,31 @@ class ProjectStore(StoreBase):
         project's settings, sprints, tasks, commands or queued notifications.
         """
 
+        dialect = self._dialect
+        sprints = dialect.group_concat("id || '=' || status", ",")
+        tasks = dialect.group_concat(
+            "id || '=' || status || '@' || COALESCE(workflow_current_step, '')"
+            " || '/' || COALESCE(sprint_id, '')",
+            ",",
+        )
         row = self._connection.execute(
-            """
+            f"""
             SELECT
-                (SELECT COALESCE(updated_at, '') || ':' || COALESCE(settings_json, '')
-                   FROM projects WHERE id = :project),
-                (SELECT COALESCE(group_concat(id || '=' || status, ','), '')
+                (SELECT COALESCE(CAST(updated_at AS TEXT), '') || ':'
+                        || COALESCE(CAST(settings_json AS TEXT), '')
+                   FROM projects WHERE id = ?),
+                (SELECT COALESCE({sprints}, '')
                    FROM (SELECT id, status FROM sprints
-                          WHERE project_id = :project ORDER BY id)),
-                (SELECT COALESCE(group_concat(
-                            id || '=' || status || '@' || COALESCE(workflow_current_step, '')
-                               || '/' || COALESCE(sprint_id, ''), ','), '')
+                          WHERE project_id = ? ORDER BY id) AS ordered_sprints),
+                (SELECT COALESCE({tasks}, '')
                    FROM (SELECT id, status, workflow_current_step, sprint_id FROM tasks
-                          WHERE project_id = :project ORDER BY id)),
+                          WHERE project_id = ? ORDER BY id) AS ordered_tasks),
                 (SELECT COUNT(*) FROM engine_commands
-                  WHERE project_id = :project AND status = 'pending'),
+                  WHERE project_id = ? AND status = 'pending'),
                 (SELECT COUNT(*) FROM notification_deliveries
-                  WHERE project_id = :project AND status = 'pending')
+                  WHERE project_id = ? AND status = 'pending')
             """,
-            {"project": project_id},
+            (project_id,) * 5,
         ).fetchone()
         return tuple(row) if row is not None else ()
 

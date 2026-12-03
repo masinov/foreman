@@ -148,21 +148,33 @@ def blank_database(engine: str, request: pytest.FixtureRequest, tmp_path):
 
 
 @pytest.fixture
-def store(engine: str, request: pytest.FixtureRequest, tmp_path):
-    """A store at the current schema, on each engine in turn."""
+def database(engine: str, request: pytest.FixtureRequest, tmp_path):
+    """The location of a database at the current schema: a SQLite path or an address.
+
+    A test that needs a second connection to the store's database opens it here.
+    """
 
     from foreman.store import ForemanStore
 
     if engine == "sqlite":
-        opened = ForemanStore(tmp_path / "foreman.db")
-        opened.initialize()
-        yield opened
-        opened.close()
+        location = str(tmp_path / "foreman.db")
+        with ForemanStore(location) as created:
+            created.initialize()
+        yield location
         return
     server = request.getfixturevalue("postgres_server")
     name, address = server.new_database(migrated=True)
-    opened = ForemanStore(address)
+    yield address
+    server.drop(name)
+
+
+@pytest.fixture
+def store(database: str):
+    """A store at the current schema, on each engine in turn."""
+
+    from foreman.store import ForemanStore
+
+    opened = ForemanStore(database)
     opened.initialize()
     yield opened
     opened.close()
-    server.drop(name)

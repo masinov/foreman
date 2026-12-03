@@ -59,7 +59,12 @@ class PostgresTestServer:
     def create_template(self) -> None:
         """A database at the current schema, which each test's database is copied from."""
 
-        self._run(f'CREATE DATABASE "{self.template}"')
+        # Byte order, as SQLite sorts text: a locale's rules would order ids differently
+        # (docs/guide/moving-the-store-to-postgres.md). Copies of the template keep it.
+        self._run(
+            f'CREATE DATABASE "{self.template}" TEMPLATE template0 '
+            "ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'"
+        )
         with ForemanStore(address_of(self.admin, self.template)) as store:
             store.initialize()
 

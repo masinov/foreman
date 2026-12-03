@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from typing import Any, Sequence
 
 from ..domain.errors import FencedWriteError
@@ -108,7 +107,7 @@ class TaskStore(StoreBase):
         # engine's own change, never written over (``Frozen.merged``).
         written_frozen: list[Frozen] = []
 
-        def _write(connection: sqlite3.Connection) -> int:
+        def _write(connection: Any) -> int:
             written_frozen.clear()
             if fencing_token is not None:
                 newest = connection.execute(
@@ -159,10 +158,10 @@ class TaskStore(StoreBase):
         record changed since it was read, or the task is cancelled.
         """
 
-        def _write(connection: sqlite3.Connection) -> int:
+        def _write(connection: Any) -> int:
             cursor = connection.execute(
                 "UPDATE tasks SET frozen_json = ? WHERE id = ? AND status != 'cancelled' "
-                "AND COALESCE(frozen_json, '') = ?",
+                "AND COALESCE(CAST(frozen_json AS TEXT), '') = ?",
                 (_json_dumps(frozen.as_dict()), task_id, expected or ""),
             )
             return cursor.rowcount
@@ -181,7 +180,7 @@ class TaskStore(StoreBase):
 
         is_new = not task.task_key and self.get_task(task.id) is None
 
-        def _write_task(connection: sqlite3.Connection) -> str:
+        def _write_task(connection: Any) -> str:
             # Allocate inside the transaction so the sequence bump and the
             # INSERT commit together; a rolled-back attempt leaves no gap.
             task_key = task.task_key or (self._next_task_key(task.project_id) if is_new else "")
@@ -370,23 +369,23 @@ class TaskStore(StoreBase):
         caller's transaction, once per event.
         """
 
-        if self._connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'task_merges'"
-        ).fetchone() is None:
+        if "task_merges" not in self._table_names():
             return
+        dialect = self._dialect
+        valid = dialect.json_is_valid("e.payload_json")
         self._connection.execute(
-            """
+            f"""
             INSERT INTO task_merges
                 (event_id, project_id, task_key, merged_at, sha, target_before)
             SELECT e.id, t.project_id, t.task_key, e.timestamp,
-                   CASE WHEN json_valid(e.payload_json)
-                        THEN json_extract(e.payload_json, '$.sha') END,
-                   CASE WHEN json_valid(e.payload_json)
-                        THEN json_extract(e.payload_json, '$.target_before') END
+                   CASE WHEN {valid}
+                        THEN {dialect.json_text("e.payload_json", "sha")} END,
+                   CASE WHEN {valid}
+                        THEN {dialect.json_text("e.payload_json", "target_before")} END
             FROM events e JOIN tasks t ON t.id = e.task_id
             WHERE e.event_type = 'engine.merge' AND t.task_key <> ''
               AND NOT EXISTS (SELECT 1 FROM task_merges m WHERE m.event_id = e.id)
-            ORDER BY e.rowid
+            ORDER BY e.timestamp, e.id
             """
         )
 
@@ -399,7 +398,7 @@ class TaskStore(StoreBase):
         waiting.
         """
 
-        def _claim(connection: sqlite3.Connection) -> int:
+        def _claim(connection: Any) -> int:
             return connection.execute(
                 "UPDATE tasks SET status = 'in_progress', blocked_reason = NULL "
                 "WHERE id = ? AND status = 'blocked' AND blocked_reason = ?",
@@ -423,7 +422,7 @@ class TaskStore(StoreBase):
         A key is unique within a project, not across them. Matching ignores case.
         """
 
-        sql = "SELECT * FROM tasks WHERE task_key = ? COLLATE NOCASE AND task_key <> ''"
+        sql = "SELECT * FROM tasks WHERE LOWER(task_key) = LOWER(?) AND task_key <> ''"
         params: list[Any] = [task_key.strip()]
         if project_id is not None:
             sql += " AND project_id = ?"
@@ -519,7 +518,7 @@ class TaskStore(StoreBase):
 
     @staticmethod
     def _delete_task_dependents(
-        connection: sqlite3.Connection,
+        connection: Any,
         task_ids_sql: str,
         params: tuple[Any, ...],
     ) -> None:
@@ -593,7 +592,7 @@ class TaskStore(StoreBase):
             """
             SELECT * FROM tasks
             WHERE project_id = ? AND source_system = ? AND source_ref = ?
-            ORDER BY created_at ASC, rowid ASC
+            ORDER BY created_at ASC, id ASC
             LIMIT 1
             """,
             (project_id, source_system, source_ref),

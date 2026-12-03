@@ -98,7 +98,7 @@ class SprintStore(StoreBase):
             """
             SELECT * FROM sprints
             WHERE project_id = ? AND status = 'active' AND kind = 'sprint'
-            ORDER BY started_at DESC, created_at DESC, id DESC
+            ORDER BY started_at DESC NULLS LAST, created_at DESC, id DESC
             LIMIT 1
             """,
             (project_id,),
