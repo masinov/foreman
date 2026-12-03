@@ -90,9 +90,17 @@ only what ADR-0047 quotes them on.
   locks that lease's row (`FOR SHARE`) before it checks for a newer one, so a
   takeover waits for a write in flight. A holder whose lease had already lapsed
   and not yet been taken over is not stopped until the takeover commits.
-- **Known limit.** Two transactions that take the project row's lock and a
-  task's row in opposite orders can deadlock on Postgres, as SQLite's single
-  writer never does; Postgres aborts one with an error. No code does so today.
+- **Writers take turns.** SQLite's `BEGIN IMMEDIATE` lets one writer at a time
+  in; on Postgres `begin_write` is `BEGIN` followed by
+  `pg_advisory_xact_lock(WRITER_ADVISORY_LOCK)`, one lock held to the end of the
+  transaction (a write that begins its transaction by itself takes it too). So
+  every read-check-write in `atomic()` means what it does on SQLite, and the
+  project row and a task row can be locked in either order without a deadlock:
+  nobody else holds rows while waiting. The wait is bounded by `lock_timeout`,
+  set from the store's `busy_timeout_seconds`; a lock timeout, a deadlock or a
+  serialization failure (SQLSTATE 55P03, 40P01, 40001) is retried as
+  SQLite's "database is locked" is. `tests/test_writers_take_turns.py` and the
+  freeze-race test run on both engines.
 
 ## How task 4 landed (the rest of the store, and the drivers kept in it)
 

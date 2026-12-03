@@ -18,6 +18,8 @@ import time
 from typing import Any, Iterable, Sequence
 from urllib.parse import urlsplit, urlunsplit
 
+from .dialect import POSTGRES
+
 #: The channel a committed write rings: a doorbell, not a log. A listener that
 #: hears it reads the tables; one that was away reads them anyway (``changes.py``).
 CHANGE_CHANNEL = "foreman_changes"
@@ -194,13 +196,13 @@ def _register_loaders(connection: Any) -> None:
 class PostgresConnection:
     """A psycopg connection that answers the calls the store makes of ``sqlite3``."""
 
-    def __init__(self, address: str) -> None:
+    def __init__(self, address: str, busy_timeout_seconds: float = 30.0) -> None:
         import psycopg
 
         # Autocommit, with transactions begun and ended here: a read leaves
         # nothing open, and a write is a transaction until ``commit()``.
         self._raw = psycopg.connect(
-            address, autocommit=True, row_factory=_row_factory, options="-c timezone=UTC"
+            address, autocommit=True, row_factory=_row_factory, options=f"-c timezone=UTC -c lock_timeout={int(busy_timeout_seconds * 1000)}",
         )
         _register_loaders(self._raw)
         # Whether the open transaction wrote: only a write rings the doorbell.
@@ -224,11 +226,23 @@ class PostgresConnection:
         if self._trace is not None:
             self._trace(sql)
         writes = _WRITES.match(sql) is not None
+        if params is None and sql.lstrip()[:5].upper() == "BEGIN":
+            return self._begin_write(sql)
         if writes and not self.in_transaction:
-            self._raw.execute("BEGIN")
+            self._begin_write(POSTGRES.begin_write)
         if writes:
             self._wrote = True
         return self._raw.execute(sql, params)
+
+    def _begin_write(self, sql: str):
+        """Begin a write transaction holding the writers' lock; a failed wait leaves none open."""
+
+        try:
+            return self._raw.execute(sql)
+        except BaseException:
+            if self.in_transaction:
+                self._raw.execute("ROLLBACK")
+            raise
 
     def executemany(self, sql: str, seq_of_params: Iterable[Sequence[Any]]) -> None:
         for params in seq_of_params:

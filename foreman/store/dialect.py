@@ -20,6 +20,9 @@ _POSTGRES_SCHEMES = ("postgresql://", "postgres://")
 
 #: Held by the one process that migrates a Postgres database ("Foreman").
 MIGRATION_ADVISORY_LOCK = 0x466F72656D616E
+#: The lock every Postgres write transaction takes first and holds to its end, so
+#: writers take turns as they do under SQLite's ``BEGIN IMMEDIATE``.
+WRITER_ADVISORY_LOCK = 0x466F72656D616F
 
 
 def is_database_address(text: object) -> bool:
@@ -195,7 +198,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 POSTGRES = Dialect(
     name="postgresql",
-    begin_write="BEGIN",
+    begin_write=f"BEGIN; SELECT pg_advisory_xact_lock({WRITER_ADVISORY_LOCK})",
     ledger_ddl="""
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version     INTEGER PRIMARY KEY,

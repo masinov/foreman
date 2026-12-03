@@ -81,6 +81,17 @@ def _is_locked_error(exc: sqlite3.OperationalError) -> bool:
 _SCHEMA_MIGRATIONS_DDL = SQLITE.ledger_ddl
 
 
+#: SQLSTATEs Postgres reports for a lock wait that timed out, a deadlock and a
+#: serialization failure: each is retried as SQLite's "database is locked" is.
+_RETRYABLE_SQLSTATES = frozenset({"55P03", "40P01", "40001"})
+
+
+def _is_retryable(exc: Exception) -> bool:
+    if isinstance(exc, sqlite3.OperationalError):
+        return _is_locked_error(exc)
+    return getattr(exc, "sqlstate", None) in _RETRYABLE_SQLSTATES
+
+
 def _retry_when_locked(attempt_write: Callable[[], _T], retries: int) -> _T:
     """Call ``attempt_write``, replaying it when another process holds the lock."""
 
@@ -88,8 +99,8 @@ def _retry_when_locked(attempt_write: Callable[[], _T], retries: int) -> _T:
     while True:
         try:
             return attempt_write()
-        except sqlite3.OperationalError as exc:
-            if not _is_locked_error(exc) or attempt >= retries:
+        except Exception as exc:
+            if not _is_retryable(exc) or attempt >= retries:
                 raise
             attempt += 1
             time.sleep(min(0.05 * (2**attempt), 1.0))
@@ -187,7 +198,7 @@ class StoreBase:
             self._address = str(db_path).strip()
             # What is shown never carries the password.
             self.db_path = redacted_address(str(db_path).strip())
-            self._connection: Any = _Connection(PostgresConnection(str(db_path).strip()))
+            self._connection: Any = _Connection(PostgresConnection(str(db_path).strip(), self._busy_timeout_seconds))
             return
         self._dialect = SQLITE
         if str(db_path) == ":memory:":
