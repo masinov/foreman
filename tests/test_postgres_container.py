@@ -435,7 +435,10 @@ def test_a_directory_swept_between_opening_and_locking_is_held_again(base) -> No
     import time
 
     time.sleep(0.3)
-    shutil.rmtree(made.state_dir)
+    # As ``release`` removes it: the holder keeps making ``alive`` again while
+    # it waits, so a removal that stops on "directory not empty" is the race
+    # under test, not a failure of it.
+    shutil.rmtree(made.state_dir, ignore_errors=True)
     sweeper.close()
     holder.join(timeout=10)
     assert not holder.is_alive()
@@ -459,3 +462,16 @@ def test_another_steps_state_made_later_is_closed_to_a_review_sandbox(base) -> N
     resolved = password.resolve()
     assert any(resolved == path or path in resolved.parents for path in closed), closed
     assert not any(mine.socket_dir.resolve() == path or path in mine.socket_dir.resolve().parents for path in closed)
+
+
+def test_a_test_that_would_use_the_real_state_directory_fails_by_name(monkeypatch) -> None:
+    """The guard of tests/conftest.py: with ``XDG_STATE_HOME`` unset, choosing the directory fails the test."""
+
+    from foreman.store import postgres_container
+
+    assert postgres_container.default_state_dir().parent.parent == Path(os.environ["XDG_STATE_HOME"])
+    monkeypatch.delenv("XDG_STATE_HOME")
+    with pytest.raises(pytest.fail.Exception, match="under the real"):
+        postgres_container.default_state_dir()
+    with pytest.raises(pytest.fail.Exception, match="under the real"):
+        PostgresContainer()
