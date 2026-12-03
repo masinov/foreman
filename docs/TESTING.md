@@ -26,11 +26,12 @@ repo-memory validation and code-level regression coverage:
   `TestCase`s, so `./venv/bin/python -m unittest discover -s tests` still
   runs them one at a time. While working, run the touched modules alone:
   `./venv/bin/python -m pytest tests/test_x.py`.
+- Foreman supports Python 3.12 only (ADR: `docs/adr/new-python-3-12-only.md`); the
+  virtual environment is a 3.12 one.
 - `./venv/bin/ruff check foreman tests scripts` (install with
   `./venv/bin/pip install -e ".[dev]"`)
 - `./venv/bin/lint-imports`: the layers contract in `.importlinter`
-  (ADR-0032). A module imports only from its own layer and the ones below;
-  it needs Python 3.11 or later
+  (ADR-0032). A module imports only from its own layer and the ones below
 
 CI (`.github/workflows/ci.yml`) runs the suite, ruff, the layers contract, the repo-memory
 validation, and the frontend tests and build. The built bundle under
@@ -150,7 +151,7 @@ test ends (a name `foreman_tpl_*` or `foreman_test_*`). Each pytest-xdist worker
 has its own template, so `-n auto` works.
 
 CI runs the whole suite once on each engine: the `python` job's matrix has
-SQLite on Python 3.10 and 3.12 and `FOREMAN_TEST_ENGINE=postgresql` on 3.12, each
+SQLite and `FOREMAN_TEST_ENGINE=postgresql`, both on Python 3.12, each
 with a Postgres 13 service and `FOREMAN_REQUIRE_POSTGRES=1`, so a missing server
 fails there instead of skipping.
 

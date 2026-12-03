@@ -205,7 +205,7 @@ only what ADR-0047 quotes them on.
 - **Drivers stay in `foreman/store/`.** The CLI and the manager catch
   `foreman.store.DATABASE_ERRORS`, and a test of a constraint raises
   `INTEGRITY_ERRORS`; nothing else imports `sqlite3` or `psycopg`. Two rules
-  hold it: a `forbidden` contract in `.importlinter` (Python 3.11 and later) and
+  hold it: a `forbidden` contract in `.importlinter` and
   `DatabaseDriversStayInTheStoreTests` in `tests/test_layers.py`. The one
   exception was a review's copy of the database, which task 5 moved into the
   store (below).
