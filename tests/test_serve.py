@@ -125,6 +125,26 @@ class _StubOrchestrator:
         return None
 
 
+def _heard(store: ForemanStore, write):
+    """Run ``write`` (from another connection), and on Postgres wait until ``store`` has heard it.
+
+    On SQLite the engine's ``data_version`` moves when the other connection
+    commits. On Postgres it moves when the commit's ``NOTIFY`` reaches the
+    store's listener, a moment later. A test on a fake clock spends no real
+    time between ticks, so without this wait the engine would read before the
+    notice arrives and the test would depend on timing.
+    """
+
+    if not store.location.startswith("postgres"):
+        return write()
+    before = store.data_version()
+    result = write()
+    deadline = time.monotonic() + 5.0
+    while store.data_version() == before and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return result
+
+
 def _idle(project_id: str = "project-1") -> ProjectRunResult:
     return ProjectRunResult(
         project_id=project_id,
@@ -1593,7 +1613,9 @@ class EngineCommandLoopTests(unittest.TestCase):
             entry = schedule.get(state["ticks"])
             if entry is not None:
                 name, kwargs = entry
-                state["queued"].append(self._enqueue(name, store=writer, **kwargs))
+                state["queued"].append(
+                    _heard(self.store, lambda: self._enqueue(name, store=writer, **kwargs))
+                )
 
         engine._sleep = sleeper
         return state
@@ -1838,8 +1860,9 @@ class EngineCommandLoopTests(unittest.TestCase):
             original_sleep(seconds)
             state["ticks"] += 1
             if state["ticks"] == 2:
-                state["command"] = self._enqueue(
-                    "shutdown", store=writer, requested_by="dashboard"
+                state["command"] = _heard(
+                    self.store,
+                    lambda: self._enqueue("shutdown", store=writer, requested_by="dashboard"),
                 )
 
         engine._sleep = sleep_then_enqueue
@@ -2372,7 +2395,7 @@ class IdleWakeTests(unittest.TestCase):
             ticks.append(1)
             task = self.other.get_task("task-1")
             task.status = "blocked" if task.status == "todo" else "todo"
-            self.other.save_task(task)
+            _heard(self.store, lambda: self.other.save_task(task))
 
         woke = self._engine(task_becomes_runnable)._wait_for_change(60.0)
 
@@ -2430,10 +2453,13 @@ class EngineCommandsDuringLongWaitsTests(unittest.TestCase):
             state["ticks"] += 1
             name = schedule.get(state["ticks"])
             if name is not None:
-                state["queued"][name] = self.writer.enqueue_engine_command(
-                    project_id=self.project.id,
-                    command=name,
-                    requested_by="ops",
+                state["queued"][name] = _heard(
+                    self.store,
+                    lambda: self.writer.enqueue_engine_command(
+                        project_id=self.project.id,
+                        command=name,
+                        requested_by="ops",
+                    ),
                 )
 
         engine._sleep = sleeper
