@@ -343,18 +343,31 @@ class PostgresConnection:
         from psycopg.pq import ExecStatus
 
         pgconn, name = self._raw.pgconn, b"foreman_describe"
+        # Inside a transaction a statement that fails to prepare would abort the
+        # transaction, and the statement the caller meant to run next would fail
+        # with "current transaction is aborted" instead of its own error (or
+        # not at all, were it fine). A savepoint takes the failure back.
+        guarded = self.in_transaction
+        if guarded:
+            pgconn.exec_(b"SAVEPOINT foreman_describe")
         found: set[int] = set()
-        prepared = pgconn.prepare(name, translate_placeholders(sql, numbered=True).encode())
-        if prepared.status != ExecStatus.COMMAND_OK:
-            # The statement itself is wrong; running it raises the server's own error.
-            return found
         try:
-            described = pgconn.describe_prepared(name)
-            for position in range(described.nparams):
-                if described.param_type(position) in _JSON_TYPE_OIDS:
-                    found.add(position)
+            prepared = pgconn.prepare(name, translate_placeholders(sql, numbered=True).encode())
+            if prepared.status != ExecStatus.COMMAND_OK:
+                # The statement itself is wrong; running it raises the server's own error.
+                if guarded:
+                    pgconn.exec_(b"ROLLBACK TO SAVEPOINT foreman_describe")
+                return found
+            try:
+                described = pgconn.describe_prepared(name)
+                for position in range(described.nparams):
+                    if described.param_type(position) in _JSON_TYPE_OIDS:
+                        found.add(position)
+            finally:
+                pgconn.exec_(b"DEALLOCATE foreman_describe")
         finally:
-            pgconn.exec_(b"DEALLOCATE foreman_describe")
+            if guarded:
+                pgconn.exec_(b"RELEASE SAVEPOINT foreman_describe")
         return found
 
     def _begin_write(self, sql: str):

@@ -257,16 +257,19 @@ class EventStore(StoreBase):
             marker = self._get_event_cursor_marker(after_event_id or before_event_id or "")
             if marker is None:
                 return []
+        # By number, in the event's own project, both ways (``save_event``): a
+        # sprint's events are one project's, the first page is the highest numbers
+        # (``list_recent_sprint_events``), so what lies before a cursor is what
+        # has a lower number, whatever the clocks said.
         if after_event_id is not None:
-            # By number, in the event's own project (``save_event``).
             sql += " WHERE project_id = ? AND seq > ? ORDER BY seq ASC"
             params.extend([marker["project_id"], marker["seq"]])
+        elif before_event_id is not None:
+            order = "DESC"
+            sql += " WHERE project_id = ? AND seq < ? ORDER BY seq DESC"
+            params.extend([marker["project_id"], marker["seq"]])
         else:
-            if marker is not None:
-                order = "DESC"
-                sql += " WHERE timestamp < ? OR (timestamp = ? AND seq < ?)"
-                params.extend([marker["timestamp"], marker["timestamp"], marker["seq"]])
-            sql += f" ORDER BY timestamp {order}, seq {order}, id {order}"
+            sql += " ORDER BY seq ASC, id ASC"
         if limit is not None:
             sql += " LIMIT ?"
             params.append(limit)

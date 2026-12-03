@@ -348,3 +348,19 @@ def test_json_text_is_text_whatever_the_value(store: ForemanStore) -> None:
         f"{dialect.json_path_text('settings_json', 'yes')} AS yes FROM projects"
     ).fetchone()
     assert (nested["n"], nested["yes"]) == ("5", "true")
+
+
+def test_a_statement_that_cannot_be_prepared_does_not_abort_the_open_transaction(store: ForemanStore) -> None:
+    """The describe step runs inside the caller's transaction and leaves it as it was (review of f83daf8).
+
+    On Postgres the server cannot type ``? IS NULL`` for describing, though the driver types the
+    integer it is run with; the failed describe must not leave the transaction aborted.
+    """
+
+    connection = store._connection
+    connection.execute("BEGIN")
+    row = connection.execute("SELECT CAST(? AS TEXT) AS text, ? IS NULL AS missing", ('{"a":"\\u00e9"}', 5)).fetchone()
+    assert row["text"] == '{"a":"\\u00e9"}'
+    assert not row["missing"]
+    assert connection.execute("SELECT 1 AS one").fetchone()["one"] == 1
+    connection.rollback()

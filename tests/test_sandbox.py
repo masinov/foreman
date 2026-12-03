@@ -371,6 +371,30 @@ class StaleSandboxTests(SandboxCase):
         self.assertFalse(left.exists())
 
 
+class FakeContainer:
+    """What a step is given in place of the Postgres container."""
+
+    def __init__(self, socket_dir: Path, fails: Exception | None = None) -> None:
+        self.socket_dir = socket_dir
+        self.fails = fails
+        self.logins: list = []
+        self.dropped: list = []
+
+    def ensure_running(self) -> None:
+        if self.fails is not None:
+            raise self.fails
+
+    def create_login(self, label: str, *, create_databases: bool = False):
+        from foreman.store.postgres_container import ContainerLogin
+
+        login = ContainerLogin(f"role{len(self.logins)}", f"postgresql://role{len(self.logins)}:pw@/postgres?host={self.socket_dir}", "postgres")
+        self.logins.append(login)
+        return login
+
+    def drop(self, login) -> None:
+        self.dropped.append(login)
+
+
 class FakeRunner:
     def __init__(self, act) -> None:
         self.act = act
@@ -387,7 +411,13 @@ class FakeRunner:
 
 
 class SandboxedStepTests(SandboxCase):
-    def step_runner(self, runner) -> AgentStepRunner:
+    def step_runner(self, runner, container=None) -> AgentStepRunner:
+        step_runner = self._step_runner(runner)
+        if container is not None:
+            step_runner.postgres_container_factory = lambda: container
+        return step_runner
+
+    def _step_runner(self, runner) -> AgentStepRunner:
         return AgentStepRunner(
             agent_executor=None,
             agent_runners={"claude_code": runner},
@@ -468,49 +498,70 @@ class SandboxedStepTests(SandboxCase):
         # No git settings in the step's environment: the sandbox is the guard.
         self.assertNotIn("GIT_CONFIG_PARAMETERS", config.env)
 
-    def test_a_projects_test_server_reaches_the_reviewers_and_the_developers_steps(self) -> None:
+    def test_a_projects_steps_get_a_login_in_the_postgres_container_and_hand_it_back(self) -> None:
         """FOR-F13, F16: the Postgres cases run in a step, and fail there rather than skip."""
 
-        address = "postgresql://postgres:throwaway@pg-test.internal:55432/postgres"
-        project = self.project(test_postgres_url=address)
+        container = FakeContainer(self.repo.parent / "pg-socket")
+        project = self.project(agent_test_postgres=True)
         reviewer, developer = FakeRunner(lambda config: None), FakeRunner(lambda config: None)
-        self.run_step(reviewer, project)
-        self.step_runner(developer).execute(
+        self.step_runner(reviewer, container).execute(
+            role=load_roles(ROLES_DIR)["code_reviewer"], project=project, task=self.task,
+            workflow_step="review", prompt="p", session_id=None, carried_output=None, model="m",
+        )
+        self.step_runner(developer, container).execute(
             role=load_role_text(role_text(), "r.toml"), project=project, task=self.task,
             workflow_step="develop", prompt="p", session_id=None, carried_output=None, model="m",
         )
-        for config in (reviewer.configs[0], developer.configs[0]):
-            self.assertEqual(config.env["FOREMAN_TEST_POSTGRES_URL"], address)
+        for config, login in zip((reviewer.configs[0], developer.configs[0]), container.logins):
+            self.assertEqual(config.env["FOREMAN_TEST_POSTGRES_URL"], login.address)
             self.assertEqual(config.env["FOREMAN_REQUIRE_POSTGRES"], "1")
-        # The review sandbox may reach the server's host, and no other new one.
-        self.assertEqual(reviewer.configs[0].sandbox.allowed_hosts, ("pg-test.internal",))
+        self.assertEqual(container.dropped, container.logins, "each step's login goes with it")
+        # A review sandbox has no network of its own: the server is a unix socket, readable
+        # and creatable, and no host is opened for it (a host matches every port on it).
+        policy = reviewer.configs[0].sandbox
+        self.assertEqual(policy.allowed_hosts, ())
+        self.assertTrue(policy.allow_unix_sockets)
+        self.assertIn(container.socket_dir, policy.read_paths)
         self.assertIsNone(developer.configs[0].sandbox)
 
-    def test_a_project_with_no_test_server_gives_its_steps_none(self) -> None:
+    def test_the_login_is_handed_back_when_the_step_fails(self) -> None:
+        container = FakeContainer(self.repo.parent / "pg-socket")
+
+        def act(config) -> None:
+            raise RuntimeError("the agent broke")
+
+        self.step_runner(FakeRunner(act), container).execute(
+            role=load_roles(ROLES_DIR)["code_reviewer"], project=self.project(agent_test_postgres=True),
+            task=self.task, workflow_step="review", prompt="p", session_id=None,
+            carried_output=None, model="m",
+        )
+        self.assertEqual(container.dropped, container.logins)
+
+    def test_a_project_that_does_not_ask_gives_its_steps_none(self) -> None:
+        container = FakeContainer(self.repo.parent / "pg-socket")
         runner = FakeRunner(lambda config: None)
         with unittest.mock.patch.dict(os.environ, {"FOREMAN_TEST_POSTGRES_URL": "postgresql://h/x"}):
-            self.run_step(runner, self.project())
+            self.step_runner(runner, container).execute(
+                role=load_roles(ROLES_DIR)["code_reviewer"], project=self.project(), task=self.task,
+                workflow_step="review", prompt="p", session_id=None, carried_output=None, model="m",
+            )
         self.assertNotIn("FOREMAN_TEST_POSTGRES_URL", runner.configs[0].env)
         self.assertNotIn("FOREMAN_REQUIRE_POSTGRES", runner.configs[0].env)
-        self.assertEqual(runner.configs[0].sandbox.allowed_hosts, ())
+        self.assertEqual(container.logins, [])
+        self.assertFalse(runner.configs[0].sandbox.allow_unix_sockets)
 
-    def test_a_step_is_refused_when_the_test_server_is_the_one_foremans_database_is_on(self) -> None:
-        from types import SimpleNamespace
+    def test_a_step_that_was_to_have_a_postgres_and_cannot_is_refused_not_run_without(self) -> None:
+        from foreman.store.postgres_container import PostgresContainerError
 
+        container = FakeContainer(self.repo.parent / "pg-socket", fails=PostgresContainerError("no docker"))
         runner = FakeRunner(lambda config: None)
-        step_runner = self.step_runner(runner)
-        step_runner.records = SimpleNamespace(
-            store=SimpleNamespace(location="postgresql://foreman:s3cret@db.internal:5432/foreman")
-        )
-        result = step_runner.execute(
-            role=load_role_text(role_text(), "r.toml"),
-            project=self.project(test_postgres_url="postgresql://postgres:x@DB.internal:5432/postgres"),
-            task=self.task, workflow_step="develop", prompt="p", session_id=None,
+        result = self.step_runner(runner, container).execute(
+            role=load_roles(ROLES_DIR)["code_reviewer"], project=self.project(agent_test_postgres=True),
+            task=self.task, workflow_step="review", prompt="p", session_id=None,
             carried_output=None, model="m",
         )
         self.assertEqual((result.outcome, result.failure_type), ("error", "preflight"))
-        self.assertIn("throwaway", result.detail)
-        self.assertNotIn("x@", result.detail)
+        self.assertIn("no docker", result.detail)
         self.assertEqual(runner.configs, [], "the agent was never started")
 
     def test_a_step_that_is_not_sandboxed_is_given_no_policy(self) -> None:

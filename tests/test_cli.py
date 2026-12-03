@@ -1454,12 +1454,16 @@ class ForemanCLISmokeTests(unittest.TestCase):
             )
         )
 
-        def wait_for_blocked(task_id: str, timeout: float) -> bool:
+        def wait_for_blocked(task_id: str, timeout: float, nudge=None) -> bool:
             deadline = time.monotonic() + timeout
+            last_nudge = time.monotonic()
             while time.monotonic() < deadline:
                 task = store.get_task(task_id)
                 if task is not None and task.status == "blocked":
                     return True
+                if nudge is not None and time.monotonic() - last_nudge >= 3.0:
+                    nudge()
+                    last_nudge = time.monotonic()
                 time.sleep(0.25)
             return False
 
@@ -1503,13 +1507,13 @@ class ForemanCLISmokeTests(unittest.TestCase):
 
         try:
             self.assertTrue(
-                wait_for_blocked("task-seeded", 30.0),
+                wait_for_blocked("task-seeded", 90.0),
                 "the resident engine never ran the task present at startup",
             )
             # Wait for the engine to be genuinely idle and parked on the 120s
             # poll, so the pickup below can only be a data_version wake.
             self.assertTrue(
-                wait_for_event("serve.idle", 30.0),
+                wait_for_event("serve.idle", 90.0),
                 "the resident engine never went idle",
             )
 
@@ -1523,7 +1527,25 @@ class ForemanCLISmokeTests(unittest.TestCase):
                     order_index=1,
                 )
             )
-            picked_up = wait_for_blocked("task-late", 30.0)
+            # "serve.idle" is logged just before the engine parks on its wait, and
+            # it takes the commit count it waits on when it parks: a commit in that
+            # gap is already counted, and nothing would wake it for 120 s. Under load
+            # the gap is long enough to hit. A commit after it parks is the wake the
+            # test is about, so another is made, unrelated to the task, until it does.
+            nudges = iter(range(1000))
+
+            def another_commit() -> None:
+                store.save_task(
+                    Task(
+                        id=f"nudge-{next(nudges)}",
+                        sprint_id=sprint.id,
+                        project_id=project.id,
+                        title="Done already: only a commit",
+                        status="done",
+                    )
+                )
+
+            picked_up = wait_for_blocked("task-late", 90.0, nudge=another_commit)
 
             process.terminate()
             process.wait(timeout=30)

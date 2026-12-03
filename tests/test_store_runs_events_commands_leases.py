@@ -766,3 +766,20 @@ def test_the_first_page_goes_by_number_so_the_cursor_repeats_nothing(seeded: For
     assert [e.id for e in seeded.list_recent_events(project_id="p1", limit=1)] == ["second"]
     seeded.save_event(event("third", timestamp=at(5), run_id="r1", task_id="t-p1"))
     assert [e.id for e in seeded.list_events(project_id="p1", after_event_id="second")] == ["third"]
+
+
+def test_load_more_pages_by_number_as_the_first_page_does(seeded: ForemanStore) -> None:
+    """An event with a later time but a lower number is not skipped, nor returned twice (review of f83daf8)."""
+
+    seeded.save_run(run("r1"))
+    seeded.save_event(event("one", timestamp=at(30), run_id="r1", task_id="t-p1"))
+    seeded.save_event(event("two", timestamp=at(10), run_id="r1", task_id="t-p1"))
+    seeded.save_event(event("three", timestamp=at(20), run_id="r1", task_id="t-p1"))
+    first = seeded.list_recent_sprint_events("s-p1", limit=1)
+    assert [e.id for e in first] == ["three"]
+    older = seeded.list_sprint_events("s-p1", before_event_id=first[0].id, limit=1)
+    assert [e.id for e in older] == ["two"]
+    oldest = seeded.list_sprint_events("s-p1", before_event_id=older[0].id, limit=1)
+    assert [e.id for e in oldest] == ["one"], "time would have skipped it: it is later than 'two'"
+    assert seeded.list_sprint_events("s-p1", before_event_id="one") == []
+    assert [e.id for e in seeded.list_sprint_events("s-p1")] == ["one", "two", "three"]

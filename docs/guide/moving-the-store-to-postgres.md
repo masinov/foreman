@@ -92,6 +92,13 @@ only what ADR-0047 quotes them on.
   with an earlier time is not sent twice. `save_event` asks whether the event
   exists inside its write transaction (the writers' lock), so two writers saving
   one new id make one event.
+- **A Postgres in a container, for a step's tests and a review's copy.** The
+  owner's decision of 2026-12-03 is Docker for it "for the time being"
+  (`docs/directions/central-server-and-workers.md`). `store/postgres_container.py`
+  starts `foreman-test-postgres` (or finds it), makes a login or a database with
+  a login of its own, hands out the address and drops them. The server has no TCP
+  listener: its socket is in a host directory (`0700`), because a review's
+  sandbox has no network of its own. See `docs/TESTING.md`.
 - **The doorbell is sent by the seam.** `PostgresConnection.commit()` sends
   `pg_notify('foreman_changes', '')` before it commits a transaction that
   wrote, so a notice goes out with the commit and not if it rolls back.

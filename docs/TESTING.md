@@ -158,22 +158,47 @@ fails there instead of skipping.
 
 The developer's and the reviewer's steps run the Postgres cases too, or the
 review approves what it could not run (sprint 74's defects were approved so: its
-sandbox has no Docker daemon). The operator starts a throwaway server (as above,
-on a machine the steps can reach) and names it in the project's settings, at a
-terminal:
+reviewer had no Postgres). The owner's decision (2026-12-03,
+`docs/directions/central-server-and-workers.md`): use Docker for it for the time
+being. So a project that asks gets a **container Foreman starts**, never a server
+named in the configuration and never the one Foreman runs on:
 
 ```bash
-./venv/bin/foreman config foreman --set test_postgres_url=postgresql://postgres:foreman@127.0.0.1:55432/postgres
+./venv/bin/foreman config foreman --set agent_test_postgres=true
 ```
 
-Every agent step of the project then has `FOREMAN_TEST_POSTGRES_URL` set to it and
-`FOREMAN_REQUIRE_POSTGRES=1`, so a Postgres case that cannot run **fails**
-instead of skipping, and a review sandbox may reach the server's host. It is a
-host-level setting (the dashboard cannot change it) and never reaches a role's
-own `[agent.env]`. The server is a throwaway of its own: never one anything else
-uses, and never the server Foreman's database is on (a step whose
-`test_postgres_url` names the same host and port is refused). Its password is the
-throwaway's: the Settings page hides it, `foreman config` prints it.
+It is a host-level setting (the dashboard cannot change it). Docker (rootless
+works) or Podman must be on the machine, and `postgres:13-alpine` pulled once. On
+a step's start Foreman starts the container `foreman-test-postgres` (or finds it
+running) and makes a login for the step, which can create databases (what the
+Postgres cases do) and nothing else. The step has `FOREMAN_TEST_POSTGRES_URL` set
+to it and `FOREMAN_REQUIRE_POSTGRES=1`, so a Postgres case that cannot run
+**fails** instead of skipping; the login and its databases are dropped when the
+step ends. A step that was to have one and cannot (no runtime, no image, a server
+that does not answer) is refused, not run without. A role's own `[agent.env]` and
+the host's environment cannot name another.
+
+**How a review's sandbox reaches it.** Claude Code's Linux sandbox runs commands
+without a network of their own (`--unshare-net`): `127.0.0.1` is the sandbox's
+own loopback, and a published port is not reached. The server has no TCP
+listener; it has a unix socket in a directory of the host
+(`$XDG_STATE_HOME/foreman/postgres/socket`, else
+`~/.local/state/foreman/postgres/socket`), and the address is
+`postgresql://login:password@/postgres?host=<that directory>`. For a sandboxed
+step the directory is readable and creating unix sockets is allowed (which closes
+the host's own socket directories to it); **no host is opened** for the database,
+since a host in `sandbox_allowed_hosts` matches every port on it. The state
+directory is `0700`: only the operator and a process given the path reach the
+socket. The superuser connects there without a password (the operator's path);
+every other role needs its scram password, and a database made for a review's copy
+refuses every other role.
+
+`tests/test_postgres_container.py` starts a container of its own (skipped without
+a runtime and the image, and in CI) and checks all of this, including a process
+under `bwrap --unshare-net` that connects through the address a step is given. The
+service is `foreman/store/postgres_container.py` (`PostgresContainer`:
+`ensure_running`, `create_login`, `create_database`, `drop`, `stop`); a review's
+copy of the database goes in the same container (FOR-175).
 
 ## Slice coverage that exists today
 
