@@ -178,10 +178,18 @@ Primary persisted entities:
   `emit_project_event` write them; a sprint's events are its tasks' and
   its own (`EventStore.list_sprint_events`).
 - a step's repository facts are recorded when it ends (ADR-0038): git is
-  read in `repo/git.py`, shaped in `engine/repo_facts.py`, stored as
+  read in `repo/git.py`, shaped in `repo/facts.py`, stored as
   `engine.step_changes` and extra fields of `engine.merge`, read in
   `services/task_reads.py` and drawn by the Activity tab. No git call is
   made when a page is read.
+- a merge a person made by hand is recorded as the task's merge
+  (`docs/adr/new-a-hand-merge-is-the-tasks-merge.md`): `mutations/merges.py`
+  checks the commit (on the default branch, holding the branch's head) and
+  writes, with the close, the person's gate approval, a merge-step run
+  (backend `human`, record `hand_merge`) and its `engine.merge` event (`by`,
+  `by_hand`), so the merge triggers and every reader of merges count it.
+  `services/task_finish.py` says how a done task finished (`finished`) and who
+  did a run a person did (`actor`).
 
 `docs/STATUS.md`, `docs/sprints/current.md`, `docs/sprints/backlog.md` (the
 filed and accepted work, by priority, with keys) and a finished sprint's
