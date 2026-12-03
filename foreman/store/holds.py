@@ -162,6 +162,7 @@ class HoldStore(StoreBase):
         """
 
         def _write(connection: sqlite3.Connection) -> str | None:
+            self.check_task_fence(connection, task_id)
             row = connection.execute(
                 "SELECT block_requested FROM tasks WHERE id = ? "
                 "AND block_requested IS NOT NULL AND status != 'cancelled'",
@@ -183,7 +184,7 @@ class HoldStore(StoreBase):
             )
             return str(row["block_requested"])
 
-        return self._write(_write)
+        return self._write_immediate(_write)
 
     # ── Blocks on a sprint or the workspace ──────────────────────────────
 

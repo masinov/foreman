@@ -123,7 +123,7 @@ class RunStore(StoreBase):
                 ),
             )
 
-        self._write(_write_run)
+        self._write_immediate(_write_run)
         return run
 
     def get_run(self, run_id: str) -> Run | None:

@@ -251,21 +251,34 @@ class WorkflowRunnerBase:
             # Each of these settles its own run on the way out.
             raise
         except FencedWriteError as exc:
-            # A write was refused because the lease it was made under lapsed or
-            # was taken over: the task is another engine's now. Walk away
-            # without writing, as a refused renewal does.
-            self.leases.forget(task.id)
-            raise LeaseLostError(
-                f"Lease on task {task.id!r} lapsed or was taken over by another engine; "
-                f"this engine's write was refused and it stops. {exc}"
-            ) from exc
+            raise self._lease_lost(task, exc) from exc
         except Exception as exc:
             # Anything else escaped between a run being opened and closed (a
             # git failure in a built-in, an unknown built-in, a bookkeeping
             # error). Left ``running``, the run made the task refuse to start
             # again until the stale-run window passed.
-            self._settle_open_runs(task.id, detail=f"Step failed with an engine error: {exc}")
+            try:
+                self._settle_open_runs(
+                    task.id, detail=f"Step failed with an engine error: {exc}"
+                )
+            except FencedWriteError as fenced:
+                # The error came after a takeover: the runs are the new
+                # holder's to settle. Say that, not the error that hid it.
+                raise self._lease_lost(task, fenced) from exc
             raise
+
+    def _lease_lost(self, task: Task, exc: FencedWriteError) -> LeaseLostError:
+        """The lost lease a refused write means: the task is another engine's now.
+
+        Walks away without writing, as a refused renewal does. The fence is
+        lifted only here, after the refusal, never before a write.
+        """
+
+        self.leases.forget(task.id)
+        return LeaseLostError(
+            f"Lease on task {task.id!r} lapsed or was taken over by another engine; "
+            f"this engine's write was refused and it stops. {exc}"
+        )
 
     def _settle_open_runs(self, task_id: str, *, detail: str) -> None:
         """Mark every run still ``running`` for a task as failed."""

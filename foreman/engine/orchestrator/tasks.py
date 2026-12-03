@@ -7,6 +7,7 @@ from ...definitions.question import QUESTION_BLOCKED_REASON
 from ...definitions.workflows import (
     WorkflowDefinition,
 )
+from ...domain.errors import FencedWriteError
 from ...domain.models import (
     Project,
     Task,
@@ -20,6 +21,7 @@ from ..branch_sync import (
 )
 from ...history.step_start import account_for_step_start, record_account, with_reason
 from ..errors import (
+    LeaseLostError,
     OrchestratorError,
 )
 from .base import OrchestratorBase, generate_branch_name
@@ -49,8 +51,6 @@ class TaskRun(OrchestratorBase):
             return None
 
         project = self.store.get_project(task.project_id)
-        if project is not None:
-            self.leases.release(task, project)
 
         workflow_step = task.workflow_current_step or "orchestrator"
         # Whatever the step did is accounted for now (or the block says it
@@ -70,19 +70,32 @@ class TaskRun(OrchestratorBase):
         )
         if account is not None:
             reason = with_reason(reason, account) or reason
-        if task.status not in {"done", "cancelled"}:
-            task.status = "blocked"
-            task.blocked_reason = reason
-            self.tasks.save(task)
-        run = self.records.create_system_run(
-            task,
-            workflow_step=workflow_step,
-            outcome="blocked",
-            detail=reason,
-            attention_trigger=attention_trigger,
-        )
-        if account is not None:
-            record_account(self.records, task, run, account, reason)
+        # The task is written while this engine's lease still fences it: if
+        # another engine holds the task now, every write below is refused and
+        # this engine walks away without touching it (``LeaseLostError``).
+        try:
+            if task.status not in {"done", "cancelled"}:
+                task.status = "blocked"
+                task.blocked_reason = reason
+                self.tasks.save(task)
+            run = self.records.create_system_run(
+                task,
+                workflow_step=workflow_step,
+                outcome="blocked",
+                detail=reason,
+                attention_trigger=attention_trigger,
+            )
+            if account is not None:
+                record_account(self.records, task, run, account, reason)
+        except FencedWriteError as exc:
+            self.leases.forget(task.id)
+            raise LeaseLostError(
+                f"Lease on task {task.id!r} lapsed or was taken over by another engine; "
+                f"the block for an engine error was refused. {exc}"
+            ) from exc
+        finally:
+            if project is not None:
+                self.leases.release(task, project)
         return task
 
     def release_task(self, task_id: str) -> None:
