@@ -99,6 +99,12 @@ class ReviewCopy:
                     logger.warning("review copy: its Postgres container was not removed: %s", error)
 
 
+def copy_needs_a_container(store: object) -> bool:
+    """Whether a copy of ``store`` is made in a Postgres container (a SQLite store's is a file, and needs none)."""
+
+    return is_database_address(getattr(store, "location", "") or "")
+
+
 def copy_failure(directory: Path) -> str | None:
     """Why the copy in ``directory`` was not made (what ``_report_failure`` wrote there), or None.
 

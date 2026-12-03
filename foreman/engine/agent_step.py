@@ -29,8 +29,7 @@ from ..runner import AgentRunConfig, PreflightError, run_with_retry
 from ..domain.sandbox import SandboxPolicy
 from ..domain.settings import REQUIRE_POSTGRES_ENV, TEST_POSTGRES_URL_ENV, without_database_env
 from ..store.postgres_container import ContainerLogin, PostgresContainer, PostgresContainerError, sweep_stale
-from ..store.dialect import is_database_address
-from ..store.review_copy import ReviewCopy, copy_failure, make_review_copy
+from ..store.review_copy import ReviewCopy, copy_failure, copy_needs_a_container, make_review_copy
 from ..runner.base import AgentRunner as NativeAgentRunner
 from ..runner.env import passthrough_env, resolve_env
 from ..runner.process import EngineShutdown
@@ -474,7 +473,7 @@ class AgentStepRunner:
         # One an engine that died left behind goes first; a Postgres copy is made
         # in a container of its own, that its drop removes. A SQLite store has no
         # container to sweep, and a machine without Docker must not fail it.
-        if is_database_address(getattr(store, "location", "")):
+        if copy_needs_a_container(store):
             try:
                 self.sweep_stale_postgres()
             except PostgresContainerError as error:
