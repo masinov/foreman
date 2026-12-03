@@ -25,6 +25,12 @@ only what ADR-0047 quotes them on.
   SQLite does: times as ISO 8601 text in UTC (`datetime.isoformat()`), and
   JSON as text. So `foreman/store/rows.py` does not change. Booleans are
   `boolean` and come back as `bool`.
+- **Text sorts by bytes on both.** A Postgres database for the store is created
+  with `LC_COLLATE 'C'`, as SQLite sorts, so a tie broken by `id` orders the
+  same rows the same way (a locale's rules ignore punctuation). The test
+  databases are made so; the server set-up of task 6 creates the live one so.
+  A `NULL` sorts first ascending on SQLite and last on Postgres: a query that
+  orders by a nullable column says `NULLS LAST` or `NULLS FIRST`.
 - **The Postgres schema starts from one baseline migration** that builds the
   schema SQLite has at that version, under the same version number. Every
   later migration is written for both. A test compares the two schemas:

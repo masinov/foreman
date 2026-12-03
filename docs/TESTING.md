@@ -91,7 +91,11 @@ The store runs on SQLite and Postgres until the cutover
 and `engine` fixtures in `tests/conftest.py` run a test once per engine, and
 `tests/test_postgres_schema.py` compares the two schemas (tables, columns,
 nullability, keys, indexes) and fails on any difference. A store test module
-joins the Postgres run when the store modules it uses have moved.
+joins the Postgres run when the store modules it uses have moved. The `database`
+fixture gives the location of the store's database, for a test that opens a second
+connection. The moved modules so far: projects, sprints and tasks
+(`tests/test_store_projects_sprints_tasks.py`, which includes two connections
+allocating task keys at once).
 
 Without a Postgres the Postgres cases are skipped, with the reason. To run
 them, start a throwaway server of your own (rootless Docker works; version 13
@@ -101,7 +105,8 @@ is the oldest Foreman supports) and name it:
 docker run -d --name foreman-test-pg -e POSTGRES_PASSWORD=foreman \
   -p 127.0.0.1:55432:5432 postgres:13-alpine -c fsync=off
 export FOREMAN_TEST_POSTGRES_URL=postgresql://postgres:foreman@127.0.0.1:55432/postgres
-./venv/bin/python -m pytest tests/test_store_engines.py tests/test_postgres_schema.py
+./venv/bin/python -m pytest tests/test_store_engines.py tests/test_postgres_schema.py \
+  tests/test_store_projects_sprints_tasks.py
 docker rm -f foreman-test-pg     # when done
 ```
 

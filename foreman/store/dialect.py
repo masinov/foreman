@@ -56,6 +56,8 @@ class Dialect:
     python_migrations: dict[int, Callable]
     #: ``json_text("payload_json", "sha")``: a JSON object's key as text.
     json_text: Callable[[str, str], str]
+    #: ``json_is_valid("payload_json")``: a condition, true when the column holds JSON.
+    json_is_valid: Callable[[str], str]
     #: ``seconds_between("completed_at", "started_at")``: later minus earlier, in seconds.
     seconds_between: Callable[[str, str], str]
     #: ``group_concat("name", ", ")``: the values of a group joined.
@@ -98,6 +100,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     migrations=MIGRATIONS,
     python_migrations=PYTHON_MIGRATIONS,
     json_text=_sqlite_json_text,
+    json_is_valid=lambda column: f"json_valid({column})",
     seconds_between=_sqlite_seconds_between,
     group_concat=lambda expression, separator: f"group_concat({expression}, {_quoted(separator)})",
 )
@@ -119,6 +122,8 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     migrations=POSTGRES_MIGRATIONS,
     python_migrations={},
     json_text=_postgres_json_text,
+    # A jsonb column holds nothing else.
+    json_is_valid=lambda column: "TRUE",
     seconds_between=_postgres_seconds_between,
     group_concat=lambda expression, separator: f"string_agg(({expression})::text, {_quoted(separator)})",
 )
