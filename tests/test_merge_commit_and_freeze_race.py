@@ -22,6 +22,18 @@ from foreman.store import ForemanStore
 from engine_support import RepoTestCase
 
 
+def _lock_errors() -> tuple[type[Exception], ...]:
+    # A writer that cannot get the lock in time: SQLite's error, or Postgres's lock timeout.
+    try:
+        import psycopg.errors
+    except ImportError:
+        return (sqlite3.OperationalError,)
+    return (sqlite3.OperationalError, psycopg.errors.LockNotAvailable)
+
+
+_LOCK_ERRORS = _lock_errors()
+
+
 class MergeCommitAndFreezeRaceTests(RepoTestCase):
     def _init_project_repo(self) -> tuple[Path, Path, ForemanStore, Project, Sprint]:
         repo_path, db_path = self.create_workspace()
@@ -67,7 +79,6 @@ class MergeCommitAndFreezeRaceTests(RepoTestCase):
             reviewed_sha=head,
         )
 
-    @pytest.mark.sqlite_only
     def test_update_task_engine_state_holds_write_lock_across_frozen_read_and_write(
         self,
     ) -> None:
@@ -124,7 +135,7 @@ class MergeCommitAndFreezeRaceTests(RepoTestCase):
             nonlocal lock_blocked_concurrent_writer
             try:
                 person_store.replace_frozen(task.id, expected=expected_text, frozen=accepted)
-            except sqlite3.OperationalError:
+            except _LOCK_ERRORS:
                 lock_blocked_concurrent_writer = True
             return real_merged(self_frozen, base=base, theirs=theirs)
 
