@@ -1867,7 +1867,8 @@ class TaskMergesTests(MergeCase):
             with self.subTest(delta=delta):
                 finding = self.report(f"Crash {delta}").finding
                 task = self.person.accept_findings([finding]).task
-                at = datetime.fromisoformat(self.fresh(finding).decided_at)
+                # Python before 3.11 does not read a trailing ``Z`` (Postgres's form).
+                at = datetime.fromisoformat(self.fresh(finding).decided_at.replace("Z", "+00:00"))
                 self.merge((at + timedelta(microseconds=delta)).astimezone(
                     timezone(timedelta(hours=-3))).isoformat(), task_id=task.id)
                 done = self.store.get_task(task.id)
