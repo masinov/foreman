@@ -76,6 +76,9 @@ Rules that follow:
 integrate before building). It needs Python 3.11 or later, so CI runs it on
 the 3.12 job only. The 3.10 job runs only the tests.
 
+*Amended 2026-12-03:* Python 3.10 is no longer supported (`docs/adr/ADR-0048-python-3-12-only.md`),
+so the layers check now runs on every Python job.
+
 ## How it was reached
 
 The refactor changed no behaviour and no API. It landed as five short

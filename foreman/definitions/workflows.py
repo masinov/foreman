@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tomllib
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,7 +10,6 @@ from typing import Any
 
 from .roles import WriteScope, scopes_may_overlap, write_scope_text
 from .routes import CHANGE_FACTS, FROZEN_TOUCHED, VISITS, FactError, parse_fact, project_route_errors
-from ._toml import TOMLDecodeError, load_toml_file, load_toml_text
 from ..domain.errors import ForemanError
 from ..data import WORKFLOWS_DIR
 
@@ -748,7 +748,7 @@ def load_workflow(
 
     workflow_path = Path(path)
     return parse_workflow(
-        load_toml_file(workflow_path),
+        tomllib.loads(workflow_path.read_text(encoding="utf-8")),
         workflow_path,
         available_role_ids=available_role_ids,
         role_outcomes=role_outcomes,
@@ -771,8 +771,8 @@ def load_workflow_text(
     """Load one workflow definition from TOML text; ``source`` names it in errors."""
 
     try:
-        data = load_toml_text(text)
-    except TOMLDecodeError as exc:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
         raise WorkflowLoadError(f"{source}: not valid TOML: {exc}") from exc
     return parse_workflow(
         data,

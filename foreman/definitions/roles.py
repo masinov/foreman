@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import re
+import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from string import Formatter
 from typing import Any
 
-from ._toml import TOMLDecodeError, load_toml_file, load_toml_text
 from ..domain.outcomes import ASK, CANONICAL_OUTCOMES
 from ..definitions.question import question_instructions
 from ..domain.errors import ForemanError
@@ -247,15 +247,15 @@ def load_role(path: str | Path) -> RoleDefinition:
     """Load one role definition from disk."""
 
     role_path = Path(path)
-    return parse_role(load_toml_file(role_path), role_path)
+    return parse_role(tomllib.loads(role_path.read_text(encoding="utf-8")), role_path)
 
 
 def load_role_text(text: str, source: str | Path) -> RoleDefinition:
     """Load one role definition from TOML text; ``source`` names it in errors."""
 
     try:
-        data = load_toml_text(text)
-    except TOMLDecodeError as exc:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
         raise RoleLoadError(f"{source}: not valid TOML: {exc}") from exc
     return parse_role(data, Path(source))
 

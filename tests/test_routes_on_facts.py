@@ -348,9 +348,9 @@ class FactsOnATaskTests(_Repo):
         parsed = load_workflow_text(
             HEAD + STANDARD + TAIL, "x.toml", role_outcomes=OUTCOMES, branch_roles=BRANCH_ROLES
         )
-        from foreman.definitions._toml import load_toml_text
+        import tomllib
 
-        data = load_toml_text(transitions)["transitions"]
+        data = tomllib.loads(transitions)["transitions"]
         from foreman.definitions.workflows import WorkflowTransition
 
         routes = tuple(

@@ -149,11 +149,9 @@ class OutcomeNumbers:
 def _when(text: str | None) -> datetime | None:
     if not text:
         return None
-    # The store writes both ``...Z`` and ``...+00:00``; Python before 3.11
-    # reads only the second.
-    value = text[:-1] + "+00:00" if text.endswith("Z") else text
+    # The store writes both ``...Z`` and ``...+00:00``; ``fromisoformat`` reads both.
     try:
-        return datetime.fromisoformat(value)
+        return datetime.fromisoformat(text)
     except ValueError:
         return None
 

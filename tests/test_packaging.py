@@ -29,10 +29,10 @@ class PackagedDataTests(unittest.TestCase):
         import fnmatch
 
         import foreman
-        from foreman.definitions._toml import load_toml_file
+        import tomllib
 
         repo_root = Path(foreman.__file__).resolve().parent.parent
-        pyproject = load_toml_file(repo_root / "pyproject.toml")
+        pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
         patterns = pyproject["tool"]["setuptools"]["package-data"]["foreman"]
         package_dir = repo_root / "foreman"
         data_files = [
@@ -49,10 +49,10 @@ class PackagedDataTests(unittest.TestCase):
 
     def test_the_version_is_stated_once(self) -> None:
         import foreman
-        from foreman.definitions._toml import load_toml_file
+        import tomllib
 
         repo_root = Path(foreman.__file__).resolve().parent.parent
-        pyproject = load_toml_file(repo_root / "pyproject.toml")
+        pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
 
         self.assertNotIn("version", pyproject["project"])
         self.assertEqual(pyproject["project"]["dynamic"], ["version"])

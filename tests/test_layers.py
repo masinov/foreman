@@ -129,8 +129,7 @@ class CliReadsThroughServicesTests(unittest.TestCase):
 
 #: The database drivers. Only ``foreman/store`` imports them (ADR-0047 section 2):
 #: the rest of Foreman reaches the database through the store and catches
-#: ``foreman.store.DATABASE_ERRORS``. ``.importlinter`` holds the same rule
-#: where import-linter runs (Python 3.11 and later); this one runs everywhere.
+#: ``foreman.store.DATABASE_ERRORS``. ``.importlinter`` holds the same rule.
 DRIVERS = frozenset({"sqlite3", "psycopg", "psycopg_pool", "psycopg2", "asyncpg"})
 
 

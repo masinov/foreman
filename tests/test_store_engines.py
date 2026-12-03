@@ -149,9 +149,7 @@ def test_a_time_is_the_same_instant_and_in_utc_where_the_engine_normalises_it(
 
     _project(store, created_at="2026-03-30T12:00:00+02:00")
     value = store._connection.execute("SELECT created_at FROM projects").fetchone()[0]
-    # Python before 3.11 does not read a trailing ``Z``; Foreman's own readers
-    # turn it into ``+00:00`` first, and so does this test.
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    parsed = datetime.fromisoformat(value)
     assert parsed == datetime(2026, 3, 30, 10, 0, tzinfo=timezone.utc)
     if engine == "postgresql":
         assert parsed.utcoffset() == timedelta(0)
