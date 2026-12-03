@@ -4,7 +4,6 @@ checks, BEGIN IMMEDIATE frozen saves, and bounded nested-repo hashing (FOR-102, 
 
 from __future__ import annotations
 
-import pytest
 import sqlite3
 import time
 from pathlib import Path
