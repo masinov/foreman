@@ -79,7 +79,7 @@ only what ADR-0047 quotes them on.
   Postgres one direct connection that listens (a pool never would hold a
   `LISTEN`), `True` when it heard, when it had been away, or when the slow poll
   (5 s) is due; on SQLite `PRAGMA data_version` on a connection of its own.
-  `data_version()` on a Postgres store counts the notices it has heard.
+  `data_version()` on a Postgres store moves on a notice, when the listener has reconnected, and at the slow poll (5 s) otherwise. The store's own connection is a pooled one (checked when taken, so a killed backend is replaced); the options in the address are kept beside `timezone=UTC`.
 - **Leases.** The lease keeps one row for each holding (history stays), and its
   fencing number is one above the resource's highest, taken by the same
   `INSERT ... SELECT ... ON CONFLICT DO NOTHING` that takes the lease, so
