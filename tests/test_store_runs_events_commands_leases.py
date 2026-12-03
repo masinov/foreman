@@ -23,7 +23,6 @@ from foreman.domain.errors import FencedWriteError, ForemanError
 from foreman.domain.leases import generate_lease_token
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.store import ForemanStore, changes
-from foreman.store.dialect import is_database_address
 
 NOW = "2026-03-30T10:00:00.000000Z"
 
