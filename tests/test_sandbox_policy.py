@@ -237,6 +237,17 @@ class ProjectSettingsTests(unittest.TestCase):
         return settings_of(Project(id="p", name="P", repo_path="/r", workflow_id="w",
                                    default_branch="main", settings=raw))
 
+    def test_the_postgres_container_for_steps_is_off_by_default_a_flag_and_host_level(self) -> None:
+        from foreman.domain.settings import HOST_LEVEL_SETTINGS
+
+        self.assertIs(self.settings().agent_test_postgres, False)
+        self.assertIn("agent_test_postgres", HOST_LEVEL_SETTINGS)
+        self.assertIs(self.settings(agent_test_postgres=True).agent_test_postgres, True)
+        with self.assertRaises(SettingsError):
+            self.settings(agent_test_postgres="yes")
+        # No setting names a server: the container is Foreman's own.
+        self.assertFalse([name for name in HOST_LEVEL_SETTINGS if "postgres_url" in name])
+
     def test_hosts_and_paths_are_validated(self) -> None:
         ok = self.settings(sandbox_allowed_hosts=["pypi.org", "*.example.com"],
                            sandbox_read_paths=["/opt/x", "~/.pyenv"])

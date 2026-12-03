@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlite_reasons import OLD_SCHEMA
 import argparse
 import contextlib
 import io
@@ -46,7 +47,7 @@ def _without_column(column: str) -> list[tuple[int, str, str]]:
 
 
 class DriftMigrationTests(unittest.TestCase):
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_each_missing_column_is_added_by_the_migration_only(self) -> None:
         for table, column in DRIFT:
             with self.subTest(column=column), tempfile.TemporaryDirectory() as tmp:
@@ -65,7 +66,7 @@ class DriftMigrationTests(unittest.TestCase):
     def test_store_has_no_repair_at_open(self) -> None:
         self.assertFalse(hasattr(ForemanStore, "_repair_known_schema_drift"))
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_initializing_a_store_at_the_latest_version_repairs_nothing(self) -> None:
         # The old repair ran in initialize(): a database whose ledger says it
         # is current but lacks a column keeps lacking it. (task_key is left

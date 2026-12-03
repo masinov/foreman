@@ -322,6 +322,10 @@ class FindingMutations(MutationBase):
         }
 
         with self._one_transaction():
+            if found_task is not None:
+                # A finding an engine files from a step is a write about that
+                # task: refused once the engine's lease on it has gone.
+                self.store.assert_task_fence(found_task.id)
             if signal_digest:
                 seen = self.store.finding_of_signal(project.id, signal_digest)
                 if seen is not None:
@@ -431,6 +435,7 @@ class FindingMutations(MutationBase):
 
         clean = (title or "").strip()
         with self._one_transaction():
+            self.store.assert_task_fence(task.id)
             earlier = self.store.agent_task_filing(project.id, signal_digest)
             if earlier is not None:
                 return None, earlier

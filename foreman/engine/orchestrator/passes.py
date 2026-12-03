@@ -14,7 +14,7 @@ from ...definitions.gate_steps import blocked_kind, workflow_gate_steps
 from ...definitions.workflows import (
     WorkflowDefinition,
 )
-from ...domain.errors import EngineCommandInterrupt, TaskStoppedInterrupt
+from ...domain.errors import EngineCommandInterrupt, FencedWriteError, TaskStoppedInterrupt
 from ...domain.holds import Hold, cuts_running_step, task_hold
 from ...domain.models import (
     Project,
@@ -261,5 +261,13 @@ class ProjectPass(OrchestratorBase):
             TaskExecutionError,
         ):
             raise
+        except FencedWriteError as exc:
+            # A write refused after a takeover is a lost lease, not an engine
+            # error to block the task for: the task is another engine's.
+            self.leases.forget(task.id)
+            raise LeaseLostError(
+                f"Lease on task {task.id!r} lapsed or was taken over by another "
+                f"engine; this engine's write was refused and it stops. {exc}"
+            ) from exc
         except Exception as exc:
             raise TaskExecutionError(task.id, exc) from exc

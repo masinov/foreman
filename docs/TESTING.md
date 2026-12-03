@@ -90,7 +90,10 @@ The store runs on SQLite and Postgres until the cutover
 (`docs/guide/moving-the-store-to-postgres.md`). The `store`, `blank_database`
 and `engine` fixtures in `tests/conftest.py` run a test once per engine, and
 `tests/test_postgres_schema.py` compares the two schemas (tables, columns,
-nullability, keys, indexes) and fails on any difference. The `database`
+nullability, keys, indexes, each column's default, the CHECKs, the index
+predicates (`WHERE`), the triggers that do work, and whole-number width: SQLite's
+`INTEGER` is 64-bit, so Postgres's is `bigint`) and fails on any difference. Its
+second test changes one thing at a time on Postgres and expects each to be seen. The `database`
 fixture gives the location of the store's database, for a test that opens a second
 connection; a test that reopens a store takes `store.location`, not `store.db_path`
 (which hides a password). Every store module has moved. The modules' own cases:
@@ -110,8 +113,15 @@ in the test and in each `foreman` command it starts (`tests/pg_redirect/` is put
 on `PYTHONPATH` for them; a test that builds a child's environment keeps
 `PYTHONPATH`). A test that works on the SQLite file itself (migrating an old
 schema up, `PRAGMA`s, WAL, a file's bytes, a repo-local `.foreman.db`) carries
-`@pytest.mark.sqlite_only` and is skipped there; a new one that is not about
-SQLite does not. Times written as `…+00:00` come back as `…Z` on Postgres, and
+`@pytest.mark.sqlite_only(REASON)` and is skipped there; a new one that is not
+about SQLite does not. The reason is one of `tests/sqlite_reasons.py` (old-schema
+migration, PRAGMA/WAL/busy, file bytes, repo-local discovery, SQLite's catalog, a
+review copy file, a dropped guard trigger, migration numbers, the schema
+comparison), and `tests/test_sqlite_only_marks.py` lists every marked test: a
+new mark is a line there, which a review reads. A mark without a reason fails the
+collection. Before adding one, make the test portable: the error is
+`INTEGRITY_ERRORS`, not `sqlite3.IntegrityError`; the printed address is
+`store.db_path`; the time is `...Z` in the far future, not `'2999'`. Times written as `…+00:00` come back as `…Z` on Postgres, and
 a JSON object's text comes back as written; a test that reads a time back
 compares instants.
 
@@ -130,7 +140,10 @@ docker rm -f foreman-test-pg     # when done
 ```
 
 `FOREMAN_TEST_POSTGRES_URL` is the address of the server's maintenance
-database, with the right to create databases. Never point it at a server
+database, with the right to create databases. The test databases are made
+`LC_COLLATE 'C'`, as the store requires (it refuses a database that sorts text by
+a locale: `initialize`, `check_schema` and `upgrade` say so, with the statement
+that makes a right one). Never point it at a server
 anything else uses: each test run builds a template database with the current
 schema, makes a database of its own for each test from it, and drops it when the
 test ends (a name `foreman_tpl_*` or `foreman_test_*`). Each pytest-xdist worker
@@ -140,6 +153,75 @@ CI runs the whole suite once on each engine: the `python` job's matrix has
 SQLite on Python 3.10 and 3.12 and `FOREMAN_TEST_ENGINE=postgresql` on 3.12, each
 with a Postgres 13 service and `FOREMAN_REQUIRE_POSTGRES=1`, so a missing server
 fails there instead of skipping.
+
+### A Postgres for an agent's steps
+
+The developer's and the reviewer's steps run the Postgres cases too, or the
+review approves what it could not run (sprint 74's defects were approved so: its
+reviewer had no Postgres). The owner's decision (2026-12-03,
+`docs/directions/central-server-and-workers.md`): use Docker for it for the time
+being. So a project that asks gets a **container Foreman starts**, never a server
+named in the configuration and never the one Foreman runs on:
+
+```bash
+./venv/bin/foreman config foreman --set agent_test_postgres=true
+```
+
+It is a host-level setting (the dashboard cannot change it). Docker (rootless
+works) or Podman must be on the machine, and `postgres:13-alpine` pulled once.
+
+**One container for each step.** A step runs code nobody has read, so what it can
+reach in its server is everything in it: each step has a container of its own,
+which holds nothing but the step's own, and is removed when the step ends (a few
+seconds to start). One that an engine which died left behind is removed when the
+next step starts. The step has `FOREMAN_TEST_POSTGRES_URL` set to its login and
+`FOREMAN_REQUIRE_POSTGRES=1`, so a Postgres case that cannot run **fails** instead
+of skipping. A step that was to have one and cannot (no runtime, no image, a server
+that does not answer) is refused, not run without. A role's own `[agent.env]` and
+the host's environment cannot name another.
+
+**What the step's login is.** Not the superuser: a role of its own, with a
+password, that owns a database of its own (the one its address names) and may
+create databases, which is what the Postgres cases do. It cannot run a program,
+read a file, create a role, or connect to any other database of the server
+(`PUBLIC` may connect to none, nor create in `public` of `postgres` and
+`template1`). **No role is trusted**: `pg_hba.conf` has `scram-sha-256` for all,
+and the superuser's password is Foreman's alone, in a `0600` file of the
+container's state directory, which is never the directory a step is given.
+
+**How a review's sandbox reaches it.** Claude Code's Linux sandbox runs commands
+without a network of their own (`--unshare-net`): `127.0.0.1` is the sandbox's own
+loopback, and a published port is not reached. The container has **no network at
+all** (`--network none`: nothing in it reaches the machine's other addresses, the
+dashboard included) and no TCP listener; it has a unix socket in a directory of the
+host (`<state>/s/<id>/socket`, `<state>` being `$XDG_STATE_HOME/foreman/postgres`,
+else `~/.local/state/foreman/postgres`), and the address is
+`postgresql://login:password@/database?host=<that directory>`. For a sandboxed step
+that directory is readable and creating unix sockets is allowed (which closes the
+host's own socket directories to it); **no host is opened** for the database, since
+a host in `sandbox_allowed_hosts` matches every port on it. The socket's path may be
+107 bytes at most: a longer one is refused with the directory to shorten. The
+container is named from its state directory, so two homes never meet.
+
+**Codex steps are not given it.** Codex's sandbox refuses the unix socket (its
+seccomp filter), and has no network, so a Codex step cannot reach any container.
+It is not given `FOREMAN_TEST_POSTGRES_URL` or `FOREMAN_REQUIRE_POSTGRES` (every
+Postgres case would then fail), and its prompt says the Postgres cases are skipped
+and are not to be reported as passed. Until Codex can allow it, a project's Postgres
+cases are reviewed by a Claude Code step.
+
+`tests/test_postgres_container.py` starts containers of its own (skipped without a
+runtime and the image, and in CI) and checks all of this. Its sandbox case builds a
+`bwrap --unshare-net` command from the sandbox's own settings (`claude_settings`:
+what is denied is empty, the allowed paths come back) and checks that a step
+connects through the address it is given and makes databases, and that it is
+refused as the superuser (no password, a wrong one), refused every other database,
+cannot read the password file or reach another step's socket or the machine's own
+address, and that the container reaches no address of the machine either. The
+service is `foreman/store/postgres_container.py` (`PostgresContainer`: `private`,
+`ensure_running`, `create_login`, `create_database`, `drop`, `sweep`, `release`;
+`sweep_stale`); a review's copy of the database goes in the step's container
+(FOR-175).
 
 ## Slice coverage that exists today
 

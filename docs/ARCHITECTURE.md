@@ -142,6 +142,9 @@ direct listening connection on Postgres with a slow poll as the fallback,
 `PRAGMA data_version` on SQLite. A lease row takes its fencing number and its
 expiry on the database's clock (`dialect.clock_now`) in one conditional
 statement, and a write under a lease holds that lease's row until it commits.
+`foreman/store/postgres_container.py` starts the Postgres container the agents'
+steps test against (and a review's copy goes in), with Docker or Podman, reached
+by a unix socket (the owner's decision of 2026-12-03; `docs/TESTING.md`).
 
 
 ## Source of truth

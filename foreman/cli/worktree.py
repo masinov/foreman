@@ -12,7 +12,7 @@ from ..repo.worktrees import (
 )
 from ..services import Services
 from ..services.errors import InvalidRequestError
-from ..store import ForemanStore
+from ..store import ForemanStore, redacted_address
 from .common import (
     DB_OPTION_NOTE,
     add_db_option,
@@ -49,7 +49,7 @@ def handle_worktree_list(args: argparse.Namespace) -> int:
 
     lines = [
         "Worktrees",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Project: {project.id} | {project.name}",
         f"Root: {listing['root']}",
     ]
@@ -90,7 +90,7 @@ def handle_worktree_prune(args: argparse.Namespace) -> int:
 
     lines = [
         "Pruned worktrees",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Project: {project.id} | {project.name}",
         f"Root: {worktree_root(project)}",
         f"Removed: {len(removed)}",

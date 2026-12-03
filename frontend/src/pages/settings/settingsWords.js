@@ -61,6 +61,7 @@ const MACHINE_ROWS = {
   sandbox_read_paths: { label: "Extra paths a review sandbox may read", empty: "None" },
   sandbox_allow_unix_sockets: { label: "A review sandbox may use unix sockets (a browser)", empty: "No" },
   sandbox_database_copy: { label: "A review sandbox gets a copy of this project's records", empty: "No" },
+  agent_test_postgres: { label: "Agents' steps get a Postgres container to test against", empty: "No" },
 };
 
 /**

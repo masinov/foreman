@@ -45,6 +45,9 @@ def address_of(admin: str, database: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, "/" + database, parts.query, parts.fragment))
 
 
+_BYTE_ORDER_DATABASE = "ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'"
+
+
 class PostgresTestServer:
     """Creates and drops databases on the server, one connection to its admin database."""
 
@@ -76,7 +79,17 @@ class PostgresTestServer:
         if migrated:
             self._run(f'CREATE DATABASE "{name}" TEMPLATE "{self.template}"')
         else:
-            self._run(f'CREATE DATABASE "{name}"')
+            self._run(f'CREATE DATABASE "{name}" TEMPLATE template0 {_BYTE_ORDER_DATABASE}')
+        return name, address_of(self.admin, name)
+
+    def new_database_with_collation(self, collation: str) -> tuple[str, str]:
+        """An empty database sorting by ``collation``, for the test that it is refused."""
+
+        name = f"foreman_test_{uuid.uuid4().hex[:12]}"
+        self._run(
+            f'CREATE DATABASE "{name}" TEMPLATE template0 ENCODING \'UTF8\' '
+            f"LC_COLLATE '{collation}' LC_CTYPE '{collation}'"
+        )
         return name, address_of(self.admin, name)
 
     def drop(self, name: str) -> None:

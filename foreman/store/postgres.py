@@ -16,49 +16,121 @@ from __future__ import annotations
 import re
 import time
 from typing import Any, Iterable, Sequence
-from urllib.parse import urlsplit, urlunsplit
 
-from .dialect import POSTGRES
+from .dialect import POSTGRES, redacted_address, scrub_secrets  # noqa: F401 - redacted_address is re-exported
 
 #: The channel a committed write rings: a doorbell, not a log. A listener that
 #: hears it reads the tables; one that was away reads them anyway (``changes.py``).
 CHANGE_CHANNEL = "foreman_changes"
 
+#: The server's type numbers of ``json`` and ``jsonb``.
+_JSON_TYPE_OIDS = (114, 3802)
+
 #: Statements that start a transaction when none is open, as in ``sqlite3``.
 _WRITES = re.compile(r"\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
 
 
-def translate_placeholders(sql: str) -> str:
-    """``?`` to ``%s``, and a literal ``%`` to ``%%``, outside quotes and comments."""
+_DOLLAR_TAG = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$")
 
-    out: list[str] = []
+
+def _segments(sql: str) -> list[tuple[bool, str]]:
+    """``sql`` cut into (is_code, text): quoted text, comments and dollar-quoted text are not code.
+
+    Understood: ``'..'`` with ``''``, ``E'..'`` with backslash escapes, ``".."``,
+    ``-- ..``, ``/* .. */`` (which nests, as Postgres's do) and ``$tag$ .. $tag$``.
+    """
+
+    out: list[tuple[bool, str]] = []
+    code_from = 0
     i, n = 0, len(sql)
+
+    def literal(end: int) -> None:
+        nonlocal code_from, i
+        if code_from < start:
+            out.append((True, sql[code_from:start]))
+        out.append((False, sql[start:end]))
+        code_from = i = end
+
     while i < n:
         char = sql[i]
+        start = i
         if char in ("'", '"'):
+            escaped = (
+                char == "'" and i > 0 and sql[i - 1] in "eE"
+                and (i < 2 or not (sql[i - 2].isalnum() or sql[i - 2] == "_"))
+            )
+            if escaped:
+                start = i - 1
             end = i + 1
             while end < n:
+                if escaped and sql[end] == "\\":
+                    end += 2
+                    continue
                 if sql[end] == char:
                     if end + 1 < n and sql[end + 1] == char:
                         end += 2
                         continue
                     break
                 end += 1
-            out.append(sql[i : end + 1].replace("%", "%%"))
             i = end + 1
+            literal(min(i, n))
         elif sql.startswith("--", i):
             end = sql.find("\n", i)
-            end = n if end == -1 else end
-            out.append(sql[i:end].replace("%", "%%"))
+            i = n if end == -1 else end
+            literal(i)
+        elif sql.startswith("/*", i):
+            depth, end = 1, i + 2
+            while end < n and depth:
+                if sql.startswith("/*", end):
+                    depth, end = depth + 1, end + 2
+                elif sql.startswith("*/", end):
+                    depth, end = depth - 1, end + 2
+                else:
+                    end += 1
             i = end
-        elif char == "?":
-            out.append("%s")
-            i += 1
-        elif char == "%":
-            out.append("%%")
-            i += 1
+            literal(i)
+        elif char == "$" and (i == 0 or not (sql[i - 1].isalnum() or sql[i - 1] == "_")) and (
+            (tag := _DOLLAR_TAG.match(sql, i)) is not None
+        ):
+            close = sql.find(tag.group(0), tag.end())
+            i = n if close == -1 else close + len(tag.group(0))
+            literal(i)
         else:
-            out.append(char)
+            i += 1
+    if code_from < n:
+        out.append((True, sql[code_from:]))
+    return out
+
+
+def translate_placeholders(sql: str, *, numbered: bool = False) -> str:
+    """``?`` to ``%s`` (or ``$1``, ``$2``... when ``numbered``), and ``??`` to a literal ``?``.
+
+    Only code is read: a ``?`` inside a string, a comment or dollar-quoted text
+    stays as it is. A literal ``%`` becomes ``%%`` for psycopg (not when
+    ``numbered``, which is raw SQL). ``??`` is how a ``?`` operator of ``jsonb``
+    is written.
+    """
+
+    out: list[str] = []
+    count = 0
+    for is_code, text in _segments(sql):
+        if not is_code:
+            out.append(text if numbered else text.replace("%", "%%"))
+            continue
+        i, n = 0, len(text)
+        while i < n:
+            char = text[i]
+            if char == "?":
+                if i + 1 < n and text[i + 1] == "?":
+                    out.append("?")
+                    i += 2
+                    continue
+                count += 1
+                out.append(f"${count}" if numbered else "%s")
+            elif char == "%" and not numbered:
+                out.append("%%")
+            else:
+                out.append(char)
             i += 1
     return "".join(out)
 
@@ -122,29 +194,25 @@ def clean_json_escapes(text: str) -> str:
     return "".join(out)
 
 
-def clean_parameter(value: Any) -> Any:
+def clean_parameter(value: Any, *, json: bool = False) -> Any:
+    """A parameter Postgres can hold: a NUL is replaced, and a JSON document is cleaned.
+
+    ``json`` says the parameter is bound to a JSON column (the server's own
+    word for it, ``PostgresConnection._json_parameters``): text that merely
+    starts with ``[`` or ``{`` and quotes ``\\u0000`` is left as written.
+    """
+
     if not isinstance(value, str):
         return value
     if "\x00" in value:
         value = value.replace("\x00", "\ufffd")
-    if "\\u" in value and value.lstrip()[:1] in ("{", "["):
+    if json and "\\u" in value:
         value = clean_json_escapes(value)
     return value
 
 
-def redacted_address(address: str) -> str:
-    """The address with its password hidden, for messages and ``foreman db``."""
-
-    parts = urlsplit(address)
-    if parts.password is None:
-        return address
-    host = parts.hostname or ""
-    if ":" in host:
-        host = f"[{host}]"
-    netloc = f"{parts.username or ''}:***@{host}"
-    if parts.port:
-        netloc += f":{parts.port}"
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+def _may_be_json(value: Any) -> bool:
+    return isinstance(value, str) and "\\u" in value and value.lstrip()[:1] in ("{", "[")
 
 
 class Row(tuple):
@@ -193,36 +261,102 @@ def _register_loaders(connection: Any) -> None:
     adapters.register_loader("json", TextLoader)
 
 
+def connection_options(address: str, busy_timeout_seconds: float) -> str:
+    """The ``options`` a connection starts with: the address's own, then ours.
+
+    ``timezone=UTC`` is always ours (the loaders read UTC); ``lock_timeout`` is
+    ours unless the address names one. Anything else in the address's
+    ``options`` (``statement_timeout``, ``search_path``) is kept.
+    """
+
+    from psycopg.conninfo import conninfo_to_dict
+
+    given = (conninfo_to_dict(address).get("options") or "").strip()
+    ours = ["-c timezone=UTC"]
+    if "lock_timeout" not in given:
+        # 0 would mean "wait forever" on Postgres, and SQLite fails at once:
+        # the least bound is 1 ms.
+        ours.append(f"-c lock_timeout={max(1, int(busy_timeout_seconds * 1000))}")
+    return " ".join(part for part in (given, *ours) if part)
+
+
 class PostgresConnection:
-    """A psycopg connection that answers the calls the store makes of ``sqlite3``."""
+    """A pooled psycopg connection that answers the calls the store makes of ``sqlite3``.
+
+    Connections come from psycopg's pool (ADR-0047 §2), checked when taken, so
+    a backend that was killed or restarted is replaced on the next call and
+    never fails it. A write transaction keeps one connection from its BEGIN
+    to its COMMIT or ROLLBACK; every other statement borrows one for its own
+    length (results are read into the cursor, so it is returned at once).
+    """
+
+    #: Connections one store may hold at once: its transaction's, and a borrowed one.
+    POOL_SIZE = 4
 
     def __init__(self, address: str, busy_timeout_seconds: float = 30.0) -> None:
         import psycopg
+        from psycopg_pool import ConnectionPool
 
-        # Autocommit, with transactions begun and ended here: a read leaves
-        # nothing open, and a write is a transaction until ``commit()``.
-        self._raw = psycopg.connect(
-            address, autocommit=True, row_factory=_row_factory, options=f"-c timezone=UTC -c lock_timeout={int(busy_timeout_seconds * 1000)}",
-        )
-        _register_loaders(self._raw)
+        try:
+            self._pool = self._open_pool(ConnectionPool, address, busy_timeout_seconds)
+        except Exception as exc:  # noqa: BLE001 - said without the password the driver may quote
+            # A malformed address makes the driver quote it ("invalid
+            # percent-encoded token: ..."), password included.
+            message = scrub_secrets(str(exc), [address])
+            raise psycopg.OperationalError(message) from None
+        # The connection holding the open write transaction, if any.
+        self._held: Any = None
         # Whether the open transaction wrote: only a write rings the doorbell.
         self._wrote = False
         # ``sqlite3``'s ``set_trace_callback``: told each statement as it runs.
         self._trace: Any = None
+
+    def _open_pool(self, pool_class: Any, address: str, busy_timeout_seconds: float) -> Any:
+        # Autocommit, with transactions begun and ended here: a read leaves
+        # nothing open, and a write is a transaction until ``commit()``.
+        pool = pool_class(
+            address,
+            min_size=1,
+            max_size=self.POOL_SIZE,
+            open=False,
+            check=pool_class.check_connection,
+            configure=_register_loaders,
+            kwargs={
+                "autocommit": True,
+                "row_factory": _row_factory,
+                "options": connection_options(address, busy_timeout_seconds),
+            },
+        )
+        try:
+            pool.open(wait=True, timeout=busy_timeout_seconds)
+        except BaseException:
+            pool.close()
+            raise
+        return pool
 
     def set_trace_callback(self, callback: Any) -> None:
         self._trace = callback
 
     @property
     def in_transaction(self) -> bool:
-        from psycopg.pq import TransactionStatus
+        return self._held is not None
 
-        return self._raw.info.transaction_status != TransactionStatus.IDLE
+    def _run(self, sql: str, params: Sequence[Any] | None = None):
+        if self._held is not None:
+            return self._held.execute(sql, params)
+        with self._pool.connection() as raw:
+            return raw.execute(sql, params)
+
+    def _release(self) -> None:
+        held, self._held = self._held, None
+        self._wrote = False
+        if held is not None:
+            self._pool.putconn(held)
 
     def execute(self, sql: str, params: Sequence[Any] | None = None):
         if params is not None:
+            params = self._cleaned(sql, params)
             sql = translate_placeholders(sql)
-            params = tuple(clean_parameter(value) for value in params)
         if self._trace is not None:
             self._trace(sql)
         writes = _WRITES.match(sql) is not None
@@ -232,17 +366,86 @@ class PostgresConnection:
             self._begin_write(POSTGRES.begin_write)
         if writes:
             self._wrote = True
-        return self._raw.execute(sql, params)
+        return self._run(sql, params)
+
+    def _cleaned(self, sql: str, params: Sequence[Any]) -> tuple[Any, ...]:
+        """The parameters as Postgres can hold them; JSON is cleaned only where it is JSON."""
+
+        json_at: set[int] | None = None
+        cleaned: list[Any] = []
+        for position, value in enumerate(params):
+            is_json = False
+            if _may_be_json(value):
+                if json_at is None:
+                    json_at = self._json_parameters(sql)
+                is_json = position in json_at
+            cleaned.append(clean_parameter(value, json=is_json))
+        return tuple(cleaned)
+
+    def _json_parameters(self, sql: str) -> set[int]:
+        """The positions of the parameters the server binds to ``json`` or ``jsonb``.
+
+        Asked of the server (a statement prepared and described, then dropped),
+        because only it knows what a ``?`` stands for. Used for the rare text
+        that looks like JSON and holds an escape Postgres refuses.
+        """
+
+        if self._held is not None:
+            return self._describe(self._held, sql, guarded=True)
+        with self._pool.connection() as raw:
+            return self._describe(raw, sql, guarded=False)
+
+    @staticmethod
+    def _describe(raw: Any, sql: str, *, guarded: bool) -> set[int]:
+        """Describe on ``raw``: the connection of the open transaction (``guarded``), or one borrowed."""
+
+        from psycopg.pq import ExecStatus
+
+        pgconn, name = raw.pgconn, b"foreman_describe"
+        # Inside a transaction a statement that fails to prepare would abort the
+        # transaction, and the statement the caller meant to run next would fail
+        # with "current transaction is aborted" instead of its own error (or
+        # not at all, were it fine). A savepoint takes the failure back.
+        if guarded:
+            pgconn.exec_(b"SAVEPOINT foreman_describe")
+        found: set[int] = set()
+        try:
+            prepared = pgconn.prepare(name, translate_placeholders(sql, numbered=True).encode())
+            if prepared.status != ExecStatus.COMMAND_OK:
+                # The statement itself is wrong; running it raises the server's own error.
+                if guarded:
+                    pgconn.exec_(b"ROLLBACK TO SAVEPOINT foreman_describe")
+                return found
+            try:
+                described = pgconn.describe_prepared(name)
+                for position in range(described.nparams):
+                    if described.param_type(position) in _JSON_TYPE_OIDS:
+                        found.add(position)
+            finally:
+                pgconn.exec_(b"DEALLOCATE foreman_describe")
+        finally:
+            if guarded:
+                pgconn.exec_(b"RELEASE SAVEPOINT foreman_describe")
+        return found
 
     def _begin_write(self, sql: str):
         """Begin a write transaction holding the writers' lock; a failed wait leaves none open."""
 
+        if self._held is not None:
+            return self._held.execute(sql)
+        raw = self._pool.getconn()
         try:
-            return self._raw.execute(sql)
+            cursor = raw.execute(sql)
         except BaseException:
-            if self.in_transaction:
-                self._raw.execute("ROLLBACK")
+            try:
+                if not raw.closed:
+                    raw.execute("ROLLBACK")
+            except Exception:  # noqa: BLE001 - a broken connection is dropped by the pool
+                pass
+            self._pool.putconn(raw)
             raise
+        self._held = raw
+        return cursor
 
     def executemany(self, sql: str, seq_of_params: Iterable[Sequence[Any]]) -> None:
         for params in seq_of_params:
@@ -253,24 +456,42 @@ class PostgresConnection:
 
         if self.in_transaction:
             self.commit()
-        self._raw.execute(script)
+        self._run(script)
 
     def commit(self) -> None:
-        if self.in_transaction:
-            if self._wrote:
-                # Delivered when the transaction commits, and not if it rolls
-                # back; one notice however many writes the transaction made.
-                self._raw.execute("SELECT pg_notify(%s, '')", (CHANGE_CHANNEL,))
-            self._raw.execute("COMMIT")
+        if self._held is not None:
+            try:
+                if self._wrote:
+                    # Delivered when the transaction commits, and not if it rolls
+                    # back; one notice however many writes the transaction made.
+                    self._held.execute("SELECT pg_notify(%s, '')", (CHANGE_CHANNEL,))
+                self._held.execute("COMMIT")
+            except BaseException:
+                # A failed notice or COMMIT leaves the transaction aborted and
+                # the writer lock held: end it before the error goes on.
+                try:
+                    if not self._held.closed:
+                        self._held.execute("ROLLBACK")
+                except Exception:  # noqa: BLE001 - a broken connection is dropped by the pool
+                    pass
+                raise
+            finally:
+                self._release()
         self._wrote = False
 
     def rollback(self) -> None:
-        if self.in_transaction:
-            self._raw.execute("ROLLBACK")
+        if self._held is not None:
+            try:
+                self._held.execute("ROLLBACK")
+            except Exception:  # noqa: BLE001 - the backend is gone: its transaction went with it
+                pass
+            finally:
+                self._release()
         self._wrote = False
 
     def close(self) -> None:
-        self._raw.close()
+        self.rollback()
+        self._pool.close()
 
     def __enter__(self) -> "PostgresConnection":
         return self
@@ -303,14 +524,19 @@ class ChangeListener:
     the silence.
     """
 
+    #: The least time between two attempts to connect again.
+    RECONNECT_SECONDS = 1.0
+
     def __init__(self, address: str) -> None:
         self._address = address
         self._raw: Any = None
+        self._next_attempt = 0.0
         self._connect()
 
     def _connect(self) -> bool:
         import psycopg
 
+        self._next_attempt = time.monotonic() + self.RECONNECT_SECONDS
         try:
             raw = psycopg.connect(self._address, autocommit=True)
             raw.execute(f"LISTEN {CHANGE_CHANNEL}")
@@ -330,9 +556,10 @@ class ChangeListener:
         import psycopg
 
         if not self.listening:
-            reconnected = self._connect()
+            if time.monotonic() >= self._next_attempt:
+                self._connect()
             # Away: anything may have happened, and nothing was heard.
-            if not reconnected:
+            if not self.listening:
                 time.sleep(max(0.0, timeout))
             return None
         try:

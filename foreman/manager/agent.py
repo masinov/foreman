@@ -37,6 +37,7 @@ from typing import Any
 
 from .proposals import MANAGER_SESSION_ENV, MANAGER_TURN_ENV, OPERATION_KINDS, Proposals
 from ..store import DATABASE_ERRORS
+from ..store.session_login import session_database
 from ..store.meta import REPLY_IN_PROGRESS, REPLY_INTERRUPTED
 from ..runner.env import agent_environment
 
@@ -580,7 +581,8 @@ def manager_session_env(project_id: str, turn_id: str, db_path: str | None) -> d
     The CLI refuses state changes when ``FOREMAN_MANAGER_SESSION`` is set
     (ADR-0022); ``FOREMAN_MANAGER_TURN`` ties a proposal to the turn it was
     made in; ``FOREMAN_DB`` points the manager's commands at the database
-    this dashboard uses.
+    this dashboard uses. On Postgres ``db_path`` is the session's own login
+    (``make_session_login``), never the server's.
     """
 
     env = {MANAGER_SESSION_ENV: project_id, MANAGER_TURN_ENV: turn_id}
@@ -682,7 +684,11 @@ async def process_message(
     tool_uses: list[dict[str, Any]] = []
     interrupted = False
     new_session_id = session_id
-    session_env = manager_session_env(project_id, user_turn_id, getattr(store, "location", None))
+    # A Postgres address holds the server's login; the session gets a role of its own.
+    session_location, session_login = await asyncio.to_thread(
+        session_database, getattr(store, "location", None)
+    )
+    session_env = manager_session_env(project_id, user_turn_id, session_location)
     announced: set[str] = set()
 
     saved_at = 0.0
@@ -750,6 +756,8 @@ async def process_message(
         interrupted = True
         yield json.dumps({"type": "error", "message": f"Meta-agent stream failed: {exc}"}) + "\n"
     finally:
+        if session_login is not None:
+            session_login.drop()
         if new_session_id and new_session_id != session_id:
             store.save_meta_session(project_id, new_session_id)
         # A proposal stored just before the stream broke still belongs to

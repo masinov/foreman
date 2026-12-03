@@ -9,7 +9,8 @@ from typing import Sequence
 
 from .. import __version__
 from ..domain.errors import ForemanError
-from ..store import DATABASE_ERRORS
+from ..domain.settings import DATABASE_ENV, DATABASE_URL_ENV
+from ..store import DATABASE_ERRORS, scrub_secrets
 from ..manager.proposals import manager_session
 from . import (
     backlog,
@@ -152,6 +153,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
 
+    def said(exc: BaseException) -> str:
+        """What an error says, without the password of any address this command was given."""
+
+        return scrub_secrets(
+            str(exc),
+            [getattr(args, "db", None), os.environ.get(DATABASE_URL_ENV), os.environ.get(DATABASE_ENV)],
+        )
+
     command_path = getattr(args, "command_path", None)
     if manager_session() is not None and command_path not in MANAGER_SESSION_COMMANDS:
         print(f"foreman {command_path}: refused. {MANAGER_REFUSAL}", file=sys.stderr)
@@ -165,11 +174,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ForemanError as exc:
         # Something Foreman itself refused or could not do. The message is
         # written for the operator; a traceback would only bury it.
-        print(f"foreman: {exc}", file=sys.stderr)
+        print(f"foreman: {said(exc)}", file=sys.stderr)
         return 1
     except DATABASE_ERRORS as exc:
         print(
-            f"foreman: the database could not be used: {exc}",
+            f"foreman: the database could not be used: {said(exc)}",
             file=sys.stderr,
         )
         return 1
@@ -177,7 +186,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if os.environ.get("FOREMAN_DEBUG"):
             raise
         print(
-            f"foreman: unexpected error ({type(exc).__name__}): {exc}\n"
+            f"foreman: unexpected error ({type(exc).__name__}): {said(exc)}\n"
             "This is a bug in Foreman. Set FOREMAN_DEBUG=1 and run again for the traceback.",
             file=sys.stderr,
         )

@@ -95,13 +95,23 @@ class PostgresChangeWatcher:
         return True
 
     def version(self) -> int:
-        """A number that moves when a notice has arrived since the last call; never blocks."""
+        """A number that moves when the caller should read; never blocks.
 
-        if self._listener.listening and self._listener.wait(0.0) is True:
+        It moves on a notice, once when the listener has connected again, and
+        at the slow poll's pace otherwise (a listener that is away, or a notice
+        that was lost). A listener that is away is reconnected here, at most
+        once a second.
+        """
+
+        heard = self._listener.wait(0.0)
+        now = time.monotonic()
+        if heard is True or (heard is None and self._listener.listening):
             self._count += 1
+            self._last_read = now
+        elif now - self._last_read >= self._slow_poll:
+            self._count += 1
+            self._last_read = now
         return self._count
 
     def close(self) -> None:
         self._listener.close()
-
-

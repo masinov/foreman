@@ -13,7 +13,7 @@ from unittest import mock
 
 import pytest
 
-from foreman.domain.models import NotificationDestination, Project, Sprint, Task
+from foreman.domain.models import Event, NotificationDestination, Project, Sprint, Task
 from foreman.engine.agent_step import AgentStepRunner
 from foreman.store import ForemanStore
 from foreman.store.dialect import is_database_address
@@ -31,6 +31,29 @@ def fill(store: ForemanStore) -> None:
         store.save_notification_destination(NotificationDestination(
             id=f"d-{pid}", project_id=pid, name="hook", kind="webhook", target=f"https://hooks.invalid/{pid}",
         ))
+        # Events of the project (and of its sprint and task): what a copy must not carry for another.
+        store.save_event(Event(
+            id=f"e-{pid}", run_id=None, task_id=None, project_id=pid, event_type="engine.note",
+            timestamp="2026-03-30T10:00:00Z", payload={"text": f"private to {pid}"},
+        ))
+        store.save_event(Event(
+            id=f"es-{pid}", run_id=None, task_id=None, sprint_id=f"s-{pid}", project_id=pid,
+            event_type="engine.note", timestamp="2026-03-30T10:00:01Z", payload={},
+        ))
+
+
+def tables_with_a_project(store: ForemanStore) -> list[str]:
+    if is_database_address(store.location):
+        sql = (
+            "SELECT table_name FROM information_schema.columns WHERE column_name = 'project_id' "
+            "AND table_schema = current_schema() ORDER BY 1"
+        )
+    else:
+        sql = (
+            "SELECT m.name FROM sqlite_master m, pragma_table_info(m.name) c "
+            "WHERE m.type = 'table' AND c.name = 'project_id' ORDER BY 1"
+        )
+    return [row[0] for row in store._connection.execute(sql).fetchall()]
 
 
 def count(store: ForemanStore, table: str) -> int:
@@ -60,6 +83,17 @@ def test_the_copy_holds_only_the_project_and_the_emptied_tables_are_empty(store:
             for table in TABLES_EMPTIED_IN_A_COPY:
                 assert count(held, table) == 0, table
             assert held.schema_version() == store.schema_version()
+            # Every table that names a project holds no row of another one, events included (FOR-F36).
+            tables = tables_with_a_project(held)
+            assert {"events", "tasks", "sprints"} <= set(tables)
+            for table in tables:
+                other = held._connection.execute(
+                    f'SELECT COUNT(*) FROM "{table}" WHERE project_id <> ?', ("mine",)
+                ).fetchone()[0]
+                assert other == 0, f"{table} holds rows of another project"
+            assert sorted(r[0] for r in held._connection.execute("SELECT id FROM events").fetchall()) == [
+                "e-mine", "es-mine",
+            ]
         # The source is as it was.
         assert count(store, "projects") == 2 and count(store, "meta_turns") == 2
         assert count(store, "api_tokens") == 2

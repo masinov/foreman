@@ -10,7 +10,7 @@ import sys
 from ...domain.models import GATE_POLICY_NAMES, TASK_TYPES, Task
 from ...domain.policy import POLICY_VALUES, is_valid_value
 from ...mutations import MutationError
-from ...store import ForemanStore
+from ...store import ForemanStore, redacted_address
 from ..common import (
     cli_mutations,
     print_lines,
@@ -87,7 +87,7 @@ def handle_task_add(args: argparse.Namespace) -> int:
 
     print_lines(
         "Created task",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Project: {project.id} | {project.name}",
         f"Sprint: {sprint.id} | {sprint.title}",
         f"Task: {task.id} | {task.title}",
@@ -222,7 +222,7 @@ def handle_task_override(args: argparse.Namespace) -> int:
 
     print_lines(
         "Updated task executor overrides",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"Overrides: {json.dumps(task.executor_overrides, sort_keys=True)}",
     )
@@ -334,7 +334,7 @@ def handle_task_edit(args: argparse.Namespace) -> int:
 
     print_lines(
         "Edited task" if changed else "Nothing changed",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         *(f"{label} unchanged." for label in unchanged),
         *_describe_changes(before, changed),

@@ -8,10 +8,12 @@ SQLite half of this module is deleted, with the seam's placeholder translation.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Iterable, Sequence
+from urllib.parse import unquote
 
 from .migrations import MIGRATIONS, PYTHON_MIGRATIONS
 from .postgres_migrations import POSTGRES_MIGRATIONS
@@ -31,6 +33,82 @@ def is_database_address(text: object) -> bool:
     return isinstance(text, str) and text.strip().lower().startswith(_POSTGRES_SCHEMES)
 
 
+#: The password given as a parameter of the address: ``?password=...``.
+_QUERY_PASSWORD = re.compile(r"(?i)([?&]password=)[^&]*")
+#: An address anywhere in a text, up to the first space or quote.
+_ADDRESS_IN_TEXT = re.compile(r"(?i)\bpostgres(?:ql)?://[^\s\"'<>]+")
+HIDDEN = "***"
+
+
+def _split_address(address: str) -> tuple[str, str | None, str] | None:
+    """(scheme, userinfo or None, rest) of an address, read by hand.
+
+    ``urlsplit`` cannot be trusted with a password that holds an unencoded
+    ``#``, ``/`` or ``?``: it ends the authority there and the rest of the
+    password lands in the path or the query. The userinfo is therefore
+    everything up to the last ``@`` of the address: a secret is over-hidden
+    rather than shown.
+    """
+
+    scheme, separator, rest = address.partition("://")
+    if not separator:
+        return None
+    at = rest.rfind("@")
+    if at < 0:
+        return scheme, None, rest
+    return scheme, rest[:at], rest[at + 1 :]
+
+
+def redacted_address(address: str) -> str:
+    """The address with every password hidden: in its userinfo and in ``?password=``."""
+
+    address = address.strip()
+    parts = _split_address(address)
+    if parts is None:
+        return address
+    scheme, userinfo, rest = parts
+    rest = _QUERY_PASSWORD.sub(lambda m: m.group(1) + HIDDEN, rest)
+    if userinfo is None:
+        return f"{scheme}://{rest}"
+    user, colon, _password = userinfo.partition(":")
+    shown = f"{user}:{HIDDEN}" if colon else user
+    return f"{scheme}://{shown}@{rest}"
+
+
+def address_secrets(address: str) -> list[str]:
+    """The passwords an address holds, as written and decoded, for hiding from a message."""
+
+    parts = _split_address(address.strip())
+    if parts is None:
+        return []
+    _scheme, userinfo, rest = parts
+    password = (userinfo or "").partition(":")[2]
+    found = [password] if password else []
+    found += [m.group(0).split("=", 1)[1] for m in _QUERY_PASSWORD.finditer(rest)]
+    found += [unquote(value) for value in found]
+    return sorted({value for value in found if value}, key=len, reverse=True)
+
+
+def scrub_secrets(text: str, addresses: Iterable[str | None]) -> str:
+    """``text`` with the passwords of ``addresses`` hidden, and any address in it redacted.
+
+    A driver's error may quote what it was given (``invalid percent-encoded
+    token: ...``); nothing it says is shown before this has seen it.
+    """
+
+    for address in addresses:
+        if address:
+            for secret in address_secrets(address):
+                text = text.replace(secret, HIDDEN)
+    return redact_text(text)
+
+
+def redact_text(text: str) -> str:
+    """``text`` with every ``postgresql://`` address in it redacted."""
+
+    return _ADDRESS_IN_TEXT.sub(lambda m: redacted_address(m.group(0)), text)
+
+
 def database_location(text: str) -> "Path | str":
     """What ``text`` names for a store to open: an address as it is, a path resolved.
 
@@ -42,6 +120,28 @@ def database_location(text: str) -> "Path | str":
     if is_database_address(text):
         return text.strip()
     return Path(text).expanduser().resolve()
+
+
+def database_handoff(location: str, environment_name: str) -> tuple[str | None, dict[str, str]]:
+    """How to give the database ``location`` to a process this one starts.
+
+    ``(argument, environment)``: a file's path goes as an argument; an address
+    holds the server's password, which an argument would show in ``ps``, so it
+    goes in the environment under ``environment_name`` and the argument is
+    ``None``.
+    """
+
+    if is_database_address(location):
+        return None, {environment_name: location.strip()}
+    return location, {}
+
+
+def database_folder(location: str) -> Path | None:
+    """The folder a database file is in, or ``None`` for a database that is not a file."""
+
+    if is_database_address(location):
+        return None
+    return Path(location).parent
 
 
 @dataclass(frozen=True)
@@ -91,8 +191,21 @@ class Dialect:
     as_text: Callable[[str], str]
 
 
+def _sqlite_scalar_text(column: str, path: str) -> str:
+    """``json_extract`` as text whatever the value: a number as written, a flag as ``true``/``false``.
+
+    Bare, SQLite gives a number and ``1`` for true; Postgres's ``->>`` gives
+    text. A caller reads text on both.
+    """
+
+    return (
+        f"(CASE json_type({column}, '{path}') WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' "
+        f"ELSE CAST(json_extract({column}, '{path}') AS TEXT) END)"
+    )
+
+
 def _sqlite_json_text(column: str, key: str) -> str:
-    return f"json_extract({column}, '$.{key}')"
+    return _sqlite_scalar_text(column, f"$.{key}")
 
 
 def _postgres_json_text(column: str, key: str) -> str:
@@ -101,7 +214,7 @@ def _postgres_json_text(column: str, key: str) -> str:
 
 def _sqlite_json_path_text(column: str, *path: "str | int") -> str:
     steps = "".join(f"[{step}]" if isinstance(step, int) else f".{step}" for step in path)
-    return f"json_extract({column}, '${steps}')"
+    return _sqlite_scalar_text(column, f"${steps}")
 
 
 def _postgres_json_path_text(column: str, *path: "str | int") -> str:

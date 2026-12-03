@@ -265,3 +265,102 @@ def test_nothing_outside_the_store_knows_the_driver_or_the_engine() -> None:
         if driver.search(text) or engine.search(text):
             offenders.append(str(path.relative_to(root)))
     assert offenders == []
+
+
+# --- The collation: Postgres sorts text by bytes, as SQLite does (FOR-F34) ---
+
+
+def test_a_database_that_does_not_sort_by_bytes_is_refused(postgres_server) -> None:
+    try:
+        name, address = postgres_server.new_database_with_collation("en_US.utf8")
+    except Exception as exc:  # noqa: BLE001 - a server without the locale
+        pytest.skip(f"the server has no en_US.utf8 locale: {exc}")
+    try:
+        with ForemanStore(address) as store:
+            for refused in (store.initialize, store.check_schema, store.upgrade):
+                with pytest.raises(SchemaVersionError, match="LC_COLLATE 'C'"):
+                    refused()
+            assert store.schema_version() == 0, "nothing was created in it"
+    finally:
+        postgres_server.drop(name)
+
+
+def test_a_database_that_sorts_by_bytes_is_opened(blank_database: str) -> None:
+    with ForemanStore(blank_database) as store:
+        store.initialize()
+        if store._dialect.name != "sqlite":
+            row = store._connection.execute(
+                "SELECT datcollate, datctype FROM pg_database WHERE datname = current_database()"
+            ).fetchone()
+            assert (row["datcollate"], row["datctype"]) == ("C", "C")
+
+
+# --- The seam's edge cases (FOR-F37) ---
+
+
+def test_a_placeholder_is_read_in_code_only() -> None:
+    cases = {
+        "SELECT ? /* what? 5% */, ?": "SELECT %s /* what? 5%% */, %s",
+        "SELECT /* a /* nested ? */ still ? */ ?": "SELECT /* a /* nested ? */ still ? */ %s",
+        "SELECT $$ a ? b $$, ?": "SELECT $$ a ? b $$, %s",
+        "SELECT $tag$ ? $tag$ || ?": "SELECT $tag$ ? $tag$ || %s",
+        "SELECT E'it\\'s ?', ?": "SELECT E'it\\'s ?', %s",
+        "SELECT e'\\\\', ?": "SELECT e'\\\\', %s",
+        "SELECT payload ?? 'key' FROM t WHERE a = ?": "SELECT payload ? 'key' FROM t WHERE a = %s",
+    }
+    for given, expected in cases.items():
+        assert translate_placeholders(given) == expected, given
+    assert translate_placeholders("SELECT ?, ? -- ?", numbered=True) == "SELECT $1, $2 -- ?"
+
+
+def test_text_that_looks_like_json_is_kept_and_a_json_column_is_cleaned(store: ForemanStore) -> None:
+    from foreman.store.postgres import clean_parameter
+
+    assert clean_parameter("[draft] \\u0000 ok") == "[draft] \\u0000 ok"
+    assert clean_parameter('["\\ud83d"]', json=True) == '["\\ufffd"]'
+    assert clean_parameter("a\x00b") == "a�b"
+    note = "[draft] a note quoting \\u0000 and \\ud83d"
+    _project(store, name=note, settings_json='{"emoji": "\\ud83d", "nul": "\\u0000"}')
+    row = store._connection.execute(
+        "SELECT name, settings_json FROM projects WHERE id = 'p1'"
+    ).fetchone()
+    assert row["name"] == note, "plain text that starts with [ is not a JSON document"
+    if store._dialect.name == "sqlite":
+        assert json.loads(row["settings_json"]) == {"emoji": "\ud83d", "nul": "\x00"}
+    else:
+        assert json.loads(row["settings_json"]) == {"emoji": "�", "nul": "�"}
+
+
+def test_json_text_is_text_whatever_the_value(store: ForemanStore) -> None:
+    dialect = store._dialect
+    _project(store, settings_json='{"n": 5, "yes": true, "no": false, "s": "x", "none": null, "r": 1.5}')
+    row = store._connection.execute(
+        "SELECT " + ", ".join(
+            f"{dialect.json_text('settings_json', key)} AS {key}"
+            for key in ("n", "yes", "no", "s", "none", "r", "missing")
+        ) + " FROM projects"
+    ).fetchone()
+    assert (row["n"], row["yes"], row["no"], row["s"], row["none"], row["r"], row["missing"]) == (
+        "5", "true", "false", "x", None, "1.5", None
+    )
+    nested = store._connection.execute(
+        f"SELECT {dialect.json_path_text('settings_json', 'n')} AS n, "
+        f"{dialect.json_path_text('settings_json', 'yes')} AS yes FROM projects"
+    ).fetchone()
+    assert (nested["n"], nested["yes"]) == ("5", "true")
+
+
+def test_a_statement_that_cannot_be_prepared_does_not_abort_the_open_transaction(store: ForemanStore) -> None:
+    """The describe step runs inside the caller's transaction and leaves it as it was (review of f83daf8).
+
+    On Postgres the server cannot type ``? IS NULL`` for describing, though the driver types the
+    integer it is run with; the failed describe must not leave the transaction aborted.
+    """
+
+    connection = store._connection
+    connection.execute("BEGIN")
+    row = connection.execute("SELECT CAST(? AS TEXT) AS text, ? IS NULL AS missing", ('{"a":"\\u00e9"}', 5)).fetchone()
+    assert row["text"] == '{"a":"\\u00e9"}'
+    assert not row["missing"]
+    assert connection.execute("SELECT 1 AS one").fetchone()["one"] == 1
+    connection.rollback()
