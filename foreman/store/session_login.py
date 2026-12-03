@@ -54,8 +54,15 @@ def _drop_role(admin_address: str, role: str) -> None:
         if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = ?", (role,)).fetchone() is None:
             return
         admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = ?", (role,))
+        # The databases where the role owns something or was granted something:
+        # the ones ``DROP ROLE`` would refuse over (``pg_shdepend``), and no others.
         databases = [
-            row[0] for row in admin.execute("SELECT datname FROM pg_database WHERE datallowconn").fetchall()
+            row[0]
+            for row in admin.execute(
+                "SELECT DISTINCT d.datname FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid "
+                "JOIN pg_roles r ON r.oid = s.refobjid WHERE r.rolname = ? AND s.dbid <> 0 AND d.datallowconn",
+                (role,),
+            ).fetchall()
         ]
         for database in databases:
             try:
