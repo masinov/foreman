@@ -369,3 +369,93 @@ def test_a_step_in_the_real_sandbox_reaches_its_own_postgres_and_nothing_else(tm
         other.release()
         mine.release()
         shutil.rmtree(shorter, ignore_errors=True)
+
+
+# --- Leftovers (FOR-F66): these need no container runtime ---
+
+
+def test_releasing_where_there_is_no_runtime_is_not_an_error(monkeypatch, base) -> None:
+    """Nothing was ever started: ``release`` must not raise the 'neither docker nor podman' error again."""
+
+    monkeypatch.setattr(
+        "foreman.store.postgres_container.container_runtime",
+        lambda: container_runtime(lambda _name: None),
+    )
+    made = PostgresContainer.private(base=base)
+    with pytest.raises(PostgresContainerError, match="neither docker nor podman"):
+        made.ensure_running()
+    made.release()
+    assert not made.state_dir.exists() and not made.socket_dir.exists()
+
+
+def test_a_login_that_could_not_be_made_is_a_container_error_and_leaves_no_role(monkeypatch, base) -> None:
+    import psycopg
+
+    made = PostgresContainer.private(base=base, runtime="docker")
+    statements: list[str] = []
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, query, params=None):
+            text = query.as_string(None) if hasattr(query, "as_string") else str(query)
+            statements.append(text)
+            if "CREATE DATABASE" in text:
+                raise psycopg.errors.InsufficientPrivilege("no")
+            return self
+
+        def fetchall(self):
+            return []
+
+        def fetchone(self):
+            return None
+
+    monkeypatch.setattr(made, "admin_connection", lambda: Connection())
+    with pytest.raises(PostgresContainerError, match="could not be made"):
+        made.create_login("a step")
+    assert any("CREATE ROLE" in text for text in statements)
+    assert any("pg_roles" in text or "DROP" in text for text in statements), "the role made before is taken back"
+
+
+def test_a_directory_swept_between_opening_and_locking_is_held_again(base) -> None:
+    """``sweep_stale`` locks, then removes: a ``hold`` that opened the file before must not keep a removed one."""
+
+    import fcntl
+
+    made = PostgresContainer.private(base=base)
+    made.state_dir.mkdir(parents=True)
+    sweeper = open(made.state_dir / "alive", "a+")
+    fcntl.flock(sweeper, fcntl.LOCK_EX)
+    holder = threading.Thread(target=made.hold)
+    holder.start()
+    import time
+
+    time.sleep(0.3)
+    shutil.rmtree(made.state_dir)
+    sweeper.close()
+    holder.join(timeout=10)
+    assert not holder.is_alive()
+    assert made._alive is not None
+    assert os.fstat(made._alive.fileno()).st_ino == os.stat(made.state_dir / "alive").st_ino
+    made.release()
+
+
+def test_another_steps_state_made_later_is_closed_to_a_review_sandbox(base) -> None:
+    """The Read rules are listed at the step's start: what is made beside the allowed path later must be closed anyway."""
+
+    from foreman.runner.sandbox import closed_paths
+
+    mine = PostgresContainer.private(base=base)
+    mine._prepare_directories()
+    closed = closed_paths([base], [mine.socket_dir])
+    later = PostgresContainer.private(base=base)
+    later._prepare_directories()
+    password = later.state_dir / "admin-password"
+    assert password.exists()
+    resolved = password.resolve()
+    assert any(resolved == path or path in resolved.parents for path in closed), closed
+    assert not any(mine.socket_dir.resolve() == path or path in mine.socket_dir.resolve().parents for path in closed)

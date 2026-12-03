@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import logging
 import os
 import secrets
 import shutil
@@ -54,6 +55,8 @@ from typing import Any, Callable
 from urllib.parse import quote
 
 from ..domain.errors import ForemanError
+
+logger = logging.getLogger(__name__)
 
 #: The oldest version Foreman supports (docs/TESTING.md).
 IMAGE = "postgres:13-alpine"
@@ -133,8 +136,11 @@ class ContainerLogin:
 class PostgresContainer:
     """A container: started on first use, found running after that."""
 
-    #: The directory of the private containers, in the default state directory.
+    #: The directory of the private containers' state (the superuser's password), in the default state directory.
     PRIVATE_DIRECTORY = "s"
+    #: Where a private container's socket is: apart from its state, so the directory a step is
+    #: allowed to read is never beside the state of the others (see ``socket_dir``).
+    PRIVATE_SOCKETS = "sockets"
 
     def __init__(
         self,
@@ -172,8 +178,18 @@ class PostgresContainer:
 
     @property
     def socket_dir(self) -> Path:
-        """The host directory the server's socket is in: a step that connects reads it."""
+        """The host directory the server's socket is in: a step that connects reads it.
 
+        A private container's is not under its state directory: a review sandbox's
+        Read rules are listed when the step starts, one entry at a time along the
+        path to what it may read, so a directory another step makes later beside
+        the allowed one is not refused. Beside ``s/<token>`` that would be another
+        step's password file; beside ``sockets/<token>`` it is a socket that needs a
+        password. ``s`` itself holds nothing a step may read, so one rule closes it whole.
+        """
+
+        if self._private:
+            return self.state_dir.parent.parent / self.PRIVATE_SOCKETS / self.state_dir.name
         return self.state_dir / "socket"
 
     @property
@@ -218,9 +234,9 @@ class PostgresContainer:
         """Start the container, or find it running; return when the server answers."""
 
         self._check_socket_path()
-        self._prepare_directories()
         if self._private:
             self.hold()
+        self._prepare_directories()
         with self._lock():
             state = self._state()
             if state == "running":
@@ -237,22 +253,59 @@ class PostgresContainer:
             self.sweep()
 
     def hold(self) -> None:
-        """Say the container is in use: a lock that is let go when this process ends, however it ends."""
+        """Say the container is in use: a lock that is let go when this process ends, however it ends.
 
-        if self._alive is None:
-            self._alive = open(self.state_dir / "alive", "a+")
-            fcntl.flock(self._alive, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        ``sweep_stale`` takes the lock of every directory it finds and removes it. One
+        found between this opening the file and locking it is removed under us, so the
+        lock is only ours when it was taken on the file that is still there.
+        """
+
+        if self._alive is not None:
+            return
+        for _ in range(20):
+            self.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            handle = open(self.state_dir / "alive", "a+")
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                current = os.stat(self.state_dir / "alive")
+            except OSError:
+                # Locked by a sweep (it is removing the directory), or removed since.
+                handle.close()
+                time.sleep(0.05)
+                continue
+            if os.fstat(handle.fileno()).st_ino != current.st_ino:
+                handle.close()
+                continue
+            self._alive = handle
+            return
+        raise PostgresContainerError(f"The state directory {self.state_dir} could not be held: it keeps being removed.")
 
     def release(self) -> None:
-        """The step is done: remove the container, its data and its directory."""
+        """The step is done: remove the container, its data and its directory.
+
+        With no container runtime on the machine nothing was ever started: there is
+        nothing to remove, and no error for it. A container that could not be removed
+        keeps its directory (so ``sweep_stale`` finds it) and the error is raised.
+        """
 
         try:
-            self.stop(forget_socket=True)
-        finally:
+            try:
+                runtime: str | None = self.runtime
+            except PostgresContainerError:
+                runtime = None
+            if runtime is not None:
+                self.stop(forget_socket=True)
+        except BaseException:
             if self._alive is not None:
                 self._alive.close()
                 self._alive = None
-            shutil.rmtree(self.state_dir, ignore_errors=True)
+            raise
+        if self._alive is not None:
+            self._alive.close()
+            self._alive = None
+        shutil.rmtree(self.state_dir, ignore_errors=True)
+        if self._private:
+            shutil.rmtree(self.socket_dir, ignore_errors=True)
 
     def stop(self, *, forget_socket: bool = False) -> None:
         """Remove the container and its data (the next ``ensure_running`` makes a new one).
@@ -272,7 +325,10 @@ class PostgresContainer:
     def _prepare_directories(self) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.state_dir.chmod(0o700)
-        self.socket_dir.mkdir(exist_ok=True)
+        self.socket_dir.mkdir(parents=True, exist_ok=True)
+        if self._private:
+            # Only the operator reaches the directory of sockets, as the state directory is theirs alone.
+            self.socket_dir.parent.chmod(0o700)
         # The server inside may run as another user (rootless Docker maps the
         # image's user to a subordinate id): it needs to write its socket here.
         # Only the state directory, which is the operator's alone, leads to it.
@@ -404,23 +460,33 @@ class PostgresContainer:
     def _make(self, label: str, *, create_databases: bool) -> ContainerLogin:
         from psycopg import sql
 
+        import psycopg
+
         role = _unique_name("fm", label)
         password = secrets.token_urlsafe(24)
         name = sql.Identifier(role)
-        with self.admin_connection() as connection:
-            connection.execute(
-                sql.SQL(
-                    "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS "
-                    + ("CREATEDB" if create_databases else "NOCREATEDB") + " PASSWORD {}"
-                ).format(name, sql.Literal(password))
-            )
-            connection.execute(
-                sql.SQL(
-                    "CREATE DATABASE {} OWNER {} TEMPLATE template0 ENCODING 'UTF8' "
-                    "LC_COLLATE 'C' LC_CTYPE 'C'"
-                ).format(name, name)
-            )
-            connection.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(name))
+        try:
+            with self.admin_connection() as connection:
+                connection.execute(
+                    sql.SQL(
+                        "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS "
+                        + ("CREATEDB" if create_databases else "NOCREATEDB") + " PASSWORD {}"
+                    ).format(name, sql.Literal(password))
+                )
+                connection.execute(
+                    sql.SQL(
+                        "CREATE DATABASE {} OWNER {} TEMPLATE template0 ENCODING 'UTF8' "
+                        "LC_COLLATE 'C' LC_CTYPE 'C'"
+                    ).format(name, name)
+                )
+                connection.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(name))
+        except psycopg.Error as exc:
+            # A role made before the failure keeps its password: take it back out.
+            try:
+                self.drop(role)
+            except PostgresContainerError as left:
+                logger.warning("the login %s was left behind: %s", role, left)
+            raise PostgresContainerError(f"The login {role!r} could not be made: {exc}") from exc
         return ContainerLogin(role, self.address_of(role, role, password), role)
 
     def drop(self, login: ContainerLogin | str) -> None:
@@ -486,7 +552,9 @@ def sweep_stale(base: Path | None = None, *, runtime: str | None = None) -> int:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
                 continue
-            PostgresContainer(state_dir=state, runtime=runtime).release()
+            stale = PostgresContainer(state_dir=state, runtime=runtime)
+            stale._private = True  # its socket directory is the private one's
+            stale.release()
             removed += 1
     return removed
 

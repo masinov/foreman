@@ -99,6 +99,19 @@ class ReviewCopy:
                     logger.warning("review copy: its Postgres container was not removed: %s", error)
 
 
+def copy_failure(directory: Path) -> str | None:
+    """Why the copy in ``directory`` was not made (what ``_report_failure`` wrote there), or None.
+
+    What a step is told, and what the screenshot script says, when there is no database.
+    """
+
+    try:
+        text = (directory / COPY_FAILED_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return text or None
+
+
 def make_review_copy(
     store: object,
     project_id: str | None,
@@ -119,6 +132,8 @@ def make_review_copy(
     if not location or location == ":memory:":
         return None
     directory.mkdir(parents=True, exist_ok=True)
+    # A failure written for an earlier copy is not this one's.
+    (directory / COPY_FAILED_FILE).unlink(missing_ok=True)
     if is_database_address(location):
         return _postgres_copy(location, project_id, directory / POSTGRES_COPY_FILE, container_factory)
     if not Path(location).is_file():
@@ -233,16 +248,12 @@ def _postgres_copy(
         try:
             # One moment for every table: a repeatable-read snapshot, read only.
             source.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            _copy_rows(source, target_connection, project_id)
+            _copy_rows(source, target_connection, project_id, _store_schema(source))
             source.rollback()
             target_connection.commit()
         finally:
             target_connection.close()
-        # Created 0600: the address holds the copy's password.
-        target.unlink(missing_ok=True)
-        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(copy.location + "\n")
+        _write_private(target, copy.location + "\n")
     except BaseException as error:  # noqa: BLE001 - nothing is left of this copy, a shutdown included
         copy.drop()
         if not isinstance(error, Exception):
@@ -255,19 +266,53 @@ def _postgres_copy(
     return copy
 
 
-def _tables_in_dependency_order(source) -> list[str]:
+def _write_private(target: Path, text: str) -> None:
+    """``text`` in a file that is ``0600`` from its creation: it holds the copy's password."""
+
+    target.unlink(missing_ok=True)
+    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def _store_schema(source) -> str:
+    """The schema the store's tables are in on ``source``: where its search path finds the migration ledger.
+
+    The store honours a ``search_path`` in the address's options, so ``public`` is
+    not always where the tables are.
+    """
+
+    row = source.execute(
+        "SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE c.oid = to_regclass(?)",
+        (_LEDGER,),
+    ).fetchone()
+    if row is None:
+        raise RuntimeError(
+            f"the database has no {_LEDGER} table in the schemas its search path names: it is not a Foreman store"
+        )
+    return row[0]
+
+
+def _qualified(schema: str, table: str) -> str:
+    return f'"{schema}"."{table}"'
+
+
+def _tables_in_dependency_order(source, schema: str = "public") -> list[str]:
     tables = [
         row[0]
         for row in source.execute(
             "SELECT table_name FROM information_schema.tables "
-            "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name"
+            "WHERE table_schema = ? AND table_type = 'BASE TABLE' ORDER BY table_name",
+            (schema,),
         ).fetchall()
     ]
     depends: dict[str, set[str]] = {name: set() for name in tables}
     for child, parent in source.execute(
         "SELECT c.conrelid::regclass::text, c.confrelid::regclass::text "
         "FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace "
-        "WHERE c.contype = 'f' AND n.nspname = 'public'"
+        "WHERE c.contype = 'f' AND n.nspname = ?",
+        (schema,),
     ).fetchall():
         child, parent = child.strip('"'), parent.strip('"')
         if child != parent and child in depends and parent in depends:
@@ -284,22 +329,22 @@ def _tables_in_dependency_order(source) -> list[str]:
     return ordered
 
 
-def _columns(connection, table: str) -> list[str]:
+def _columns(connection, table: str, schema: str = "public") -> list[str]:
     return [
         row[0]
         for row in connection.execute(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = ? ORDER BY ordinal_position",
-            (table,),
+            "WHERE table_schema = ? AND table_name = ? ORDER BY ordinal_position",
+            (schema, table),
         ).fetchall()
     ]
 
 
-def _copy_rows(source, target, project_id: str | None) -> None:
-    for table in _tables_in_dependency_order(source):
+def _copy_rows(source, target, project_id: str | None, schema: str = "public") -> None:
+    for table in _tables_in_dependency_order(source, schema):
         if table == _LEDGER or table in TABLES_EMPTIED_IN_A_COPY:
             continue
-        wanted = _columns(source, table)
+        wanted = _columns(source, table, schema)
         columns = [name for name in _columns(target, table) if name in wanted]
         if not columns:
             continue
@@ -311,8 +356,8 @@ def _copy_rows(source, target, project_id: str | None) -> None:
                 where, params = " WHERE project_id = ?", (project_id,)
         listed = ", ".join(f'"{name}"' for name in columns)
         insert = f'INSERT INTO "{table}" ({listed}) VALUES ({", ".join("?" for _ in columns)})'
-        cursor = source.execute(f'SELECT {listed} FROM "{table}"{where}', params)
-        own = _self_references(source, table)
+        cursor = source.execute(f'SELECT {listed} FROM {_qualified(schema, table)}{where}', params)
+        own = _self_references(source, table, schema)
         if own:
             # A row may be stored before the row it points at: parents first.
             rows = _parents_first([tuple(row) for row in cursor.fetchall()], columns, own)
@@ -326,7 +371,7 @@ def _copy_rows(source, target, project_id: str | None) -> None:
             target.executemany(insert, [tuple(row) for row in batch])
 
 
-def _self_references(source, table: str) -> list[str]:
+def _self_references(source, table: str, schema: str = "public") -> list[str]:
     """The columns of ``table`` that point at its own rows (``findings.duplicate_of``)."""
 
     names: list[str] = []
@@ -334,7 +379,7 @@ def _self_references(source, table: str) -> list[str]:
         "SELECT ARRAY(SELECT a.attname FROM unnest(c.conkey) k JOIN pg_attribute a "
         "ON a.attrelid = c.conrelid AND a.attnum = k) FROM pg_constraint c "
         "WHERE c.contype = 'f' AND c.conrelid = c.confrelid AND c.conrelid = ?::regclass",
-        (f'public."{table}"',),
+        (_qualified(schema, table),),
     ).fetchall():
         names.extend(attributes)
     return names

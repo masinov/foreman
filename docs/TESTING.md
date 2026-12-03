@@ -194,8 +194,11 @@ without a network of their own (`--unshare-net`): `127.0.0.1` is the sandbox's o
 loopback, and a published port is not reached. The container has **no network at
 all** (`--network none`: nothing in it reaches the machine's other addresses, the
 dashboard included) and no TCP listener; it has a unix socket in a directory of the
-host (`<state>/s/<id>/socket`, `<state>` being `$XDG_STATE_HOME/foreman/postgres`,
-else `~/.local/state/foreman/postgres`), and the address is
+host (`<state>/sockets/<id>`, `<state>` being `$XDG_STATE_HOME/foreman/postgres`,
+else `~/.local/state/foreman/postgres`; the container's own state, with the superuser's
+password, is in `<state>/s/<id>`, which a step is never given and so is closed whole:
+a review's Read rules are listed when it starts, and a directory made beside the
+allowed one later would not be), and the address is
 `postgresql://login:password@/database?host=<that directory>`. For a sandboxed step
 that directory is readable and creating unix sockets is allowed (which closes the
 host's own socket directories to it); **no host is opened** for the database, since

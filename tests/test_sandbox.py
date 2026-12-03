@@ -374,9 +374,14 @@ class StaleSandboxTests(SandboxCase):
 class FakeContainer:
     """What a step is given in place of the Postgres container."""
 
-    def __init__(self, socket_dir: Path, fails: Exception | None = None) -> None:
+    def __init__(
+        self, socket_dir: Path, fails: Exception | None = None, *,
+        release_fails: Exception | None = None, login_fails: Exception | None = None,
+    ) -> None:
         self.socket_dir = socket_dir
         self.fails = fails
+        self.release_fails = release_fails
+        self.login_fails = login_fails
         self.logins: list = []
         self.released = 0
 
@@ -387,12 +392,16 @@ class FakeContainer:
     def create_login(self, label: str, *, create_databases: bool = False):
         from foreman.store.postgres_container import ContainerLogin
 
+        if self.login_fails is not None:
+            raise self.login_fails
         login = ContainerLogin(f"role{len(self.logins)}", f"postgresql://role{len(self.logins)}:pw@/postgres?host={self.socket_dir}", "postgres")
         self.logins.append(login)
         return login
 
     def release(self) -> None:
         self.released += 1
+        if self.release_fails is not None:
+            raise self.release_fails
 
 
 class FakeRunner:
@@ -586,6 +595,39 @@ class SandboxedStepTests(SandboxCase):
         self.assertEqual((result.outcome, result.failure_type), ("error", "preflight"))
         self.assertIn("no docker", result.detail)
         self.assertEqual(runner.configs, [], "the agent was never started")
+
+    def test_no_docker_is_a_preflight_failure_even_when_releasing_says_so_again(self) -> None:
+        """FOR-F66: ``release`` -> ``stop`` raised the same 'neither docker nor podman', which escaped as infrastructure."""
+
+        from foreman.store.postgres_container import PostgresContainerError
+
+        error = PostgresContainerError("neither docker nor podman")
+        container = FakeContainer(self.repo.parent / "pg-socket", fails=error, release_fails=error)
+        result = self.step_runner(FakeRunner(lambda config: None), container).execute(
+            role=load_roles(ROLES_DIR)["code_reviewer"], project=self.project(agent_test_postgres=True),
+            task=self.task, workflow_step="review", prompt="p", session_id=None,
+            carried_output=None, model="m",
+        )
+        self.assertEqual((result.outcome, result.failure_type), ("error", "preflight"))
+        self.assertIn("neither docker nor podman", result.detail)
+
+    def test_a_login_that_could_not_be_made_still_removes_the_container(self) -> None:
+        """FOR-F66: any error from ``create_login`` (a driver's too) leaves no container behind."""
+
+        container = FakeContainer(
+            self.repo.parent / "pg-socket", login_fails=RuntimeError("connection reset"),
+            release_fails=RuntimeError("could not remove"),
+        )
+        runner = FakeRunner(lambda config: None)
+        result = self.step_runner(runner, container).execute(
+            role=load_roles(ROLES_DIR)["code_reviewer"], project=self.project(agent_test_postgres=True),
+            task=self.task, workflow_step="review", prompt="p", session_id=None,
+            carried_output=None, model="m",
+        )
+        self.assertEqual(container.released, 1)
+        self.assertEqual(result.failure_type, "infrastructure")
+        self.assertIn("connection reset", result.detail, "the release's own error does not replace it")
+        self.assertEqual(runner.configs, [])
 
     def test_a_step_that_is_not_sandboxed_is_given_no_policy(self) -> None:
         runner = FakeRunner(lambda config: None)

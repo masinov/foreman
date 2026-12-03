@@ -257,13 +257,18 @@ only what ADR-0047 quotes them on.
   itself (`findings.duplicate_of`, `recurrence_of`) is inserted parents first,
   and a shutdown (`BaseException`) mid-copy drops what was made, and removes the
   container, before it propagates. A copy that cannot be made (no Docker or
-  Podman included) is logged and written to `.review/copy-failed.txt`, so the
-  reviewer is told it has no database. A drop drops the role and what it owns
+  Podman included) is logged and written to `.review/copy-failed.txt`; the
+  reviewer's prompt says so, with the reason, and `scripts/review_screenshots.py`
+  prints it instead of 'No database at' (FOR-F76). The copy reads the schema its
+  search path finds the migration ledger in (not always `public`), and `live.url`
+  is created `0600`; a SQLite store never sweeps Postgres containers (FOR-F77). A drop drops the role and what it owns
   (`PostgresContainer.drop`), then the container, and logs each step that fails.
   The Postgres cases of `tests/test_review_database_copy.py` need a container
   runtime with the image: on a developer's machine without one they are skipped;
   CI pulls `postgres:13-alpine` and the cases there fail rather than skip
-  (FOR-F22). Two of them fail on the old code by construction: the duplicate is
+  (FOR-F22): `CI` or `FOREMAN_REQUIRE_CONTAINER_RUNTIME` decides it, not
+  `FOREMAN_REQUIRE_POSTGRES`, which a review of a project with `agent_test_postgres`
+  has set and whose sandbox cannot reach Docker (FOR-F75). Two of them fail on the old code by construction: the duplicate is
   made to come before its original (every new session of the source reads by
   sequential scan), and a sprint and its task are written between the reads of
   `sprints` and `tasks`, which only one snapshot survives.

@@ -187,7 +187,7 @@ def _migration_functions() -> dict[str, str]:
 
 
 def sqlite_triggers(store: ForemanStore) -> set[tuple[Any, ...]]:
-    """(table, timing, event, function, body as migrated, level, when, enabled, definer) of each trigger that does work."""
+    """(table, timing, event, function, body as migrated, level, when, enabled, definer, constraint trigger, function settings) of each trigger that does work."""
 
     found = set()
     for row in store._connection.execute(
@@ -200,7 +200,7 @@ def sqlite_triggers(store: ForemanStore) -> set[tuple[Any, ...]]:
         # Per row, no WHEN (the function asks what the SQLite WHEN asked), enabled, not security definer.
         found.add((
             row["tbl_name"], match.group(1).upper(), _event(match.group(2)), _MERGE_FUNCTION, True,
-            "ROW", None, True, False,
+            "ROW", None, True, False, False, None,
         ))
     return found
 
@@ -240,7 +240,7 @@ def sqlite_schema(store: ForemanStore, postgres_store: ForemanStore) -> dict[str
             foreign_keys.add((
                 tuple(r["from"] for r in rows), rows[0]["table"], tuple(r["to"] for r in rows),
                 rows[0]["on_delete"].upper(), rows[0]["on_update"].upper(), "SIMPLE",
-                deferrable, False,
+                deferrable, False, True,
             ))
         unique: set[tuple[str, ...]] = set()
         indexes = set()
@@ -268,10 +268,11 @@ def sqlite_schema(store: ForemanStore, postgres_store: ForemanStore) -> dict[str
             "columns": columns, "primary_key": primary, "foreign_keys": foreign_keys,
             "unique": unique, "indexes": indexes,
             "checks": deparsed_checks(postgres_store, name, sqlite_check_texts(store, name)),
-            # SQLite has no row-level security, rules or security-definer functions.
-            "security": (False, False, 0),
+            # SQLite has no row-level security, policies, rules or security-definer functions.
+            "security": (False, False, 0, 0), "persistence": "p",
         }
     tables["<triggers>"] = {"triggers": sqlite_triggers(store)}
+    tables["<objects>"] = {"other": set()}
     tables["<functions>"] = {"security_definer": set()}
     return tables
 
@@ -279,7 +280,7 @@ def sqlite_schema(store: ForemanStore, postgres_store: ForemanStore) -> dict[str
 _PG_CONSTRAINTS = """
 SELECT c.relname AS tbl, con.contype AS kind, con.confdeltype AS on_delete,
        con.confupdtype AS on_update, con.condeferrable AS deferrable, con.condeferred AS deferred,
-       con.confmatchtype AS match,
+       con.confmatchtype AS match, con.convalidated AS validated,
        con.confrelid::regclass::text AS ref_table,
        ARRAY(SELECT a.attname::text FROM unnest(con.conkey) WITH ORDINALITY k(attnum, ord)
              JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
@@ -295,7 +296,7 @@ WHERE n.nspname = current_schema() AND con.contype IN ('p', 'f', 'u', 'c')
 """
 
 _PG_INDEXES = """
-SELECT t.relname AS tbl, pg_get_indexdef(x.indexrelid) AS definition
+SELECT t.relname AS tbl, pg_get_indexdef(x.indexrelid) || CASE WHEN x.indisvalid AND x.indisready THEN '' ELSE ' /* invalid */' END AS definition
 FROM pg_index x
 JOIN pg_class i ON i.oid = x.indexrelid
 JOIN pg_class t ON t.oid = x.indrelid
@@ -306,7 +307,8 @@ WHERE n.nspname = current_schema() AND NOT x.indisprimary
 
 _PG_TRIGGERS = """
 SELECT c.relname AS tbl, pg_get_triggerdef(t.oid) AS definition, p.proname AS function, p.prosrc AS body,
-       t.tgenabled AS enabled, p.prosecdef AS security_definer
+       t.tgenabled AS enabled, p.prosecdef AS security_definer,
+       t.tgconstraint <> 0 AS is_constraint, p.proconfig AS settings
 FROM pg_trigger t
 JOIN pg_class c ON c.oid = t.tgrelid
 JOIN pg_proc p ON p.oid = t.tgfoid
@@ -321,16 +323,18 @@ def postgres_schema(store: ForemanStore) -> dict[str, Any]:
     for name in sorted(store._table_names()):
         tables[name] = {
             "columns": {}, "primary_key": (), "foreign_keys": set(), "unique": set(),
-            "indexes": set(), "checks": set(), "security": (False, False, 0),
+            "indexes": set(), "checks": set(), "security": (False, False, 0, 0), "persistence": "p",
         }
     for row in connection.execute(
         "SELECT c.relname AS t, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced, "
-        "(SELECT count(*) FROM pg_rules r WHERE r.schemaname = n.nspname AND r.tablename = c.relname) AS rules "
+        "(SELECT count(*) FROM pg_rules r WHERE r.schemaname = n.nspname AND r.tablename = c.relname) AS rules, "
+        "(SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies, c.relpersistence AS persistence "
         "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE n.nspname = current_schema() AND c.relkind = 'r'"
     ).fetchall():
         if row["t"] in tables:
-            tables[row["t"]]["security"] = (bool(row["rls"]), bool(row["forced"]), row["rules"])
+            tables[row["t"]]["security"] = (bool(row["rls"]), bool(row["forced"]), row["rules"], row["policies"])
+            tables[row["t"]]["persistence"] = row["persistence"]
     for row in connection.execute(
         "SELECT table_name, column_name, is_nullable, data_type, column_default, collation_name "
         "FROM information_schema.columns WHERE table_schema = current_schema()"
@@ -354,7 +358,7 @@ def postgres_schema(store: ForemanStore) -> dict[str, Any]:
             table["foreign_keys"].add((
                 columns, row["ref_table"], tuple(row["ref_cols"]), _ACTIONS[row["on_delete"]],
                 _ACTIONS[row["on_update"]], "FULL" if row["match"] == "f" else "SIMPLE",
-                bool(row["deferrable"]), bool(row["deferred"]),
+                bool(row["deferrable"]), bool(row["deferred"]), bool(row["validated"]),
             ))
     for row in connection.execute(_PG_INDEXES).fetchall():
         tables[row["tbl"]]["indexes"].add(row["definition"])
@@ -368,8 +372,16 @@ def postgres_schema(store: ForemanStore) -> dict[str, Any]:
             row["tbl"], match.group(1), _event(match.group(2)), row["function"],
             migrated.get(row["function"]) == row["body"].strip(),
             level, when.group(1) if when else None, row["enabled"] == "O", bool(row["security_definer"]),
+            bool(row["is_constraint"]), tuple(row["settings"]) if row["settings"] else None,
         ))
     tables["<triggers>"] = {"triggers": triggers}
+    # A view, materialized view, sequence, foreign table or type the migrations did not make.
+    tables["<objects>"] = {"other": {
+        (row["relkind"], row["relname"]) for row in connection.execute(
+            "SELECT c.relkind, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = current_schema() AND c.relkind NOT IN ('r', 'i', 'I', 't')"
+        ).fetchall()
+    }}
     tables["<functions>"] = {"security_definer": {
         row["proname"] for row in connection.execute(
             "SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
@@ -619,6 +631,28 @@ _CHANGES = (
         ),
         "idx_tasks_task_key_unique",
     ),
+    # What the review of FOR-178 still found unseen (FOR-F66): each is one statement a person could run
+    (
+        (
+            "DROP TRIGGER events_merge_records ON events",
+            "CREATE CONSTRAINT TRIGGER events_merge_records AFTER INSERT ON events DEFERRABLE INITIALLY DEFERRED "
+            "FOR EACH ROW EXECUTE FUNCTION events_record_merge()",
+        ),
+        "<triggers>",
+    ),
+    (
+        (
+            "ALTER TABLE tasks DROP CONSTRAINT tasks_sprint_id_fkey",
+            "ALTER TABLE tasks ADD CONSTRAINT tasks_sprint_id_fkey FOREIGN KEY (sprint_id) "
+            "REFERENCES sprints(id) NOT VALID",
+        ),
+        "tasks foreign_keys",
+    ),
+    (("ALTER FUNCTION events_record_merge() SET search_path = pg_catalog",), "<triggers>"),
+    (("ALTER TABLE leases SET UNLOGGED",), "leases persistence"),
+    (("CREATE VIEW extra_view AS SELECT 1 AS one",), "<objects>"),
+    (("CREATE SEQUENCE extra_sequence",), "<objects>"),
+    (("CREATE POLICY see_all ON tasks USING (true)",), "tasks security"),
 )
 
 
@@ -649,3 +683,20 @@ def test_a_priority_that_fits_on_sqlite_fits_on_postgres(both) -> None:
         store.save_sprint(Sprint(id="s", project_id="p", title="S"))
         store.save_task(Task(id="t", sprint_id="s", project_id="p", title="T", priority=3_000_000_000))
         assert store.get_task("t").priority == 3_000_000_000
+
+
+def test_the_comparison_sees_an_invalid_index(both, expected) -> None:
+    """A ``CREATE INDEX CONCURRENTLY`` that failed leaves an index that is never used or enforced."""
+
+    _, postgres_store = both
+    sqlite, _ = expected
+    connection = postgres_store._connection
+    # ``executescript`` runs one statement outside a transaction, as CONCURRENTLY needs.
+    connection.executescript("CREATE TABLE scratch (a integer)")
+    connection.executescript("INSERT INTO scratch VALUES (1), (1)")
+    with pytest.raises(Exception):
+        connection.executescript("CREATE UNIQUE INDEX CONCURRENTLY scratch_a ON scratch(a)")
+    schema = postgres_schema(postgres_store)
+    assert any("invalid" in definition for definition in schema["scratch"]["indexes"]), schema["scratch"]
+    # Applied to a table both engines have, the difference is named in the table's own line.
+    assert any("scratch" in line for line in differences(sqlite, schema))
