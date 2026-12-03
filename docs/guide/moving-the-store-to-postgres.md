@@ -86,10 +86,18 @@ only what ADR-0047 quotes them on.
   two engines arriving together leave one winner. Expiry, renewal and release
   are conditional updates against the database's clock (`foreman_clock()` on
   SQLite, a function of the process, microseconds; `clock_timestamp()` on
-  Postgres). A write under a lease (`update_task_engine_state(fencing_token=...)`)
-  locks that lease's row (`FOR SHARE`) before it checks for a newer one, so a
-  takeover waits for a write in flight. A holder whose lease had already lapsed
-  and not yet been taken over is not stopped until the takeover commits.
+  Postgres). The lease's token guards more than task state: the engine fences a task
+  when it takes its lease (`store.fence_task`) and lifts it on release, and from
+  then on that store's `save_event`, `save_run` and `save_task` for the task, and
+  `update_task_engine_state(fencing_token=...)`, lock the lease's row (`FOR SHARE`
+  on Postgres) and require it to be the task's active one with its expiry not
+  passed on the database's clock, in the write's own transaction. A takeover
+  waits for a write in flight, and a holder whose lease lapsed (taken over or
+  not) is refused with `FencedWriteError`, which the workflow runner turns into
+  a lost lease. The merge built-in checks the lease (`assert_task_fence`) at its
+  start and again just before git lands the merge; a takeover in the instant
+  between that check and git's commit is the one gap left, since a git merge
+  cannot join a database transaction.
 - **Writers take turns.** SQLite's `BEGIN IMMEDIATE` lets one writer at a time
   in; on Postgres `begin_write` is `BEGIN` followed by
   `pg_advisory_xact_lock(WRITER_ADVISORY_LOCK)`, one lock held to the end of the

@@ -246,6 +246,12 @@ class MergeStep(BuiltinExecutorBase):
         if not task.branch_name:
             return _merge_failed("", "Task branch is not set.")
 
+        # A merge cannot be taken back, so an engine whose lease on the task
+        # lapsed or was taken over does not start one (``FencedWriteError``,
+        # which the workflow runner turns into a lost lease).
+        if store is not None:
+            store.assert_task_fence(task.id)
+
         # Work the developer left uncommitted in the task's own tree is not on
         # the branch, so merging would silently drop it. Refuse instead.
         task_dir = _task_worktree(project, task, working_dir)
@@ -344,6 +350,11 @@ class MergeStep(BuiltinExecutorBase):
                 return None
             settled.append(settlement)
             return settlement.refusal()
+
+        # The guards above take time: the lease is checked again as late as it
+        # can be before git lands the merge.
+        if store is not None:
+            store.assert_task_fence(task.id)
 
         result: GitMergeResult = merge_branch(
             integration_path,
