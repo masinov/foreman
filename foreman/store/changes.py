@@ -103,5 +103,3 @@ class PostgresChangeWatcher:
 
     def close(self) -> None:
         self._listener.close()
-
-

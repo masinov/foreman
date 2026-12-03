@@ -91,8 +91,21 @@ class Dialect:
     as_text: Callable[[str], str]
 
 
+def _sqlite_scalar_text(column: str, path: str) -> str:
+    """``json_extract`` as text whatever the value: a number as written, a flag as ``true``/``false``.
+
+    Bare, SQLite gives a number and ``1`` for true; Postgres's ``->>`` gives
+    text. A caller reads text on both.
+    """
+
+    return (
+        f"(CASE json_type({column}, '{path}') WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' "
+        f"ELSE CAST(json_extract({column}, '{path}') AS TEXT) END)"
+    )
+
+
 def _sqlite_json_text(column: str, key: str) -> str:
-    return f"json_extract({column}, '$.{key}')"
+    return _sqlite_scalar_text(column, f"$.{key}")
 
 
 def _postgres_json_text(column: str, key: str) -> str:
@@ -101,7 +114,7 @@ def _postgres_json_text(column: str, key: str) -> str:
 
 def _sqlite_json_path_text(column: str, *path: "str | int") -> str:
     steps = "".join(f"[{step}]" if isinstance(step, int) else f".{step}" for step in path)
-    return f"json_extract({column}, '${steps}')"
+    return _sqlite_scalar_text(column, f"${steps}")
 
 
 def _postgres_json_path_text(column: str, *path: "str | int") -> str:
