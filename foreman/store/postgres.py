@@ -18,7 +18,8 @@ import threading
 import time
 from typing import Any, Iterable, Sequence
 
-from .dialect import POSTGRES, redacted_address, scrub_secrets  # noqa: F401 - redacted_address is re-exported
+from ..domain.childenv import register_database_address
+from .dialect import POSTGRES, address_secrets, redacted_address, scrub_secrets  # noqa: F401 - redacted_address is re-exported
 
 #: The channel a committed write rings: a doorbell, not a log. A listener that
 #: hears it reads the tables; one that was away reads them anyway (``changes.py``).
@@ -357,6 +358,8 @@ class PostgresConnection:
         import psycopg
         from psycopg_pool import ConnectionPool
 
+        # Children of this process that are not Foreman never get it, under any name.
+        register_database_address(address, address_secrets(address))
         # A shared pool is one per process and address, used by every store that
         # asks for it and closed by ``close_shared_pools``, not by a store.
         self._shared = shared

@@ -1,0 +1,98 @@
+"""The environment of a process Foreman starts that is not Foreman itself.
+
+The engine, the dashboard and ``foreman serve`` hold the database's location
+in their environment: a SQLite file's path, or a Postgres address with the
+server's password. A child that runs a model, the branch's tests, a git hook or
+``npm`` is not given it, whatever the variable is called (FOR-F60).
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+#: A variable that names the database a ``foreman`` command opens.
+DATABASE_ENV = "FOREMAN_DB"
+#: A ``postgresql://`` address: the store opens Postgres instead of a SQLite file.
+DATABASE_URL_ENV = "FOREMAN_DATABASE_URL"
+#: What the dashboard's reload mode hands its worker: the same location.
+DASHBOARD_DATABASE_ENV = "FOREMAN_DASHBOARD_DB_PATH"
+#: Every variable that holds the database's location.
+DATABASE_ENV_NAMES: tuple[str, ...] = (DATABASE_ENV, DATABASE_URL_ENV, DASHBOARD_DATABASE_ENV)
+
+#: The addresses of the databases this process opened: registered by the store's
+#: seam. A value that holds one of them, or equals one's password, is the
+#: server's login, whatever the variable is called. (A project's own
+#: ``DATABASE_URL`` for the code it builds is another address and is not touched.)
+_OPENED_ADDRESSES: set[str] = set()
+#: The passwords of those addresses (given by the store, which reads addresses).
+_OPENED_SECRETS: set[str] = set()
+
+
+def register_database_address(address: str, secrets: "Iterable[str]" = ()) -> None:
+    """Remember an address this process opened, and its passwords, for ``without_database_env``."""
+
+    address = address.strip()
+    if address:
+        _OPENED_ADDRESSES.add(address)
+    _OPENED_SECRETS.update(secret for secret in secrets if len(secret) >= 4)
+
+
+def _known_addresses(*environments: Mapping[str, str]) -> set[str]:
+    known = set(_OPENED_ADDRESSES)
+    for environ in (*environments, os.environ):
+        for name in DATABASE_ENV_NAMES:
+            value = (environ.get(name) or "").strip()
+            if value and "://" in value:
+                known.add(value)
+    return known
+
+
+def _holds(value: str, known: set[str]) -> bool:
+    if any(address in value for address in known):
+        return True
+    return value.strip() in _OPENED_SECRETS
+
+
+def refuses_database_variable(name: str) -> bool:
+    """Whether ``name`` is one of the variables that holds the database's location."""
+
+    return name in DATABASE_ENV_NAMES
+
+
+def holds_database_address(value: str, environ: Mapping[str, str] | None = None) -> bool:
+    """Whether ``value`` holds an address this process opened (or its password), under any name."""
+
+    return _holds(value, _known_addresses(environ or {}))
+
+
+def without_database_env(environ: Mapping[str, str]) -> dict[str, str]:
+    """``environ`` without the database's location, for a process that runs an agent's code.
+
+    Dropped by name (``FOREMAN_DB``, ``FOREMAN_DATABASE_URL``,
+    ``FOREMAN_DASHBOARD_DB_PATH``) and by value: whatever it is called, a
+    variable that holds the store's address, or its password, holds the
+    server's login (a role's ``DBX = "env:..."``).
+    """
+
+    known = _known_addresses(environ)
+    return {
+        name: value
+        for name, value in environ.items()
+        if not refuses_database_variable(name) and not _holds(value, known)
+    }
+
+
+def child_environment() -> dict[str, str]:
+    """This process's environment for a child that is not Foreman."""
+
+    return without_database_env(os.environ)
+
+
+def run_clean(*args: Any, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":
+    """``subprocess.run`` with an environment that has no database in it."""
+
+    kwargs.setdefault("env", child_environment())
+    return subprocess.run(*args, **kwargs)

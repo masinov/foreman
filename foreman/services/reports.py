@@ -14,6 +14,7 @@ from ..definitions.gate_steps import blocked_kind, blocked_kind_counts, resolve_
 from ..domain.models import Event, Run, Task
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_entry
 from ..engine.control import describe_engine
+from ..store import redacted_address
 from .base import Service
 from .errors import InvalidRequestError, NotFoundError
 from .findings import findings_of_tasks
@@ -82,7 +83,7 @@ class ReportService(Service):
                     "task_counts": self.store.task_counts(project.id),
                 }
             )
-        return {"database": str(self.store.db_path), "projects": rows}
+        return {"database": redacted_address(str(self.store.db_path)), "projects": rows}
 
     def project(self, project_id: str) -> dict[str, Any]:
         """One project: where it lives, its sprints, its tasks, its runs, its settings."""
@@ -90,7 +91,7 @@ class ReportService(Service):
         project = self._require_project(project_id)
         active = self.store.get_active_sprint(project.id)
         return {
-            "database": str(self.store.db_path),
+            "database": redacted_address(str(self.store.db_path)),
             "id": project.id,
             "name": project.name,
             "repo_path": project.repo_path,
@@ -110,7 +111,7 @@ class ReportService(Service):
 
         project = self._require_project(project_id)
         return {
-            "database": str(self.store.db_path),
+            "database": redacted_address(str(self.store.db_path)),
             "project_id": project.id,
             "project_name": project.name,
             "sprints": [
@@ -163,7 +164,7 @@ class ReportService(Service):
         order = {sprint.id: index for index, sprint in enumerate(sprints)}
         tasks.sort(key=lambda task: order[task.sprint_id])
         return {
-            "database": str(self.store.db_path),
+            "database": redacted_address(str(self.store.db_path)),
             "project_id": project.id,
             "project_name": project.name,
             "sprints": [
@@ -201,7 +202,7 @@ class ReportService(Service):
         now = self._now()
         running = self.store.list_tasks(project_id=project.id, statuses=("in_progress",))
         return {
-            "database": str(self.store.db_path),
+            "database": redacted_address(str(self.store.db_path)),
             "project_id": project.id,
             "project_name": project.name,
             "state": engine.state,
@@ -243,7 +244,7 @@ class ReportService(Service):
                 # A question waits for a person, as a gate does.
                 blocked["engine" if kind == "engine" else "gate"] += value
         return {
-            "database": self.store.db_path,
+            "database": redacted_address(str(self.store.db_path)),
             "projects": self.store.count_projects(),
             "active_sprints": self.store.count_active_sprints(),
             "task_counts": self.store.task_counts(),
@@ -256,7 +257,7 @@ class ReportService(Service):
         project = self._require_project(project_id)
         active = self.store.get_active_sprint(project.id)
         payload: dict[str, Any] = {
-            "database": self.store.db_path,
+            "database": redacted_address(str(self.store.db_path)),
             "project": {"id": project.id, "name": project.name},
             "sprint": None,
             "tasks": [],
@@ -278,7 +279,7 @@ class ReportService(Service):
         sprint = self.store.get_sprint(task.sprint_id) if task.sprint_id else None
         kind = blocked_kind(task, resolve_gate_steps(self.store, project), self.store) if project else None
         return {
-            "database": self.store.db_path,
+            "database": redacted_address(str(self.store.db_path)),
             "task": {
                 "id": task.id,
                 "title": task.title,
@@ -320,7 +321,7 @@ class ReportService(Service):
         task = self.store.get_task(run.task_id)
         project = self.store.get_project(run.project_id)
         return {
-            "database": self.store.db_path,
+            "database": redacted_address(str(self.store.db_path)),
             "run": run_payload(run),
             "task": {"id": run.task_id, "title": task.title if task else None},
             "project": {"id": run.project_id, "name": project.name if project else None},
@@ -339,7 +340,7 @@ class ReportService(Service):
             if sprint.project_id != project.id:
                 raise NotFoundError(f"Sprint {sprint.id} does not belong to project {project.id}.")
         return {
-            "database": self.store.db_path,
+            "database": redacted_address(str(self.store.db_path)),
             "project": {"id": project.id, "name": project.name},
             "sprint": {"id": sprint.id, "title": sprint.title} if sprint else None,
             "totals": self.store.run_totals(

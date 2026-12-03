@@ -44,7 +44,7 @@ from .runs import RunStore
 from .sprints import SprintStore
 from .tasks import TaskStore
 from .tokens import ApiTokenStore
-from .dialect import database_folder, database_handoff, database_location, is_database_address, redact_text, redacted_address, scrub_secrets
+from .dialect import database_display, database_folder, database_handoff, database_location, is_database_address, redact_text, redacted_address, scrub_secrets
 from .errors import DATABASE_ERRORS, INTEGRITY_ERRORS
 from .rows import derive_task_key_prefix
 
@@ -85,6 +85,7 @@ __all__ = [
     "database_folder",
     "database_handoff",
     "is_database_address",
+    "database_display",
     "redact_text",
     "redacted_address",
     "scrub_secrets",

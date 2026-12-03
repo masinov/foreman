@@ -10,8 +10,11 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+
 from pathlib import Path
 from typing import Any
+
+from ..domain.childenv import child_environment
 
 #: The built bundle, inside the package so an installed Foreman ships it.
 DASHBOARD_DIST_DIR = Path(__file__).resolve().parent.parent / "dashboard_frontend_dist"
@@ -103,7 +106,7 @@ def build_dashboard_assets(
     steps.append([npm, "run", "build"])
     for step in steps:
         announce(f"Building the dashboard frontend: {' '.join(['npm', *step[1:]])} (in {source_dir})")
-        result = run(step, cwd=str(source_dir), capture_output=True, text=True, check=False)
+        result = run(step, cwd=str(source_dir), capture_output=True, text=True, check=False, env=child_environment())
         if result.returncode != 0:
             tail = "\n".join((result.stdout + "\n" + result.stderr).strip().splitlines()[-15:])
             raise RuntimeError(

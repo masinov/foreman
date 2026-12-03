@@ -18,7 +18,9 @@ from foreman.cli import build_parser
 from foreman.cli.parser import MANAGER_SESSION_COMMANDS
 from foreman.manager.proposals import MANAGER, OPERATION_KINDS, Proposals
 from foreman.domain.models import Project, Sprint, Task, Event
-from foreman.store import ForemanStore
+from urllib.parse import urlsplit
+
+from foreman.store import ForemanStore, is_database_address
 
 
 def _drain(agen) -> list[dict]:
@@ -620,7 +622,12 @@ class ManagerProposalStreamTests(ProcessMessagePersistenceTests):
         env = captured["env"]
         self.assertEqual(env["FOREMAN_MANAGER_SESSION"], "proj-1")
         self.assertEqual(env["FOREMAN_MANAGER_TURN"], turns[0]["id"])
-        self.assertEqual(env["FOREMAN_DB"], location)
+        if is_database_address(location):
+            # The session is given a login of its own, never the server's address.
+            self.assertNotEqual(env["FOREMAN_DB"], location)
+            self.assertTrue(urlsplit(env["FOREMAN_DB"]).username.startswith("foreman_session_"))
+        else:
+            self.assertEqual(env["FOREMAN_DB"], location)
         parsed = events
         self.assertIn({"type": "proposal", "proposal_id": self.proposal_id}, parsed)
         self.assertEqual(

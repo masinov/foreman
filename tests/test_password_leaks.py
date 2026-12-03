@@ -163,34 +163,10 @@ def test_a_spawned_engine_on_a_file_still_gets_its_path_as_an_argument(tmp_path)
 # --- With a server (skipped without one: docs/TESTING.md) ---
 
 
-def _with_password(address: str, password: str) -> tuple[str, str]:
-    """The address with a password in its login, and the one that is a secret in it.
-
-    A server that wants a password has one in the address already: that is
-    the secret. One that does not (trust) ignores the made-up one.
-    """
-
-    parts = urlsplit(address)
-    if parts.password:
-        return address, parts.password
-    host = parts.hostname or ""
-    if ":" in host:
-        host = f"[{host}]"
-    netloc = f"{parts.username or 'postgres'}:{password}@{host}" + (f":{parts.port}" if parts.port else "")
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment)), password
-
-
-@pytest.fixture
-def served_address(postgres_server):
-    name, address = postgres_server.new_database(migrated=True)
-    yield address
-    postgres_server.drop(name)
-
-
 def test_every_printing_command_hides_the_password_of_a_live_address(
-    served_address, capsys, monkeypatch, tmp_path
+    served_login, capsys, monkeypatch, tmp_path
 ):
-    address, secret = _with_password(served_address, SECRET)
+    address, secret = served_login
     monkeypatch.delenv("FOREMAN_DATABASE_URL", raising=False)
     with ForemanStore(address) as store:
         store.initialize()
@@ -217,19 +193,17 @@ def test_every_printing_command_hides_the_password_of_a_live_address(
             monkeypatch.delenv("FOREMAN_DATABASE_URL", raising=False)
 
 
-def test_the_query_password_of_a_live_address_is_hidden_in_every_line(served_address, capsys):
-    parts = urlsplit(served_address)
-    username = parts.username or "postgres"
+def test_the_query_password_of_a_live_address_is_hidden_in_every_line(served_login, capsys):
+    address, secret = served_login
+    parts = urlsplit(address)
     host = parts.hostname or ""
-    netloc = f"{username}@{host}" + (f":{parts.port}" if parts.port else "")
-    base = urlunsplit((parts.scheme, netloc, parts.path, "", ""))
-    if parts.password:
-        address, secret = f"{base}?password={parts.password}", parts.password
-    else:
-        address, secret = f"{base}?password={SECRET}", SECRET
-    main(["status", "--db", address])
-    captured = capsys.readouterr()
-    assert secret not in captured.out + captured.err
+    base = urlunsplit((parts.scheme, f"{host}:{parts.port}" if parts.port else host, parts.path, "", ""))
+    # The password in the query, after a ``@`` in another option (it was shown whole).
+    spelled = f"{base}?user={parts.username}&password={secret}&application_name=a@b"
+    for argv in (["status", "--db", spelled], ["projects", "--db", spelled], ["db", "version", "--db", spelled]):
+        main(argv)
+        captured = capsys.readouterr()
+        assert secret not in captured.out + captured.err
 
 
 def test_a_session_login_is_not_the_servers(served_address):
@@ -303,7 +277,8 @@ def test_a_manager_session_is_given_its_own_login_and_it_ends_with_the_session(
     # The role is gone when the session is.
     with ForemanStore(served_address) as store:
         left = store._connection.execute(
-            "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'foreman_session_%'"
+            "SELECT count(*) FROM pg_roles WHERE rolname = ?",
+            (urlsplit(seen["env"]["FOREMAN_DB"]).username,),
         ).fetchone()[0]
     assert left == 0
 

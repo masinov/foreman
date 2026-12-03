@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 from typing import Callable
 
+from ..domain.childenv import run_clean
 from ..domain.errors import ForemanError
 
 
@@ -44,7 +45,7 @@ class GitMergeResult:
 def run_git(repo_path: str | Path, *args: str, check: bool = True) -> GitCommandResult:
     """Run one git command in the target repository."""
 
-    result = subprocess.run(
+    result = run_clean(
         ["git", *args],
         cwd=Path(repo_path),
         capture_output=True,
@@ -369,7 +370,7 @@ def push_tag(
 def _push(repo_path: str | Path, remote: str, refspec: str, timeout: float) -> GitCommandResult:
     args = ("push", remote, refspec)
     try:
-        result = subprocess.run(
+        result = run_clean(
             ["git", *args],
             cwd=Path(repo_path),
             capture_output=True,
@@ -684,7 +685,7 @@ def _git_bytes(repo_path: str | Path, args: list[str]) -> tuple[int, bytes]:
     separated records and diff text keep their exact bytes.
     """
 
-    result = subprocess.run(
+    result = run_clean(
         ["git", *args],
         cwd=Path(repo_path),
         capture_output=True,
@@ -1850,7 +1851,7 @@ def merge_file_bytes(ours: bytes, base: bytes, theirs: bytes) -> bytes | None:
             target = Path(tmp) / label
             target.write_bytes(data)
             names.append(str(target))
-        result = subprocess.run(
+        result = run_clean(
             ["git", "merge-file", "-p", *names], capture_output=True, check=False
         )
     return result.stdout if result.returncode == 0 else None

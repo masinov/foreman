@@ -11,7 +11,6 @@ envelope (ADR-0019).
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from .. import __version__
@@ -27,7 +26,7 @@ from ..notifications.destinations import (
 )
 from ..notifications.policy import resolve_notification_policy
 from ..runner.discovery import describe_runners
-from ..store import ForemanStore
+from ..store import ForemanStore, database_display
 from .errors import InvalidRequestError, NotFoundError
 
 #: Who acts when nothing authenticates the dashboard.
@@ -62,7 +61,7 @@ def describe_machine(*, db_path: str, address: str) -> dict[str, Any]:
     """The values of the machine the server runs on."""
 
     return {
-        "database_path": os.path.abspath(db_path),
+        "database_path": database_display(db_path),
         "version": __version__,
         "address": address.rstrip("/"),
     }

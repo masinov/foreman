@@ -318,7 +318,7 @@ def handle_engine_status(args: argparse.Namespace) -> int:
 
     lines = [
         "Engine status",
-        f"Database: {status['database']}",
+        f"Database: {redacted_address(str(status['database']))}",
         f"Project: {status['project_id']} | {status['project_name']}",
     ]
     if not status["resident"]:
