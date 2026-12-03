@@ -1,8 +1,9 @@
 """Server-sent event streams over the store.
 
-A stream holds one store connection and watches ``PRAGMA data_version``, so
-it runs its query only when another process (the engine, usually) has
-committed. Each message carries the event id, which a reconnecting client
+A stream holds one store connection and waits for a change (``store.watch_changes``:
+``PRAGMA data_version`` on SQLite, the ``NOTIFY`` doorbell and a slow poll on
+Postgres), so it runs its query only when another process (the engine,
+usually) has committed. Each message carries the event id, which a reconnecting client
 sends back as ``Last-Event-ID`` to continue where it stopped.
 """
 
@@ -46,31 +47,38 @@ def event_stream_response(
 
         with open_store(ctx.db_path) as store:
             api = Services(store)
-            last_data_version: int | None = None
-            while True:
-                if await request.is_disconnected():
-                    break
+            # The first pass reads at once; after that, a pass is a reason to
+            # read: another connection committed (SQLite), or the doorbell
+            # rang or the slow poll is due (Postgres).
+            watcher = store.watch_changes()
+            changed = True
+            try:
+                while True:
+                    if await request.is_disconnected():
+                        break
 
-                data_version = store.data_version()
-                if data_version == last_data_version:
-                    if time.monotonic() - last_heartbeat_at >= STREAM_HEARTBEAT_SECONDS:
+                    if not changed:
+                        if time.monotonic() - last_heartbeat_at >= STREAM_HEARTBEAT_SECONDS:
+                            yield b": keepalive\n\n"
+                            last_heartbeat_at = time.monotonic()
+                        changed = await asyncio.to_thread(
+                            watcher.wait, STREAM_POLL_INTERVAL_SECONDS
+                        )
+                        continue
+
+                    messages = next_messages(api, last_event_id)
+                    if messages:
+                        for message in messages:
+                            last_event_id = str(message["event_id"])
+                            yield encode_sse_message(message["payload"], event_id=last_event_id)
+                        last_heartbeat_at = time.monotonic()
+                    elif time.monotonic() - last_heartbeat_at >= STREAM_HEARTBEAT_SECONDS:
                         yield b": keepalive\n\n"
                         last_heartbeat_at = time.monotonic()
-                    await asyncio.sleep(STREAM_POLL_INTERVAL_SECONDS)
-                    continue
-                last_data_version = data_version
 
-                messages = next_messages(api, last_event_id)
-                if messages:
-                    for message in messages:
-                        last_event_id = str(message["event_id"])
-                        yield encode_sse_message(message["payload"], event_id=last_event_id)
-                    last_heartbeat_at = time.monotonic()
-                elif time.monotonic() - last_heartbeat_at >= STREAM_HEARTBEAT_SECONDS:
-                    yield b": keepalive\n\n"
-                    last_heartbeat_at = time.monotonic()
-
-                await asyncio.sleep(STREAM_POLL_INTERVAL_SECONDS)
+                    changed = await asyncio.to_thread(watcher.wait, STREAM_POLL_INTERVAL_SECONDS)
+            finally:
+                watcher.close()
 
     return StreamingResponse(
         event_stream(),

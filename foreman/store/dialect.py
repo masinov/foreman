@@ -9,6 +9,7 @@ SQLite half of this module is deleted, with the seam's placeholder translation.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -62,6 +63,14 @@ class Dialect:
     seconds_between: Callable[[str, str], str]
     #: ``group_concat("name", ", ")``: the values of a group joined.
     group_concat: Callable[[str, str], str]
+    #: ``as_instant("a.at")``: a time column or expression as a value that orders by instant.
+    as_instant: Callable[[str], str]
+    #: The database's clock, as a value comparable with the time columns.
+    clock_now: str
+    #: ``clock_offset("CAST(? AS DOUBLE PRECISION)")``: the clock that many seconds from now.
+    clock_offset: Callable[[str], str]
+    #: Appended to a read that must keep its rows from changing until the transaction ends.
+    lock_share: str
 
 
 def _sqlite_json_text(column: str, key: str) -> str:
@@ -78,6 +87,29 @@ def _sqlite_seconds_between(later: str, earlier: str) -> str:
 
 def _postgres_seconds_between(later: str, earlier: str) -> str:
     return f"extract(epoch FROM ({later}::timestamptz - {earlier}::timestamptz))"
+
+
+def sqlite_clock(offset_seconds: float = 0.0) -> str:
+    """The clock a SQLite store has, as the text its time columns hold: microseconds, ``Z``.
+
+    SQLite's own ``'now'`` has milliseconds only. The database is a file the
+    process opens, so its clock is the process's own: ``foreman_clock`` is
+    registered on each connection (``base``) and is the SQL end of this.
+    """
+
+    return (
+        (datetime.now(timezone.utc) + timedelta(seconds=offset_seconds))
+        .isoformat(timespec="microseconds")
+        .replace("+00:00", "Z")
+    )
+
+
+def _sqlite_clock_offset(seconds: str) -> str:
+    return f"foreman_clock({seconds})"
+
+
+def _postgres_clock_offset(seconds: str) -> str:
+    return f"(clock_timestamp() + ({seconds}) * interval '1 second')"
 
 
 def _quoted(separator: str) -> str:
@@ -103,6 +135,10 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     json_is_valid=lambda column: f"json_valid({column})",
     seconds_between=_sqlite_seconds_between,
     group_concat=lambda expression, separator: f"group_concat({expression}, {_quoted(separator)})",
+    as_instant=lambda expression: f"julianday({expression})",
+    clock_now="foreman_clock()",
+    clock_offset=_sqlite_clock_offset,
+    lock_share="",
 )
 
 POSTGRES = Dialect(
@@ -126,4 +162,9 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     json_is_valid=lambda column: "TRUE",
     seconds_between=_postgres_seconds_between,
     group_concat=lambda expression, separator: f"string_agg(({expression})::text, {_quoted(separator)})",
+    as_instant=lambda expression: f"({expression})::timestamptz",
+    # Not now(): that is the time the transaction began.
+    clock_now="clock_timestamp()",
+    clock_offset=_postgres_clock_offset,
+    lock_share="FOR SHARE",
 )

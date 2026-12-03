@@ -656,6 +656,9 @@ class Event:
     sprint_id: str | None = None
     #: A finding's own record (ADR-0045): no run, task or sprint.
     finding_id: str | None = None
+    #: The event's number in its project, taken when it was first written (0 until then).
+    #: Numbers commit in order, so a reader that has the last one has skipped none.
+    seq: int = 0
 
 
 #: A manager's proposal (ADR-0022): waiting for a person, or decided.

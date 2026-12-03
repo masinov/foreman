@@ -958,7 +958,7 @@ class ForemanStoreTests(unittest.TestCase):
             created_at="2026-03-30T12:02:00.000000Z",
         )
         first_run = Run(
-            id="run-z",
+            id="run-a",
             task_id=task.id,
             project_id=project.id,
             role_id="developer",
@@ -969,7 +969,7 @@ class ForemanStoreTests(unittest.TestCase):
             created_at="2026-03-30T12:03:00.000000Z",
         )
         second_run = Run(
-            id="run-a",
+            id="run-z",
             task_id=task.id,
             project_id=project.id,
             role_id="code_reviewer",

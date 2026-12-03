@@ -59,7 +59,7 @@ class OutcomeStore(StoreBase):
                 f"""
                 SELECT e.* FROM events e JOIN tasks ON tasks.id = e.task_id
                 WHERE {scope} AND e.event_type IN ({placeholders})
-                ORDER BY e.timestamp, e.rowid
+                ORDER BY e.timestamp, e.seq
                 """,
                 [*params, *OUTCOME_EVENT_TYPES],
             )

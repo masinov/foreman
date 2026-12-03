@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-import sqlite3
-from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-from ..domain.leases import compute_lease_expiry, is_lease_expired
 from ..domain.models import (
     EngineLockView,
     Lease,
-    utc_now_text,
 )
 from .base import (
     ENGINE_RESOURCE_TYPE,
@@ -72,7 +68,6 @@ class LeaseStore(StoreBase):
         original holder is known to be gone and a future lease expiry cannot be
         waited for.
         """
-        now = utc_now_text()
         with self._connection:
             if force:
                 cursor = self._connection.execute(
@@ -87,19 +82,24 @@ class LeaseStore(StoreBase):
                     (project_id, resource_type, resource_id),
                 )
             else:
-                cursor = self._connection.execute(
-                    """
-                    UPDATE leases
-                    SET status = 'expired'
-                    WHERE project_id = ?
-                      AND resource_type = ?
-                      AND resource_id = ?
-                      AND status = 'active'
-                      AND expires_at < ?
-                    """,
-                    (project_id, resource_type, resource_id, now),
-                )
+                cursor = self._expire_lapsed(project_id, resource_type, resource_id)
             return cursor.rowcount
+
+    def _expire_lapsed(self, project_id: str, resource_type: str, resource_id: str) -> Any:
+        """Expire the resource's active lease if its expiry has passed on the database's clock."""
+
+        return self._connection.execute(
+            f"""
+            UPDATE leases
+            SET status = 'expired'
+            WHERE project_id = ?
+              AND resource_type = ?
+              AND resource_id = ?
+              AND status = 'active'
+              AND expires_at < {self._dialect.clock_now}
+            """,
+            (project_id, resource_type, resource_id),
+        )
 
     @retried_on_lock
     def acquire_lease(
@@ -122,58 +122,41 @@ class LeaseStore(StoreBase):
 
         The fencing_token is auto-incremented: new leases get MAX(existing) + 1.
         """
-        now = utc_now_text()
-        expires_at = compute_lease_expiry(duration_seconds)
+        dialect = self._dialect
+        lease_id = f"lease-{uuid4().hex[:12]}"
 
         with self._connection:
-            # Transition any expired leases for this resource to 'expired'.
-            self._connection.execute(
-                """
-                UPDATE leases
-                SET status = 'expired'
-                WHERE project_id = ?
-                  AND resource_type = ?
-                  AND resource_id = ?
-                  AND status = 'active'
-                  AND expires_at < ?
-                """,
-                (project_id, resource_type, resource_id, now),
-            )
+            # A lease whose expiry has passed, by the database's clock, no
+            # longer blocks the resource.
+            self._expire_lapsed(project_id, resource_type, resource_id)
 
-            # Compute next fencing token: MAX(existing) + 1 for this resource
-            max_token_row = self._connection.execute(
-                """
-                SELECT COALESCE(MAX(fencing_token), 0) + 1 AS next_token
-                FROM leases
-                WHERE project_id = ?
-                  AND resource_type = ?
-                  AND resource_id = ?
-                """,
-                (project_id, resource_type, resource_id),
-            ).fetchone()
-            next_fencing_token: int = max_token_row["next_token"] if max_token_row else 1
-
-            # Insert the new lease. The unique partial index enforces that only
-            # one active lease per resource exists at a time.
-            lease_id = f"lease-{uuid4().hex[:12]}"
-            try:
-                self._connection.execute(
-                    """
-                    INSERT INTO leases (
-                        id, project_id, resource_type, resource_id, holder_id,
-                        lease_token, fencing_token, status,
-                        acquired_at, heartbeat_at, expires_at, released_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, NULL)
-                    """,
-                    (
-                        lease_id, project_id, resource_type, resource_id,
-                        holder_id, lease_token, next_fencing_token,
-                        now, now, expires_at,
-                    ),
+            # One statement takes the fencing number and inserts the lease:
+            # a number one above the resource's highest, and only if no
+            # active lease holds the resource. The partial unique index
+            # settles two writers that arrive together: the later one finds
+            # the row taken and inserts nothing.
+            cursor = self._connection.execute(
+                f"""
+                INSERT INTO leases (
+                    id, project_id, resource_type, resource_id, holder_id,
+                    lease_token, fencing_token, status,
+                    acquired_at, heartbeat_at, expires_at, released_at
                 )
-            except sqlite3.IntegrityError:
-                # Another connection inserted an active lease between our expiry
-                # update and insert; this is the expected race result.
+                SELECT ?, ?, ?, ?, ?, ?, COALESCE(MAX(fencing_token), 0) + 1, 'active',
+                       {dialect.clock_now}, {dialect.clock_now},
+                       {dialect.clock_offset("CAST(? AS DOUBLE PRECISION)")}, NULL
+                FROM leases
+                WHERE project_id = ? AND resource_type = ? AND resource_id = ?
+                ON CONFLICT (project_id, resource_type, resource_id)
+                    WHERE status = 'active' DO NOTHING
+                """,
+                (
+                    lease_id, project_id, resource_type, resource_id, holder_id,
+                    lease_token, float(duration_seconds),
+                    project_id, resource_type, resource_id,
+                ),
+            )
+            if cursor.rowcount != 1:
                 return None
 
         return self.get_lease(lease_id)
@@ -194,48 +177,43 @@ class LeaseStore(StoreBase):
         Returns the renewed Lease on success.
         Returns None if: no active lease, holder_id mismatch, or token mismatch.
         """
-        now = utc_now_text()
-        expires_at = compute_lease_expiry(duration_seconds)
+        dialect = self._dialect
 
         with self._connection:
-            row = self._connection.execute(
-                """
-                SELECT * FROM leases
+            # One conditional update: the holder, the token and an expiry not
+            # yet passed on the database's clock, or nothing changes.
+            cursor = self._connection.execute(
+                f"""
+                UPDATE leases
+                SET heartbeat_at = {dialect.clock_now},
+                    expires_at = {dialect.clock_offset("CAST(? AS DOUBLE PRECISION)")}
                 WHERE project_id = ?
                   AND resource_type = ?
                   AND resource_id = ?
                   AND status = 'active'
+                  AND holder_id = ?
+                  AND lease_token = ?
+                  AND expires_at >= {dialect.clock_now}
+                """,
+                (
+                    float(duration_seconds), project_id, resource_type, resource_id,
+                    holder_id, lease_token,
+                ),
+            )
+            if cursor.rowcount != 1:
+                # A lease whose time has passed is recorded as expired.
+                self._expire_lapsed(project_id, resource_type, resource_id)
+                return None
+            row = self._connection.execute(
+                """
+                SELECT * FROM leases
+                WHERE project_id = ? AND resource_type = ? AND resource_id = ?
+                  AND status = 'active'
                 """,
                 (project_id, resource_type, resource_id),
             ).fetchone()
-            if row is None:
-                return None
 
-            lease = _row_to_lease(row)
-
-            # Validate holder and token.
-            if lease.holder_id != holder_id or lease.lease_token != lease_token:
-                return None
-
-            # Check expiry (edge case: clock skew or concurrent expiry).
-            if is_lease_expired(lease):
-                self._connection.execute(
-                    "UPDATE leases SET status = 'expired' WHERE id = ?",
-                    (lease.id,),
-                )
-                return None
-
-            # Renew: update heartbeat and expiry.
-            self._connection.execute(
-                """
-                UPDATE leases
-                SET heartbeat_at = ?, expires_at = ?
-                WHERE id = ?
-                """,
-                (now, expires_at, lease.id),
-            )
-
-        return self.get_lease(lease.id)
+        return _row_to_lease(row) if row else None
 
     @retried_on_lock
     def release_lease(
@@ -252,37 +230,21 @@ class LeaseStore(StoreBase):
         Returns True on successful release.
         Returns False if: no active lease, holder_id mismatch, or token mismatch.
         """
-        now = utc_now_text()
-
         with self._connection:
-            row = self._connection.execute(
-                """
-                SELECT * FROM leases
+            cursor = self._connection.execute(
+                f"""
+                UPDATE leases
+                SET status = 'released', released_at = {self._dialect.clock_now}
                 WHERE project_id = ?
                   AND resource_type = ?
                   AND resource_id = ?
                   AND status = 'active'
+                  AND holder_id = ?
+                  AND lease_token = ?
                 """,
-                (project_id, resource_type, resource_id),
-            ).fetchone()
-            if row is None:
-                return False
-
-            lease = _row_to_lease(row)
-
-            if lease.holder_id != holder_id or lease.lease_token != lease_token:
-                return False
-
-            self._connection.execute(
-                """
-                UPDATE leases
-                SET status = 'released', released_at = ?
-                WHERE id = ?
-                """,
-                (now, lease.id),
+                (project_id, resource_type, resource_id, holder_id, lease_token),
             )
-
-        return True
+        return cursor.rowcount == 1
 
     @retried_on_lock
     def expire_leases(
@@ -304,11 +266,10 @@ class LeaseStore(StoreBase):
         params: list[Any] = []
 
         if older_than_seconds is not None:
-            cutoff = (
-                datetime.now(timezone.utc) - timedelta(seconds=older_than_seconds)
-            ).isoformat(timespec="microseconds").replace("+00:00", "Z")
-            conditions.append("heartbeat_at < ?")
-            params.append(cutoff)
+            conditions.append(
+                f"heartbeat_at < {self._dialect.clock_offset('-CAST(? AS DOUBLE PRECISION)')}"
+            )
+            params.append(float(older_than_seconds))
 
         if holder_id is not None:
             conditions.append("holder_id = ?")

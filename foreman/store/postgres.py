@@ -14,8 +14,13 @@ the SQL is written for Postgres directly.
 from __future__ import annotations
 
 import re
+import time
 from typing import Any, Iterable, Sequence
 from urllib.parse import urlsplit, urlunsplit
+
+#: The channel a committed write rings: a doorbell, not a log. A listener that
+#: hears it reads the tables; one that was away reads them anyway (``changes.py``).
+CHANGE_CHANNEL = "foreman_changes"
 
 #: Statements that start a transaction when none is open, as in ``sqlite3``.
 _WRITES = re.compile(r"\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
@@ -127,6 +132,8 @@ class PostgresConnection:
             address, autocommit=True, row_factory=_row_factory, options="-c timezone=UTC"
         )
         _register_loaders(self._raw)
+        # Whether the open transaction wrote: only a write rings the doorbell.
+        self._wrote = False
 
     @property
     def in_transaction(self) -> bool:
@@ -138,8 +145,11 @@ class PostgresConnection:
         if params is not None:
             sql = translate_placeholders(sql)
             params = tuple(params)
-        if _WRITES.match(sql) and not self.in_transaction:
+        writes = _WRITES.match(sql) is not None
+        if writes and not self.in_transaction:
             self._raw.execute("BEGIN")
+        if writes:
+            self._wrote = True
         return self._raw.execute(sql, params)
 
     def executemany(self, sql: str, seq_of_params: Iterable[Sequence[Any]]) -> None:
@@ -155,11 +165,17 @@ class PostgresConnection:
 
     def commit(self) -> None:
         if self.in_transaction:
+            if self._wrote:
+                # Delivered when the transaction commits, and not if it rolls
+                # back; one notice however many writes the transaction made.
+                self._raw.execute("SELECT pg_notify(%s, '')", (CHANGE_CHANNEL,))
             self._raw.execute("COMMIT")
+        self._wrote = False
 
     def rollback(self) -> None:
         if self.in_transaction:
             self._raw.execute("ROLLBACK")
+        self._wrote = False
 
     def close(self) -> None:
         self._raw.close()
@@ -183,3 +199,66 @@ class PostgresConnection:
     @row_factory.setter
     def row_factory(self, _value: object) -> None:
         return None
+
+
+class ChangeListener:
+    """One direct connection that listens for the doorbell of ``CHANGE_CHANNEL``.
+
+    ``wait`` blocks until a notice arrives or the time is up. A notice sent
+    while the listener is away (before it listened, or while its connection
+    was down) is lost; ``wait`` says so, by returning ``None`` once when it
+    had to connect again, so the caller reads the tables instead of trusting
+    the silence.
+    """
+
+    def __init__(self, address: str) -> None:
+        self._address = address
+        self._raw: Any = None
+        self._connect()
+
+    def _connect(self) -> bool:
+        import psycopg
+
+        try:
+            raw = psycopg.connect(self._address, autocommit=True)
+            raw.execute(f"LISTEN {CHANGE_CHANNEL}")
+        except psycopg.Error:
+            self._raw = None
+            return False
+        self._raw = raw
+        return True
+
+    @property
+    def listening(self) -> bool:
+        return self._raw is not None and not self._raw.closed
+
+    def wait(self, timeout: float) -> bool | None:
+        """True on a notice, False on the timeout, None when the listener had been away."""
+
+        import psycopg
+
+        if not self.listening:
+            reconnected = self._connect()
+            # Away: anything may have happened, and nothing was heard.
+            if not reconnected:
+                time.sleep(max(0.0, timeout))
+            return None
+        try:
+            # Runs to the end of the batch that arrived (stop_after=1 ends it
+            # there): one bell rings for any number of writes, and every
+            # notice of the batch is taken, so none is left to wake the next wait.
+            heard = False
+            for _ in self._raw.notifies(timeout=max(0.0, timeout), stop_after=1):
+                heard = True
+        except psycopg.Error:
+            self.close()
+            return None
+        return heard
+
+    def close(self) -> None:
+        raw, self._raw = self._raw, None
+        if raw is not None and not raw.closed:
+            try:
+                raw.close()
+            except Exception:  # noqa: BLE001 - closing a broken connection
+                pass

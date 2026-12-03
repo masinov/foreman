@@ -192,7 +192,7 @@ _CHECKPOINT_SQL = """
       WHERE e.sprint_id = s.id
         AND e.event_type IN ('engine.checkpoint', 'engine.checkpoint_failed')
         AND json_extract(e.payload_json, '$.completed_at') = s.completed_at
-      ORDER BY e.timestamp DESC, e.rowid DESC LIMIT 1)
+      ORDER BY e.timestamp DESC, e.seq DESC LIMIT 1)
     END
 """
 
@@ -463,7 +463,7 @@ class OverviewStore(StoreBase):
             JOIN sprints b ON b.id = t.sprint_id
             WHERE b.project_id = ? AND b.kind = 'backlog'
               AND e.event_type = 'human.task_unplanned'
-            ORDER BY e.timestamp ASC, e.rowid ASC
+            ORDER BY e.timestamp ASC, e.seq ASC
             """,
             (project_id,),
         ).fetchall()

@@ -68,15 +68,17 @@ class AMergeBeforeTheUpgrade(unittest.TestCase):
             store._connection.execute(
                 "INSERT INTO runs (id, task_id, project_id, role_id, workflow_step, agent_backend, created_at) "
                 "VALUES ('r1', 't1', 'p1', '_builtin:merge', 'merge', 'builtin', '2026-01-01')")
-            store.save_event(Event(id="e1", run_id="r1", task_id="t1", project_id="p1",
-                                   event_type="engine.merge", timestamp="2026-01-01T00:00:00Z", payload={}))
+            # Written as a database of that schema had it: events had no numbers yet.
+            store._connection.execute(
+                "INSERT INTO events (id, run_id, task_id, project_id, event_type, timestamp, payload_json) "
+                "VALUES ('e1', 'r1', 't1', 'p1', 'engine.merge', '2026-01-01T00:00:00Z', '{}')")
             store._connection.commit()
             store.migrate([m for m in MIGRATIONS if m[0] <= 42])
             self.assertIsNone(store.review_collection("p1", "FOR-1"), "merges before 42 are not collected")
             store.close()
             store = ForemanStore(Path(tmp) / "foreman.db")
             self.addCleanup(store.close)
-            self.assertEqual(store.upgrade(), [43, 44, 45, 46])
+            self.assertEqual(store.upgrade(), [43, 44, 45, 46, 47])
             store.save_event(Event(id="e2", run_id="r1", task_id="t1", project_id="p1",
                                    event_type="engine.merge", timestamp="2026-02-01T00:00:00Z", payload={}))
             self.assertIsNone(store.review_collection("p1", "FOR-1"))

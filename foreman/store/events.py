@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Sequence
 from typing import Any
 
+from ..domain.errors import ForemanError
 from ..domain.models import (
     Event,
 )
@@ -31,7 +31,7 @@ class EventStore(StoreBase):
             """
             SELECT timestamp FROM events
             WHERE run_id = ?
-            ORDER BY timestamp DESC, rowid DESC
+            ORDER BY timestamp DESC, seq DESC, id DESC
             LIMIT 1
             """,
             (run_id,),
@@ -42,42 +42,107 @@ class EventStore(StoreBase):
         return str(timestamp) if timestamp else None
 
     def save_event(self, event: Event) -> Event:
-        """Insert or update an event record."""
+        """Insert or update an event record.
 
-        def _write_event(connection: sqlite3.Connection) -> None:
+        A new event takes the next number of its project from the counter on
+        the project's row, in the transaction that writes it. The row's lock is
+        held to the commit, so two writers number their events one after the
+        other and the numbers commit in order: a reader that has read up to a
+        number never finds a lower one committed later (ADR-0047 section 2).
+        An event written again keeps its number.
+        """
+
+        def _write_event(connection: Any) -> None:
+            written.clear()
+            fields = (
+                event.run_id,
+                event.task_id,
+                event.sprint_id,
+                event.finding_id,
+                event.project_id,
+                event.event_type,
+                event.role_id,
+                event.timestamp,
+                _json_dumps(event.payload),
+            )
+            exists = connection.execute(
+                "SELECT 1 FROM events WHERE id = ?", (event.id,)
+            ).fetchone()
+            if exists is not None:
+                connection.execute(
+                    """
+                    UPDATE events SET
+                        run_id = ?, task_id = ?, sprint_id = ?, finding_id = ?,
+                        project_id = ?, event_type = ?, role_id = ?, timestamp = ?,
+                        payload_json = ?
+                    WHERE id = ?
+                    """,
+                    (*fields, event.id),
+                )
+                written.append(
+                    int(connection.execute(
+                        "SELECT seq FROM events WHERE id = ?", (event.id,)
+                    ).fetchone()[0])
+                )
+                return
+            number = self._next_event_number(connection, event.project_id)
             connection.execute(
                 """
                 INSERT INTO events (
-                    id, run_id, task_id, sprint_id, finding_id, project_id, event_type,
-                    role_id, timestamp, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    run_id = excluded.run_id,
-                    task_id = excluded.task_id,
-                    sprint_id = excluded.sprint_id,
-                    finding_id = excluded.finding_id,
-                    project_id = excluded.project_id,
-                    event_type = excluded.event_type,
-                    role_id = excluded.role_id,
-                    timestamp = excluded.timestamp,
-                    payload_json = excluded.payload_json
+                    run_id, task_id, sprint_id, finding_id, project_id, event_type,
+                    role_id, timestamp, payload_json, id, seq
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (
-                    event.id,
-                    event.run_id,
-                    event.task_id,
-                    event.sprint_id,
-                    event.finding_id,
-                    event.project_id,
-                    event.event_type,
-                    event.role_id,
-                    event.timestamp,
-                    _json_dumps(event.payload),
-                ),
+                (*fields, event.id, number),
             )
+            written.append(number)
 
+        written: list[int] = []
         self._write(_write_event)
+        event.seq = written[-1]
         return event
+
+    @staticmethod
+    def _next_event_number(connection: Any, project_id: str) -> int:
+        """The project's next event number, taken under the lock of its row."""
+
+        bumped = connection.execute(
+            "UPDATE projects SET event_seq = event_seq + 1 WHERE id = ?", (project_id,)
+        )
+        if bumped.rowcount != 1:
+            raise ForemanError(
+                f"An event cannot be written for project {project_id!r}: there is no such project."
+            )
+        return int(
+            connection.execute(
+                "SELECT event_seq FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()[0]
+        )
+
+    def list_events_after_number(
+        self, project_id: str, after: int, *, limit: int | None = None
+    ) -> list[Event]:
+        """A project's events numbered above ``after``, in number order.
+
+        What a reader that remembers the last number it saw calls: the numbers
+        commit in order, so it skips nothing (``save_event``).
+        """
+
+        sql = "SELECT * FROM events WHERE project_id = ? AND seq > ? ORDER BY seq ASC"
+        params: list[Any] = [project_id, int(after)]
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+        rows = self._connection.execute(sql, tuple(params)).fetchall()
+        return [_row_to_event(row) for row in rows]
+
+    def latest_event_number(self, project_id: str) -> int:
+        """The number of a project's newest committed event; 0 when it has none."""
+
+        row = self._connection.execute(
+            "SELECT COALESCE(MAX(seq), 0) FROM events WHERE project_id = ?", (project_id,)
+        ).fetchone()
+        return int(row[0])
 
     def get_event(self, event_id: str) -> Event | None:
         """Return one event by identifier."""
@@ -88,11 +153,11 @@ class EventStore(StoreBase):
         ).fetchone()
         return _row_to_event(row) if row else None
 
-    def _get_event_cursor_marker(self, event_id: str) -> sqlite3.Row | None:
-        """Return the timestamp and rowid used for incremental event queries."""
+    def _get_event_cursor_marker(self, event_id: str) -> Any | None:
+        """Return the project, number and timestamp an incremental event query goes on from."""
 
         return self._connection.execute(
-            "SELECT timestamp, rowid FROM events WHERE id = ?",
+            "SELECT project_id, seq, timestamp FROM events WHERE id = ?",
             (event_id,),
         ).fetchone()
 
@@ -115,7 +180,7 @@ class EventStore(StoreBase):
 
         row = self._connection.execute(
             "SELECT e.* FROM events e WHERE e.task_id = ? AND e.event_type = ? "
-            "ORDER BY e.timestamp DESC, e.rowid DESC LIMIT 1",
+            "ORDER BY e.timestamp DESC, e.seq DESC, e.id DESC LIMIT 1",
             (task_id, event_type),
         ).fetchone()
         return _row_to_event(row) if row is not None else None
@@ -146,20 +211,18 @@ class EventStore(StoreBase):
             marker = self._get_event_cursor_marker(after_event_id)
             if marker is None:
                 return []
-            filters.append(
-                """
-                (
-                    e.timestamp > ?
-                    OR (e.timestamp = ? AND e.rowid > ?)
-                )
-                """
-            )
-            params.extend([marker["timestamp"], marker["timestamp"], marker["rowid"]])
+            # Read by number, in the event's own project: what committed
+            # after the marker has a higher number (``save_event``).
+            filters.append("e.project_id = ? AND e.seq > ?")
+            params.extend([marker["project_id"], marker["seq"]])
 
         sql = "SELECT e.* FROM events e"
         if filters:
             sql = f"{sql} WHERE {' AND '.join(filters)}"
-        sql = f"{sql} ORDER BY e.timestamp ASC, e.rowid ASC"
+        if after_event_id is not None:
+            sql = f"{sql} ORDER BY e.seq ASC"
+        else:
+            sql = f"{sql} ORDER BY e.timestamp ASC, e.seq ASC, e.id ASC"
         if limit is not None:
             sql = f"{sql} LIMIT ?"
             params.append(limit)
@@ -188,15 +251,21 @@ class EventStore(StoreBase):
 
         sql, params = self._sprint_events_sql(sprint_id, event_types)
         order = "ASC"
+        marker = None
         if after_event_id is not None or before_event_id is not None:
             marker = self._get_event_cursor_marker(after_event_id or before_event_id or "")
             if marker is None:
                 return []
-            beyond = ">" if after_event_id is not None else "<"
-            order = "ASC" if after_event_id is not None else "DESC"
-            sql += f" WHERE timestamp {beyond} ? OR (timestamp = ? AND event_rowid {beyond} ?)"
-            params.extend([marker["timestamp"], marker["timestamp"], marker["rowid"]])
-        sql += f" ORDER BY timestamp {order}, event_rowid {order}"
+        if after_event_id is not None:
+            # By number, in the event's own project (``save_event``).
+            sql += " WHERE project_id = ? AND seq > ? ORDER BY seq ASC"
+            params.extend([marker["project_id"], marker["seq"]])
+        else:
+            if marker is not None:
+                order = "DESC"
+                sql += " WHERE timestamp < ? OR (timestamp = ? AND seq < ?)"
+                params.extend([marker["timestamp"], marker["timestamp"], marker["seq"]])
+            sql += f" ORDER BY timestamp {order}, seq {order}, id {order}"
         if limit is not None:
             sql += " LIMIT ?"
             params.append(limit)
@@ -213,7 +282,7 @@ class EventStore(StoreBase):
         if limit <= 0:
             return []
         sql, params = self._sprint_events_sql(sprint_id, event_types)
-        sql += " ORDER BY timestamp DESC, event_rowid DESC LIMIT ?"
+        sql += " ORDER BY timestamp DESC, seq DESC, id DESC LIMIT ?"
         params.append(limit)
         events = [_row_to_event(row) for row in self._connection.execute(sql, tuple(params)).fetchall()]
         events.reverse()
@@ -232,14 +301,14 @@ class EventStore(StoreBase):
             type_params = list(event_types)
         sql = f"""
             SELECT * FROM (
-                SELECT e.*, e.rowid AS event_rowid
+                SELECT e.*
                 FROM events e INNER JOIN tasks t ON t.id = e.task_id
                 WHERE t.sprint_id = ?{type_clause}
                 UNION ALL
-                SELECT e.*, e.rowid AS event_rowid
+                SELECT e.*
                 FROM events e
                 WHERE e.sprint_id = ?{type_clause}
-            )
+            ) AS sprint_events
         """
         return sql, [sprint_id, *type_params, sprint_id, *type_params]
 
@@ -271,7 +340,7 @@ class EventStore(StoreBase):
         sql = "SELECT * FROM events"
         if filters:
             sql = f"{sql} WHERE {' AND '.join(filters)}"
-        sql = f"{sql} ORDER BY timestamp DESC, rowid DESC LIMIT ?"
+        sql = f"{sql} ORDER BY timestamp DESC, seq DESC, id DESC LIMIT ?"
         params.append(limit)
 
         rows = self._connection.execute(sql, tuple(params)).fetchall()

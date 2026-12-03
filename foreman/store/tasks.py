@@ -110,6 +110,18 @@ class TaskStore(StoreBase):
         def _write(connection: Any) -> int:
             written_frozen.clear()
             if fencing_token is not None:
+                # The writer's own lease, if it still holds the task, is locked
+                # against a takeover until this write commits: the other
+                # engine's expiry of it waits for the commit, so the check
+                # below cannot go stale before the write lands.
+                connection.execute(
+                    f"""
+                    SELECT 1 FROM leases
+                    WHERE project_id = ? AND resource_type = 'task' AND resource_id = ?
+                      AND status = 'active' AND fencing_token = ? {self._dialect.lock_share}
+                    """,
+                    (task.project_id, task.id, fencing_token),
+                ).fetchall()
                 newest = connection.execute(
                     """
                     SELECT MAX(fencing_token) AS newest FROM leases

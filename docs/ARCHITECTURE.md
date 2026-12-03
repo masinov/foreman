@@ -126,8 +126,19 @@ placeholders, rows by name, times as UTC ISO 8601 text, JSON as text) and
 `postgres_migrations.py` is Postgres's schema: a baseline that builds SQLite's
 schema at version 46 under that number, then every later migration written for
 both. Nothing outside `foreman/store/` imports psycopg or asks which engine it
-has. Only opening, migrating and checking work on Postgres so far; the store's
-other modules move in the next tasks of the guide.
+has. The projects, sprints, tasks, runs, events, commands and leases modules
+run on Postgres; the store's other modules move in the next tasks of the guide.
+
+Events are numbered per project (`events.seq`, taken from `projects.event_seq`
+under the project row's lock, in the writing transaction), so numbers commit in
+order and a reader that goes on from the last number it saw (`list_events_after_number`,
+the event cursors) skips none. A committed write on Postgres rings a `NOTIFY`
+doorbell (sent by the connection seam in `postgres.py`); `store.watch_changes()`
+(`foreman/store/changes.py`) is what the dashboard's event stream waits on: one
+direct listening connection on Postgres with a slow poll as the fallback,
+`PRAGMA data_version` on SQLite. A lease row takes its fencing number and its
+expiry on the database's clock (`dialect.clock_now`) in one conditional
+statement, and a write under a lease holds that lease's row until it commits.
 
 
 ## Source of truth

@@ -1493,7 +1493,27 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         SELECT 1;
         """,
     ),
-]
+    (
+        47,
+        "events are numbered per project in commit order: projects.event_seq, events.seq (ADR-0047 section 2)",
+        """
+        -- An event takes the next number of its project from the counter on the
+        -- project's row, in the transaction that writes it, so the numbers commit
+        -- in order and a reader that has read up to a number never skips one.
+        -- Existing events are numbered by time, then by when they were written.
+        ALTER TABLE projects ADD COLUMN event_seq INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE events ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
+        CREATE TEMP TABLE event_numbering (id TEXT PRIMARY KEY, n INTEGER NOT NULL);
+        INSERT INTO event_numbering (id, n)
+            SELECT id, ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY timestamp, rowid)
+            FROM events;
+        UPDATE events SET seq = (SELECT n FROM event_numbering WHERE event_numbering.id = events.id);
+        DROP TABLE event_numbering;
+        UPDATE projects SET event_seq = COALESCE(
+            (SELECT MAX(seq) FROM events WHERE events.project_id = projects.id), 0);
+        CREATE UNIQUE INDEX idx_events_project_seq ON events(project_id, seq);
+        """,
+    ),]
 
 
 def _drop_tasks_complexity(connection: sqlite3.Connection) -> None:

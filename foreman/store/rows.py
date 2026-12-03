@@ -261,6 +261,7 @@ def _row_to_event(row: sqlite3.Row) -> Event:
         payload=_load_json_dict(row["payload_json"]),
         sprint_id=row["sprint_id"],
         finding_id=row["finding_id"] if "finding_id" in row.keys() else None,
+        seq=int(row["seq"]) if "seq" in row.keys() else 0,
     )
 
 

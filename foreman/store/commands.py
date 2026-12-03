@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from typing import Any
 from uuid import uuid4
 
@@ -53,7 +52,7 @@ class EngineCommandStore(StoreBase):
             task_id=task_id,
         )
 
-        def _write(connection: sqlite3.Connection) -> None:
+        def _write(connection: Any) -> None:
             connection.execute(
                 """
                 INSERT INTO engine_commands (
@@ -106,7 +105,7 @@ class EngineCommandStore(StoreBase):
             f"""
             SELECT * FROM engine_commands
             WHERE {' AND '.join(conditions)}
-            ORDER BY requested_at DESC, rowid DESC
+            ORDER BY requested_at DESC, id DESC
             LIMIT ?
             """,
             tuple(params),
@@ -135,15 +134,15 @@ class EngineCommandStore(StoreBase):
         """Return the oldest pending command for a project, or None.
 
         Ordering is by request time so commands are applied in the order they
-        were asked for; ``rowid`` breaks ties between two commands queued
-        inside the same timestamp tick.
+        were asked for; ``id`` breaks a tie between two commands queued in
+        the same microsecond.
         """
 
         row = self._connection.execute(
             """
             SELECT * FROM engine_commands
             WHERE project_id = ? AND status = 'pending'
-            ORDER BY requested_at ASC, rowid ASC
+            ORDER BY requested_at ASC, id ASC
             LIMIT 1
             """,
             (project_id,),
@@ -171,7 +170,7 @@ class EngineCommandStore(StoreBase):
             )
         now = utc_now_text()
 
-        def _write(connection: sqlite3.Connection) -> None:
+        def _write(connection: Any) -> None:
             assignments = ["status = ?"]
             params: list[Any] = [status]
             if status == "acknowledged":
