@@ -313,6 +313,7 @@ def _backends(postgres_server, address: str) -> int:
 def test_a_dashboard_holds_a_few_connections_under_load_and_lets_idle_ones_go(
     address: str, postgres_server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from foreman.api.context import open_store
     from foreman.store.postgres import PostgresConnection, close_shared_pools
 
     assert PostgresConnection.SHARED_POOL_SIZE <= 4
