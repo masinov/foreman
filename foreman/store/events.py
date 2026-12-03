@@ -98,7 +98,7 @@ class EventStore(StoreBase):
             written.append(number)
 
         written: list[int] = []
-        self._write(_write_event)
+        self._write_immediate(_write_event)
         event.seq = written[-1]
         return event
 
@@ -277,12 +277,17 @@ class EventStore(StoreBase):
     def list_recent_sprint_events(
         self, sprint_id: str, *, limit: int = 50, event_types: Sequence[str] | None = None
     ) -> list[Event]:
-        """Return the most recent sprint events while preserving display order."""
+        """Return the most recent sprint events, oldest first: the highest numbers.
+
+        The sprint's events are one project's, so their numbers order them as
+        they committed, and the newest is where ``after_event_id`` goes on from
+        (``list_recent_events``).
+        """
 
         if limit <= 0:
             return []
         sql, params = self._sprint_events_sql(sprint_id, event_types)
-        sql += " ORDER BY timestamp DESC, seq DESC, id DESC LIMIT ?"
+        sql += " ORDER BY seq DESC, id DESC LIMIT ?"
         params.append(limit)
         events = [_row_to_event(row) for row in self._connection.execute(sql, tuple(params)).fetchall()]
         events.reverse()
@@ -320,7 +325,15 @@ class EventStore(StoreBase):
         project_id: str | None = None,
         limit: int = 10,
     ) -> list[Event]:
-        """Return the most recent events while preserving display order."""
+        """Return the most recent events, oldest first.
+
+        "Most recent" is the highest numbers (``save_event``) within the run,
+        task or project asked for: the newest of the page is the one a reader
+        goes on from (``after_event_id``), and it is the newest committed, so
+        an event that committed later with an earlier time is not sent twice.
+        With none of the three, events of every project have no one order of
+        numbers and the time orders them.
+        """
 
         if limit <= 0:
             return []
@@ -340,7 +353,10 @@ class EventStore(StoreBase):
         sql = "SELECT * FROM events"
         if filters:
             sql = f"{sql} WHERE {' AND '.join(filters)}"
-        sql = f"{sql} ORDER BY timestamp DESC, seq DESC, id DESC LIMIT ?"
+        if filters:
+            sql = f"{sql} ORDER BY seq DESC, id DESC LIMIT ?"
+        else:
+            sql = f"{sql} ORDER BY timestamp DESC, seq DESC, id DESC LIMIT ?"
         params.append(limit)
 
         rows = self._connection.execute(sql, tuple(params)).fetchall()
