@@ -10,6 +10,7 @@ const HUMAN_GATE = "_builtin:human_gate";
 const MARK_DONE = "_builtin:mark_done";
 const TESTS = "_builtin:run_tests";
 const ORCHESTRATOR = "_builtin:orchestrator";
+const ROUTE = "_builtin:route";
 const BUILTIN = "_builtin:";
 
 /** The kinds of decision a task can wait for (design README, "Needs you"). */
@@ -153,10 +154,13 @@ export function stepRows(task, workflow, engine = null) {
   return steps.map((step) => {
     // The engine's own records at a step (the route it took after it, a
     // move up its role's models) are not the step's work: a step is said by
-    // its own runs, and by a record only where it has none.
+    // its own runs, and by a record only where it has none. A route step's
+    // result is the route its record says it took ("Took a route"). Only
+    // its own runs are attempts.
     const atStep = runs.filter((run) => run.workflow_step === step.id);
     const own = atStep.filter((run) => run.role_id !== ORCHESTRATOR);
-    const mine = own.length ? own : atStep;
+    const attempts = own.length ? own : atStep;
+    const mine = step.role === ROUTE ? atStep : attempts;
     const last = mine[mine.length - 1] ?? null;
     const here = task.workflow_current_step === step.id;
     let result;
@@ -219,7 +223,7 @@ export function stepRows(task, workflow, engine = null) {
     let by = who.text;
     if (!by && step.role === HUMAN_GATE) by = "a user";
     if (!by && step.role.startsWith(BUILTIN)) by = FOREMAN;
-    return { id: step.id, label: humanize(step.id), result, by, byTitle: who.title, runs: attemptsOf(step, mine) };
+    return { id: step.id, label: humanize(step.id), result, by, byTitle: who.title, runs: attemptsOf(step, attempts) };
   });
 }
 

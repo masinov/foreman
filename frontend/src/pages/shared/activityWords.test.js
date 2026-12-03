@@ -200,6 +200,25 @@ describe("a step on Overview, after the engine took a route", () => {
     const [row] = stepRows({ status: "done", runs }, workflow);
     expect([row.result.word, row.by, row.runs]).toEqual(["Done in 1 min", "Developer", 1]);
   });
+
+  it("says a route step took a route, and counts its own runs as its attempts", () => {
+    const workflow = { steps: [{ id: "route", role: "_builtin:route" }] };
+    const runs = [
+      run({ id: "r1", role_id: "_builtin:route", agent_backend: "builtin", workflow_step: "route", outcome: "go", started_at: "2026-12-03T10:00:00Z", model: null }),
+      run({
+        id: "o1",
+        role_id: "_builtin:orchestrator",
+        agent_backend: "orchestrator",
+        workflow_step: "route",
+        outcome: "success",
+        outcome_detail: "No route's facts held: the default, to develop",
+        started_at: "2026-12-03T10:00:01Z",
+        model: null,
+      }),
+    ];
+    const [row] = stepRows({ status: "done", runs }, workflow);
+    expect([row.result.word, row.runs]).toEqual(["Took a route", 1]);
+  });
 });
 
 describe("a route taken by the facts of a task", () => {
