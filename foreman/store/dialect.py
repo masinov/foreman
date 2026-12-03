@@ -86,6 +86,14 @@ def address_secrets(address: str) -> list[str]:
     found = [password] if password else []
     found += [m.group(0).split("=", 1)[1] for m in _QUERY_PASSWORD.finditer(rest)]
     found += [unquote(value) for value in found]
+    # libpq ends the userinfo at the first ``@``, so a password holding one has
+    # its tail read as the host, and an error quotes that tail ("failed to
+    # resolve host 'tail@127.0.0.1'").
+    for value in list(found):
+        position = value.find("@")
+        while position >= 0:
+            found.append(value[position + 1 :])
+            position = value.find("@", position + 1)
     return sorted({value for value in found if value}, key=len, reverse=True)
 
 
