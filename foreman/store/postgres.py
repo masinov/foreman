@@ -16,9 +16,8 @@ from __future__ import annotations
 import re
 import time
 from typing import Any, Iterable, Sequence
-from urllib.parse import urlsplit, urlunsplit
 
-from .dialect import POSTGRES
+from .dialect import POSTGRES, redacted_address, scrub_secrets  # noqa: F401 - redacted_address is re-exported
 
 #: The channel a committed write rings: a doorbell, not a log. A listener that
 #: hears it reads the tables; one that was away reads them anyway (``changes.py``).
@@ -216,21 +215,6 @@ def _may_be_json(value: Any) -> bool:
     return isinstance(value, str) and "\\u" in value and value.lstrip()[:1] in ("{", "[")
 
 
-def redacted_address(address: str) -> str:
-    """The address with its password hidden, for messages and ``foreman db``."""
-
-    parts = urlsplit(address)
-    if parts.password is None:
-        return address
-    host = parts.hostname or ""
-    if ":" in host:
-        host = f"[{host}]"
-    netloc = f"{parts.username or ''}:***@{host}"
-    if parts.port:
-        netloc += f":{parts.port}"
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
-
-
 class Row(tuple):
     """A result row that reads by column name and by position, as ``sqlite3.Row``."""
 
@@ -277,31 +261,95 @@ def _register_loaders(connection: Any) -> None:
     adapters.register_loader("json", TextLoader)
 
 
+def connection_options(address: str, busy_timeout_seconds: float) -> str:
+    """The ``options`` a connection starts with: the address's own, then ours.
+
+    ``timezone=UTC`` is always ours (the loaders read UTC); ``lock_timeout`` is
+    ours unless the address names one. Anything else in the address's
+    ``options`` (``statement_timeout``, ``search_path``) is kept.
+    """
+
+    from psycopg.conninfo import conninfo_to_dict
+
+    given = (conninfo_to_dict(address).get("options") or "").strip()
+    ours = ["-c timezone=UTC"]
+    if "lock_timeout" not in given:
+        ours.append(f"-c lock_timeout={int(busy_timeout_seconds * 1000)}")
+    return " ".join(part for part in (given, *ours) if part)
+
+
 class PostgresConnection:
-    """A psycopg connection that answers the calls the store makes of ``sqlite3``."""
+    """A pooled psycopg connection that answers the calls the store makes of ``sqlite3``.
+
+    Connections come from psycopg's pool (ADR-0047 §2), checked when taken, so
+    a backend that was killed or restarted is replaced on the next call and
+    never fails it. A write transaction keeps one connection from its BEGIN
+    to its COMMIT or ROLLBACK; every other statement borrows one for its own
+    length (results are read into the cursor, so it is returned at once).
+    """
+
+    #: Connections one store may hold at once: its transaction's, and a borrowed one.
+    POOL_SIZE = 4
 
     def __init__(self, address: str, busy_timeout_seconds: float = 30.0) -> None:
         import psycopg
+        from psycopg_pool import ConnectionPool
 
-        # Autocommit, with transactions begun and ended here: a read leaves
-        # nothing open, and a write is a transaction until ``commit()``.
-        self._raw = psycopg.connect(
-            address, autocommit=True, row_factory=_row_factory, options=f"-c timezone=UTC -c lock_timeout={int(busy_timeout_seconds * 1000)}",
-        )
-        _register_loaders(self._raw)
+        try:
+            self._pool = self._open_pool(ConnectionPool, address, busy_timeout_seconds)
+        except Exception as exc:  # noqa: BLE001 - said without the password the driver may quote
+            # A malformed address makes the driver quote it ("invalid
+            # percent-encoded token: ..."), password included.
+            message = scrub_secrets(str(exc), [address])
+            raise psycopg.OperationalError(message) from None
+        # The connection holding the open write transaction, if any.
+        self._held: Any = None
         # Whether the open transaction wrote: only a write rings the doorbell.
         self._wrote = False
         # ``sqlite3``'s ``set_trace_callback``: told each statement as it runs.
         self._trace: Any = None
+
+    def _open_pool(self, pool_class: Any, address: str, busy_timeout_seconds: float) -> Any:
+        # Autocommit, with transactions begun and ended here: a read leaves
+        # nothing open, and a write is a transaction until ``commit()``.
+        pool = pool_class(
+            address,
+            min_size=1,
+            max_size=self.POOL_SIZE,
+            open=False,
+            check=pool_class.check_connection,
+            configure=_register_loaders,
+            kwargs={
+                "autocommit": True,
+                "row_factory": _row_factory,
+                "options": connection_options(address, busy_timeout_seconds),
+            },
+        )
+        try:
+            pool.open(wait=True, timeout=busy_timeout_seconds)
+        except BaseException:
+            pool.close()
+            raise
+        return pool
 
     def set_trace_callback(self, callback: Any) -> None:
         self._trace = callback
 
     @property
     def in_transaction(self) -> bool:
-        from psycopg.pq import TransactionStatus
+        return self._held is not None
 
-        return self._raw.info.transaction_status != TransactionStatus.IDLE
+    def _run(self, sql: str, params: Sequence[Any] | None = None):
+        if self._held is not None:
+            return self._held.execute(sql, params)
+        with self._pool.connection() as raw:
+            return raw.execute(sql, params)
+
+    def _release(self) -> None:
+        held, self._held = self._held, None
+        self._wrote = False
+        if held is not None:
+            self._pool.putconn(held)
 
     def execute(self, sql: str, params: Sequence[Any] | None = None):
         if params is not None:
@@ -316,7 +364,7 @@ class PostgresConnection:
             self._begin_write(POSTGRES.begin_write)
         if writes:
             self._wrote = True
-        return self._raw.execute(sql, params)
+        return self._run(sql, params)
 
     def _cleaned(self, sql: str, params: Sequence[Any]) -> tuple[Any, ...]:
         """The parameters as Postgres can hold them; JSON is cleaned only where it is JSON."""
@@ -340,14 +388,22 @@ class PostgresConnection:
         that looks like JSON and holds an escape Postgres refuses.
         """
 
+        if self._held is not None:
+            return self._describe(self._held, guarded=True)
+        with self._pool.connection() as raw:
+            return self._describe(raw, guarded=False)
+
+    @staticmethod
+    def _describe(raw: Any, *, guarded: bool) -> set[int]:
+        """Describe on ``raw``: the connection of the open transaction (``guarded``), or one borrowed."""
+
         from psycopg.pq import ExecStatus
 
-        pgconn, name = self._raw.pgconn, b"foreman_describe"
+        pgconn, name = raw.pgconn, b"foreman_describe"
         # Inside a transaction a statement that fails to prepare would abort the
         # transaction, and the statement the caller meant to run next would fail
         # with "current transaction is aborted" instead of its own error (or
         # not at all, were it fine). A savepoint takes the failure back.
-        guarded = self.in_transaction
         if guarded:
             pgconn.exec_(b"SAVEPOINT foreman_describe")
         found: set[int] = set()
@@ -373,12 +429,21 @@ class PostgresConnection:
     def _begin_write(self, sql: str):
         """Begin a write transaction holding the writers' lock; a failed wait leaves none open."""
 
+        if self._held is not None:
+            return self._held.execute(sql)
+        raw = self._pool.getconn()
         try:
-            return self._raw.execute(sql)
+            cursor = raw.execute(sql)
         except BaseException:
-            if self.in_transaction:
-                self._raw.execute("ROLLBACK")
+            try:
+                if not raw.closed:
+                    raw.execute("ROLLBACK")
+            except Exception:  # noqa: BLE001 - a broken connection is dropped by the pool
+                pass
+            self._pool.putconn(raw)
             raise
+        self._held = raw
+        return cursor
 
     def executemany(self, sql: str, seq_of_params: Iterable[Sequence[Any]]) -> None:
         for params in seq_of_params:
@@ -389,24 +454,33 @@ class PostgresConnection:
 
         if self.in_transaction:
             self.commit()
-        self._raw.execute(script)
+        self._run(script)
 
     def commit(self) -> None:
-        if self.in_transaction:
-            if self._wrote:
-                # Delivered when the transaction commits, and not if it rolls
-                # back; one notice however many writes the transaction made.
-                self._raw.execute("SELECT pg_notify(%s, '')", (CHANGE_CHANNEL,))
-            self._raw.execute("COMMIT")
+        if self._held is not None:
+            try:
+                if self._wrote:
+                    # Delivered when the transaction commits, and not if it rolls
+                    # back; one notice however many writes the transaction made.
+                    self._held.execute("SELECT pg_notify(%s, '')", (CHANGE_CHANNEL,))
+                self._held.execute("COMMIT")
+            finally:
+                self._release()
         self._wrote = False
 
     def rollback(self) -> None:
-        if self.in_transaction:
-            self._raw.execute("ROLLBACK")
+        if self._held is not None:
+            try:
+                self._held.execute("ROLLBACK")
+            except Exception:  # noqa: BLE001 - the backend is gone: its transaction went with it
+                pass
+            finally:
+                self._release()
         self._wrote = False
 
     def close(self) -> None:
-        self._raw.close()
+        self.rollback()
+        self._pool.close()
 
     def __enter__(self) -> "PostgresConnection":
         return self
@@ -439,14 +513,19 @@ class ChangeListener:
     the silence.
     """
 
+    #: The least time between two attempts to connect again.
+    RECONNECT_SECONDS = 1.0
+
     def __init__(self, address: str) -> None:
         self._address = address
         self._raw: Any = None
+        self._next_attempt = 0.0
         self._connect()
 
     def _connect(self) -> bool:
         import psycopg
 
+        self._next_attempt = time.monotonic() + self.RECONNECT_SECONDS
         try:
             raw = psycopg.connect(self._address, autocommit=True)
             raw.execute(f"LISTEN {CHANGE_CHANNEL}")
@@ -466,9 +545,10 @@ class ChangeListener:
         import psycopg
 
         if not self.listening:
-            reconnected = self._connect()
+            if time.monotonic() >= self._next_attempt:
+                self._connect()
             # Away: anything may have happened, and nothing was heard.
-            if not reconnected:
+            if not self.listening:
                 time.sleep(max(0.0, timeout))
             return None
         try:

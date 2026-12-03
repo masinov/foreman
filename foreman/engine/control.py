@@ -28,6 +28,7 @@ engine yet to send a command to.
 from __future__ import annotations
 
 import getpass
+import os
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -37,7 +38,8 @@ from typing import Callable, Sequence
 
 from ..repo.context import context_directory
 from ..domain.models import EngineCommand, EngineLockView, Project, Task
-from ..store import ForemanStore
+from ..domain.settings import DATABASE_URL_ENV
+from ..store import ForemanStore, database_handoff
 
 __all__ = [
     "EngineStateView",
@@ -48,6 +50,7 @@ __all__ = [
     "describe_engine",
     "running_task",
     "serve_command",
+    "serve_environment",
     "serve_log_path",
     "spawn_serve",
 ]
@@ -160,10 +163,11 @@ class ServeSpawn:
     log_path: str
 
 
-#: A spawner takes the argv of a ``foreman serve`` and the log file it should
-#: write to, and returns the started process. Injected so callers (and tests)
+#: A spawner takes the argv of a ``foreman serve``, the log file it should
+#: write to and, when the process needs more than it inherits, its environment
+#: (``env=``); it returns the started process. Injected so callers (and tests)
 #: can substitute a recorder for a real fork.
-ServeSpawner = Callable[[Sequence[str], Path], ServeSpawn]
+ServeSpawner = Callable[..., ServeSpawn]
 
 
 def serve_log_path(project: Project) -> Path:
@@ -178,13 +182,31 @@ def serve_log_path(project: Project) -> Path:
 
 
 def serve_command(project_id: str, db_path: str) -> tuple[str, ...]:
-    """Argv for a resident engine on one project, using this interpreter's CLI."""
+    """Argv for a resident engine on one project, using this interpreter's CLI.
+
+    A Postgres address is not in it: an argument shows in ``ps`` to every user
+    of the machine, and the address holds the server's password. It goes in the
+    process's environment (:func:`serve_environment`), which ``foreman serve``
+    reads when it is given no ``--db``.
+    """
 
     foreman_bin = str(Path(sys.executable).parent / "foreman")
-    return (foreman_bin, "serve", project_id, "--db", db_path)
+    argument, _ = database_handoff(db_path, DATABASE_URL_ENV)
+    if argument is None:
+        return (foreman_bin, "serve", project_id)
+    return (foreman_bin, "serve", project_id, "--db", argument)
 
 
-def spawn_serve(command: Sequence[str], log_path: Path) -> ServeSpawn:
+def serve_environment(db_path: str) -> dict[str, str] | None:
+    """The environment a spawned engine needs beyond its parent's, or ``None``."""
+
+    _, environment = database_handoff(db_path, DATABASE_URL_ENV)
+    return environment or None
+
+
+def spawn_serve(
+    command: Sequence[str], log_path: Path, *, env: dict[str, str] | None = None
+) -> ServeSpawn:
     """Start a detached ``foreman serve``, appending its output to ``log_path``.
 
     Detached deliberately: the engine outlives the dashboard request that
@@ -202,5 +224,6 @@ def spawn_serve(command: Sequence[str], log_path: Path) -> ServeSpawn:
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
             start_new_session=True,
+            env={**os.environ, **env} if env else None,
         )
     return ServeSpawn(pid=process.pid, command=tuple(command), log_path=str(log_path))

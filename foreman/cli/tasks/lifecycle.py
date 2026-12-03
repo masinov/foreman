@@ -11,7 +11,7 @@ from ...domain.models import Task
 from ...mutations import MutationError
 from ...repo.frozen import branch_head, judge_touched
 from ...repo.git import GitError
-from ...store import ForemanStore
+from ...store import ForemanStore, redacted_address
 from ..common import (
     format_step_visits,
     cli_mutations,
@@ -42,7 +42,7 @@ def handle_task_block(args: argparse.Namespace) -> int:
 
     print_lines(
         "Blocked task",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"Status: {task.status}",
         f"Reason: {task.blocked_reason}",
@@ -73,7 +73,7 @@ def handle_task_unblock(args: argparse.Namespace) -> int:
 
     print_lines(
         "Unblocked task",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"Status: {task.status}",
         (
@@ -110,7 +110,7 @@ def handle_task_accept_frozen(args: argparse.Namespace) -> int:
 
     print_lines(
         "Accepted the change to frozen files",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task: {accepted.id} | {accepted.title}",
         f"Frozen at: {accepted.frozen.commit[:7]}",
         (
@@ -175,7 +175,7 @@ def handle_task_answer(args: argparse.Namespace) -> int:
 
     print_lines(
         "Answered task",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"Answer: {answer_words(result.answer)}",
         f"Answered by: {result.answer['answered_by']} at {result.answer['answered_at']}",
@@ -206,7 +206,7 @@ def handle_task_accept(args: argparse.Namespace) -> int:
 
     print_lines(
         "Accepted task",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"Status: {task.status}",
     )
@@ -238,7 +238,7 @@ def handle_task_done(args: argparse.Namespace) -> int:
 
     print_lines(
         "Marked task done",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"Status: {task.status}",
         f"Reason: {reason}",
@@ -267,7 +267,7 @@ def handle_task_reopen(args: argparse.Namespace) -> int:
 
     print_lines(
         "Reopened task",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"Status: {task.status}",
     )
@@ -298,7 +298,7 @@ def handle_task_cancel(args: argparse.Namespace) -> int:
 
     print_lines(
         "Cancelled task",
-        f"Database: {db_path}",
+        f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"Status: {task.status}",
         f"Completed at: {task.completed_at}",

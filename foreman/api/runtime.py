@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from .app import create_dashboard_app
 from .assets import normalize_frontend_dev_url, prepare_dashboard_assets
 from .guard import trusted_hosts_for_bind
-from ..store import ForemanStore
+from ..store import ForemanStore, redacted_address
 
 
 DEFAULT_DASHBOARD_HOST = "localhost"
@@ -134,7 +134,7 @@ def run_dashboard_server(
     else:
         print(f"Foreman dashboard backend running at http://{host}:{port}")
         print(f"Frontend dev server: {frontend_dev_url}/dashboard")
-    print(f"Database: {db_path}")
+    print(f"Database: {redacted_address(str(db_path))}")
     print("Access token: required" if security.auth_token else "Access token: none (loopback only)")
     for notice in security.notices:
         print(notice)
