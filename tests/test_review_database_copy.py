@@ -24,6 +24,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+from sqlite_reasons import SQLITE_STORE
 
 from foreman.domain.models import Event, NotificationDestination, Project, Sprint, Task
 from foreman.engine.agent_step import AgentStepRunner
@@ -792,6 +793,7 @@ def test_a_copy_follows_the_stores_search_path(store: ForemanStore, tmp_path: Pa
         connection.executescript("DROP SCHEMA public; ALTER SCHEMA elsewhere RENAME TO public")
 
 
+@pytest.mark.sqlite_only(SQLITE_STORE)
 def test_a_sqlite_review_never_touches_docker(tmp_path: Path) -> None:
     """Stale Postgres leftovers and no Docker must not fail a review whose store is SQLite."""
 

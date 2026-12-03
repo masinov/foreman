@@ -93,6 +93,14 @@ class PostgresTestServer:
         )
         return name, address_of(self.admin, name)
 
+    def is_superuser(self) -> bool:
+        """Whether the server's login may make roles and end other roles' sessions (a review step's own login may not)."""
+
+        row = self._admin._connection.execute(
+            "SELECT rolsuper FROM pg_roles WHERE rolname = current_user"
+        ).fetchone()
+        return bool(row and row[0])
+
     def new_login(self, database: str) -> tuple[str, str]:
         """A login of its own on ``database``: (address, its password).
 

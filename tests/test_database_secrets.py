@@ -257,7 +257,7 @@ def _role_exists(address: str, role: str) -> bool:
         return store._connection.execute("SELECT 1 FROM pg_roles WHERE rolname = ?", (role,)).fetchone() is not None
 
 
-def test_a_session_role_that_planted_objects_is_still_dropped_and_cannot_create_in_public(served_address):
+def test_a_session_role_that_planted_objects_is_still_dropped_and_cannot_create_in_public(superuser_server, served_address):
     from foreman.store.dialect import address_for_database
 
     login = make_session_login(served_address)
@@ -301,7 +301,7 @@ def _connect(address: str):
     return closing(PostgresConnection(address))
 
 
-def test_an_expired_session_role_left_by_a_crash_is_swept_at_the_next_start(served_address):
+def test_an_expired_session_role_left_by_a_crash_is_swept_at_the_next_start(superuser_server, served_address):
     with ForemanStore(served_address) as store:
         role = "foreman_session_deadbeef0001"
         store._connection.execute(f"CREATE ROLE \"{role}\" LOGIN PASSWORD 'x' VALID UNTIL '2020-01-01 00:00:00+00'")

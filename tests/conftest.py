@@ -140,6 +140,15 @@ def postgres_server():
 
 
 @pytest.fixture
+def superuser_server(postgres_server):
+    """The server, skipping where its login is not a superuser: roles and sessions of others are not its to make or end."""
+
+    if not postgres_server.is_superuser():
+        pytest.skip("the test server's login is not a superuser (it cannot make or end roles)")
+    return postgres_server
+
+
+@pytest.fixture
 def served_address(postgres_server):
     name, address = postgres_server.new_database(migrated=True)
     yield address
@@ -147,9 +156,10 @@ def served_address(postgres_server):
 
 
 @pytest.fixture
-def served_login(postgres_server):
+def served_login(superuser_server):
     """(address, password): a login of its own, with a password found nowhere else in any output."""
 
+    postgres_server = superuser_server
     name, _address = postgres_server.new_database(migrated=True)
     address, password = postgres_server.new_login(name)
     yield address, password

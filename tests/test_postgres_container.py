@@ -1,8 +1,9 @@
 """The Postgres container an agent's steps test against (the owner's decision, 2026-12-03).
 
 These start real containers, so they run where a container runtime and the image
-are present (a developer's machine) and are skipped otherwise: never in CI, whose
-Postgres is a service of its own. The sandbox case also needs ``bwrap``. Each uses
+are present (a developer's machine) and are skipped otherwise. In CI (``CI`` set)
+they are never skipped: the workflow pulls the image, and a runner without a runtime
+fails them rather than hiding them (FOR-F90). The sandbox case also needs ``bwrap``. Each uses
 a state directory of its own, never the operator's.
 """
 
@@ -33,8 +34,6 @@ from foreman.store.postgres_container import (
 
 
 def _runtime_with_the_image() -> str | None:
-    if os.environ.get("CI"):
-        return None
     try:
         runtime = container_runtime()
     except PostgresContainerError:
@@ -46,8 +45,9 @@ def _runtime_with_the_image() -> str | None:
 
 
 RUNTIME = _runtime_with_the_image()
+IN_CI = bool(os.environ.get("CI"))
 needs_a_container = pytest.mark.skipif(
-    RUNTIME is None, reason=f"no container runtime with the image {IMAGE} (never in CI)"
+    RUNTIME is None and not IN_CI, reason=f"no container runtime with the image {IMAGE}"
 )
 
 
