@@ -6,7 +6,7 @@ Usage, from a checkout with its own virtualenv (the sandbox has one):
 
 It builds the frontend, copies Foreman's database into a copy of its own
 (a SQLite file in ``.review/``, or on Postgres a database and a role made for
-the review and dropped when the script ends), serves this checkout's dashboard
+the review in a Postgres container Foreman starts, removed when the script ends), serves this checkout's dashboard
 from that copy on a free port on localhost, and writes ``.review/<page>-1440.png`` and
 ``.review/<page>-390.png`` for each path. The live database and the live
 dashboard are never touched. Needs the ``e2e`` extra (Playwright) and a
@@ -79,8 +79,8 @@ def preview_database(source: str, out: Path, *, given_by_review: bool):
     A SQLite file is copied to ``out/review.db``. A Postgres address a review
     sandbox was given (``.review/live.url``) is already a database of its own,
     made for the review: it is used as it is. Any other address is the
-    server's: a database and role of its own are made from it, and dropped by
-    ``drop`` when the script ends.
+    server's: its rows are copied into a database and role of their own in a
+    container Foreman starts, removed by ``drop`` when the script ends.
     """
 
     if is_database_address(source):
@@ -89,7 +89,7 @@ def preview_database(source: str, out: Path, *, given_by_review: bool):
         with ForemanStore(source) as store:
             copy = make_review_copy(store, None, out)
         if copy is None:
-            return None, None, "Could not make a copy of the Postgres database (does its role create databases and roles?)."
+            return None, None, "Could not make a copy of the Postgres database: see .review/copy-failed.txt (it needs docker or podman, and the image postgres:13-alpine)."
         return copy.location, copy.drop, None
     target = out / "review.db"
     backup_database(Path(source), target)

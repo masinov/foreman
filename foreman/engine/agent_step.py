@@ -383,7 +383,7 @@ class AgentStepRunner:
                         model=model,
                         event_recorder=event_recorder,
                         working_dir=box.path,
-                        sandbox=box.policy,
+                        sandbox=_with_socket_dir(box.policy, copy.socket_dir if copy else None),
                         fallback_prompt=fallback_prompt,
                     )
                 finally:
@@ -438,7 +438,13 @@ class AgentStepRunner:
         store = getattr(self.records, "store", None)
         if store is None:
             return None
-        return make_review_copy(store, project_id, sandbox_path / REVIEW_COPY_DIRECTORY)
+        # One an engine that died left behind goes first; a Postgres copy is made
+        # in a container of its own, that its drop removes.
+        self.sweep_stale_postgres()
+        return make_review_copy(
+            store, project_id, sandbox_path / REVIEW_COPY_DIRECTORY,
+            container_factory=self.postgres_container_factory,
+        )
 
     def _execute_in(
         self,
@@ -705,6 +711,14 @@ def _with_test_postgres(sandbox: SandboxPolicy | None) -> SandboxPolicy | None:
         allow_unix_sockets=True,
         read_paths=(*sandbox.read_paths, given[1]),
     )
+
+
+def _with_socket_dir(sandbox: SandboxPolicy | None, socket_dir: Path | None) -> SandboxPolicy | None:
+    """A review sandbox's policy able to read a copy's socket directory (the sandbox has no network)."""
+
+    if sandbox is None or socket_dir is None:
+        return sandbox
+    return replace(sandbox, allow_unix_sockets=True, read_paths=(*sandbox.read_paths, socket_dir))
 
 
 def _disallowed_tools(role: RoleDefinition) -> tuple[str, ...]:

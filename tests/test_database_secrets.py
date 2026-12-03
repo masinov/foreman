@@ -22,7 +22,6 @@ from foreman.runner.base import PreflightError
 from foreman.runner.env import agent_environment, resolve_env
 from foreman.store import ForemanStore, redact_text, redacted_address, scrub_secrets
 from foreman.store.dialect import address_secrets, handed_out_address
-from foreman.store.review_copy import _with_login
 from foreman.store.session_login import lacks_session_database, make_session_login, sweep_session_roles
 
 PW = "Zq9Vx7Lm"
@@ -88,7 +87,6 @@ def test_the_address_given_to_an_agent_carries_only_its_own_login(live):
     assert parts.path == "/copy"
     for leaked in ("AdminPw1", "Other2", "sneaky", "admin", "passfile", "dbname", "me%40corp"):
         assert leaked not in handed
-    assert _with_login(live, "foreman_session_x", "its-own-pw", "copy") == handed
     # The server and the other options stay.
     assert ("sslmode=require" in handed) == ("sslmode=require" in live)
 

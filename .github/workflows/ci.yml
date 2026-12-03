@@ -50,6 +50,11 @@ jobs:
           # which needs setuptools in the environment (absent from 3.12 venvs).
           ./venv/bin/pip install setuptools wheel
           ./venv/bin/pip install -e ".[dev]"
+      - name: Pull the Postgres image of Foreman's own container
+        # A review's copy of the database is made in a container Foreman starts
+        # (foreman/store/postgres_container.py); its tests run here, and fail
+        # rather than skip where there is no runtime (FOR-F22).
+        run: docker pull postgres:13-alpine
       - uses: actions/setup-node@v4
         with:
           node-version: 22
