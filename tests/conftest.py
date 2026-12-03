@@ -127,6 +127,23 @@ def postgres_server():
     server.close()
 
 
+@pytest.fixture
+def served_address(postgres_server):
+    name, address = postgres_server.new_database(migrated=True)
+    yield address
+    postgres_server.drop(name)
+
+
+@pytest.fixture
+def served_login(postgres_server):
+    """(address, password): a login of its own, with a password found nowhere else in any output."""
+
+    name, _address = postgres_server.new_database(migrated=True)
+    address, password = postgres_server.new_login(name)
+    yield address, password
+    postgres_server.drop(name)
+
+
 @pytest.fixture(params=ENGINES)
 def engine(request: pytest.FixtureRequest) -> str:
     """The engine this case runs on; the Postgres case is skipped where there is none."""

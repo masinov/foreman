@@ -18,7 +18,7 @@ from foreman.data import ROLES_DIR
 from foreman.definitions.layers import save_role
 from foreman.definitions.roles import load_roles
 from foreman.runner.discovery import describe_runners
-from foreman.store import ForemanStore
+from foreman.store import ForemanStore, database_display
 
 BASE = "/api/v1"
 
@@ -56,7 +56,7 @@ class SessionAndMachineTests(AccessApiCase):
 
     def test_machine_reports_database_version_and_address(self) -> None:
         body = self.call("GET", "/machine").json()
-        self.assertEqual(body["database_path"], self.db_path)
+        self.assertEqual(body["database_path"], database_display(self.db_path))
         self.assertEqual(body["version"], __version__)
         self.assertEqual(body["address"], "http://localhost:8123")
 

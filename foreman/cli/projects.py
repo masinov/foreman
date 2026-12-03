@@ -172,7 +172,7 @@ def handle_projects(args: argparse.Namespace) -> int:
         ]})
         return 0
 
-    lines = ["Projects", f"Database: {listing['database']}"]
+    lines = ["Projects", f"Database: {redacted_address(str(listing['database']))}"]
     if not listing["projects"]:
         lines.extend(
             [
@@ -212,7 +212,7 @@ def handle_project(args: argparse.Namespace) -> int:
     active = project["active_sprint"]
     lines = [
         "Project",
-        f"Database: {project['database']}",
+        f"Database: {redacted_address(str(project['database']))}",
         f"Project: {project['id']} | {project['name']}",
         f"Repo: {project['repo_path']}",
         f"Spec: {project['spec_path'] or 'n/a'}",

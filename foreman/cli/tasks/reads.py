@@ -11,7 +11,7 @@ from ...domain.findings import STATE_WORDS
 from ...domain.rests_on import DocumentRef
 from ...services import Services
 from ...services.errors import NotFoundError
-from ...store import ForemanStore
+from ...store import ForemanStore, redacted_address
 from ..common import (
     read_or_print,
     BLOCKED_KIND_HINTS,
@@ -66,7 +66,7 @@ def handle_task_show(args: argparse.Namespace) -> int:
 
     lines = [
         "Task",
-        f"Database: {history['database']}",
+        f"Database: {redacted_address(str(history['database']))}",
         f"Task: {task['id']} | {task['title']}",
         f"Project: {history['project']['id']} | {history['project']['name'] or 'unknown'}",
         f"Sprint: {history['sprint']['id']} | {history['sprint']['title'] or 'unknown'}",
@@ -207,7 +207,7 @@ def handle_task_list(args: argparse.Namespace) -> int:
 
     lines = [
         "Tasks",
-        f"Database: {listing['database']}",
+        f"Database: {redacted_address(str(listing['database']))}",
         f"Project: {listing['project_id']} | {listing['project_name']}",
     ]
     if not listing["tasks"]:

@@ -37,7 +37,7 @@ from typing import Any
 
 from .proposals import MANAGER_SESSION_ENV, MANAGER_TURN_ENV, OPERATION_KINDS, Proposals
 from ..store import DATABASE_ERRORS
-from ..store.session_login import session_database
+from ..store.session_login import lacks_session_database, session_database
 from ..store.meta import REPLY_IN_PROGRESS, REPLY_INTERRUPTED
 from ..runner.env import agent_environment
 
@@ -591,6 +591,19 @@ def manager_session_env(project_id: str, turn_id: str, db_path: str | None) -> d
     return env
 
 
+#: Said when the database server would not make the manager a login of its own.
+NO_SESSION_LOGIN = (
+    "The manager cannot work on this database: Foreman's login on the Postgres server "
+    "cannot create roles (it needs CREATEROLE), so the manager's session has no login of its own, "
+    "and it is never given Foreman's. Grant CREATEROLE to Foreman's login, or ask on the machine "
+    "that runs the dashboard."
+)
+
+
+async def _no_database_events():
+    yield {"type": "error", "message": NO_SESSION_LOGIN}
+
+
 async def process_message(
     project_id: str,
     message: str,
@@ -689,6 +702,9 @@ async def process_message(
         session_database, getattr(store, "location", None)
     )
     session_env = manager_session_env(project_id, user_turn_id, session_location)
+    # A server that would not make the session a login leaves it no database:
+    # it is told so, and never falls back to a file it may find (FOR-F56, F63).
+    no_database = lacks_session_database(getattr(store, "location", None), session_location)
     announced: set[str] = set()
 
     saved_at = 0.0
@@ -721,13 +737,17 @@ async def process_message(
         return fresh
 
     try:
-        async for event in _run_claude(
-            session_id,
-            prompt,
-            repo_path=project.repo_path,
-            executable=executable,
-            model=model,
-            env=session_env,
+        async for event in (
+            _no_database_events()
+            if no_database
+            else _run_claude(
+                session_id,
+                prompt,
+                repo_path=project.repo_path,
+                executable=executable,
+                model=model,
+                env=session_env,
+            )
         ):
             etype = event["type"]
             if etype == "text_delta":

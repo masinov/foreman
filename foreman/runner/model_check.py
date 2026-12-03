@@ -19,6 +19,8 @@ import os
 import shutil
 import subprocess
 
+from ..domain.childenv import child_environment
+
 #: Set to ``off`` to save a role without asking (a machine with no network).
 SWITCH = "FOREMAN_MODEL_CHECK"
 _TIMEOUT_SECONDS = 90
@@ -46,7 +48,7 @@ def check_model(backend: str, model: str) -> str | None:
             check=False,
             stdin=subprocess.DEVNULL,
             # One question with no tools; the operator's memory has no place in it.
-            env={**os.environ, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+            env={**child_environment(), "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
         )
         answer = json.loads(done.stdout)
     except (OSError, subprocess.TimeoutExpired, ValueError):

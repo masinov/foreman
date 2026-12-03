@@ -22,6 +22,7 @@ holds a credential, a destination, a conversation or a lease
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
@@ -236,8 +237,11 @@ def _postgres_copy(
             target_connection.commit()
         finally:
             target_connection.close()
-        target.write_text(copy.location + "\n", encoding="utf-8")
-        target.chmod(0o600)
+        # Created 0600: the address holds the copy's password.
+        target.unlink(missing_ok=True)
+        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(copy.location + "\n")
     except BaseException as error:  # noqa: BLE001 - nothing is left of this copy, a shutdown included
         copy.drop()
         if not isinstance(error, Exception):
