@@ -682,7 +682,7 @@ async def process_message(
     tool_uses: list[dict[str, Any]] = []
     interrupted = False
     new_session_id = session_id
-    session_env = manager_session_env(project_id, user_turn_id, getattr(store, "db_path", None))
+    session_env = manager_session_env(project_id, user_turn_id, getattr(store, "location", None))
     announced: set[str] = set()
 
     saved_at = 0.0

@@ -47,7 +47,7 @@ class TaskBlockApiTests(unittest.TestCase):
                 title=f"Task {task_id}",
                 status=status,
                 task_type="feature",
-                created_at="2026-11-12T09:00:00+00:00",
+                created_at="2026-11-12T09:00:00Z",
                 **fields,
             )
         )
@@ -89,7 +89,7 @@ class TaskBlockApiTests(unittest.TestCase):
         self.assertEqual(payload["status"], "blocked")
         self.assertEqual(payload["blocked_reason"], "Waiting for the API key.")
         self.assertEqual(payload["blocked_kind"], "engine")
-        self.assertEqual(payload["created_at"], "2026-11-12T09:00:00+00:00")
+        self.assertEqual(payload["created_at"], "2026-11-12T09:00:00Z")
         self.assertIn("human.task_blocked", self._event_types("t1"))
 
     def test_block_needs_a_reason(self) -> None:
@@ -151,7 +151,7 @@ class TaskBlockApiTests(unittest.TestCase):
         self.assertEqual(self._stored("t2").status, "cancelled")
 
     def test_reopen_returns_a_finished_task_to_the_queue(self) -> None:
-        self._task("t1", "done", completed_at="2026-11-12T10:00:00+00:00")
+        self._task("t1", "done", completed_at="2026-11-12T10:00:00Z")
         self._task("t2", "todo")
 
         reopened = self._post("/api/v1/tasks/t1/reopen")

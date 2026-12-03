@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import sqlite3
 import tempfile
+import time
 import unittest
 
 from foreman.domain.models import Event, Project, Run, Sprint, Task, utc_now_text
@@ -395,7 +396,7 @@ class ForemanStoreTests(unittest.TestCase):
             task_id=blocked_task.id,
             project_id=project.id,
             event_type="signal.blocker",
-            timestamp="2026-03-01T12:00:00.000000Z",
+            timestamp="2026-03-01T12:00:00Z",
             payload={"message": "Waiting on approval"},
         )
         in_progress_event = Event(
@@ -404,7 +405,7 @@ class ForemanStoreTests(unittest.TestCase):
             task_id=in_progress_task.id,
             project_id=project.id,
             event_type="agent.message",
-            timestamp="2026-03-01T12:05:00.000000Z",
+            timestamp="2026-03-01T12:05:00Z",
             payload={"text": "Still running"},
         )
         old_done_event = Event(
@@ -413,7 +414,7 @@ class ForemanStoreTests(unittest.TestCase):
             task_id=done_task.id,
             project_id=project.id,
             event_type="signal.completion",
-            timestamp="2026-03-01T12:10:00.000000Z",
+            timestamp="2026-03-01T12:10:00Z",
             payload={"summary": "Old completion"},
         )
         fresh_done_event = Event(
@@ -422,7 +423,7 @@ class ForemanStoreTests(unittest.TestCase):
             task_id=done_task.id,
             project_id=project.id,
             event_type="engine.merge",
-            timestamp="2026-03-30T12:10:00.000000Z",
+            timestamp="2026-03-30T12:10:00Z",
             payload={"branch": "feat/example", "target": "main"},
         )
         other_project_event = Event(
@@ -431,7 +432,7 @@ class ForemanStoreTests(unittest.TestCase):
             task_id=other_task.id,
             project_id=other_project.id,
             event_type="signal.completion",
-            timestamp="2026-03-01T12:15:00.000000Z",
+            timestamp="2026-03-01T12:15:00Z",
             payload={"summary": "Keep the other project intact"},
         )
 
@@ -457,7 +458,7 @@ class ForemanStoreTests(unittest.TestCase):
 
             pruned_count = store.prune_old_events(
                 project_id=project.id,
-                older_than="2026-03-24T12:00:00.000000Z",
+                older_than="2026-03-24T12:00:00Z",
             )
 
             self.assertEqual(pruned_count, 1)
@@ -938,16 +939,16 @@ class ForemanStoreTests(unittest.TestCase):
             name="Foreman",
             repo_path="/work/foreman",
             workflow_id="development",
-            created_at="2026-03-30T12:00:00.000000Z",
-            updated_at="2026-03-30T12:00:00.000000Z",
+            created_at="2026-03-30T12:00:00Z",
+            updated_at="2026-03-30T12:00:00Z",
         )
         sprint = Sprint(
             id="sprint-1",
             project_id=project.id,
             title="Ordering",
             status="active",
-            created_at="2026-03-30T12:01:00.000000Z",
-            started_at="2026-03-30T12:01:00.000000Z",
+            created_at="2026-03-30T12:01:00Z",
+            started_at="2026-03-30T12:01:00Z",
         )
         task = Task(
             id="task-1",
@@ -955,7 +956,7 @@ class ForemanStoreTests(unittest.TestCase):
             project_id=project.id,
             title="Preserve run ordering",
             status="in_progress",
-            created_at="2026-03-30T12:02:00.000000Z",
+            created_at="2026-03-30T12:02:00Z",
         )
         first_run = Run(
             id="run-a",
@@ -966,7 +967,7 @@ class ForemanStoreTests(unittest.TestCase):
             agent_backend="codex",
             status="completed",
             outcome="done",
-            created_at="2026-03-30T12:03:00.000000Z",
+            created_at="2026-03-30T12:03:00Z",
         )
         second_run = Run(
             id="run-z",
@@ -977,7 +978,7 @@ class ForemanStoreTests(unittest.TestCase):
             agent_backend="codex",
             status="completed",
             outcome="approve",
-            created_at="2026-03-30T12:03:00.000000Z",
+            created_at="2026-03-30T12:03:00Z",
         )
         first_event = Event(
             id="event-z",
@@ -985,7 +986,7 @@ class ForemanStoreTests(unittest.TestCase):
             task_id=task.id,
             project_id=project.id,
             event_type="workflow.step_started",
-            timestamp="2026-03-30T12:04:00.000000Z",
+            timestamp="2026-03-30T12:04:00Z",
             payload={"step": "develop"},
         )
         second_event = Event(
@@ -994,7 +995,7 @@ class ForemanStoreTests(unittest.TestCase):
             task_id=task.id,
             project_id=project.id,
             event_type="workflow.step_completed",
-            timestamp="2026-03-30T12:04:00.000000Z",
+            timestamp="2026-03-30T12:04:00Z",
             payload={"step": "review"},
         )
 
@@ -1029,7 +1030,12 @@ class ForemanStoreTests(unittest.TestCase):
                         workflow_id="development",
                     )
                 )
+            # SQLite sees the commit at once; Postgres's notice takes a moment to arrive.
+            deadline = time.monotonic() + 2.0
             after = reader.data_version()
+            while after == before and time.monotonic() < deadline:
+                time.sleep(0.02)
+                after = reader.data_version()
             self.assertNotEqual(before, after)
             # Stable when nothing new commits.
             self.assertEqual(after, reader.data_version())

@@ -14,6 +14,11 @@ _COLUMNS = (
     "leaves_json, names_json, state, created_at, decided_by, decided_at, outcome_json"
 )
 
+#: A saved proposal replaces the one with its id: every column but the id.
+_UPDATES = ", ".join(
+    f"{column} = excluded.{column}" for column in _COLUMNS.split(", ") if column != "id"
+)
+
 
 def _row_to_proposal(row: sqlite3.Row) -> Proposal:
     return Proposal(
@@ -59,8 +64,9 @@ class ProposalStore(StoreBase):
 
         def _write(connection: sqlite3.Connection) -> None:
             connection.execute(
-                f"INSERT OR REPLACE INTO proposals ({_COLUMNS}) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                f"INSERT INTO proposals ({_COLUMNS}) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                f"ON CONFLICT (id) DO UPDATE SET {_UPDATES}",
                 values,
             )
 

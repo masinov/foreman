@@ -18,7 +18,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from ..domain.models import Project, Sprint, Task
+from ..domain.models import Project, Sprint, Task, same_instant
 from ..domain.settings import SettingsError, settings_of
 from ..history.records import RunRecords
 from ..notifications.delivery import NotificationDispatcher
@@ -162,7 +162,7 @@ class SprintCheckpoints:
         """The checkpoint made for this completion, if there is one."""
 
         for event in reversed(self.store.list_sprint_events(sprint.id, event_types=["engine.checkpoint"])):
-            if event.payload.get("sprint_id") == sprint.id and event.payload.get("completed_at") == sprint.completed_at:
+            if event.payload.get("sprint_id") == sprint.id and same_instant(event.payload.get("completed_at"), sprint.completed_at):
                 return Checkpoint(
                     tag=event.payload.get("tag"),
                     sha=event.payload.get("sha"),

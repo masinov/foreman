@@ -487,7 +487,7 @@ class HoldsApiTests(_Store):
         super().setUp()
         from foreman.api.app import create_dashboard_app
 
-        self.app = create_dashboard_app(str(self.store.db_path), auth_token=None)
+        self.app = create_dashboard_app(self.store.location, auth_token=None)
         self.sprint("s1")
         self.task("t1", "s1")
         self.task("t2", "s1")
@@ -640,7 +640,7 @@ class HoldsCliTests(_Store):
         from test_cli import cli_argv, cli_env
 
         return subprocess.run(
-            cli_argv(*args, "--db", str(self.store.db_path)),
+            cli_argv(*args, "--db", self.store.location),
             env=cli_env(), capture_output=True, text=True, check=False,
         )
 

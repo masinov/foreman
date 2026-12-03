@@ -152,7 +152,7 @@ class EngineService(Service):
         """Start a detached ``foreman serve`` for a project with no engine."""
 
         log_path = serve_log_path(project)
-        command = serve_command(project.id, self.store.db_path)
+        command = serve_command(project.id, self.store.location)
         try:
             spawn = self._spawn_serve(command, log_path)
         except OSError as exc:

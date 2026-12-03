@@ -90,7 +90,7 @@ class CollectingUnderFailuresAndShutdowns(StoreCase):
         original = Mutations.record_review_collection_failed
 
         def raced(self_, project, task_key, error, **kwargs):
-            with ForemanStore(self_.store.db_path) as other:
+            with ForemanStore(self_.store.location) as other:
                 ReviewFindings(other, RunRecords(other, NotificationDispatcher(other))).retry(
                     project, task_key, Mutations(other, via="cli", actor="ada", role="human"))
             return original(self_, project, task_key, error, **kwargs)

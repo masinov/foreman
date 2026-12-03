@@ -206,6 +206,17 @@ class StoreBase:
         if self.db_path != ":memory:":
             self._configure_file_database()
 
+    @property
+    def location(self) -> str:
+        """What another connection opens to reach this database: a path, or the full address.
+
+        ``db_path`` is for showing: on Postgres it hides the password. A process
+        started to use the same database (a resident engine, a manager's
+        session) is given this.
+        """
+
+        return self._address or self.db_path
+
     def _configure_file_database(self) -> None:
         """Configure a file-backed database for multi-process sharing.
 

@@ -16,6 +16,7 @@ Only the store's own seam opens Postgres (nothing here imports psycopg).
 
 from __future__ import annotations
 
+import hashlib
 import os
 import uuid
 from urllib.parse import urlsplit, urlunsplit
@@ -108,3 +109,100 @@ def connect_server() -> PostgresTestServer | None:
 
 class _Unreachable(Exception):
     pass
+
+
+# --- A store opened on a path opens a database of its own (FOREMAN_TEST_ENGINE=postgresql) ---
+#
+# The whole suite runs on Postgres by making the stores the tests open on a
+# path, in this process and in the ``foreman`` commands the tests start, open a
+# Postgres database instead: one for each distinct path, named from the path so
+# that every process that opens the same path opens the same database. It is
+# created empty, as a new file is, and dropped when the pytest session ends.
+
+ENGINE_ENV = "FOREMAN_TEST_ENGINE"
+SESSION_ENV = "FOREMAN_TEST_REDIRECT_SESSION"
+REDIRECT_PREFIX = "ftr_"
+
+
+def database_name_for(path: str, session: str) -> str:
+    digest = hashlib.sha1(os.path.realpath(path).encode()).hexdigest()[:16]
+    return f"{REDIRECT_PREFIX}{session}_{digest}"
+
+
+class PathRedirect:
+    """Opens (creating it when new) the Postgres database a path stands for."""
+
+    def __init__(self, admin: str, session: str) -> None:
+        self.admin = admin
+        self.session = session
+        self._admin: ForemanStore | None = None
+        self._known: set[str] = set()
+
+    def _connection(self):
+        if self._admin is None:
+            self._admin = ForemanStore(self.admin)
+        return self._admin._connection
+
+    def address_for(self, path: str) -> str:
+        name = database_name_for(path, self.session)
+        if name not in self._known:
+            connection = self._connection()
+            row = connection.execute(
+                "SELECT 1 FROM pg_database WHERE datname = ?", (name,)
+            ).fetchone()
+            if row is None:
+                try:
+                    connection.execute(
+                        f'CREATE DATABASE "{name}" TEMPLATE template0 '
+                        "ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'"
+                    )
+                except Exception:  # noqa: BLE001 - another process made it first
+                    pass
+            self._known.add(name)
+        return address_of(self.admin, name)
+
+    def drop_all(self) -> None:
+        connection = self._connection()
+        rows = connection.execute(
+            "SELECT datname FROM pg_database WHERE datname LIKE ?",
+            (f"{REDIRECT_PREFIX}{self.session}_%",),
+        ).fetchall()
+        for row in rows:
+            connection.execute(f'DROP DATABASE IF EXISTS "{row["datname"]}" WITH (FORCE)')
+        if self._admin is not None:
+            self._admin.close()
+            self._admin = None
+
+
+def install_path_redirect(redirect: PathRedirect):
+    """Make ``StoreBase(path)`` open the path's database; returns the function that undoes it."""
+
+    from foreman.store.base import StoreBase
+    from foreman.store.dialect import is_database_address
+
+    original = StoreBase.__init__
+
+    def opened_on_postgres(self, db_path, *args, **kwargs):
+        text = str(db_path)
+        if not is_database_address(text):
+            if text == ":memory:":
+                # Never shared: a database of its own, named once.
+                text = f"memory-{uuid.uuid4().hex}"
+            db_path = redirect.address_for(text)
+        original(self, db_path, *args, **kwargs)
+
+    StoreBase.__init__ = opened_on_postgres  # type: ignore[method-assign]
+
+    def undo() -> None:
+        StoreBase.__init__ = original  # type: ignore[method-assign]
+
+    return undo
+
+
+def install_from_environment() -> None:
+    """Called in a command the suite started: redirect as the suite does, from its environment."""
+
+    admin, session = admin_address(), os.environ.get(SESSION_ENV)
+    if os.environ.get(ENGINE_ENV, "").strip().lower() != "postgresql" or not admin or not session:
+        return
+    install_path_redirect(PathRedirect(admin, session))

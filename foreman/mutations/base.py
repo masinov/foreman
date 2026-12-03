@@ -134,7 +134,7 @@ class MutationBase:
             raise MutationError(str(exc)) from exc
         refused = [name for name in unknown_labels(labels, known) if name not in already]
         if refused:
-            named = ", ".join(known) if known else "none"
+            named = ", ".join(sorted(known)) if known else "none"
             raise MutationError(
                 f"Project {project.id} does not name the label "
                 f"{', '.join(repr(name) for name in refused)}. It names: {named}. "

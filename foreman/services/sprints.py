@@ -9,6 +9,7 @@ from ..definitions.gate_steps import (
     blocked_kind,
 )
 from ..domain.models import (
+    same_instant,
     TASK_TYPES,
     Sprint,
     sprint_ready_to_finish,
@@ -169,7 +170,7 @@ class SprintService(Service):
         )
         for event in reversed(events):
             payload = event.payload
-            if payload.get("sprint_id") != sprint.id or payload.get("completed_at") != sprint.completed_at:
+            if payload.get("sprint_id") != sprint.id or not same_instant(payload.get("completed_at"), sprint.completed_at):
                 continue
             if event.event_type == "engine.checkpoint_failed":
                 return {"tag": None, "sha": None, "note_path": None, "changelog_path": None, "problem": payload.get("reason")}

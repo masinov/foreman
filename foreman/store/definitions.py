@@ -80,7 +80,7 @@ class DefinitionStore(StoreBase):
                     (*scope, kind, definition_id),
                 ).fetchone()[0]
             )
-            values = (kind, definition_id, revision, body, int(removed), changed_by, changed_at)
+            values = (kind, definition_id, revision, body, bool(removed), changed_by, changed_at)
             if project_id is None:
                 connection.execute(
                     f"INSERT INTO {table} ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)", values
@@ -113,7 +113,7 @@ class DefinitionStore(StoreBase):
             f"SELECT {_COLUMNS} FROM {table} d WHERE {where}{kind_clause} AND d.revision = ("
             f"SELECT MAX(revision) FROM {table} m WHERE {same_scope}"
             "m.kind = d.kind AND m.definition_id = d.definition_id) "
-            "AND d.removed = 0 ORDER BY d.kind, d.definition_id",
+            "AND NOT d.removed ORDER BY d.kind, d.definition_id",
             tuple(params),
         ).fetchall()
         return [_row(project_id, row) for row in rows]

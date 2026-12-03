@@ -946,9 +946,13 @@ class AMergeFromBeforeTheAcceptanceTests(ReviewCase):
         early = self.run_(self.store, "t1", "merge-early", "_builtin:merge", "2026-11-29T11:30:00+00:00")
         self.event(self.store, early, "engine.merge", "2026-11-29T11:30:00+00:00", sha="a")
         key = self.store.get_task("t1").task_key
+        # Kept in the order recorded; Postgres writes both times in one form.
         self.assertEqual(
-            self.store.finding_task_facts([("p1", key)])[("p1", key)].merges,
-            ("2026-11-29T12:00:00Z", "2026-11-29T11:30:00+00:00"),
+            tuple(
+                parse_time(merged)
+                for merged in self.store.finding_task_facts([("p1", key)])[("p1", key)].merges
+            ),
+            (parse_time("2026-11-29T12:00:00Z"), parse_time("2026-11-29T11:30:00+00:00")),
         )
 
 
@@ -1817,8 +1821,8 @@ class TaskMergesTests(MergeCase):
         # Whatever writes the event: a plain INSERT gets its row too.
         with self.store._connection:
             self.store._connection.execute(
-                "INSERT INTO events (id, run_id, task_id, project_id, event_type, timestamp, payload_json) "
-                "VALUES ('raw', 'run-t1-1', 't1', 'p1', 'engine.merge', '2026-11-29T11:00:00Z', '{}')")
+                "INSERT INTO events (id, run_id, task_id, project_id, event_type, timestamp, payload_json, seq) "
+                "VALUES ('raw', 'run-t1-1', 't1', 'p1', 'engine.merge', '2026-11-29T11:00:00Z', '{}', 99)")
         self.assertEqual(self.merges(), ["2026-11-29T10:00:00Z", "2026-11-29T11:00:00Z"])
         # Another event type is no merge; one saved again as a merge is one.
         self.store.save_event(Event(id="later", run_id="run-t1-1", task_id="t1", project_id="p1",

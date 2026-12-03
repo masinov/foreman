@@ -192,6 +192,25 @@ def utc_now_text() -> str:
     )
 
 
+def same_instant(first: object, second: object) -> bool:
+    """Whether two stored times are the same instant, in whatever ISO 8601 form each is written.
+
+    A time written as ``...Z`` and read back as ``...+00:00`` (a database that
+    keeps instants, not text) is the same time.
+    """
+
+    if first == second:
+        return True
+    if not isinstance(first, str) or not isinstance(second, str):
+        return False
+    try:
+        return datetime.fromisoformat(first.strip().replace("Z", "+00:00")) == datetime.fromisoformat(
+            second.strip().replace("Z", "+00:00")
+        )
+    except ValueError:
+        return False
+
+
 AUTONOMY_LEVELS: tuple[AutonomyLevel, ...] = ("directed", "supervised", "autonomous")
 
 

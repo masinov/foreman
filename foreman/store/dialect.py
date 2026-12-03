@@ -71,6 +71,21 @@ class Dialect:
     clock_offset: Callable[[str], str]
     #: Appended to a read that must keep its rows from changing until the transaction ends.
     lock_share: str
+    #: ``json_path_text("operations_json", 0, "kind")``: the text at a path of keys and indexes.
+    json_path_text: Callable[..., str]
+    #: ``json_values("?")``: a subquery with one column, ``value``, holding the text of each
+    #: element of a JSON array given as one parameter.
+    json_values: Callable[[str], str]
+    #: ``json_pairs("?")``: a subquery with columns ``first`` and ``second``, the two
+    #: elements of each pair in a JSON array of two-element arrays given as one parameter.
+    json_pairs: Callable[[str], str]
+    #: ``like_nocase("title", "?")``: a condition, the column matching a pattern whose
+    #: ``\`` escapes, without regard to case (SQLite's ``LIKE`` ignores case, Postgres's not).
+    like_nocase: Callable[[str, str], str]
+    #: ``json_object("'tag'", "x.tag", "'sha'", "x.sha")``: a JSON object from key and value expressions.
+    json_object: Callable[..., str]
+    #: ``as_text("tool_uses_json")``: a column as text, to be matched by ``LIKE``.
+    as_text: Callable[[str], str]
 
 
 def _sqlite_json_text(column: str, key: str) -> str:
@@ -79,6 +94,37 @@ def _sqlite_json_text(column: str, key: str) -> str:
 
 def _postgres_json_text(column: str, key: str) -> str:
     return f"({column}::jsonb ->> '{key}')"
+
+
+def _sqlite_json_path_text(column: str, *path: "str | int") -> str:
+    steps = "".join(f"[{step}]" if isinstance(step, int) else f".{step}" for step in path)
+    return f"json_extract({column}, '${steps}')"
+
+
+def _postgres_json_path_text(column: str, *path: "str | int") -> str:
+    return f"({column}::jsonb #>> '{{{','.join(str(step) for step in path)}}}')"
+
+
+def _sqlite_json_values(parameter: str) -> str:
+    return f"(SELECT value FROM json_each({parameter}))"
+
+
+def _postgres_json_values(parameter: str) -> str:
+    return f"(SELECT value FROM jsonb_array_elements_text(({parameter})::jsonb) AS element(value))"
+
+
+def _sqlite_json_pairs(parameter: str) -> str:
+    return (
+        "(SELECT json_extract(value, '$[0]') AS first, json_extract(value, '$[1]') AS second "
+        f"FROM json_each({parameter}))"
+    )
+
+
+def _postgres_json_pairs(parameter: str) -> str:
+    return (
+        "(SELECT pair ->> 0 AS first, pair ->> 1 AS second "
+        f"FROM jsonb_array_elements(({parameter})::jsonb) AS element(pair))"
+    )
 
 
 def _sqlite_seconds_between(later: str, earlier: str) -> str:
@@ -139,6 +185,12 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     clock_now="foreman_clock()",
     clock_offset=_sqlite_clock_offset,
     lock_share="",
+    json_path_text=_sqlite_json_path_text,
+    json_values=_sqlite_json_values,
+    json_pairs=_sqlite_json_pairs,
+    like_nocase=lambda column, pattern: f"{column} LIKE {pattern} ESCAPE '\\'",
+    json_object=lambda *pairs: f"json_object({', '.join(pairs)})",
+    as_text=lambda column: column,
 )
 
 POSTGRES = Dialect(
@@ -167,4 +219,10 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     clock_now="clock_timestamp()",
     clock_offset=_postgres_clock_offset,
     lock_share="FOR SHARE",
+    json_path_text=_postgres_json_path_text,
+    json_values=_postgres_json_values,
+    json_pairs=_postgres_json_pairs,
+    like_nocase=lambda column, pattern: f"{column} ILIKE {pattern} ESCAPE '\\'",
+    json_object=lambda *pairs: f"json_build_object({', '.join(pairs)})",
+    as_text=lambda column: f"({column})::text",
 )
