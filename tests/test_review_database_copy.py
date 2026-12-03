@@ -389,6 +389,60 @@ def test_the_copy_is_one_snapshot_whatever_the_engine_writes_while_it_reads(
         copy.drop()
 
 
+def test_the_copys_source_is_read_only_for_the_whole_copy_even_after_a_connection_is_replaced(
+    store: ForemanStore, tmp_path: Path, factory
+) -> None:
+    """Every connection the source's pool makes starts read only; a killed one is replaced read only."""
+
+    if factory is None:
+        pytest.skip("Postgres only")
+    from foreman.store.postgres import PostgresConnection
+
+    fill(store)
+    source = PostgresConnection(store._address, read_only=True)
+    try:
+        assert source.execute("SHOW default_transaction_read_only").fetchone()[0] == "on"
+        store._connection.execute(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND pid <> pg_backend_pid() "
+            "AND usename = current_user AND query ILIKE 'SHOW default_transaction_read_only%'"
+        )
+        # The next statement gets a replacement connection, not the one that was set.
+        assert source.execute("SHOW default_transaction_read_only").fetchone()[0] == "on"
+        with pytest.raises(Exception, match="read-only"):
+            source.execute("UPDATE schema_migrations SET version = version")
+        source.rollback()
+    finally:
+        source.close()
+
+
+def test_a_write_to_the_live_database_from_the_copy_is_refused(
+    store: ForemanStore, tmp_path: Path, factory
+) -> None:
+    if factory is None:
+        pytest.skip("Postgres only")
+    import foreman.store.review_copy as module
+
+    fill(store)
+    refused: list[str] = []
+    real = module._columns
+
+    def columns(connection, table):
+        if not refused and table == "tasks":
+            try:
+                connection.execute("UPDATE schema_migrations SET version = version")
+            except Exception as error:  # noqa: BLE001
+                refused.append(str(error))
+        return real(connection, table)
+
+    with mock.patch.object(module, "_columns", columns):
+        copy = copy_of(store, "mine", tmp_path / ".review", factory)
+    # The write was refused; the copy itself then failed on the aborted transaction or went on.
+    assert refused and "read-only" in refused[0]
+    if copy is not None:
+        copy.drop()
+
+
 def test_parents_come_first() -> None:
     from foreman.store.review_copy import _parents_first
 

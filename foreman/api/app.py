@@ -155,6 +155,10 @@ def create_dashboard_app(
         openapi_url=None,
     )
     app.state.db_path = db_path
+    # The one Postgres pool the requests share goes with the dashboard.
+    from ..store.postgres import close_shared_pools
+
+    app.router.on_shutdown.append(close_shared_pools)
     app.state.frontend_mode = frontend_mode
     app.state.frontend_dev_url = frontend_dev_url
     app.state.auth_token = auth_token or None

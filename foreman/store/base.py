@@ -192,7 +192,11 @@ class StoreBase:
         *,
         busy_timeout_seconds: float = DEFAULT_BUSY_TIMEOUT_SECONDS,
         write_retries: int = DEFAULT_WRITE_RETRIES,
+        shared_pool: bool = False,
     ) -> None:
+        # ``shared_pool``: on Postgres, borrow connections from the process's
+        # one pool for this address (the dashboard's, a store for each request)
+        # instead of opening a pool of this store's own.
         self._task_fences: dict[str, tuple[str, int]] = {}
         self._busy_timeout_seconds = float(busy_timeout_seconds)
         self._write_retries = max(0, int(write_retries))
@@ -203,7 +207,11 @@ class StoreBase:
             self._address = str(db_path).strip()
             # What is shown never carries the password.
             self.db_path = redacted_address(str(db_path).strip())
-            self._connection: Any = _Connection(PostgresConnection(str(db_path).strip(), self._busy_timeout_seconds))
+            self._connection: Any = _Connection(
+                PostgresConnection(
+                    str(db_path).strip(), self._busy_timeout_seconds, shared=shared_pool
+                )
+            )
             return
         self._dialect = SQLITE
         if str(db_path) == ":memory:":

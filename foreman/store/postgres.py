@@ -14,6 +14,7 @@ the SQL is written for Postgres directly.
 from __future__ import annotations
 
 import re
+import threading
 import time
 from typing import Any, Iterable, Sequence
 
@@ -262,7 +263,7 @@ def _register_loaders(connection: Any) -> None:
     adapters.register_loader("json", TextLoader)
 
 
-def connection_options(address: str, busy_timeout_seconds: float) -> str:
+def connection_options(address: str, busy_timeout_seconds: float, read_only: bool = False) -> str:
     """The ``options`` a connection starts with: the address's own, then ours.
 
     ``timezone=UTC`` is always ours (the loaders read UTC); ``lock_timeout`` is
@@ -274,11 +275,61 @@ def connection_options(address: str, busy_timeout_seconds: float) -> str:
 
     given = (conninfo_to_dict(address).get("options") or "").strip()
     ours = ["-c timezone=UTC"]
+    if read_only:
+        # In the connection's own startup options, so every connection the
+        # pool makes (a replacement included) starts read only; a ``SET`` on
+        # one pooled connection would not outlast it.
+        ours.append("-c default_transaction_read_only=on")
     if "lock_timeout" not in given:
         # 0 would mean "wait forever" on Postgres, and SQLite fails at once:
         # the least bound is 1 ms.
         ours.append(f"-c lock_timeout={max(1, int(busy_timeout_seconds * 1000))}")
     return " ".join(part for part in (given, *ours) if part)
+
+
+#: The longest a connection attempt may take, unless the address names its own
+#: ``connect_timeout``: a host that drops packets must not hold a caller for the
+#: operating system's two minutes.
+CONNECT_TIMEOUT_SECONDS = 10
+
+#: TCP keepalives for every connection we open, unless the address sets them: a
+#: half-open connection is noticed in about 25 s instead of never.
+KEEPALIVES: dict[str, int] = {
+    "keepalives": 1,
+    "keepalives_idle": 10,
+    "keepalives_interval": 5,
+    "keepalives_count": 3,
+}
+
+
+def connection_defaults(address: str, connect_timeout: float | None = None) -> dict[str, Any]:
+    """The connection parameters we add to ``address``: a connect timeout and keepalives.
+
+    Only those the address does not already set; its own are kept.
+    """
+
+    from psycopg.conninfo import conninfo_to_dict
+
+    given = conninfo_to_dict(address)
+    wanted: dict[str, Any] = {
+        "connect_timeout": max(1, int(connect_timeout or CONNECT_TIMEOUT_SECONDS)),
+        **KEEPALIVES,
+    }
+    return {key: value for key, value in wanted.items() if key not in given}
+
+
+_SHARED_POOLS: dict[tuple[str, float], Any] = {}
+_SHARED_LOCK = threading.Lock()
+
+
+def close_shared_pools() -> None:
+    """Close every pool ``PostgresConnection(..., shared=True)`` made: a process's end."""
+
+    with _SHARED_LOCK:
+        pools = list(_SHARED_POOLS.values())
+        _SHARED_POOLS.clear()
+    for pool in pools:
+        pool.close()
 
 
 class PostgresConnection:
@@ -293,15 +344,32 @@ class PostgresConnection:
 
     #: Connections one store may hold at once: its transaction's, and a borrowed one.
     POOL_SIZE = 4
+    #: Connections a pool shared by many stores (the dashboard's) may hold.
+    SHARED_POOL_SIZE = 12
 
-    def __init__(self, address: str, busy_timeout_seconds: float = 30.0) -> None:
+    def __init__(
+        self,
+        address: str,
+        busy_timeout_seconds: float = 30.0,
+        *,
+        shared: bool = False,
+        read_only: bool = False,
+    ) -> None:
         import psycopg
         from psycopg_pool import ConnectionPool
 
         # Children of this process that are not Foreman never get it, under any name.
         register_database_address(address, address_secrets(address))
+        # A shared pool is one per process and address, used by every store that
+        # asks for it and closed by ``close_shared_pools``, not by a store.
+        self._shared = shared
         try:
-            self._pool = self._open_pool(ConnectionPool, address, busy_timeout_seconds)
+            if shared:
+                self._pool = self._shared_pool(ConnectionPool, address, busy_timeout_seconds)
+            else:
+                self._pool = self._open_pool(
+                    ConnectionPool, address, busy_timeout_seconds, self.POOL_SIZE, read_only
+                )
         except Exception as exc:  # noqa: BLE001 - said without the password the driver may quote
             # A malformed address makes the driver quote it ("invalid
             # percent-encoded token: ..."), password included.
@@ -314,20 +382,48 @@ class PostgresConnection:
         # ``sqlite3``'s ``set_trace_callback``: told each statement as it runs.
         self._trace: Any = None
 
-    def _open_pool(self, pool_class: Any, address: str, busy_timeout_seconds: float) -> Any:
+    def _shared_pool(self, pool_class: Any, address: str, busy_timeout_seconds: float) -> Any:
+        key = (address, float(busy_timeout_seconds))
+        with _SHARED_LOCK:
+            pool = _SHARED_POOLS.get(key)
+            if pool is None or pool.closed:
+                # A server that is down raises here, at once, and nothing is kept:
+                # the next call tries again.
+                pool = self._open_pool(
+                    pool_class, address, busy_timeout_seconds, self.SHARED_POOL_SIZE
+                )
+                _SHARED_POOLS[key] = pool
+            return pool
+
+    @staticmethod
+    def _open_pool(
+        pool_class: Any,
+        address: str,
+        busy_timeout_seconds: float,
+        size: int,
+        read_only: bool = False,
+    ) -> Any:
+        import psycopg
+
+        defaults = connection_defaults(address)
+        # The first connection is made directly: a wrong password, a missing
+        # database or a server that is down raises its own error at its own
+        # speed. The pool's ``wait`` only says "initialization incomplete".
+        psycopg.connect(address, autocommit=True, **defaults).close()
         # Autocommit, with transactions begun and ended here: a read leaves
         # nothing open, and a write is a transaction until ``commit()``.
         pool = pool_class(
             address,
             min_size=1,
-            max_size=self.POOL_SIZE,
+            max_size=size,
             open=False,
             check=pool_class.check_connection,
             configure=_register_loaders,
             kwargs={
                 "autocommit": True,
                 "row_factory": _row_factory,
-                "options": connection_options(address, busy_timeout_seconds),
+                "options": connection_options(address, busy_timeout_seconds, read_only),
+                **defaults,
             },
         )
         try:
@@ -494,7 +590,8 @@ class PostgresConnection:
 
     def close(self) -> None:
         self.rollback()
-        self._pool.close()
+        if not self._shared:
+            self._pool.close()
 
     def __enter__(self) -> "PostgresConnection":
         return self
@@ -529,6 +626,9 @@ class ChangeListener:
 
     #: The least time between two attempts to connect again.
     RECONNECT_SECONDS = 1.0
+    #: The longest one attempt to connect may block ``wait`` (and so a tick of
+    #: the engine): a host that drops packets is given up on after this.
+    CONNECT_TIMEOUT_SECONDS = 3
 
     def __init__(self, address: str) -> None:
         self._address = address
@@ -541,7 +641,11 @@ class ChangeListener:
 
         self._next_attempt = time.monotonic() + self.RECONNECT_SECONDS
         try:
-            raw = psycopg.connect(self._address, autocommit=True)
+            raw = psycopg.connect(
+                self._address,
+                autocommit=True,
+                **connection_defaults(self._address, self.CONNECT_TIMEOUT_SECONDS),
+            )
             raw.execute(f"LISTEN {CHANGE_CHANNEL}")
         except psycopg.Error:
             self._raw = None

@@ -227,7 +227,8 @@ def _postgres_copy(
         # The schema is made by the migrations, as the live one was, as the review's own role.
         with ForemanStore(login.address) as fresh:
             fresh.initialize()
-        source = PostgresConnection(address)
+        # Read only from its first statement, on every connection its pool makes.
+        source = PostgresConnection(address, read_only=True)
         target_connection = PostgresConnection(login.address)
         try:
             # One moment for every table: a repeatable-read snapshot, read only.

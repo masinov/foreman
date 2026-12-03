@@ -1546,6 +1546,15 @@ class ForemanCLISmokeTests(unittest.TestCase):
                 )
 
             picked_up = wait_for_blocked("task-late", 90.0, nudge=another_commit)
+            # The task is blocked in the database just before the engine logs
+            # its failure: stopping it in between would lose that line.
+            if picked_up:
+                deadline = time.monotonic() + 30.0
+                while time.monotonic() < deadline and not any(
+                    '"event":"serve.task_failed"' in line and "task-late" in line
+                    for line in list(lines)
+                ):
+                    time.sleep(0.1)
 
             process.terminate()
             process.wait(timeout=30)
