@@ -209,11 +209,11 @@ export function sayEntry(entry) {
       return { says: join([`Review recorded: ${outcomeWord(d.outcome)}`, d.head_sha ? `at ${shortSha(d.head_sha)}` : ""], " "), tone: outcomeTone(d.outcome) };
     case "engine.merge":
       // A merge a person made outside the engine says so, and who (`foreman task done --merged`).
+      // Their reason is the close's line, and the task's Details.
       return d.by_hand
         ? {
             says: join([`Merged by hand into ${d.target}`, d.sha ? `at ${shortSha(d.sha)}` : "", d.by ? `by ${userName(d.by)}` : ""], " "),
             mono: d.branch,
-            body: d.reason || "",
             tone: "passed",
           }
         : { says: join([`Merged into ${d.target}`, d.sha ? `at ${shortSha(d.sha)}` : ""], " "), mono: d.branch, tone: "passed" };
