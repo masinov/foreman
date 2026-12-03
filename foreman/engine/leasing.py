@@ -178,6 +178,9 @@ class TaskLeases:
             return None
         self.tokens[task.id] = token
         self.fencing[task.id] = lease.fencing_token
+        # Every event, run and task save this engine's store makes for the
+        # task is guarded by the lease from here on, not task state alone.
+        self.store.fence_task(project.id, task.id, lease.fencing_token)
         return token
 
     def start_heartbeat(self, task: Task, project: Project, token: str) -> None:
@@ -220,6 +223,7 @@ class TaskLeases:
         """Stop heartbeating a task and drop its token without releasing it."""
 
         self.stop_heartbeat(task_id)
+        self.store.unfence_task(task_id)
         self.fencing.pop(task_id, None)
         return self.tokens.pop(task_id, None)
 

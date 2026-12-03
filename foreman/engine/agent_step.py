@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .verdict import criteria_items, session_commands
-from ..domain.errors import EngineCommandInterrupt
+from ..domain.errors import EngineCommandInterrupt, FencedWriteError
 from ..domain.models import Project, Run, Task, TokenUsage
 from ..domain.outcomes import ERROR
 from ..domain.text import clean_incoming
@@ -140,6 +140,19 @@ class AgentStepRunner:
         gate_type: str,
         release_lease: bool,
     ) -> None:
+        try:
+            self._settle_abandoned(run, reason=reason, gate_type=gate_type)
+        except FencedWriteError:
+            # The lease is gone and the task is another engine's: this engine
+            # records nothing more about it. The new holder's recovery settles
+            # the run.
+            pass
+        if release_lease:
+            self.leases.release(task, project)
+        else:
+            self.leases.forget(task.id)
+
+    def _settle_abandoned(self, run: Run, *, reason: str, gate_type: str) -> None:
         self.records.emit_event(
             run,
             "agent.killed",
@@ -155,10 +168,6 @@ class AgentStepRunner:
             detail=reason,
             session_id=self.records.session_id_from_events(run) or run.session_id,
         )
-        if release_lease:
-            self.leases.release(task, project)
-        else:
-            self.leases.forget(task.id)
 
     def execute(
         self,
@@ -200,7 +209,7 @@ class AgentStepRunner:
                 event_recorder=event_recorder,
                 fallback_prompt=fallback_prompt,
             )
-        except LeaseLostError:
+        except (LeaseLostError, FencedWriteError):
             raise
         except Exception as exc:  # pragma: no cover - defensive fallback
             # Foreman could not run the agent at all (the runner is missing, the

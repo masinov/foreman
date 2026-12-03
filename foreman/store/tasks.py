@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
-from ..domain.errors import FencedWriteError
 from ..domain.frozen import Frozen
 from ..domain.models import (
     TASK_STATUSES,
@@ -56,9 +55,10 @@ class TaskStore(StoreBase):
         the autonomous flow in which the agent names the task it picked.
 
         ``fencing_token`` is the number of the task lease the writer holds.
-        When given, the write is refused with ``FencedWriteError`` if a lease
-        with a higher number exists for the task: another holder has taken
-        it over, and the check and the write are one transaction.
+        When given, the write is refused with ``FencedWriteError`` unless that
+        lease is the task's active one and has not lapsed: another holder has
+        taken it over, or its time has run out. The check and the write are
+        one transaction.
 
         Returns True when written, False when the task is cancelled (the row
         is left alone), and None when no such task exists.
@@ -110,30 +110,7 @@ class TaskStore(StoreBase):
         def _write(connection: Any) -> int:
             written_frozen.clear()
             if fencing_token is not None:
-                # The writer's own lease, if it still holds the task, is locked
-                # against a takeover until this write commits: the other
-                # engine's expiry of it waits for the commit, so the check
-                # below cannot go stale before the write lands.
-                connection.execute(
-                    f"""
-                    SELECT 1 FROM leases
-                    WHERE project_id = ? AND resource_type = 'task' AND resource_id = ?
-                      AND status = 'active' AND fencing_token = ? {self._dialect.lock_share}
-                    """,
-                    (task.project_id, task.id, fencing_token),
-                ).fetchall()
-                newest = connection.execute(
-                    """
-                    SELECT MAX(fencing_token) AS newest FROM leases
-                    WHERE project_id = ? AND resource_type = 'task' AND resource_id = ?
-                    """,
-                    (task.project_id, task.id),
-                ).fetchone()["newest"]
-                if newest is not None and newest > fencing_token:
-                    raise FencedWriteError(
-                        f"Task {task.id!r} is held under lease {newest}; this write was "
-                        f"made under lease {fencing_token} and is refused."
-                    )
+                self._hold_task_lease(connection, task.project_id, task.id, fencing_token)
             frozen = task.frozen
             if task.frozen_read is not None:
                 row = connection.execute(
@@ -193,6 +170,7 @@ class TaskStore(StoreBase):
         is_new = not task.task_key and self.get_task(task.id) is None
 
         def _write_task(connection: Any) -> str:
+            self.check_task_fence(connection, task.id)
             # Allocate inside the transaction so the sequence bump and the
             # INSERT commit together; a rolled-back attempt leaves no gap.
             task_key = task.task_key or (self._next_task_key(task.project_id) if is_new else "")
