@@ -224,6 +224,8 @@ existing tools come before each marked phase, and stage 6 is the largest.
   Postgres, an existing one or one Foreman starts in a container; its own
   sign-in, with OAuth for its tokens; workers that connect out over Foreman's
   own protocol; an existing CI runner for bounded steps only. Its build order starts with Postgres.
+  The move to Postgres runs as seven tasks, with the store on both engines
+  until the cutover (`docs/guide/moving-the-store-to-postgres.md`).
 - **The architect** of spec §3.3 and §5.2 is not built as a role: the
   manager proposes a sprint's tasks from the spec and a person confirms
   (phase 4; owner, 2026-11-27). The spec is revised when it lands
