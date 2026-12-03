@@ -844,6 +844,64 @@ class ApiTests(_Workspace):
         tests = next(entry for entry in payload["vocabulary"]["done_by"] if entry["role"] == "_builtin:run_tests")
         self.assertEqual(tests["outcomes"], ["success", "failure"])
 
+    def test_saving_the_planned_workflow_with_the_forms_fields_keeps_its_routes_freeze_and_visits(self) -> None:
+        planned = next(
+            workflow
+            for workflow in self.request("GET", "/projects/p1/definitions").json()["workflows"]
+            if workflow["id"] == "development_planned"
+        )
+        # The editor sends back, for each step, what it was given: the id, role,
+        # policy, every route with its facts, and the freeze and cap it keeps.
+        keys = ("id", "role", "policy", "routes", "freeze", "max_visits")
+        steps = [{key: step[key] for key in keys if key in step} for step in planned["steps"]]
+        self.assertTrue(any(step.get("freeze") for step in steps))
+        self.assertTrue(any(step.get("max_visits") for step in steps))
+
+        saved = self.request(
+            "PUT",
+            "/projects/p1/workflows/development_planned",
+            json={"fields": {"name": planned["name"], "steps": steps}},
+        )
+        self.assertEqual(saved.status_code, 200, saved.text)
+
+        again = next(
+            workflow
+            for workflow in self.request("GET", "/projects/p1/definitions").json()["workflows"]
+            if workflow["id"] == "development_planned"
+        )
+        self.assertEqual(again["origin"], "changed")
+        self.assertEqual(len(again["steps"]), len(planned["steps"]))
+        for before, after in zip(planned["steps"], again["steps"]):
+            with self.subTest(step=before["id"]):
+                self.assertEqual(after["id"], before["id"])
+                self.assertEqual(after["routes"], before["routes"])
+                self.assertEqual(bool(after["freeze"]), bool(before["freeze"]))
+                self.assertEqual(after["max_visits"], before["max_visits"])
+        # The carried output of every transition, on the stored definition itself.
+        stored = project_definitions(self.store, "p1").workflows["development_planned"]
+        shipped = load_workflow_text(
+            shipped_workflow("development_planned"),
+            "development_planned",
+            available_role_ids=set(load_roles()),
+            role_outcomes={role_id: role.completion.outcomes for role_id, role in load_roles().items()},
+        )
+        key = lambda tr: (tr.from_step, tr.trigger, tr.when, tr.to_step)
+        self.assertEqual(
+            [(tr.from_step, tr.trigger, tr.when, tr.to_step, tr.carry_output) for tr in sorted(stored.transitions, key=key)],
+            [(tr.from_step, tr.trigger, tr.when, tr.to_step, tr.carry_output) for tr in sorted(shipped.transitions, key=key)],
+        )
+
+    def test_the_workflow_a_project_uses_says_what_each_step_freezes_and_how_often_it_may_run(self) -> None:
+        self.store.save_project(
+            Project(id="p3", name="p3", repo_path=self._temp.name, workflow_id="development_planned")
+        )
+        body = self.request("GET", "/projects/p3/workflow").json()
+        steps = {step["id"]: step for step in body["steps"]}
+        self.assertIs(steps["plan"]["freeze"], True)
+        self.assertEqual(steps["plan"]["max_visits"], 3)
+        self.assertIs(steps["develop"]["freeze"], False)
+        self.assertIsNone(steps["develop"]["max_visits"])
+
     def test_saving_the_form_changes_the_role_for_this_project(self) -> None:
         fields = fields_of(self.role("code_reviewer"))
         fields["models"] = ["claude-opus-5-5"]
