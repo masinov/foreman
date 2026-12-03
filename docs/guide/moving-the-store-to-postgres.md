@@ -117,16 +117,27 @@ only what ADR-0047 quotes them on.
   SQLite, a function of the process, microseconds; `clock_timestamp()` on
   Postgres). The lease's token guards more than task state: the engine fences a task
   when it takes its lease (`store.fence_task`) and lifts it on release, and from
-  then on that store's `save_event`, `save_run` and `save_task` for the task, and
-  `update_task_engine_state(fencing_token=...)`, lock the lease's row (`FOR SHARE`
-  on Postgres) and require it to be the task's active one with its expiry not
-  passed on the database's clock, in the write's own transaction. A takeover
-  waits for a write in flight, and a holder whose lease lapsed (taken over or
-  not) is refused with `FencedWriteError`, which the workflow runner turns into
-  a lost lease. The merge built-in checks the lease (`assert_task_fence`) at its
-  start and again just before git lands the merge; a takeover in the instant
-  between that check and git's commit is the one gap left, since a git merge
-  cannot join a database transaction.
+  then on that store's `save_event`, `save_run` and `save_task` for the task,
+  `update_task_engine_state(fencing_token=...)`, `apply_requested_block`,
+  `save_human_gate_decision` and the findings and filings an agent's signal
+  writes, check the lease **inside a transaction that already holds the writer
+  lock**: each runs through `_write_immediate` (`BEGIN IMMEDIATE` on SQLite;
+  `BEGIN` and the advisory writer lock on Postgres), and only then does
+  `check_task_fence` lock the lease's row (`FOR SHARE` on Postgres) and require it
+  to be the task's active one with its expiry not passed on the database's clock.
+  A check before the transaction begins would take its lock in autocommit and
+  release it at once, so a plain `_write` must never call it. A takeover waits for
+  a write in flight, and a holder whose lease lapsed (taken over or not) is refused
+  with `FencedWriteError`. Every `FencedWriteError` reaches the engine as
+  `LeaseLostError`: from a step, from the error path that settles open runs after
+  another error, and from the resident engine's block for an error
+  (`block_task_for_error` writes while the task is still fenced and releases the
+  lease only afterwards, so a task another engine holds is left as it is). The merge
+  built-in checks the lease (`assert_task_fence`) at its start and again just before
+  git lands the merge (`tests/test_taken_over_engine_writes_nothing.py` covers the
+  late check); a takeover in the instant between that check and git's commit is the
+  one gap left, since a git merge cannot join a database transaction and holding
+  the writer lock across it would stop every other writer for its length.
 - **Writers take turns.** SQLite's `BEGIN IMMEDIATE` lets one writer at a time
   in; on Postgres `begin_write` is `BEGIN` followed by
   `pg_advisory_xact_lock(WRITER_ADVISORY_LOCK)`, one lock held to the end of the
@@ -134,7 +145,7 @@ only what ADR-0047 quotes them on.
   every read-check-write in `atomic()` means what it does on SQLite, and the
   project row and a task row can be locked in either order without a deadlock:
   nobody else holds rows while waiting. The wait is bounded by `lock_timeout`,
-  set from the store's `busy_timeout_seconds`; a lock timeout, a deadlock or a
+  set from the store's `busy_timeout_seconds` (at least 1 ms: `0` means wait forever on Postgres); a lock timeout, a deadlock or a
   serialization failure (SQLSTATE 55P03, 40P01, 40001) is retried as
   SQLite's "database is locked" is. `tests/test_writers_take_turns.py` and the
   freeze-race test run on both engines.

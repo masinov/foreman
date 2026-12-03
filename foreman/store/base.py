@@ -241,8 +241,12 @@ class StoreBase:
     def check_task_fence(self, connection: Any, task_id: str | None) -> None:
         """Refuse, with ``FencedWriteError``, a write for a fenced task that its lease no longer covers.
 
-        Runs inside the write's own transaction. A task this store has not
-        fenced is not checked.
+        Must run inside a transaction that already holds the writer lock: a
+        write goes through :meth:`_write_immediate` (``BEGIN IMMEDIATE`` on
+        SQLite, ``BEGIN`` and the advisory writer lock on Postgres) before it
+        calls this. A check made before the transaction begins would take its
+        ``FOR SHARE`` in autocommit and release it at once. A task this store
+        has not fenced is not checked.
         """
 
         fence = self._task_fences.get(task_id) if task_id else None
@@ -253,7 +257,7 @@ class StoreBase:
         """Check a fenced task's lease now, for an action that is not a database write (a merge)."""
 
         if task_id and task_id in self._task_fences:
-            self._write(lambda connection: self.check_task_fence(connection, task_id))
+            self._write_immediate(lambda connection: self.check_task_fence(connection, task_id))
 
     def _hold_task_lease(
         self, connection: Any, project_id: str, task_id: str, fencing_token: int

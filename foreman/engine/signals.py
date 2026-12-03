@@ -12,6 +12,7 @@ import json
 import logging
 from collections.abc import Mapping
 
+from ..domain.errors import FencedWriteError
 from ..domain.models import TASK_TYPES, Event, Project, Run, Task
 from ..mutations import Mutations, MutationError
 from ..mutations.base import FilingRefused
@@ -260,6 +261,8 @@ class SignalHandler:
         except MutationError as exc:
             self._reject_finding(run, role_id, str(exc))
             return
+        except FencedWriteError:
+            raise  # the task is another engine's now: the step stops, nothing is recorded
         except Exception as exc:  # noqa: BLE001 - a finding never stops the step
             _LOGGER.exception("Could not record a finding of run %s", run.id)
             self._reject_finding(run, role_id, f"Could not be recorded: {exc}")

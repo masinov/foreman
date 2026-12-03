@@ -274,7 +274,9 @@ def connection_options(address: str, busy_timeout_seconds: float) -> str:
     given = (conninfo_to_dict(address).get("options") or "").strip()
     ours = ["-c timezone=UTC"]
     if "lock_timeout" not in given:
-        ours.append(f"-c lock_timeout={int(busy_timeout_seconds * 1000)}")
+        # 0 would mean "wait forever" on Postgres, and SQLite fails at once:
+        # the least bound is 1 ms.
+        ours.append(f"-c lock_timeout={max(1, int(busy_timeout_seconds * 1000))}")
     return " ".join(part for part in (given, *ours) if part)
 
 
@@ -464,6 +466,15 @@ class PostgresConnection:
                     # back; one notice however many writes the transaction made.
                     self._held.execute("SELECT pg_notify(%s, '')", (CHANGE_CHANNEL,))
                 self._held.execute("COMMIT")
+            except BaseException:
+                # A failed notice or COMMIT leaves the transaction aborted and
+                # the writer lock held: end it before the error goes on.
+                try:
+                    if not self._held.closed:
+                        self._held.execute("ROLLBACK")
+                except Exception:  # noqa: BLE001 - a broken connection is dropped by the pool
+                    pass
+                raise
             finally:
                 self._release()
         self._wrote = False
