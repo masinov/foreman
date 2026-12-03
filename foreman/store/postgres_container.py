@@ -162,6 +162,12 @@ class PostgresContainer:
         made._private = True
         return made
 
+    @property
+    def is_private(self) -> bool:
+        """Whether it is one step's own, removed by whoever made it when the step ends."""
+
+        return self._private
+
     # --- where it is ---
 
     @property

@@ -202,15 +202,26 @@ only what ADR-0047 quotes them on.
   `agent_step.py` and `scripts/review_screenshots.py` use it without a driver.
   The emptied tables (tokens, notification destinations and deliveries, the
   manager's sessions and turns, leases) are `TABLES_EMPTIED_IN_A_COPY`.
-- **On Postgres a review gets a database and a role of its own**, named
-  `foreman_review_<random>`, with a password made for it, created from the
-  server's own login. The role owns that database alone, can neither create
-  databases or roles nor connect to others' data, and its address is written to
-  `.review/live.url`. The schema is built by the migrations, as the live one
-  was; the rows are copied table by table in foreign-key order, only the
-  project's own, and the ledger is the copy's own. The agent is never given the
-  server's address or password: `without_database_env` now takes out
-  `FOREMAN_DATABASE_URL` as well as `FOREMAN_DB`.
+- **On Postgres a review gets a database and a role of its own, in a Postgres
+  container Foreman starts** (`foreman/store/postgres_container.py`; the owner's
+  decision of 2026-12-03, "Use docker for postgres for the time being"). The
+  copy is never put on the server the live database is on or any server named in
+  the configuration, and Foreman changes no grants anywhere: before Postgres 15
+  `PUBLIC` may connect to every database and create in each `public` schema, so
+  the only way to keep a login from the rest of a server is to give it a server
+  with nothing else in it. The step's container is private (`PostgresContainer.
+  private`, removed with the copy), has no network, and its server answers only
+  on a unix socket in a directory the sandbox can read (`.review/live.url` names
+  it as `?host=<directory>`; `_with_socket_dir` lets the policy read it and
+  create unix sockets). Its roles and databases are named `fm_review_<random>`;
+  the role owns its database and cannot connect to `postgres`, `template1` or
+  any other. The address is built from the container's own login and nothing of
+  the live address, so no option in the live address's query (`user`, `password`,
+  `dbname`) can reach the copy's. The schema is built by the migrations; the
+  rows are copied table by table in foreign-key order, only the project's own,
+  and the ledger is the copy's own. The agent is never given the live address or
+  password: `without_database_env` takes out `FOREMAN_DATABASE_URL` as well as
+  `FOREMAN_DB`.
 - **It is dropped when the step ends**, in a `finally`, so also when the step
   fails (`DROP DATABASE ... WITH (FORCE)`, then the role). A copy that could
   not be made leaves nothing behind and the review runs without one.
@@ -222,20 +233,16 @@ only what ADR-0047 quotes them on.
 - **Reliability (FOR-175).** The rows are read in one `REPEATABLE READ READ
   ONLY` transaction (one moment for every table), a table that points at
   itself (`findings.duplicate_of`, `recurrence_of`) is inserted parents first,
-  and a shutdown (`BaseException`) mid-copy drops what was made before it
-  propagates. A copy that fails is logged and written to
-  `.review/copy-failed.txt`, so the reviewer is told it has no database. A drop
-  drops what the role owns in every database that holds any (`DROP OWNED BY`),
-  then the role, and logs each step that fails.
-- *Open (F29, waits for FOR-178):* before Postgres 15 `PUBLIC` can connect to
-  every database and create in each `public` schema, so the role can still
-  reach the server's other databases. The owner's decision (2026-12-03) is
-  that a review's copy never goes on the server Foreman runs on: it goes in a
-  Postgres container Foreman starts with Docker or Podman (FOREMAN-178's
-  store-level service), reached by the sandbox through a unix socket, and
-  Foreman changes no grants anywhere. That move is not made here.
-- *Known gap:* a process killed hard leaves its `foreman_review_*` database and
-  role on the server; task 6's server set-up should sweep them. The server's
+  and a shutdown (`BaseException`) mid-copy drops what was made, and removes the
+  container, before it propagates. A copy that cannot be made (no Docker or
+  Podman included) is logged and written to `.review/copy-failed.txt`, so the
+  reviewer is told it has no database. A drop drops the role and what it owns
+  (`PostgresContainer.drop`), then the container, and logs each step that fails.
+  The Postgres cases of `tests/test_review_database_copy.py` need a container
+  runtime with the image and are skipped without one, and never run in CI, as
+  `tests/test_postgres_container.py`.
+- *Known gap:* a process killed hard leaves its step's container; the next step
+  removes it (`sweep_stale`). The server's
   login needs `CREATEDB` and `CREATEROLE`.
 
 ## The order of the tasks

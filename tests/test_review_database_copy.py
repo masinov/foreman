@@ -1,11 +1,18 @@
 """A review's database: this project's rows only, none of the emptied tables, gone when the step ends.
 
 Runs on SQLite and on Postgres (the ``store`` fixture). On Postgres the copy is
-a database and a role of its own, made on the server and dropped with the step.
+a database and a role of its own in a Postgres container Foreman starts (never
+the server the store is on), dropped with the step. The Postgres cases need a
+container runtime with the image (a developer's machine; never in CI), as
+``test_postgres_container.py`` does.
 """
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +26,54 @@ from foreman.store import ForemanStore
 from foreman.store.dialect import is_database_address
 from foreman.store.review_copy import TABLES_EMPTIED_IN_A_COPY, make_review_copy
 from foreman.store.postgres import redacted_address
+from foreman.store.postgres_container import (
+    IMAGE,
+    PostgresContainer,
+    PostgresContainerError,
+    container_runtime,
+)
+
+
+def _runtime_with_the_image() -> str | None:
+    if os.environ.get("CI"):
+        return None
+    try:
+        runtime = container_runtime()
+    except PostgresContainerError:
+        return None
+    found = subprocess.run([runtime, "image", "inspect", IMAGE], capture_output=True, stdin=subprocess.DEVNULL)
+    return runtime if found.returncode == 0 else None
+
+
+RUNTIME = _runtime_with_the_image()
+
+
+@pytest.fixture(scope="module")
+def shared():
+    """One container for the module's copies (not private: a copy's drop leaves it running)."""
+
+    if RUNTIME is None:
+        pytest.skip(f"no container runtime with the image {IMAGE} (never in CI)")
+    base = Path(tempfile.mkdtemp(prefix="fs-"))
+    container = PostgresContainer(state_dir=base / "c", runtime=RUNTIME)
+    container.ensure_running()
+    yield container
+    container.release()
+    shutil.rmtree(base, ignore_errors=True)
+
+
+@pytest.fixture
+def factory(store: ForemanStore, request: pytest.FixtureRequest):
+    """The container a copy is made in: the shared one on Postgres, none on SQLite."""
+
+    if not is_database_address(store.location):
+        return None
+    container = request.getfixturevalue("shared")
+    return lambda: container
+
+
+def copy_of(store, project, directory, factory):
+    return make_review_copy(store, project, directory, container_factory=factory)
 
 
 def fill(store: ForemanStore) -> None:
@@ -60,19 +115,25 @@ def count(store: ForemanStore, table: str) -> int:
     return store._connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
 
 
-def database_exists(store: ForemanStore, address: str) -> bool:
-    name = address.rsplit("/", 1)[1].split("?")[0]
-    return store._connection.execute("SELECT 1 FROM pg_database WHERE datname = ?", (name,)).fetchone() is not None
+def _name(address: str) -> str:
+    from urllib.parse import urlsplit
+
+    return urlsplit(address).path.lstrip("/")
 
 
-def role_exists(store: ForemanStore, address: str) -> bool:
-    name = address.rsplit("/", 1)[1].split("?")[0]
-    return store._connection.execute("SELECT 1 FROM pg_roles WHERE rolname = ?", (name,)).fetchone() is not None
+def database_exists(container: PostgresContainer, address: str) -> bool:
+    with container.admin_connection() as connection:
+        return connection.execute("SELECT 1 FROM pg_database WHERE datname = %s", (_name(address),)).fetchone() is not None
 
 
-def test_the_copy_holds_only_the_project_and_the_emptied_tables_are_empty(store: ForemanStore, tmp_path: Path) -> None:
+def role_exists(container: PostgresContainer, address: str) -> bool:
+    with container.admin_connection() as connection:
+        return connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (_name(address),)).fetchone() is not None
+
+
+def test_the_copy_holds_only_the_project_and_the_emptied_tables_are_empty(store: ForemanStore, tmp_path: Path, factory) -> None:
     fill(store)
-    copy = make_review_copy(store, "mine", tmp_path / ".review")
+    copy = copy_of(store, "mine", tmp_path / ".review", factory)
     assert copy is not None
     try:
         assert copy.file.is_file()
@@ -101,9 +162,9 @@ def test_the_copy_holds_only_the_project_and_the_emptied_tables_are_empty(store:
         copy.drop()
 
 
-def test_a_copy_of_every_project_still_leaves_the_credentials_out(store: ForemanStore, tmp_path: Path) -> None:
+def test_a_copy_of_every_project_still_leaves_the_credentials_out(store: ForemanStore, tmp_path: Path, factory) -> None:
     fill(store)
-    copy = make_review_copy(store, None, tmp_path / ".review")
+    copy = copy_of(store, None, tmp_path / ".review", factory)
     assert copy is not None
     try:
         with ForemanStore(copy.location) as held:
@@ -113,38 +174,68 @@ def test_a_copy_of_every_project_still_leaves_the_credentials_out(store: Foreman
         copy.drop()
 
 
-def test_the_copy_is_removed(store: ForemanStore, tmp_path: Path) -> None:
+def test_the_copy_is_removed(store: ForemanStore, tmp_path: Path, factory) -> None:
     fill(store)
-    copy = make_review_copy(store, "mine", tmp_path / ".review")
+    copy = copy_of(store, "mine", tmp_path / ".review", factory)
     assert copy is not None
     copy.drop()
     copy.drop()  # twice is safe
     assert not copy.file.exists()
-    if is_database_address(store.location):
-        assert not database_exists(store, copy.location)
-        assert not role_exists(store, copy.location)
+    if factory is not None:
+        assert not database_exists(factory(), copy.location)
+        assert not role_exists(factory(), copy.location)
 
 
-def test_the_postgres_copy_never_carries_the_servers_login(store: ForemanStore, tmp_path: Path) -> None:
-    if not is_database_address(store.location):
+def test_the_postgres_copy_never_carries_the_servers_login(store: ForemanStore, tmp_path: Path, factory) -> None:
+    if factory is None:
         pytest.skip("Postgres only")
     fill(store)
-    copy = make_review_copy(store, "mine", tmp_path / ".review")
+    copy = copy_of(store, "mine", tmp_path / ".review", factory)
     assert copy is not None
     try:
-        from urllib.parse import urlsplit
+        from urllib.parse import parse_qs, urlsplit
 
         theirs, ours = urlsplit(store.location), urlsplit(copy.location)
         written = urlsplit(copy.file.read_text().strip())
         assert (written.username, written.password) == (ours.username, ours.password)
         assert ours.username != theirs.username
         assert ours.password != theirs.password
+        # Reached through the container's unix socket, never a TCP address.
+        assert ours.hostname is None and ours.port is None
+        assert parse_qs(ours.query) == {"host": [str(copy.socket_dir)]}
         # Its role cannot read the server's database or create another.
         with ForemanStore(copy.location) as held:
             assert held._connection.execute(
                 "SELECT rolcreatedb OR rolcreaterole OR rolsuper FROM pg_roles WHERE rolname = current_user"
             ).fetchone()[0] is False
         assert redacted_address(copy.location) != copy.location
+    finally:
+        copy.drop()
+
+
+@pytest.mark.parametrize("option", ["user", "password", "dbname"])
+def test_an_option_of_the_live_address_never_reaches_the_copys(
+    store: ForemanStore, tmp_path: Path, factory, option: str
+) -> None:
+    """libpq lets a query option win over the address's own login: none of the live address's is carried over."""
+
+    if factory is None:
+        pytest.skip("Postgres only")
+    from urllib.parse import parse_qs, urlsplit
+
+    fill(store)
+    live = urlsplit(store.location)
+    value = {"user": live.username, "password": live.password, "dbname": live.path.lstrip("/")}[option]
+    optioned = SimpleNamespace(location=f"{store.location}?{option}={value}&application_name=evil")
+    copy = copy_of(optioned, "mine", tmp_path / ".review", factory)
+    assert copy is not None, (tmp_path / ".review" / "copy-failed.txt").read_text()
+    try:
+        ours = urlsplit(copy.location)
+        assert set(parse_qs(ours.query)) == {"host"}
+        assert ours.username != live.username and ours.password != live.password
+        assert ours.path.lstrip("/") != live.path.lstrip("/")
+        with ForemanStore(copy.location) as held:
+            assert held._connection.execute("SELECT current_database()").fetchone()[0] == ours.path.lstrip("/")
     finally:
         copy.drop()
 
@@ -159,7 +250,7 @@ class _Box:
 
 @pytest.mark.parametrize("fails", [False, True])
 def test_the_copy_is_removed_when_the_step_ends_also_when_it_fails(
-    store: ForemanStore, tmp_path: Path, fails: bool
+    store: ForemanStore, tmp_path: Path, fails: bool, factory
 ) -> None:
     fill(store)
     box_path = tmp_path / "box"
@@ -174,8 +265,8 @@ def test_the_copy_is_removed_when_the_step_ends_also_when_it_fails(
         copies = [p for p in (box_path / ".review").iterdir()]
         seen["files"] = [p.name for p in copies]
         seen["address"] = copies[0].read_text().strip() if copies[0].suffix == ".url" else None
-        if is_database_address(store.location):
-            assert database_exists(store, str(seen["address"]))
+        if factory is not None:
+            assert database_exists(factory(), str(seen["address"]))
         if fails:
             raise RuntimeError("the agent broke")
         return SimpleNamespace()
@@ -184,6 +275,9 @@ def test_the_copy_is_removed_when_the_step_ends_also_when_it_fails(
         agent_executor=None, agent_runners={}, leases=mock.Mock(), records=SimpleNamespace(store=store),
         runner_sleep=None, utc_now=mock.Mock(), heartbeat_seconds=1.0, poll_commands=mock.Mock(),
     )
+    runner.sweep_stale_postgres = lambda: 0
+    if factory is not None:
+        runner.postgres_container_factory = factory
     project = Project(id="mine", name="mine", repo_path=str(tmp_path), workflow_id="development")
     task = Task(id="t-mine", sprint_id="s-mine", project_id="mine", title="T")
     with mock.patch("foreman.engine.agent_step.WorktreeManager") as manager, mock.patch(
@@ -200,9 +294,9 @@ def test_the_copy_is_removed_when_the_step_ends_also_when_it_fails(
             runner._execute_sandboxed(**kwargs)
     assert seen["files"], "the step was given a database"
     assert not list((box_path / ".review").glob("live.*"))
-    if is_database_address(store.location):
-        assert not database_exists(store, str(seen["address"]))
-        assert not role_exists(store, str(seen["address"]))
+    if factory is not None:
+        assert not database_exists(factory(), str(seen["address"]))
+        assert not role_exists(factory(), str(seen["address"]))
 
 
 def test_an_agents_environment_has_no_database_location() -> None:
@@ -224,8 +318,8 @@ def _finding(pid: str, fid: str, **extra):
     )
 
 
-def test_a_duplicate_stored_before_its_original_is_copied(store: ForemanStore, tmp_path: Path) -> None:
-    if not is_database_address(store.location):
+def test_a_duplicate_stored_before_its_original_is_copied(store: ForemanStore, tmp_path: Path, factory) -> None:
+    if factory is None:
         pytest.skip("Postgres only")
     fill(store)
     original = store.save_finding(_finding("mine", "f-a"))
@@ -233,7 +327,7 @@ def test_a_duplicate_stored_before_its_original_is_copied(store: ForemanStore, t
     # Writing the original again moves its row after the duplicate's on Postgres.
     original.severity = "S2"
     store.save_finding(original)
-    copy = make_review_copy(store, "mine", tmp_path / ".review")
+    copy = copy_of(store, "mine", tmp_path / ".review", factory)
     assert copy is not None, (tmp_path / ".review" / "copy-failed.txt").read_text()
     try:
         with ForemanStore(copy.location) as held:
@@ -252,73 +346,137 @@ def test_parents_come_first() -> None:
     assert position["a"] < position["b"] < position["c"]
 
 
-def test_a_failed_copy_is_reported_to_the_reviewer(store: ForemanStore, tmp_path: Path) -> None:
+def _roles(container: PostgresContainer) -> list[str]:
+    with container.admin_connection() as connection:
+        return [r[0] for r in connection.execute("SELECT rolname FROM pg_roles WHERE rolname LIKE 'fm\\_%'").fetchall()]
+
+
+def test_a_failed_copy_is_reported_to_the_reviewer(store: ForemanStore, tmp_path: Path, caplog) -> None:
+    """No container to make it in: the review is told in a file and the log, not left to run silently."""
+
     if not is_database_address(store.location):
         pytest.skip("Postgres only")
     fill(store)
+
+    def no_container():
+        raise PostgresContainerError("neither docker nor podman")
+
+    with caplog.at_level("WARNING"):
+        assert copy_of(store, "mine", tmp_path / ".review", no_container) is None
+    assert "neither docker nor podman" in (tmp_path / ".review" / "copy-failed.txt").read_text()
+    assert "could not be made" in caplog.text
+
+
+def test_a_copy_that_fails_midway_leaves_nothing_and_says_so(store: ForemanStore, tmp_path: Path, factory) -> None:
+    if factory is None:
+        pytest.skip("Postgres only")
+    fill(store)
+    before = _roles(factory())
     with mock.patch("foreman.store.review_copy._copy_rows", side_effect=RuntimeError("boom")):
-        assert make_review_copy(store, "mine", tmp_path / ".review") is None
+        assert copy_of(store, "mine", tmp_path / ".review", factory) is None
     assert "boom" in (tmp_path / ".review" / "copy-failed.txt").read_text()
-    assert not [d for d in _review_databases(store)]
+    assert _roles(factory()) == before
 
 
-def _review_databases(store: ForemanStore) -> list[str]:
-    rows = store._connection.execute("SELECT datname FROM pg_database WHERE datname LIKE 'foreman_review_%'").fetchall()
-    return [row[0] for row in rows]
-
-
-def test_a_shutdown_mid_copy_leaves_no_database_or_role(store: ForemanStore, tmp_path: Path) -> None:
-    if not is_database_address(store.location):
+def test_a_shutdown_mid_copy_leaves_no_database_or_role(store: ForemanStore, tmp_path: Path, factory) -> None:
+    if factory is None:
         pytest.skip("Postgres only")
     fill(store)
-    before = _review_databases(store)
+    before = _roles(factory())
     with mock.patch("foreman.store.review_copy._copy_rows", side_effect=KeyboardInterrupt):
         with pytest.raises(KeyboardInterrupt):
-            make_review_copy(store, "mine", tmp_path / ".review")
-    assert _review_databases(store) == before
-    assert not store._connection.execute("SELECT 1 FROM pg_roles WHERE rolname LIKE 'foreman_review_%'").fetchall()
+            copy_of(store, "mine", tmp_path / ".review", factory)
+    assert _roles(factory()) == before
+    with factory().admin_connection() as connection:
+        assert not connection.execute(
+            "SELECT 1 FROM pg_database WHERE datname LIKE 'fm\\_%' AND datname NOT IN "
+            "(SELECT rolname FROM pg_roles)"
+        ).fetchall()
 
 
-def test_the_role_is_gone_after_the_drop_even_with_objects_it_planted(store: ForemanStore, tmp_path: Path) -> None:
+def test_a_shutdown_mid_copy_removes_a_private_container(store: ForemanStore, tmp_path: Path) -> None:
     if not is_database_address(store.location):
+        pytest.skip("Postgres only")
+    if RUNTIME is None:
+        pytest.skip("no container runtime")
+    base = Path(tempfile.mkdtemp(prefix="fs-"))
+    made: list[PostgresContainer] = []
+
+    def private():
+        made.append(PostgresContainer.private(base=base, runtime=RUNTIME))
+        return made[-1]
+
+    fill(store)
+    try:
+        with mock.patch("foreman.store.review_copy._copy_rows", side_effect=KeyboardInterrupt):
+            with pytest.raises(KeyboardInterrupt):
+                copy_of(store, "mine", tmp_path / ".review", private)
+        gone = subprocess.run([RUNTIME, "inspect", made[0].name], capture_output=True, stdin=subprocess.DEVNULL)
+        assert gone.returncode != 0, "the step's container was left running"
+        assert not made[0].state_dir.exists()
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
+def test_the_role_reaches_nothing_else_and_is_gone_after_the_drop(store: ForemanStore, tmp_path: Path, factory) -> None:
+    if factory is None:
         pytest.skip("Postgres only")
     from urllib.parse import urlsplit, urlunsplit
 
     from foreman.store.postgres import PostgresConnection
 
+    container = factory()
     fill(store)
-    copy = make_review_copy(store, "mine", tmp_path / ".review")
+    other = container.create_database("other")
+    copy = copy_of(store, "mine", tmp_path / ".review", factory)
     assert copy is not None
-    parts = urlsplit(copy.location)
-    # Where the server lets PUBLIC in (Postgres before 15), the role plants an object in the source database.
-    source = urlsplit(store.location).path
-    other = urlunsplit((parts.scheme, parts.netloc, source, parts.query, parts.fragment))
-    planted = False
+    ours = urlsplit(copy.location)
+
+    def address_to(database: str) -> str:
+        return urlunsplit((ours.scheme, ours.netloc, "/" + database, ours.query, ours.fragment))
+
     try:
-        with PostgresConnection(other) as there:
-            there.execute("CREATE TABLE planted_by_review (x int)")
-            planted = True
-    except Exception:  # noqa: BLE001 - a server that refuses it needs no cleanup
-        pass
-    copy.drop()
-    assert not role_exists(store, copy.location)
-    assert not database_exists(store, copy.location)
-    assert not store._connection.execute(
-        "SELECT 1 FROM pg_class WHERE relname = 'planted_by_review'"
-    ).fetchall()
-    assert planted or True
+        # No other database in the container can be connected to, the maintenance ones included.
+        for database in ("postgres", "template1", other.database):
+            with pytest.raises(Exception):  # noqa: B017 - the driver's error stays in the seam
+                PostgresConnection(address_to(database))
+        # Planted in its own database: objects the role owns, which a drop must not stop on.
+        with PostgresConnection(copy.location) as mine:
+            mine.execute("CREATE TABLE planted (x int)")
+            mine.execute("CREATE FUNCTION planted_fn() RETURNS int LANGUAGE sql AS 'SELECT 1'")
+        assert not copy.file.is_dir()
+    finally:
+        copy.drop()
+        container.drop(other)
+    assert not role_exists(container, copy.location)
+    assert not database_exists(container, copy.location)
 
 
-def test_a_drop_that_fails_is_logged(store: ForemanStore, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    if not is_database_address(store.location):
+def test_a_drop_that_fails_is_logged(store: ForemanStore, tmp_path: Path, factory, caplog: pytest.LogCaptureFixture) -> None:
+    if factory is None:
         pytest.skip("Postgres only")
     fill(store)
-    copy = make_review_copy(store, "mine", tmp_path / ".review")
+    copy = copy_of(store, "mine", tmp_path / ".review", factory)
     assert copy is not None
+    container, login = copy._container, copy._login
     try:
-        with mock.patch("foreman.store.review_copy._drop_owned_objects", side_effect=RuntimeError("objects depend on it")):
+        with mock.patch.object(PostgresContainer, "drop", side_effect=PostgresContainerError("objects depend on it")):
             with caplog.at_level("WARNING"):
                 copy.drop()
         assert "can still log in" in caplog.text and "objects depend on it" in caplog.text
     finally:
-        copy.drop()
+        container.drop(login)
+
+
+def test_the_sandbox_can_read_the_copys_socket_directory_and_nothing_else_new() -> None:
+    from dataclasses import replace
+
+    from foreman.engine.agent_step import _with_socket_dir
+    from foreman.domain.sandbox import SandboxPolicy
+
+    policy = SandboxPolicy()
+    assert _with_socket_dir(None, Path("/s")) is None
+    assert _with_socket_dir(policy, None) is policy
+    given = _with_socket_dir(policy, Path("/s"))
+    assert given.allow_unix_sockets and Path("/s") in given.read_paths
+    assert replace(given, allow_unix_sockets=policy.allow_unix_sockets, read_paths=policy.read_paths) == policy
