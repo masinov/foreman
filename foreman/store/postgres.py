@@ -16,7 +16,6 @@ from __future__ import annotations
 import re
 import time
 from typing import Any, Iterable, Sequence
-from urllib.parse import urlsplit, urlunsplit
 
 from .dialect import POSTGRES, redacted_address, scrub_secrets  # noqa: F401 - redacted_address is re-exported
 
