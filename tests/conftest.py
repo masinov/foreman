@@ -63,6 +63,7 @@ refuse_editors(os.environ)
 # resolves a database by discovery would open it instead (FOR-101 review). A
 # test that needs it sets it itself.
 os.environ.pop("FOREMAN_DB", None)
+os.environ.pop("FOREMAN_DATABASE_URL", None)
 
 # An identity for the commits the tests make in their throwaway repositories,
 # so they do not rest on the operator's ~/.gitconfig: a review sandbox cannot
@@ -101,3 +102,67 @@ def no_asyncio_loop_is_left_running(request: pytest.FixtureRequest):
     # Cleared, so the tests after this one on the worker run as usual.
     asyncio.events._set_running_loop(None)
     pytest.fail(f"this test left an asyncio loop running on its worker: {loop!r}", pytrace=False)
+
+
+# --- The store on both engines (ADR-0047 §2, docs/guide/moving-the-store-to-postgres.md) ---
+
+from postgres_support import SKIP_REASON, _Unreachable, connect_server  # noqa: E402
+
+ENGINES = ("sqlite", "postgresql")
+
+
+@pytest.fixture(scope="session")
+def postgres_server():
+    """The throwaway Postgres of this worker, with its template; skips without one."""
+
+    try:
+        server = connect_server()
+    except _Unreachable as exc:
+        pytest.skip(str(exc))
+    if server is None:
+        pytest.skip(SKIP_REASON)
+    yield server
+    server.close()
+
+
+@pytest.fixture(params=ENGINES)
+def engine(request: pytest.FixtureRequest) -> str:
+    """The engine this case runs on; the Postgres case is skipped where there is none."""
+
+    if request.param == "postgresql":
+        request.getfixturevalue("postgres_server")
+    return request.param
+
+
+@pytest.fixture
+def blank_database(engine: str, request: pytest.FixtureRequest, tmp_path):
+    """The location of a database with no tables: a SQLite path or a ``postgresql://`` address."""
+
+    if engine == "sqlite":
+        yield str(tmp_path / "blank.db")
+        return
+    server = request.getfixturevalue("postgres_server")
+    name, address = server.new_database(migrated=False)
+    yield address
+    server.drop(name)
+
+
+@pytest.fixture
+def store(engine: str, request: pytest.FixtureRequest, tmp_path):
+    """A store at the current schema, on each engine in turn."""
+
+    from foreman.store import ForemanStore
+
+    if engine == "sqlite":
+        opened = ForemanStore(tmp_path / "foreman.db")
+        opened.initialize()
+        yield opened
+        opened.close()
+        return
+    server = request.getfixturevalue("postgres_server")
+    name, address = server.new_database(migrated=True)
+    opened = ForemanStore(address)
+    opened.initialize()
+    yield opened
+    opened.close()
+    server.drop(name)

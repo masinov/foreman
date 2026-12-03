@@ -13,7 +13,7 @@ from ..definitions.layers import project_definitions
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.models import Event, Project, Sprint, Task
-from ..domain.settings import DATABASE_ENV
+from ..domain.settings import DATABASE_ENV, DATABASE_URL_ENV
 from ..engine.control import (
     default_command_requester,
 )
@@ -24,7 +24,7 @@ from ..repo.scaffold import (
     DEFAULT_DB_FILENAME,
 )
 from ..services.errors import InvalidRequestError, NotFoundError
-from ..store import ForemanStore
+from ..store import ForemanStore, database_location
 
 #: Exit code of ``foreman run`` when the pass stopped because the agent backend's
 #: usage quota ran out (BSD ``EX_TEMPFAIL``): nothing is broken, try again later.
@@ -39,8 +39,9 @@ EXIT_SCHEMA_REFUSED = 78
 DB_ENV = DATABASE_ENV
 
 DB_OPTION_NOTE = (
-    f"Defaults to ${DB_ENV}, else repo-local `{DEFAULT_DB_FILENAME}` discovery; "
-    "pass `--db PATH` to override."
+    f"Defaults to ${DATABASE_URL_ENV} (a postgresql:// address), else ${DB_ENV}, "
+    f"else repo-local `{DEFAULT_DB_FILENAME}` discovery; "
+    "pass `--db PATH` (or a postgresql:// address) to override."
 )
 
 
@@ -151,9 +152,15 @@ def resolve_db_path(
     explicit_db: str | None,
     *,
     repo_path: str | Path | None = None,
-) -> Path:
+) -> Path | str:
+    """The database to open: a SQLite file's path, or a ``postgresql://`` address."""
+
     if explicit_db:
-        return Path(explicit_db).expanduser().resolve()
+        return database_location(explicit_db)
+
+    address = (os.environ.get(DATABASE_URL_ENV) or "").strip()
+    if address:
+        return address
 
     if repo_path is not None:
         return Path(repo_path).expanduser().resolve() / DEFAULT_DB_FILENAME
@@ -162,7 +169,7 @@ def resolve_db_path(
     # a manager session (ADR-0022), when it is not the repository's own.
     from_env = (os.environ.get(DB_ENV) or "").strip()
     if from_env:
-        return Path(from_env).expanduser().resolve()
+        return database_location(from_env)
 
     discovered_db = discover_repo_local_db_path()
     if discovered_db is not None:

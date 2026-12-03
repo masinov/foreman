@@ -71,6 +71,8 @@ class SettingsError(ValueError):
 #: agent, its tests or the setup command: run in a worktree it would reach the
 #: live database (FOR-101). A project cannot pass it through either.
 DATABASE_ENV = "FOREMAN_DB"
+#: A ``postgresql://`` address: the store opens Postgres instead of a SQLite file.
+DATABASE_URL_ENV = "FOREMAN_DATABASE_URL"
 
 #: Names that may not be linked into a worktree: the database (and its journal
 #: files), Foreman's runtime directory and the repository itself.

@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import sqlite3
 
 from ..store import ForemanStore
-from ..store.migrations import MIGRATIONS
 from .common import (
     add_db_option,
     add_json_option,
@@ -24,19 +22,15 @@ def handle_db_version(args: argparse.Namespace) -> int:
         return 1
 
     with ForemanStore(db_path) as store:
-        try:
-            version = store.schema_version()
-        except sqlite3.OperationalError:
-            version = None
-
-    latest = max((v for v, _, _ in MIGRATIONS), default=0)
+        version = store.schema_version()
+        latest = store.latest_schema_version()
     if args.as_json:
-        print_json({"schema_version": version or 0, "latest": latest, "up_to_date": version == latest})
+        print_json({"schema_version": version, "latest": latest, "up_to_date": version == latest})
         return 0
-    if version is None:
+    if version == 0:
         print(
             "Schema version: 0 "
-            "(schema_migrations table not present — run `foreman db migrate`)"
+            "(no migration applied — run `foreman db migrate`)"
         )
         return 0
     if version == latest:
@@ -56,12 +50,12 @@ def handle_db_migrate(args: argparse.Namespace) -> int:
     with ForemanStore(db_path) as store:
         applied = store.upgrade()
         current_version = store.schema_version()
+        descriptions = store.migration_descriptions()
 
     if not applied:
         print(f"Schema is already up to date at version {current_version}.")
         return 0
 
-    descriptions = {v: desc for v, desc, _ in MIGRATIONS}
     print(f"Applied {len(applied)} migration(s):")
     for v in applied:
         print(f"  [{v}] {descriptions.get(v, '(no description)')}")

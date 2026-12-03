@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence, TypeVar
 
 from ..domain.errors import ForemanError
-from .migrations import MIGRATIONS, PYTHON_MIGRATIONS
+from .dialect import MIGRATION_ADVISORY_LOCK, POSTGRES, SQLITE, Dialect, is_database_address
 
 #: Lease resource type for the per-project engine lock. Defined here rather
 #: than imported from ``foreman.engine.lock`` because that module imports the
@@ -70,13 +70,8 @@ def _is_locked_error(exc: sqlite3.OperationalError) -> bool:
     return "database is locked" in message or "database table is locked" in message
 
 
-_SCHEMA_MIGRATIONS_DDL = """
-CREATE TABLE IF NOT EXISTS schema_migrations (
-    version     INTEGER PRIMARY KEY,
-    description TEXT NOT NULL,
-    applied_at  TEXT NOT NULL
-);
-"""
+#: SQLite's ledger table; tests that build an old database by hand run it.
+_SCHEMA_MIGRATIONS_DDL = SQLITE.ledger_ddl
 
 
 def _retry_when_locked(attempt_write: Callable[[], _T], retries: int) -> _T:
@@ -144,8 +139,16 @@ class _Connection:
 
 
 class StoreBase:
-    """One SQLite connection, with safe writes and schema migrations."""
+    """One connection, SQLite or Postgres, with safe writes and schema migrations.
 
+    The connection is the seam of ADR-0047 §2 while both engines run: a
+    ``postgresql://`` address opens Postgres, anything else is a SQLite path.
+    What differs between them is in ``dialect`` and ``postgres``, not in the
+    store's modules.
+    """
+
+    #: The engine's statements; SQLite unless the store was opened on an address.
+    _dialect: Dialect = SQLITE
     #: Default wait for a busy database before a write attempt fails.
     DEFAULT_BUSY_TIMEOUT_SECONDS = 30.0
     #: Retries for hot writes after the busy timeout expires.
@@ -164,15 +167,24 @@ class StoreBase:
         busy_timeout_seconds: float = DEFAULT_BUSY_TIMEOUT_SECONDS,
         write_retries: int = DEFAULT_WRITE_RETRIES,
     ) -> None:
+        self._busy_timeout_seconds = float(busy_timeout_seconds)
+        self._write_retries = max(0, int(write_retries))
+        if is_database_address(str(db_path)):
+            from .postgres import PostgresConnection, redacted_address
+
+            self._dialect = POSTGRES
+            # What is shown never carries the password.
+            self.db_path = redacted_address(str(db_path).strip())
+            self._connection: Any = _Connection(PostgresConnection(str(db_path).strip()))
+            return
+        self._dialect = SQLITE
         if str(db_path) == ":memory:":
             self.db_path = ":memory:"
         else:
             path = Path(db_path).expanduser()
             path.parent.mkdir(parents=True, exist_ok=True)
             self.db_path = str(path)
-        self._busy_timeout_seconds = float(busy_timeout_seconds)
-        self._write_retries = max(0, int(write_retries))
-        self._connection: Any = _Connection(
+        self._connection = _Connection(
             sqlite3.connect(self.db_path, timeout=self._busy_timeout_seconds)
         )
         self._connection.row_factory = sqlite3.Row
@@ -245,7 +257,9 @@ class StoreBase:
             raise RuntimeError("atomic() blocks do not nest.")
         if connection.in_transaction:
             connection.commit()
-        _retry_when_locked(lambda: connection.execute("BEGIN IMMEDIATE"), self._write_retries)
+        _retry_when_locked(
+            lambda: connection.execute(self._dialect.begin_write), self._write_retries
+        )
         object.__setattr__(connection, "_atomic", True)
         try:
             yield
@@ -303,7 +317,7 @@ class StoreBase:
 
         self._refuse_newer_schema()
         with self._connection:
-            self._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
+            self._connection.executescript(self._dialect.ledger_ddl)
         applied = self.migrate()
         self._backfill_task_keys()
         return applied
@@ -311,27 +325,37 @@ class StoreBase:
     def _is_new_database(self) -> bool:
         """True for a file with no tables of any kind, or only an empty ledger."""
 
-        rows = self._connection.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' "
-            "AND name NOT LIKE 'sqlite_%'"
-        ).fetchall()
+        rows = self._connection.execute(self._dialect.list_tables).fetchall()
         names = {row["name"] for row in rows}
         if not names:
             return True
         return names == {"schema_migrations"} and self.schema_version() == 0
 
     def _refuse_newer_schema(self) -> None:
-        latest = max((v for v, _, _ in MIGRATIONS), default=0)
-        try:
-            found = self.schema_version()
-        except sqlite3.OperationalError:
-            return
+        latest = self.latest_schema_version()
+        found = self.schema_version()
         if found > latest:
             self.check_schema()
+
+    def _table_names(self) -> set[str]:
+        rows = self._connection.execute(self._dialect.list_tables).fetchall()
+        return {row["name"] for row in rows}
+
+    def latest_schema_version(self) -> int:
+        """The newest schema version this Foreman has a migration for, on this engine."""
+
+        return max((v for v, _, _ in self._dialect.migrations), default=0)
+
+    def migration_descriptions(self) -> dict[int, str]:
+        """What each migration of this engine does, by version."""
+
+        return {v: description for v, description, _ in self._dialect.migrations}
 
     def schema_version(self) -> int:
         """Return the highest migration version applied to this database, or 0."""
 
+        if "schema_migrations" not in self._table_names():
+            return 0
         row = self._connection.execute(
             "SELECT MAX(version) AS v FROM schema_migrations"
         ).fetchone()
@@ -347,11 +371,8 @@ class StoreBase:
         to run, not left to fail later on a missing column.
         """
 
-        latest = max((v for v, _, _ in MIGRATIONS), default=0)
-        try:
-            found = self.schema_version()
-        except sqlite3.OperationalError:
-            found = 0
+        latest = self.latest_schema_version()
+        found = self.schema_version()
         if found < latest:
             raise SchemaVersionError(
                 f"The database is at schema version {found}, older than this "
@@ -373,6 +394,11 @@ class StoreBase:
         changed since the last tick.
         """
 
+        if self._dialect is not SQLITE:
+            raise NotImplementedError(
+                "A Postgres store has no data_version: the stream listens for NOTIFY "
+                "(moving-the-store-to-postgres.md, task 3)."
+            )
         row = self._connection.execute("PRAGMA data_version").fetchone()
         if row is None:
             return 0
@@ -395,7 +421,9 @@ class StoreBase:
         empty list.
         """
 
-        entries = sorted(MIGRATIONS if migrations is None else migrations, key=lambda m: m[0])
+        entries = sorted(
+            self._dialect.migrations if migrations is None else migrations, key=lambda m: m[0]
+        )
         current = self.schema_version()
         applied: list[int] = []
         now = datetime.now(timezone.utc).isoformat()
@@ -406,7 +434,7 @@ class StoreBase:
                 continue
             if connection.in_transaction:
                 connection.commit()
-            code = PYTHON_MIGRATIONS.get(version) if migrations is None else None
+            code = self._dialect.python_migrations.get(version) if migrations is None else None
             if code is not None:
                 # Cannot be changed inside a transaction. Off, so a table the
                 # step rebuilds does not cascade to the tables that refer to it.
@@ -424,8 +452,11 @@ class StoreBase:
         """Apply one migration in its own transaction; False if already applied."""
 
         connection = self._connection
-        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(self._dialect.begin_write)
         try:
+            if self._dialect is POSTGRES:
+                # Held to the end of the transaction: one process migrates at a time.
+                connection.execute("SELECT pg_advisory_xact_lock(?)", (MIGRATION_ADVISORY_LOCK,))
             already = connection.execute(
                 "SELECT 1 FROM schema_migrations WHERE version = ?",
                 (version,),
@@ -433,8 +464,12 @@ class StoreBase:
             if already is not None:
                 connection.rollback()
                 return False
-            for statement in _split_sql_statements(sql):
-                connection.execute(statement)
+            if self._dialect is POSTGRES:
+                # The whole script in one batch: a function body holds semicolons.
+                connection.execute(sql)
+            else:
+                for statement in _split_sql_statements(sql):
+                    connection.execute(statement)
             if code is not None:
                 code(connection)
             connection.execute(
