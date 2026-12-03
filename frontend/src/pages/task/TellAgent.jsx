@@ -18,6 +18,15 @@ export function noteState(note) {
   return { tone: "passed", word: ["Read by the agent", step ? `at ${step}` : "", when ? `on ${when}` : ""].filter(Boolean).join(" ") };
 }
 
+// What was typed and not yet sent, by task: switching to another task and
+// back (or leaving the page) does not lose it. Cleared when it is sent.
+const drafts = new Map();
+
+/** Forget every unsent draft (for tests). */
+export function clearDrafts() {
+  drafts.clear();
+}
+
 /**
  * The one place to tell a task's agent something: the bottom of the
  * conversation with it, in the task's side bar.
@@ -28,12 +37,12 @@ export function noteState(note) {
 export function TellAgent({ task, running, onSent }) {
   const client = useApiClient();
   const fieldId = useId();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => drafts.get(task.id) ?? "");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useNotice();
 
   useEffect(() => {
-    setText("");
+    setText(drafts.get(task.id) ?? "");
     setNotice(null);
   }, [task.id, setNotice]);
 
@@ -46,6 +55,7 @@ export function TellAgent({ task, running, onSent }) {
     setNotice(null);
     try {
       const result = await sendGuidance(client, task.id, text.trim());
+      drafts.delete(task.id);
       setText("");
       setNotice({ error: false, text: result?.message || "Recorded." });
       onSent?.();
@@ -75,7 +85,10 @@ export function TellAgent({ task, running, onSent }) {
         rows={2}
         value={text}
         onChange={(event) => {
-          setText(event.target.value);
+          const next = event.target.value;
+          if (next) drafts.set(task.id, next);
+          else drafts.delete(task.id);
+          setText(next);
           if (notice) setNotice(null);
         }}
       />

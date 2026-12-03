@@ -850,6 +850,8 @@ describe("More on the sprint page", () => {
     expect(calls(fetchImpl, "PATCH", "/api/v1/sprints/sprint-56")).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel sprint" }));
     await waitFor(() => expect(calls(fetchImpl, "PATCH", "/api/v1/sprints/sprint-56")[0].body).toEqual({ status: "cancelled" }));
+    // The toast says which sprint it was.
+    expect(await screen.findByText("Cancelled Sprint 56: engine truthfulness.")).toBeInTheDocument();
   });
 
   it("deletes a sprint and goes to its project; a refusal stays in the dialog", async () => {
@@ -865,6 +867,7 @@ describe("More on the sprint page", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete sprint" }));
     await waitFor(() => expect(window.location.pathname).toBe("/dashboard/projects/foreman"));
     expect(calls(fetchImpl, "DELETE", "/api/v1/sprints/sprint-56")).toHaveLength(2);
+    expect(await screen.findByText("Deleted Sprint 56: engine truthfulness.")).toBeInTheDocument();
   });
 
   it("offers only Delete once a sprint is finished", async () => {

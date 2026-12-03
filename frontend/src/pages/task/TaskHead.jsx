@@ -55,7 +55,7 @@ export function TaskHead({ task, changes, checks, onChanged, onDeleted }) {
         onClose={() => setEditing(false)}
         onSaved={() => {
           setEditing(false);
-          onChanged("Saved.");
+          onChanged(`Saved ${task.task_key || "the task"}.`);
         }}
       />
     </div>

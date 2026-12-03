@@ -348,10 +348,10 @@ describe("the decision", () => {
     expect(calls(fetchImpl, "POST", PLAN)[0].body).toEqual({ task_ids: [TASK_ID], sprint_id: "sprint-57" });
 
     fireEvent.click(within(region).getByRole("button", { name: "Decline" }));
-    const dialog = screen.getByRole("dialog", { name: "Decline this task" });
+    const dialog = screen.getByRole("dialog", { name: "Decline FOR-14" });
     fireEvent.change(within(dialog).getByLabelText("Why it is declined"), { target: { value: "Out of scope." } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Decline" }));
-    expect(await screen.findByText("Declined.")).toBeInTheDocument();
+    expect(await screen.findByText("Declined FOR-14.")).toBeInTheDocument();
     expect(postCalls(fetchImpl, "decline")[0].body).toEqual({ reason: "Out of scope." });
   });
 
@@ -747,9 +747,9 @@ describe("the task's actions beside its title", () => {
   });
 
   it.each([
-    ["Block", "block", { status: "todo" }, "Why it is blocked", { reason: "Waiting for a key." }, "Blocked."],
-    ["Reopen", "reopen", { status: "done" }, null, {}, "Reopened. The task is back in the queue."],
-    ["Decline", "decline", { status: "todo", in_backlog: true }, "Why it is declined", { reason: "Waiting for a key." }, "Declined."],
+    ["Block", "block", { status: "todo" }, "Why it is blocked", { reason: "Waiting for a key." }, "Blocked FOR-14."],
+    ["Reopen", "reopen", { status: "done" }, null, {}, "Reopened FOR-14. It is back in the queue."],
+    ["Decline", "decline", { status: "todo", in_backlog: true }, "Why it is declined", { reason: "Waiting for a key." }, "Declined FOR-14."],
   ])("%s is confirmed, calls its endpoint, and shows a refusal", async (label, action, fields, ask, body, done) => {
     const routes = taskRoutes({ task: taskDetail(fields) });
     let refuse = true;
@@ -813,7 +813,7 @@ describe("the task's actions beside its title", () => {
       expect(await within(dialog).findByRole("alert")).toHaveTextContent("Cannot cancel this task.");
       refuse = false;
       fireEvent.click(confirm);
-      expect(await screen.findByText("Cancelled.")).toBeInTheDocument();
+      expect(await screen.findByText("Cancelled FOR-14.")).toBeInTheDocument();
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(postCalls(fetchImpl, "cancel")).toHaveLength(2);
       expect(postCalls(fetchImpl, "complete")).toHaveLength(0);
@@ -830,7 +830,7 @@ describe("the task's actions beside its title", () => {
       expect(postCalls(fetchImpl, "complete")).toHaveLength(0);
       fireEvent.change(within(dialog).getByLabelText("Why it is done"), { target: { value: " Merged by hand in 721d877. " } });
       fireEvent.click(confirm);
-      expect(await screen.findByText("Marked done.")).toBeInTheDocument();
+      expect(await screen.findByText("Marked FOR-14 done.")).toBeInTheDocument();
       expect(postCalls(fetchImpl, "complete")[0].body).toEqual({ reason: "Merged by hand in 721d877." });
       expect(postCalls(fetchImpl, "cancel")).toHaveLength(0);
     });

@@ -21,7 +21,7 @@ export function WorkRow({ projectId, project, onChanged }) {
       <div className="work__state">
         <WorkStatus work={work} />
       </div>
-      <SprintHoldControls sprintId={sprint?.id} work={work} onChanged={onChanged} />
+      <SprintHoldControls sprintId={sprint?.id} sprintTitle={sprint?.title} work={work} onChanged={onChanged} />
       {work?.no_worker ? <StartWorker projectId={projectId} onChanged={onChanged} /> : null}
     </section>
   );

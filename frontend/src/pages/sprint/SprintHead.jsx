@@ -4,6 +4,7 @@ import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
 import { blockSprint } from "../../api/holds";
 import { deleteSprint, SPRINT_STATUSES, transitionSprint } from "../../api/sprints";
+import { useForgetResources } from "../../api/useResource";
 import { askManager, planSprintRequest } from "../../app/managerRequests";
 import { paths } from "../../app/paths";
 import { useNavigate } from "../../app/router";
@@ -22,26 +23,29 @@ import { SprintHoldControls } from "../shared/SprintHoldControls";
 import { WorkStatus } from "../shared/WorkStatus";
 import { EditSprintDialog } from "./EditSprintDialog";
 
+/** A sprint in a sentence: by its title, so a toast says which one. */
+const nameOf = (sprint) => sprint?.title || "the sprint";
+
 // The one state change that applies to a sprint now.
 const STATE_ACTIONS = {
   [SPRINT_STATUSES.planned]: {
     label: "Start sprint",
     doing: "Starting…",
     target: SPRINT_STATUSES.active,
-    done: "Started the sprint.",
+    done: (sprint) => `Started ${nameOf(sprint)}.`,
   },
   [SPRINT_STATUSES.active]: {
     label: "Finish sprint",
     doing: "Finishing…",
     target: SPRINT_STATUSES.completed,
     confirm: true,
-    done: "Finished the sprint.",
+    done: (sprint) => `Finished ${nameOf(sprint)}.`,
   },
   [SPRINT_STATUSES.completed]: {
     label: "Reopen sprint",
     doing: "Reopening…",
     target: SPRINT_STATUSES.active,
-    done: "Reopened the sprint.",
+    done: (sprint) => `Reopened ${nameOf(sprint)}.`,
   },
 };
 
@@ -60,7 +64,7 @@ export const SPRINT_ACTIONS = {
     required: true,
     confirm: "Block sprint",
     doing: "Blocking…",
-    done: "Blocked the sprint.",
+    done: (sprint) => `Blocked ${nameOf(sprint)}.`,
     run: (client, sprint, reason) => blockSprint(client, sprint.id, reason),
   },
   plan: {
@@ -70,7 +74,7 @@ export const SPRINT_ACTIONS = {
       "The manager reads the sprint's goal, the spec and the repository, and proposes the tasks that reach the goal. The proposal appears in the manager's side bar. Who confirms it is this project's \u201cApprove plans\u201d setting.",
     confirm: "Ask the manager",
     doing: "Asking…",
-    done: "Asked the manager to plan this sprint.",
+    done: (sprint) => `Asked the manager to plan ${nameOf(sprint)}.`,
     run: async (client, sprint) => askManager(planSprintRequest(sprint)),
   },
   cancel: {
@@ -81,7 +85,7 @@ export const SPRINT_ACTIONS = {
     confirm: "Cancel sprint",
     doing: "Cancelling…",
     danger: true,
-    done: "Cancelled the sprint.",
+    done: (sprint) => `Cancelled ${nameOf(sprint)}.`,
     run: (client, sprint) => transitionSprint(client, sprint.id, SPRINT_STATUSES.cancelled),
   },
   delete: {
@@ -91,7 +95,7 @@ export const SPRINT_ACTIONS = {
     confirm: "Delete sprint",
     doing: "Deleting…",
     danger: true,
-    done: "Deleted the sprint.",
+    done: (sprint) => `Deleted ${nameOf(sprint)}.`,
     run: (client, sprint) => deleteSprint(client, sprint.id),
   },
 };
@@ -163,6 +167,7 @@ function stateSentence(sprint) {
 export function SprintHead({ sprint, onChanged }) {
   const client = useApiClient();
   const { show } = useToast();
+  const forget = useForgetResources();
   const [editing, setEditing] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [pending, setPending] = useState(false);
@@ -186,7 +191,7 @@ export function SprintHead({ sprint, onChanged }) {
     setRefusal(null);
     try {
       await transitionSprint(client, sprint.id, action.target);
-      if (action?.done) show(action.done);
+      if (action?.done) show(action.done(sprint));
       onChanged();
     } catch (error) {
       setRefusal(errorSentence(error));
@@ -222,6 +227,7 @@ export function SprintHead({ sprint, onChanged }) {
           {open ? (
             <SprintHoldControls
               sprintId={sprint.id}
+              sprintTitle={sprint.title}
               work={sprint.work}
               planned={sprint.status === SPRINT_STATUSES.planned}
               showBlock={false}
@@ -270,7 +276,7 @@ export function SprintHead({ sprint, onChanged }) {
         onClose={() => setFinishing(false)}
         onDone={() => {
           setFinishing(false);
-          show("Finished the sprint.");
+          show(STATE_ACTIONS[SPRINT_STATUSES.active].done(sprint));
           onChanged();
         }}
       />
@@ -290,9 +296,12 @@ export function SprintHead({ sprint, onChanged }) {
           const name = chosen;
           const done = SPRINT_ACTIONS[name]?.done;
           setChosen(null);
-          if (done) show(done);
+          if (done) show(done(sprint));
           // A deleted sprint has no page; go to the project it was in.
-          if (name === "delete") navigate(paths.project(sprint.project_id));
+          if (name === "delete") {
+            forget(["sprint", sprint.id], ["sprint-tasks", sprint.id], ["sprint-queue", sprint.project_id]);
+            navigate(paths.project(sprint.project_id));
+          }
           else onChanged();
         }}
       />
@@ -333,7 +342,7 @@ export function SprintHead({ sprint, onChanged }) {
         onClose={() => setEditing(false)}
         onSaved={() => {
           setEditing(false);
-          show("Saved.");
+          show(`Saved ${nameOf(sprint)}.`);
           onChanged();
         }}
       />

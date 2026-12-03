@@ -14,12 +14,13 @@ import { changedSentence, workControls } from "./workWords";
  * status line from the API. `showBlock` false leaves Block to a menu the page
  * has (the sprint page's More).
  */
-export function SprintHoldControls({ sprintId, work, planned = false, showBlock = true, onChanged }) {
+export function SprintHoldControls({ sprintId, sprintTitle, work, planned = false, showBlock = true, onChanged }) {
   const { pending, busy, notice, setNotice, act, client, show } = useHoldAction({ onChanged });
   const [blocking, setBlocking] = useState(false);
   if (!sprintId || !work) return null;
   const applies = workControls(work, { planned });
   const keys = (result) => result?.task_keys ?? [];
+  const name = sprintTitle || "the sprint";
 
   return (
     <div className="hold-controls">
@@ -27,7 +28,7 @@ export function SprintHoldControls({ sprintId, work, planned = false, showBlock 
         <Button
           icon="play"
           disabled={busy}
-          onClick={() => act("unblock", (client) => unblockSprint(client, sprintId), () => "Unblocked the sprint.")}
+          onClick={() => act("unblock", (client) => unblockSprint(client, sprintId), () => `Unblocked ${name}.`)}
         >
           {pending === "unblock" ? "Unblocking…" : "Unblock"}
         </Button>
@@ -90,7 +91,7 @@ export function SprintHoldControls({ sprintId, work, planned = false, showBlock 
         onDone={() => {
           setBlocking(false);
           setNotice(null);
-          show("Blocked the sprint.");
+          show(`Blocked ${name}.`);
           onChanged?.();
         }}
       />

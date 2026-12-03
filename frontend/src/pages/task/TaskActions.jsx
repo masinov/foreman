@@ -14,6 +14,9 @@ import { Menu } from "../../ui/Menu";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { CloseTaskDialog } from "./CloseTaskDialog";
 
+/** A task in a toast: by its key, so it says which one. */
+const taskRef = (task) => task.task_key || "the task";
+
 /**
  * What a person can do to a task besides answering its question, each with
  * what will happen in words. `done` is the sentence shown once the API
@@ -72,7 +75,7 @@ export const TASK_ACTIONS = {
     confirm: "Reopen task",
     doing: "Reopening…",
     run: (client, task) => reopenTask(client, task.id),
-    done: "Reopened. The task is back in the queue.",
+    done: (task) => `Reopened ${taskRef(task)}. It is back in the queue.`,
   },
   close: { label: "Close" },
   block: {
@@ -86,7 +89,7 @@ export const TASK_ACTIONS = {
     confirm: "Block task",
     doing: "Blocking…",
     run: (client, task, text) => blockTask(client, task.id, text),
-    done: "Blocked.",
+    done: (task) => `Blocked ${taskRef(task)}.`,
   },
   split: {
     label: "Split into smaller tasks",
@@ -96,7 +99,7 @@ export const TASK_ACTIONS = {
     confirm: "Ask the manager",
     doing: "Asking…",
     run: async (client, task) => askManager(splitTaskRequest(task)),
-    done: "Asked. The proposal appears in the manager's side bar.",
+    done: (task) => `Asked the manager to split ${taskRef(task)}. The proposal appears in its side bar.`,
   },
   decline: {
     label: "Decline",
@@ -108,7 +111,7 @@ export const TASK_ACTIONS = {
     confirm: "Decline task",
     doing: "Declining…",
     run: (client, task, text) => declineTask(client, task.id, { reason: text }),
-    done: "Declined.",
+    done: (task) => `Declined ${taskRef(task)}.`,
   },
   delete: {
     label: "Delete",
@@ -118,7 +121,7 @@ export const TASK_ACTIONS = {
     doing: "Deleting…",
     danger: true,
     run: (client, task) => deleteTask(client, task.id),
-    done: "Deleted.",
+    done: (task) => `Deleted ${taskRef(task)}.`,
   },
 };
 
@@ -277,12 +280,12 @@ export function TaskActions({ task, onDone }) {
           const name = chosen;
           setChosen(null);
           if (name === "split") {
-            onDone(name, TASK_ACTIONS[name].done);
+            onDone(name, TASK_ACTIONS[name].done(task));
             // The manager works at the level of the sprint, so that is where its answer is.
             navigate(task.in_backlog ? paths.projectBacklog(task.project_id) : paths.sprint(task.sprint_id));
             return;
           }
-          onDone(name, TASK_ACTIONS[name].done);
+          onDone(name, TASK_ACTIONS[name].done(task));
         }}
       />
       {refusal ? (

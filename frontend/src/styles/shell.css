@@ -196,6 +196,26 @@
     clip: rect(0 0 0 0);
     white-space: nowrap;
   }
+
+  /* The trigger is not at the screen's edge (the controls after it take the
+     room), so a list anchored to its right edge runs off the left. At phone
+     width the list is anchored to the bar instead, between the page's gutters. */
+  .topbar__inner {
+    position: relative;
+  }
+
+  .topbar .work-menu .menu {
+    position: static;
+  }
+
+  .topbar .work-menu .menu__list {
+    top: var(--topbar-height);
+    right: var(--page-gutter-narrow);
+    left: var(--page-gutter-narrow);
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
 }
 
 .topbar__right,
