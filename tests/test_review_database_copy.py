@@ -428,6 +428,29 @@ def test_the_copys_source_is_read_only_for_the_whole_copy_even_after_a_connectio
         source.close()
 
 
+def test_the_copy_opens_its_source_read_only(store: ForemanStore, tmp_path: Path, factory) -> None:
+    """Its own check: the snapshot's READ ONLY would refuse a write even without ``read_only=True``."""
+
+    if factory is None:
+        pytest.skip("Postgres only")
+    import foreman.store.postgres as module
+
+    fill(store)
+    asked: list[bool] = []
+    real = module.PostgresConnection
+
+    def spy(address, *args, **kwargs):
+        if address == store._address:
+            asked.append(bool(kwargs.get("read_only")))
+        return real(address, *args, **kwargs)
+
+    with mock.patch.object(module, "PostgresConnection", spy):
+        copy = copy_of(store, "mine", tmp_path / ".review", factory)
+    assert asked == [True]
+    if copy is not None:
+        copy.drop()
+
+
 def test_a_write_to_the_live_database_from_the_copy_is_refused(
     store: ForemanStore, tmp_path: Path, factory
 ) -> None:

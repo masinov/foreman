@@ -301,3 +301,88 @@ def test_the_dashboards_stores_share_one_pool_and_leak_no_threads(address: str) 
     finally:
         close_shared_pools()
     assert pool.closed
+
+
+def _backends(postgres_server, address: str) -> int:
+    name = urlsplit(address).path.lstrip("/")
+    return postgres_server._admin._connection.execute(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = ?", (name,)
+    ).fetchone()[0]
+
+
+def test_a_dashboard_holds_a_few_connections_under_load_and_lets_idle_ones_go(
+    address: str, postgres_server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from foreman.api.context import open_store
+    from foreman.store.postgres import PostgresConnection, close_shared_pools
+
+    assert PostgresConnection.SHARED_POOL_SIZE <= 4
+    monkeypatch.setattr(PostgresConnection, "SHARED_MAX_IDLE_SECONDS", 1.0)
+    close_shared_pools()
+
+    def request() -> None:
+        with open_store(address) as store:
+            store._connection.execute("SELECT pg_sleep(0.3)")
+
+    threads = [threading.Thread(target=request) for _ in range(16)]
+    for t in threads:
+        t.start()
+    peak = 0
+    while any(t.is_alive() for t in threads):
+        peak = max(peak, _backends(postgres_server, address))
+        time.sleep(0.05)
+    for t in threads:
+        t.join()
+    # One more may be seen for an instant: the probe that opens the pool, before it closes.
+    assert peak <= PostgresConnection.SHARED_POOL_SIZE + 1
+    deadline = time.monotonic() + 8
+    while _backends(postgres_server, address) > 1 and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert _backends(postgres_server, address) <= 1, "idle connections above the pool's one stay open"
+
+
+def test_a_dashboard_request_with_the_server_down_fails_within_the_connect_timeout_and_recovers_at_once(
+    address: str, postgres_server
+) -> None:
+    import psycopg
+
+    from foreman.api.context import open_store
+    from foreman.store.postgres import close_shared_pools
+
+    name = urlsplit(address).path.lstrip("/")
+    close_shared_pools()
+    with open_store(address) as store:
+        store.get_task("none")
+    postgres_server._run(f"ALTER DATABASE {name} WITH ALLOW_CONNECTIONS false")
+    try:
+        postgres_server._run(
+            f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{name}'"
+        )
+        for _ in range(2):
+            started = time.monotonic()
+            with pytest.raises(psycopg.OperationalError) as caught:
+                with open_store(address) as store:
+                    store.get_task("none")
+            assert time.monotonic() - started < 12.0
+            assert "not currently accepting connections" in str(caught.value) or "not reachable" in str(
+                caught.value
+            )
+    finally:
+        postgres_server._run(f"ALTER DATABASE {name} WITH ALLOW_CONNECTIONS true")
+    started = time.monotonic()
+    with open_store(address) as store:
+        store.get_task("none")
+    assert time.monotonic() - started < 3.0, "the first request after recovery waited for a pool's backoff"
+
+
+def test_a_listener_that_cannot_connect_does_not_retry_on_every_wait(
+    blackhole: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from foreman.store.postgres import ChangeListener
+
+    monkeypatch.setattr(ChangeListener, "CONNECT_TIMEOUT_SECONDS", 1)
+    listener = ChangeListener(blackhole)
+    started = time.monotonic()
+    for _ in range(3):
+        listener.wait(0.0)
+    assert time.monotonic() - started < 0.9, "each wait tried to connect again"

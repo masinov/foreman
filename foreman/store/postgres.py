@@ -322,6 +322,18 @@ _SHARED_POOLS: dict[tuple[str, float], Any] = {}
 _SHARED_LOCK = threading.Lock()
 
 
+class _Opening:
+    """A shared pool being opened: what the callers that waited for it are given."""
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.pool: Any = None
+        self.error: BaseException | None = None
+
+
+_OPENING: dict[tuple[str, float], _Opening] = {}
+
+
 def close_shared_pools() -> None:
     """Close every pool ``PostgresConnection(..., shared=True)`` made: a process's end."""
 
@@ -344,8 +356,15 @@ class PostgresConnection:
 
     #: Connections one store may hold at once: its transaction's, and a borrowed one.
     POOL_SIZE = 4
-    #: Connections a pool shared by many stores (the dashboard's) may hold.
-    SHARED_POOL_SIZE = 12
+    #: Connections a pool shared by many stores (the dashboard's) may hold: a
+    #: few, since every request is short and the server's limit is shared with
+    #: the engines and with every other dashboard.
+    SHARED_POOL_SIZE = 3
+    #: Seconds an idle connection above the pool's one is kept before it is closed.
+    SHARED_MAX_IDLE_SECONDS = 10.0
+    #: The longest a statement waits for a connection from the pool. A server
+    #: that is down makes the wait fail: the pool is dropped and the reason said.
+    ACQUIRE_TIMEOUT_SECONDS = 5.0
 
     def __init__(
         self,
@@ -363,6 +382,7 @@ class PostgresConnection:
         # A shared pool is one per process and address, used by every store that
         # asks for it and closed by ``close_shared_pools``, not by a store.
         self._shared = shared
+        self._address = address
         try:
             if shared:
                 self._pool = self._shared_pool(ConnectionPool, address, busy_timeout_seconds)
@@ -386,14 +406,85 @@ class PostgresConnection:
         key = (address, float(busy_timeout_seconds))
         with _SHARED_LOCK:
             pool = _SHARED_POOLS.get(key)
-            if pool is None or pool.closed:
-                # A server that is down raises here, at once, and nothing is kept:
-                # the next call tries again.
-                pool = self._open_pool(
-                    pool_class, address, busy_timeout_seconds, self.SHARED_POOL_SIZE
-                )
+            if pool is not None and not pool.closed:
+                return pool
+            flight = _OPENING.get(key)
+            leader = flight is None
+            if leader:
+                flight = _OPENING[key] = _Opening()
+        if not leader:
+            # One caller opens the pool and the rest take its outcome, a failure
+            # too: a server that hangs costs each caller the one connect timeout
+            # (not one after another), and a burst makes one pool, not many.
+            flight.done.wait()
+            if flight.error is not None:
+                raise flight.error
+            return flight.pool
+        try:
+            # A server that is down raises here and nothing is kept.
+            pool = self._open_pool(
+                pool_class,
+                address,
+                busy_timeout_seconds,
+                self.SHARED_POOL_SIZE,
+                max_idle=self.SHARED_MAX_IDLE_SECONDS,
+            )
+            with _SHARED_LOCK:
                 _SHARED_POOLS[key] = pool
+            flight.pool = pool
             return pool
+        except BaseException as exc:
+            flight.error = exc
+            raise
+        finally:
+            with _SHARED_LOCK:
+                _OPENING.pop(key, None)
+            flight.done.set()
+
+    def _acquire(self) -> Any:
+        """A connection from the pool, or an error that says why there is none.
+
+        The pool retries a dead server with a growing delay (up to 16 s), so
+        a caller would wait for it, and again after the server is back. A wait
+        that fails drops the pool instead: the cause is read by connecting
+        directly, and the next call opens a fresh pool at once.
+        """
+
+        from psycopg_pool import PoolTimeout
+
+        try:
+            return self._pool.getconn(timeout=self.ACQUIRE_TIMEOUT_SECONDS)
+        except PoolTimeout:
+            self._drop_pool()
+            raise self._why_unreachable() from None
+
+    def _drop_pool(self) -> None:
+        pool = self._pool
+        with _SHARED_LOCK:
+            for key, kept in list(_SHARED_POOLS.items()):
+                if kept is pool:
+                    del _SHARED_POOLS[key]
+        try:
+            pool.close(timeout=0)
+        except Exception:  # noqa: BLE001 - dropping a pool that is already broken
+            pass
+
+    def _why_unreachable(self) -> Exception:
+        import psycopg
+
+        address = self._address
+        try:
+            psycopg.connect(
+                address, autocommit=True, **connection_defaults(address, self.ACQUIRE_TIMEOUT_SECONDS)
+            ).close()
+        except psycopg.Error as exc:
+            return psycopg.OperationalError(
+                scrub_secrets(f"the database is not reachable: {exc}".strip(), [address])
+            )
+        return psycopg.OperationalError(
+            "no connection from the pool in "
+            f"{self.ACQUIRE_TIMEOUT_SECONDS:g} s: its connections were all busy or the pool had lost the server"
+        )
 
     @staticmethod
     def _open_pool(
@@ -402,6 +493,7 @@ class PostgresConnection:
         busy_timeout_seconds: float,
         size: int,
         read_only: bool = False,
+        max_idle: float | None = None,
     ) -> Any:
         import psycopg
 
@@ -416,6 +508,7 @@ class PostgresConnection:
             address,
             min_size=1,
             max_size=size,
+            **({"max_idle": max_idle} if max_idle is not None else {}),
             open=False,
             check=pool_class.check_connection,
             configure=_register_loaders,
@@ -443,8 +536,11 @@ class PostgresConnection:
     def _run(self, sql: str, params: Sequence[Any] | None = None):
         if self._held is not None:
             return self._held.execute(sql, params)
-        with self._pool.connection() as raw:
+        raw = self._acquire()
+        try:
             return raw.execute(sql, params)
+        finally:
+            self._pool.putconn(raw)
 
     def _release(self) -> None:
         held, self._held = self._held, None
@@ -491,8 +587,11 @@ class PostgresConnection:
 
         if self._held is not None:
             return self._describe(self._held, sql, guarded=True)
-        with self._pool.connection() as raw:
+        raw = self._acquire()
+        try:
             return self._describe(raw, sql, guarded=False)
+        finally:
+            self._pool.putconn(raw)
 
     @staticmethod
     def _describe(raw: Any, sql: str, *, guarded: bool) -> set[int]:
@@ -532,7 +631,7 @@ class PostgresConnection:
 
         if self._held is not None:
             return self._held.execute(sql)
-        raw = self._pool.getconn()
+        raw = self._acquire()
         try:
             cursor = raw.execute(sql)
         except BaseException:
@@ -639,7 +738,6 @@ class ChangeListener:
     def _connect(self) -> bool:
         import psycopg
 
-        self._next_attempt = time.monotonic() + self.RECONNECT_SECONDS
         try:
             raw = psycopg.connect(
                 self._address,
@@ -650,6 +748,10 @@ class ChangeListener:
         except psycopg.Error:
             self._raw = None
             return False
+        finally:
+            # After the attempt: a connect that takes 3 s must not leave the next
+            # one due at once, or every wait would block for it back to back.
+            self._next_attempt = time.monotonic() + self.RECONNECT_SECONDS
         self._raw = raw
         return True
 
