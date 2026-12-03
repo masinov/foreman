@@ -155,6 +155,8 @@ def test_a_variable_holding_the_address_is_dropped_whatever_it_is_called(monkeyp
     from foreman.domain import childenv
 
     monkeypatch.setattr(childenv, "_OPENED_ADDRESSES", set())
+    monkeypatch.setattr(childenv, "_OPENED_SECRETS", set())
+    childenv.register_database_address(ADDRESS, [PW])
     environ = {
         "FOREMAN_DATABASE_URL": ADDRESS,
         "FOREMAN_DB": "/x.db",

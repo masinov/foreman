@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 #: A variable that names the database a ``foreman`` command opens.
@@ -27,14 +27,17 @@ DATABASE_ENV_NAMES: tuple[str, ...] = (DATABASE_ENV, DATABASE_URL_ENV, DASHBOARD
 #: server's login, whatever the variable is called. (A project's own
 #: ``DATABASE_URL`` for the code it builds is another address and is not touched.)
 _OPENED_ADDRESSES: set[str] = set()
+#: The passwords of those addresses (given by the store, which reads addresses).
+_OPENED_SECRETS: set[str] = set()
 
 
-def register_database_address(address: str) -> None:
-    """Remember an address this process opened, for ``without_database_env``."""
+def register_database_address(address: str, secrets: "Iterable[str]" = ()) -> None:
+    """Remember an address this process opened, and its passwords, for ``without_database_env``."""
 
     address = address.strip()
     if address:
         _OPENED_ADDRESSES.add(address)
+    _OPENED_SECRETS.update(secret for secret in secrets if len(secret) >= 4)
 
 
 def _known_addresses(*environments: Mapping[str, str]) -> set[str]:
@@ -48,14 +51,9 @@ def _known_addresses(*environments: Mapping[str, str]) -> set[str]:
 
 
 def _holds(value: str, known: set[str]) -> bool:
-    from ..store.dialect import address_secrets
-
-    for address in known:
-        if address in value:
-            return True
-        if any(len(secret) >= 4 and value.strip() == secret for secret in address_secrets(address)):
-            return True
-    return False
+    if any(address in value for address in known):
+        return True
+    return value.strip() in _OPENED_SECRETS
 
 
 def refuses_database_variable(name: str) -> bool:
