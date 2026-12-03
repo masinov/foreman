@@ -313,7 +313,6 @@ def _backends(postgres_server, address: str) -> int:
 def test_a_dashboard_holds_a_few_connections_under_load_and_lets_idle_ones_go(
     address: str, postgres_server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from foreman.api.context import open_store
     from foreman.store.postgres import PostgresConnection, close_shared_pools
 
     assert PostgresConnection.SHARED_POOL_SIZE <= 4
@@ -386,3 +385,37 @@ def test_a_listener_that_cannot_connect_does_not_retry_on_every_wait(
     for _ in range(3):
         listener.wait(0.0)
     assert time.monotonic() - started < 0.9, "each wait tried to connect again"
+
+
+@pytest.mark.parametrize("kind", ["engine", "cli", "dashboard"])
+def test_a_store_of_each_kind_works_again_after_an_outage_longer_than_the_acquire_timeout(
+    address: str, postgres_server, kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psycopg
+
+    from foreman.store.postgres import PostgresConnection, close_shared_pools
+
+    monkeypatch.setattr(PostgresConnection, "ACQUIRE_TIMEOUT_SECONDS", 1.0)
+    name = urlsplit(address).path.lstrip("/")
+    close_shared_pools()
+    # One store lives through the outage, as a resident engine's, a CLI's or a
+    # dashboard's does; the dashboard's takes the shared pool.
+    store = ForemanStore(address, shared_pool=kind == "dashboard")
+    try:
+        store.get_task("none")
+        postgres_server._run(f"ALTER DATABASE {name} WITH ALLOW_CONNECTIONS false")
+        try:
+            postgres_server._run(
+                f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{name}'"
+            )
+            for _ in range(2):
+                with pytest.raises(psycopg.OperationalError):
+                    store.get_task("none")
+        finally:
+            postgres_server._run(f"ALTER DATABASE {name} WITH ALLOW_CONNECTIONS true")
+        for _ in range(3):
+            store.get_task("none")
+            time.sleep(0.5)
+    finally:
+        store.close()
+        close_shared_pools()
