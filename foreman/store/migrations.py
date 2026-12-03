@@ -1513,7 +1513,15 @@ MIGRATIONS: list[tuple[int, str, str]] = [
             (SELECT MAX(seq) FROM events WHERE events.project_id = projects.id), 0);
         CREATE UNIQUE INDEX idx_events_project_seq ON events(project_id, seq);
         """,
-    ),]
+    ),
+    (
+        48,
+        "whole numbers are 64-bit on Postgres as they are on SQLite (nothing changes here)",
+        # SQLite's INTEGER holds 64 bits already. The Postgres list has the change;
+        # the version is the same on both engines (docs/guide/moving-the-store-to-postgres.md).
+        "SELECT 1;",
+    ),
+]
 
 
 def _drop_tasks_complexity(connection: sqlite3.Connection) -> None:

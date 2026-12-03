@@ -33,6 +33,10 @@ _T = TypeVar("_T")
 _S = TypeVar("_S", bound="StoreBase")
 
 
+#: The names of byte-order collation: ``C`` and its synonym.
+_BYTE_ORDER = ("C", "POSIX")
+
+
 class MigrationError(ForemanError):
     """Raised when a schema migration fails; the database is left unchanged."""
 
@@ -431,6 +435,7 @@ class StoreBase:
         (``upgrade``). A database at the latest version returns an empty list.
         """
 
+        self._check_collation()
         if self._is_new_database():
             return self.upgrade()
         self.check_schema()
@@ -444,12 +449,38 @@ class StoreBase:
         database newer than this code is refused, as ``check_schema`` says.
         """
 
+        self._check_collation()
         self._refuse_newer_schema()
         with self._connection:
             self._connection.executescript(self._dialect.ledger_ddl)
         applied = self.migrate()
         self._backfill_task_keys()
         return applied
+
+    def _check_collation(self) -> None:
+        """Refuse a Postgres database that does not sort and fold text by bytes.
+
+        SQLite orders text by bytes and folds case for ASCII only. The store's
+        queries, ties broken by ``id`` and ``ILIKE`` rest on that, and a locale
+        (``en_US.UTF-8``) orders and folds differently. A database's collation
+        is fixed when it is created, so a wrong one is refused, with the
+        statement that makes a right one. SQLite has nothing to check.
+        """
+
+        if self._dialect is SQLITE:
+            return
+        row = self._connection.execute(
+            "SELECT datcollate, datctype FROM pg_database WHERE datname = current_database()"
+        ).fetchone()
+        if row is None or (row["datcollate"] in _BYTE_ORDER and row["datctype"] in _BYTE_ORDER):
+            return
+        raise SchemaVersionError(
+            f"The database sorts text by {row['datcollate']!r} and classes characters by "
+            f"{row['datctype']!r}, not by bytes ('C'): ids and text would order and match "
+            "differently than the store expects. A collation is set when a database is "
+            "created: create it with `CREATE DATABASE foreman TEMPLATE template0 "
+            "ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`."
+        )
 
     def _is_new_database(self) -> bool:
         """True for a file with no tables of any kind, or only an empty ledger."""
@@ -500,6 +531,7 @@ class StoreBase:
         to run, not left to fail later on a missing column.
         """
 
+        self._check_collation()
         latest = self.latest_schema_version()
         found = self.schema_version()
         if found < latest:

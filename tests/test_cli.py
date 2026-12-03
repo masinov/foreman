@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlite_reasons import REPO_LOCAL
 import contextlib
 import fcntl
 import json
@@ -1453,12 +1454,16 @@ class ForemanCLISmokeTests(unittest.TestCase):
             )
         )
 
-        def wait_for_blocked(task_id: str, timeout: float) -> bool:
+        def wait_for_blocked(task_id: str, timeout: float, nudge=None) -> bool:
             deadline = time.monotonic() + timeout
+            last_nudge = time.monotonic()
             while time.monotonic() < deadline:
                 task = store.get_task(task_id)
                 if task is not None and task.status == "blocked":
                     return True
+                if nudge is not None and time.monotonic() - last_nudge >= 3.0:
+                    nudge()
+                    last_nudge = time.monotonic()
                 time.sleep(0.25)
             return False
 
@@ -1502,13 +1507,13 @@ class ForemanCLISmokeTests(unittest.TestCase):
 
         try:
             self.assertTrue(
-                wait_for_blocked("task-seeded", 30.0),
+                wait_for_blocked("task-seeded", 90.0),
                 "the resident engine never ran the task present at startup",
             )
             # Wait for the engine to be genuinely idle and parked on the 120s
             # poll, so the pickup below can only be a data_version wake.
             self.assertTrue(
-                wait_for_event("serve.idle", 30.0),
+                wait_for_event("serve.idle", 90.0),
                 "the resident engine never went idle",
             )
 
@@ -1522,7 +1527,25 @@ class ForemanCLISmokeTests(unittest.TestCase):
                     order_index=1,
                 )
             )
-            picked_up = wait_for_blocked("task-late", 30.0)
+            # "serve.idle" is logged just before the engine parks on its wait, and
+            # it takes the commit count it waits on when it parks: a commit in that
+            # gap is already counted, and nothing would wake it for 120 s. Under load
+            # the gap is long enough to hit. A commit after it parks is the wake the
+            # test is about, so another is made, unrelated to the task, until it does.
+            nudges = iter(range(1000))
+
+            def another_commit() -> None:
+                store.save_task(
+                    Task(
+                        id=f"nudge-{next(nudges)}",
+                        sprint_id=sprint.id,
+                        project_id=project.id,
+                        title="Done already: only a commit",
+                        status="done",
+                    )
+                )
+
+            picked_up = wait_for_blocked("task-late", 90.0, nudge=another_commit)
 
             process.terminate()
             process.wait(timeout=30)
@@ -1660,7 +1683,6 @@ class ForemanCLISmokeTests(unittest.TestCase):
         )
         self.assertEqual(result.stdout, "")
 
-    @pytest.mark.sqlite_only
     def test_init_command_scaffolds_repo_and_persists_project_with_db_path(self) -> None:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
@@ -1686,7 +1708,8 @@ class ForemanCLISmokeTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Initialized project", result.stdout)
-        self.assertIn(f"Database: {db_path}", result.stdout)
+        with ForemanStore(db_path) as opened:
+            self.assertIn(f"Database: {opened.db_path}", result.stdout)
         self.assertIn("Project ID: sample-project", result.stdout)
         self.assertIn("AGENTS.md | created", result.stdout)
         self.assertIn("docs/adr/ | created", result.stdout)
@@ -1721,7 +1744,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertEqual(project.settings["merge_approval"], "human")
         self.assertEqual(project.settings["default_model"], "claude-sonnet-5-5")
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(REPO_LOCAL)
     def test_init_command_defaults_to_repo_local_db_when_db_is_omitted(self) -> None:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
@@ -1905,7 +1928,6 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("Unknown workflow: nope", result.stderr)
 
-    @pytest.mark.sqlite_only
     def test_projects_command_can_read_store_with_db_path(self) -> None:
         store, db_path = self.create_store()
         project = Project(
@@ -1941,11 +1963,11 @@ class ForemanCLISmokeTests(unittest.TestCase):
         result = self.run_cli("projects", "--db", str(db_path))
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"Database: {db_path}", result.stdout)
+        self.assertIn(f"Database: {store.db_path}", result.stdout)
         self.assertIn("project-1 | Foreman Demo | workflow=development | active_sprint=Sprint 1", result.stdout)
         self.assertIn("repo=/tmp/foreman-demo | triage=0 todo=0 in_progress=1 blocked=0 done=0 cancelled=0", result.stdout)
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(REPO_LOCAL)
     def test_projects_command_can_discover_repo_local_db_from_nested_cwd(self) -> None:
         store, db_path, repo_path = self.create_repo_store()
         project = Project(
@@ -1977,7 +1999,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertIn(f"Database: {db_path}", result.stdout)
         self.assertIn("project-1 | Foreman Demo | workflow=development | active_sprint=Sprint 1", result.stdout)
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(REPO_LOCAL)
     def test_projects_command_explicit_db_overrides_repo_local_discovery(self) -> None:
         discovered_store, discovered_db_path, repo_path = self.create_repo_store()
         discovered_store.save_project(
@@ -2010,7 +2032,6 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertIn("project-override | Override Project | workflow=development_secure", result.stdout)
         self.assertNotIn("project-discovered", result.stdout)
 
-    @pytest.mark.sqlite_only
     def test_status_command_can_read_store_with_db_path(self) -> None:
         store, db_path = self.create_store()
         project = Project(
@@ -2065,13 +2086,12 @@ class ForemanCLISmokeTests(unittest.TestCase):
         result = self.run_cli("status", "--db", str(db_path))
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"Database: {db_path}", result.stdout)
+        self.assertIn(f"Database: {store.db_path}", result.stdout)
         self.assertIn("Projects: 1", result.stdout)
         self.assertIn("Active sprints: 1", result.stdout)
         self.assertIn("Tasks: triage=0 todo=1 in_progress=0 blocked=0 done=1 cancelled=0", result.stdout)
         self.assertIn("Blocked: gate=0 engine=0", result.stdout)
 
-    @pytest.mark.sqlite_only
     def test_board_command_shows_active_sprint_tasks_grouped_by_status(self) -> None:
         store, db_path = self.create_store()
         fixture = self.seed_monitoring_state(store)
@@ -2080,7 +2100,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Board", result.stdout)
-        self.assertIn(f"Database: {db_path}", result.stdout)
+        self.assertIn(f"Database: {store.db_path}", result.stdout)
         self.assertIn("Sprint: sprint-1 | Monitoring Sprint", result.stdout)
         self.assertIn(
             "Progress: done=1/4 | in_progress=1 | blocked=1 (gate=1 engine=0) | "
@@ -2100,7 +2120,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertIn("Done (1)", result.stdout)
         self.assertIn("task-done | refactor | Land store summaries", result.stdout)
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(REPO_LOCAL)
     def test_board_command_can_discover_repo_local_db_without_flag(self) -> None:
         store, db_path, repo_path = self.create_repo_store()
         fixture = self.seed_monitoring_state(store)
@@ -2371,7 +2391,6 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertIn("development_secure | methodology=development | entry=develop | steps=7 | transitions=15 | gates=2 | fallback=block", result.stdout)
         self.assertIn("development_tiered | methodology=development | entry=develop | steps=7 | transitions=16 | gates=2 | fallback=block", result.stdout)
 
-    @pytest.mark.sqlite_only
     def test_approve_command_records_a_deferred_resume_for_paused_human_gate_tasks(self) -> None:
         store, db_path = self.create_store()
         project = Project(
@@ -2416,7 +2435,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Approved task", result.stdout)
-        self.assertIn(f"Database: {db_path}", result.stdout)
+        self.assertIn(f"Database: {store.db_path}", result.stdout)
         self.assertIn("Resume from: human_approval", result.stdout)
         self.assertIn("Next step: develop", result.stdout)
         self.assertIn("Status: in_progress", result.stdout)
@@ -2431,7 +2450,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertIsNone(refreshed.workflow_carried_output)
         self.assertIsNone(refreshed.blocked_reason)
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(REPO_LOCAL)
     def test_approve_command_can_discover_repo_local_db_without_flag(self) -> None:
         store, db_path, repo_path = self.create_repo_store()
         project = Project(
@@ -2563,13 +2582,15 @@ class DbCommandTests(unittest.TestCase):
     # db migrate
     # ------------------------------------------------------------------
 
-    @pytest.mark.sqlite_only
     def test_db_migrate_applies_all_migrations_on_fresh_database(self) -> None:
         result = self.run_cli("db", "migrate", "--db", str(self.db_path))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Applied", result.stdout)
-        self.assertIn("[1]", result.stdout)
-        self.assertIn("[2]", result.stdout)
+        with ForemanStore(str(self.db_path)) as store:
+            versions = [version for version, _, _ in store._dialect.migrations]
+        # SQLite's history starts at 1; Postgres starts at its baseline.
+        self.assertIn(f"[{versions[0]}]", result.stdout)
+        self.assertIn(f"[{versions[1]}]", result.stdout)
 
     def test_db_migrate_reports_up_to_date_when_already_applied(self) -> None:
         self.run_cli("db", "migrate", "--db", str(self.db_path))

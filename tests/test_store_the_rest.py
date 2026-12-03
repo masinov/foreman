@@ -301,6 +301,47 @@ def test_milestones_read_a_finished_sprints_checkpoint_from_its_event(store: For
     assert store.latest_milestones()["p1"].kind == "sprint_finished"
 
 
+def test_a_finished_sprints_checkpoint_is_the_one_of_its_own_completion(store: ForemanStore) -> None:
+    """The newest checkpoint event is not the sprint's when it is of an earlier completion (FOR-F36)."""
+
+    seed(store)
+    sprint = store.get_sprint("s-p1")
+    sprint.status = "completed"
+    sprint.started_at = "2026-03-30T09:00:00Z"
+    sprint.completed_at = "2026-03-30T10:30:00Z"
+    store.save_sprint(sprint)
+    for event_id, at, completed_at, tag in (
+        ("c-this", "2026-03-30T10:31:00Z", "2026-03-30T10:30:00+00:00", "checkpoint-this"),
+        # Reopened and finished again earlier, but its event was written last.
+        ("c-other", "2026-03-30T11:00:00Z", "2026-03-29T10:30:00+00:00", "checkpoint-other"),
+    ):
+        store.save_event(Event(
+            id=event_id, run_id=None, task_id=None, sprint_id="s-p1", project_id="p1",
+            event_type="engine.checkpoint", timestamp=at,
+            payload={"tag": tag, "sha": "abc", "completed_at": completed_at},
+        ))
+    (finished,) = [r for r in store.page_milestones(project_id="p1")[0] if r.kind == "sprint_finished"]
+    assert finished.checkpoint["tag"] == "checkpoint-this"
+
+
+def test_a_merge_whose_event_was_pruned_comes_before_the_ones_that_kept_theirs(store: ForemanStore) -> None:
+    """Merges are in the order recorded; a pruned one has no number and is the oldest (FOR-F36)."""
+
+    task = seed(store)
+    key = store.get_task(task.id).task_key
+    merge_event(store, task, 1, "2026-03-30T10:00:00Z")
+    merge_event(store, task, 2, "2026-03-30T11:00:00Z")
+    merge_event(store, task, 3, "2026-03-30T12:00:00Z")
+    with store._connection:
+        store._connection.execute("DELETE FROM events WHERE id = ?", ("me2",))
+    # Recorded: 2 (event gone), then 1 and 3 by their numbers. NULLS LAST would put 2 last.
+    assert [m.sha for m in store.task_merges("p1", key)] == ["sha2", "sha1", "sha3"]
+    facts = store.finding_task_facts([("p1", key)])
+    assert [m.rstrip("Z")[:13] for m in facts[("p1", key)].merges] == [
+        "2026-03-30T11", "2026-03-30T10", "2026-03-30T12",
+    ]
+
+
 # --- what the store hands outside ---------------------------------------------
 
 
@@ -352,6 +393,8 @@ def test_json_escapes_the_database_cannot_decode_are_replaced(given: str, expect
 def test_only_a_json_document_or_a_nul_is_cleaned() -> None:
     assert clean_parameter("a\x00b") == "a�b"
     assert clean_parameter("a note quoting \\ud83d") == "a note quoting \\ud83d"
-    assert clean_parameter('["\\ud83d"]') == '["\\ufffd"]'
+    # JSON is cleaned only where the server says a column is JSON (``json=True``).
+    assert clean_parameter('["\\ud83d"]') == '["\\ud83d"]'
+    assert clean_parameter('["\\ud83d"]', json=True) == '["\\ufffd"]'
     assert clean_parameter(7) == 7
     assert clean_parameter(None) is None

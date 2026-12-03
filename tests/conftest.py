@@ -197,11 +197,20 @@ ENGINE_UNDER_TEST = os.environ.get("FOREMAN_TEST_ENGINE", "sqlite").strip().lowe
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
-        "markers", "sqlite_only: the test works on the SQLite file itself; skipped on Postgres"
+        "markers",
+        "sqlite_only(reason): the test works on the SQLite file itself or its history; skipped on "
+        "Postgres. The reason is one of tests/sqlite_reasons.py, and the test is listed in "
+        "tests/test_sqlite_only_marks.py",
     )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    for item in items:
+        mark = item.get_closest_marker("sqlite_only")
+        if mark is not None and not (mark.args and isinstance(mark.args[0], str) and mark.args[0].strip()):
+            raise pytest.UsageError(
+                f"{item.nodeid}: a sqlite_only mark gives its reason (tests/sqlite_reasons.py)"
+            )
     if ENGINE_UNDER_TEST != "postgresql":
         return
     skip = pytest.mark.skip(reason="works on the SQLite file itself (FOREMAN_TEST_ENGINE=postgresql)")

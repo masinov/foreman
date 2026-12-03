@@ -34,6 +34,7 @@ HOST_LEVEL_SETTINGS: frozenset[str] = frozenset(
         "sandbox_read_paths",
         "sandbox_allow_unix_sockets",
         "sandbox_database_copy",
+        "agent_test_postgres",
     }
 )
 
@@ -73,6 +74,10 @@ class SettingsError(ValueError):
 DATABASE_ENV = "FOREMAN_DB"
 #: A ``postgresql://`` address: the store opens Postgres instead of a SQLite file.
 DATABASE_URL_ENV = "FOREMAN_DATABASE_URL"
+#: What a step is given when its project asks for a Postgres to test against
+#: (``tests/postgres_support.py`` reads them).
+TEST_POSTGRES_URL_ENV = "FOREMAN_TEST_POSTGRES_URL"
+REQUIRE_POSTGRES_ENV = "FOREMAN_REQUIRE_POSTGRES"
 
 #: Names that may not be linked into a worktree: the database (and its journal
 #: files), Foreman's runtime directory and the repository itself.
@@ -197,6 +202,14 @@ class ProjectSettings:
     # the dashboard from one. Only the project's own rows, without
     # credentials or destinations. Host-level.
     sandbox_database_copy: bool = False
+    # Whether the steps of this project's agents are given a Postgres to test
+    # against: a container Foreman starts with Docker or Podman, in which each
+    # step gets a login of its own, as ``FOREMAN_TEST_POSTGRES_URL`` with
+    # ``FOREMAN_REQUIRE_POSTGRES=1`` (the Postgres cases fail rather than skip).
+    # The server is reached through a unix socket, so a review sandbox, which has
+    # no network of its own, reaches it too. Host-level: it starts a container
+    # and lets a sandboxed step create unix sockets. docs/TESTING.md.
+    agent_test_postgres: bool = False
     # The labels a task may carry, each with a one-line meaning, and the
     # path groups (names of lists of repository-relative, gitignore-style
     # patterns) a change is sorted into. The facts ``label:``, ``changed:``
@@ -285,6 +298,9 @@ class ProjectSettings:
             ),
             sandbox_database_copy=_validate_bool(
                 raw.get("sandbox_database_copy"), key="sandbox_database_copy"
+            ),
+            agent_test_postgres=_validate_bool(
+                raw.get("agent_test_postgres"), key="agent_test_postgres"
             ),
             labels=_validate_labels(raw.get("labels")),
             path_groups=_validate_path_groups(raw.get("path_groups")),

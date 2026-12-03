@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import pytest
+from sqlite_reasons import CATALOG, OLD_SCHEMA
 import tempfile
 import unittest
 
@@ -684,7 +685,7 @@ class ListLeasesTests(unittest.TestCase):
 class MigrationTests(unittest.TestCase):
     """Migration: existing DB without data loss."""
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(CATALOG)
     def test_fresh_db_creates_leases_table(self) -> None:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
@@ -711,7 +712,7 @@ class MigrationTests(unittest.TestCase):
         self.assertIsNotNone(unique_row)
         self.assertIn("CREATE UNIQUE INDEX", unique_row["sql"])
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_leases_migration_upgrades_existing_db(self) -> None:
         # Simulate a pre-migration-6 database with data.
         temp_dir = tempfile.TemporaryDirectory()
