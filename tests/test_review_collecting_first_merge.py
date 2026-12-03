@@ -7,6 +7,7 @@ merge recorded before collecting existed counts as one.
 from __future__ import annotations
 
 import pytest
+from sqlite_reasons import OLD_SCHEMA
 import tempfile
 import unittest
 from pathlib import Path
@@ -58,7 +59,7 @@ class OnlyTheFirstMergeWaits(StoreCase):
 
 
 class AMergeBeforeTheUpgrade(unittest.TestCase):
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_a_database_at_schema_42_with_an_earlier_merge(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = ForemanStore(Path(tmp) / "foreman.db")
@@ -80,7 +81,7 @@ class AMergeBeforeTheUpgrade(unittest.TestCase):
             store.close()
             store = ForemanStore(Path(tmp) / "foreman.db")
             self.addCleanup(store.close)
-            self.assertEqual(store.upgrade(), [43, 44, 45, 46, 47])
+            self.assertEqual(store.upgrade(), [v for v, _, _ in MIGRATIONS if v >= 43])
             store.save_event(Event(id="e2", run_id="r1", task_id="t1", project_id="p1",
                                    event_type="engine.merge", timestamp="2026-02-01T00:00:00Z", payload={}))
             self.assertIsNone(store.review_collection("p1", "FOR-1"))

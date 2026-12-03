@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 import asyncio
 import json
 import tempfile
@@ -459,14 +458,11 @@ class ReportWordsTests(unittest.TestCase):
 
 
 class StoreTests(unittest.TestCase):
-    @pytest.mark.sqlite_only
     def test_a_record_survives_the_store_and_an_old_run_has_none(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             store = ForemanStore(Path(temp) / "f.db")
             store.initialize()
             self.addCleanup(store.close)
-            columns = {row[1] for row in store._connection.execute("PRAGMA table_info(runs)")}
-            self.assertIn("record_json", columns)
             from foreman.domain.models import Project, Sprint, Task
 
             store.save_project(Project(id="p", name="P", repo_path=temp, workflow_id="development"))

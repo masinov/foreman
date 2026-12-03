@@ -5,9 +5,8 @@ from __future__ import annotations
 import json
 import json as _json
 import re
-import sqlite3
 from dataclasses import asdict
-from typing import Any
+from typing import Any, Mapping
 
 from ..domain.rests_on import documents_from_json
 from ..domain.frozen import Frozen
@@ -28,6 +27,10 @@ from ..domain.models import (
     Task,
     TokenUsage,
 )
+
+
+#: A row of either engine: read by column name (the seam's rows, ``postgres.py``).
+Row = Mapping[str, Any]
 
 
 def _json_dumps(value: Any) -> str:
@@ -88,7 +91,7 @@ def derive_task_key_prefix(name: str) -> str:
     return words[0][:3].upper()
 
 
-def _row_to_project(row: sqlite3.Row) -> Project:
+def _row_to_project(row: Row) -> Project:
     return Project(
         id=row["id"],
         name=row["name"],
@@ -105,7 +108,7 @@ def _row_to_project(row: sqlite3.Row) -> Project:
     )
 
 
-def _row_to_sprint(row: sqlite3.Row) -> Sprint:
+def _row_to_sprint(row: Row) -> Sprint:
     return Sprint(
         id=row["id"],
         project_id=row["project_id"],
@@ -120,7 +123,7 @@ def _row_to_sprint(row: sqlite3.Row) -> Sprint:
     )
 
 
-def _row_to_task(row: sqlite3.Row) -> Task:
+def _row_to_task(row: Row) -> Task:
     raw_evidence = (
         row["completion_evidence_json"]
         if "completion_evidence_json" in row.keys()
@@ -202,7 +205,7 @@ def _row_to_task(row: sqlite3.Row) -> Task:
     )
 
 
-def _token_usage_from_row(row: sqlite3.Row) -> dict[str, int]:
+def _token_usage_from_row(row: Row) -> dict[str, int]:
     """Return the summed token split of an aggregate row."""
 
     return TokenUsage(
@@ -213,7 +216,7 @@ def _token_usage_from_row(row: sqlite3.Row) -> dict[str, int]:
     ).as_dict()
 
 
-def _row_to_run(row: sqlite3.Row) -> Run:
+def _row_to_run(row: Row) -> Run:
     return Run(
         id=row["id"],
         task_id=row["task_id"],
@@ -249,7 +252,7 @@ def _row_to_run(row: sqlite3.Row) -> Run:
     )
 
 
-def _row_to_event(row: sqlite3.Row) -> Event:
+def _row_to_event(row: Row) -> Event:
     return Event(
         id=row["id"],
         run_id=row["run_id"],
@@ -265,7 +268,7 @@ def _row_to_event(row: sqlite3.Row) -> Event:
     )
 
 
-def _row_to_gate(row: sqlite3.Row) -> DecisionGate:
+def _row_to_gate(row: Row) -> DecisionGate:
     raw = row["suggested_order"]
     try:
         suggested_order = _json.loads(raw) if raw else []
@@ -285,7 +288,7 @@ def _row_to_gate(row: sqlite3.Row) -> DecisionGate:
     )
 
 
-def _row_to_lease(row: sqlite3.Row) -> Lease:
+def _row_to_lease(row: Row) -> Lease:
     return Lease(
         id=row["id"],
         project_id=row["project_id"],
@@ -302,7 +305,7 @@ def _row_to_lease(row: sqlite3.Row) -> Lease:
     )
 
 
-def _row_to_engine_command(row: sqlite3.Row) -> EngineCommand:
+def _row_to_engine_command(row: Row) -> EngineCommand:
     return EngineCommand(
         id=row["id"],
         project_id=row["project_id"],
@@ -317,7 +320,7 @@ def _row_to_engine_command(row: sqlite3.Row) -> EngineCommand:
     )
 
 
-def _row_to_api_token(row: sqlite3.Row) -> ApiToken:
+def _row_to_api_token(row: Row) -> ApiToken:
     return ApiToken(
         id=row["id"],
         project_id=row["project_id"],
@@ -331,7 +334,7 @@ def _row_to_api_token(row: sqlite3.Row) -> ApiToken:
     )
 
 
-def _row_to_notification_destination(row: sqlite3.Row) -> NotificationDestination:
+def _row_to_notification_destination(row: Row) -> NotificationDestination:
     return NotificationDestination(
         id=row["id"],
         project_id=row["project_id"],
@@ -345,7 +348,7 @@ def _row_to_notification_destination(row: sqlite3.Row) -> NotificationDestinatio
     )
 
 
-def _row_to_notification_delivery(row: sqlite3.Row) -> NotificationDelivery:
+def _row_to_notification_delivery(row: Row) -> NotificationDelivery:
     return NotificationDelivery(
         id=row["id"],
         project_id=row["project_id"],
@@ -365,7 +368,7 @@ def _row_to_notification_delivery(row: sqlite3.Row) -> NotificationDelivery:
     )
 
 
-def _row_to_human_gate_decision(row: sqlite3.Row) -> HumanGateDecision:
+def _row_to_human_gate_decision(row: Row) -> HumanGateDecision:
     return HumanGateDecision(
         id=row["id"],
         task_id=row["task_id"],
@@ -384,7 +387,7 @@ def _row_to_human_gate_decision(row: sqlite3.Row) -> HumanGateDecision:
     )
 
 
-def _row_to_merge_waiver(row: sqlite3.Row) -> MergeWaiver:
+def _row_to_merge_waiver(row: Row) -> MergeWaiver:
     return MergeWaiver(
         id=row["id"],
         task_id=row["task_id"],

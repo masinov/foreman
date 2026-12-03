@@ -449,17 +449,18 @@ class ResidentEngineLoopTests(unittest.TestCase):
             state["ticks"] += 1
             if state["ticks"] == 2:
                 # Another process queues work while this engine is idle.
-                writer.save_task(
-                    Task(
-                        id="task-late",
-                        sprint_id="sprint-1",
-                        project_id=self.project.id,
-                        title="Arrived after the engine went idle",
-                        status="todo",
-                    )
+                _heard(
+                    self.store,
+                    lambda: writer.save_task(
+                        Task(
+                            id="task-late",
+                            sprint_id="sprint-1",
+                            project_id=self.project.id,
+                            title="Arrived after the engine went idle",
+                            status="todo",
+                        )
+                    ),
                 )
-                # SQLite shows the commit at once; Postgres's notice takes a moment to arrive.
-                time.sleep(0.2)
 
         engine._sleep = sleep_then_write
         engine.run()

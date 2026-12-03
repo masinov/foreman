@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlite_reasons import CATALOG, DROPS_A_GUARD, OLD_SCHEMA
 import sqlite3
 import tempfile
 import unittest
@@ -22,7 +23,7 @@ from foreman.domain.models import (
     Sprint,
     Task,
 )
-from foreman.store import ForemanStore, _SCHEMA_MIGRATIONS_DDL
+from foreman.store import INTEGRITY_ERRORS, ForemanStore, _SCHEMA_MIGRATIONS_DDL
 
 
 def _make_store(db_path: str | Path = ":memory:") -> ForemanStore:
@@ -55,7 +56,7 @@ class FreshInstallTests(unittest.TestCase):
             expected = max(m[0] for m in MIGRATIONS)
             self.assertEqual(store.schema_version(), expected)
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(CATALOG)
     def test_fresh_db_schema_migrations_table_exists(self) -> None:
         with _make_store() as store:
             row = store._connection.execute(
@@ -64,7 +65,7 @@ class FreshInstallTests(unittest.TestCase):
             self.assertIsNotNone(row)
             self.assertEqual(int(row["n"]), len(MIGRATIONS))
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(CATALOG)
     def test_fresh_db_all_baseline_tables_exist(self) -> None:
         expected_tables = {"projects", "sprints", "tasks", "runs", "events"}
         with _make_store() as store:
@@ -77,7 +78,7 @@ class FreshInstallTests(unittest.TestCase):
                 f"missing tables: {expected_tables - actual}",
             )
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(CATALOG)
     def test_fresh_db_all_baseline_indexes_exist(self) -> None:
         expected_indexes = {
             "idx_tasks_project",
@@ -116,7 +117,6 @@ class IdempotencyTests(unittest.TestCase):
             applied = store.migrate()
             self.assertEqual(applied, [])
 
-    @pytest.mark.sqlite_only
     def test_schema_migrations_rows_not_duplicated_on_second_initialize(self) -> None:
         with ForemanStore(":memory:") as store:
             store.upgrade()
@@ -124,7 +124,7 @@ class IdempotencyTests(unittest.TestCase):
             row = store._connection.execute(
                 "SELECT COUNT(*) AS n FROM schema_migrations"
             ).fetchone()
-            self.assertEqual(int(row["n"]), len(MIGRATIONS))
+            self.assertEqual(int(row["n"]), len(store._dialect.migrations))
 
     def test_initialize_is_idempotent_on_file_db(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -279,7 +279,7 @@ class DropTaskComplexityTests(unittest.TestCase):
         finally:
             conn.close()
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_an_older_database_opens_without_the_column_and_keeps_its_rows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "foreman.db"
@@ -326,7 +326,7 @@ class DropTaskComplexityTests(unittest.TestCase):
 class SchemaRepairTests(unittest.TestCase):
     """Repair known local schema drift during initialize()."""
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_initialize_repairs_missing_completion_evidence_column(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "foreman.db"
@@ -372,7 +372,7 @@ class SchemaRepairTests(unittest.TestCase):
 class MetaAgentPersistenceMigrationTests(unittest.TestCase):
     """Migration 11 must create the meta-agent persistence tables."""
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(CATALOG)
     def test_fresh_db_has_meta_tables(self) -> None:
         with _make_store() as store:
             tables = {
@@ -384,7 +384,7 @@ class MetaAgentPersistenceMigrationTests(unittest.TestCase):
             self.assertIn("meta_sessions", tables)
             self.assertIn("meta_turns", tables)
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_existing_db_upgraded_adds_meta_tables(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "foreman.db"
@@ -451,20 +451,26 @@ class VocabularyGuardTests(unittest.TestCase):
             connection.rollback()
             raise
 
-    @pytest.mark.sqlite_only
-    def test_an_unknown_task_status_is_refused_on_update_and_insert(self) -> None:
-        with self.assertRaises(sqlite3.IntegrityError) as caught:
-            self._execute("UPDATE tasks SET status = 'finished' WHERE id = 't1'")
-        self.assertIn("invalid tasks.status", str(caught.exception))
+    def _refusal(self, column: str) -> str:
+        """What the database says of a value outside ``table.column``'s vocabulary: SQLite's guard
+        trigger names the column, Postgres's CHECK is named for it."""
 
-        with self.assertRaises(sqlite3.IntegrityError):
+        if self.store._dialect.name == "sqlite":
+            return f"invalid {column}"
+        return column.replace(".", "_") + "_check"
+
+    def test_an_unknown_task_status_is_refused_on_update_and_insert(self) -> None:
+        with self.assertRaises(INTEGRITY_ERRORS) as caught:
+            self._execute("UPDATE tasks SET status = 'finished' WHERE id = 't1'")
+        self.assertIn(self._refusal("tasks.status"), str(caught.exception))
+
+        with self.assertRaises(INTEGRITY_ERRORS):
             self.store.save_task(
                 Task(id="t2", sprint_id="s1", project_id="p1", title="T", status="doing")  # type: ignore[arg-type]
             )
         self.assertIsNone(self.store.get_task("t2"))
         self.assertEqual(self.store.get_task("t1").status, "todo")
 
-    @pytest.mark.sqlite_only
     def test_unknown_task_type_sprint_status_run_status_and_autonomy_are_refused(self) -> None:
         cases = (
             ("UPDATE tasks SET task_type = 'bug' WHERE id = 't1'", "tasks.task_type"),
@@ -473,11 +479,11 @@ class VocabularyGuardTests(unittest.TestCase):
         )
         for sql, column in cases:
             with self.subTest(column=column):
-                with self.assertRaises(sqlite3.IntegrityError) as caught:
+                with self.assertRaises(INTEGRITY_ERRORS) as caught:
                     self._execute(sql)
-                self.assertIn(f"invalid {column}", str(caught.exception))
+                self.assertIn(self._refusal(column), str(caught.exception))
 
-        with self.assertRaises(sqlite3.IntegrityError) as caught:
+        with self.assertRaises(INTEGRITY_ERRORS) as caught:
             self.store.save_run(
                 Run(
                     id="r1",
@@ -489,7 +495,7 @@ class VocabularyGuardTests(unittest.TestCase):
                     status="blocked",  # type: ignore[arg-type]
                 )
             )
-        self.assertIn("invalid runs.status", str(caught.exception))
+        self.assertIn(self._refusal("runs.status"), str(caught.exception))
 
     def test_every_value_in_the_models_vocabulary_is_accepted(self) -> None:
         for status in TASK_STATUSES:
@@ -513,7 +519,7 @@ class VocabularyGuardTests(unittest.TestCase):
         for status in RUN_STATUSES:
             self._execute("UPDATE runs SET status = ? WHERE id = 'r1'", (status,))
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(DROPS_A_GUARD)
     def test_a_row_that_already_holds_an_unknown_value_can_still_be_changed(self) -> None:
         connection = self.store._connection
         connection.execute("DROP TRIGGER tasks_status_update_guard")
@@ -598,12 +604,12 @@ class BacklogMigrationTests(unittest.TestCase):
         assert sprint is not None
         return sprint
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_the_schema_version_is_bumped_once(self) -> None:
         self.assertEqual(self.applied, [version for version, _, _ in MIGRATIONS if version >= 21])
         self.assertEqual(self.store.schema_version(), MIGRATIONS[-1][0])
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_waiting_intake_work_is_in_the_backlog(self) -> None:
         for task_id, status in (("p1-filed", "triage"), ("p1-accepted", "todo"), ("p2-filed", "triage")):
             with self.subTest(task=task_id):
@@ -613,7 +619,7 @@ class BacklogMigrationTests(unittest.TestCase):
                 self.assertEqual(self.store.get_task(task_id).status, status)
         self.assertEqual(self.store.get_backlog("p1").title, "Backlog")
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_started_and_finished_work_keeps_its_sprint(self) -> None:
         self.assertEqual(self.store.get_task("p1-cancelled").sprint_id, "p1-intake")
         self.assertEqual(self.store.get_task("p2-running").sprint_id, "p2-intake")
@@ -624,21 +630,21 @@ class BacklogMigrationTests(unittest.TestCase):
         self.assertEqual(p1_queue.status, "completed")
         self.assertIsNotNone(p1_queue.completed_at)
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_an_emptied_queue_is_removed_and_projects_without_one_get_no_backlog(self) -> None:
         self.assertIsNone(self.store.get_sprint("p3-intake"))
         self.assertEqual(self.sprint_of("p3-filed").id, "p3-backlog")
         self.assertIsNone(self.store.get_backlog("p4"))
         self.assertEqual(self.store.get_task("p4-task").sprint_id, "s4")
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_the_backlog_is_not_listed_or_run_as_a_sprint(self) -> None:
         self.assertEqual([s.id for s in self.store.list_sprints("p3")], [])
         self.assertIsNone(self.store.get_active_sprint("p3"))
         self.assertIsNone(self.store.get_next_planned_sprint("p3"))
         self.assertEqual(self.store.get_active_sprint("p2").id, "p2-intake")
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_replaying_the_migration_changes_nothing(self) -> None:
         connection = self.store._connection
         before = connection.execute("SELECT id, sprint_id FROM tasks ORDER BY id").fetchall()
@@ -651,7 +657,7 @@ class BacklogMigrationTests(unittest.TestCase):
             connection.execute("SELECT COUNT(*) FROM sprints WHERE kind = 'backlog'").fetchone()[0], 3
         )
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_the_database_keeps_a_backlog_planned_and_one_per_project(self) -> None:
         backlog = self.store.get_backlog("p1")
         for status in ("active", "completed", "cancelled"):
@@ -668,7 +674,7 @@ class BacklogMigrationTests(unittest.TestCase):
             self.store.save_sprint(Sprint(id="odd", project_id="p1", title="O", kind="pile"))  # type: ignore[arg-type]
         self.assertEqual(self.store.ensure_backlog("p1", created_at="x").id, backlog.id)
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_declined_is_a_task_status_the_database_accepts(self) -> None:
         with self.store._connection:
             self.store._connection.execute("UPDATE tasks SET status = 'declined' WHERE id = 'p1-filed'")
@@ -722,25 +728,25 @@ class SessionCostMigrationTests(unittest.TestCase):
         ).fetchone()
         return (round(row["cost_usd"], 6), row["session_cost_usd"])
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_each_run_keeps_its_own_share_and_the_total_it_reported(self) -> None:
         self.assertEqual(self._run("a1"), (5.0, 5.0))
         self.assertEqual(self._run("a2"), (0.5, 5.5))
         self.assertEqual(self._run("a3"), (1.0, 6.5))
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_a_total_that_went_down_is_a_count_that_started_over(self) -> None:
         self.assertEqual(self._run("b1"), (9.0, 9.0))
         self.assertEqual(self._run("b2"), (4.0, 4.0))
         self.assertEqual(self._run("b3"), (2.0, 6.0))
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_runs_it_does_not_understand_are_left_alone(self) -> None:
         self.assertEqual(self._run("a-none"), (0.0, None))
         self.assertEqual(self._run("c2"), (3.0, None))
         self.assertEqual(self._run("n1"), (1.0, None))
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_the_store_reads_the_last_total_a_session_reported(self) -> None:
         self.assertEqual(
             self.store.latest_session_cost(session_id="A", agent_backend="claude_code"), 6.5
@@ -769,7 +775,7 @@ class ProposalMigrationTests(unittest.TestCase):
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_an_existing_database_gains_the_table_and_keeps_its_rows(self) -> None:
         self.assertEqual(self.store.schema_version(), 21)
         # Later migrations apply after this one; it is the first to run.
@@ -791,7 +797,7 @@ class ProposalMigrationTests(unittest.TestCase):
         )
         self.assertEqual(self.store.upgrade(), [])
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_a_proposal_round_trips_and_its_state_is_guarded(self) -> None:
         self.store.upgrade()
         proposal = Proposal(

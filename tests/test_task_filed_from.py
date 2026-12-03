@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 import asyncio
 from pathlib import Path
 import subprocess
@@ -104,12 +103,9 @@ class FiledFromTests(unittest.TestCase):
         )
         self.assertIsNone(person["filed_from"])
 
-    @pytest.mark.sqlite_only
     def test_service_says_when_the_task_is_gone(self) -> None:
         with ForemanStore(self.db_path) as store:
-            store._connection.execute("PRAGMA foreign_keys = OFF")
-            store._connection.execute("DELETE FROM tasks WHERE id = 'parent'")
-            store._connection.commit()
+            store.delete_task("parent")
             detail = Services(store).tasks.get_task(self.filed_id)
         self.assertFalse(detail["filed_from"]["exists"])
         self.assertIsNone(detail["filed_from"]["task_key"])
