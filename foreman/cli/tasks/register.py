@@ -322,6 +322,15 @@ def _register_done(task_commands: argparse._SubParsersAction) -> None:
     )
     task_done.add_argument("task_id", help="Task id or key (FOR-56).")
     task_done.add_argument("--reason", required=True, help="Why it is done; recorded on the task.")
+    task_done.add_argument(
+        "--merged",
+        metavar="COMMIT",
+        help=(
+            "The commit you merged the task as, on the default branch. Foreman checks it holds "
+            "the task branch's head and records it as the task's merge, by you, with your "
+            "approval at the merge gate. Also for a task already marked done by hand."
+        ),
+    )
     add_db_option(
         task_done,
         help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",

@@ -594,7 +594,7 @@ class TaskMutations(MutationBase):
             warning=_join_warnings(warning, frozen_warning),
         )
 
-    def complete_task(self, task: Task, reason: str) -> Task:
+    def complete_task(self, task: Task, reason: str, *, merged: str | None = None) -> Task:
         """Mark a task done on a person's word, without running its workflow.
 
         For work that was finished outside the engine (merged by hand, done
@@ -602,8 +602,17 @@ class TaskMutations(MutationBase):
         recorded: the event is the only trace that Foreman did not verify
         this. The worktree is left alone, because it may hold work nobody
         has committed; `foreman worktree prune` removes it later.
+
+        ``merged`` names the commit a person merged the task as: once the
+        repository shows it is on the default branch and holds the task
+        branch's head, the merge and the person's approval are recorded as
+        the task's (``merges``), in the same transaction as the close. A task
+        already marked done by hand gets only its merge recorded.
         """
 
+        if merged is not None and task.status == "done":
+            self.record_merge_of_done_task(task, merged, reason)
+            return self.store.get_task(task.id) or task
         if task.status not in ("todo", "in_progress", "blocked"):
             raise MutationError(
                 f"Task {task.id} is {task.status}; only a queued, unfinished or "
@@ -615,6 +624,11 @@ class TaskMutations(MutationBase):
                 "or decline it."
             )
         self._refuse_if_running(task, "mark done")
+        hand_merge = None
+        if merged is not None:
+            self._refuse_second_merge(task)
+            project = self._hand_merge_project(task)
+            hand_merge = (project, self._check_hand_merge(task, project, merged))
         account = self._account_step_start_full(task)
         unchecked = self._accept_unchecked(task, account)
         if account is not None and not unchecked:
@@ -626,18 +640,25 @@ class TaskMutations(MutationBase):
         task.workflow_current_step = None
         task.workflow_carried_output = None
         task.completed_at = self._now().isoformat()
-        self.store.save_task(task)
-        self.store.clear_task_hold(task.id)
+        merge_event = None
+        with self._one_transaction():
+            if hand_merge is not None:
+                merge_event = self._write_hand_merge(task, hand_merge[0], hand_merge[1], reason)
+            self.store.save_task(task)
+            self.store.clear_task_hold(task.id)
+            self._audit(
+                task,
+                "human.task_completed",
+                step="complete",
+                from_status=from_status,
+                from_step=from_step,
+                reason=reason,
+                merged=hand_merge[1].sha if hand_merge is not None else None,
+                **unchecked,
+            )
+        if merge_event is not None:
+            self._announce(merge_event)
         self._forget_frozen(task)
-        self._audit(
-            task,
-            "human.task_completed",
-            step="complete",
-            from_status=from_status,
-            from_step=from_step,
-            reason=reason,
-            **unchecked,
-        )
         return task
 
     def reopen_task(self, task: Task) -> Task:

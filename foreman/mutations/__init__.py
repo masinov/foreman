@@ -15,7 +15,8 @@ Surfaces translate ``MutationError`` into their own error type and decide
 how to present the result. Nothing here prints or knows about HTTP.
 
 The rules are kept in a part per area, like the store's: ``projects``,
-``tasks``, ``gates`` (a gate decision, a merge waiver), ``questions`` (an
+``tasks``, ``merges`` (a merge a person made, recorded as the task's),
+``gates`` (a gate decision, a merge waiver), ``questions`` (an
 answer to an agent's question), ``backlog``,
 ``sprints``, ``decision_gates``, ``holds`` (Pause, Stop, Resume, Block;
 ADR-0043) and ``findings`` (reporting a finding and a person's decisions on
@@ -33,6 +34,7 @@ from .decision_gates import DecisionGateMutations
 from .findings import FindingMutations
 from .gates import GateMutations
 from .holds import HoldMutations
+from .merges import MergeMutations
 from .projects import ProjectMutations
 from .questions import QuestionMutations
 from .sprints import SprintMutations
@@ -44,6 +46,7 @@ __all__ = ["MutationError", "Mutations"]
 class Mutations(
     ProjectMutations,
     TaskMutations,
+    MergeMutations,
     GateMutations,
     QuestionMutations,
     BacklogMutations,

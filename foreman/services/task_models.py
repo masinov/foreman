@@ -258,6 +258,10 @@ class RunItem(BaseModel):
     step_commit: str | None = None
     #: How many tests a test step ran, when the test command wrote a report.
     tests: TestCounts | None = None
+    #: Who did it, for a run a person did: the person who decided at a gate
+    #: (``human`` for a decision from before people were named) or who
+    #: merged by hand. None for every other run.
+    actor: str | None = None
     #: A gate decision's version: the commits (``branch_sha``, ``base_sha``)
     #: or the plan (``fingerprint``, ``plan_run_id``) it was recorded against,
     #: and ``named``, whether the request named it. None for other runs and
@@ -300,7 +304,7 @@ class SprintActivityItem(BaseModel):
     commit_sha: str | None = None
     duration_ms: int | None = None
     cost_usd: float = 0.0
-    #: Who, for a person's act.
+    #: Who, for a person's act: by hand, at a gate, or a merge by hand.
     actor: str | None = None
     #: Who did it, as the By filter names them: ``user``, ``foreman`` or an agent's role id.
     who: str | None = None

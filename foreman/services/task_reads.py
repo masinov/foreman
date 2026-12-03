@@ -15,6 +15,7 @@ from ..domain.rests_on import DocumentRef
 from ..engine.document_changes import changes_by_document
 from ..engine.verdict import REVIEW_VERDICT, command_was_run, session_commands
 from ..repo import git
+from .task_finish import run_actors
 from .task_models import (
     DIFF_CAP_CHARS,
     OUTPUT_CAP_CHARS,
@@ -425,10 +426,12 @@ class TaskReads:
             report_event=STEP_REPORT_EVENT,
         )
         decided = self.store.human_gate_decisions_by_run([run.id for run, *_ in runs])
+        actors = run_actors(self.store, [run for run, *_ in runs])
         return TaskRuns(
             runs=[
                 RunItem(
                     **_run_fields(run),
+                    actor=actors.get(run.id),
                     attempt=attempt,
                     step_commit=step_commit,
                     tests=test_counts(report),
@@ -472,9 +475,20 @@ class TaskReads:
             by=by or None,
         )
         tasks = {task.id: task for task in self.store.list_tasks(sprint_id=sprint_id)}
+        # A gate a person decided and a merge a person made name the person.
+        by_person = [
+            run
+            for row in rows
+            if row["source"] == "run" and row["backend"] == "human"
+            for run in [self.store.get_run(row["id"])]
+            if run is not None
+        ]
+        actors = run_actors(self.store, by_person)
         items = []
         for row in rows:
             task = tasks.get(row["task_id"])
+            if row["source"] == "run" and row["id"] in actors:
+                row = {**row, "actor": actors[row["id"]]}
             items.append(
                 SprintActivityItem(
                     **row,

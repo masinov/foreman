@@ -39,6 +39,7 @@ from .errors import (
     VersionChangedError,
 )
 from .findings import findings_of_tasks, findings_reported_on_tasks
+from .task_finish import run_actors, task_finish
 from .task_models import test_counts
 from .views import HoldReader, needed_by, task_filed_from, task_source
 from .workspace import foreman_starts_backlog_work
@@ -247,7 +248,10 @@ class TaskService(Service):
             if event.event_type == "engine.test_run"
         }
         runs_data = []
-        for run in self.store.list_runs(task_id=task_id):
+        runs = self.store.list_runs(task_id=task_id)
+        # Who did a run a person did: the gate's decider, the hand merge's merger.
+        actors = run_actors(self.store, runs)
+        for run in runs:
             counts = test_counts(reports.get(run.id))
             runs_data.append(
                 {
@@ -255,6 +259,7 @@ class TaskService(Service):
                     "role_id": run.role_id,
                     "workflow_step": run.workflow_step,
                     "agent_backend": run.agent_backend,
+                    "actor": actors.get(run.id),
                     "status": run.status,
                     "outcome": run.outcome,
                     "outcome_detail": run.outcome_detail,
@@ -344,6 +349,8 @@ class TaskService(Service):
                 for note in guidance_notes(events)
             ],
             "closed_by_hand": self._closed_by_hand(task, events),
+            # How a done task finished: merged by Foreman or by a person, or closed by hand.
+            "finished": task_finish(self.store, task),
             "source": task_source(task),
             "filed_from": task_filed_from(self.store, events),
             "policy": describe_resolution(

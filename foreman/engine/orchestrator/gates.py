@@ -33,6 +33,7 @@ class HumanGateResume(OrchestratorBase):
         note: str | None = None,
         defer: bool = False,
         seen_version: str | None = None,
+        decided_by: str | None = None,
     ) -> HumanGateResumeResult:
         """Apply one human-gate decision and continue execution when possible.
 
@@ -77,6 +78,7 @@ class HumanGateResume(OrchestratorBase):
             deferred=deferred,
             save=self.tasks.save,
             seen_version=seen_version,
+            decided_by=decided_by,
         )
         current_task, carried_output = record.task, record.carried_output
 

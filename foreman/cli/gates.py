@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from ..engine.control import default_command_requester
 from ..engine.errors import OrchestratorError
 from ..engine.orchestrator import ForemanOrchestrator
 from ..mutations import MutationError
@@ -138,6 +139,7 @@ def _handle_human_gate_decision(args: argparse.Namespace, *, outcome: str) -> in
                 note=args.note,
                 defer=True,
                 seen_version=getattr(args, "version", None),
+                decided_by=default_command_requester(),
             )
         except OrchestratorError as exc:
             print(f"Failed to {outcome} task: {exc}", file=sys.stderr)

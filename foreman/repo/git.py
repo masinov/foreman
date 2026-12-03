@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import hashlib
 import os
 from pathlib import Path
@@ -1274,6 +1275,30 @@ def commit_exists(repo_path: str | Path, sha: str) -> bool:
     return (
         run_git(repo_path, "cat-file", "-e", f"{sha}^{{commit}}", check=False).returncode == 0
     )
+
+
+def resolve_commit(repo_path: str | Path, rev: str) -> str | None:
+    """The full name of the commit ``rev`` names (a short sha, a ref), or None when it names none."""
+
+    value = (rev or "").strip()
+    if not value or value.startswith("-"):
+        return None
+    result = run_git(repo_path, "rev-parse", "--verify", "--quiet", f"{value}^{{commit}}", check=False)
+    return result.stdout.strip() or None if result.returncode == 0 else None
+
+
+def commit_parents(repo_path: str | Path, sha: str) -> list[str]:
+    """The parents of a commit, the first parent first; empty for a root commit."""
+
+    result = run_git(repo_path, "rev-list", "--parents", "-n", "1", sha)
+    return result.stdout.split()[1:]
+
+
+def commit_time(repo_path: str | Path, sha: str) -> datetime:
+    """When a commit was committed (its committer date), in UTC."""
+
+    result = run_git(repo_path, "show", "-s", "--format=%cI", sha)
+    return datetime.fromisoformat(result.stdout.strip()).astimezone(timezone.utc)
 
 
 def is_ancestor(repo_path: str | Path, ancestor: str, descendant: str) -> bool:
