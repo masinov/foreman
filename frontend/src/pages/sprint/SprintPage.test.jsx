@@ -213,6 +213,35 @@ describe("the list", () => {
   });
 });
 
+describe("a task a person finished by hand", () => {
+  const handMerged = taskPayload("t-hand", "FOR-11", "done", {
+    finished: { how: "merged_by_hand", by: "masis", at: "2026-11-12T16:30:00Z", sha: "b8c00978e2f86dec", reason: "Reviewed by hand." },
+  });
+  const closed = taskPayload("t-closed", "FOR-12", "done", {
+    finished: { how: "closed_by_hand", by: "ana", at: "2026-11-12T16:30:00Z", sha: null, reason: "Done elsewhere." },
+  });
+  const routes = () => sprintRoutes({ tasks: [...TASKS, handMerged, closed] });
+
+  it("says how and, on hover, who in the list", async () => {
+    await renderSprint("/dashboard/sprints/sprint-56", routes());
+    const merged = within(screen.getByText("FOR-11").closest("tr")).getByText("Done · merged by hand");
+    expect(merged.closest("[title]")).toHaveAttribute("title", "Merged by hand by masis on 12 Nov as b8c0097. Reviewed by hand.");
+    const closedRow = within(screen.getByText("FOR-12").closest("tr")).getByText("Done · closed by hand");
+    expect(closedRow.closest("[title]")).toHaveAttribute("title", "Closed by hand by ana on 12 Nov, not checked by Foreman. Done elsewhere.");
+    // A task Foreman merged reads Done, as before.
+    expect(within(screen.getByText("FOR-10").closest("tr")).getByText("Done")).toBeInTheDocument();
+  });
+
+  it("names the person on its card on the board", async () => {
+    window.localStorage.clear();
+    await renderSprint("/dashboard/sprints/sprint-56/board", routes());
+    const done = await screen.findByRole("region", { name: "Done" });
+    expect(within(done).getByText("Merged by hand by masis")).toHaveAttribute("title", "Merged by hand by masis on 12 Nov as b8c0097.");
+    expect(within(done).getByText("Closed by hand by ana")).toBeInTheDocument();
+    expect(within(screen.getByText("FOR-10").closest("article")).queryByText(/by hand/)).toBeNull();
+  });
+});
+
 describe("the board", () => {
   beforeEach(() => window.localStorage.clear());
 
