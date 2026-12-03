@@ -80,9 +80,17 @@ _UNLINKABLE_PREFIXES: tuple[str, ...] = (".foreman.db", ".foreman", ".git")
 
 
 def without_database_env(environ: Mapping[str, str]) -> dict[str, str]:
-    """``environ`` without ``FOREMAN_DB``, for a process that runs an agent's code."""
+    """``environ`` without the database's location, for a process that runs an agent's code.
 
-    return {name: value for name, value in environ.items() if name != DATABASE_ENV}
+    ``FOREMAN_DB`` is a path, ``FOREMAN_DATABASE_URL`` an address with the
+    server's password: neither reaches an agent.
+    """
+
+    return {
+        name: value
+        for name, value in environ.items()
+        if name not in (DATABASE_ENV, DATABASE_URL_ENV)
+    }
 
 
 def settings_of(project: Project) -> ProjectSettings:

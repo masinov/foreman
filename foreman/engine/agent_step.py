@@ -12,8 +12,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 import json
-import sqlite3
-from contextlib import closing
 import time
 from pathlib import Path
 from typing import Any
@@ -27,6 +25,7 @@ from ..definitions.roles import COMMAND_TOOLS, RoleDefinition
 from ..runner import AgentRunConfig, PreflightError, run_with_retry
 from ..domain.sandbox import SandboxPolicy
 from ..domain.settings import without_database_env
+from ..store.review_copy import ReviewCopy, make_review_copy
 from ..runner.base import AgentRunner as NativeAgentRunner
 from ..runner.env import passthrough_env, resolve_env
 from ..runner.process import EngineShutdown
@@ -49,8 +48,8 @@ DEFAULT_NATIVE_STEP_HEARTBEAT_SECONDS = 30.0
 COMMAND_POLL_SECONDS = 5.0
 
 
-#: Where a sandbox is given a snapshot of the database (``scripts/review_screenshots.py`` reads it).
-REVIEW_DATABASE_COPY = ".review/live.db"
+#: Where a sandbox is given its database (``scripts/review_screenshots.py`` reads it).
+REVIEW_COPY_DIRECTORY = ".review"
 
 
 class AgentStepRunner:
@@ -242,22 +241,28 @@ class AgentStepRunner:
 
         try:
             with WorktreeManager(project).sandbox(task) as box:
-                if resolve_project_settings(project).sandbox_database_copy:
-                    self._give_database_copy(box.path, project.id)
-                result = self._execute_in(
-                    role=role,
-                    project=project,
-                    task=task,
-                    workflow_step=workflow_step,
-                    prompt=prompt,
-                    session_id=session_id,
-                    carried_output=carried_output,
-                    model=model,
-                    event_recorder=event_recorder,
-                    working_dir=box.path,
-                    sandbox=box.policy,
-                    fallback_prompt=fallback_prompt,
-                )
+                copy: ReviewCopy | None = None
+                try:
+                    if resolve_project_settings(project).sandbox_database_copy:
+                        copy = self._give_database_copy(box.path, project.id)
+                    result = self._execute_in(
+                        role=role,
+                        project=project,
+                        task=task,
+                        workflow_step=workflow_step,
+                        prompt=prompt,
+                        session_id=session_id,
+                        carried_output=carried_output,
+                        model=model,
+                        event_recorder=event_recorder,
+                        working_dir=box.path,
+                        sandbox=box.policy,
+                        fallback_prompt=fallback_prompt,
+                    )
+                finally:
+                    # Whatever ended the step, a database made for it goes with it.
+                    if copy is not None:
+                        copy.drop()
                 violation = box.check()
         except WorktreeError as exc:
             return AgentExecutionResult(
@@ -287,37 +292,26 @@ class AgentStepRunner:
             ),
         )
 
-    def _give_database_copy(self, sandbox_path: Path, project_id: str) -> None:
-        """Put a copy of this project's records in the sandbox, where the review scripts look.
+    def _give_database_copy(self, sandbox_path: Path, project_id: str) -> ReviewCopy | None:
+        """Give the sandbox a database of its own with this project's records, where the review scripts look.
 
         Only for a project that asks (``sandbox_database_copy``): the sandbox
         cannot read the main checkout, where the live database is, and the
-        reviewer's screenshot script serves the dashboard from a database. The
-        copy is a snapshot (SQLite's backup, never the live file) at
-        ``.review/live.db`` with only this project's rows: another project's
-        records, every API token, notification destination and delivery, and
-        the manager's conversations are taken out, and the file is vacuumed
-        so nothing deleted is left in its free pages. A step without a store
-        has none to give.
+        reviewer's screenshot script serves the dashboard from a database. On
+        SQLite the copy is a snapshot at ``.review/live.db``; on Postgres it is
+        a database and a role of its own (``.review/live.url`` holds the
+        address, which is not the server's). Either holds only this project's
+        rows: another project's records, every API token, notification
+        destination and delivery, the manager's conversations and the leases
+        are taken out (``foreman/store/review_copy.py``). The caller drops the
+        copy when the step ends. A step without a store has none to give, and
+        one that cannot be copied runs without (the script says it has none).
         """
 
         store = getattr(self.records, "store", None)
-        db_path = getattr(store, "db_path", None)
-        if not db_path or db_path == ":memory:" or not Path(db_path).is_file():
-            return
-        target = sandbox_path / REVIEW_DATABASE_COPY
-        target.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            # ``closing``: a connection's own ``with`` commits but stays open,
-            # and an open one locks the copy for what follows.
-            with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as source, closing(
-                sqlite3.connect(target)
-            ) as copy:
-                source.backup(copy)
-            _keep_only_project(target, project_id)
-        except sqlite3.Error:
-            # The review can still run; the script says it has no database.
-            target.unlink(missing_ok=True)
+        if store is None:
+            return None
+        return make_review_copy(store, project_id, sandbox_path / REVIEW_COPY_DIRECTORY)
 
     def _execute_in(
         self,
@@ -553,52 +547,6 @@ class AgentStepRunner:
             sandbox=sandbox,
             fallback_prompt=fallback_prompt,
         )
-
-
-#: Tables a review's copy of the database never carries, whatever the project:
-#: credentials, where notifications go and what they said, the manager's
-#: conversations (which can hold anything the operator typed), engine leases.
-_TABLES_EMPTIED_IN_A_COPY: tuple[str, ...] = (
-    "api_tokens",
-    "notification_destinations",
-    "notification_deliveries",
-    "meta_sessions",
-    "meta_turns",
-    "leases",
-)
-
-
-def _keep_only_project(path: Path, project_id: str) -> None:
-    """Take every other project's rows, and the tables above, out of the copy at ``path``."""
-
-    with closing(sqlite3.connect(path)) as copy:
-        copy.execute("PRAGMA foreign_keys = OFF")
-        tables = [
-            row[0]
-            for row in copy.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
-            )
-        ]
-        for table in tables:
-            columns = {row[1] for row in copy.execute(f'PRAGMA table_info("{table}")')}
-            if table in _TABLES_EMPTIED_IN_A_COPY:
-                copy.execute(f'DELETE FROM "{table}"')
-            elif table == "projects":
-                copy.execute('DELETE FROM "projects" WHERE id != ?', (project_id,))
-            elif "project_id" in columns:
-                copy.execute(
-                    f'DELETE FROM "{table}" WHERE project_id IS NOT ? ', (project_id,)
-                )
-        copy.commit()
-    # Outside a transaction: deleted rows stay in free pages until a vacuum.
-    # The copy is a WAL database like its source; out of WAL first, or the
-    # vacuumed pages sit in the -wal file and the old ones in the main file.
-    copy = sqlite3.connect(path, isolation_level=None)
-    try:
-        copy.execute("PRAGMA journal_mode = DELETE")
-        copy.execute("VACUUM")
-    finally:
-        copy.close()
 
 
 def _disallowed_tools(role: RoleDefinition) -> tuple[str, ...]:

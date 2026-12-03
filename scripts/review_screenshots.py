@@ -4,9 +4,10 @@ Usage, from a checkout with its own virtualenv (the sandbox has one):
 
     ./venv/bin/python scripts/review_screenshots.py /dashboard/projects/foreman [more paths]
 
-It builds the frontend, copies Foreman's database read-only into
-``.review/``, serves this checkout's dashboard from that copy on a free port
-on localhost, and writes ``.review/<page>-1440.png`` and
+It builds the frontend, copies Foreman's database into a copy of its own
+(a SQLite file in ``.review/``, or on Postgres a database and a role made for
+the review and dropped when the script ends), serves this checkout's dashboard
+from that copy on a free port on localhost, and writes ``.review/<page>-1440.png`` and
 ``.review/<page>-390.png`` for each path. The live database and the live
 dashboard are never touched. Needs the ``e2e`` extra (Playwright) and a
 Chromium-family browser: Playwright's own, or one found on the PATH.
@@ -20,12 +21,15 @@ import re
 import os
 import shutil
 import socket
-import sqlite3
 import subprocess
 import sys
 import time
 import urllib.parse
 import urllib.request
+
+from foreman.store import ForemanStore
+from foreman.store.dialect import database_location, is_database_address
+from foreman.store.review_copy import POSTGRES_COPY_FILE, SQLITE_COPY_FILE, backup_database, make_review_copy
 
 WIDTHS = ((1440, 900), (390, 844))
 BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
@@ -66,10 +70,30 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def copy_database(source: Path, target: Path) -> None:
-    target.unlink(missing_ok=True)
-    with sqlite3.connect(f"file:{source}?mode=ro", uri=True) as src, sqlite3.connect(target) as dst:
-        src.backup(dst)
+DATABASE_URL_ENV = "FOREMAN_DATABASE_URL"
+
+
+def preview_database(source: str, out: Path, *, given_by_review: bool):
+    """The database the dashboard is served from: (location, drop), or an error message.
+
+    A SQLite file is copied to ``out/review.db``. A Postgres address a review
+    sandbox was given (``.review/live.url``) is already a database of its own,
+    made for the review: it is used as it is. Any other address is the
+    server's: a database and role of its own are made from it, and dropped by
+    ``drop`` when the script ends.
+    """
+
+    if is_database_address(source):
+        if given_by_review:
+            return source, lambda: None, None
+        with ForemanStore(source) as store:
+            copy = make_review_copy(store, None, out)
+        if copy is None:
+            return None, None, "Could not make a copy of the Postgres database (does its role create databases and roles?)."
+        return copy.location, copy.drop, None
+    target = out / "review.db"
+    backup_database(Path(source), target)
+    return str(target), lambda: None, None
 
 
 def wait_for(url: str, seconds: float = 30.0) -> None:
@@ -103,7 +127,7 @@ def main() -> int:
     parser.add_argument(
         "--db",
         default=None,
-        help="The database to copy (default: .review/live.db, which a review sandbox is given, else .foreman.db in the main checkout this worktree belongs to).",
+        help="The database to copy: a SQLite path or a postgresql:// address (default: the database a review sandbox is given, .review/live.db or .review/live.url, else $FOREMAN_DATABASE_URL, else .foreman.db in the main checkout this worktree belongs to).",
     )
     parser.add_argument("--no-build", action="store_true", help="Use the bundle already built.")
     args = parser.parse_args()
@@ -111,24 +135,55 @@ def main() -> int:
     root = Path.cwd()
     out = root / ".review"
     out.mkdir(exist_ok=True)
-    # A review sandbox is given a snapshot at .review/live.db: it cannot read
-    # the main checkout, where the live database is.
-    snapshot = out / "live.db"
-    source = Path(args.db) if args.db else snapshot if snapshot.is_file() else main_checkout(root) / ".foreman.db"
-    if not source.is_file():
+    # A review sandbox is given a database of its own at .review/live.db (or
+    # its address at .review/live.url on Postgres): it cannot read the main
+    # checkout, where the live database is.
+    given = out / POSTGRES_COPY_FILE
+    snapshot = out / SQLITE_COPY_FILE
+    given_by_review = False
+    if args.db:
+        source = args.db
+    elif given.is_file():
+        source, given_by_review = given.read_text(encoding="utf-8").strip(), True
+    elif snapshot.is_file():
+        source = str(snapshot)
+    elif (os.environ.get(DATABASE_URL_ENV) or "").strip():
+        source = os.environ[DATABASE_URL_ENV].strip()
+    else:
+        source = str(main_checkout(root) / ".foreman.db")
+    source = str(database_location(source))
+    if not is_database_address(source) and not Path(source).is_file():
         print(f"No database at {source}; give one with --db.", file=sys.stderr)
         return 2
     if not args.no_build:
         # No update check: in a review sandbox the registry is out of reach.
         subprocess.run(["npm", "--prefix", "frontend", "run", "build"], check=True, stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, env={**os.environ, "NPM_CONFIG_UPDATE_NOTIFIER": "false"})
-    copy_database(source, out / "review.db")
+    location, drop, problem = preview_database(source, out, given_by_review=given_by_review)
+    if problem:
+        print(problem, file=sys.stderr)
+        return 2
+    try:
+        return serve_and_shoot(root, out, location, args.paths)
+    finally:
+        drop()
+
+
+def serve_and_shoot(root: Path, out: Path, location: str, paths: list[str]) -> int:
+    # The address (with its password) goes by environment, not by argument,
+    # which ``ps`` would show.
+    env = {k: v for k, v in os.environ.items() if k not in ("FOREMAN_DB", DATABASE_URL_ENV)}
+    if is_database_address(location):
+        env[DATABASE_URL_ENV] = location
+        database_args: list[str] = []
+    else:
+        database_args = ["--db", location]
     # The dashboard no longer migrates when it opens (a deploy step since
     # FOR-87): the copy is brought to this checkout's schema, so a branch that
     # adds a migration can still be looked at.
     migrated = subprocess.run(
-        [str(root / "venv/bin/foreman"), "db", "migrate", "--db", str(out / "review.db")],
-        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        [str(root / "venv/bin/foreman"), "db", "migrate", *database_args],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env,
     )
     if migrated.returncode != 0:
         print(f"Could not migrate the copy of the database:\n{migrated.stderr or migrated.stdout}", file=sys.stderr)
@@ -139,8 +194,8 @@ def main() -> int:
     port = free_port()
     log = (out / "dashboard.log").open("w")
     server = subprocess.Popen(
-        [str(root / "venv/bin/foreman"), "dashboard", "--db", str(out / "review.db"), "--port", str(port)],
-        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+        [str(root / "venv/bin/foreman"), "dashboard", *database_args, "--port", str(port)],
+        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env,
     )
     try:
         try:
@@ -156,7 +211,7 @@ def main() -> int:
             if proxy:
                 options["proxy"] = proxy
             browser = playwright.chromium.launch(**options)
-            for path in args.paths:
+            for path in paths:
                 for width, height in WIDTHS:
                     page = browser.new_page(viewport={"width": width, "height": height})
                     page.goto(f"http://127.0.0.1:{port}{path}")

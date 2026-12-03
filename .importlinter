@@ -44,10 +44,6 @@ forbidden_modules =
     sqlite3
     psycopg
     psycopg_pool
-ignore_imports =
-    # A review's copy of the database is still a SQLite file (task 5 of the
-    # move to Postgres, docs/guide/moving-the-store-to-postgres.md).
-    foreman.engine.agent_step -> sqlite3
 # Only the direct import is forbidden: everything may import the store, which
 # imports the drivers.
 allow_indirect_imports = True

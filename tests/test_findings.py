@@ -2050,7 +2050,7 @@ class TaskMergesMigrationTests(unittest.TestCase):
 class ReviewDatabaseCopyKeepsItsOwnMergesTests(MergeCase):
     @pytest.mark.sqlite_only
     def test_the_copy_holds_only_its_own_projects_merges(self) -> None:
-        from foreman.engine.agent_step import _keep_only_project
+        from foreman.store.review_copy import keep_only_project as _keep_only_project
 
         self.task()
         self.merge("2026-11-29T10:00:00Z", sha="mine-sha")
