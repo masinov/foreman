@@ -1,7 +1,7 @@
 import { formatDuration, humanize, shortSha } from "../../ui/format";
 import { RULE_DECISIONS } from "../settings/settingsWords";
 import { gateDecider } from "./taskWords";
-import { FOREMAN, modelSourceWords, outcomeTone, runResult, runRole, runSeconds, SENT_BACK, stepOf, stepOutcome } from "../shared/activityWords";
+import { FOREMAN, modelSourceWords, outcomeTone, runResult, runRole, runSeconds, SENT_BACK, stepOf, stepOutcome, userName } from "../shared/activityWords";
 
 // The facts of one step, the column beside its story (owner, 2026-11-22):
 // the same labels for every kind of step, each shown only where it applies.
@@ -43,7 +43,7 @@ export function readsWords({ reads, edited }) {
 
 /** The commit a step was about, with what it was to that step. */
 function commitFact(run, transcript) {
-  const merged = last(transcript, "engine.merge");
+  const merged = last(transcript, "engine.merge") ?? (run.record?.kind === "hand_merge" ? run.record.fields : null);
   if (merged?.sha) return { term: "Merge commit", sha: merged.sha };
   const tested = last(transcript, "engine.test_run");
   if (tested?.head_sha) return { term: "Tested", sha: tested.head_sha };
@@ -59,7 +59,11 @@ function commitFact(run, transcript) {
 function decidedBy(run, transcript, task) {
   if (String(run.role_id ?? "") !== HUMAN_GATE) return null;
   const auto = last(transcript, "workflow.gate_auto_approved");
-  if ((run.backend ?? run.agent_backend) === "human") return { text: "A user" };
+  if ((run.backend ?? run.agent_backend) === "human") {
+    // The person, where the decision recorded who it was.
+    const who = userName(run.actor);
+    return { text: who === "a user" ? "A user" : who };
+  }
   if (!auto && !run.outcome) return null;
   const policy = auto?.policy ?? last(transcript, "workflow.paused")?.policy ?? stepOf(run);
   const decider = gateDecider(task, policy, "auto");

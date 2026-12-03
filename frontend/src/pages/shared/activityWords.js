@@ -35,13 +35,30 @@ export function userName(actor) {
   return CHANNELS.has(value.toLowerCase()) ? "a user" : value;
 }
 
+/**
+ * A merge a person made outside the engine and recorded with `foreman task
+ * done --merged`: a run of the merge step by a person, not by Foreman.
+ */
+export function mergedByHand(run) {
+  return roleOf(run) === MERGE && PEOPLE.has(backendOf(run));
+}
+
+/** The commit a merge by hand landed as, from its record. */
+export function handMergeCommit(run) {
+  return run.record?.fields?.sha ?? run.step_commit ?? null;
+}
+
 /** Who did a run: a model, Foreman, a user (by name where the task records it). */
 export function runBy(run, task = null) {
   // What a person did by hand names them.
   if (run.source === "event") return userName(run.actor);
   const backend = backendOf(run);
   const role = roleOf(run);
-  if (role === HUMAN_GATE) return backend === "human" ? "a user" : FOREMAN;
+  // A person's decision at a gate and a person's merge name who it was, where it was recorded.
+  if (PEOPLE.has(backend) && (role === HUMAN_GATE || role === MERGE)) {
+    return userName(run.actor ?? run.record?.fields?.merged_by);
+  }
+  if (role === HUMAN_GATE) return FOREMAN;
   if (backend === "api") return task?.source?.system ? `${task.source.system}, through the API` : "the API";
   // An answer to an agent's question names who gave it, where it was recorded.
   if (role === ANSWER) {
@@ -203,6 +220,7 @@ export function runResult(run) {
     return { tone: "idle", word: "Recorded", note: firstSentence(note) };
   }
   if (run.status === "killed") return { tone: "failed", word: "Stopped", note };
+  if (outcome === "success" && mergedByHand(run)) return { tone: "passed", word: "Merged by hand", note };
   if (outcome === "success") return { tone: "passed", word: successWord(role), note };
   if (outcome) return { tone: outcomeTone(outcome), word: outcomeWord(outcome), note };
   if (run.status === "running") return { tone: "running", word: "Running", note: "" };

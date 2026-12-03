@@ -1,7 +1,7 @@
 import { ENGINE_STATES } from "../../api/workspace";
 import { holdStage } from "../sprint/taskStage";
 import { formatDuration, humanize, plural, shortSha } from "../../ui/format";
-import { FOREMAN, outcomeTone, outcomeWord, runResult, runRole, runTook, SENT_BACK, stepOutcome, testCountWords, testRunSentence } from "../shared/activityWords";
+import { FOREMAN, handMergeCommit, mergedByHand, outcomeTone, outcomeWord, runResult, runRole, runTook, SENT_BACK, stepOutcome, testCountWords, testRunSentence } from "../shared/activityWords";
 
 // How the task page puts what the API says into words (design 05, 12, 13,
 // 14). Pure functions, so each sentence is tested on its own.
@@ -151,7 +151,12 @@ export function stepRows(task, workflow, engine = null) {
   const runs = [...(task.runs ?? [])].sort((a, b) => runTime(a).localeCompare(runTime(b)));
   const steps = (workflow?.steps ?? []).filter((step) => step.role !== MARK_DONE);
   return steps.map((step) => {
-    const mine = runs.filter((run) => run.workflow_step === step.id);
+    // The engine's own records at a step (the route it took after it, a
+    // move up its role's models) are not the step's work: a step is said by
+    // its own runs, and by a record only where it has none.
+    const atStep = runs.filter((run) => run.workflow_step === step.id);
+    const own = atStep.filter((run) => run.role_id !== ORCHESTRATOR);
+    const mine = own.length ? own : atStep;
     const last = mine[mine.length - 1] ?? null;
     const here = task.workflow_current_step === step.id;
     let result;
@@ -199,9 +204,13 @@ export function stepRows(task, workflow, engine = null) {
       // run alone would hide it.
       const sentBack = mine.filter((run) => run !== last && SENT_BACK.has(String(run.outcome || "").toLowerCase())).length;
       const after = sentBack ? ` after ${plural(sentBack, "send-back")}` : "";
+      // A merge a person made says the commit it landed as.
+      const landed = mergedByHand(last) ? shortSha(handMergeCommit(last)) : "";
       result = committed
         ? { tone, word: `Committed ${committed}` }
-        : { tone, word: after ? `${word}${after}` : took && word ? `${word} in ${took}` : word };
+        : landed
+          ? { tone, word: `${word} as ${landed}` }
+          : { tone, word: after ? `${word}${after}` : took && word ? `${word} in ${took}` : word };
     } else {
       result = { tone: "idle", word: "Not reached" };
     }

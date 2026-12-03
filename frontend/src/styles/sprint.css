@@ -269,6 +269,11 @@
   font-size: var(--font-size-control);
 }
 
+.board-card__finished {
+  font-size: var(--font-size-control);
+  color: var(--color-text-quiet);
+}
+
 .board-card__approve {
   align-self: flex-start;
 }
