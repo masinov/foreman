@@ -1,5 +1,7 @@
 [importlinter]
-root_package = foreman
+root_packages =
+    foreman
+include_external_packages = True
 
 [importlinter:contract:layers]
 name = Foreman's layers: each imports only the ones below it (ADR-0032)
@@ -20,3 +22,32 @@ layers =
     definitions | repo | notifications | runner
     store
     domain | data
+
+[importlinter:contract:database-drivers]
+name = Only foreman.store imports a database driver (ADR-0047)
+type = forbidden
+source_modules =
+    foreman.cli
+    foreman.api
+    foreman.services
+    foreman.manager
+    foreman.engine
+    foreman.mutations
+    foreman.history
+    foreman.definitions
+    foreman.repo
+    foreman.notifications
+    foreman.runner
+    foreman.domain
+    foreman.data
+forbidden_modules =
+    sqlite3
+    psycopg
+    psycopg_pool
+ignore_imports =
+    # A review's copy of the database is still a SQLite file (task 5 of the
+    # move to Postgres, docs/guide/moving-the-store-to-postgres.md).
+    foreman.engine.agent_step -> sqlite3
+# Only the direct import is forbidden: everything may import the store, which
+# imports the drivers.
+allow_indirect_imports = True

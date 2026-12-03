@@ -197,7 +197,7 @@ class TaskLeases:
         if self.store.db_path == ":memory:" or self.heartbeat_seconds <= 0:
             return
         heartbeat = TaskLeaseHeartbeat(
-            db_path=self.store.db_path,
+            db_path=self.store.location,
             project_id=project.id,
             task_id=task.id,
             holder_id=self.holder_id,

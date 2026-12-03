@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-import sqlite3
 import tempfile
 import unittest
 
@@ -20,7 +19,7 @@ from foreman.domain.models import (
     Sprint,
     Task,
 )
-from foreman.store import ForemanStore
+from foreman.store import ForemanStore, StoreBase
 
 from plan_workflow import PLAN_WORKFLOW, install_plan_workflow
 
@@ -104,19 +103,20 @@ class WorkspaceApiCase(unittest.TestCase):
 
 
     def count_queries(self, path: str) -> int:
+        """The SELECTs the request runs, on every store it opens (either engine traces them)."""
+
         statements: list[str] = []
-        original = sqlite3.connect
+        original = StoreBase.__init__
 
-        def traced(*args, **kwargs):
-            connection = original(*args, **kwargs)
-            connection.set_trace_callback(statements.append)
-            return connection
+        def traced(store_self, *args, **kwargs):
+            original(store_self, *args, **kwargs)
+            store_self._connection.set_trace_callback(statements.append)
 
-        sqlite3.connect = traced
+        StoreBase.__init__ = traced
         try:
             self.assertEqual(self.get(path).status_code, 200)
         finally:
-            sqlite3.connect = original
+            StoreBase.__init__ = original
         selects = [s for s in statements if s.lstrip().upper().startswith(("SELECT", "WITH"))]
         self.assertGreater(len(selects), 0)
         return len(selects)

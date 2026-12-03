@@ -11,7 +11,6 @@ import contextlib
 import io
 import json
 import os
-import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -85,14 +84,11 @@ class ProposalCase(unittest.TestCase):
     def snapshot(self) -> dict:
         """Every row that a proposal could change, to show nothing changed."""
 
-        connection = sqlite3.connect(self.db_path)
-        try:
+        with ForemanStore(self.store.location) as other:
             return {
-                table: connection.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall()
+                table: [tuple(row) for row in other._connection.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall()]
                 for table in ("sprints", "tasks", "runs", "events", "human_gate_decisions")
             }
-        finally:
-            connection.close()
 
     def count_proposals(self) -> int:
         return self.store.page_proposals("p1")[1]

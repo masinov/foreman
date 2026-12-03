@@ -14,6 +14,8 @@ import sqlite3
 import tempfile
 import unittest
 
+from foreman.store import INTEGRITY_ERRORS
+
 from foreman.store.migrations import MIGRATIONS
 from foreman.domain.models import (
     ENGINE_COMMAND_STATUSES,
@@ -163,12 +165,12 @@ class Migration15Tests(unittest.TestCase):
             " VALUES ('p', 'P', '/tmp/p', 'development', 'now', 'now')"
         )
 
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(INTEGRITY_ERRORS):
             conn.execute(
                 "INSERT INTO engine_commands (id, project_id, command, requested_by,"
                 " requested_at, status) VALUES ('c1', 'p', 'self_destruct', 'me', 'now', 'pending')"
             )
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(INTEGRITY_ERRORS):
             conn.execute(
                 "INSERT INTO engine_commands (id, project_id, command, requested_by,"
                 " requested_at, status) VALUES ('c2', 'p', 'pause', 'me', 'now', 'in_flight')"

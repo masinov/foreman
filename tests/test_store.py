@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-import sqlite3
 import tempfile
 import time
 import unittest
+
+from foreman.store import INTEGRITY_ERRORS
 
 from foreman.domain.models import Event, Project, Run, Sprint, Task, utc_now_text
 from foreman.store import ForemanStore
@@ -632,7 +633,7 @@ class ForemanStoreTests(unittest.TestCase):
             store.save_project(project)
             store.save_sprint(active_one)
 
-            with self.assertRaises(sqlite3.IntegrityError):
+            with self.assertRaises(INTEGRITY_ERRORS):
                 store.save_sprint(active_two)
 
     def test_list_events_can_resume_incrementally_after_one_known_event(self) -> None:

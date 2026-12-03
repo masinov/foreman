@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import argparse
 import os
-import sqlite3
 import sys
 from typing import Sequence
 
 from .. import __version__
 from ..domain.errors import ForemanError
+from ..store import DATABASE_ERRORS
 from ..manager.proposals import manager_session
 from . import (
     backlog,
@@ -167,7 +167,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # written for the operator; a traceback would only bury it.
         print(f"foreman: {exc}", file=sys.stderr)
         return 1
-    except sqlite3.Error as exc:
+    except DATABASE_ERRORS as exc:
         print(
             f"foreman: the database could not be used: {exc}",
             file=sys.stderr,

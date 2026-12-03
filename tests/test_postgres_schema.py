@@ -5,7 +5,7 @@ Postgres what SQLite's migrations built at the same version, and every later
 migration is written for both. This compares what the two databases hold, so a
 difference in either fails here. Types are compared by kind (text, whole number,
 real): times, JSON and flags are text or integers in SQLite and ``timestamptz``,
-``jsonb`` and ``boolean`` in Postgres, by design.
+``json`` and ``boolean`` in Postgres, by design.
 """
 
 from __future__ import annotations
@@ -16,10 +16,15 @@ import pytest
 
 from foreman.store import ForemanStore
 
+# It compares SQLite's own schema with Postgres's. Under FOREMAN_TEST_ENGINE=postgresql
+# every store would be Postgres; the other run (SQLite, with a Postgres to compare) covers it.
+pytestmark = pytest.mark.sqlite_only
+
 _ACTIONS = {"a": "NO ACTION", "r": "RESTRICT", "c": "CASCADE", "n": "SET NULL", "d": "SET DEFAULT"}
 _PG_KIND = {
     "text": "text",
     "timestamp with time zone": "text",
+    "json": "text",
     "jsonb": "text",
     "integer": "integer",
     "bigint": "integer",

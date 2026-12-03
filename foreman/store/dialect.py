@@ -93,7 +93,7 @@ def _sqlite_json_text(column: str, key: str) -> str:
 
 
 def _postgres_json_text(column: str, key: str) -> str:
-    return f"({column}::jsonb ->> '{key}')"
+    return f"({column}::json ->> '{key}')"
 
 
 def _sqlite_json_path_text(column: str, *path: "str | int") -> str:
@@ -102,7 +102,7 @@ def _sqlite_json_path_text(column: str, *path: "str | int") -> str:
 
 
 def _postgres_json_path_text(column: str, *path: "str | int") -> str:
-    return f"({column}::jsonb #>> '{{{','.join(str(step) for step in path)}}}')"
+    return f"({column}::json #>> '{{{','.join(str(step) for step in path)}}}')"
 
 
 def _sqlite_json_values(parameter: str) -> str:
@@ -110,7 +110,7 @@ def _sqlite_json_values(parameter: str) -> str:
 
 
 def _postgres_json_values(parameter: str) -> str:
-    return f"(SELECT value FROM jsonb_array_elements_text(({parameter})::jsonb) AS element(value))"
+    return f"(SELECT value FROM json_array_elements_text(({parameter})::json) AS element(value))"
 
 
 def _sqlite_json_pairs(parameter: str) -> str:
@@ -123,7 +123,7 @@ def _sqlite_json_pairs(parameter: str) -> str:
 def _postgres_json_pairs(parameter: str) -> str:
     return (
         "(SELECT pair ->> 0 AS first, pair ->> 1 AS second "
-        f"FROM jsonb_array_elements(({parameter})::jsonb) AS element(pair))"
+        f"FROM json_array_elements(({parameter})::json) AS element(pair))"
     )
 
 
@@ -210,7 +210,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     migrations=POSTGRES_MIGRATIONS,
     python_migrations={},
     json_text=_postgres_json_text,
-    # A jsonb column holds nothing else.
+    # A json column holds nothing else.
     json_is_valid=lambda column: "TRUE",
     seconds_between=_postgres_seconds_between,
     group_concat=lambda expression, separator: f"string_agg(({expression})::text, {_quoted(separator)})",

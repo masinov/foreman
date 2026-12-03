@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 import unittest
 
 from foreman.domain.models import Event, Project, Run, Sprint, Task
@@ -321,6 +322,7 @@ class StripOldRunPromptsTests(unittest.TestCase):
 
 class Migration2IndexTests(unittest.TestCase):
 
+    @pytest.mark.sqlite_only
     def test_idx_runs_project_completed_exists(self) -> None:
         with _make_store() as store:
             rows = store._connection.execute(

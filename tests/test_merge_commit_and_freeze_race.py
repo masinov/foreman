@@ -4,6 +4,7 @@ checks, BEGIN IMMEDIATE frozen saves, and bounded nested-repo hashing (FOR-102, 
 
 from __future__ import annotations
 
+import pytest
 import sqlite3
 import time
 from pathlib import Path
@@ -66,6 +67,7 @@ class MergeCommitAndFreezeRaceTests(RepoTestCase):
             reviewed_sha=head,
         )
 
+    @pytest.mark.sqlite_only
     def test_update_task_engine_state_holds_write_lock_across_frozen_read_and_write(
         self,
     ) -> None:

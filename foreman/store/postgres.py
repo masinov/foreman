@@ -61,11 +61,12 @@ def translate_placeholders(sql: str) -> str:
     return "".join(out)
 
 
-# jsonb holds what SQLite's JSON text does not have to: no ``\u0000`` and no
-# lone surrogate (``"\ud83d"``, an emoji cut in two), and a text column holds no
-# NUL character. An agent's output can carry any of them, and a step must not
-# fail for that, so a JSON document or text about to be written has each
-# replaced by U+FFFD, the replacement character.
+# SQLite holds any JSON text. Postgres's operators (``->>``, ``json_array_elements``)
+# fail on what it cannot decode: ``\u0000`` and a lone surrogate (``"\ud83d"``,
+# an emoji cut in two); and a text column holds no NUL character. An agent's
+# output can carry any of them, and a step must not fail for that, so a JSON
+# document or text about to be written has each replaced by U+FFFD, the
+# replacement character.
 _UNICODE_ESCAPE = re.compile(r"(?<!\\)((?:\\\\)*)\\u([0-9a-fA-F]{4})")
 
 
@@ -204,6 +205,11 @@ class PostgresConnection:
         _register_loaders(self._raw)
         # Whether the open transaction wrote: only a write rings the doorbell.
         self._wrote = False
+        # ``sqlite3``'s ``set_trace_callback``: told each statement as it runs.
+        self._trace: Any = None
+
+    def set_trace_callback(self, callback: Any) -> None:
+        self._trace = callback
 
     @property
     def in_transaction(self) -> bool:
@@ -215,6 +221,8 @@ class PostgresConnection:
         if params is not None:
             sql = translate_placeholders(sql)
             params = tuple(clean_parameter(value) for value in params)
+        if self._trace is not None:
+            self._trace(sql)
         writes = _WRITES.match(sql) is not None
         if writes and not self.in_transaction:
             self._raw.execute("BEGIN")

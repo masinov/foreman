@@ -80,7 +80,7 @@ class WhichRunsAreChosen(unittest.TestCase):
 class VerdictsSavedBeforeCountAsAccepted(StoreCase):
     def test_a_run_saved_without_the_column_is_accepted(self) -> None:
         task = self.merged()
-        self.store._connection.execute("UPDATE runs SET verdict_refused = 0 WHERE id = 'rv1'")
+        self.store._connection.execute("UPDATE runs SET verdict_refused = FALSE WHERE id = 'rv1'")
         run = self.store.get_run("rv1")
         self.assertFalse(run.verdict_refused)
         self.assertEqual([r.id for r in collectable_verdicts(

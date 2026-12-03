@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 import asyncio
 import json
 import tempfile
@@ -458,6 +459,7 @@ class ReportWordsTests(unittest.TestCase):
 
 
 class StoreTests(unittest.TestCase):
+    @pytest.mark.sqlite_only
     def test_a_record_survives_the_store_and_an_old_run_has_none(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             store = ForemanStore(Path(temp) / "f.db")

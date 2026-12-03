@@ -45,6 +45,7 @@ from .sprints import SprintStore
 from .tasks import TaskStore
 from .tokens import ApiTokenStore
 from .dialect import database_location
+from .errors import DATABASE_ERRORS, INTEGRITY_ERRORS
 from .rows import derive_task_key_prefix
 
 
@@ -71,6 +72,8 @@ class ForemanStore(
 
 
 __all__ = [
+    "DATABASE_ERRORS",
+    "INTEGRITY_ERRORS",
     "ENGINE_RESOURCE_TYPE",
     "ForemanStore",
     "MigrationError",

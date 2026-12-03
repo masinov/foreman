@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 import contextlib
 import hashlib
 import io
@@ -64,6 +65,7 @@ class RefusedAtAnotherVersionTests(unittest.TestCase):
             store._connection.commit()
         return path
 
+    @pytest.mark.sqlite_only
     def test_commands_refuse_and_change_nothing_in_both_directions(self) -> None:
         commands = (
             ("backlog", "list", "p"),
@@ -81,12 +83,14 @@ class RefusedAtAnotherVersionTests(unittest.TestCase):
                     self.assertIn(wanted, text)
                     self.assertEqual(_digest(path), before)
 
+    @pytest.mark.sqlite_only
     def test_a_new_database_is_created_at_the_latest_version(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with ForemanStore(Path(tmp) / "new.db") as store:
                 self.assertEqual(store.initialize(), [v for v, _, _ in sorted(MIGRATIONS)])
                 self.assertEqual(store.schema_version(), LATEST)
 
+    @pytest.mark.sqlite_only
     def test_an_old_database_with_tables_but_no_ledger_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "f.db"
@@ -101,6 +105,7 @@ class RefusedAtAnotherVersionTests(unittest.TestCase):
                     store.initialize()
             self.assertEqual(_digest(path), before)
 
+    @pytest.mark.sqlite_only
     def test_db_migrate_is_the_path_that_migrates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = self._database(tmp, "older")
@@ -113,6 +118,7 @@ class RefusedAtAnotherVersionTests(unittest.TestCase):
             with ForemanStore(path) as store:
                 self.assertEqual(store.schema_version(), LATEST)
 
+    @pytest.mark.sqlite_only
     def test_db_migrate_refuses_a_newer_database(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = self._database(tmp, "newer")
@@ -244,6 +250,7 @@ class CodeAnAgentWroteTests(unittest.TestCase):
 class ReviewDatabaseCopyTests(unittest.TestCase):
     """A review's copy holds this project's rows only, and nothing that is a credential."""
 
+    @pytest.mark.sqlite_only
     def test_the_copy_keeps_only_the_project_and_drops_credentials_and_chat(self) -> None:
         from foreman.domain.models import NotificationDestination, Project
         from foreman.engine.agent_step import _keep_only_project

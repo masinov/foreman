@@ -8,6 +8,7 @@ steps, what waits for it, its sprint's finish and the next sprint's start.
 
 from __future__ import annotations
 
+import pytest
 import tempfile
 import time
 import unittest
@@ -674,6 +675,7 @@ class HoldsCliTests(_Store):
 class CarriedOverTests(unittest.TestCase):
     """Migration 31 keeps a user's stop and pause from before holds existed."""
 
+    @pytest.mark.sqlite_only
     def test_a_standing_engine_pause_and_a_stopped_task_become_pauses(self) -> None:
         from foreman.store import _SCHEMA_MIGRATIONS_DDL
         from foreman.store.migrations import MIGRATIONS
