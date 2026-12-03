@@ -1,0 +1,509 @@
+"""The Postgres schema, by migration number.
+
+While the store runs on both engines (``docs/guide/moving-the-store-to-postgres.md``)
+SQLite's ``MIGRATIONS`` are the history and this list is Postgres's. It starts
+from one baseline that builds the schema SQLite has at ``POSTGRES_BASELINE_VERSION``,
+under that same number. Every migration after it is written twice: in
+``MIGRATIONS`` for SQLite and here for Postgres, under the same number.
+``tests/test_postgres_schema.py`` fails when one is missing and compares what
+both engines build.
+
+Types: times are ``timestamptz``, JSON is ``jsonb`` and flags are ``boolean``;
+the connection's loaders (``postgres.py``) return the first two as text, as
+SQLite holds them. Two columns that SQLite fills with text that is not JSON
+(``tasks.completion_evidence_json`` holds ``''`` until a task has evidence,
+``tasks.step_start_dirty`` a text the history module reads) stay ``text``.
+"""
+
+from __future__ import annotations
+
+#: The SQLite schema version the baseline reproduces.
+POSTGRES_BASELINE_VERSION = 46
+
+_BASELINE = """
+CREATE TABLE projects (
+    id               TEXT PRIMARY KEY,
+    name             TEXT NOT NULL,
+    repo_path        TEXT NOT NULL,
+    spec_path        TEXT,
+    methodology      TEXT NOT NULL DEFAULT 'development',
+    workflow_id      TEXT NOT NULL,
+    default_branch   TEXT NOT NULL DEFAULT 'main',
+    settings_json    JSONB NOT NULL DEFAULT '{}',
+    created_at       TIMESTAMPTZ NOT NULL,
+    updated_at       TIMESTAMPTZ NOT NULL,
+    autonomy_level   TEXT NOT NULL DEFAULT 'supervised'
+                     CHECK (autonomy_level IN ('directed', 'supervised', 'autonomous')),
+    task_key_prefix  TEXT NOT NULL DEFAULT '',
+    task_key_seq     INTEGER NOT NULL DEFAULT 0,
+    finding_key_seq  INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE sprints (
+    id            TEXT PRIMARY KEY,
+    project_id    TEXT NOT NULL REFERENCES projects(id),
+    title         TEXT NOT NULL,
+    goal          TEXT,
+    status        TEXT NOT NULL DEFAULT 'planned'
+                  CHECK (status IN ('planned', 'active', 'completed', 'cancelled')),
+    order_index   INTEGER NOT NULL DEFAULT 0,
+    created_at    TIMESTAMPTZ NOT NULL,
+    started_at    TIMESTAMPTZ,
+    completed_at  TIMESTAMPTZ,
+    kind          TEXT NOT NULL DEFAULT 'sprint' CHECK (kind IN ('sprint', 'backlog')),
+    CONSTRAINT sprints_backlog_status
+        CHECK (kind <> 'backlog' OR status = 'planned')
+);
+
+CREATE TABLE tasks (
+    id                        TEXT PRIMARY KEY,
+    sprint_id                 TEXT NOT NULL REFERENCES sprints(id),
+    project_id                TEXT NOT NULL REFERENCES projects(id),
+    title                     TEXT NOT NULL,
+    description               TEXT,
+    status                    TEXT NOT NULL DEFAULT 'todo'
+                              CHECK (status IN ('triage', 'todo', 'in_progress', 'blocked',
+                                                'done', 'cancelled', 'declined')),
+    task_type                 TEXT NOT NULL DEFAULT 'feature'
+                              CHECK (task_type IN ('feature', 'fix', 'refactor', 'docs',
+                                                   'spike', 'chore')),
+    priority                  INTEGER NOT NULL DEFAULT 0,
+    order_index               INTEGER NOT NULL DEFAULT 0,
+    branch_name               TEXT,
+    assigned_role             TEXT,
+    acceptance_criteria       TEXT,
+    blocked_reason            TEXT,
+    created_by                TEXT NOT NULL DEFAULT 'human',
+    depends_on_task_ids       JSONB NOT NULL DEFAULT '[]',
+    workflow_current_step     TEXT,
+    workflow_carried_output   TEXT,
+    step_visit_counts         JSONB NOT NULL DEFAULT '{}',
+    created_at                TIMESTAMPTZ NOT NULL,
+    started_at                TIMESTAMPTZ,
+    completed_at              TIMESTAMPTZ,
+    completion_evidence_json  TEXT NOT NULL DEFAULT '',
+    executor_overrides_json   JSONB NOT NULL DEFAULT '{}',
+    task_key                  TEXT NOT NULL DEFAULT '',
+    worktree_path             TEXT,
+    source_system             TEXT,
+    source_ref                TEXT,
+    source_url                TEXT,
+    reporter                  TEXT,
+    paused_at                 TIMESTAMPTZ,
+    paused_by                 TEXT,
+    pause_mode                TEXT CHECK (pause_mode IS NULL
+                                          OR pause_mode IN ('finish_step', 'now')),
+    block_requested           TEXT,
+    step_failures             JSONB NOT NULL DEFAULT '{}',
+    rests_on_json             JSONB NOT NULL DEFAULT '[]',
+    labels_json               JSONB NOT NULL DEFAULT '[]',
+    step_start_step           TEXT,
+    step_start_head           TEXT,
+    frozen_json               JSONB NOT NULL DEFAULT '{}',
+    step_start_dirty          TEXT,
+    runs_pruned               BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE TABLE runs (
+    id                     TEXT PRIMARY KEY,
+    task_id                TEXT NOT NULL REFERENCES tasks(id),
+    project_id             TEXT NOT NULL REFERENCES projects(id),
+    role_id                TEXT NOT NULL,
+    workflow_step          TEXT NOT NULL,
+    status                 TEXT NOT NULL DEFAULT 'pending'
+                           CHECK (status IN ('pending', 'running', 'completed', 'failed',
+                                             'killed', 'timeout')),
+    outcome                TEXT,
+    outcome_detail         TEXT,
+    agent_backend          TEXT NOT NULL,
+    model                  TEXT,
+    session_id             TEXT,
+    branch_name            TEXT,
+    prompt_text            TEXT,
+    cost_usd               DOUBLE PRECISION DEFAULT 0.0,
+    token_count            BIGINT DEFAULT 0,
+    duration_ms            BIGINT,
+    retry_count            INTEGER DEFAULT 0,
+    started_at             TIMESTAMPTZ,
+    completed_at           TIMESTAMPTZ,
+    created_at             TIMESTAMPTZ NOT NULL,
+    failure_type           TEXT,
+    input_tokens           BIGINT NOT NULL DEFAULT 0,
+    output_tokens          BIGINT NOT NULL DEFAULT 0,
+    cache_read_tokens      BIGINT NOT NULL DEFAULT 0,
+    cache_creation_tokens  BIGINT NOT NULL DEFAULT 0,
+    commit_sha             TEXT,
+    session_cost_usd       DOUBLE PRECISION,
+    record_json            JSONB,
+    verdict_refused        BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE TABLE findings (
+    id                      TEXT PRIMARY KEY,
+    project_id              TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    finding_key             TEXT NOT NULL,
+    title                   TEXT NOT NULL,
+    detail                  TEXT,
+    severity                TEXT NOT NULL CHECK (severity IN ('S1', 'S2', 'S3', 'S4')),
+    evidence                TEXT,
+    path                    TEXT,
+    match_key               TEXT NOT NULL,
+    source                  TEXT NOT NULL CHECK (source IN ('agent', 'review', 'person')),
+    reported_by             TEXT NOT NULL,
+    found_task_key          TEXT,
+    found_run_id            TEXT,
+    found_commit            TEXT,
+    recurrence_of           TEXT REFERENCES findings(id),
+    decision                TEXT CHECK (decision IS NULL
+                                        OR decision IN ('accepted', 'duplicate', 'declined')),
+    task_key                TEXT,
+    duplicate_of            TEXT REFERENCES findings(id),
+    decline_reason          TEXT,
+    decided_by              TEXT,
+    decided_at              TIMESTAMPTZ,
+    created_at              TIMESTAMPTZ NOT NULL,
+    introduced_by           TEXT,
+    missed_by               TEXT CHECK (missed_by IS NULL OR missed_by IN
+                                ('criteria', 'tests', 'review', 'caught_by_review',
+                                 'person', 'no_check')),
+    missing_check           TEXT,
+    introduced_built_by     TEXT,
+    introduced_reviewed_by  TEXT,
+    check_kind              TEXT CHECK (check_kind IS NULL
+                                        OR check_kind IN ('verified', 'person')),
+    check_path              TEXT,
+    check_task_key          TEXT,
+    check_commit            TEXT,
+    check_note              TEXT,
+    check_added_by          TEXT,
+    check_added_at          TIMESTAMPTZ,
+    UNIQUE (project_id, finding_key),
+    CHECK (COALESCE(decision = 'accepted', FALSE) = (task_key IS NOT NULL)),
+    CHECK (COALESCE(decision = 'duplicate', FALSE) = (duplicate_of IS NOT NULL)),
+    CHECK (duplicate_of IS NULL OR duplicate_of <> id)
+);
+
+CREATE TABLE events (
+    id            TEXT PRIMARY KEY,
+    run_id        TEXT REFERENCES runs(id),
+    task_id       TEXT,
+    sprint_id     TEXT REFERENCES sprints(id) ON DELETE CASCADE,
+    project_id    TEXT NOT NULL,
+    event_type    TEXT NOT NULL,
+    role_id       TEXT,
+    timestamp     TIMESTAMPTZ NOT NULL,
+    payload_json  JSONB NOT NULL DEFAULT '{}',
+    finding_id    TEXT REFERENCES findings(id),
+    CHECK ((run_id IS NULL) = (task_id IS NULL)),
+    CHECK (run_id IS NULL OR sprint_id IS NULL)
+);
+
+CREATE TABLE agent_task_filings (
+    project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    digest          TEXT NOT NULL,
+    task_key        TEXT NOT NULL,
+    filed_task_key  TEXT NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (project_id, digest)
+);
+
+CREATE TABLE api_tokens (
+    id            TEXT PRIMARY KEY,
+    project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name          TEXT NOT NULL,
+    token_hash    TEXT NOT NULL,
+    scopes_json   JSONB NOT NULL DEFAULT '["intake"]',
+    created_by    TEXT NOT NULL DEFAULT 'human',
+    created_at    TIMESTAMPTZ NOT NULL,
+    last_used_at  TIMESTAMPTZ,
+    revoked_at    TIMESTAMPTZ
+);
+
+CREATE TABLE decision_gates (
+    id                    TEXT PRIMARY KEY,
+    project_id            TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    sprint_id             TEXT NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
+    raised_at             TIMESTAMPTZ NOT NULL,
+    conflict_description  TEXT NOT NULL,
+    suggested_order       JSONB NOT NULL DEFAULT '[]',
+    suggested_reason      TEXT NOT NULL DEFAULT '',
+    status                TEXT NOT NULL DEFAULT 'pending',
+    resolved_at           TIMESTAMPTZ,
+    resolved_by           TEXT
+);
+
+CREATE TABLE definitions (
+    project_id     TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    kind           TEXT NOT NULL CHECK (kind IN ('role', 'workflow')),
+    definition_id  TEXT NOT NULL,
+    revision       INTEGER NOT NULL,
+    body           TEXT NOT NULL,
+    removed        BOOLEAN NOT NULL DEFAULT FALSE,
+    changed_by     TEXT NOT NULL,
+    changed_at     TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (project_id, kind, definition_id, revision)
+);
+
+CREATE TABLE workspace_definitions (
+    kind           TEXT NOT NULL CHECK (kind IN ('role', 'workflow')),
+    definition_id  TEXT NOT NULL,
+    revision       INTEGER NOT NULL,
+    body           TEXT NOT NULL,
+    removed        BOOLEAN NOT NULL DEFAULT FALSE,
+    changed_by     TEXT NOT NULL,
+    changed_at     TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (kind, definition_id, revision)
+);
+
+CREATE TABLE engine_commands (
+    id               TEXT PRIMARY KEY,
+    project_id       TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    command          TEXT NOT NULL
+                     CHECK (command IN ('pause', 'resume', 'run_task',
+                                        'stop_task', 'steer_task', 'shutdown')),
+    task_id          TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+    requested_by     TEXT NOT NULL,
+    requested_at     TIMESTAMPTZ NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'pending'
+                     CHECK (status IN ('pending', 'acknowledged', 'completed', 'rejected')),
+    acknowledged_at  TIMESTAMPTZ,
+    completed_at     TIMESTAMPTZ,
+    result_detail    TEXT
+);
+
+CREATE TABLE holds (
+    scope       TEXT NOT NULL CHECK (scope IN ('sprint', 'workspace')),
+    scope_id    TEXT NOT NULL,
+    project_id  TEXT REFERENCES projects(id) ON DELETE CASCADE,
+    reason      TEXT NOT NULL,
+    set_by      TEXT NOT NULL,
+    set_at      TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (scope, scope_id)
+);
+
+CREATE TABLE human_gate_decisions (
+    id                TEXT PRIMARY KEY,
+    task_id           TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    project_id        TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    workflow_step     TEXT NOT NULL,
+    decision          TEXT NOT NULL CHECK (decision IN ('approve', 'deny', 'steer')),
+    note              TEXT,
+    decided_by        TEXT NOT NULL DEFAULT 'human',
+    decided_at        TIMESTAMPTZ NOT NULL,
+    run_id            TEXT REFERENCES runs(id) ON DELETE SET NULL,
+    branch_sha        TEXT,
+    base_sha          TEXT,
+    plan_fingerprint  TEXT,
+    plan_run_id       TEXT,
+    version_named     BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE TABLE leases (
+    id             TEXT PRIMARY KEY,
+    project_id     TEXT NOT NULL,
+    resource_type  TEXT NOT NULL,
+    resource_id    TEXT NOT NULL,
+    holder_id      TEXT NOT NULL,
+    lease_token    TEXT NOT NULL,
+    fencing_token  INTEGER NOT NULL DEFAULT 1,
+    status         TEXT NOT NULL DEFAULT 'active'
+                   CHECK (status IN ('active', 'released', 'expired')),
+    acquired_at    TIMESTAMPTZ NOT NULL,
+    heartbeat_at   TIMESTAMPTZ NOT NULL,
+    expires_at     TIMESTAMPTZ NOT NULL,
+    released_at    TIMESTAMPTZ
+);
+
+CREATE TABLE merge_waivers (
+    id            TEXT PRIMARY KEY,
+    task_id       TEXT NOT NULL,
+    project_id    TEXT NOT NULL,
+    waiver_type   TEXT NOT NULL,
+    reason        TEXT NOT NULL,
+    approved_by   TEXT NOT NULL,
+    approved_at   TIMESTAMPTZ NOT NULL,
+    branch_name   TEXT NOT NULL,
+    head_sha      TEXT NOT NULL,
+    base_sha      TEXT NOT NULL,
+    expires_at    TIMESTAMPTZ,
+    revoked_at    TIMESTAMPTZ
+);
+
+CREATE TABLE meta_sessions (
+    project_id  TEXT PRIMARY KEY REFERENCES projects(id),
+    session_id  TEXT,
+    updated_at  TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE meta_turns (
+    id              TEXT PRIMARY KEY,
+    project_id      TEXT NOT NULL REFERENCES projects(id),
+    role            TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+    text            TEXT NOT NULL,
+    tool_uses_json  JSONB NOT NULL DEFAULT '[]',
+    origin          TEXT NOT NULL DEFAULT 'chat',
+    created_at      TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE notification_destinations (
+    id           TEXT PRIMARY KEY,
+    project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    kind         TEXT NOT NULL DEFAULT 'webhook',
+    target       TEXT NOT NULL,
+    config_json  JSONB NOT NULL DEFAULT '{}',
+    enabled      BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at   TIMESTAMPTZ NOT NULL,
+    updated_at   TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE notification_deliveries (
+    id               TEXT PRIMARY KEY,
+    project_id       TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    destination_id   TEXT NOT NULL REFERENCES notification_destinations(id)
+                     ON DELETE CASCADE,
+    task_id          TEXT,
+    event_id         TEXT,
+    kind             TEXT NOT NULL,
+    payload_json     JSONB NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'pending'
+                     CHECK (status IN ('pending', 'delivered', 'failed')),
+    attempts         INTEGER NOT NULL DEFAULT 0,
+    max_attempts     INTEGER NOT NULL DEFAULT 5,
+    next_attempt_at  TIMESTAMPTZ NOT NULL,
+    last_error       TEXT,
+    created_at       TIMESTAMPTZ NOT NULL,
+    updated_at       TIMESTAMPTZ NOT NULL,
+    delivered_at     TIMESTAMPTZ
+);
+
+CREATE TABLE proposals (
+    id               TEXT PRIMARY KEY,
+    project_id       TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    proposed_by      TEXT NOT NULL,
+    session_id       TEXT,
+    turn_id          TEXT,
+    reason           TEXT NOT NULL,
+    operations_json  JSONB NOT NULL,
+    leaves_json      JSONB NOT NULL DEFAULT '[]',
+    names_json       JSONB NOT NULL DEFAULT '{}',
+    state            TEXT NOT NULL DEFAULT 'proposed'
+                     CHECK (state IN ('proposed', 'confirmed', 'declined', 'failed')),
+    created_at       TIMESTAMPTZ NOT NULL,
+    decided_by       TEXT,
+    decided_at       TIMESTAMPTZ,
+    outcome_json     JSONB NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE review_collections (
+    project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    task_key        TEXT NOT NULL,
+    merge_event_id  TEXT NOT NULL,
+    merged_at       TIMESTAMPTZ NOT NULL,
+    collected_at    TIMESTAMPTZ,
+    collected_by    TEXT,
+    reported        INTEGER,
+    sighted         INTEGER,
+    failed_at       TIMESTAMPTZ,
+    error           TEXT,
+    PRIMARY KEY (project_id, task_key)
+);
+
+CREATE TABLE task_merges (
+    event_id       TEXT PRIMARY KEY,
+    project_id     TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    task_key       TEXT NOT NULL,
+    merged_at      TIMESTAMPTZ NOT NULL,
+    sha            TEXT,
+    target_before  TEXT
+);
+
+CREATE INDEX idx_agent_task_filings_task ON agent_task_filings(project_id, task_key);
+CREATE UNIQUE INDEX idx_api_tokens_hash ON api_tokens(token_hash);
+CREATE INDEX idx_api_tokens_project ON api_tokens(project_id, created_at);
+CREATE INDEX idx_decision_gates_project ON decision_gates(project_id, status);
+CREATE INDEX idx_engine_commands_project_status
+    ON engine_commands(project_id, status, requested_at);
+CREATE INDEX idx_events_finding ON events(finding_id, timestamp);
+CREATE INDEX idx_events_project ON events(project_id, timestamp);
+CREATE INDEX idx_events_run ON events(run_id, timestamp);
+CREATE INDEX idx_events_sprint ON events(sprint_id, timestamp);
+CREATE INDEX idx_events_task ON events(task_id, timestamp);
+CREATE INDEX idx_events_type ON events(event_type, timestamp);
+CREATE INDEX idx_findings_duplicate ON findings(duplicate_of);
+CREATE INDEX idx_findings_found_task ON findings(project_id, found_task_key);
+CREATE INDEX idx_findings_introduced ON findings(project_id, introduced_by);
+CREATE INDEX idx_findings_match ON findings(project_id, match_key);
+CREATE INDEX idx_findings_project ON findings(project_id, created_at);
+CREATE INDEX idx_findings_task ON findings(project_id, task_key);
+CREATE INDEX idx_human_gate_decisions_task ON human_gate_decisions(task_id, workflow_step);
+CREATE UNIQUE INDEX idx_leases_active_resource_unique
+    ON leases(project_id, resource_type, resource_id) WHERE status = 'active';
+CREATE INDEX idx_leases_expires ON leases(expires_at) WHERE status = 'active';
+CREATE INDEX idx_leases_holder ON leases(holder_id) WHERE status = 'active';
+CREATE INDEX idx_leases_project_resource
+    ON leases(project_id, resource_type, resource_id) WHERE status = 'active';
+CREATE INDEX idx_merge_waivers_task ON merge_waivers(task_id);
+CREATE INDEX idx_meta_turns_project ON meta_turns(project_id, created_at);
+CREATE INDEX idx_notification_deliveries_due
+    ON notification_deliveries(project_id, status, next_attempt_at);
+CREATE UNIQUE INDEX idx_notification_deliveries_event
+    ON notification_deliveries(destination_id, event_id) WHERE event_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_notification_destinations_name
+    ON notification_destinations(project_id, name);
+CREATE INDEX idx_proposals_project ON proposals(project_id, created_at);
+CREATE INDEX idx_proposals_turn ON proposals(turn_id) WHERE turn_id IS NOT NULL;
+CREATE INDEX idx_review_collections_waiting
+    ON review_collections(project_id) WHERE collected_at IS NULL AND failed_at IS NULL;
+CREATE INDEX idx_runs_project ON runs(project_id, created_at);
+CREATE INDEX idx_runs_project_completed ON runs(project_id, completed_at);
+CREATE INDEX idx_runs_task ON runs(task_id, created_at);
+CREATE UNIQUE INDEX idx_sprints_active_project ON sprints(project_id) WHERE status = 'active';
+CREATE UNIQUE INDEX idx_sprints_backlog_project ON sprints(project_id) WHERE kind = 'backlog';
+CREATE INDEX idx_task_merges_task ON task_merges(project_id, task_key);
+CREATE INDEX idx_tasks_project ON tasks(project_id);
+CREATE INDEX idx_tasks_source ON tasks(project_id, source_system, source_ref);
+CREATE INDEX idx_tasks_sprint ON tasks(sprint_id);
+CREATE INDEX idx_tasks_task_key ON tasks(project_id, task_key);
+CREATE UNIQUE INDEX idx_tasks_task_key_unique
+    ON tasks(project_id, task_key) WHERE task_key <> '';
+
+-- SQLite's events_merge_* triggers: a merge event records the task's merge and,
+-- for the task's first merge, a review that waits to be collected.
+CREATE FUNCTION events_record_merge() RETURNS trigger LANGUAGE plpgsql AS $body$
+BEGIN
+    IF NEW.event_type = 'engine.merge' AND NEW.task_id IS NOT NULL THEN
+        INSERT INTO task_merges
+            (event_id, project_id, task_key, merged_at, sha, target_before)
+        SELECT NEW.id, t.project_id, t.task_key, NEW.timestamp,
+               NEW.payload_json->>'sha', NEW.payload_json->>'target_before'
+        FROM tasks t WHERE t.id = NEW.task_id AND t.task_key <> ''
+          AND NOT EXISTS (SELECT 1 FROM task_merges m WHERE m.event_id = NEW.id);
+
+        INSERT INTO review_collections (project_id, task_key, merge_event_id, merged_at)
+        SELECT t.project_id, t.task_key, NEW.id, NEW.timestamp
+        FROM tasks t WHERE t.id = NEW.task_id AND t.task_key <> ''
+          AND NOT EXISTS (SELECT 1 FROM review_collections c
+                          WHERE c.project_id = t.project_id AND c.task_key = t.task_key)
+          AND NOT EXISTS (SELECT 1 FROM task_merges m
+                          WHERE m.project_id = t.project_id AND m.task_key = t.task_key
+                            AND m.event_id <> NEW.id);
+    END IF;
+    RETURN NULL;
+END
+$body$;
+
+CREATE TRIGGER events_merge_records AFTER INSERT ON events
+    FOR EACH ROW EXECUTE FUNCTION events_record_merge();
+CREATE TRIGGER events_merge_records_on_update AFTER UPDATE OF event_type, task_id ON events
+    FOR EACH ROW EXECUTE FUNCTION events_record_merge();
+"""
+
+#: (version, description, sql), as ``MIGRATIONS`` is.
+POSTGRES_MIGRATIONS: list[tuple[int, str, str]] = [
+    (
+        POSTGRES_BASELINE_VERSION,
+        "baseline: the schema SQLite has at this version",
+        _BASELINE,
+    ),
+]

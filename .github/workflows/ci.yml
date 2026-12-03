@@ -48,6 +48,38 @@ jobs:
           git config --global init.defaultBranch main
           ./venv/bin/python -m pytest tests -n auto -q
 
+  postgres:
+    # The store on Postgres 13, the oldest version ADR-0047 supports: the store
+    # tests that run on both engines, and the comparison of the two schemas.
+    # Here a missing server fails the job; locally the cases are skipped.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:13
+        env:
+          POSTGRES_PASSWORD: foreman
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      FOREMAN_TEST_POSTGRES_URL: postgresql://postgres:foreman@localhost:5432/postgres
+      FOREMAN_REQUIRE_POSTGRES: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m venv venv
+          ./venv/bin/pip install -e ".[dev]"
+      - name: Store tests on Postgres
+        run: ./venv/bin/python -m pytest tests/test_store_engines.py tests/test_postgres_schema.py -q
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

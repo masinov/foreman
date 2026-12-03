@@ -1,8 +1,9 @@
-"""SQLite persistence layer for Foreman.
+"""Persistence layer for Foreman: SQLite, and Postgres while the move to it runs.
 
 ``ForemanStore`` is the one object the rest of Foreman talks to. It is put
 together from a part per aggregate, each in its own module, over the
-connection and write helper in ``base``:
+connection and write helper in ``base`` (the seam between SQLite and Postgres, with
+``dialect`` and ``postgres``):
 
 - ``projects``: ``ProjectStore``
 - ``sprints``: ``SprintStore``
@@ -43,6 +44,7 @@ from .runs import RunStore
 from .sprints import SprintStore
 from .tasks import TaskStore
 from .tokens import ApiTokenStore
+from .dialect import database_location
 from .rows import derive_task_key_prefix
 
 
@@ -76,4 +78,5 @@ __all__ = [
     "SchemaVersionError",
     "_SCHEMA_MIGRATIONS_DDL",
     "derive_task_key_prefix",
+    "database_location",
 ]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import io
 import json
 import sqlite3
@@ -2426,7 +2427,10 @@ class HoldsTheSchema(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             # As a release at 40 made it: its code migrations included.
-            with mock.patch.object(store_base, "MIGRATIONS", [m for m in MIGRATIONS if m[0] <= 40]):
+            release_40 = dataclasses.replace(
+                store_base.SQLITE, migrations=[m for m in MIGRATIONS if m[0] <= 40]
+            )
+            with mock.patch.object(store_base, "SQLITE", release_40):
                 with ForemanStore(Path(tmp) / "old.db") as old:
                     old.initialize()
                     self.assertEqual(old.schema_version(), 40)

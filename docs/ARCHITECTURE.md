@@ -115,6 +115,20 @@ aggregate (`projects`, `sprints`, `tasks`, `runs`, `events`, `gates`, `meta`,
 `_write`, migrations) and `rows` (row to model). Every write goes through
 `_write` or `retried_on_lock`, so a held database lock is waited out.
 
+While the move to Postgres runs (ADR-0047 §2,
+`docs/guide/moving-the-store-to-postgres.md`) the store opens either engine:
+a `postgresql://` address (`FOREMAN_DATABASE_URL`, or `--db` given one) is
+Postgres through psycopg 3, anything else a SQLite file. The differences live
+in three files of `foreman/store/`: `base.py` is the connection seam,
+`postgres.py` makes a psycopg connection answer as `sqlite3` does (`?`
+placeholders, rows by name, times as UTC ISO 8601 text, JSON as text) and
+`dialect.py` holds the statements and SQL fragments that differ.
+`postgres_migrations.py` is Postgres's schema: a baseline that builds SQLite's
+schema at version 46 under that number, then every later migration written for
+both. Nothing outside `foreman/store/` imports psycopg or asks which engine it
+has. Only opening, migrating and checking work on Postgres so far; the store's
+other modules move in the next tasks of the guide.
+
 
 ## Source of truth
 

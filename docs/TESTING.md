@@ -84,6 +84,38 @@ ln -s "$PWD/venv" /tmp/wt-selftest/venv
 git worktree remove --force /tmp/wt-selftest
 ```
 
+## The Postgres cases
+
+The store runs on SQLite and Postgres until the cutover
+(`docs/guide/moving-the-store-to-postgres.md`). The `store`, `blank_database`
+and `engine` fixtures in `tests/conftest.py` run a test once per engine, and
+`tests/test_postgres_schema.py` compares the two schemas (tables, columns,
+nullability, keys, indexes) and fails on any difference. A store test module
+joins the Postgres run when the store modules it uses have moved.
+
+Without a Postgres the Postgres cases are skipped, with the reason. To run
+them, start a throwaway server of your own (rootless Docker works; version 13
+is the oldest Foreman supports) and name it:
+
+```bash
+docker run -d --name foreman-test-pg -e POSTGRES_PASSWORD=foreman \
+  -p 127.0.0.1:55432:5432 postgres:13-alpine -c fsync=off
+export FOREMAN_TEST_POSTGRES_URL=postgresql://postgres:foreman@127.0.0.1:55432/postgres
+./venv/bin/python -m pytest tests/test_store_engines.py tests/test_postgres_schema.py
+docker rm -f foreman-test-pg     # when done
+```
+
+`FOREMAN_TEST_POSTGRES_URL` is the address of the server's maintenance
+database, with the right to create databases. Never point it at a server
+anything else uses: each test run builds a template database with the current
+schema, makes a database of its own for each test from it, and drops it when the
+test ends (a name `foreman_tpl_*` or `foreman_test_*`). Each pytest-xdist worker
+has its own template, so `-n auto` works.
+
+CI has a `postgres` job with a Postgres 13 service. It sets
+`FOREMAN_REQUIRE_POSTGRES=1`, so a missing server fails there instead of
+skipping.
+
 ## Slice coverage that exists today
 
 The current suite covers:
@@ -91,6 +123,11 @@ The current suite covers:
 - `tests/test_store.py` for SQLite round-trips, status-filtered reads, run
   totals, recent-event slices, incremental event cursors, sprint-scoped event
   queries, and event retention pruning
+- `tests/test_store_engines.py` for opening, migrating and checking a store on
+  each engine (the ledger, a refused older or newer schema, a failed migration
+  rolled back, `atomic`, rows read by name, times and JSON read as text, the
+  placeholder translation, `foreman db` on an address) and
+  `tests/test_postgres_schema.py` for the schema comparison
 - `tests/test_store_safety.py` for WAL and busy handling, hot-write retries
   under a foreign lock, sequence-based task keys under concurrent writers,
   dependent-aware deletes and pruning, atomic migrations, the v13 to v14
