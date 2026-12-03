@@ -17,6 +17,7 @@ import re
 import time
 from typing import Any, Iterable, Sequence
 
+from ..domain.childenv import register_database_address
 from .dialect import POSTGRES, redacted_address, scrub_secrets  # noqa: F401 - redacted_address is re-exported
 
 #: The channel a committed write rings: a doorbell, not a log. A listener that
@@ -211,6 +212,8 @@ class PostgresConnection:
         import psycopg
         from psycopg_pool import ConnectionPool
 
+        # Children of this process that are not Foreman never get it, under any name.
+        register_database_address(address)
         try:
             self._pool = self._open_pool(ConnectionPool, address, busy_timeout_seconds)
         except Exception as exc:  # noqa: BLE001 - said without the password the driver may quote

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .childenv import DATABASE_ENV, DATABASE_URL_ENV, refuses_database_variable, without_database_env  # noqa: F401 - re-exported
 from .labels import LabelError, parse_labels, parse_path_groups
 from .models import TASK_TYPES, Project
 from .policy import (
@@ -66,31 +66,9 @@ class SettingsError(ValueError):
     """Raised when project settings fail validation."""
 
 
-#: The variable that names the database a ``foreman`` command opens when no
-#: ``--db`` is given. Code an agent wrote never gets it, whether it is the
-#: agent, its tests or the setup command: run in a worktree it would reach the
-#: live database (FOR-101). A project cannot pass it through either.
-DATABASE_ENV = "FOREMAN_DB"
-#: A ``postgresql://`` address: the store opens Postgres instead of a SQLite file.
-DATABASE_URL_ENV = "FOREMAN_DATABASE_URL"
-
 #: Names that may not be linked into a worktree: the database (and its journal
 #: files), Foreman's runtime directory and the repository itself.
 _UNLINKABLE_PREFIXES: tuple[str, ...] = (".foreman.db", ".foreman", ".git")
-
-
-def without_database_env(environ: Mapping[str, str]) -> dict[str, str]:
-    """``environ`` without the database's location, for a process that runs an agent's code.
-
-    ``FOREMAN_DB`` is a path, ``FOREMAN_DATABASE_URL`` an address with the
-    server's password: neither reaches an agent.
-    """
-
-    return {
-        name: value
-        for name, value in environ.items()
-        if name not in (DATABASE_ENV, DATABASE_URL_ENV)
-    }
 
 
 def settings_of(project: Project) -> ProjectSettings:
@@ -387,9 +365,9 @@ def _validate_env_names(value: Any) -> tuple[str, ...]:
             raise SettingsError(
                 f"agent_env_passthrough: {entry!r} is not an environment variable name."
             )
-        if name == DATABASE_ENV:
+        if refuses_database_variable(name):
             raise SettingsError(
-                f"agent_env_passthrough: {DATABASE_ENV} is never passed to an agent: "
+                f"agent_env_passthrough: {name} is never passed to an agent: "
                 "code run in a worktree must not reach the live database."
             )
         if name not in names:

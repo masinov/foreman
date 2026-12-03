@@ -52,6 +52,7 @@ class PostgresTestServer:
         self.admin = admin
         # Opened as a store would, so only the seam knows the driver.
         self._admin = ForemanStore(admin)
+        self._logins: dict[str, list[str]] = {}
         self.template = f"foreman_tpl_{uuid.uuid4().hex[:12]}"
 
     def _run(self, sql: str) -> None:
@@ -79,8 +80,30 @@ class PostgresTestServer:
             self._run(f'CREATE DATABASE "{name}"')
         return name, address_of(self.admin, name)
 
+    def new_login(self, database: str) -> tuple[str, str]:
+        """A login of its own on ``database``: (address, its password).
+
+        A password that occurs nowhere else (random per call): a test that
+        looks for it in an output cannot match a database's or a user's name.
+        The role is a superuser of this throwaway server, so the commands
+        under test may create roles; it is dropped with the database.
+        """
+
+        role = f"leak_{uuid.uuid4().hex[:10]}"
+        password = f"Pw{uuid.uuid4().hex}"
+        self._run(f"CREATE ROLE \"{role}\" LOGIN SUPERUSER PASSWORD '{password}'")
+        self._logins.setdefault(database, []).append(role)
+        parts = urlsplit(self.admin)
+        host = parts.hostname or ""
+        if ":" in host:
+            host = f"[{host}]"
+        netloc = f"{role}:{password}@{host}" + (f":{parts.port}" if parts.port else "")
+        return urlunsplit((parts.scheme, netloc, "/" + database, "", "")), password
+
     def drop(self, name: str) -> None:
         self._run(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        for role in self._logins.pop(name, []):
+            self._run(f'DROP ROLE IF EXISTS "{role}"')
 
     def close(self) -> None:
         try:

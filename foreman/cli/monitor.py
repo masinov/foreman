@@ -13,7 +13,7 @@ from ..services.sprints import STREAM_POLL_INTERVAL_SECONDS
 from ..services import Services
 from ..services.errors import NotFoundError
 from ..services.reports import event_from_payload
-from ..store import ForemanStore
+from ..store import ForemanStore, redacted_address
 from .common import (
     DB_OPTION_NOTE,
     add_db_option,
@@ -65,7 +65,7 @@ def _build_run_watch_plan(store: ForemanStore, run_id: str, *, limit: int) -> Wa
     task = store.get_task(run.task_id)
     project = store.get_project(run.project_id)
     header_lines = (
-        f"Database: {store.db_path}",
+        f"Database: {redacted_address(str(store.db_path))}",
         f"Scope: run {run.id}",
         f"Project: {run.project_id} | {project.name if project is not None else 'unknown'}",
         f"Task: {run.task_id} | {task.title if task is not None else 'unknown'}",
@@ -91,7 +91,7 @@ def _build_sprint_watch_plan(store: ForemanStore, sprint_id: str, *, limit: int)
     counts = store.task_counts(sprint_id=sprint.id)
     totals = store.run_totals(project_id=sprint.project_id, sprint_id=sprint.id)
     header_lines = (
-        f"Database: {store.db_path}",
+        f"Database: {redacted_address(str(store.db_path))}",
         f"Scope: sprint {sprint.id}",
         f"Project: {sprint.project_id} | {project.name if project is not None else 'unknown'}",
         f"Sprint: {sprint.id} | {sprint.title}",
@@ -116,7 +116,7 @@ def _build_project_watch_plan(store: ForemanStore, project_id: str, *, limit: in
 
     active_sprint = store.get_active_sprint(project.id)
     header_lines = [
-        f"Database: {store.db_path}",
+        f"Database: {redacted_address(str(store.db_path))}",
         f"Scope: project {project.id}",
         f"Project: {project.id} | {project.name}",
     ]
@@ -208,7 +208,7 @@ def handle_board(args: argparse.Namespace) -> int:
     project = board["project"]
     lines = [
         "Board",
-        f"Database: {board['database']}",
+        f"Database: {redacted_address(str(board['database']))}",
         f"Project: {project['id']} | {project['name']}",
     ]
     sprint = board["sprint"]
@@ -293,7 +293,7 @@ def handle_history(args: argparse.Namespace) -> int:
     task, totals = history["task"], history["totals"]
     lines = [
         "History",
-        f"Database: {history['database']}",
+        f"Database: {redacted_address(str(history['database']))}",
         f"Task: {task['id']} | {task['title']}",
         f"Project: {history['project']['id']} | {history['project']['name'] or 'unknown'}",
         f"Sprint: {history['sprint']['id']} | {history['sprint']['title'] or 'unknown'}",
@@ -367,7 +367,7 @@ def handle_transcript(args: argparse.Namespace) -> int:
     events = [event_from_payload(event) for event in transcript["events"]]
     lines = [
         "Transcript",
-        f"Database: {transcript['database']}",
+        f"Database: {redacted_address(str(transcript['database']))}",
         f"Run: {run['id']}",
         f"Task: {transcript['task']['id']} | {transcript['task']['title'] or 'unknown'}",
         f"Project: {transcript['project']['id']} | {transcript['project']['name'] or 'unknown'}",
@@ -417,7 +417,7 @@ def handle_cost(args: argparse.Namespace) -> int:
     project, sprint, totals = cost["project"], cost["sprint"], cost["totals"]
     lines = [
         "Cost",
-        f"Database: {cost['database']}",
+        f"Database: {redacted_address(str(cost['database']))}",
         f"Project: {project['id']} | {project['name']}",
         f"Scope: sprint {sprint['id']} | {sprint['title']}" if sprint else "Scope: project",
         (
@@ -564,7 +564,7 @@ def handle_status(args: argparse.Namespace) -> int:
         print_json(status)
         return 0
 
-    lines = ["Status", f"Database: {status['database']}"]
+    lines = ["Status", f"Database: {redacted_address(str(status['database']))}"]
     if status["active_sprints"] == 0:
         lines.append("No active projects or sprints.")
     lines.extend(

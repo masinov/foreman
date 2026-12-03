@@ -23,6 +23,7 @@ from foreman.api.app import create_dashboard_app
 from foreman.engine.control import ServeSpawn
 from foreman.domain.leases import generate_lease_token
 from foreman.domain.models import Event, Project, Run, Sprint, Task
+from foreman.store import is_database_address
 from foreman.store import ENGINE_RESOURCE_TYPE, ForemanStore
 
 from plan_workflow import install_plan_workflow
@@ -2852,7 +2853,12 @@ class DashboardTier2Tests(unittest.TestCase):
 
         self.assertEqual(len(spawner.calls), 1)
         argv, log_path = spawner.calls[0]
-        self.assertEqual(argv[1:], ("serve", project.id, "--db", store.location))
+        if is_database_address(store.location):
+            # An address holds the server's password: it goes in the environment, never in argv.
+            self.assertEqual(argv[1:], ("serve", project.id))
+            self.assertFalse(any(is_database_address(part) for part in argv))
+        else:
+            self.assertEqual(argv[1:], ("serve", project.id, "--db", store.location))
         self.assertTrue(log_path.endswith("/.foreman/serve.log"))
 
         self.assertEqual(store.list_engine_commands(project.id), [])

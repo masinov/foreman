@@ -17,14 +17,14 @@ holds a credential, a destination, a conversation or a lease
 
 from __future__ import annotations
 
+import os
 import secrets
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote, urlsplit, urlunsplit
 
-from .dialect import is_database_address
+from .dialect import handed_out_address, is_database_address
 
 #: Tables a review's copy never carries, whatever the project: credentials,
 #: where notifications go and what they said, the manager's conversations
@@ -149,14 +149,9 @@ def keep_only_project(path: Path, project_id: str | None) -> None:
 
 
 def _with_login(address: str, user: str, password: str, database: str) -> str:
-    parts = urlsplit(address)
-    host = parts.hostname or ""
-    if ":" in host:
-        host = f"[{host}]"
-    netloc = f"{quote(user, safe='')}:{quote(password, safe='')}@{host}"
-    if parts.port:
-        netloc += f":{parts.port}"
-    return urlunsplit((parts.scheme, netloc, "/" + database, parts.query, parts.fragment))
+    """The review copy's address: the live one's server and options, the copy's own login."""
+
+    return handed_out_address(address, user, password, database=database)
 
 
 def _postgres_copy(address: str, project_id: str | None, target: Path) -> ReviewCopy | None:
@@ -198,8 +193,11 @@ def _postgres_copy(address: str, project_id: str | None, target: Path) -> Review
             target_connection.commit()
         finally:
             target_connection.close()
-        target.write_text(copy_address + "\n", encoding="utf-8")
-        target.chmod(0o600)
+        # Created 0600: the address holds the copy's password.
+        target.unlink(missing_ok=True)
+        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(copy_address + "\n")
     except Exception:  # noqa: BLE001 - the review runs without a copy; nothing is left of this one
         copy.drop()
         return None

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 import os
 
+from ..domain.childenv import _holds, _known_addresses, refuses_database_variable
 from .base import PreflightError
 
 
@@ -72,11 +73,16 @@ def agent_environment(
     """
 
     source = os.environ if host is None else host
+    known = _known_addresses(source)
     environment = {
         name: value
         for name, value in source.items()
         if (name in AGENT_ENV_NAMES or name.startswith(AGENT_ENV_PREFIXES))
         and not is_session_variable(name)
+        # Whatever it is called, a host variable that holds the database's
+        # address (or is one of its names) holds the server's password.
+        and not refuses_database_variable(name)
+        and not _holds(value, known)
     }
     environment.update(NON_INTERACTIVE_ENV)
     environment.update(extra or {})
@@ -120,6 +126,11 @@ def _resolve_value(key: str, raw_value: str) -> str:
     if not name:
         raise PreflightError(f"Invalid environment reference for {key}: missing variable name.")
 
+    if refuses_database_variable(name):
+        raise PreflightError(
+            f"Invalid environment reference for {key}: {name} holds the database's "
+            "location and is never given to an agent."
+        )
     value = os.environ.get(name)
     if value is not None:
         return value

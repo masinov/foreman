@@ -12,9 +12,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-import subprocess
-
 from ..repo.git import GitError, head_sha
+from ..domain.childenv import run_clean
 from ..domain.models import CompletionEvidence, Event, Project, Run, Task
 from ..definitions.roles import RoleDefinition
 from ..store import ForemanStore
@@ -62,14 +61,14 @@ def _git_position(project: Project, task: Task) -> _GitPosition:
         base = head_sha(project.repo_path, f"refs/heads/{project.default_branch}") or ""
         if task.branch_name:
             head = head_sha(project.repo_path, f"refs/heads/{task.branch_name}") or ""
-            merge_base_result = subprocess.run(
+            merge_base_result = run_clean(
                 ["git", "merge-base", project.default_branch, task.branch_name],
                 cwd=project.repo_path,
                 capture_output=True,
                 text=True,
             )
             merge_base = merge_base_result.stdout.strip()
-            commit_count_result = subprocess.run(
+            commit_count_result = run_clean(
                 ["git", "rev-list", "--count", f"{project.default_branch}..{task.branch_name}"],
                 cwd=project.repo_path,
                 capture_output=True,
@@ -292,7 +291,7 @@ def branch_numstat(repo_path: str, target_branch: str, branch_name: str) -> str:
         [target_branch, branch_name],
     ):
         try:
-            result = subprocess.run(
+            result = run_clean(
                 ["git", "diff", "--numstat", "-z", *rev_args],
                 cwd=str(repo_path),
                 capture_output=True,
@@ -391,7 +390,7 @@ def branch_diff_content(
         ["git", "diff", target_branch, branch_name],
     ):
         try:
-            result = subprocess.run(
+            result = run_clean(
                 diff_args,
                 cwd=str(repo_path),
                 capture_output=True,

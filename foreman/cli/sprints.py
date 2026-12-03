@@ -99,7 +99,7 @@ def handle_sprint_list(args: argparse.Namespace) -> int:
 
     lines = [
         "Sprints",
-        f"Database: {listing['database']}",
+        f"Database: {redacted_address(str(listing['database']))}",
         f"Project: {listing['project_id']} | {listing['project_name']}",
     ]
     if not listing["sprints"]:

@@ -127,8 +127,13 @@ only what ADR-0047 quotes them on.
   `store.db_path` is for showing; `store.location` is what a process of ours
   that uses the same database is given (the engine lock's and a task lease's
   heartbeat). The password of an address is hidden wherever it is shown:
-  `redacted_address` hides it in the login (read by hand, so an unencoded `#`,
-  `/`, `?` or `@` in it does not escape) and in `?password=`; `print_lines`
+  `redacted_address` reads the address by libpq's own rules
+  (`psycopg.conninfo.conninfo_to_dict`: `?password=` after an `@`, an encoded
+  key such as `?%70assword=`, `sslpassword`) and hides what libpq cannot read
+  whole; an unencoded `#`, `/`, `?` or `@` in a password, which libpq reads as a
+  host, is hidden by a hand reading too. `database_display` is what the API and
+  the Machine settings show; every `Database:` line wraps its value itself, and
+  `print_lines`
   redacts any address in a line; and a driver error that quotes the address
   (`invalid percent-encoded token`) is scrubbed where the connection is made and
   where the CLI prints it (`scrub_secrets`). Nothing is made from an address as
@@ -138,8 +143,25 @@ only what ADR-0047 quotes them on.
   address of the server's: the manager's session gets a role made for it
   (`foreman.store.session_login`: no `CREATEDB`/`CREATEROLE`, owns nothing, no
   rights to `api_tokens`, reads only `leases` and the notification tables,
-  dropped when the session ends) and, if the server will not make one, no
-  database. The test is `tests/test_password_leaks.py`.
+  `VALID UNTIL` twelve hours on). Nobody but the owner creates in Foreman's own
+  database's `public` schema (`REVOKE CREATE ... FROM PUBLIC`, there only: other
+  databases' grants are not changed); ending the session runs `DROP OWNED` in
+  every database before `DROP ROLE`, logs an error if that fails, and the next
+  start sweeps roles past their time. If the server will not make a role (no
+  `CREATEROLE`), the manager's turn says so and runs nothing: it is never given
+  the server's login and never falls back to a local `.foreman.db`. The address
+  handed out (a session's, a review copy's) is built from the parsed live one
+  without its user, password, passfile, service or database, so none of them
+  overrides the handed-out login; `.review/live.url` is created `0600`. No child
+  of the engine that is not Foreman (git and its hooks, `npm`, the model check,
+  the tests, an agent) gets the address: `foreman.domain.childenv` drops
+  `FOREMAN_DB`, `FOREMAN_DATABASE_URL` and `FOREMAN_DASHBOARD_DB_PATH` by name
+  and any value that holds an address this process opened (or equals its
+  password) by value; a role's `env:` reference to those names, and a project's
+  passthrough of them, is refused. The tests are `tests/test_password_leaks.py`
+  and `tests/test_database_secrets.py`; the live-server ones use a login made
+  with a random password (`PostgresTestServer.new_login`), because a password
+  such as `foreman` also names the test databases.
 - **Drivers stay in `foreman/store/`.** The CLI and the manager catch
   `foreman.store.DATABASE_ERRORS`, and a test of a constraint raises
   `INTEGRITY_ERRORS`; nothing else imports `sqlite3` or `psycopg`. Two rules
