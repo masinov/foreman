@@ -6,7 +6,7 @@ The work filed in Foreman's backlog and not yet in a sprint, by priority (a lowe
 
 The owner's directions and the design decisions taken with the owner are not tasks. They are one file each in [`docs/directions/`](../directions/README.md).
 
-Filed 2, accepted 24.
+Filed 2, accepted 23.
 
 ## Filed, not accepted (2)
 
@@ -15,7 +15,7 @@ Filed 2, accepted 24.
 | FOR-43 | Proposal card: the 'Then' row for a send-back and a summary line for earlier proposals | feature | 0 | agent:developer | 2026-11-12 |
 | FOR-138 | Findings: design attaching findings to an existing task again, without copying text | feature | 0 | agent:developer | 2026-11-29 |
 
-## Accepted, not planned (24)
+## Accepted, not planned (23)
 
 | Key | Task | Type | Priority | Filed by | Filed |
 |-----|------|------|----------|----------|-------|
@@ -40,6 +40,5 @@ Filed 2, accepted 24.
 | FOR-141 | Older gaps from the FOR-128 review: a lost finished step, a planner's unread answer, carried text | fix | 0 | masis | 2026-11-29 |
 | FOR-145 | When main and a planned task change the same test file, a person decides; one list of touched files (redesign) | feature | 0 | masis | 2026-11-30 |
 | FOR-146 | Test files are named for what they test, not for a task, sprint or review | chore | 0 | masis | 2026-11-30 |
-| FOR-156 | The workflow pages do not understand the route step or routes on facts, and "Start on" shows where no role has several models | fix | 0 | masis | 2026-11-30 |
-| FOR-161 | Dashboard fixes after the page review of the merged UX changes | fix | 0 | masis | 2026-11-30 |
 | FOR-162 | Finding triage agent and automatic decisions (ADR-0045 §7), on runs not owned by a task | feature | 0 | masis | 2026-12-02 |
+| FOR-166 | Design pass: a project's capabilities, rules and file history pages in the dashboard | docs | 1 | masis | 2026-12-02 |

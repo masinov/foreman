@@ -7,6 +7,38 @@ memory changes rather than versioned product releases.
 
 <!-- foreman:changelog - sprints below, newest first; earlier history follows -->
 
+## Sprint 73: the project model ADR and the dashboard leftovers (2026-12-03)
+
+### docs-adr-what-a-project-consists-of: ADR accepted: a system is capabilities and rules that its files serve, and the work is a tree of goals
+
+- `docs/adr/ADR-0046-what-a-project-consists-of.md` gives the owner's model its records. A system sits above the project. Capabilities, rules and functions form one side, goals and tasks the other, with revisions, and rename, split, merge and retire as operations. Foreman's project keeps its name.
+- The two sides meet in two ways. A goal or task can declare a change to a capability or rule, which is decided before the work starts. All other work is placed by the files a merge or a finding touches, through their functions. Changes nobody declared are found by the sprint's review.
+- A task's parent, when it has one, is a goal. A fix goes under the goal of the task that let the defect in, while that goal is open. A defect does not write a rule.
+- A repository that several systems use is a system of its own. One system uses another by resting its capabilities and rules on the other's. A goal may have tasks in the systems it uses.
+- Goals close under a policy, `goal_closing`, which defaults to the manager. Agents propose. The system's owner decides capabilities and rules. Proposals drawn from documents, mails and transcripts pass a gate that is closed by default. §11 lists what the central server's schema must hold.
+- The owner's words on runners and OAuth are added to the central-server direction: Foreman points at an existing GitLab runner, and sign-in uses OAuth.
+
+### docs-directions-project-ontology: What a project consists of: the owner's direction and the survey behind it
+
+- New direction `docs/directions/what-a-project-consists-of.md`. A project is described by capabilities (what an actor can ask for), rules (musts on them or on the code), elements (files for now) and functions (what an element serves). A feature is the name of a change, and goals form one tree whose leaves are tasks.
+- The survey behind it is in `docs/proposals/2026-12-02-what-a-project-consists-of-survey.md`.
+- `docs/ROADMAP.md`: the ADR for this model comes before the central server's schema; its pages come after a design pass.
+
+### FOR-163: The Workflow tab shows freeze and max_visits, and each override says where its setting lives
+
+- Settings › Workflow: a step that freezes what it commits says "Freezes the files it commits", and a capped step says "At most N visits"; `GET /projects/{id}/workflow` sends `freeze` and `max_visits` for each step.
+- Task page › Overrides: each row names the setting it overrides: Project settings › General › Who decides, Settings › Roles › <role> › Models, or the project's default model.
+- Tests: a save of `development_planned` through the dashboard API keeps its routes on facts, `carry_output`, `freeze` and `max_visits`; "Start on" offers only the models a role lists.
+
+### FOR-164: Dashboard: named toasts and Decline, clear number messages, a kept draft for the agent, a fresh sprint count after a delete
+
+- Toasts name the sprint or task they are about ("Cancelled Sprint 56: engine truthfulness.", "Declined FOR-14."); Decline on a task's page names the task in its dialog.
+- A setting that must be 1 or more says "Enter 1 or more." for 0 and negative numbers, and a retention period says "Enter 1 or more days."
+- The text typed in "Tell the agent" is kept for its task when you look at another task and come back; it is cleared when sent.
+- After deleting a task or a sprint, the page you land on reads the sprint again at once, not showing its old task count.
+- At phone width the top bar's work menu opens between the page's margins and is no longer cut off on the left.
+- Tests: a field changed elsewhere is not sent back from Edit task or Overrides, and a field changed in both places is shown before saving.
+
 ## Sprint 72: tightening and safety fixes (2026-12-02)
 
 ### feat-rests-on-scroll-to-section: Scroll the `Rests on` document viewer to the linked section by default
