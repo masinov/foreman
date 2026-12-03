@@ -78,3 +78,16 @@ On the repository being public:
 - **No company's own machines, addresses or examples go into the repository's
   documents.** Examples the owner gives are references for Claude, not text for
   the documentation.
+
+## 2026-12-03 (the owner)
+
+Asked how a review's Postgres login should be kept from other databases on a
+server (FOR-175, the review's copy of the database), the owner answered:
+
+> "Use docker for postgres for the time being."
+
+- **The Postgres an agent's step tests against, and a review's copy of the
+  database, are in a container Foreman starts with Docker (or Podman)**, never on
+  a server named in the configuration and never on the server Foreman runs on.
+  This is for the time being. See `docs/TESTING.md`, "A Postgres for an agent's
+  steps" (FOR-178), and `foreman/store/postgres_container.py`.

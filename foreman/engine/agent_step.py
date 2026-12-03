@@ -9,6 +9,8 @@ the run when the step is abandoned.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+import contextvars
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
 import json
@@ -24,7 +26,8 @@ from ..domain.text import clean_incoming
 from ..definitions.roles import COMMAND_TOOLS, RoleDefinition
 from ..runner import AgentRunConfig, PreflightError, run_with_retry
 from ..domain.sandbox import SandboxPolicy
-from ..domain.settings import without_database_env
+from ..domain.settings import REQUIRE_POSTGRES_ENV, TEST_POSTGRES_URL_ENV, without_database_env
+from ..store.postgres_container import ContainerLogin, PostgresContainer, PostgresContainerError, sweep_stale
 from ..store.review_copy import ReviewCopy, make_review_copy
 from ..runner.base import AgentRunner as NativeAgentRunner
 from ..runner.env import passthrough_env, resolve_env
@@ -52,8 +55,33 @@ COMMAND_POLL_SECONDS = 5.0
 REVIEW_COPY_DIRECTORY = ".review"
 
 
+#: The login of the Postgres container the step being run was given, for the
+#: config that step's runner is started with (``AgentStepRunner._test_postgres``).
+_STEP_POSTGRES: contextvars.ContextVar[tuple[ContainerLogin, Path] | None] = contextvars.ContextVar(
+    "step_postgres", default=None
+)
+
+
+#: Said to a Codex step of a project that gives its steps a Postgres.
+CODEX_POSTGRES_NOTE = (
+    "Postgres: this project gives its steps a Postgres container to test against, but this step "
+    "runs under Codex's sandbox, which cannot reach it (it refuses the unix socket the server is "
+    "reached through), so FOREMAN_TEST_POSTGRES_URL is not set here and the Postgres test cases "
+    "are skipped. Do not report them as passed: say in your report that they were not run."
+)
+
+
+class _NoTestPostgres(Exception):
+    """A project that gives its steps a Postgres could not be given one."""
+
+
 class AgentStepRunner:
     """Executes agent steps for one engine."""
+
+    #: Makes the container a project's steps test against; replaced in tests.
+    postgres_container_factory: Callable[[], PostgresContainer] = staticmethod(PostgresContainer.private)
+    #: Removes the containers of steps whose engine died; replaced in tests.
+    sweep_stale_postgres: Callable[[], int] = staticmethod(sweep_stale)
 
     def __init__(
         self,
@@ -184,30 +212,30 @@ class AgentStepRunner:
         fallback_prompt: str | None = None,
     ) -> AgentExecutionResult:
         try:
-            if role.run_scope == "sandbox":
-                return self._execute_sandboxed(
-                    role=role,
-                    project=project,
-                    task=task,
-                    workflow_step=workflow_step,
-                    prompt=prompt,
-                    session_id=session_id,
-                    carried_output=carried_output,
-                    model=model,
-                    event_recorder=event_recorder,
-                    fallback_prompt=fallback_prompt,
+            if self._postgres_cannot_reach(project, role):
+                prompt = f"{prompt}\n\n{CODEX_POSTGRES_NOTE}"
+                if fallback_prompt is not None:
+                    fallback_prompt = f"{fallback_prompt}\n\n{CODEX_POSTGRES_NOTE}"
+            with self._test_postgres(project, task, workflow_step, role):
+                return self._dispatch(
+                    role=role, project=project, task=task, workflow_step=workflow_step,
+                    prompt=prompt, session_id=session_id, carried_output=carried_output,
+                    model=model, event_recorder=event_recorder, fallback_prompt=fallback_prompt,
                 )
-            return self._execute_in(
-                role=role,
-                project=project,
-                task=task,
-                workflow_step=workflow_step,
-                prompt=prompt,
-                session_id=session_id,
-                carried_output=carried_output,
-                model=model,
-                event_recorder=event_recorder,
-                fallback_prompt=fallback_prompt,
+        except _NoTestPostgres as exc:
+            detail = str(exc)
+            return AgentExecutionResult(
+                outcome=ERROR,
+                detail=detail,
+                status="failed",
+                model=model or None,
+                events=(
+                    AgentEventRecord(
+                        event_type="agent.error",
+                        payload={"error": detail, "preflight_failed": True},
+                    ),
+                ),
+                failure_type="preflight",
             )
         except (LeaseLostError, FencedWriteError):
             raise
@@ -226,6 +254,96 @@ class AgentStepRunner:
                     ),
                 ),
             )
+
+    @staticmethod
+    def _postgres_cannot_reach(project: Project, role: RoleDefinition) -> bool:
+        """Whether the project gives its steps a Postgres that this step's backend cannot reach.
+
+        Codex's sandbox refuses a process the unix socket the container is
+        reached through (its seccomp filter allows no ``connect`` to one in
+        workspace-write mode, checked on 2026-12-03), and has no network.
+        """
+
+        return resolve_project_settings(project).agent_test_postgres and role.agent.backend == "codex"
+
+    @contextmanager
+    def _test_postgres(self, project: Project, task: Task, workflow_step: str, role: RoleDefinition):
+        """Give the step a Postgres container of its own, and remove it when the step ends.
+
+        Only for a project that asks (``agent_test_postgres``), and a step whose
+        backend can reach it (not Codex: ``CODEX_POSTGRES_NOTE`` tells that step
+        so, and it is not given ``FOREMAN_REQUIRE_POSTGRES``, which every Postgres
+        case would then fail on). The container is Foreman's own
+        (``store/postgres_container.py``), never a server named in the
+        configuration, so it cannot be the database Foreman runs on, and it is the
+        step's alone: nothing else is in it to reach. A step that was to have one
+        and cannot is refused rather than run without: its Postgres cases would be
+        skipped, and a review would approve what it did not run.
+        """
+
+        if not resolve_project_settings(project).agent_test_postgres or self._postgres_cannot_reach(project, role):
+            yield
+            return
+        container = None
+        try:
+            # One an engine that died left behind goes first.
+            self.sweep_stale_postgres()
+            container = self.postgres_container_factory()
+            container.ensure_running()
+            login = container.create_login(f"{task.id}-{workflow_step}", create_databases=True)
+        except PostgresContainerError as exc:
+            if container is not None:
+                container.release()
+            raise _NoTestPostgres(
+                f"This project gives its steps a Postgres to test against "
+                f"(agent_test_postgres) and it could not be made: {exc}"
+            ) from exc
+        token = _STEP_POSTGRES.set((login, container.socket_dir))
+        try:
+            yield
+        finally:
+            _STEP_POSTGRES.reset(token)
+            container.release()
+
+    def _dispatch(
+        self,
+        *,
+        role: RoleDefinition,
+        project: Project,
+        task: Task,
+        workflow_step: str,
+        prompt: str,
+        session_id: str | None,
+        carried_output: str | None,
+        model: str | None,
+        event_recorder: Callable[[AgentEventRecord], None] | None,
+        fallback_prompt: str | None,
+    ) -> AgentExecutionResult:
+        if role.run_scope == "sandbox":
+            return self._execute_sandboxed(
+                role=role,
+                project=project,
+                task=task,
+                workflow_step=workflow_step,
+                prompt=prompt,
+                session_id=session_id,
+                carried_output=carried_output,
+                model=model,
+                event_recorder=event_recorder,
+                fallback_prompt=fallback_prompt,
+            )
+        return self._execute_in(
+            role=role,
+            project=project,
+            task=task,
+            workflow_step=workflow_step,
+            prompt=prompt,
+            session_id=session_id,
+            carried_output=carried_output,
+            model=model,
+            event_recorder=event_recorder,
+            fallback_prompt=fallback_prompt,
+        )
 
     def _execute_sandboxed(
         self,
@@ -543,19 +661,50 @@ class AgentStepRunner:
             # variables every agent gets (ADR-0023).
             # Never FOREMAN_DB, whatever a role's [agent.env] says: the agent
             # runs in a worktree, out of the live database's reach (FOR-101).
-            env=without_database_env({
-                **passthrough_env(resolve_project_settings(project).agent_env_passthrough),
-                **resolved_env,
-            }),
+            env={
+                **without_database_env({
+                    **passthrough_env(resolve_project_settings(project).agent_env_passthrough),
+                    **resolved_env,
+                }),
+                # The step's own login in the project's Postgres container, set
+                # last: neither a role nor the host's environment names another.
+                **_test_postgres_env(),
+            },
             timeout_seconds=project_timeout_seconds(
                 project,
                 role_timeout_minutes=role.completion.timeout_minutes,
             ),
             max_cost_usd=run_cost_ceiling(project, role.completion.max_cost_usd),
             session_cost_baseline_usd=session_baseline_usd,
-            sandbox=sandbox,
+            sandbox=_with_test_postgres(sandbox),
             fallback_prompt=fallback_prompt,
         )
+
+
+def _test_postgres_env() -> dict[str, str]:
+    given = _STEP_POSTGRES.get()
+    if given is None:
+        return {}
+    return {TEST_POSTGRES_URL_ENV: given[0].address, REQUIRE_POSTGRES_ENV: "1"}
+
+
+def _with_test_postgres(sandbox: SandboxPolicy | None) -> SandboxPolicy | None:
+    """A review sandbox's policy, able to reach the container's socket and nothing else new.
+
+    The sandbox has no network of its own, so the server is reached through a
+    unix socket: the socket's directory is readable, and creating unix sockets
+    is allowed (which closes the host's own socket directories to the step,
+    ``runner.sandbox.socket_policy``). No host is opened for it.
+    """
+
+    given = _STEP_POSTGRES.get()
+    if sandbox is None or given is None:
+        return sandbox
+    return replace(
+        sandbox,
+        allow_unix_sockets=True,
+        read_paths=(*sandbox.read_paths, given[1]),
+    )
 
 
 def _disallowed_tools(role: RoleDefinition) -> tuple[str, ...]:

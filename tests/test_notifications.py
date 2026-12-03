@@ -12,6 +12,7 @@ Every test stubs the transport. Nothing here opens a socket.
 from __future__ import annotations
 
 import pytest
+from sqlite_reasons import OLD_SCHEMA
 import json
 import sqlite3
 import subprocess
@@ -235,7 +236,7 @@ class NotificationPolicyTests(unittest.TestCase):
 class NotificationMigrationTests(unittest.TestCase):
     """Migration 18 must reach a database that stopped at version 17."""
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_applies_cleanly_to_a_version_17_database(self) -> None:
         from foreman.store import _SCHEMA_MIGRATIONS_DDL
 

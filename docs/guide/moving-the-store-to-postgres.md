@@ -38,17 +38,30 @@ only what ADR-0047 quotes them on.
   text; Postgres refuses a NUL character and a JSON document with `\u0000` or a
   lone surrogate (an emoji cut in two). An agent's output can carry them, and a
   step must not fail for that, so the seam replaces each with U+FFFD before it
-  writes (`clean_parameter` in `postgres.py`).
+  writes (`clean_parameter` in `postgres.py`). A NUL goes from any text; the
+  JSON escapes only from a parameter the server says is bound to a `json`
+  column (the statement is prepared and described, in the rare case that a
+  text looks like JSON and holds one), so a task's title `[draft] \u0000` is
+  kept as written. The `?` to `%s` translation reads code only: not strings
+  (`'..'`, `E'..'`, `$$..$$`), comments, or quoted names; `??` is a literal `?`
+  (the `jsonb` operator). `json_text` and `json_path_text` give text on both
+  engines: `5`, `true`, `1.5`, never SQLite's number and `1`.
 - **Text sorts by bytes on both.** A Postgres database for the store is created
   with `LC_COLLATE 'C'`, as SQLite sorts, so a tie broken by `id` orders the
   same rows the same way (a locale's rules ignore punctuation). The test
   databases are made so; the server set-up of task 6 creates the live one so.
+  A database that is not is refused: `initialize`, `upgrade` and `check_schema`
+  read `pg_database` and say how to create a right one.
   A `NULL` sorts first ascending on SQLite and last on Postgres: a query that
   orders by a nullable column says `NULLS LAST` or `NULLS FIRST`.
 - **The Postgres schema starts from one baseline migration** that builds the
   schema SQLite has at that version, under the same version number. Every
   later migration is written for both. A test compares the two schemas:
-  tables, columns, nullability, keys and indexes.
+  tables, columns, nullability, keys, indexes, defaults, CHECKs (SQLite's
+  `*_guard` triggers stand for them), index predicates, the triggers that do
+  work, and integer width. SQLite's `INTEGER` is 64 bits, so Postgres's whole
+  numbers are `bigint`: migration 48, on both engines (a no-op on SQLite),
+  widens the baseline's `integer` columns.
 - **Tests run on both.** The `store` fixture is parametrized over the engines.
   A test module joins the Postgres run when its store module has moved. Each
   test run gets its own database, created from a template, on a Postgres
@@ -72,6 +85,22 @@ only what ADR-0047 quotes them on.
   number in its project, not from its time: events whose clocks disagree with
   their commit order are not skipped. No query orders by `rowid` any more where
   it orders events, runs or commands: ties break by number or by `id`.
+- **A stream's first page goes by number too.** The newest events of a run,
+  task, project or sprint are the highest numbers (`list_recent_events`,
+  `list_recent_sprint_events`), so the one a reader goes on from
+  (`after_event_id`) is the last committed, and an event that committed later
+  with an earlier time is not sent twice. `save_event` asks whether the event
+  exists inside its write transaction (the writers' lock), so two writers saving
+  one new id make one event.
+- **A Postgres in a container, for a step's tests and a review's copy.** The
+  owner's decision of 2026-12-03 is Docker for it "for the time being"
+  (`docs/directions/central-server-and-workers.md`). `store/postgres_container.py`
+  starts a container for each step (`PostgresContainer.private`), makes a login or a
+  database with a login of its own, hands out the address, drops them, and removes
+  the container with the step. The container has no network and no TCP listener,
+  its socket is in a host directory (a review's sandbox has no network of its own),
+  and no role is trusted: the superuser's password is Foreman's alone. See
+  `docs/TESTING.md`.
 - **The doorbell is sent by the seam.** `PostgresConnection.commit()` sends
   `pg_notify('foreman_changes', '')` before it commits a transaction that
   wrote, so a notice goes out with the commit and not if it rolls back.
@@ -88,16 +117,27 @@ only what ADR-0047 quotes them on.
   SQLite, a function of the process, microseconds; `clock_timestamp()` on
   Postgres). The lease's token guards more than task state: the engine fences a task
   when it takes its lease (`store.fence_task`) and lifts it on release, and from
-  then on that store's `save_event`, `save_run` and `save_task` for the task, and
-  `update_task_engine_state(fencing_token=...)`, lock the lease's row (`FOR SHARE`
-  on Postgres) and require it to be the task's active one with its expiry not
-  passed on the database's clock, in the write's own transaction. A takeover
-  waits for a write in flight, and a holder whose lease lapsed (taken over or
-  not) is refused with `FencedWriteError`, which the workflow runner turns into
-  a lost lease. The merge built-in checks the lease (`assert_task_fence`) at its
-  start and again just before git lands the merge; a takeover in the instant
-  between that check and git's commit is the one gap left, since a git merge
-  cannot join a database transaction.
+  then on that store's `save_event`, `save_run` and `save_task` for the task,
+  `update_task_engine_state(fencing_token=...)`, `apply_requested_block`,
+  `save_human_gate_decision` and the findings and filings an agent's signal
+  writes, check the lease **inside a transaction that already holds the writer
+  lock**: each runs through `_write_immediate` (`BEGIN IMMEDIATE` on SQLite;
+  `BEGIN` and the advisory writer lock on Postgres), and only then does
+  `check_task_fence` lock the lease's row (`FOR SHARE` on Postgres) and require it
+  to be the task's active one with its expiry not passed on the database's clock.
+  A check before the transaction begins would take its lock in autocommit and
+  release it at once, so a plain `_write` must never call it. A takeover waits for
+  a write in flight, and a holder whose lease lapsed (taken over or not) is refused
+  with `FencedWriteError`. Every `FencedWriteError` reaches the engine as
+  `LeaseLostError`: from a step, from the error path that settles open runs after
+  another error, and from the resident engine's block for an error
+  (`block_task_for_error` writes while the task is still fenced and releases the
+  lease only afterwards, so a task another engine holds is left as it is). The merge
+  built-in checks the lease (`assert_task_fence`) at its start and again just before
+  git lands the merge (`tests/test_taken_over_engine_writes_nothing.py` covers the
+  late check); a takeover in the instant between that check and git's commit is the
+  one gap left, since a git merge cannot join a database transaction and holding
+  the writer lock across it would stop every other writer for its length.
 - **Writers take turns.** SQLite's `BEGIN IMMEDIATE` lets one writer at a time
   in; on Postgres `begin_write` is `BEGIN` followed by
   `pg_advisory_xact_lock(WRITER_ADVISORY_LOCK)`, one lock held to the end of the
@@ -105,7 +145,7 @@ only what ADR-0047 quotes them on.
   every read-check-write in `atomic()` means what it does on SQLite, and the
   project row and a task row can be locked in either order without a deadlock:
   nobody else holds rows while waiting. The wait is bounded by `lock_timeout`,
-  set from the store's `busy_timeout_seconds`; a lock timeout, a deadlock or a
+  set from the store's `busy_timeout_seconds` (at least 1 ms: `0` means wait forever on Postgres); a lock timeout, a deadlock or a
   serialization failure (SQLSTATE 55P03, 40P01, 40001) is retried as
   SQLite's "database is locked" is. `tests/test_writers_take_turns.py` and the
   freeze-race test run on both engines.

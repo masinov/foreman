@@ -521,4 +521,23 @@ UPDATE projects SET event_seq = COALESCE(
 CREATE UNIQUE INDEX idx_events_project_seq ON events(project_id, seq);
 """,
     ),
+    (
+        48,
+        "whole numbers are bigint, as SQLite's INTEGER is 64-bit: a priority of 3000000000 fits on both",
+        """
+DO $body$
+DECLARE
+    col record;
+BEGIN
+    FOR col IN
+        SELECT table_name, column_name FROM information_schema.columns
+        WHERE table_schema = current_schema() AND data_type IN ('integer', 'smallint')
+        ORDER BY table_name, ordinal_position
+    LOOP
+        EXECUTE format('ALTER TABLE %I ALTER COLUMN %I TYPE BIGINT', col.table_name, col.column_name);
+    END LOOP;
+END
+$body$;
+""",
+    ),
 ]

@@ -49,7 +49,8 @@ class ACollectingInsideACallersTransaction(StoreCase):
         task = self.store.save_task(Task(id="t9", sprint_id="s1", project_id="p1", title="T9"))
         run = orchestrator.records.create_running_run(
             task, role_id="developer", workflow_step="develop", agent_backend="claude_code")
-        with failing_commits(1):
+        # The signal's own event is saved first (a commit of its own); the finding's block is the next.
+        with failing_commits(1, skip=1):
             orchestrator.signals.persist_agent_event(
                 run, task, self.project, "developer", AgentEventRecord("signal.finding", payload={
                     "title": "T", "severity": "S3", "detail": "d", "evidence": "e"}))

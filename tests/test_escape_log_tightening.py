@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlite_reasons import OLD_SCHEMA
 import tempfile
 import unittest
 from pathlib import Path
@@ -147,7 +148,7 @@ class CaughtByReviewAndMigration46Tests(EscapeCase):
         numbers = Services(self.store).outcomes.numbers("p1")["escapes"]
         self.assertEqual(numbers["by_missed_by"]["caught_by_review"], 1)
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_upgrade_from_45_keeps_findings_indexes_and_allows_caught_by_review(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "m45.db"
@@ -170,7 +171,7 @@ class CaughtByReviewAndMigration46Tests(EscapeCase):
 
             reopened = ForemanStore(db_path)
             self.addCleanup(reopened.close)
-            self.assertEqual(reopened.upgrade(), [46, 47])
+            self.assertEqual(reopened.upgrade(), [v for v, _, _ in MIGRATIONS if v >= 46])
             self.assertEqual(reopened.upgrade(), [])
 
             kept = reopened.get_finding("f1")

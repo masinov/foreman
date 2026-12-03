@@ -40,13 +40,20 @@ def completed(session: str = "s") -> AgentEvent:
     return AgentEvent("agent.completed", payload={"session_id": session, "cost_usd": 0.0})
 
 
-def failing_commits(count: int):
-    """Fail the next ``count`` commits, as a full disk does: the transaction stays open."""
+def failing_commits(count: int, *, skip: int = 0):
+    """Fail the next ``count`` commits, as a full disk does: the transaction stays open.
 
-    left = {"n": count}
+    ``skip`` lets that many commits of an atomic block through first: saving an
+    event is one (it holds its own write transaction, so a number is taken and
+    written together).
+    """
+
+    left = {"n": count, "skip": skip}
 
     def commit(self_):
-        if self_._atomic and left["n"] > 0:
+        if self_._atomic and left["skip"] > 0:
+            left["skip"] -= 1
+        elif self_._atomic and left["n"] > 0:
             left["n"] -= 1
             raise sqlite3.OperationalError("database or disk is full")
         return self_._raw.commit()

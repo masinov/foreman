@@ -81,11 +81,17 @@ class GateStore(StoreBase):
             ).fetchall()
         return [_row_to_gate(row) for row in rows]
 
-    @retried_on_lock
     def save_human_gate_decision(self, decision: HumanGateDecision) -> HumanGateDecision:
-        """Insert a human gate decision record."""
-        with self._connection:
-            self._connection.execute(
+        """Insert a human gate decision record.
+
+        A decision the engine records (an auto-approval) is refused with
+        ``FencedWriteError`` once the lease it holds on the task has lapsed or
+        been taken over.
+        """
+
+        def _write(connection) -> None:
+            self.check_task_fence(connection, decision.task_id)
+            connection.execute(
                 """
                 INSERT INTO human_gate_decisions (
                     id, task_id, project_id, workflow_step,
@@ -111,6 +117,8 @@ class GateStore(StoreBase):
                     bool(decision.version_named),
                 ),
             )
+
+        self._write_immediate(_write)
         return decision
 
     def get_human_gate_decision(

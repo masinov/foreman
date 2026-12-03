@@ -225,7 +225,8 @@ def test_event_cursors_continue_from_an_event_by_its_number(seeded: ForemanStore
     assert [e.id for e in seeded.list_events(task_id="t-p1", after_event_id="late")] == ["early", "mid"]
     assert [e.id for e in seeded.list_events(project_id="p1", after_event_id="early", limit=1)] == ["mid"]
     assert seeded.list_events(after_event_id="nope") == []
-    assert [e.id for e in seeded.list_recent_events(task_id="t-p1", limit=2)] == ["mid", "late"]
+    # The newest are the last committed (the highest numbers), whatever their times say.
+    assert [e.id for e in seeded.list_recent_events(task_id="t-p1", limit=2)] == ["early", "mid"]
     assert seeded.latest_task_event("t-p1", "engine.note").id == "late"
     assert seeded.has_event(task_id="t-p1", event_type="engine.note")
     assert seeded.get_latest_event_timestamp("r1") is not None
@@ -708,3 +709,77 @@ def test_a_takeover_waits_for_a_write_in_flight_under_the_old_lease(postgres_dat
         thread.join()
     assert not errors, errors
     assert order == ["write committed", "lease expired"]
+
+
+# --- the first page and the cursor, and one event saved by two writers (FOR-F38) ---
+
+
+def test_two_writers_saving_the_same_new_event_make_one_event(database: str) -> None:
+    """Whether the event exists is asked inside the write transaction: the second writer updates."""
+
+    with ForemanStore(database) as setup:
+        seed(setup)
+    ids = [f"same-{index}" for index in range(40)]
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def writer(name: str) -> None:
+        try:
+            with ForemanStore(database) as mine:
+                barrier.wait()
+                for event_id in ids:
+                    mine.save_event(event(event_id, payload={"by": name}))
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=writer, args=(name,)) for name in ("a", "b")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not errors, errors
+    with ForemanStore(database) as check:
+        saved = check.list_events_after_number("p1", 0)
+    assert [e.id for e in saved] == ids
+    assert [e.seq for e in saved] == list(range(1, len(ids) + 1)), "one number each, none lost"
+
+
+def test_the_first_page_goes_by_number_so_the_cursor_repeats_nothing(seeded: ForemanStore) -> None:
+    """An event that committed later with an earlier time is in the first page, and not sent again."""
+
+    seeded.save_run(run("r1"))
+    seeded.save_event(event("first", timestamp=at(30), run_id="r1", task_id="t-p1"))
+    # Committed second, carries an earlier time.
+    seeded.save_event(event("second", timestamp=at(10), run_id="r1", task_id="t-p1"))
+    pages = {
+        "project": seeded.list_recent_events(project_id="p1", limit=10),
+        "run": seeded.list_recent_events(run_id="r1", limit=10),
+        "task": seeded.list_recent_events(task_id="t-p1", limit=10),
+        "sprint": seeded.list_recent_sprint_events("s-p1", limit=10),
+    }
+    for name, page in pages.items():
+        assert [e.id for e in page] == ["first", "second"], name
+        cursor = page[-1].id
+        assert seeded.list_events(project_id="p1", after_event_id=cursor) == [], name
+        assert seeded.list_sprint_events("s-p1", after_event_id=cursor) == [], name
+    # A limit takes the newest committed, not the latest by time.
+    assert [e.id for e in seeded.list_recent_events(project_id="p1", limit=1)] == ["second"]
+    seeded.save_event(event("third", timestamp=at(5), run_id="r1", task_id="t-p1"))
+    assert [e.id for e in seeded.list_events(project_id="p1", after_event_id="second")] == ["third"]
+
+
+def test_load_more_pages_by_number_as_the_first_page_does(seeded: ForemanStore) -> None:
+    """An event with a later time but a lower number is not skipped, nor returned twice (review of f83daf8)."""
+
+    seeded.save_run(run("r1"))
+    seeded.save_event(event("one", timestamp=at(30), run_id="r1", task_id="t-p1"))
+    seeded.save_event(event("two", timestamp=at(10), run_id="r1", task_id="t-p1"))
+    seeded.save_event(event("three", timestamp=at(20), run_id="r1", task_id="t-p1"))
+    first = seeded.list_recent_sprint_events("s-p1", limit=1)
+    assert [e.id for e in first] == ["three"]
+    older = seeded.list_sprint_events("s-p1", before_event_id=first[0].id, limit=1)
+    assert [e.id for e in older] == ["two"]
+    oldest = seeded.list_sprint_events("s-p1", before_event_id=older[0].id, limit=1)
+    assert [e.id for e in oldest] == ["one"], "time would have skipped it: it is later than 'two'"
+    assert seeded.list_sprint_events("s-p1", before_event_id="one") == []
+    assert [e.id for e in seeded.list_sprint_events("s-p1")] == ["one", "two", "three"]

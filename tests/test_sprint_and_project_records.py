@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import pytest
+from sqlite_reasons import OLD_SCHEMA
 import json
 from pathlib import Path
 import tempfile
@@ -273,7 +274,7 @@ class MovingOldRecordsTests(unittest.TestCase):
         assert event is not None
         return (event.run_id, event.task_id, event.sprint_id)
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_sprint_records_go_to_their_sprint(self) -> None:
         self.assertEqual(self.owner("e-ready"), (None, None, "s"))
         # A sprint_resolved turn names no sprint: the sprint of its task, now named.
@@ -285,13 +286,13 @@ class MovingOldRecordsTests(unittest.TestCase):
         self.assertEqual(self.owner("e-check"), (None, None, "s2"))
         self.assertEqual(self.owner("e-push"), (None, None, "s2"))
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_project_records_lose_their_run_and_task(self) -> None:
         self.assertEqual(self.owner("e-cmd"), (None, None, None))
         self.assertEqual(self.owner("e-own"), ("r-own", "t2", None))
         self.assertEqual(self.owner("e-merge-push"), ("r-merge", "t1", None))
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_made_up_runs_left_empty_are_deleted(self) -> None:
         runs = {run.id for run in self.store.list_runs(project_id="p")}
         self.assertEqual(runs, {"r-own", "r-merge"})

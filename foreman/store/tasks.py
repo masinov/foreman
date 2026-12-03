@@ -273,7 +273,7 @@ class TaskStore(StoreBase):
             )
             return task_key
 
-        task.task_key = self._write(_write_task)
+        task.task_key = self._write_immediate(_write_task)
         return task
 
     def _ensure_project_key_prefix(self, project_id: str) -> str:
