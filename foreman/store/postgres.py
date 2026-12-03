@@ -383,6 +383,8 @@ class PostgresConnection:
         # asks for it and closed by ``close_shared_pools``, not by a store.
         self._shared = shared
         self._address = address
+        self._busy_timeout_seconds = busy_timeout_seconds
+        self._read_only = read_only
         try:
             if shared:
                 self._pool = self._shared_pool(ConnectionPool, address, busy_timeout_seconds)
@@ -452,11 +454,41 @@ class PostgresConnection:
 
         from psycopg_pool import PoolTimeout
 
+        # A pool dropped by an earlier outage is replaced, never left closed:
+        # the store (an engine's, the CLI's, the dashboard's) works again as
+        # soon as the server does.
+        if self._pool.closed:
+            self._reopen_pool()
         try:
             return self._pool.getconn(timeout=self.ACQUIRE_TIMEOUT_SECONDS)
         except PoolTimeout:
             self._drop_pool()
             raise self._why_unreachable() from None
+
+    def _reopen_pool(self) -> None:
+        import psycopg
+        from psycopg_pool import ConnectionPool
+
+        try:
+            if self._shared:
+                self._pool = self._shared_pool(ConnectionPool, self._address, self._busy_timeout_seconds)
+            else:
+                self._pool = self._open_pool(
+                    ConnectionPool,
+                    self._address,
+                    self._busy_timeout_seconds,
+                    self.POOL_SIZE,
+                    self._read_only,
+                )
+        except Exception as exc:  # noqa: BLE001 - said without the password the driver may quote
+            raise psycopg.OperationalError(
+                scrub_secrets(f"the database is not reachable: {exc}".strip(), [self._address])
+            ) from None
+
+    def _putconn(self, raw: Any) -> None:
+        # Back to the pool it came from, which a drop may have replaced since.
+        pool = getattr(raw, "_pool", None) or self._pool
+        pool.putconn(raw)
 
     def _drop_pool(self) -> None:
         pool = self._pool
@@ -540,13 +572,13 @@ class PostgresConnection:
         try:
             return raw.execute(sql, params)
         finally:
-            self._pool.putconn(raw)
+            self._putconn(raw)
 
     def _release(self) -> None:
         held, self._held = self._held, None
         self._wrote = False
         if held is not None:
-            self._pool.putconn(held)
+            self._putconn(held)
 
     def execute(self, sql: str, params: Sequence[Any] | None = None):
         if params is not None:
@@ -591,7 +623,7 @@ class PostgresConnection:
         try:
             return self._describe(raw, sql, guarded=False)
         finally:
-            self._pool.putconn(raw)
+            self._putconn(raw)
 
     @staticmethod
     def _describe(raw: Any, sql: str, *, guarded: bool) -> set[int]:
@@ -640,7 +672,7 @@ class PostgresConnection:
                     raw.execute("ROLLBACK")
             except Exception:  # noqa: BLE001 - a broken connection is dropped by the pool
                 pass
-            self._pool.putconn(raw)
+            self._putconn(raw)
             raise
         self._held = raw
         return cursor
