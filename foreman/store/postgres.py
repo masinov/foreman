@@ -389,12 +389,12 @@ class PostgresConnection:
         """
 
         if self._held is not None:
-            return self._describe(self._held, guarded=True)
+            return self._describe(self._held, sql, guarded=True)
         with self._pool.connection() as raw:
-            return self._describe(raw, guarded=False)
+            return self._describe(raw, sql, guarded=False)
 
     @staticmethod
-    def _describe(raw: Any, *, guarded: bool) -> set[int]:
+    def _describe(raw: Any, sql: str, *, guarded: bool) -> set[int]:
         """Describe on ``raw``: the connection of the open transaction (``guarded``), or one borrowed."""
 
         from psycopg.pq import ExecStatus
