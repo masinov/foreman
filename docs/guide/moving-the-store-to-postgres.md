@@ -169,6 +169,21 @@ only what ADR-0047 quotes them on.
   (`--db`, `$FOREMAN_DATABASE_URL`) is copied into a database and role of the
   script's own, dropped when it ends. The address goes to the dashboard by
   environment, not by argument.
+- **Reliability (FOR-175).** The rows are read in one `REPEATABLE READ READ
+  ONLY` transaction (one moment for every table), a table that points at
+  itself (`findings.duplicate_of`, `recurrence_of`) is inserted parents first,
+  and a shutdown (`BaseException`) mid-copy drops what was made before it
+  propagates. A copy that fails is logged and written to
+  `.review/copy-failed.txt`, so the reviewer is told it has no database. A drop
+  drops what the role owns in every database that holds any (`DROP OWNED BY`),
+  then the role, and logs each step that fails.
+- *Open (F29, waits for FOR-178):* before Postgres 15 `PUBLIC` can connect to
+  every database and create in each `public` schema, so the role can still
+  reach the server's other databases. The owner's decision (2026-12-03) is
+  that a review's copy never goes on the server Foreman runs on: it goes in a
+  Postgres container Foreman starts with Docker or Podman (FOREMAN-178's
+  store-level service), reached by the sandbox through a unix socket, and
+  Foreman changes no grants anywhere. That move is not made here.
 - *Known gap:* a process killed hard leaves its `foreman_review_*` database and
   role on the server; task 6's server set-up should sweep them. The server's
   login needs `CREATEDB` and `CREATEROLE`.

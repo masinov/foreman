@@ -17,6 +17,7 @@ holds a credential, a destination, a conversation or a lease
 
 from __future__ import annotations
 
+import logging
 import secrets
 import sqlite3
 from contextlib import closing
@@ -25,6 +26,11 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
 from .dialect import is_database_address
+
+logger = logging.getLogger(__name__)
+
+#: Written beside a copy that could not be made, so the review is told and does not run silently without one.
+COPY_FAILED_FILE = "copy-failed.txt"
 
 #: Tables a review's copy never carries, whatever the project: credentials,
 #: where notifications go and what they said, the manager's conversations
@@ -99,6 +105,20 @@ def backup_database(source: Path, target: Path) -> None:
         src.backup(dst)
 
 
+def _report_failure(directory: Path, error: BaseException) -> None:
+    """Say that the copy was not made: in the log, and in a file the reviewer finds where the copy would be."""
+
+    message = f"{type(error).__name__}: {error}"
+    logger.warning("a review's database copy could not be made: %s", message)
+    try:
+        (directory / COPY_FAILED_FILE).write_text(
+            "The review's database copy could not be made, so there is no database:\n" + message + "\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+
 # --- SQLite ---
 
 
@@ -106,8 +126,9 @@ def _sqlite_copy(source: Path, project_id: str | None, target: Path) -> ReviewCo
     try:
         backup_database(source, target)
         keep_only_project(target, project_id)
-    except sqlite3.Error:
+    except sqlite3.Error as error:
         target.unlink(missing_ok=True)
+        _report_failure(target.parent, error)
         return None
     return ReviewCopy(location=str(target), file=target)
 
@@ -191,17 +212,22 @@ def _postgres_copy(address: str, project_id: str | None, target: Path) -> Review
         with ForemanStore(copy_address) as fresh:
             fresh.initialize()
         source = PostgresConnection(address)
-        source.execute("SET default_transaction_read_only = on")
         target_connection = PostgresConnection(copy_address)
         try:
+            # One moment for every table: a repeatable-read snapshot, read only.
+            source.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             _copy_rows(source, target_connection, project_id)
+            source.rollback()
             target_connection.commit()
         finally:
             target_connection.close()
         target.write_text(copy_address + "\n", encoding="utf-8")
         target.chmod(0o600)
-    except Exception:  # noqa: BLE001 - the review runs without a copy; nothing is left of this one
+    except BaseException as error:  # noqa: BLE001 - nothing is left of this copy, a shutdown included
         copy.drop()
+        if not isinstance(error, Exception):
+            raise
+        _report_failure(target.parent, error)
         return None
     finally:
         if source is not None:
@@ -268,6 +294,13 @@ def _copy_rows(source, target, project_id: str | None) -> None:
         listed = ", ".join(f'"{name}"' for name in columns)
         insert = f'INSERT INTO "{table}" ({listed}) VALUES ({", ".join("?" for _ in columns)})'
         cursor = source.execute(f'SELECT {listed} FROM "{table}"{where}', params)
+        own = _self_references(source, table)
+        if own:
+            # A row may be stored before the row it points at: parents first.
+            rows = _parents_first([tuple(row) for row in cursor.fetchall()], columns, own)
+            for start in range(0, len(rows), _BATCH):
+                target.executemany(insert, rows[start : start + _BATCH])
+            continue
         while True:
             batch = cursor.fetchmany(_BATCH)
             if not batch:
@@ -275,17 +308,91 @@ def _copy_rows(source, target, project_id: str | None) -> None:
             target.executemany(insert, [tuple(row) for row in batch])
 
 
+def _self_references(source, table: str) -> list[str]:
+    """The columns of ``table`` that point at its own rows (``findings.duplicate_of``)."""
+
+    names: list[str] = []
+    for (attributes,) in source.execute(
+        "SELECT ARRAY(SELECT a.attname FROM unnest(c.conkey) k JOIN pg_attribute a "
+        "ON a.attrelid = c.conrelid AND a.attnum = k) FROM pg_constraint c "
+        "WHERE c.contype = 'f' AND c.conrelid = c.confrelid AND c.conrelid = ?::regclass",
+        (f'public."{table}"',),
+    ).fetchall():
+        names.extend(attributes)
+    return names
+
+
+def _parents_first(rows: list[tuple], columns: list[str], references: list[str]) -> list[tuple]:
+    """``rows`` ordered so a row follows every row its self-referencing columns name (by ``id``)."""
+
+    if "id" not in columns:
+        return rows
+    key = columns.index("id")
+    pointers = [columns.index(name) for name in references if name in columns]
+    by_id = {row[key]: row for row in rows}
+    ordered: list[tuple] = []
+    seen: set = set()
+    for row in rows:
+        # Depth first, parents before the row; ``seen`` is set on entry so a cycle ends.
+        stack = [(row, False)]
+        while stack:
+            current, expanded = stack.pop()
+            if expanded:
+                ordered.append(current)
+                continue
+            if current[key] in seen:
+                continue
+            seen.add(current[key])
+            stack.append((current, True))
+            for i in pointers:
+                parent = by_id.get(current[i]) if current[i] is not None else None
+                if parent is not None and parent[key] not in seen:
+                    stack.append((parent, False))
+    return ordered
+
+
 def _drop_postgres(address: str, database: str, role: str) -> None:
+    """Remove the copy's database and role; what cannot be removed is logged, never raised."""
+
     from .postgres import PostgresConnection
 
     try:
         admin = PostgresConnection(address)
-    except Exception:  # noqa: BLE001 - the server is gone; nothing to drop
+    except Exception as error:  # noqa: BLE001 - the server is gone, or refuses us
+        logger.warning("review copy %s: the server could not be reached to drop it: %s", database, error)
         return
     try:
-        admin.execute(f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)')
-        admin.execute(f'DROP ROLE IF EXISTS "{role}"')
-    except Exception:  # noqa: BLE001 - reported by the caller's logs; never fails a step
-        pass
+        try:
+            try:
+                admin.execute(f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)')
+            except Exception:  # noqa: BLE001 - before Postgres 13: end its sessions, then drop
+                admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ?", (database,))
+                admin.execute(f'DROP DATABASE IF EXISTS "{database}"')
+        except Exception as error:  # noqa: BLE001
+            logger.warning("review copy %s: its database was not dropped: %s", database, error)
+        try:
+            _drop_owned_objects(admin, address, role)
+            admin.execute(f'DROP ROLE IF EXISTS "{role}"')
+        except Exception as error:  # noqa: BLE001
+            logger.warning("review copy %s: its role %s was not dropped and can still log in: %s", database, role, error)
     finally:
         admin.close()
+
+
+def _drop_owned_objects(admin, address: str, role: str) -> None:
+    """Drop whatever the role owns or was granted, in every database holding any (a role cannot be dropped otherwise)."""
+
+    from .postgres import PostgresConnection
+
+    rows = admin.execute(
+        "SELECT DISTINCT d.datname FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid "
+        "WHERE s.refclassid = 'pg_authid'::regclass AND s.refobjid = (SELECT oid FROM pg_roles WHERE rolname = ?)",
+        (role,),
+    ).fetchall()
+    for (name,) in rows:
+        parts = urlsplit(address)
+        there = PostgresConnection(urlunsplit((parts.scheme, parts.netloc, "/" + name, parts.query, parts.fragment)))
+        try:
+            there.execute(f'DROP OWNED BY "{role}"')
+        finally:
+            there.close()

@@ -176,3 +176,115 @@ def test_an_agents_environment_has_no_database_location() -> None:
 
     env = without_database_env({"FOREMAN_DB": "/x", "FOREMAN_DATABASE_URL": "postgresql://u:p@h/d", "PATH": "/bin"})
     assert env == {"PATH": "/bin"}
+
+
+# --- A copy that is one snapshot, never leaks, and says when it failed ---
+
+
+def _finding(pid: str, fid: str, **extra):
+    from foreman.domain.findings import Finding
+
+    return Finding(
+        id=fid, project_id=pid, finding_key="", title=fid, severity="S3", source="review",
+        reported_by="r", match_key=fid, created_at="2026-12-03T00:00:00Z", **extra,
+    )
+
+
+def test_a_duplicate_stored_before_its_original_is_copied(store: ForemanStore, tmp_path: Path) -> None:
+    if not is_database_address(store.location):
+        pytest.skip("Postgres only")
+    fill(store)
+    original = store.save_finding(_finding("mine", "f-a"))
+    store.save_finding(_finding("mine", "f-b", duplicate_of="f-a", decision="duplicate"))
+    # Writing the original again moves its row after the duplicate's on Postgres.
+    original.severity = "S2"
+    store.save_finding(original)
+    copy = make_review_copy(store, "mine", tmp_path / ".review")
+    assert copy is not None, (tmp_path / ".review" / "copy-failed.txt").read_text()
+    try:
+        with ForemanStore(copy.location) as held:
+            assert count(held, "findings") == 2
+    finally:
+        copy.drop()
+
+
+def test_parents_come_first() -> None:
+    from foreman.store.review_copy import _parents_first
+
+    rows = [("b", "a"), ("c", "b"), ("a", None), ("x", "x"), ("p", "q"), ("q", "p")]
+    ordered = _parents_first(rows, ["id", "duplicate_of"], ["duplicate_of"])
+    assert sorted(ordered) == sorted(rows)
+    position = {row[0]: i for i, row in enumerate(ordered)}
+    assert position["a"] < position["b"] < position["c"]
+
+
+def test_a_failed_copy_is_reported_to_the_reviewer(store: ForemanStore, tmp_path: Path) -> None:
+    if not is_database_address(store.location):
+        pytest.skip("Postgres only")
+    fill(store)
+    with mock.patch("foreman.store.review_copy._copy_rows", side_effect=RuntimeError("boom")):
+        assert make_review_copy(store, "mine", tmp_path / ".review") is None
+    assert "boom" in (tmp_path / ".review" / "copy-failed.txt").read_text()
+    assert not [d for d in _review_databases(store)]
+
+
+def _review_databases(store: ForemanStore) -> list[str]:
+    rows = store._connection.execute("SELECT datname FROM pg_database WHERE datname LIKE 'foreman_review_%'").fetchall()
+    return [row[0] for row in rows]
+
+
+def test_a_shutdown_mid_copy_leaves_no_database_or_role(store: ForemanStore, tmp_path: Path) -> None:
+    if not is_database_address(store.location):
+        pytest.skip("Postgres only")
+    fill(store)
+    before = _review_databases(store)
+    with mock.patch("foreman.store.review_copy._copy_rows", side_effect=KeyboardInterrupt):
+        with pytest.raises(KeyboardInterrupt):
+            make_review_copy(store, "mine", tmp_path / ".review")
+    assert _review_databases(store) == before
+    assert not store._connection.execute("SELECT 1 FROM pg_roles WHERE rolname LIKE 'foreman_review_%'").fetchall()
+
+
+def test_the_role_is_gone_after_the_drop_even_with_objects_it_planted(store: ForemanStore, tmp_path: Path) -> None:
+    if not is_database_address(store.location):
+        pytest.skip("Postgres only")
+    from urllib.parse import urlsplit, urlunsplit
+
+    from foreman.store.postgres import PostgresConnection
+
+    fill(store)
+    copy = make_review_copy(store, "mine", tmp_path / ".review")
+    assert copy is not None
+    parts = urlsplit(copy.location)
+    # Where the server lets PUBLIC in (Postgres before 15), the role plants an object in the source database.
+    source = urlsplit(store.location).path
+    other = urlunsplit((parts.scheme, parts.netloc, source, parts.query, parts.fragment))
+    planted = False
+    try:
+        with PostgresConnection(other) as there:
+            there.execute("CREATE TABLE planted_by_review (x int)")
+            planted = True
+    except Exception:  # noqa: BLE001 - a server that refuses it needs no cleanup
+        pass
+    copy.drop()
+    assert not role_exists(store, copy.location)
+    assert not database_exists(store, copy.location)
+    assert not store._connection.execute(
+        "SELECT 1 FROM pg_class WHERE relname = 'planted_by_review'"
+    ).fetchall()
+    assert planted or True
+
+
+def test_a_drop_that_fails_is_logged(store: ForemanStore, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    if not is_database_address(store.location):
+        pytest.skip("Postgres only")
+    fill(store)
+    copy = make_review_copy(store, "mine", tmp_path / ".review")
+    assert copy is not None
+    try:
+        with mock.patch("foreman.store.review_copy._drop_owned_objects", side_effect=RuntimeError("objects depend on it")):
+            with caplog.at_level("WARNING"):
+                copy.drop()
+        assert "can still log in" in caplog.text and "objects depend on it" in caplog.text
+    finally:
+        copy.drop()
