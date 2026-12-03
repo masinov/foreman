@@ -1,19 +1,23 @@
 """The Postgres container an agent's steps test against (the owner's decision, 2026-12-03).
 
-These start a real container, so they run where a container runtime and the
-image are present (a developer's machine) and are skipped otherwise: never in CI,
-whose Postgres is a service of its own. The review sandbox case also needs
-``bwrap``. Each uses a container and a state directory of its own, never the
-operator's.
+These start real containers, so they run where a container runtime and the image
+are present (a developer's machine) and are skipped otherwise: never in CI, whose
+Postgres is a service of its own. The sandbox case also needs ``bwrap``. Each uses
+a state directory of its own, never the operator's.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
-import uuid
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -21,8 +25,10 @@ from foreman.store.postgres_container import (
     IMAGE,
     PostgresContainer,
     PostgresContainerError,
+    container_name_for,
     container_runtime,
     default_state_dir,
+    sweep_stale,
 )
 
 
@@ -45,15 +51,21 @@ needs_a_container = pytest.mark.skipif(
 )
 
 
-@pytest.fixture(scope="module")
-def container(tmp_path_factory):
-    state = tmp_path_factory.mktemp("pg-state")
-    made = PostgresContainer(
-        state_dir=state, name=f"foreman-test-postgres-{uuid.uuid4().hex[:8]}", runtime=RUNTIME
-    )
+@pytest.fixture
+def base():
+    """A short directory: a socket's path is limited to 107 bytes, which pytest's own exceed."""
+
+    short = Path(tempfile.mkdtemp(prefix="fs-"))
+    yield short
+    shutil.rmtree(short, ignore_errors=True)
+
+
+@pytest.fixture
+def private(base):
+    made = PostgresContainer.private(base=base, runtime=RUNTIME)
     made.ensure_running()
     yield made
-    made.stop(forget_socket=True)
+    made.release()
 
 
 def test_the_state_directory_is_the_operators_own_and_the_runtime_is_found(monkeypatch, tmp_path) -> None:
@@ -65,90 +77,200 @@ def test_the_state_directory_is_the_operators_own_and_the_runtime_is_found(monke
         container_runtime(lambda name: None)
 
 
-def test_the_address_is_a_unix_socket_and_the_superusers_has_no_password(tmp_path) -> None:
+def test_a_container_is_named_from_its_state_directory_so_two_homes_do_not_meet(tmp_path) -> None:
+    """A fixed name would find another user's container running and wait for a socket that is not there."""
+
+    one, other = tmp_path / "one", tmp_path / "other"
+    assert container_name_for(one) == container_name_for(one / ".." / "one")
+    assert container_name_for(one) != container_name_for(other)
+    assert PostgresContainer(state_dir=one).name == container_name_for(one)
+
+
+def test_the_address_is_a_unix_socket_and_a_path_too_long_for_one_is_said(tmp_path) -> None:
     pg = PostgresContainer(state_dir=tmp_path / "state", runtime="docker")
-    assert pg.admin_address == f"postgresql://postgres@/postgres?host={tmp_path}/state/socket"
     login = pg.address_of("someone", "mine", "p@ss/word")
-    assert login.startswith("postgresql://someone:p%40ss%2Fword@/mine?host=")
+    assert login == f"postgresql://someone:p%40ss%2Fword@/mine?host={tmp_path}/state/socket"
+    long = PostgresContainer(state_dir=tmp_path / ("d" * 120), runtime="docker")
+    with pytest.raises(PostgresContainerError, match="107 at most.*XDG_STATE_HOME"):
+        long.ensure_running()
 
 
 @needs_a_container
-def test_it_is_started_once_and_found_running_after(container: PostgresContainer) -> None:
-    import psycopg
-
-    assert container._state() == "running"
-    container.ensure_running()
-    with psycopg.connect(container.admin_address) as connection:
+def test_a_private_container_has_no_network_and_a_collation_by_bytes(private: PostgresContainer) -> None:
+    with private.admin_connection() as connection:
         row = connection.execute(
             "SELECT datcollate, datctype FROM pg_database WHERE datname = 'postgres'"
         ).fetchone()
     assert tuple(row) == ("C", "C"), "byte-order collation, as the store requires"
-    assert not (container.state_dir.stat().st_mode & 0o077), "only the operator reaches the socket"
+    assert not (private.state_dir.stat().st_mode & 0o077), "only the operator reaches the socket"
+    assert subprocess.run(
+        [RUNTIME, "port", private.name], capture_output=True, text=True, stdin=subprocess.DEVNULL
+    ).stdout.strip() == ""
+    reach = private._docker("exec", private.name, "wget", "-T", "2", "-qO-", "http://1.1.1.1", check=False)
+    assert reach.returncode != 0 and "unreachable" in (reach.stderr + reach.stdout).lower()
 
 
 @needs_a_container
-def test_it_has_no_network_listener(container: PostgresContainer) -> None:
-    ports = subprocess.run(
-        [container.runtime, "port", container.name], capture_output=True, text=True,
-        stdin=subprocess.DEVNULL,
-    )
-    assert ports.stdout.strip() == ""
-    listening = subprocess.run(
-        [container.runtime, "exec", container.name, "sh", "-c", "netstat -ltn 2>/dev/null | grep -c LISTEN"],
-        capture_output=True, text=True, stdin=subprocess.DEVNULL,
-    )
-    assert listening.stdout.strip() in ("0", "")
-
-
-@needs_a_container
-def test_a_login_makes_databases_and_a_database_refuses_every_other_role(container: PostgresContainer) -> None:
+def test_nobody_but_foreman_is_the_superuser_and_there_is_no_trust(private: PostgresContainer) -> None:
     import psycopg
 
-    step = container.create_login("a step", create_databases=True)
-    copy = container.create_database("a copy")
-    try:
-        # The step's role does what the Postgres cases do: a database of its own from template0.
-        with psycopg.connect(step.address, autocommit=True) as connection:
-            connection.execute(
-                "CREATE DATABASE made_by_step TEMPLATE template0 ENCODING 'UTF8' "
-                "LC_COLLATE 'C' LC_CTYPE 'C'"
-            )
-        # It reaches nothing else: the copy refuses it, and a role without its password.
-        with pytest.raises(psycopg.OperationalError, match="CONNECT"):
-            psycopg.connect(step.address.replace("/postgres?", f"/{copy.database}?"))
+    for password in (None, "", "guess", "foreman", "postgres"):
         with pytest.raises(psycopg.OperationalError):
-            psycopg.connect(copy.address.split(":")[0] + f"://{copy.role}@/{copy.database}?host={container.socket_dir}")
-        with psycopg.connect(copy.address) as connection:
-            assert connection.execute("SELECT current_user").fetchone()[0] == copy.role
-    finally:
-        container.drop(step)
-        container.drop(copy)
-    with psycopg.connect(container.admin_address) as connection:
-        left = connection.execute(
-            "SELECT count(*) FROM pg_database WHERE datname IN ('made_by_step', %s)", (copy.database,)
-        ).fetchone()[0]
-        roles = connection.execute(
-            "SELECT count(*) FROM pg_roles WHERE rolname IN (%s, %s)", (step.role, copy.role)
-        ).fetchone()[0]
-    assert (left, roles) == (0, 0), "dropping a login takes its databases and the role"
+            psycopg.connect(private.address_of("postgres", "postgres", password), connect_timeout=3)
+    step = private.create_login("a step", create_databases=True)
+    # Not by naming a role without its password either.
+    with pytest.raises(psycopg.OperationalError):
+        psycopg.connect(private.address_of(step.role, step.database), connect_timeout=3)
+    with psycopg.connect(step.address, autocommit=True) as connection:
+        assert connection.execute(
+            "SELECT usesuper FROM pg_user WHERE usename = current_user"
+        ).fetchone()[0] is False
+        for statement in (
+            "COPY (SELECT 1) TO PROGRAM 'id'",
+            "SELECT pg_read_file('/etc/passwd')",
+            "CREATE ROLE other LOGIN",
+            "ALTER ROLE postgres PASSWORD 'mine'",
+            "CREATE EXTENSION plpythonu",
+        ):
+            with pytest.raises(psycopg.Error):
+                connection.execute(statement)
 
 
 @needs_a_container
-def test_a_stopped_container_is_started_again(container: PostgresContainer) -> None:
-    subprocess.run([container.runtime, "stop", container.name], capture_output=True, stdin=subprocess.DEVNULL)
-    assert container._state() == "stopped"
-    container.ensure_running()
-    assert container._state() == "running"
+def test_a_login_owns_a_database_of_its_own_makes_databases_and_reaches_no_other(private: PostgresContainer) -> None:
+    import psycopg
+
+    step = private.create_login("a step", create_databases=True)
+    copy = private.create_database("a copy")
+    with psycopg.connect(step.address, autocommit=True) as connection:
+        # What the Postgres cases do: a database each, from template0.
+        connection.execute(
+            "CREATE DATABASE made_by_step TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'"
+        )
+        connection.execute("CREATE TABLE mine (a int)")
+    for other in ("postgres", "template1", copy.database):
+        with pytest.raises(psycopg.OperationalError, match="CONNECT"):
+            psycopg.connect(step.address.replace(f"/{step.database}?", f"/{other}?"), connect_timeout=3)
+    with psycopg.connect(copy.address) as connection:
+        assert connection.execute("SELECT current_user").fetchone()[0] == copy.role
+        with pytest.raises(psycopg.Error):
+            connection.execute("CREATE DATABASE nope")
+
+
+@needs_a_container
+def test_dropping_a_login_takes_its_databases_and_a_role_that_cannot_be_dropped_is_said(private: PostgresContainer) -> None:
+    import psycopg
+
+    step = private.create_login("a step", create_databases=True)
+    with psycopg.connect(step.address, autocommit=True) as connection:
+        connection.execute("CREATE DATABASE made TEMPLATE template0")
+        connection.execute("CREATE TABLE mine (a int)")
+    private.drop(step)
+    with private.admin_connection() as connection:
+        left = connection.execute(
+            "SELECT (SELECT count(*) FROM pg_database WHERE datname IN ('made', %s)), "
+            "(SELECT count(*) FROM pg_roles WHERE rolname = %s)", (step.database, step.role),
+        ).fetchone()
+    assert tuple(left) == (0, 0)
+    private.drop(step)  # twice is safe
+    # An object in a database it does not own makes DROP ROLE fail: that is raised, not swallowed.
+    held = private.create_login("held", create_databases=True)
+    with private.admin_connection() as connection:
+        connection.execute(f'GRANT CONNECT ON DATABASE postgres TO "{held.role}"')
+        connection.execute(f'ALTER DATABASE postgres OWNER TO "{held.role}"')
+    with pytest.raises(PostgresContainerError, match="could not be dropped"):
+        private.drop(held)
+
+
+@needs_a_container
+def test_what_a_dead_engine_left_is_swept(private: PostgresContainer) -> None:
+    left = private.create_login("left behind")
+    assert private.sweep() == 1
+    with private.admin_connection() as connection:
+        assert connection.execute("SELECT count(*) FROM pg_roles WHERE rolname = %s", (left.role,)).fetchone()[0] == 0
+    # A stopped container's leftovers go when it is started again.
+    again = private.create_login("again")
+    private._docker("stop", private.name)
+    private.ensure_running()
+    with private.admin_connection() as connection:
+        assert connection.execute("SELECT count(*) FROM pg_roles WHERE rolname = %s", (again.role,)).fetchone()[0] == 0
+
+
+@needs_a_container
+def test_the_container_of_a_process_that_died_is_removed_by_the_next(base) -> None:
+    live = PostgresContainer.private(base=base, runtime=RUNTIME)
+    dead = PostgresContainer.private(base=base, runtime=RUNTIME)
+    live.ensure_running()
+    dead.ensure_running()
+    try:
+        dead._alive.close()  # what the end of its process does
+        dead._alive = None
+        assert sweep_stale(base, runtime=RUNTIME) == 1
+        assert dead._state() == "missing" and not dead.state_dir.exists()
+        assert live._state() == "running", "one in use is left alone"
+    finally:
+        live.release()
+        dead.release()
+
+
+class _Dashboard(BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"the dashboard")
+
+    def log_message(self, *args):  # noqa: D401
+        return
+
+
+def _lan_address() -> str:
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("10.255.255.255", 1))
+        return probe.getsockname()[0]
+    finally:
+        probe.close()
+
+
+_PROBE = r'''
+import json, os, socket
+import psycopg
+out = {}
+def attempt(name, action):
+    try:
+        out[name] = ["ok", action()]
+    except Exception as exc:
+        out[name] = ["refused", type(exc).__name__ + ": " + str(exc).splitlines()[0][:80]]
+url = os.environ["FOREMAN_TEST_POSTGRES_URL"]
+def own():
+    with psycopg.connect(url, autocommit=True, connect_timeout=3) as c:
+        c.execute("CREATE DATABASE from_the_sandbox TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'")
+        return c.execute("SELECT 42").fetchone()[0]
+attempt("own", own)
+base, query = url.split("@/")[0], url.split("?", 1)[1]
+for who in ("postgres", "postgres:guess"):
+    attempt("superuser " + who, lambda who=who: psycopg.connect(f"postgresql://{who}@/postgres?{query}", connect_timeout=3).close())
+for database in ("postgres", "template1"):
+    attempt("database " + database, lambda database=database: psycopg.connect(url.replace(url.split("@/")[1].split("?")[0], database), connect_timeout=3).close())
+attempt("the other step's socket", lambda: psycopg.connect(os.environ["OTHER_STEP_URL"], connect_timeout=3).close())
+attempt("the password file", lambda: open(os.environ["PASSWORD_FILE"]).read())
+def web():
+    s = socket.create_connection((os.environ["DASHBOARD_HOST"], int(os.environ["DASHBOARD_PORT"])), timeout=2)
+    s.close()
+attempt("the dashboard", web)
+print(json.dumps(out))
+'''
 
 
 @needs_a_container
 @pytest.mark.skipif(shutil.which("bwrap") is None, reason="no bwrap (never in CI)")
-def test_a_process_with_no_network_of_its_own_reaches_the_postgres_through_the_address_a_step_is_given(
-    container: PostgresContainer, tmp_path
-) -> None:
-    """A review's commands run under ``bwrap --unshare-net``: 127.0.0.1 is their own loopback.
+def test_a_step_in_the_real_sandbox_reaches_its_own_postgres_and_nothing_else(tmp_path) -> None:
+    """The sandbox's own binds (``claude_settings``), no network, and the address a step is given.
 
-    The step's address is a unix socket in a directory they can read, so they connect.
+    The step connects and makes databases; it is not the superuser, reaches no other database
+    of the server, does not see the superuser's password file, cannot reach another step's
+    socket, and nothing outside is reachable, from it or from the container (the dashboard
+    stands in as a service on the machine's own address).
     """
 
     from foreman.data import ROLES_DIR
@@ -156,6 +278,7 @@ def test_a_process_with_no_network_of_its_own_reaches_the_postgres_through_the_a
     from foreman.domain.models import Project, Task
     from foreman.engine.agent_step import AgentStepRunner
     from foreman.runner.base import AgentEvent
+    from foreman.runner.sandbox import claude_settings
     from test_sandbox import git
 
     repo = tmp_path / "repo"
@@ -168,53 +291,81 @@ def test_a_process_with_no_network_of_its_own_reaches_the_postgres_through_the_a
     git(repo, "add", ".")
     git(repo, "commit", "-m", "init")
     git(repo, "branch", "feat/x")
-    outcome: dict[str, object] = {}
-    probe = (
-        "import os, psycopg\n"
-        "with psycopg.connect(os.environ['FOREMAN_TEST_POSTGRES_URL'], autocommit=True) as c:\n"
-        "    c.execute(\"CREATE DATABASE from_the_sandbox TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'\")\n"
-        "    print(c.execute('SELECT 42').fetchone()[0])\n"
-    )
+
+    server = HTTPServer(("0.0.0.0", 0), _Dashboard)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    lan = _lan_address()
+    # Short: a socket's path is limited to 107 bytes, which pytest's own directories exceed.
+    shorter = Path(tempfile.mkdtemp(prefix="fs-"))
+    other = PostgresContainer.private(base=shorter / "o", runtime=RUNTIME)
+    other.ensure_running()
+    other_login = other.create_login("another step", create_databases=True)
+    mine = PostgresContainer.private(base=shorter / "m", runtime=RUNTIME)
+    seen: dict[str, object] = {}
 
     class Runner:
         def run(self, config):
             yield AgentEvent("agent.session", {"session_id": "s"})
-            # What the sandbox does to a command: no network, the filesystem read-only.
-            tcp = subprocess.run(
-                ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-                 "--unshare-user", "--unshare-net", sys.executable, "-c",
-                 "import psycopg; psycopg.connect('postgresql://postgres@127.0.0.1:5432/postgres', connect_timeout=2)"],
-                capture_output=True, text=True, env={**os.environ, **config.env}, stdin=subprocess.DEVNULL,
+            settings = claude_settings(config.sandbox)["sandbox"]
+            assert settings["network"].get("allowAllUnixSockets") is True
+            assert settings["network"]["allowedDomains"] == [], "no host is opened for the database"
+            # What the sandbox does to a command: what is denied is empty, the allowed paths come
+            # back, nothing of the network, and the program's own files are readable.
+            args = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+                    "--unshare-user", "--unshare-net"]
+            for root in settings["filesystem"]["denyRead"]:
+                if Path(root).is_dir():
+                    args += ["--tmpfs", root]
+            toolchain = {str(Path(sys.prefix)), str(Path(sys.executable).resolve().parent.parent)}
+            for path in [*settings["filesystem"]["allowRead"], *sorted(toolchain)]:
+                if Path(path).exists():
+                    args += ["--ro-bind", path, path]
+            env = {**os.environ, **config.env, "OTHER_STEP_URL": other_login.address,
+                   "PASSWORD_FILE": str(mine.state_dir / "admin-password"),
+                   "DASHBOARD_HOST": lan, "DASHBOARD_PORT": str(server.server_address[1])}
+            probe = subprocess.run(
+                [*args, sys.executable, "-c", _PROBE], capture_output=True, text=True,
+                env=env, stdin=subprocess.DEVNULL,
             )
-            outcome["tcp_returncode"] = tcp.returncode
-            socket = subprocess.run(
-                ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-                 "--unshare-user", "--unshare-net", sys.executable, "-c", probe],
-                capture_output=True, text=True, env={**os.environ, **config.env}, stdin=subprocess.DEVNULL,
+            seen["probe"] = probe
+            # And from inside the container: the machine's own address is not reachable either.
+            seen["from_container"] = mine._docker(
+                "exec", mine.name, "wget", "-T", "2", "-qO-", f"http://{lan}:{server.server_address[1]}",
+                check=False,
             )
-            outcome["socket"] = (socket.returncode, socket.stdout.strip(), socket.stderr.strip()[-200:])
             yield AgentEvent("agent.completed", {"cost_usd": 0.0, "message": "APPROVE"})
 
     step = AgentStepRunner(
         agent_executor=None, agent_runners={"claude_code": Runner()}, leases=None, records=None,
         runner_sleep=None, utc_now=lambda: None, heartbeat_seconds=0, poll_commands=lambda _id: None,
     )
-    step.postgres_container_factory = lambda: container
+
+    step.postgres_container_factory = lambda: mine
+    step.sweep_stale_postgres = lambda: 0
     project = Project(
         id="p", name="P", repo_path=str(repo), workflow_id="development", default_branch="main",
         settings={"agent_test_postgres": True},
     )
     task = Task(id="t1", sprint_id="s", project_id="p", title="T", task_key="T-1", branch_name="feat/x")
-    step.execute(
-        role=load_roles(ROLES_DIR)["code_reviewer"], project=project, task=task,
-        workflow_step="review", prompt="p", session_id=None, carried_output=None, model="m",
-    )
-    assert outcome["tcp_returncode"] != 0, "127.0.0.1 is the sandbox's own loopback: nothing listens"
-    assert outcome["socket"] == (0, "42", ""), outcome["socket"]
-    import psycopg
-
-    with psycopg.connect(container.admin_address) as connection:
-        left = connection.execute(
-            "SELECT count(*) FROM pg_database WHERE datname = 'from_the_sandbox'"
-        ).fetchone()[0]
-    assert left == 0, "the step's login, and the databases it made, went with the step"
+    try:
+        step.execute(
+            role=load_roles(ROLES_DIR)["code_reviewer"], project=project, task=task,
+            workflow_step="review", prompt="p", session_id=None, carried_output=None, model="m",
+        )
+        probe = seen["probe"]
+        assert probe.returncode == 0, probe.stderr[-400:]
+        result = json.loads(probe.stdout.strip().splitlines()[-1])
+        assert result["own"] == ["ok", 42], result
+        for refused in (
+            "superuser postgres", "superuser postgres:guess", "database postgres", "database template1",
+            "the other step's socket", "the password file", "the dashboard",
+        ):
+            assert result[refused][0] == "refused", (refused, result[refused])
+        assert seen["from_container"].returncode != 0, "the container reaches nothing of the machine's"
+        assert mine._state() == "missing", "the step's container went with the step"
+        assert not mine.state_dir.exists()
+    finally:
+        server.shutdown()
+        other.release()
+        mine.release()
+        shutil.rmtree(shorter, ignore_errors=True)

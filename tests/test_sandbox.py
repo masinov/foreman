@@ -378,7 +378,7 @@ class FakeContainer:
         self.socket_dir = socket_dir
         self.fails = fails
         self.logins: list = []
-        self.dropped: list = []
+        self.released = 0
 
     def ensure_running(self) -> None:
         if self.fails is not None:
@@ -391,8 +391,8 @@ class FakeContainer:
         self.logins.append(login)
         return login
 
-    def drop(self, login) -> None:
-        self.dropped.append(login)
+    def release(self) -> None:
+        self.released += 1
 
 
 class FakeRunner:
@@ -415,6 +415,7 @@ class SandboxedStepTests(SandboxCase):
         step_runner = self._step_runner(runner)
         if container is not None:
             step_runner.postgres_container_factory = lambda: container
+        step_runner.sweep_stale_postgres = lambda: 0
         return step_runner
 
     def _step_runner(self, runner) -> AgentStepRunner:
@@ -515,7 +516,7 @@ class SandboxedStepTests(SandboxCase):
         for config, login in zip((reviewer.configs[0], developer.configs[0]), container.logins):
             self.assertEqual(config.env["FOREMAN_TEST_POSTGRES_URL"], login.address)
             self.assertEqual(config.env["FOREMAN_REQUIRE_POSTGRES"], "1")
-        self.assertEqual(container.dropped, container.logins, "each step's login goes with it")
+        self.assertEqual(container.released, 2, "each step's container goes with it")
         # A review sandbox has no network of its own: the server is a unix socket, readable
         # and creatable, and no host is opened for it (a host matches every port on it).
         policy = reviewer.configs[0].sandbox
@@ -535,7 +536,29 @@ class SandboxedStepTests(SandboxCase):
             task=self.task, workflow_step="review", prompt="p", session_id=None,
             carried_output=None, model="m",
         )
-        self.assertEqual(container.dropped, container.logins)
+        self.assertEqual(container.released, 1)
+
+    def test_a_codex_step_is_not_given_a_postgres_it_cannot_reach_and_is_told_so(self) -> None:
+        """Codex's sandbox refuses the unix socket: no container, no REQUIRE, and the prompt says so."""
+
+        from dataclasses import replace
+
+        container = FakeContainer(self.repo.parent / "pg-socket")
+        runner = FakeRunner(lambda config: None)
+        role = load_roles(ROLES_DIR)["code_reviewer"]
+        role = replace(role, agent=replace(role.agent, backend="codex"))
+        step_runner = self.step_runner(runner, container)
+        step_runner.agent_runners = {"codex": runner}
+        step_runner.execute(
+            role=role, project=self.project(agent_test_postgres=True), task=self.task,
+            workflow_step="review", prompt="Review it.", session_id=None, carried_output=None, model="m",
+        )
+        config = runner.configs[0]
+        self.assertNotIn("FOREMAN_TEST_POSTGRES_URL", config.env)
+        self.assertNotIn("FOREMAN_REQUIRE_POSTGRES", config.env)
+        self.assertIn("Do not report them as passed", config.prompt)
+        self.assertTrue(config.prompt.startswith("Review it."))
+        self.assertEqual((container.logins, container.released), ([], 0))
 
     def test_a_project_that_does_not_ask_gives_its_steps_none(self) -> None:
         container = FakeContainer(self.repo.parent / "pg-socket")

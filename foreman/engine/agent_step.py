@@ -27,7 +27,7 @@ from ..definitions.roles import COMMAND_TOOLS, RoleDefinition
 from ..runner import AgentRunConfig, PreflightError, run_with_retry
 from ..domain.sandbox import SandboxPolicy
 from ..domain.settings import REQUIRE_POSTGRES_ENV, TEST_POSTGRES_URL_ENV, without_database_env
-from ..store.postgres_container import ContainerLogin, PostgresContainer, PostgresContainerError
+from ..store.postgres_container import ContainerLogin, PostgresContainer, PostgresContainerError, sweep_stale
 from ..store.review_copy import ReviewCopy, make_review_copy
 from ..runner.base import AgentRunner as NativeAgentRunner
 from ..runner.env import passthrough_env, resolve_env
@@ -62,6 +62,15 @@ _STEP_POSTGRES: contextvars.ContextVar[tuple[ContainerLogin, Path] | None] = con
 )
 
 
+#: Said to a Codex step of a project that gives its steps a Postgres.
+CODEX_POSTGRES_NOTE = (
+    "Postgres: this project gives its steps a Postgres container to test against, but this step "
+    "runs under Codex's sandbox, which cannot reach it (it refuses the unix socket the server is "
+    "reached through), so FOREMAN_TEST_POSTGRES_URL is not set here and the Postgres test cases "
+    "are skipped. Do not report them as passed: say in your report that they were not run."
+)
+
+
 class _NoTestPostgres(Exception):
     """A project that gives its steps a Postgres could not be given one."""
 
@@ -70,7 +79,9 @@ class AgentStepRunner:
     """Executes agent steps for one engine."""
 
     #: Makes the container a project's steps test against; replaced in tests.
-    postgres_container_factory: Callable[[], PostgresContainer] = staticmethod(PostgresContainer)
+    postgres_container_factory: Callable[[], PostgresContainer] = staticmethod(PostgresContainer.private)
+    #: Removes the containers of steps whose engine died; replaced in tests.
+    sweep_stale_postgres: Callable[[], int] = staticmethod(sweep_stale)
 
     def __init__(
         self,
@@ -201,7 +212,11 @@ class AgentStepRunner:
         fallback_prompt: str | None = None,
     ) -> AgentExecutionResult:
         try:
-            with self._test_postgres(project, task, workflow_step):
+            if self._postgres_cannot_reach(project, role):
+                prompt = f"{prompt}\n\n{CODEX_POSTGRES_NOTE}"
+                if fallback_prompt is not None:
+                    fallback_prompt = f"{fallback_prompt}\n\n{CODEX_POSTGRES_NOTE}"
+            with self._test_postgres(project, task, workflow_step, role):
                 return self._dispatch(
                     role=role, project=project, task=task, workflow_step=workflow_step,
                     prompt=prompt, session_id=session_id, carried_output=carried_output,
@@ -240,26 +255,45 @@ class AgentStepRunner:
                 ),
             )
 
-    @contextmanager
-    def _test_postgres(self, project: Project, task: Task, workflow_step: str):
-        """Give the step a login in the project's Postgres container, and take it back when it ends.
+    @staticmethod
+    def _postgres_cannot_reach(project: Project, role: RoleDefinition) -> bool:
+        """Whether the project gives its steps a Postgres that this step's backend cannot reach.
 
-        Only for a project that asks (``agent_test_postgres``). The container is
-        Foreman's own (``store/postgres_container.py``), never a server named in
-        the configuration, so it cannot be the database Foreman runs on. A step
-        that was to have one and cannot is refused rather than run without: its
-        Postgres cases would be skipped, and a review would approve what it did
-        not run.
+        Codex's sandbox refuses a process the unix socket the container is
+        reached through (its seccomp filter allows no ``connect`` to one in
+        workspace-write mode, checked on 2026-12-03), and has no network.
         """
 
-        if not resolve_project_settings(project).agent_test_postgres:
+        return resolve_project_settings(project).agent_test_postgres and role.agent.backend == "codex"
+
+    @contextmanager
+    def _test_postgres(self, project: Project, task: Task, workflow_step: str, role: RoleDefinition):
+        """Give the step a Postgres container of its own, and remove it when the step ends.
+
+        Only for a project that asks (``agent_test_postgres``), and a step whose
+        backend can reach it (not Codex: ``CODEX_POSTGRES_NOTE`` tells that step
+        so, and it is not given ``FOREMAN_REQUIRE_POSTGRES``, which every Postgres
+        case would then fail on). The container is Foreman's own
+        (``store/postgres_container.py``), never a server named in the
+        configuration, so it cannot be the database Foreman runs on, and it is the
+        step's alone: nothing else is in it to reach. A step that was to have one
+        and cannot is refused rather than run without: its Postgres cases would be
+        skipped, and a review would approve what it did not run.
+        """
+
+        if not resolve_project_settings(project).agent_test_postgres or self._postgres_cannot_reach(project, role):
             yield
             return
-        container = self.postgres_container_factory()
+        container = None
         try:
+            # One an engine that died left behind goes first.
+            self.sweep_stale_postgres()
+            container = self.postgres_container_factory()
             container.ensure_running()
             login = container.create_login(f"{task.id}-{workflow_step}", create_databases=True)
         except PostgresContainerError as exc:
+            if container is not None:
+                container.release()
             raise _NoTestPostgres(
                 f"This project gives its steps a Postgres to test against "
                 f"(agent_test_postgres) and it could not be made: {exc}"
@@ -269,10 +303,7 @@ class AgentStepRunner:
             yield
         finally:
             _STEP_POSTGRES.reset(token)
-            try:
-                container.drop(login)
-            except Exception:  # noqa: BLE001 - the step's own result matters more
-                pass
+            container.release()
 
     def _dispatch(
         self,
