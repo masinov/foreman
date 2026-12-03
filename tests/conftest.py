@@ -105,6 +105,18 @@ def no_asyncio_loop_is_left_running(request: pytest.FixtureRequest):
     pytest.fail(f"this test left an asyncio loop running on its worker: {loop!r}", pytrace=False)
 
 
+@pytest.fixture(autouse=True)
+def shared_postgres_pools_are_closed():
+    """A dashboard's shared pool is a process's: a test that made one closes it, or its connections pile up."""
+
+    yield
+    import sys
+
+    module = sys.modules.get("foreman.store.postgres")
+    if module is not None and module._SHARED_POOLS:
+        module.close_shared_pools()
+
+
 # --- The store on both engines (ADR-0047 §2, docs/guide/moving-the-store-to-postgres.md) ---
 
 import postgres_support as _postgres_support  # noqa: E402
