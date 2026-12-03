@@ -31,7 +31,17 @@ function Steps({ rows }) {
       columns={[
         { key: "step", header: "Step", render: (row) => row.label },
         { key: "by", header: "Done by", render: (row) => row.doneBy },
-        { key: "how", header: "How", render: (row) => <How how={row.how} /> },
+        { key: "how", header: "How", render: (row) => (
+            <>
+              <How how={row.how} />
+              {row.limits.map((line) => (
+                <p key={line} className="workflow__line">
+                  {line}
+                </p>
+              ))}
+            </>
+          ),
+        },
         {
           key: "moves",
           header: "Moves on when",

@@ -219,6 +219,14 @@ function doneBy(step, rolesById, decidedBy) {
   return "Foreman";
 }
 
+/** What a step's own settings say, in words: that it freezes what it commits, and how many visits it may have. */
+export function stepLimits(step) {
+  return [
+    step.freeze ? "Freezes the files it commits" : null,
+    step.max_visits != null ? `At most ${step.max_visits} ${step.max_visits === 1 ? "visit" : "visits"}` : null,
+  ].filter(Boolean);
+}
+
 /** How a step is done, as `{ text, model }`. */
 function how(step, rolesById, { defaultBranch }) {
   if (!isBuiltin(step.role)) {
@@ -277,6 +285,7 @@ export function stepRows(workflow, { decidedBy = {}, defaultBranch = "" } = {}) 
       label: stepLabel(step.id),
       doneBy: doneBy(step, rolesById, decidedBy),
       how: how(step, rolesById, { defaultBranch }),
+      limits: stepLimits(step),
       movesOn,
       final: outgoing.length === 0,
       otherwise,

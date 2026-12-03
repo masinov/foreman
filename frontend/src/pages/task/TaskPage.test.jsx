@@ -1403,6 +1403,45 @@ describe("Overrides for this task", () => {
     });
   });
 
+  it("offers in Start on only the models its roles list, not one the project merely knows", async () => {
+    const routes = taskRoutes({ task: taskDetail() });
+    const defs = routes["GET /api/v1/projects/foreman/definitions"];
+    // The project knows three models; the developer lists two of them.
+    routes["GET /api/v1/projects/foreman/definitions"] = {
+      ...defs,
+      vocabulary: { ...defs.vocabulary, models: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"] },
+      roles: defs.roles.map((role) =>
+        role.id === "developer" ? { ...role, models: ["claude-sonnet-5-5", "claude-opus-5-5"] } : role,
+      ),
+    };
+    const { section } = await overrides(taskDetail(), routes);
+    const start = await within(section).findByLabelText("Start on");
+    expect(within(start).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "The first model of each role",
+      "claude-sonnet-5-5",
+      "claude-opus-5-5",
+    ]);
+    expect(within(start).queryByRole("option", { name: "claude-haiku-5-5" })).toBeNull();
+  });
+
+  it("says under each row where the setting it overrides lives", async () => {
+    const routes = taskRoutes({ task: taskDetail() });
+    const workflow = routes["GET /api/v1/projects/foreman/workflow"];
+    routes["GET /api/v1/projects/foreman/workflow"] = {
+      ...workflow,
+      roles: [
+        { id: "developer", name: "Developer", model: "claude-sonnet-5-5", model_ladder: [] },
+        { id: "code_reviewer", name: "Code Reviewer", model: "", model_ladder: [] },
+      ],
+    };
+    const { section } = await overrides(taskDetail(), routes);
+    const hint = (label) => document.getElementById(within(section).getByLabelText(label).getAttribute("aria-describedby"));
+    expect(hint("Who decides merge approval")).toHaveTextContent("Overrides Project settings › General › Who decides.");
+    expect(hint("Model for develop")).toHaveTextContent("Overrides Settings › Roles › Developer › Models.");
+    // A role that names no model runs on the project's default.
+    expect(hint("Model for review")).toHaveTextContent("Overrides Project settings › General › Models (the default model).");
+  });
+
   it("shows the model a task starts on, and takes it away", async () => {
     const task = taskDetail({ executor_overrides: { ladder_start: "claude-opus-5-5" } });
     const { section, fetchImpl } = await overrides(task);

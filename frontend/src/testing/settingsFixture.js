@@ -156,8 +156,8 @@ export const PLANNED = {
   source_path: "/srv/foreman/foreman/data/workflows/development_planned.toml",
   steps: [
     { id: "route", role: "_builtin:route", policy: null },
-    { id: "plan", role: "planner", policy: null },
-    { id: "develop", role: "developer", policy: null },
+    { id: "plan", role: "planner", policy: null, freeze: true, max_visits: 3 },
+    { id: "develop", role: "developer", policy: null, freeze: false, max_visits: null },
     { id: "test", role: "_builtin:run_tests", policy: null },
     { id: "done", role: "_builtin:mark_done", policy: null },
   ],

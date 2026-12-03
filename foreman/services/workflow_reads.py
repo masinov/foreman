@@ -118,7 +118,13 @@ def describe_workflow(
         "methodology": workflow.methodology,
         "source_path": str(workflow.source_path),
         "steps": [
-            {"id": step.id, "role": step.role, "policy": step.policy}
+            {
+                "id": step.id,
+                "role": step.role,
+                "policy": step.policy,
+                "freeze": step.freeze,
+                "max_visits": step.max_visits,
+            }
             for step in workflow.steps
         ],
         "transitions": [

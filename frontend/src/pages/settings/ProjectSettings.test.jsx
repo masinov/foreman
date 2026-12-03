@@ -6,6 +6,7 @@ import {
   COPIES_URL,
   copy,
   LIGHT,
+  PLANNED,
   PRUNE_URL,
   SAVE_URL,
   settingsPayload,
@@ -394,6 +395,26 @@ describe("Workflow tab", () => {
       ],
       ["Done", "Foreman", "marks the task done", "The last step", ""],
     ]);
+  });
+
+  it("says in words that a step freezes what it commits and how many visits it may have", async () => {
+    await renderWorkflow(settingsRoutes({ workflow: PLANNED, workflows: [PLANNED] }));
+    const table = screen.getByRole("table", { name: "Steps of the workflow" });
+    const plan = within(table).getByRole("row", { name: /^Plan/ });
+    expect(plan).toHaveTextContent("Freezes the files it commits");
+    expect(plan).toHaveTextContent("At most 3 visits");
+    // A step with neither says nothing of them.
+    const develop = within(table).getByRole("row", { name: /^Develop/ });
+    expect(develop).not.toHaveTextContent(/Freezes|visit/);
+    expect(within(table).getByRole("row", { name: /^Test/ })).not.toHaveTextContent(/Freezes|visit/);
+  });
+
+  it("says a single visit in the singular", async () => {
+    const once = { ...PLANNED, steps: PLANNED.steps.map((step) => (step.id === "develop" ? { ...step, max_visits: 1 } : step)) };
+    await renderWorkflow(settingsRoutes({ workflow: once, workflows: [once] }));
+    const table = screen.getByRole("table", { name: "Steps of the workflow" });
+    expect(within(table).getByRole("row", { name: /^Develop/ })).toHaveTextContent("At most 1 visit");
+    expect(within(table).getByRole("row", { name: /^Develop/ })).not.toHaveTextContent("visits");
   });
 
   it("names a user at a gate that the project's Who decides setting gives to a user", async () => {
