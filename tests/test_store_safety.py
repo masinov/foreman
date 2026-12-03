@@ -8,6 +8,7 @@ keys, and validated project settings at every write boundary.
 
 from __future__ import annotations
 
+import pytest
 import sqlite3
 import tempfile
 import threading
@@ -18,6 +19,7 @@ from pathlib import Path
 from foreman.services import Services
 from foreman.services.errors import InvalidRequestError
 from foreman.store.migrations import MIGRATIONS
+from foreman.store import INTEGRITY_ERRORS
 from foreman.domain.models import (
     DecisionGate,
     Event,
@@ -128,6 +130,7 @@ def _count(store: ForemanStore, table: str, where: str = "1=1", params: tuple = 
 class ConnectionSafetyTests(unittest.TestCase):
     """The engine, dashboard, and CLI share one file; writes must survive that."""
 
+    @pytest.mark.sqlite_only
     def test_file_store_uses_wal_and_a_real_busy_timeout(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with ForemanStore(Path(tmp) / "safety.db") as store:
@@ -139,12 +142,14 @@ class ConnectionSafetyTests(unittest.TestCase):
         self.assertEqual(int(busy), int(ForemanStore.DEFAULT_BUSY_TIMEOUT_SECONDS * 1000))
         self.assertEqual(int(synchronous), 1)  # NORMAL
 
+    @pytest.mark.sqlite_only
     def test_memory_store_skips_wal(self) -> None:
         with ForemanStore(":memory:") as store:
             store.upgrade()
             journal = store._connection.execute("PRAGMA journal_mode").fetchone()[0]
         self.assertEqual(str(journal).lower(), "memory")
 
+    @pytest.mark.sqlite_only
     def test_hot_writes_retry_while_another_process_holds_the_lock(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "safety.db"
@@ -180,6 +185,7 @@ class ConnectionSafetyTests(unittest.TestCase):
             writer.close()
             blocker.close()
 
+    @pytest.mark.sqlite_only
     def test_writes_that_hold_their_own_transaction_wait_out_a_lock_too(self) -> None:
         """Lease, sprint and project writes used to fail at once on a held lock."""
 
@@ -221,6 +227,7 @@ class ConnectionSafetyTests(unittest.TestCase):
             writer.close()
             blocker.close()
 
+    @pytest.mark.sqlite_only
     def test_hot_write_fails_clearly_when_retries_are_exhausted(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "safety.db"
@@ -336,7 +343,7 @@ class TaskKeySequenceTests(unittest.TestCase):
                 task_key="SP-1",
                 created_at=_OLD,
             )
-            with self.assertRaises(sqlite3.IntegrityError):
+            with self.assertRaises(INTEGRITY_ERRORS):
                 store.save_task(duplicate)
 
     def test_updates_never_reassign_keys(self) -> None:
@@ -451,6 +458,7 @@ class MigrationSafetyTests(unittest.TestCase):
         self.assertEqual(len(statements), 2)
         self.assertTrue(statements[0].endswith("CREATE TABLE x (a);"))
 
+    @pytest.mark.sqlite_only
     def test_failed_migration_is_rolled_back_atomically(self) -> None:
         with ForemanStore(":memory:") as store:
             store.upgrade()
@@ -477,6 +485,7 @@ class MigrationSafetyTests(unittest.TestCase):
             store.upgrade()
             self.assertEqual(store.migrate(), [])
 
+    @pytest.mark.sqlite_only
     def test_legacy_v13_database_upgrades_with_decisions_and_unique_keys(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "legacy.db"

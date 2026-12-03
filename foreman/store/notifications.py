@@ -59,7 +59,7 @@ class NotificationStore(StoreBase):
                     destination.kind,
                     destination.target,
                     _json_dumps(destination.config),
-                    1 if destination.enabled else 0,
+                    bool(destination.enabled),
                     destination.created_at,
                     destination.updated_at,
                 ),
@@ -102,7 +102,7 @@ class NotificationStore(StoreBase):
 
         query = "SELECT * FROM notification_destinations WHERE project_id = ?"
         if not include_disabled:
-            query += " AND enabled = 1"
+            query += " AND enabled"
         query += " ORDER BY created_at ASC, id ASC"
         rows = self._connection.execute(query, (project_id,)).fetchall()
         return [_row_to_notification_destination(row) for row in rows]
@@ -171,12 +171,13 @@ class NotificationStore(StoreBase):
         def _write(connection: sqlite3.Connection) -> int:
             cursor = connection.execute(
                 """
-                INSERT OR IGNORE INTO notification_deliveries (
+                INSERT INTO notification_deliveries (
                     id, project_id, destination_id, task_id, event_id, kind,
                     payload_json, status, attempts, max_attempts,
                     next_attempt_at, last_error, created_at, updated_at,
                     delivered_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, NULL, ?, ?, NULL)
+                ON CONFLICT DO NOTHING
                 """,
                 (
                     delivery.id,

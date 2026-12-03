@@ -6,6 +6,7 @@ merge recorded before collecting existed counts as one.
 
 from __future__ import annotations
 
+import pytest
 import tempfile
 import unittest
 from pathlib import Path
@@ -57,6 +58,7 @@ class OnlyTheFirstMergeWaits(StoreCase):
 
 
 class AMergeBeforeTheUpgrade(unittest.TestCase):
+    @pytest.mark.sqlite_only
     def test_a_database_at_schema_42_with_an_earlier_merge(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = ForemanStore(Path(tmp) / "foreman.db")

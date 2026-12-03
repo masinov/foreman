@@ -156,13 +156,13 @@ class ChangelogTests(unittest.TestCase):
         self.store.save_sprint(sprint)
         out = io.StringIO()
         with redirect_stdout(out):
-            code = main(["changelog", "p", "--db", str(self.store.db_path)])
+            code = main(["changelog", "p", "--db", self.store.location])
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn("Wrote CHANGELOG.md for Weight of evidence", out.getvalue())
         self.assert_folded()
         again = io.StringIO()
         with redirect_stdout(again):
-            self.assertEqual(main(["changelog", "p", "--db", str(self.store.db_path)]), 0)
+            self.assertEqual(main(["changelog", "p", "--db", self.store.location]), 0)
         self.assertIn("nothing written", again.getvalue())
 
     def test_the_command_waits_for_the_active_sprint_to_finish(self) -> None:
@@ -170,7 +170,7 @@ class ChangelogTests(unittest.TestCase):
         self.sprint()
         err = io.StringIO()
         with redirect_stderr(err):
-            code = main(["changelog", "p", "--db", str(self.store.db_path)])
+            code = main(["changelog", "p", "--db", self.store.location])
         self.assertEqual(code, 1)
         self.assertIn("is active", err.getvalue())
         self.assertTrue((self.repo / "changes" / "P-2.md").exists())
@@ -204,7 +204,7 @@ class ChangelogTests(unittest.TestCase):
         self.sprint()
         err = io.StringIO()
         with redirect_stderr(err):
-            code = main(["changelog", "p", "--db", str(self.store.db_path)])
+            code = main(["changelog", "p", "--db", self.store.location])
         self.assertEqual(code, 1)
         self.assertIn("generate_changelog=true", err.getvalue())
         self.assertTrue((self.repo / "changes" / "P-2.md").exists())

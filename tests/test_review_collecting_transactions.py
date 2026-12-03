@@ -90,7 +90,7 @@ class CollectingUnderFailuresAndShutdowns(StoreCase):
         original = Mutations.record_review_collection_failed
 
         def raced(self_, project, task_key, error, **kwargs):
-            with ForemanStore(self_.store.db_path) as other:
+            with ForemanStore(self_.store.location) as other:
                 ReviewFindings(other, RunRecords(other, NotificationDispatcher(other))).retry(
                     project, task_key, Mutations(other, via="cli", actor="ada", role="human"))
             return original(self_, project, task_key, error, **kwargs)
@@ -170,7 +170,7 @@ class AKillAtEverySqlStatement(StoreCase):
         root = str(Path(foreman.__file__).resolve().parent.parent)
         return subprocess.run(
             [sys.executable, "-B", "-c", self.SCRIPT, str(self.db), what, str(stop)],
-            env={**os.environ, "PYTHONPATH": root}, capture_output=True, text=True, check=False,
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(p for p in (root, os.environ.get("PYTHONPATH", "")) if p)}, capture_output=True, text=True, check=False,
         ).returncode
 
     def check(self, what: str, event_type: str, finish) -> None:

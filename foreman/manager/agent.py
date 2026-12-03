@@ -29,7 +29,6 @@ import asyncio
 import json
 import os
 import shutil
-import sqlite3
 import sys
 import time
 from collections.abc import AsyncIterator, Callable
@@ -37,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from .proposals import MANAGER_SESSION_ENV, MANAGER_TURN_ENV, OPERATION_KINDS, Proposals
+from ..store import DATABASE_ERRORS
 from ..store.meta import REPLY_IN_PROGRESS, REPLY_INTERRUPTED
 from ..runner.env import agent_environment
 
@@ -58,7 +58,7 @@ MANAGER_TOOLS: tuple[str, ...] = ("Read", "Grep", "Glob", "Bash", "Write")
 #: CLI (2.1.325) on 2026-11-15: `foreman ...` runs; commands the CLI itself
 #: classes as read-only run inside the repository (`ls`, `cat`, `git
 #: status`); a redirect, a chain with a writing part, a variable prefix,
-#: `env`, `sqlite3`, `python`, `git commit`, a read outside the repository
+#: `env`, a database shell, `python`, `git commit`, a read outside the repository
 #: and a write outside the drafts folder are all refused.
 MANAGER_PERMISSIONS: tuple[str, ...] = (
     "Read",
@@ -682,7 +682,7 @@ async def process_message(
     tool_uses: list[dict[str, Any]] = []
     interrupted = False
     new_session_id = session_id
-    session_env = manager_session_env(project_id, user_turn_id, getattr(store, "db_path", None))
+    session_env = manager_session_env(project_id, user_turn_id, getattr(store, "location", None))
     announced: set[str] = set()
 
     saved_at = 0.0
@@ -698,7 +698,7 @@ async def process_message(
             store.update_meta_turn(
                 reply_turn_id, text=assistant_text, tool_uses=[*tool_uses, REPLY_IN_PROGRESS]
             )
-        except sqlite3.Error:
+        except DATABASE_ERRORS:
             # Only what others see while the reply is written; its end is saved.
             pass
 

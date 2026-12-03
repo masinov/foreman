@@ -132,7 +132,7 @@ class EngineLock:
         self.holder_id = holder_id
         self.duration_seconds = float(duration_seconds)
         self.heartbeat_seconds = max(0.0, float(heartbeat_seconds))
-        self._store_factory = store_factory or (lambda: ForemanStore(store.db_path))
+        self._store_factory = store_factory or (lambda: ForemanStore(store.location))
         self._on_lost = on_lost if on_lost is not None else stop_engine_on_lock_loss
         self._logger = logger if logger is not None else _LOGGER
         self._token: str | None = None

@@ -21,10 +21,24 @@ only what ADR-0047 quotes them on.
   which has `ON CONFLICT … DO NOTHING/UPDATE` but not `RETURNING`. A store
   module never tests which engine it is on.
 - **Rows read the same on both.** On Postgres, times are `timestamptz` and
-  JSON is `jsonb`. While both engines run, psycopg's loaders return them as
-  SQLite does: times as ISO 8601 text in UTC (`datetime.isoformat()`), and
-  JSON as text. So `foreman/store/rows.py` does not change. Booleans are
-  `boolean` and come back as `bool`.
+  JSON is `json`, not `jsonb`: `json` keeps the text as written (key order and
+  spacing), which `jsonb` does not (it reorders an object's keys by length, and
+  a step's visit counts and a project's labels showed in another order). While
+  both engines run, psycopg's loaders return them as SQLite does: times as ISO
+  8601 text in UTC, written as Foreman writes them (`2026-03-30T10:00:00Z`, or
+  with microseconds `…:00.123456Z`; a time written to a database that keeps
+  instants cannot come back in the form it was written in, so code that
+  compares a stored time with another compares instants, `same_instant` in
+  `foreman/domain/models.py`), and JSON as text. So `foreman/store/rows.py`
+  does not change. Booleans are `boolean` and come back as `bool`: a write
+  passes `True`/`False`, and SQL says `TRUE`/`FALSE`, never `1`/`0`. A bare
+  `? IS NULL` has no type on Postgres: a condition on an optional parameter is
+  left out of the SQL when the parameter is `None`.
+- **Text a database cannot hold is replaced, not refused.** SQLite holds any
+  text; Postgres refuses a NUL character and a JSON document with `\u0000` or a
+  lone surrogate (an emoji cut in two). An agent's output can carry them, and a
+  step must not fail for that, so the seam replaces each with U+FFFD before it
+  writes (`clean_parameter` in `postgres.py`).
 - **Text sorts by bytes on both.** A Postgres database for the store is created
   with `LC_COLLATE 'C'`, as SQLite sorts, so a tie broken by `id` orders the
   same rows the same way (a locale's rules ignore punctuation). The test
@@ -80,6 +94,42 @@ only what ADR-0047 quotes them on.
   task's row in opposite orders can deadlock on Postgres, as SQLite's single
   writer never does; Postgres aborts one with an error. No code does so today.
 
+## How task 4 landed (the rest of the store, and the drivers kept in it)
+
+- **The same fragments, in `dialect.py`.** A JSON list of keys or of
+  `(project, key)` pairs as a table (`json_values`, `json_pairs`: one JSON
+  parameter, whatever the count), a path into JSON (`json_path_text`),
+  `json_object`, a case-blind `LIKE` (`like_nocase`: `ILIKE` on Postgres), and a
+  column as text for `LIKE` (`as_text`). The overview's milestone SQL is built
+  from them (`_milestones_sql(dialect)`), with its times compared as instants.
+  No query orders by `rowid`: findings tie-break on the number in their key
+  (`length(finding_key), finding_key`), a task's merges on their event's number
+  (`events.seq`; a merge whose event retention pruned is older than any that has
+  one), the rest by `id`. `INSERT OR REPLACE` and `INSERT OR IGNORE` are
+  `ON CONFLICT`.
+- **The store hands out its location.** `store.db_path` is for showing (on
+  Postgres the password is `***`); `store.location` is what a process started to
+  use the same database is given: the engine lock's and a task lease's
+  heartbeat, a resident engine's `--db`, a manager session's `FOREMAN_DB`.
+  *Known gap, for task 6:* the address, password included, is an argument of
+  the spawned `foreman serve` and shows in `ps`; the server set-up passes it by
+  environment.
+- **Drivers stay in `foreman/store/`.** The CLI and the manager catch
+  `foreman.store.DATABASE_ERRORS`, and a test of a constraint raises
+  `INTEGRITY_ERRORS`; nothing else imports `sqlite3` or `psycopg`. Two rules
+  hold it: a `forbidden` contract in `.importlinter` (Python 3.11 and later) and
+  `DatabaseDriversStayInTheStoreTests` in `tests/test_layers.py`. The one
+  exception is a review's copy of the database in `foreman/engine/agent_step.py`
+  (and `scripts/review_screenshots.py`), which task 5 moves.
+- **The suite runs on both engines.** `FOREMAN_TEST_ENGINE=postgresql` makes a
+  store opened on a path open a Postgres database of its own, named from the
+  path, in the test's process and in every `foreman` command it starts
+  (`tests/pg_redirect/sitecustomize.py`, `tests/postgres_support.py`). A test
+  that works on the SQLite file itself (an old schema migrated up, `PRAGMA`s,
+  WAL, a file's bytes, a discovered `.foreman.db`) carries
+  `@pytest.mark.sqlite_only` and is skipped there. CI runs the whole suite
+  once on each engine.
+
 ## The order of the tasks
 
 1. The store opens a Postgres database: the seam, `dialect.py`, the loaders,
@@ -92,7 +142,7 @@ only what ADR-0047 quotes them on.
 4. Gates, holds, findings, proposals, outcomes, notifications, tokens, the
    manager's records, definitions and the overview on Postgres. The CLI's,
    the engine's and the manager's direct uses of `sqlite3` go through the
-   store.
+   store. (Done: the whole suite runs on both engines.)
 5. A review's copy of the database on Postgres: the snapshot an agent's
    sandbox gets, and `scripts/review_screenshots.py`. Today both are a
    filtered SQLite file (`foreman/engine/agent_step.py`).

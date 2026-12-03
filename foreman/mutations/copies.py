@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import re
 
-from ..domain.models import Event, Project, Sprint, Task
+from ..domain.models import Event, Project, Sprint, Task, same_instant
 from ..repo.git import run_git
 from ..store import ForemanStore
 
@@ -333,7 +333,7 @@ def render_backlog(store: ForemanStore, project: Project) -> str:
 
 def _checkpoint_tag(store: ForemanStore, sprint: Sprint) -> str | None:
     for event in reversed(store.list_sprint_events(sprint.id, event_types=["engine.checkpoint"])):
-        if event.payload.get("completed_at") == sprint.completed_at and event.payload.get("tag"):
+        if same_instant(event.payload.get("completed_at"), sprint.completed_at) and event.payload.get("tag"):
             return str(event.payload["tag"])
     return None
 

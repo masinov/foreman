@@ -2850,7 +2850,7 @@ class DashboardTier2Tests(unittest.TestCase):
 
         self.assertEqual(len(spawner.calls), 1)
         argv, log_path = spawner.calls[0]
-        self.assertEqual(argv[1:], ("serve", project.id, "--db", store.db_path))
+        self.assertEqual(argv[1:], ("serve", project.id, "--db", store.location))
         self.assertTrue(log_path.endswith("/.foreman/serve.log"))
 
         self.assertEqual(store.list_engine_commands(project.id), [])

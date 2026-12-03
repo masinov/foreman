@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 import tempfile
 import unittest
 from pathlib import Path
@@ -146,6 +147,7 @@ class CaughtByReviewAndMigration46Tests(EscapeCase):
         numbers = Services(self.store).outcomes.numbers("p1")["escapes"]
         self.assertEqual(numbers["by_missed_by"]["caught_by_review"], 1)
 
+    @pytest.mark.sqlite_only
     def test_upgrade_from_45_keeps_findings_indexes_and_allows_caught_by_review(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "m45.db"

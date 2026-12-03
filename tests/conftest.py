@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import uuid
 
 import pytest
 
@@ -106,6 +107,7 @@ def no_asyncio_loop_is_left_running(request: pytest.FixtureRequest):
 
 # --- The store on both engines (ADR-0047 §2, docs/guide/moving-the-store-to-postgres.md) ---
 
+import postgres_support as _postgres_support  # noqa: E402
 from postgres_support import SKIP_REASON, _Unreachable, connect_server  # noqa: E402
 
 ENGINES = ("sqlite", "postgresql")
@@ -178,3 +180,55 @@ def store(database: str):
     opened.initialize()
     yield opened
     opened.close()
+
+
+# --- The whole suite on Postgres (FOREMAN_TEST_ENGINE=postgresql) ---------------
+#
+# Most tests make a store from a file path. With ``FOREMAN_TEST_ENGINE=postgresql``
+# a store opened on a path opens a Postgres database of its own instead, one for
+# each distinct path (so two stores on one path share it, as two on one file do),
+# empty until ``initialize()`` as a new file is. The databases are dropped when
+# the worker ends. A test that reads or writes the file itself (``sqlite3``, the
+# file's size, a CLI run in a subprocess on the path) is SQLite's by nature and
+# carries ``@pytest.mark.sqlite_only``; CI runs the suite once on each engine.
+
+ENGINE_UNDER_TEST = os.environ.get("FOREMAN_TEST_ENGINE", "sqlite").strip().lower()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers", "sqlite_only: the test works on the SQLite file itself; skipped on Postgres"
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if ENGINE_UNDER_TEST != "postgresql":
+        return
+    skip = pytest.mark.skip(reason="works on the SQLite file itself (FOREMAN_TEST_ENGINE=postgresql)")
+    for item in items:
+        if item.get_closest_marker("sqlite_only") is not None:
+            item.add_marker(skip)
+
+
+if ENGINE_UNDER_TEST == "postgresql":
+    # Inherited by every command a test starts: the session names the databases
+    # of this worker, and the start-up hook makes the command open them.
+    os.environ[_postgres_support.SESSION_ENV] = uuid.uuid4().hex[:10]
+    os.environ["PYTHONPATH"] = os.pathsep.join(
+        part
+        for part in (
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "pg_redirect"),
+            os.environ.get("PYTHONPATH", ""),
+        )
+        if part
+    )
+
+    @pytest.fixture(scope="session", autouse=True)
+    def _stores_on_postgres(postgres_server):
+        redirect = _postgres_support.PathRedirect(
+            postgres_server.admin, os.environ[_postgres_support.SESSION_ENV]
+        )
+        undo = _postgres_support.install_path_redirect(redirect)
+        yield
+        undo()
+        redirect.drop_all()

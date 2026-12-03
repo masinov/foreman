@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-import sqlite3
 import tempfile
 import unittest
 
@@ -20,7 +19,7 @@ from foreman.domain.models import (
     Sprint,
     Task,
 )
-from foreman.store import ForemanStore
+from foreman.store import ForemanStore, StoreBase
 
 from plan_workflow import PLAN_WORKFLOW, install_plan_workflow
 
@@ -104,19 +103,20 @@ class WorkspaceApiCase(unittest.TestCase):
 
 
     def count_queries(self, path: str) -> int:
+        """The SELECTs the request runs, on every store it opens (either engine traces them)."""
+
         statements: list[str] = []
-        original = sqlite3.connect
+        original = StoreBase.__init__
 
-        def traced(*args, **kwargs):
-            connection = original(*args, **kwargs)
-            connection.set_trace_callback(statements.append)
-            return connection
+        def traced(store_self, *args, **kwargs):
+            original(store_self, *args, **kwargs)
+            store_self._connection.set_trace_callback(statements.append)
 
-        sqlite3.connect = traced
+        StoreBase.__init__ = traced
         try:
             self.assertEqual(self.get(path).status_code, 200)
         finally:
-            sqlite3.connect = original
+            StoreBase.__init__ = original
         selects = [s for s in statements if s.lstrip().upper().startswith(("SELECT", "WITH"))]
         self.assertGreater(len(selects), 0)
         return len(selects)
@@ -332,7 +332,7 @@ class MilestoneTests(WorkspaceApiCase):
         self.project("p1")
         self.project("p2")
         self.sprint("s1", "p1", "Sprint 1", "completed",
-                    started_at="2026-01-01T00:00:00+00:00", completed_at="2026-01-03T00:00:00+00:00")
+                    started_at="2026-01-01T00:00:00Z", completed_at="2026-01-03T00:00:00Z")
         self.sprint("s2", "p1", "Sprint 2", "active", started_at="2026-01-04T00:00:00Z")
         # The backlog is not a sprint (ADR-0021): it never starts or finishes.
         self.sprint("p1-backlog", "p1", "Backlog", "planned", kind="backlog",
@@ -405,7 +405,7 @@ class MilestoneTests(WorkspaceApiCase):
         self.assertEqual(body["total"], 10)
         stamps = [m["at"] for m in body["milestones"]]
         self.assertEqual(stamps[0], "2026-01-07T00:00:01Z")
-        self.assertEqual(body["milestones"][-1]["at"], "2026-01-01T00:00:00+00:00")
+        self.assertEqual(body["milestones"][-1]["at"], "2026-01-01T00:00:00Z")
         # An engine whose lease ran out, with nobody releasing it, was lost, at its expiry.
         lost = [m for m in body["milestones"] if m["kind"] == "engine_lost"]
         self.assertEqual([(m["project_id"], m["at"], m["actor"]) for m in lost],

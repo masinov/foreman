@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import pytest
 import json
 from pathlib import Path
-import sqlite3
 import tempfile
 import unittest
+
+from foreman.store import INTEGRITY_ERRORS
 
 from foreman.domain.models import Project, Run, Sprint, Task, sprint_ready_to_finish
 from foreman.engine.sprints import SprintFlow
@@ -117,16 +119,18 @@ class SprintRecordsTests(RecordsTestCase):
         task = self.task("t1", "s")
         run = self.records.create_system_run(task, workflow_step="develop", outcome="success", detail="x")
         connection = self.store._connection
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(INTEGRITY_ERRORS):
             connection.execute(
                 "INSERT INTO events (id, run_id, task_id, sprint_id, project_id, event_type, timestamp)"
-                " VALUES ('e1', ?, 't1', ?, 'p', 'x', 'now')",
+                " VALUES ('e1', ?, 't1', ?, 'p', 'x', '2026-01-01T00:00:00Z')",
                 (run.id, sprint.id),
             )
-        with self.assertRaises(sqlite3.IntegrityError):
+        # A refused statement ends the transaction on Postgres.
+        connection.rollback()
+        with self.assertRaises(INTEGRITY_ERRORS):
             connection.execute(
                 "INSERT INTO events (id, run_id, task_id, project_id, event_type, timestamp)"
-                " VALUES ('e2', NULL, 't1', 'p', 'x', 'now')"
+                " VALUES ('e2', NULL, 't1', 'p', 'x', '2026-01-01T00:00:00Z')"
             )
         connection.rollback()
 
@@ -269,6 +273,7 @@ class MovingOldRecordsTests(unittest.TestCase):
         assert event is not None
         return (event.run_id, event.task_id, event.sprint_id)
 
+    @pytest.mark.sqlite_only
     def test_sprint_records_go_to_their_sprint(self) -> None:
         self.assertEqual(self.owner("e-ready"), (None, None, "s"))
         # A sprint_resolved turn names no sprint: the sprint of its task, now named.
@@ -280,11 +285,13 @@ class MovingOldRecordsTests(unittest.TestCase):
         self.assertEqual(self.owner("e-check"), (None, None, "s2"))
         self.assertEqual(self.owner("e-push"), (None, None, "s2"))
 
+    @pytest.mark.sqlite_only
     def test_project_records_lose_their_run_and_task(self) -> None:
         self.assertEqual(self.owner("e-cmd"), (None, None, None))
         self.assertEqual(self.owner("e-own"), ("r-own", "t2", None))
         self.assertEqual(self.owner("e-merge-push"), ("r-merge", "t1", None))
 
+    @pytest.mark.sqlite_only
     def test_made_up_runs_left_empty_are_deleted(self) -> None:
         runs = {run.id for run in self.store.list_runs(project_id="p")}
         self.assertEqual(runs, {"r-own", "r-merge"})

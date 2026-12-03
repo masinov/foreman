@@ -135,7 +135,7 @@ class MetaSessionStore(StoreBase):
 
         row = self._connection.execute(
             "SELECT 1 FROM meta_turns WHERE project_id = ? AND role = 'assistant' "
-            "AND tool_uses_json LIKE ? LIMIT 1",
+            f"AND {self._dialect.as_text('tool_uses_json')} LIKE ? LIMIT 1",
             (project_id, _IN_PROGRESS_LIKE),
         ).fetchone()
         return row is not None
@@ -152,7 +152,7 @@ class MetaSessionStore(StoreBase):
 
         rows = self._connection.execute(
             "SELECT id, tool_uses_json FROM meta_turns WHERE role = 'assistant' "
-            "AND tool_uses_json LIKE ?",
+            f"AND {self._dialect.as_text('tool_uses_json')} LIKE ?",
             (_IN_PROGRESS_LIKE,),
         ).fetchall()
         with self._connection:
@@ -231,10 +231,10 @@ class MetaSessionStore(StoreBase):
         """
         like = f'%"consumed_event_id": "{event_id}"%'
         row = self._connection.execute(
-            """
+            f"""
             SELECT 1 FROM meta_turns
             WHERE project_id = ? AND origin = 'supervision'
-              AND tool_uses_json LIKE ?
+              AND {self._dialect.as_text('tool_uses_json')} LIKE ?
             LIMIT 1
             """,
             (project_id, like),

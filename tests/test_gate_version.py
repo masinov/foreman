@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 import asyncio
 import subprocess
 import tempfile
@@ -295,6 +296,7 @@ class GateVersionTests(unittest.TestCase):
 
     # -- older decisions
 
+    @pytest.mark.sqlite_only
     def test_the_migration_leaves_older_decisions_open(self) -> None:
         # A database as it was before the versions were kept: every migration
         # but the one that adds them, and a decision written then.

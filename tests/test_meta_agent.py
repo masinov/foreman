@@ -609,6 +609,7 @@ class ManagerProposalStreamTests(ProcessMessagePersistenceTests):
             captured=captured,
         )
         with self._open() as store:
+            location = store.location
             project = store.get_project("proj-1")
             events = _drain(
                 meta_agent.process_message("proj-1", "start it", store=store, project=project)
@@ -619,7 +620,7 @@ class ManagerProposalStreamTests(ProcessMessagePersistenceTests):
         env = captured["env"]
         self.assertEqual(env["FOREMAN_MANAGER_SESSION"], "proj-1")
         self.assertEqual(env["FOREMAN_MANAGER_TURN"], turns[0]["id"])
-        self.assertEqual(env["FOREMAN_DB"], str(self.db_path))
+        self.assertEqual(env["FOREMAN_DB"], location)
         parsed = events
         self.assertIn({"type": "proposal", "proposal_id": self.proposal_id}, parsed)
         self.assertEqual(

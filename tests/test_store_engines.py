@@ -153,7 +153,7 @@ def test_a_time_is_the_same_instant_and_in_utc_where_the_engine_normalises_it(
     assert parsed == datetime(2026, 3, 30, 10, 0, tzinfo=timezone.utc)
     if engine == "postgresql":
         assert parsed.utcoffset() == timedelta(0)
-        assert value == "2026-03-30T10:00:00+00:00"
+        assert value == "2026-03-30T10:00:00Z"
 
 
 def test_a_literal_percent_and_a_question_mark_in_text_are_left_alone(store: ForemanStore) -> None:

@@ -108,7 +108,7 @@ class GateStore(StoreBase):
                     decision.base_sha,
                     decision.plan_fingerprint,
                     decision.plan_run_id,
-                    int(decision.version_named),
+                    bool(decision.version_named),
                 ),
             )
         return decision
@@ -196,19 +196,21 @@ class GateStore(StoreBase):
         - waiver_type matches if specified
         """
         now = utc_now_text()
+        # The type is a condition only when given: a bare parameter in
+        # ``? IS NULL`` has no type on Postgres.
+        type_clause = "" if waiver_type is None else " AND waiver_type = ?"
         row = self._connection.execute(
-            """
+            f"""
             SELECT * FROM merge_waivers
             WHERE task_id = ?
               AND branch_name = ?
               AND head_sha = ?
               AND revoked_at IS NULL
-              AND (expires_at IS NULL OR expires_at > ?)
-              AND (? IS NULL OR waiver_type = ?)
+              AND (expires_at IS NULL OR expires_at > ?){type_clause}
             ORDER BY approved_at DESC
             LIMIT 1
             """,
-            (task_id, branch_name, head_sha, now, waiver_type, waiver_type),
+            (task_id, branch_name, head_sha, now, *(() if waiver_type is None else (waiver_type,))),
         ).fetchone()
         return _row_to_merge_waiver(row) if row else None
 
@@ -220,17 +222,17 @@ class GateStore(StoreBase):
     ) -> list[MergeWaiver]:
         """Return active (non-revoked, non-expired) waivers for a task and branch."""
         now = utc_now_text()
+        type_clause = "" if waiver_type is None else " AND waiver_type = ?"
         rows = self._connection.execute(
-            """
+            f"""
             SELECT * FROM merge_waivers
             WHERE task_id = ?
               AND branch_name = ?
               AND revoked_at IS NULL
-              AND (expires_at IS NULL OR expires_at > ?)
-              AND (? IS NULL OR waiver_type = ?)
+              AND (expires_at IS NULL OR expires_at > ?){type_clause}
             ORDER BY approved_at DESC
             """,
-            (task_id, branch_name, now, waiver_type, waiver_type),
+            (task_id, branch_name, now, *(() if waiver_type is None else (waiver_type,))),
         ).fetchall()
         return [_row_to_merge_waiver(row) for row in rows]
 

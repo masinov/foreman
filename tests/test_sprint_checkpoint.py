@@ -205,7 +205,7 @@ class SprintCheckpointTests(unittest.TestCase):
         self.sprint()
         out = io.StringIO()
         with redirect_stdout(out):
-            code = main(["sprint", "complete", "s", "--db", str(self.store.db_path)])
+            code = main(["sprint", "complete", "s", "--db", self.store.location])
         self.assertEqual(code, 0)
         (event,) = self.events("engine.checkpoint")
         self.assertIn(f"Tagged: {event.payload['tag']} at {event.payload['sha'][:7]}", out.getvalue())

@@ -8,7 +8,7 @@ under that same number. Every migration after it is written twice: in
 ``tests/test_postgres_schema.py`` fails when one is missing and compares what
 both engines build.
 
-Types: times are ``timestamptz``, JSON is ``jsonb`` and flags are ``boolean``;
+Types: times are ``timestamptz``, JSON is ``json`` (the text as written, key order and spacing kept) and flags are ``boolean``;
 the connection's loaders (``postgres.py``) return the first two as text, as
 SQLite holds them. Two columns that SQLite fills with text that is not JSON
 (``tasks.completion_evidence_json`` holds ``''`` until a task has evidence,
@@ -29,7 +29,7 @@ CREATE TABLE projects (
     methodology      TEXT NOT NULL DEFAULT 'development',
     workflow_id      TEXT NOT NULL,
     default_branch   TEXT NOT NULL DEFAULT 'main',
-    settings_json    JSONB NOT NULL DEFAULT '{}',
+    settings_json    JSON NOT NULL DEFAULT '{}',
     created_at       TIMESTAMPTZ NOT NULL,
     updated_at       TIMESTAMPTZ NOT NULL,
     autonomy_level   TEXT NOT NULL DEFAULT 'supervised'
@@ -74,15 +74,15 @@ CREATE TABLE tasks (
     acceptance_criteria       TEXT,
     blocked_reason            TEXT,
     created_by                TEXT NOT NULL DEFAULT 'human',
-    depends_on_task_ids       JSONB NOT NULL DEFAULT '[]',
+    depends_on_task_ids       JSON NOT NULL DEFAULT '[]',
     workflow_current_step     TEXT,
     workflow_carried_output   TEXT,
-    step_visit_counts         JSONB NOT NULL DEFAULT '{}',
+    step_visit_counts         JSON NOT NULL DEFAULT '{}',
     created_at                TIMESTAMPTZ NOT NULL,
     started_at                TIMESTAMPTZ,
     completed_at              TIMESTAMPTZ,
     completion_evidence_json  TEXT NOT NULL DEFAULT '',
-    executor_overrides_json   JSONB NOT NULL DEFAULT '{}',
+    executor_overrides_json   JSON NOT NULL DEFAULT '{}',
     task_key                  TEXT NOT NULL DEFAULT '',
     worktree_path             TEXT,
     source_system             TEXT,
@@ -94,12 +94,12 @@ CREATE TABLE tasks (
     pause_mode                TEXT CHECK (pause_mode IS NULL
                                           OR pause_mode IN ('finish_step', 'now')),
     block_requested           TEXT,
-    step_failures             JSONB NOT NULL DEFAULT '{}',
-    rests_on_json             JSONB NOT NULL DEFAULT '[]',
-    labels_json               JSONB NOT NULL DEFAULT '[]',
+    step_failures             JSON NOT NULL DEFAULT '{}',
+    rests_on_json             JSON NOT NULL DEFAULT '[]',
+    labels_json               JSON NOT NULL DEFAULT '[]',
     step_start_step           TEXT,
     step_start_head           TEXT,
-    frozen_json               JSONB NOT NULL DEFAULT '{}',
+    frozen_json               JSON NOT NULL DEFAULT '{}',
     step_start_dirty          TEXT,
     runs_pruned               BOOLEAN NOT NULL DEFAULT FALSE
 );
@@ -134,7 +134,7 @@ CREATE TABLE runs (
     cache_creation_tokens  BIGINT NOT NULL DEFAULT 0,
     commit_sha             TEXT,
     session_cost_usd       DOUBLE PRECISION,
-    record_json            JSONB,
+    record_json            JSON,
     verdict_refused        BOOLEAN NOT NULL DEFAULT FALSE
 );
 
@@ -192,7 +192,7 @@ CREATE TABLE events (
     event_type    TEXT NOT NULL,
     role_id       TEXT,
     timestamp     TIMESTAMPTZ NOT NULL,
-    payload_json  JSONB NOT NULL DEFAULT '{}',
+    payload_json  JSON NOT NULL DEFAULT '{}',
     finding_id    TEXT REFERENCES findings(id),
     CHECK ((run_id IS NULL) = (task_id IS NULL)),
     CHECK (run_id IS NULL OR sprint_id IS NULL)
@@ -212,7 +212,7 @@ CREATE TABLE api_tokens (
     project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     name          TEXT NOT NULL,
     token_hash    TEXT NOT NULL,
-    scopes_json   JSONB NOT NULL DEFAULT '["intake"]',
+    scopes_json   JSON NOT NULL DEFAULT '["intake"]',
     created_by    TEXT NOT NULL DEFAULT 'human',
     created_at    TIMESTAMPTZ NOT NULL,
     last_used_at  TIMESTAMPTZ,
@@ -225,7 +225,7 @@ CREATE TABLE decision_gates (
     sprint_id             TEXT NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
     raised_at             TIMESTAMPTZ NOT NULL,
     conflict_description  TEXT NOT NULL,
-    suggested_order       JSONB NOT NULL DEFAULT '[]',
+    suggested_order       JSON NOT NULL DEFAULT '[]',
     suggested_reason      TEXT NOT NULL DEFAULT '',
     status                TEXT NOT NULL DEFAULT 'pending',
     resolved_at           TIMESTAMPTZ,
@@ -340,7 +340,7 @@ CREATE TABLE meta_turns (
     project_id      TEXT NOT NULL REFERENCES projects(id),
     role            TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
     text            TEXT NOT NULL,
-    tool_uses_json  JSONB NOT NULL DEFAULT '[]',
+    tool_uses_json  JSON NOT NULL DEFAULT '[]',
     origin          TEXT NOT NULL DEFAULT 'chat',
     created_at      TIMESTAMPTZ NOT NULL
 );
@@ -351,7 +351,7 @@ CREATE TABLE notification_destinations (
     name         TEXT NOT NULL,
     kind         TEXT NOT NULL DEFAULT 'webhook',
     target       TEXT NOT NULL,
-    config_json  JSONB NOT NULL DEFAULT '{}',
+    config_json  JSON NOT NULL DEFAULT '{}',
     enabled      BOOLEAN NOT NULL DEFAULT TRUE,
     created_at   TIMESTAMPTZ NOT NULL,
     updated_at   TIMESTAMPTZ NOT NULL
@@ -365,7 +365,7 @@ CREATE TABLE notification_deliveries (
     task_id          TEXT,
     event_id         TEXT,
     kind             TEXT NOT NULL,
-    payload_json     JSONB NOT NULL,
+    payload_json     JSON NOT NULL,
     status           TEXT NOT NULL DEFAULT 'pending'
                      CHECK (status IN ('pending', 'delivered', 'failed')),
     attempts         INTEGER NOT NULL DEFAULT 0,
@@ -384,15 +384,15 @@ CREATE TABLE proposals (
     session_id       TEXT,
     turn_id          TEXT,
     reason           TEXT NOT NULL,
-    operations_json  JSONB NOT NULL,
-    leaves_json      JSONB NOT NULL DEFAULT '[]',
-    names_json       JSONB NOT NULL DEFAULT '{}',
+    operations_json  JSON NOT NULL,
+    leaves_json      JSON NOT NULL DEFAULT '[]',
+    names_json       JSON NOT NULL DEFAULT '{}',
     state            TEXT NOT NULL DEFAULT 'proposed'
                      CHECK (state IN ('proposed', 'confirmed', 'declined', 'failed')),
     created_at       TIMESTAMPTZ NOT NULL,
     decided_by       TEXT,
     decided_at       TIMESTAMPTZ,
-    outcome_json     JSONB NOT NULL DEFAULT '{}'
+    outcome_json     JSON NOT NULL DEFAULT '{}'
 );
 
 CREATE TABLE review_collections (

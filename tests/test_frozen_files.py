@@ -1045,7 +1045,7 @@ class AcceptFrozenTests(_Engine):
     def run_cli(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = main([*argv, "--db", str(self.store.db_path)])
+            code = main([*argv, "--db", self.store.location])
         return code, out.getvalue(), err.getvalue()
 
     def refused_task(self):

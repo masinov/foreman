@@ -61,6 +61,75 @@ def translate_placeholders(sql: str) -> str:
     return "".join(out)
 
 
+# SQLite holds any JSON text. Postgres's operators (``->>``, ``json_array_elements``)
+# fail on what it cannot decode: ``\u0000`` and a lone surrogate (``"\ud83d"``,
+# an emoji cut in two); and a text column holds no NUL character. An agent's
+# output can carry any of them, and a step must not fail for that, so a JSON
+# document or text about to be written has each replaced by U+FFFD, the
+# replacement character.
+_UNICODE_ESCAPE = re.compile(r"(?<!\\)((?:\\\\)*)\\u([0-9a-fA-F]{4})")
+
+
+def _is_high(code: int) -> bool:
+    return 0xD800 <= code <= 0xDBFF
+
+
+def _is_low(code: int) -> bool:
+    return 0xDC00 <= code <= 0xDFFF
+
+
+def clean_json_escapes(text: str) -> str:
+    """``text``, a JSON document, with escaped NULs and lone surrogates made U+FFFD."""
+
+    matches = list(_UNICODE_ESCAPE.finditer(text))
+    if not matches:
+        return text
+    codes = [int(match.group(2), 16) for match in matches]
+    bad: set[int] = set()
+    for index, (match, code) in enumerate(zip(matches, codes)):
+        if code == 0:
+            bad.add(index)
+        elif _is_high(code):
+            following = matches[index + 1] if index + 1 < len(matches) else None
+            if not (
+                following is not None
+                and following.start() == match.end()
+                and not following.group(1)
+                and _is_low(codes[index + 1])
+            ):
+                bad.add(index)
+        elif _is_low(code):
+            previous = matches[index - 1] if index > 0 else None
+            if not (
+                previous is not None
+                and previous.end() == match.start() + len(match.group(1))
+                and not match.group(1)
+                and _is_high(codes[index - 1])
+            ):
+                bad.add(index)
+    if not bad:
+        return text
+    out: list[str] = []
+    last = 0
+    for index, match in enumerate(matches):
+        if index in bad:
+            out.append(text[last : match.start(2) - 2])
+            out.append("\\ufffd")
+            last = match.end()
+    out.append(text[last:])
+    return "".join(out)
+
+
+def clean_parameter(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    if "\x00" in value:
+        value = value.replace("\x00", "\ufffd")
+    if "\\u" in value and value.lstrip()[:1] in ("{", "["):
+        value = clean_json_escapes(value)
+    return value
+
+
 def redacted_address(address: str) -> str:
     """The address with its password hidden, for messages and ``foreman db``."""
 
@@ -112,7 +181,9 @@ def _register_loaders(connection: Any) -> None:
 
     class IsoUtcTimestamptz(TimestamptzLoader):
         def load(self, data):  # type: ignore[override]
-            return super().load(data).astimezone(timezone.utc).isoformat()
+            moment = super().load(data).astimezone(timezone.utc)
+            text = moment.isoformat(timespec="microseconds" if moment.microsecond else "seconds")
+            return text.replace("+00:00", "Z")
 
     adapters = connection.adapters
     adapters.register_loader("timestamptz", IsoUtcTimestamptz)
@@ -134,6 +205,11 @@ class PostgresConnection:
         _register_loaders(self._raw)
         # Whether the open transaction wrote: only a write rings the doorbell.
         self._wrote = False
+        # ``sqlite3``'s ``set_trace_callback``: told each statement as it runs.
+        self._trace: Any = None
+
+    def set_trace_callback(self, callback: Any) -> None:
+        self._trace = callback
 
     @property
     def in_transaction(self) -> bool:
@@ -144,7 +220,9 @@ class PostgresConnection:
     def execute(self, sql: str, params: Sequence[Any] | None = None):
         if params is not None:
             sql = translate_placeholders(sql)
-            params = tuple(params)
+            params = tuple(clean_parameter(value) for value in params)
+        if self._trace is not None:
+            self._trace(sql)
         writes = _WRITES.match(sql) is not None
         if writes and not self.in_transaction:
             self._raw.execute("BEGIN")

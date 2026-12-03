@@ -125,3 +125,44 @@ class CliReadsThroughServicesTests(unittest.TestCase):
             and not any("--json" in action.option_strings for action in parser._actions)
         ]
         self.assertEqual(missing, [])
+
+
+#: The database drivers. Only ``foreman/store`` imports them (ADR-0047 section 2):
+#: the rest of Foreman reaches the database through the store and catches
+#: ``foreman.store.DATABASE_ERRORS``. ``.importlinter`` holds the same rule
+#: where import-linter runs (Python 3.11 and later); this one runs everywhere.
+DRIVERS = frozenset({"sqlite3", "psycopg", "psycopg_pool", "psycopg2", "asyncpg"})
+
+#: A review's copy of the database is still a SQLite file until task 5 of the
+#: move to Postgres (docs/guide/moving-the-store-to-postgres.md).
+REVIEW_COPY = {"engine/agent_step.py": {"sqlite3"}}
+
+
+def _imported_drivers(tree: ast.AST) -> set[str]:
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            found.add(node.module.split(".")[0])
+    return found & DRIVERS
+
+
+class DatabaseDriversStayInTheStoreTests(unittest.TestCase):
+    def test_only_the_store_imports_a_database_driver(self) -> None:
+        found = []
+        for path in sorted(ROOT.rglob("*.py")):
+            relative = path.relative_to(ROOT)
+            if relative.parts[0] == "store":
+                continue
+            drivers = _imported_drivers(ast.parse(path.read_text()))
+            drivers -= REVIEW_COPY.get(relative.as_posix(), set())
+            if drivers:
+                found.append(f"{relative}: {', '.join(sorted(drivers))}")
+        self.assertEqual(found, [], "a module outside foreman/store imports a database driver")
+
+    def test_the_review_copy_is_still_there_to_be_moved(self) -> None:
+        # When task 5 moves it, this and REVIEW_COPY go.
+        for relative, drivers in REVIEW_COPY.items():
+            found = _imported_drivers(ast.parse((ROOT / relative).read_text()))
+            self.assertEqual(found, drivers, f"{relative} no longer imports {drivers}: remove it from REVIEW_COPY")

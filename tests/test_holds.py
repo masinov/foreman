@@ -8,6 +8,7 @@ steps, what waits for it, its sprint's finish and the next sprint's start.
 
 from __future__ import annotations
 
+import pytest
 import tempfile
 import time
 import unittest
@@ -487,7 +488,7 @@ class HoldsApiTests(_Store):
         super().setUp()
         from foreman.api.app import create_dashboard_app
 
-        self.app = create_dashboard_app(str(self.store.db_path), auth_token=None)
+        self.app = create_dashboard_app(self.store.location, auth_token=None)
         self.sprint("s1")
         self.task("t1", "s1")
         self.task("t2", "s1")
@@ -640,7 +641,7 @@ class HoldsCliTests(_Store):
         from test_cli import cli_argv, cli_env
 
         return subprocess.run(
-            cli_argv(*args, "--db", str(self.store.db_path)),
+            cli_argv(*args, "--db", self.store.location),
             env=cli_env(), capture_output=True, text=True, check=False,
         )
 
@@ -674,6 +675,7 @@ class HoldsCliTests(_Store):
 class CarriedOverTests(unittest.TestCase):
     """Migration 31 keeps a user's stop and pause from before holds existed."""
 
+    @pytest.mark.sqlite_only
     def test_a_standing_engine_pause_and_a_stopped_task_become_pauses(self) -> None:
         from foreman.store import _SCHEMA_MIGRATIONS_DDL
         from foreman.store.migrations import MIGRATIONS

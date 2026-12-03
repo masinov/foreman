@@ -8,6 +8,7 @@ import logging
 import re
 import subprocess
 import threading
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -437,6 +438,8 @@ class ResidentEngineLoopTests(unittest.TestCase):
                         status="todo",
                     )
                 )
+                # SQLite shows the commit at once; Postgres's notice takes a moment to arrive.
+                time.sleep(0.2)
 
         engine._sleep = sleep_then_write
         engine.run()

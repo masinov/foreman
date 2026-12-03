@@ -11,11 +11,14 @@ Every test stubs the transport. Nothing here opens a socket.
 
 from __future__ import annotations
 
+import pytest
 import json
 import sqlite3
 import subprocess
 import tempfile
 import unittest
+
+from foreman.store import INTEGRITY_ERRORS
 import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -232,6 +235,7 @@ class NotificationPolicyTests(unittest.TestCase):
 class NotificationMigrationTests(unittest.TestCase):
     """Migration 18 must reach a database that stopped at version 17."""
 
+    @pytest.mark.sqlite_only
     def test_applies_cleanly_to_a_version_17_database(self) -> None:
         from foreman.store import _SCHEMA_MIGRATIONS_DDL
 
@@ -279,7 +283,7 @@ class NotificationStoreTests(unittest.TestCase):
         self.assertEqual(loaded.target, "https://example.test/hook")
         self.assertEqual(loaded.config, {"secret_env": "HOOK_KEY"})
         self.assertTrue(loaded.enabled)
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(INTEGRITY_ERRORS):
             self.store.save_notification_destination(_destination(id="dst-other"))
 
     def test_disabled_destinations_are_excluded_on_request(self) -> None:
