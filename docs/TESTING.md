@@ -90,16 +90,30 @@ The store runs on SQLite and Postgres until the cutover
 (`docs/guide/moving-the-store-to-postgres.md`). The `store`, `blank_database`
 and `engine` fixtures in `tests/conftest.py` run a test once per engine, and
 `tests/test_postgres_schema.py` compares the two schemas (tables, columns,
-nullability, keys, indexes) and fails on any difference. A store test module
-joins the Postgres run when the store modules it uses have moved. The `database`
+nullability, keys, indexes) and fails on any difference. The `database`
 fixture gives the location of the store's database, for a test that opens a second
-connection. The moved modules so far: projects, sprints and tasks
+connection; a test that reopens a store takes `store.location`, not `store.db_path`
+(which hides a password). Every store module has moved. The modules' own cases:
+projects, sprints and tasks
 (`tests/test_store_projects_sprints_tasks.py`, which includes two connections
 allocating task keys at once), and runs, events, commands and leases
 (`tests/test_store_runs_events_commands_leases.py`: two writers numbering events
 while a reader never skips one, the `NOTIFY` doorbell waking the stream, the slow
 poll delivering when the listener is away, and a stale lease holder's write refused
-by its fencing token).
+by its fencing token), and findings, gates, notifications, tokens, proposals,
+definitions, the manager's turns and the overview (`tests/test_store_the_rest.py`).
+
+**The whole suite on Postgres.** `FOREMAN_TEST_ENGINE=postgresql` (with the
+server below) runs every test of the suite with its stores on Postgres: a store
+opened on a file path opens a database of its own, one for each distinct path,
+in the test and in each `foreman` command it starts (`tests/pg_redirect/` is put
+on `PYTHONPATH` for them; a test that builds a child's environment keeps
+`PYTHONPATH`). A test that works on the SQLite file itself (migrating an old
+schema up, `PRAGMA`s, WAL, a file's bytes, a repo-local `.foreman.db`) carries
+`@pytest.mark.sqlite_only` and is skipped there; a new one that is not about
+SQLite does not. Times written as `…+00:00` come back as `…Z` on Postgres, and
+a JSON object's text comes back as written; a test that reads a time back
+compares instants.
 
 Without a Postgres the Postgres cases are skipped, with the reason. To run
 them, start a throwaway server of your own (rootless Docker works; version 13
@@ -111,6 +125,7 @@ docker run -d --name foreman-test-pg -e POSTGRES_PASSWORD=foreman \
 export FOREMAN_TEST_POSTGRES_URL=postgresql://postgres:foreman@127.0.0.1:55432/postgres
 ./venv/bin/python -m pytest tests/test_store_engines.py tests/test_postgres_schema.py \
   tests/test_store_projects_sprints_tasks.py
+FOREMAN_TEST_ENGINE=postgresql ./venv/bin/python -m pytest tests -n auto -q   # the whole suite
 docker rm -f foreman-test-pg     # when done
 ```
 
@@ -121,9 +136,10 @@ schema, makes a database of its own for each test from it, and drops it when the
 test ends (a name `foreman_tpl_*` or `foreman_test_*`). Each pytest-xdist worker
 has its own template, so `-n auto` works.
 
-CI has a `postgres` job with a Postgres 13 service. It sets
-`FOREMAN_REQUIRE_POSTGRES=1`, so a missing server fails there instead of
-skipping.
+CI runs the whole suite once on each engine: the `python` job's matrix has
+SQLite on Python 3.10 and 3.12 and `FOREMAN_TEST_ENGINE=postgresql` on 3.12, each
+with a Postgres 13 service and `FOREMAN_REQUIRE_POSTGRES=1`, so a missing server
+fails there instead of skipping.
 
 ## Slice coverage that exists today
 

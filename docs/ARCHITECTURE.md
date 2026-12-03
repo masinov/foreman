@@ -127,7 +127,10 @@ placeholders, rows by name, times as UTC ISO 8601 text, JSON as text) and
 schema at version 46 under that number, then every later migration written for
 both. Nothing outside `foreman/store/` imports psycopg or asks which engine it
 has. The projects, sprints, tasks, runs, events, commands and leases modules
-run on Postgres; the store's other modules move in the next tasks of the guide.
+run on Postgres, and so do the rest of the store's modules and the whole test suite
+(task 4): only `foreman/store/` imports `sqlite3` or `psycopg` (the one exception is a
+review's database copy in `engine/agent_step.py`, task 5), and everything else catches
+`foreman.store.DATABASE_ERRORS` and reopens a database from `store.location`.
 
 Events are numbered per project (`events.seq`, taken from `projects.event_seq`
 under the project row's lock, in the writing transaction), so numbers commit in
