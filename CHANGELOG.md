@@ -7,6 +7,52 @@ memory changes rather than versioned product releases.
 
 <!-- foreman:changelog - sprints below, newest first; earlier history follows -->
 
+## Sprint 74: the store on Postgres (2026-12-03)
+
+### docs-adr-central-server-and-workers: ADR accepted: one Foreman server per company, Postgres, its own sign-in, and workers that connect out
+
+- `docs/adr/ADR-0047-central-server-and-workers.md` sets out the central server. It serves one company. Postgres is the only database: only the server has one, and nobody sets it up by hand: Foreman points at an existing Postgres or starts its own in a container. People sign in with Foreman's own accounts, and OAuth 2 is the protocol of Foreman's own tokens (the CLI's device code, personal tokens), and every action records who did it and for whom.
+- The server keeps the engine, and workers run steps. Workers connect out over a small protocol of Foreman's own, copied from the CI runners: enrol, poll, acquire under a lease, renew, send events, finish. A task stays on its worker. An existing CI runner can run bounded steps under an unprivileged entry of Foreman's own.
+- Only the server talks to the forge and holds the model keys. Workers send commits as bundles and reach models through a gateway on the server.
+- The survey behind it is `docs/proposals/2026-12-03-central-server-and-workers-survey.md`. The owner's answers of 2026-12-03 are in the central-server direction.
+
+### docs-guide-moving-the-store-to-postgres: How the store moves to Postgres, in seven tasks
+
+- `docs/guide/moving-the-store-to-postgres.md` sets the rules while the move runs. The store runs on SQLite and Postgres until the cutover, behind one seam in `foreman/store/`. Rows read the same on both. A baseline migration and a test that compares the two schemas. Tests on both engines, each run on a database of its own.
+- It lists the seven tasks, from the seam to `foreman db migrate-to-postgres` and SQLite's retirement.
+
+### FOR-167: The store opens a Postgres database: the seam, the baseline schema, and tests on both engines
+
+- A store opened with a `postgresql://` address (`FOREMAN_DATABASE_URL`, or `--db` given one) runs on Postgres through psycopg 3; anything else is a SQLite file as before. `foreman db version` and `foreman db migrate` work on either.
+- A Postgres baseline migration builds the schema SQLite has at version 46, under that number; later migrations are written for both. A test compares the two schemas and fails on any difference.
+- The store fixture runs a test on each engine, each on a database of its own made from a template; without a Postgres the Postgres cases are skipped. CI has a Postgres 13 job. `docs/TESTING.md` says how to run them.
+
+### FOR-168: Projects, sprints and tasks on Postgres
+
+- The store's project, sprint and task modules run on SQLite and Postgres: the activity token, task keys (found in any case), the merge records of tasks keyed late, and a task's frozen record compare-and-set no longer use SQLite-only SQL; what differs is in `foreman/store/dialect.py`.
+- Task keys are allocated without gaps or duplicates when two connections write at once; a test runs it on both engines.
+- Tests of projects, sprints and tasks run on both engines and are in the Postgres CI job. Test databases sort text by bytes, as SQLite does.
+
+### FOR-169: Runs, events, commands and leases on Postgres: events numbered in commit order, NOTIFY, and a fenced lease
+
+- Events are numbered per project from a counter on the project's row, under its lock, in the writing transaction (migration 47 on both engines), so numbers commit in order and a reader that goes on from the last number never skips an event. Cursors continue from an event's number.
+- On Postgres every committed write rings a `NOTIFY` doorbell; the dashboard's event stream listens on one direct connection and reads by number, with a slow poll as the fallback when the listener is away. `data_version()` also works on Postgres.
+- A lease takes its fencing number and its expiry on the database's clock in one conditional statement, renews, releases and expires by conditional updates, and a write under a lease holds the lease's row until it commits, so a stale holder's write is refused by its token.
+- Runs, events, commands and leases no longer use SQLite-only SQL (`rowid`, `json_extract`, `julianday`, `sqlite3` errors); tests of them run on both engines and are in the Postgres CI job.
+
+### FOR-170: The rest of the store on Postgres, and no database driver outside it
+
+- Gates, holds, findings, proposals, outcomes, notifications, API tokens, the manager's records, definitions and the overview run on SQLite and Postgres: JSON lists and paths, case-blind search, upserts, flags and ordering are written once in `foreman/store/dialect.py`, and no query orders by `rowid`. Postgres keeps JSON columns as `json`, so an object's key order and text come back as written.
+- The whole test suite runs on both engines in CI (`FOREMAN_TEST_ENGINE=postgresql`: a store opened on a path opens a Postgres database of its own, in the test and in the commands it starts). Tests of the SQLite file itself are marked `sqlite_only`.
+- Only `foreman/store/` imports `sqlite3` or `psycopg` (an import-linter contract and a test hold it), except a review's database copy until the next task. The CLI and the manager catch `foreman.store.DATABASE_ERRORS`; a resident engine, an engine lock's heartbeat and a manager session reopen the database by `store.location`, which keeps the password that `db_path` hides.
+- Text Postgres cannot hold (a NUL, a lone surrogate in JSON) is replaced with U+FFFD on write instead of failing the step; sprint checkpoint matching compares instants, not text.
+
+### FOR-171: A review's copy of the database on Postgres
+
+- On Postgres a review sandbox gets a database and a role of its own, holding only its project's rows and none of the tokens, notification destinations and deliveries, manager conversations or leases; `.review/live.url` holds its address and it is dropped when the step ends, also when it fails.
+- `scripts/review_screenshots.py` works on SQLite and Postgres (`--db` takes a path or an address, else `$FOREMAN_DATABASE_URL`).
+- `FOREMAN_DATABASE_URL` is no longer passed to an agent's or a test command's process.
+
 ## Sprint 73: the project model ADR and the dashboard leftovers (2026-12-03)
 
 ### docs-adr-what-a-project-consists-of: ADR accepted: a system is capabilities and rules that its files serve, and the work is a tree of goals

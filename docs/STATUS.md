@@ -6,11 +6,7 @@ Project: Foreman. Default branch: main. Schema version: 46.
 
 ## Active sprint
 
-Sprint 74: the store on Postgres (started 2026-12-03): 5 todo.
-
-The whole store and test suite run on both SQLite and Postgres (ADR-0047 §2, docs/guide/moving-the-store-to-postgres.md tasks 1-5): one seam, a baseline schema checked against SQLite's, events numbered in commit order with NOTIFY, a fenced lease, and a review's database copy on Postgres. SQLite stays the default until the cutover.
-
-The tasks are in `docs/sprints/current.md`.
+None is active.
 
 ## Held or blocked
 
@@ -18,11 +14,11 @@ Nothing is held or blocked.
 
 ## Last finished sprints
 
+- Sprint 74: the store on Postgres, finished 2026-12-03: 5 of 5 tasks done.
 - Sprint 73: the project model ADR and the dashboard leftovers, finished 2026-12-03: 3 of 3 tasks done, tag `checkpoint-20261203-sprint-73-the-project-model-adr-and-the-dashboar`.
 - Sprint 72: tightening and safety fixes, finished 2026-12-02: 11 of 11 tasks done, tag `checkpoint-20261202-sprint-72-tightening-and-safety-fixes`.
 - Sprint 71: findings and the escape log, finished 2026-11-30: 21 of 21 tasks done, tag `checkpoint-20261130-sprint-71-findings-and-the-escape-log`.
 - Sprint 70: write scope, frozen checks and the planner, finished 2026-11-28: 12 of 12 tasks done, tag `checkpoint-20261128-sprint-70-write-scope-frozen-checks-and-the-plan`.
-- Sprint 69: routes on facts, a cap per step, a question to a person, finished 2026-11-28: 5 of 5 tasks done, tag `checkpoint-20261128-sprint-69-routes-on-facts-a-cap-per-step-a-quest`.
 
 ## Where the rest is
 
