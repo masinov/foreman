@@ -51,7 +51,7 @@ def quick_refusal(monkeypatch):
 
     original = PostgresConnection.__init__
     monkeypatch.setattr(
-        PostgresConnection, "__init__", lambda self, address, busy=30.0: original(self, address, 1.0)
+        PostgresConnection, "__init__", lambda self, address, busy=30.0, **options: original(self, address, 1.0, **options)
     )
 
 
