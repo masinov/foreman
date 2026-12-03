@@ -47,6 +47,7 @@ The dashboard and its views:
 
 - [The views, thought through as one system](the-views-as-one-system.md)
 - [A task's Activity, step by step](a-tasks-activity-step-by-step.md)
+- [A task merged by hand shows its merge, and who did it](a-hand-merge-shows-as-the-tasks-merge.md) (2026-12-03)
 - [The sprint page, step by step](the-sprint-page-step-by-step.md)
 - [Activity, one stream at three depths](activity-one-stream-at-three-depths.md)
 
