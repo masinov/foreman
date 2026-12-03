@@ -7,6 +7,7 @@ never reaches a real ``claude`` or ``codex`` binary.
 from __future__ import annotations
 
 import pytest
+from sqlite_reasons import FILE_BYTES, OLD_SCHEMA
 import asyncio
 import json
 import sqlite3
@@ -107,7 +108,7 @@ class ApiTokenStoreTests(unittest.TestCase):
         self.assertIsNone(token.last_used_at)
         self.assertEqual(token.token_hash, hash_token_secret(secret))
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(FILE_BYTES)
     def test_only_the_hash_reaches_the_database_file(self) -> None:
         _, secret = self.store.create_api_token(project_id="project-1", name="ci")
         self.store.close()
@@ -180,7 +181,7 @@ class ApiTokenStoreTests(unittest.TestCase):
 class IntakeMigrationTests(unittest.TestCase):
     """Migration 17 must reach a database that stopped at version 16."""
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_applies_cleanly_to_a_version_16_database(self) -> None:
         from foreman.store.migrations import MIGRATIONS
         from foreman.store import _SCHEMA_MIGRATIONS_DDL

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from foreman.data import ROLES_DIR
@@ -465,6 +467,51 @@ class SandboxedStepTests(SandboxCase):
         self.assertIn(config.working_dir.resolve(), config.sandbox.read_paths)
         # No git settings in the step's environment: the sandbox is the guard.
         self.assertNotIn("GIT_CONFIG_PARAMETERS", config.env)
+
+    def test_a_projects_test_server_reaches_the_reviewers_and_the_developers_steps(self) -> None:
+        """FOR-F13, F16: the Postgres cases run in a step, and fail there rather than skip."""
+
+        address = "postgresql://postgres:throwaway@pg-test.internal:55432/postgres"
+        project = self.project(test_postgres_url=address)
+        reviewer, developer = FakeRunner(lambda config: None), FakeRunner(lambda config: None)
+        self.run_step(reviewer, project)
+        self.step_runner(developer).execute(
+            role=load_role_text(role_text(), "r.toml"), project=project, task=self.task,
+            workflow_step="develop", prompt="p", session_id=None, carried_output=None, model="m",
+        )
+        for config in (reviewer.configs[0], developer.configs[0]):
+            self.assertEqual(config.env["FOREMAN_TEST_POSTGRES_URL"], address)
+            self.assertEqual(config.env["FOREMAN_REQUIRE_POSTGRES"], "1")
+        # The review sandbox may reach the server's host, and no other new one.
+        self.assertEqual(reviewer.configs[0].sandbox.allowed_hosts, ("pg-test.internal",))
+        self.assertIsNone(developer.configs[0].sandbox)
+
+    def test_a_project_with_no_test_server_gives_its_steps_none(self) -> None:
+        runner = FakeRunner(lambda config: None)
+        with unittest.mock.patch.dict(os.environ, {"FOREMAN_TEST_POSTGRES_URL": "postgresql://h/x"}):
+            self.run_step(runner, self.project())
+        self.assertNotIn("FOREMAN_TEST_POSTGRES_URL", runner.configs[0].env)
+        self.assertNotIn("FOREMAN_REQUIRE_POSTGRES", runner.configs[0].env)
+        self.assertEqual(runner.configs[0].sandbox.allowed_hosts, ())
+
+    def test_a_step_is_refused_when_the_test_server_is_the_one_foremans_database_is_on(self) -> None:
+        from types import SimpleNamespace
+
+        runner = FakeRunner(lambda config: None)
+        step_runner = self.step_runner(runner)
+        step_runner.records = SimpleNamespace(
+            store=SimpleNamespace(location="postgresql://foreman:s3cret@db.internal:5432/foreman")
+        )
+        result = step_runner.execute(
+            role=load_role_text(role_text(), "r.toml"),
+            project=self.project(test_postgres_url="postgresql://postgres:x@DB.internal:5432/postgres"),
+            task=self.task, workflow_step="develop", prompt="p", session_id=None,
+            carried_output=None, model="m",
+        )
+        self.assertEqual((result.outcome, result.failure_type), ("error", "preflight"))
+        self.assertIn("throwaway", result.detail)
+        self.assertNotIn("x@", result.detail)
+        self.assertEqual(runner.configs, [], "the agent was never started")
 
     def test_a_step_that_is_not_sandboxed_is_given_no_policy(self) -> None:
         runner = FakeRunner(lambda config: None)

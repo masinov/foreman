@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlite_reasons import CATALOG, OLD_SCHEMA, REVIEW_COPY
 import asyncio
 import contextlib
 import dataclasses
@@ -193,7 +194,7 @@ class FindingsCase(unittest.TestCase):
 
 
 class MigrationFrom40Tests(unittest.TestCase):
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_a_database_at_schema_40_gains_findings_and_keeps_its_rows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "foreman.db"
@@ -220,7 +221,7 @@ class MigrationFrom40Tests(unittest.TestCase):
 
             store = ForemanStore(db_path)
             self.addCleanup(store.close)
-            self.assertEqual(store.upgrade(), [41, 42, 43, 44, 45, 46, 47])
+            self.assertEqual(store.upgrade(), [v for v, _, _ in MIGRATIONS if v >= 41])
             self.assertEqual(store.upgrade(), [])
             columns = {row[1] for row in store._connection.execute("PRAGMA table_info(findings)")}
             self.assertLessEqual(
@@ -241,7 +242,6 @@ class MigrationFrom40Tests(unittest.TestCase):
             reported = Mutations(store, via="cli", actor="me").report_finding(project, title="x", severity="S4")
             self.assertEqual(reported.finding.finding_key, "FOR-F1")
 
-    @pytest.mark.sqlite_only
     def test_the_schema_refuses_a_state_it_does_not_know(self) -> None:
         store = ForemanStore(":memory:")
         store.upgrade()
@@ -252,7 +252,11 @@ class MigrationFrom40Tests(unittest.TestCase):
         )
         for values in (("S9", None, None), ("S1", "maybe", None), ("S1", "accepted", None), ("S1", None, "t1")):
             with self.subTest(values=values), self.assertRaises(INTEGRITY_ERRORS):
-                store._connection.execute(insert, values)
+                try:
+                    store._connection.execute(insert, values)
+                finally:
+                    # Postgres leaves a failed statement's transaction aborted.
+                    store._connection.rollback()
 
 
 class KeyTests(FindingsCase):
@@ -1782,7 +1786,7 @@ class HoldsTheReporterLink(FindingsCase):
         shown = read_finding(self.store, self.store.get_finding(finding.id))["found_at"]["task"]
         self.assertEqual((shown["exists"], shown["task_key"]), (False, first.task_key))
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(CATALOG)
     def test_findings_are_read_by_the_task_they_were_found_at_through_an_index(self) -> None:
         indexes = {row[1]: row for row in self.store._connection.execute("PRAGMA index_list(findings)")}
         self.assertIn("idx_findings_found_task", indexes)
@@ -1959,7 +1963,7 @@ class TaskMergesMigrationTests(unittest.TestCase):
         store.save_sprint(Sprint(id="s2", project_id="p2", title="S", status="active"))
         return store
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_a_backfill_from_schema_40_with_and_without_commits(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = self.at_schema_40(tmp)
@@ -1988,7 +1992,7 @@ class TaskMergesMigrationTests(unittest.TestCase):
 
             store = ForemanStore(Path(tmp) / "foreman.db")
             self.addCleanup(store.close)
-            self.assertEqual(store.upgrade(), [41, 42, 43, 44, 45, 46, 47])
+            self.assertEqual(store.upgrade(), [v for v, _, _ in MIGRATIONS if v >= 41])
             got = {(m.event_id, m.project_id, m.task_key, m.merged_at, m.sha, m.target_before)
                    for key in ("FOR-1", "FOR-2") for m in store.task_merges("p1", key)}
             self.assertEqual(got, {
@@ -2013,7 +2017,7 @@ class TaskMergesMigrationTests(unittest.TestCase):
                                    event_type="engine.merge", timestamp="2026-03-01", payload={"sha": "c"}))
             self.assertEqual([m.sha for m in store.task_merges("p1", "FOR-2")], [None, None, "c"])
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_the_triggers_survive_every_later_migration(self) -> None:
         """Fails if a migration after 41 rebuilds ``events`` (as 29 did) and loses them."""
 
@@ -2049,7 +2053,7 @@ class TaskMergesMigrationTests(unittest.TestCase):
 
 
 class ReviewDatabaseCopyKeepsItsOwnMergesTests(MergeCase):
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(REVIEW_COPY)
     def test_the_copy_holds_only_its_own_projects_merges(self) -> None:
         from foreman.store.review_copy import keep_only_project as _keep_only_project
 
@@ -2368,9 +2372,19 @@ class Rev136MergeCase(Rev136Case):
                                 workflow_step="merge", agent_backend="builtin", status="completed"))
 
     def raw(self, event_id, at="2026-01-01T00:00:00Z", payload="{}", verb="INSERT", commit=True) -> None:
+        """Write the event row by hand. ``verb``: INSERT, ``REPLACE`` or ``IGNORE`` (what each engine calls them)."""
+
+        sqlite = self.store._dialect.name == "sqlite"
+        head = {"INSERT": "INSERT", "REPLACE": "INSERT OR REPLACE", "IGNORE": "INSERT OR IGNORE"}[verb] if sqlite else "INSERT"
+        tail = "" if sqlite else {
+            "INSERT": "",
+            "REPLACE": " ON CONFLICT (id) DO UPDATE SET event_type = excluded.event_type, "
+                       "task_id = excluded.task_id, payload_json = excluded.payload_json",
+            "IGNORE": " ON CONFLICT DO NOTHING",
+        }[verb]
         self.store._connection.execute(
-            f"{verb} INTO events (id, run_id, task_id, project_id, event_type, timestamp, payload_json, seq) "
-            "VALUES (?, 'r1', 't1', 'p1', 'engine.merge', ?, ?, ?)",
+            f"{head} INTO events (id, run_id, task_id, project_id, event_type, timestamp, payload_json, seq) "
+            f"VALUES (?, 'r1', 't1', 'p1', 'engine.merge', ?, ?, ?){tail}",
             (event_id, at, payload, self.store._next_event_number(self.store._connection, "p1")))
         if commit:
             self.store._connection.commit()
@@ -2381,21 +2395,19 @@ class Rev136MergeCase(Rev136Case):
 
 
 class HoldsOneRowPerMergeEvent(Rev136MergeCase):
-    @pytest.mark.sqlite_only
     def test_every_way_of_writing_it_again_keeps_the_one_first_row(self) -> None:
         self.saved("e1", sha="a", target_before="z")
         self.saved("e1", at="2027-01-01T00:00:00Z", sha="other")
-        self.raw("e1", verb="INSERT OR REPLACE", payload='{"sha": "third"}')
-        self.raw("e1", verb="INSERT OR IGNORE")
+        self.raw("e1", verb="REPLACE", payload='{"sha": "third"}')
+        self.raw("e1", verb="IGNORE")
         self.saved("e1", event_type="engine.push")
         self.saved("e1", sha="fourth")
         (row,) = self.store.task_merges("p1", "FOR-1")
         self.assertEqual((row.merged_at, row.sha, row.target_before), ("2026-01-01T00:00:00Z", "a", "z"))
 
-    @pytest.mark.sqlite_only
     def test_a_pruned_event_saved_again_gets_no_second_row(self) -> None:
         self.saved("e1", sha="a")
-        self.assertEqual(self.store.prune_old_events(project_id="p1", older_than="2999"), 1)
+        self.assertEqual(self.store.prune_old_events(project_id="p1", older_than="2999-01-01T00:00:00Z"), 1)
         self.saved("e1", sha="a")
         self.assertEqual(len(self.store.task_merges("p1", "FOR-1")), 1)
 
@@ -2413,18 +2425,21 @@ class HoldsOneRowPerMergeEvent(Rev136MergeCase):
         connection.execute("COMMIT")
         self.assertEqual(self.store.task_merges("p1", "FOR-1"), [])
 
-    @pytest.mark.sqlite_only
     def test_no_payload_or_time_makes_recording_a_merge_fail(self) -> None:
-        payloads = ["", "not json", "[]", '"text"', '{"sha": {"a": 1}}', '{"sha": [1]}', '{"sha": 12}',
-                    '{"sha": null}', "{sha: 1}", '{"sha": "a", "sha": "b"}', '{"a":' * 2500 + "1" + "}" * 2500,
-                    b"\x00\x01", 5]
+        payloads = ['[]', '"text"', '{"sha": {"a": 1}}', '{"sha": [1]}', '{"sha": 12}',
+                    '{"sha": null}', '{"sha": "a", "sha": "b"}', '{"a":' * 2500 + "1" + "}" * 2500]
+        times = ["0001-01-02T00:00:00+09:00", "2026-01-01T00:00:00Z"]
+        if self.store._dialect.name == "sqlite":
+            # SQLite holds any text in either column; Postgres refuses what is not JSON or a time.
+            payloads += ["", "not json", "{sha: 1}", b"\x00\x01", 5]
+            times += ["", "soon", 123, 1.5]
         for n, payload in enumerate(payloads):
             with self.subTest(payload=str(payload)[:30]):
                 self.raw(f"p{n}", payload=payload)
-        for n, at in enumerate(["", "soon", 123, 1.5, "0001-01-01T00:00:00+09:00"]):
+        for n, at in enumerate(times):
             with self.subTest(at=at):
                 self.raw(f"t{n}", at=at)
-        self.assertEqual(len(self.store.task_merges("p1", "FOR-1")), len(payloads) + 5)
+        self.assertEqual(len(self.store.task_merges("p1", "FOR-1")), len(payloads) + len(times))
         # And a finding accepted into that task is still read.
         finding = self.report("Crash").finding
         task = self.person.accept_findings([finding]).task
@@ -2438,7 +2453,7 @@ class HoldsOneRowPerMergeEvent(Rev136MergeCase):
 
 
 class HoldsTheSchema(unittest.TestCase):
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_a_database_from_schema_40_ends_with_the_schema_of_a_new_one(self) -> None:
         def schema(store):
             return {(r[0], r[1], r[2]): " ".join(r[3].split()) for r in store._connection.execute(
@@ -2469,7 +2484,7 @@ class HoldsTheSchema(unittest.TestCase):
 class ADatabaseWhoseTasksHaveNoKeyYet(unittest.TestCase):
     """``upgrade`` gives old tasks their keys after the migrations, so 41 finds none."""
 
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(OLD_SCHEMA)
     def test_its_merges_are_filled_in_too(self) -> None:
         added = next(v for v, _, sql in MIGRATIONS if "ADD COLUMN task_key TEXT" in sql)
         with tempfile.TemporaryDirectory() as tmp:
@@ -2499,7 +2514,7 @@ class ADatabaseWhoseTasksHaveNoKeyYet(unittest.TestCase):
 
 
 class HoldsAMergeRowHasNoLinkToItsTask(Rev136Case):
-    @pytest.mark.sqlite_only
+    @pytest.mark.sqlite_only(CATALOG)
     def test_the_only_foreign_key_is_the_project(self) -> None:
         links = [(r[2], r[3], r[6]) for r in self.store._connection.execute("PRAGMA foreign_key_list(task_merges)")]
         self.assertEqual(links, [("projects", "project_id", "CASCADE")])
