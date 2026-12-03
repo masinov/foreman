@@ -26,12 +26,16 @@ API_PREFIXES: tuple[str, ...] = ("/api/v1", "/api")
 def open_store(db_path: str) -> Iterator[ForemanStore]:
     """Open a short-lived store for one request.
 
+    On Postgres the stores of all requests borrow from one pool for the
+    process (closed when the dashboard stops), so a request opens no pool of
+    its own and starts no worker thread.
+
     The schema is initialized once in ``create_dashboard_app``; per-request
     stores only open a connection so requests never race each other through
     the migration runner.
     """
 
-    store = ForemanStore(db_path)
+    store = ForemanStore(db_path, shared_pool=True)
     try:
         yield store
     finally:

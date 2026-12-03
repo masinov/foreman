@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import socket
+import threading
 import time
+from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 
@@ -51,51 +54,250 @@ def test_killed_backend_is_recovered_on_next_call(address: str) -> None:
 def test_options_in_the_address_are_kept_with_utc(address: str) -> None:
     sep = "&" if "?" in address else "?"
     custom = f"{address}{sep}options=-c%20statement_timeout%3D1234%20-c%20search_path%3Dpublic"
-    store = ForemanStore(custom)
+    store = ForemanStore(custom, busy_timeout_seconds=7)
     try:
         show = lambda name: store._connection.execute(f"SHOW {name}").fetchone()[0]  # noqa: E731
         assert show("statement_timeout") == "1234ms"
         assert show("search_path") == "public"
         assert show("timezone") == "UTC"
-        assert show("lock_timeout") != "0"
+        # Ours is the store's busy timeout, exactly; a bare "not 0" would pass for any value.
+        assert show("lock_timeout") == "7s"
     finally:
         store.close()
 
 
-def test_listener_killed_next_command_wakes_idle_engine(address: str) -> None:
-    store = ForemanStore(address)
+def test_a_lock_timeout_in_the_address_is_not_overridden(address: str) -> None:
+    sep = "&" if "?" in address else "?"
+    store = ForemanStore(f"{address}{sep}options=-c%20lock_timeout%3D1500", busy_timeout_seconds=7)
     try:
-        watcher = PostgresChangeWatcher(address, slow_poll_seconds=0.3)
-        assert store.data_version() is not None
-        base = store.data_version()
-        killer = ForemanStore(address)
+        assert store._connection.execute("SHOW lock_timeout").fetchone()[0] == "1500ms"
+    finally:
+        store.close()
+
+
+def _kill_listener(address: str) -> None:
+    killer = ForemanStore(address)
+    try:
         killer._connection.execute(
             "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
             "WHERE datname = current_database() AND query ILIKE 'LISTEN%'"
         )
-        killer.close()
-        time.sleep(0.3)
-        _commit_from_elsewhere(address)
-        deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline and store.data_version() == base:
-            time.sleep(0.05)
-        assert store.data_version() != base
-        assert watcher.wait(1.0) is True
-        watcher.close()
     finally:
-        store.close()
+        killer.close()
 
 
-def test_closed_listener_idle_engine_wakes_within_slow_poll(address: str) -> None:
+def _wait_until(condition, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.05)
+    return condition()
+
+
+@pytest.mark.parametrize("how", ["backend killed", "closed here"])
+def test_a_lost_listener_comes_back_and_then_hears_a_commit_by_notice(address: str, how: str) -> None:
+    """After the reconnect (which moves the version once), a commit moves it again, well inside the slow poll."""
+
     store = ForemanStore(address)
     try:
-        base = store.data_version()
-        store._version_watcher._listener.close()
+        store.data_version()
+        watcher = store._version_watcher  # the store's own: no second watcher
+        assert watcher._slow_poll >= 5.0
+        before = store.data_version()
+        if how == "closed here":
+            watcher._listener.close()
+        else:
+            _kill_listener(address)
+        # The reconnect moves the version once ...
+        assert _wait_until(lambda: store.data_version() != before, 3.0)
+        assert watcher._listener.listening
+        settled = store.data_version()
+        time.sleep(0.3)
+        assert store.data_version() == settled, "nothing moves it while nothing is committed"
+        # ... and only the commit moves it after that, by the notice, not the slow poll.
+        started = time.monotonic()
         _commit_from_elsewhere(address)
-        start = time.monotonic()
-        while time.monotonic() - start < 7.5 and store.data_version() == base:
-            time.sleep(0.1)
-        assert store.data_version() != base
-        assert time.monotonic() - start < 7.0
+        assert _wait_until(lambda: store.data_version() != settled, 3.0)
+        assert time.monotonic() - started < 3.0 < watcher._slow_poll
     finally:
         store.close()
+
+
+def test_slow_poll_moves_the_version_with_the_listener_up_and_no_notice(address: str) -> None:
+    watcher = PostgresChangeWatcher(address, slow_poll_seconds=1.0)
+    try:
+        assert watcher._listener.listening
+        first = watcher.version()
+        time.sleep(0.4)
+        assert watcher.version() == first, "not before the slow poll is due"
+        assert _wait_until(lambda: watcher.version() != first, 2.5)
+        assert watcher._listener.listening, "it was the slow poll, not a reconnect"
+    finally:
+        watcher.close()
+
+
+def _engine_on(store: ForemanStore, tick: float = 0.05):
+    from foreman.domain.models import Project, Sprint, Task
+    from foreman.engine.resident import ResidentEngine
+
+    store.save_project(Project(id="p1", name="P", repo_path=".", workflow_id="development"))
+    store.save_sprint(Sprint(id="s1", project_id="p1", title="S", status="active", order_index=0))
+    store.save_task(Task(id="t1", sprint_id="s1", project_id="p1", title="T", status="todo"))
+    return ResidentEngine(
+        store=store, project_id="p1", orchestrator=object(), tick_seconds=tick  # type: ignore[arg-type]
+    )
+
+
+def _after(seconds: float, action) -> threading.Thread:
+    thread = threading.Thread(target=lambda: (time.sleep(seconds), action()), daemon=True)
+    thread.start()
+    return thread
+
+
+def _change_the_task(address: str) -> None:
+    other = ForemanStore(address)
+    try:
+        task = other.get_task("t1")
+        task.status = "blocked"
+        other.save_task(task)
+    finally:
+        other.close()
+
+
+def test_the_engines_wait_ends_on_the_notice_of_a_commit(address: str) -> None:
+    store = ForemanStore(address)
+    try:
+        engine = _engine_on(store)
+        store.data_version()
+        store._version_watcher._slow_poll = 60.0  # only a notice can wake it
+        thread = _after(0.4, lambda: _change_the_task(address))
+        started = time.monotonic()
+        assert engine._wait_for_change(5.0) is True
+        assert time.monotonic() - started < 3.0
+        thread.join()
+    finally:
+        store.close()
+
+
+def test_the_engines_wait_ends_by_the_slow_poll_when_a_notice_is_lost(address: str) -> None:
+    store = ForemanStore(address)
+    try:
+        engine = _engine_on(store)
+        store.data_version()
+        store._version_watcher._slow_poll = 0.6
+        # A commit that rings no bell: the script path of the seam does not notify.
+        silent = lambda: store._connection.executescript(  # noqa: E731
+            "UPDATE tasks SET status = 'blocked' WHERE id = 't1'"
+        )
+        thread = _after(0.2, silent)
+        started = time.monotonic()
+        assert engine._wait_for_change(5.0) is True
+        assert time.monotonic() - started < 3.0
+        assert store._version_watcher._listener.listening
+        thread.join()
+    finally:
+        store.close()
+
+
+def _address_with(address: str, *, password: str | None = None, database: str | None = None) -> str:
+    parts = urlsplit(address)
+    netloc = parts.netloc
+    if password is not None:
+        user = netloc.split("@")[0].split(":")[0]
+        netloc = f"{user}:{password}@{netloc.rsplit('@', 1)[1]}"
+    path = f"/{database}" if database else parts.path
+    return urlunsplit((parts.scheme, netloc, path, parts.query, parts.fragment))
+
+
+def test_a_wrong_password_fails_within_the_connect_timeout_and_names_the_cause(address: str) -> None:
+    import psycopg
+
+    started = time.monotonic()
+    with pytest.raises(psycopg.OperationalError) as caught:
+        ForemanStore(_address_with(address, password="not-the-password"))
+    assert time.monotonic() - started < 5.0
+    assert "password authentication failed" in str(caught.value)
+    assert "not-the-password" not in str(caught.value)
+
+
+def test_a_missing_database_and_a_server_that_is_down_fail_fast_with_their_cause(address: str) -> None:
+    import psycopg
+
+    started = time.monotonic()
+    with pytest.raises(psycopg.OperationalError) as caught:
+        ForemanStore(_address_with(address, database="no_such_database_here"))
+    assert "does not exist" in str(caught.value)
+    parts = urlsplit(address)
+    down = urlunsplit((parts.scheme, f"{parts.netloc.rsplit('@', 1)[0]}@127.0.0.1:1", parts.path, "", ""))
+    with pytest.raises(psycopg.OperationalError) as caught:
+        ForemanStore(down)
+    assert time.monotonic() - started < 5.0
+    assert "pool initialization" not in str(caught.value)
+
+
+@pytest.fixture
+def blackhole():
+    """An address that accepts a connection and never answers: a host that drops packets, for libpq."""
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(0)
+    try:
+        yield f"postgresql://u:p@127.0.0.1:{listener.getsockname()[1]}/db"
+    finally:
+        listener.close()
+
+
+def test_a_listener_reconnect_to_a_host_that_drops_packets_returns_within_a_bound(
+    blackhole: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from foreman.store.postgres import ChangeListener
+
+    monkeypatch.setattr(ChangeListener, "CONNECT_TIMEOUT_SECONDS", 1)
+    outcome: list[float] = []
+
+    def attempt() -> None:
+        started = time.monotonic()
+        listener = ChangeListener(blackhole)
+        listener.wait(0.0)
+        outcome.append(time.monotonic() - started)
+
+    thread = threading.Thread(target=attempt, daemon=True)
+    thread.start()
+    thread.join(8.0)
+    assert outcome, "the listener never gave up on the host"
+    assert outcome[0] < 6.0
+
+
+def test_connection_defaults_carry_a_timeout_and_keepalives_unless_the_address_sets_them() -> None:
+    from foreman.store.postgres import connection_defaults
+
+    defaults = connection_defaults("postgresql://u@h/db")
+    assert defaults["connect_timeout"] >= 1 and defaults["keepalives"] == 1
+    kept = connection_defaults("postgresql://u@h/db?connect_timeout=2&keepalives=0")
+    assert "connect_timeout" not in kept and "keepalives" not in kept
+
+
+def test_the_dashboards_stores_share_one_pool_and_leak_no_threads(address: str) -> None:
+    from foreman.api.context import open_store
+    from foreman.store.postgres import close_shared_pools
+
+    def pool_threads() -> int:
+        return sum(1 for t in threading.enumerate() if "pool" in t.name.lower())
+
+    close_shared_pools()
+    try:
+        with open_store(address) as first:
+            first.get_task("none")
+            pool = first._connection._raw._pool
+        baseline = pool_threads()
+        for _ in range(25):
+            with open_store(address) as store:
+                assert store._connection._raw._pool is pool
+                store.get_task("none")
+        assert pool_threads() == baseline
+        assert not pool.closed, "a store's close leaves the shared pool open"
+    finally:
+        close_shared_pools()
+    assert pool.closed
