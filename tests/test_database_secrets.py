@@ -477,3 +477,41 @@ def test_a_short_password_does_not_drop_an_unrelated_variable(monkeypatch):
     childenv.register_database_address("postgresql://foreman:foreman@h/db", ["foreman"])
     environ = {"USER": "foreman", "CONN": "host=h user=foreman password=foreman", "URL": "pg://foreman:foreman@h/x"}
     assert without_database_env(environ) == {"USER": "foreman"}
+
+
+def test_a_session_login_refused_over_schema_public_says_how_to_fix_it(postgres_server, caplog):
+    """A refusal over ``public`` is logged with its fix, and the manager's message names both causes (FOR-F78)."""
+
+    import uuid
+
+    from foreman.manager.agent import NO_SESSION_LOGIN
+
+    assert "CREATEROLE" in NO_SESSION_LOGIN
+    assert "REVOKE CREATE ON SCHEMA public FROM PUBLIC" in NO_SESSION_LOGIN
+    name, admin_address = postgres_server.new_database(migrated=True)
+    manager = f"mgr_{uuid.uuid4().hex[:10]}"
+    password = f"Pw{uuid.uuid4().hex}"
+    postgres_server._run(f"CREATE ROLE \"{manager}\" LOGIN CREATEROLE NOSUPERUSER PASSWORD '{password}'")
+    with ForemanStore(admin_address) as store:
+        # A deploy as that login: it owns the tables. ``public`` stays the
+        # server's, with CREATE for everyone, which the login cannot revoke.
+        store._connection.execute(
+            "DO $$ DECLARE r record; BEGIN "
+            "FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP "
+            f"EXECUTE format('ALTER TABLE public.%I OWNER TO \"{manager}\"', r.tablename); END LOOP; "
+            "FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' LOOP "
+            f"EXECUTE format('ALTER SEQUENCE public.%I OWNER TO \"{manager}\"', r.sequencename); END LOOP; END $$"
+        )
+        store._connection.execute("GRANT CREATE ON SCHEMA public TO PUBLIC")
+    postgres_server._run(f'ALTER DATABASE "{name}" OWNER TO "{manager}"')
+    parts = urlsplit(admin_address)
+    host = f"[{parts.hostname}]" if ":" in (parts.hostname or "") else parts.hostname
+    address = admin_address.replace(parts.netloc, f"{manager}:{password}@{host}" + (f":{parts.port}" if parts.port else ""))
+    try:
+        with caplog.at_level("WARNING", logger="foreman.store.session_login"):
+            assert make_session_login(address) is None
+        assert "REVOKE CREATE ON SCHEMA public FROM PUBLIC" in caplog.text
+        assert password not in caplog.text
+    finally:
+        postgres_server.drop(name)
+        postgres_server._run(f'DROP ROLE IF EXISTS "{manager}"')

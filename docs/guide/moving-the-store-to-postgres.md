@@ -186,9 +186,12 @@ only what ADR-0047 quotes them on.
   `VALID UNTIL` twelve hours on). Nobody but the owner creates in Foreman's own
   database's `public` schema (`REVOKE CREATE ... FROM PUBLIC`, there only: other
   databases' grants are not changed); ending the session runs `DROP OWNED` in
-  every database before `DROP ROLE`, logs an error if that fails, and the next
-  start sweeps roles past their time. If the server will not make a role (no
-  `CREATEROLE`), the manager's turn says so and runs nothing: it is never given
+  every database before `DROP ROLE`, logs an error if that fails, and the
+  next session login sweeps this install's roles past their time. If the server
+  will not make a role (no `CREATEROLE`), or the role could create in `public`
+  (Postgres before 15 lets everyone, and only the schema's owner can revoke it:
+  `REVOKE CREATE ON SCHEMA public FROM PUBLIC`), the manager's turn says so, with
+  both fixes, and runs nothing: it is never given
   the server's login and never falls back to a local `.foreman.db`. The address
   handed out (a session's, a review copy's) is built from the parsed live one
   without its user, password, passfile, service or database, so none of them
