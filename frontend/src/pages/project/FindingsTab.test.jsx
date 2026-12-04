@@ -140,7 +140,8 @@ describe("the Findings tab", () => {
     expect(within(tabs).getByRole("link", { name: "Backlog 4" })).toHaveAttribute("href", "/dashboard/projects/foreman/backlog");
     const findingsTab = within(tabs).getByRole("link", { name: "Findings 2" });
     expect(findingsTab).toHaveAttribute("aria-current", "page");
-    expect(document.title).toBe("Findings · Foreman · Foreman");
+    // The title takes the project's name once it has loaded: wait for it.
+    await waitFor(() => expect(document.title).toBe("Findings · Foreman · Foreman"));
 
     // Switching tabs updates the pathname while keeping the Backlog page heading in place.
     fireEvent.click(within(tabs).getByRole("link", { name: "Backlog 4" }));
