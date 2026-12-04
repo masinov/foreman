@@ -1,13 +1,25 @@
-"""Database schema version and migrations."""
+"""The database: set a server's up, start Foreman's own, its schema version and migrations."""
 
 from __future__ import annotations
 
 import argparse
+import getpass
+import os
+import sys
+from pathlib import Path
 
-from ..store import ForemanStore
+from ..domain.database_config import DatabaseConfig, DatabaseConfigError, config_path, read_config, write_config
+from ..domain.settings import DATABASE_ENV
+from ..store import ForemanStore, redacted_address, scrub_secrets
+from ..store.postgres_container import PostgresContainerError
+from ..store.server_database import ServerContainer, check_existing, server_state_dir
 from .common import (
+    RUNTIME_DIR_REFUSAL,
+    _inside_runtime_dir,
     add_db_option,
     add_json_option,
+    discover_repo_local_db_path,
+    discover_repo_root,
     print_json,
     resolve_db_path_or_print,
     set_handler,
@@ -62,6 +74,119 @@ def handle_db_migrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _sqlite_in_use() -> Path | None:
+    """The SQLite store Foreman would use here without a server's database, if there is one."""
+
+    handed = (os.environ.get(DATABASE_ENV) or "").strip()
+    if handed and not handed.startswith(("postgresql://", "postgres://")):
+        return Path(handed)
+    return discover_repo_local_db_path()
+
+
+def _read_address() -> str:
+    """The existing server's address, from standard input: never an argument, which ``ps`` shows."""
+
+    if sys.stdin.isatty():
+        return getpass.getpass("The database's postgresql:// address (not shown): ").strip()
+    return sys.stdin.readline().strip()
+
+
+def handle_db_setup(args: argparse.Namespace) -> int:
+    """Handle ``foreman db setup``: Foreman's own container, or an existing Postgres."""
+
+    if _inside_runtime_dir(Path.cwd()):
+        print(RUNTIME_DIR_REFUSAL, file=sys.stderr)
+        return 1
+    try:
+        current = read_config()
+    except DatabaseConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    kind = "container" if args.container else "existing"
+    if current is not None and current.kind != kind:
+        print(
+            f"Foreman is already set up on {'its own container' if current.kind == 'container' else 'an existing server'} "
+            f"({config_path()}). Moving to another database is not done by setup: remove that file only once "
+            "nothing in the database is still needed.",
+            file=sys.stderr,
+        )
+        return 1
+    sqlite = _sqlite_in_use()
+    if current is None and sqlite is not None:
+        print(
+            f"This install's database is the SQLite file {sqlite}. Setting up a server's database here would "
+            "leave Foreman on an empty one: move the install with `foreman db migrate-to-postgres`, which "
+            "sets the server's database up and copies everything into it.",
+            file=sys.stderr,
+        )
+        return 1
+    repo_root = discover_repo_root()
+    refuse_inside = (repo_root,) if repo_root is not None else ()
+    address = ""
+    try:
+        if args.container:
+            container = ServerContainer(state_dir=current.state_dir if current else None)
+            container.ensure_running()
+            if args.upgrade and container.upgrade():
+                print(f"The container now runs {container.image}; the data was kept.")
+            address = container.foreman_address()
+            config = DatabaseConfig(kind="container", address=address, state_dir=container.state_dir)
+            where = f"Foreman's own Postgres in the container {container.name} (data in the volume {container.volume})"
+        else:
+            address = _read_address() if current is None or args.address_again else current.address
+            if not address.startswith(("postgresql://", "postgres://")):
+                print("That is not a postgresql:// address.", file=sys.stderr)
+                return 1
+            check = check_existing(address)
+            for note in check.notes:
+                print(f"Note: {note}")
+            if check.refusals:
+                for refusal in check.refusals:
+                    print(refusal, file=sys.stderr)
+                return 1
+            config = DatabaseConfig(kind="existing", address=address)
+            where = f"{redacted_address(address)} (Postgres {check.server_version})"
+        with ForemanStore(config.address) as store:
+            applied = store.initialize()
+            version = store.schema_version()
+        path = write_config(config, refuse_inside=refuse_inside)
+    except (PostgresContainerError, DatabaseConfigError) as exc:
+        print(scrub_secrets(str(exc), [address]), file=sys.stderr)
+        return 1
+    if args.as_json:
+        print_json({"kind": config.kind, "config": str(path), "schema_version": version, "applied": applied})
+        return 0
+    print(f"Foreman's database: {where}.")
+    print(f"Schema version: {version}" + (f" ({len(applied)} migration(s) applied)" if applied else " (up to date)"))
+    print(f"The address and its password are in {path} (yours alone); no repository holds them.")
+    return 0
+
+
+def handle_db_start(args: argparse.Namespace) -> int:
+    """Handle ``foreman db start``: Foreman's own container running, upgraded if asked."""
+
+    try:
+        config = read_config()
+    except DatabaseConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if config is None or config.kind != "container":
+        print(
+            "Foreman has no container of its own here: `foreman db setup --container` makes one.",
+            file=sys.stderr,
+        )
+        return 1
+    container = ServerContainer(state_dir=config.state_dir or server_state_dir())
+    try:
+        container.ensure_running()
+        upgraded = container.upgrade() if args.upgrade else False
+    except PostgresContainerError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f"The container {container.name} is running" + (f", now on {container.image}." if upgraded else "."))
+    return 0
+
+
 def register_db(subparsers: argparse._SubParsersAction) -> None:
     """Add `foreman db` to the parser."""
 
@@ -82,4 +207,40 @@ def register_db(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(db_migrate_parser)
     set_handler(db_migrate_parser, handle_db_migrate, "db migrate")
+
+    db_setup_parser = db_commands.add_parser(
+        "setup",
+        help="Set up a server's database: Foreman's own Postgres in a container, or an existing one.",
+        description=(
+            "Set up the database Foreman uses from now on, and migrate it. With --container, "
+            "Foreman starts its own Postgres (Docker or Podman), its data in a volume. With "
+            "--existing, it reads the postgresql:// address of a database and a role made for it "
+            "from standard input (the role owns the database and is no superuser). The address "
+            "is kept in Foreman's configuration (~/.config/foreman/database.toml), outside every "
+            "repository. Run again, it checks and migrates what is there."
+        ),
+    )
+    chosen = db_setup_parser.add_mutually_exclusive_group(required=True)
+    chosen.add_argument("--container", action="store_true", help="Foreman's own Postgres in a container.")
+    chosen.add_argument("--existing", action="store_true", help="An existing Postgres; its address on standard input.")
+    db_setup_parser.add_argument(
+        "--upgrade", action="store_true",
+        help="With --container: run the container on the image Foreman names now, keeping the data.",
+    )
+    db_setup_parser.add_argument(
+        "--address-again", action="store_true",
+        help="With --existing, when it is set up already: read a new address (a new password).",
+    )
+    add_json_option(db_setup_parser)
+    set_handler(db_setup_parser, handle_db_setup, "db setup")
+
+    db_start_parser = db_commands.add_parser(
+        "start",
+        help="Start Foreman's own Postgres container (it also starts when a command needs it).",
+    )
+    db_start_parser.add_argument(
+        "--upgrade", action="store_true",
+        help="Run the container on the image Foreman names now, keeping the data.",
+    )
+    set_handler(db_start_parser, handle_db_start, "db start")
 

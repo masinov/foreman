@@ -297,6 +297,6 @@ only what ADR-0047 quotes them on.
    filtered SQLite file (`foreman/engine/agent_step.py`).
 6. Setting up a server: Foreman points at an existing Postgres, or starts its
    own in a Docker or Podman container. The database leaves the repository's
-   folder (FOR-88).
+   folder (FOR-88). (Done: `foreman db setup`, `docs/guide/setting-up-the-database.md`.)
 7. `foreman db migrate-to-postgres`, the move of a live install, and SQLite
    retired.

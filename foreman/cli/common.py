@@ -40,6 +40,7 @@ DB_ENV = DATABASE_ENV
 
 DB_OPTION_NOTE = (
     f"Defaults to ${DATABASE_URL_ENV} (a postgresql:// address), else ${DB_ENV}, "
+    "else the database `foreman db setup` configured, "
     f"else repo-local `{DEFAULT_DB_FILENAME}` discovery; "
     "pass `--db PATH` (or a postgresql:// address) to override."
 )
@@ -148,6 +149,39 @@ def discover_repo_root(start_path: Path | None = None) -> Path | None:
     return None
 
 
+RUNTIME_DIR_REFUSAL = (
+    "This is a task worktree or sandbox under Foreman's runtime directory: "
+    "Foreman's database is out of its reach on purpose, so code run here "
+    "cannot change it. Report work through the step's report; only the "
+    "operator's checkout opens the database."
+)
+
+
+def configured_database() -> str | None:
+    """The address ``foreman db setup`` wrote, or ``None``; Foreman's own container is started if it is not.
+
+    A configuration that cannot be read is an error, never a reason to fall back
+    to another database.
+    """
+
+    from ..domain.database_config import DatabaseConfigError, read_config
+
+    try:
+        config = read_config()
+    except DatabaseConfigError as exc:
+        raise CliResolutionError(str(exc)) from exc
+    if config is None:
+        return None
+    if config.kind == "container" and config.state_dir is not None:
+        from ..store.server_database import ServerContainer
+
+        container = ServerContainer(state_dir=config.state_dir)
+        # Started (after a reboot without lingering, or a stop) only when nothing listens on its socket.
+        if not container.is_listening():
+            container.ensure_running()
+    return config.address
+
+
 def resolve_db_path(
     explicit_db: str | None,
     *,
@@ -163,6 +197,9 @@ def resolve_db_path(
         return address
 
     if repo_path is not None:
+        configured = configured_database()
+        if configured is not None:
+            return configured
         return Path(repo_path).expanduser().resolve() / DEFAULT_DB_FILENAME
 
     # The database a parent process works on, such as the dashboard that runs
@@ -171,17 +208,16 @@ def resolve_db_path(
     if from_env:
         return database_location(from_env)
 
+    if _inside_runtime_dir(Path.cwd()):
+        raise CliResolutionError(RUNTIME_DIR_REFUSAL)
+
+    configured = configured_database()
+    if configured is not None:
+        return configured
+
     discovered_db = discover_repo_local_db_path()
     if discovered_db is not None:
         return discovered_db
-
-    if _inside_runtime_dir(Path.cwd()):
-        raise CliResolutionError(
-            "This is a task worktree or sandbox under Foreman's runtime directory: "
-            "Foreman's database is out of its reach on purpose, so code run here "
-            "cannot change it. Report work through the step's report; only the "
-            "operator's checkout opens the database."
-        )
 
     repo_root = discover_repo_root()
     if repo_root is not None:

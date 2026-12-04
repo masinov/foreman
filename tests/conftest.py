@@ -159,6 +159,14 @@ os.environ["XDG_STATE_HOME"] = _SUITE_STATE_HOME
 # A container's files may belong to the server's user: what cannot be removed stays.
 atexit.register(shutil.rmtree, _SUITE_STATE_HOME, True)
 
+# The database `foreman db setup` configured is in the operator's
+# ``~/.config/foreman``: a command a test runs must never find the live one. The
+# suite has a configuration directory of its own, empty unless a test writes it.
+REAL_CONFIG_HOME = Path.home() / ".config"
+_SUITE_CONFIG_HOME = tempfile.mkdtemp(prefix="fsc")
+os.environ["XDG_CONFIG_HOME"] = _SUITE_CONFIG_HOME
+atexit.register(shutil.rmtree, _SUITE_CONFIG_HOME, True)
+
 
 def _under_the_real_state_home(path: Path) -> bool:
     real = REAL_STATE_HOME.resolve()
@@ -182,8 +190,36 @@ def real_state_directory_is_never_chosen():
             )
         return chosen
 
+    from foreman.domain import database_config
+    from foreman.store import server_database
+
+    original_server = server_database.server_state_dir
+    original_config = database_config.config_dir
+
+    def guarded_server() -> Path:
+        chosen = original_server()
+        if _under_the_real_state_home(chosen):
+            pytest.fail(
+                f"this test would make a server's Postgres under the real {REAL_STATE_HOME} ({chosen})",
+                pytrace=False,
+            )
+        return chosen
+
+    def guarded_config() -> Path:
+        chosen = original_config()
+        real = REAL_CONFIG_HOME.resolve()
+        if chosen.resolve() == real or real in chosen.resolve().parents:
+            pytest.fail(
+                f"this test would read or write Foreman's database configuration under the real {real} "
+                f"({chosen}): XDG_CONFIG_HOME was unset or pointed there",
+                pytrace=False,
+            )
+        return chosen
+
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(postgres_container, "default_state_dir", guarded)
+        patch.setattr(server_database, "server_state_dir", guarded_server)
+        patch.setattr(database_config, "config_dir", guarded_config)
         yield
 
 

@@ -385,10 +385,25 @@ class PostgresContainer:
             return "missing"
         return "running" if result.stdout.strip() == "true" else "stopped"
 
+    #: What marks a container as one of the tests' (a server's is marked otherwise).
+    LABEL = "foreman.test-postgres=1"
+
+    def _run_options(self) -> tuple[str, ...]:
+        """What a kind of container adds to ``run``: a volume for data that outlives it, a restart policy."""
+
+        return ()
+
+    def _server_settings(self) -> tuple[str, ...]:
+        """The server's ``-c`` settings beyond those every container has."""
+
+        # A test's data is thrown away: nothing is worth waiting for the disk.
+        return ("-c", "fsync=off")
+
     def _create(self) -> None:
         self._docker(
             "run", "-d", "--name", self.name,
-            "--label", "foreman.test-postgres=1",
+            "--label", self.LABEL,
+            *self._run_options(),
             # Nothing in it reaches the machine's addresses, and nothing reaches it but the socket.
             "--network", "none",
             "--security-opt", "no-new-privileges",
@@ -408,8 +423,8 @@ class PostgresContainer:
             "-c", "listen_addresses=",
             "-c", "unix_socket_permissions=0777",
             "-c", "password_encryption=scram-sha-256",
-            "-c", "fsync=off",
             "-c", "max_connections=200",
+            *self._server_settings(),
         )
 
     def _wait_until_it_answers(self) -> None:

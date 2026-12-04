@@ -48,8 +48,12 @@ The integrated pre-release baseline now contains:
 - one git worktree per task under `.foreman/worktrees/` plus a shared
   integration worktree for merges, so the engine never changes what is checked
   out in the operator's repository (`ADR-0012`),
-- repo-local `.foreman.db` discovery for normal CLI usage plus optional `--db`
-  override semantics,
+- a server's database set up by one command, `foreman db setup --container`
+  (Foreman's own Postgres in Docker or Podman, its data in a volume) or
+  `--existing` (a Postgres a person runs), its address kept in
+  `~/.config/foreman/database.toml`, outside every repository
+  (`docs/guide/setting-up-the-database.md`); an install not yet moved keeps its
+  repo-local `.foreman.db`, and `--db` overrides either,
 - `foreman init` defaulting to `<repo>/.foreman.db` for project scaffold
   generation and persisted project initialization,
 - persisted human-gate approval and denial flows with deferred or immediate
