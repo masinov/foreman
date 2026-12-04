@@ -224,7 +224,16 @@ def make_session_login(address: str | None) -> SessionLogin | None:
             "SELECT has_schema_privilege(?, 'public', 'CREATE')", (role,)
         ).fetchone()[0]
         if can_create:
-            raise PermissionError("the session role could create objects in schema public")
+            raise PermissionError(
+                "the session role could create objects in schema public: as its owner, "
+                "run REVOKE CREATE ON SCHEMA public FROM PUBLIC in this database"
+            )
+    except PermissionError as exc:
+        # Our own refusal: its words hold no secret, and they say what to change.
+        logger.warning("could not make a session login: %s", exc)
+        if login is not None:
+            login.drop()
+        return None
     except Exception as exc:  # noqa: BLE001 - no CREATEROLE, or no server: no login
         logger.warning("could not make a session login: %s", type(exc).__name__)
         if login is not None:

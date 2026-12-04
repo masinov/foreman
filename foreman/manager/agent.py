@@ -593,10 +593,12 @@ def manager_session_env(project_id: str, turn_id: str, db_path: str | None) -> d
 
 #: Said when the database server would not make the manager a login of its own.
 NO_SESSION_LOGIN = (
-    "The manager cannot work on this database: Foreman's login on the Postgres server "
-    "cannot create roles (it needs CREATEROLE), so the manager's session has no login of its own, "
-    "and it is never given Foreman's. Grant CREATEROLE to Foreman's login, or ask on the machine "
-    "that runs the dashboard."
+    "The manager cannot work on this database: Foreman's login on the Postgres server could not "
+    "make the manager's session a login of its own, and the session is never given Foreman's. "
+    "Foreman's login needs CREATEROLE. And on Postgres before 15 everyone may create objects in "
+    "schema public, so a session login is refused there until that is revoked: as the owner of "
+    "schema public run REVOKE CREATE ON SCHEMA public FROM PUBLIC in Foreman's database (or make "
+    "Foreman's login the owner of schema public). Foreman's log says which of the two it was."
 )
 
 
