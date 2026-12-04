@@ -38,7 +38,15 @@ from ..history.routes import RouteChoice, record_route_taken, resolve_route
 from ..repo.git import GitError
 from .backlog import PLANNABLE_SPRINT_STATUSES
 from ..history.capped import PastCap, past_cap, settled_words
-from .base import _RESOLVED_TASK_STATUSES, MutationBase, MutationError, _join_warnings, slug_id
+from .base import (
+    _RESOLVED_TASK_STATUSES,
+    THE_FILER,
+    MutationBase,
+    MutationError,
+    _join_warnings,
+    slug_id,
+)
+from . import authority
 
 #: Task fields a person may edit, and the statuses whose edits an agent must
 #: hear about (they are recorded as ``human.task_edited``).
@@ -892,6 +900,40 @@ class TaskMutations(MutationBase):
             raise MutationError("Guidance text is required.")
         return self._audit(task, "human.message", step="message", text=clean)
 
+    def set_responsible(self, task: Task, person_id: str | None) -> Task:
+        """Name the person responsible for a task, or nobody: the project's owners.
+
+        An owner names anyone of the project. A member only gives up a task
+        that is theirs: taking one over would let them approve its merge,
+        which is its responsible person's or an owner's (ADR-0050 sections 2
+        and 3). Handing over between members is section 6's.
+        """
+
+        current = self.store.get_task(task.id) or task
+        named = self._responsible_for_new(task.project_id, person_id) if person_id else None
+        if named == current.responsible_id:
+            return current
+        gives_up_own = (
+            named is None
+            and self.person is not None
+            and current.responsible_id == self.person.id
+        )
+        if not gives_up_own:
+            self._require(
+                task.project_id, authority.OWNER, to="name a task's responsible person"
+            )
+        with self._one_transaction():
+            self.store.set_task_responsible(task.id, named)
+            changed = self.store.get_task(task.id) or current
+            self._audit(
+                changed,
+                "task.responsible_changed",
+                step="responsible",
+                responsible_id=named,
+                was=current.responsible_id,
+            )
+        return changed
+
     def add_task(
         self,
         sprint: Sprint,
@@ -904,6 +946,7 @@ class TaskMutations(MutationBase):
         order_index: int | None = None,
         rests_on: object = None,
         labels: object = None,
+        responsible: object = THE_FILER,
     ) -> Task:
         """Add a task to the end of a sprint's queue.
 
@@ -957,6 +1000,7 @@ class TaskMutations(MutationBase):
             depends_on_task_ids=depends_on_ids,
             order_index=order_index,
             created_by=self.role,
+            responsible_id=self._responsible_for_new(sprint.project_id, responsible),
             created_at=self._now().isoformat(),
         )
         return self.join_sprint_pause(self.store.save_task(task))

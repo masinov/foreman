@@ -37,6 +37,14 @@ export function setTaskOverrides(client, taskId, executorOverrides, options) {
   return client.patch(task(taskId), { executor_overrides: executorOverrides }, options);
 }
 
+/**
+ * Name the task's responsible person (an id or a login), or nobody (`null`):
+ * the project's owners. Answers the task as it is after the change.
+ */
+export function setTaskResponsible(client, taskId, responsible, options) {
+  return client.put(`${task(taskId)}/responsible`, { responsible: responsible || null }, options);
+}
+
 // The decision a person takes at a human gate (plan or merge approval).
 
 /** Approve the human gate a task is waiting at. */

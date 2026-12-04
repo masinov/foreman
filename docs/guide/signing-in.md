@@ -48,7 +48,9 @@ Three roles (ADR-0050 §2):
 | | Member | Owner | Administrator |
 |---|---|---|---|
 | See the project, work on tasks and sprints, start and stop the engine, talk to the manager | yes | yes | every project |
-| Approve a merge, or let a task merge past a check | no (until a task names its responsible person) | yes | yes |
+| Approve the merge of a task they are responsible for | yes | yes | yes |
+| Approve the merge of someone else's task, or let a task merge past a check | no | yes | yes |
+| Name the person responsible for a task that exists | no (only give up their own) | yes | yes |
 | Add or remove people, change their role | no | yes | yes |
 | Change settings, roles and workflows, tokens and notification channels | no | yes | yes |
 | Change the workspace's default roles and workflows | no | no | yes |
@@ -79,6 +81,40 @@ Three roles (ADR-0050 §2):
   With no sign-in, a command on the server's machine is not checked: whoever
   can read the database's address acts as the server ("The command line"
   below).
+
+## Who is responsible for a task
+
+A task names one person of its project as responsible, or nobody, and nobody
+means the project's owners (ADR-0050 §3). Every accepted task runs either
+way: the name decides whose task it is when its merge is approved.
+
+- **Whoever files a task is its responsible person,** unless they name
+  another person of the project or nobody. In the API that is `responsible`
+  in the body of `POST /projects/{id}/backlog` and `POST /sprints/{id}/tasks`:
+  a login or an id, `null` for nobody, left out for the person filing.
+- **A task filed with no sign-in names nobody:** a command at the server's
+  terminal, and every task that existed before.
+- **Work another system files names nobody,** unless its token names a person
+  of the project (`foreman token create <project> --name NAME --responsible
+  LOGIN`, or Responsible person in the dashboard's New token form).
+- **Work that comes from a task is that task's person's:** an agent's
+  follow-up, and a fix task whose findings were found in that person's tasks.
+  A fix task for findings from several people's tasks is the owners'.
+- **A member approves the merge of a task that names them.** Anyone else's,
+  and a task that names nobody, is approved by an owner or an administrator.
+- **An owner names anyone of the project on a task that exists;** a member
+  only gives up their own. The task's page has the control, and:
+
+| Command | What it does |
+|---|---|
+| `foreman task responsible <task> <login>` | names that person |
+| `foreman task responsible <task> --nobody` | names nobody: the owners |
+| `foreman task add ... --responsible LOGIN` or `--no-responsible` | names them when the task is made (`foreman backlog add` too) |
+
+- **A person who is taken out of the project, or disabled, leaves their
+  unfinished tasks with nobody named.** Finished tasks keep the name.
+- **An agent's step acts on behalf of the task's responsible person:** what
+  it files and reports records them as `on_behalf_of`.
 
 ## The command line
 

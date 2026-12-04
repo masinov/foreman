@@ -14,7 +14,7 @@ from ..domain.models import (
     ApiToken,
     Sprint,
 )
-from ..mutations import MutationError, Mutations
+from ..mutations import MutationError, Mutations, authority
 from ..store import ForemanStore
 from .base import Service
 from .errors import (
@@ -147,6 +147,13 @@ class IntakeService(Service):
                 priority=priority_value,
                 # The audit trail names the token, never the secret.
                 created_by=token_actor(token.id),
+                # Nobody, unless the token names a person who is still in
+                # the project (ADR-0050 section 3).
+                responsible=getattr(
+                    authority.person_of_project(self.store, token.responsible_id, project.id),
+                    "id",
+                    None,
+                ),
                 source=source_fields,
                 into=sprint,
                 event_type="intake.task_created",

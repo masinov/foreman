@@ -38,9 +38,15 @@ export function listTokens(client, options) {
     .then((payload) => ({ tokens: payload?.tokens ?? [], scopes: payload?.scopes ?? [] }));
 }
 
-/** Create a token. The answer carries `secret`, which the server never shows again. */
-export function createToken(client, projectId, { name, scopes }, options) {
-  return client.post(`/projects/${segment(projectId)}/tokens`, { name, scopes }, options);
+/**
+ * Create a token. The answer carries `secret`, which the server never shows
+ * again. `responsible` (a person's id or login) is who the work it files is
+ * the responsibility of; left out, that is the project's owners.
+ */
+export function createToken(client, projectId, { name, scopes, responsible }, options) {
+  const body = { name, scopes };
+  if (responsible) body.responsible = responsible;
+  return client.post(`/projects/${segment(projectId)}/tokens`, body, options);
 }
 
 export function revokeToken(client, tokenId, options) {

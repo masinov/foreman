@@ -289,6 +289,10 @@ class Task:
     frozen_read: Frozen | None = field(default=None, compare=False, repr=False)
     blocked_reason: str | None = None
     created_by: str = "human"
+    #: The person responsible for the task, or nothing: the project's owners
+    #: (ADR-0050 section 3). Written when the task is made, and changed only
+    #: by ``set_task_responsible``.
+    responsible_id: str | None = None
     depends_on_task_ids: list[str] = field(default_factory=list)
     workflow_current_step: str | None = None
     workflow_carried_output: str | None = None
@@ -729,6 +733,9 @@ class ApiToken:
     token_hash: str
     scopes: list[str] = field(default_factory=lambda: ["intake"])
     created_by: str = "human"
+    #: The person its filed work is the responsibility of, or nothing: the
+    #: project's owners (ADR-0050 section 3).
+    responsible_id: str | None = None
     created_at: str = field(default_factory=utc_now_text)
     last_used_at: str | None = None
     revoked_at: str | None = None

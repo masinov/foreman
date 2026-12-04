@@ -17,7 +17,7 @@ from ..domain.models import (
 )
 from ..domain.policy import PolicyDecision, PolicyMatrix
 from ..store.sprints import StaleTaskError
-from .base import _NOT_STARTED_STATUSES, MutationBase, MutationError, slug_id
+from .base import _NOT_STARTED_STATUSES, THE_FILER, MutationBase, MutationError, slug_id
 
 #: Sprints backlog work can be planned into.
 PLANNABLE_SPRINT_STATUSES: tuple[SprintStatus, ...] = ("planned", "active")
@@ -56,6 +56,7 @@ class BacklogMutations(MutationBase):
         labels: object = None,
         priority: int = 0,
         created_by: str | None = None,
+        responsible: object = THE_FILER,
         source: Mapping[str, str | None] | None = None,
         accept: bool = False,
         into: Sprint | None = None,
@@ -111,6 +112,7 @@ class BacklogMutations(MutationBase):
             priority=int(priority or 0),
             order_index=self.store.next_task_order_index(target.id),
             created_by=created_by or self.actor or self.role,
+            responsible_id=self._responsible_for_new(project.id, responsible),
             source_system=source.get("system"),
             source_ref=source.get("external_ref"),
             source_url=source.get("url"),
@@ -126,6 +128,7 @@ class BacklogMutations(MutationBase):
             task_type=task.task_type,
             sprint_id=target.id,
             created_by=task.created_by,
+            responsible_id=task.responsible_id,
             status=task.status,
             triage=triage.as_dict(),
             accepted_by_filer=True if triage.value == "human" and not filed else None,

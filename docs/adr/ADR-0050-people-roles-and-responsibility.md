@@ -120,6 +120,33 @@ rule on them):
   names `human` or an operating system user keeps that text: it is shown as
   written and is not rewritten into a person.
 
+Found building slice 5 (Claude's, 2026-12-04; the owner has not been asked to
+rule on them):
+
+- **Only an owner names a person on a task that exists.** A member who could
+  take a task could approve its merge, which is its responsible person's or
+  an owner's (§2). A member gives up a task of their own, which leaves it to
+  the owners; handing over between members is §6's. This replaces "only an
+  owner or an administrator approves a merge" of §2's list: a member now
+  approves the merge of a task that names them.
+- **A member may name another person of the project when they file work.**
+  The other person could have filed it themselves.
+- **A fix task takes the responsible person of the tasks its findings were
+  found in** when they name one person between them. Findings found in tasks
+  of several people, or of nobody, leave it to the owners; a finding found in
+  no task is the work of whoever accepts it.
+- **What the manager proposes is filed by the person who confirms it,** who
+  is its responsible person.
+- **A task made at a terminal with no sign-in names nobody,** and so does
+  every task that existed before.
+- **A person who leaves a project or is disabled leaves their unfinished
+  tasks with nobody named** (§6's rule, built here: without it a person
+  outside the project would stay responsible). A finished task keeps the
+  name. A token that named them names nobody.
+- **A responsible person can sign in and is in the project:** an owner, a
+  member, or an administrator.
+- **Notices are not built here.** They are §6's.
+
 ### 4. Who acted, and for whom
 
 ADR-0047 §3 decided the two fields. Their form:

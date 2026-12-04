@@ -15,7 +15,7 @@ from ...services.errors import (
     InvalidRequestError,
 )
 from ..streaming import event_stream_response
-from ..schemas import SprintCreate, SprintMove, TaskCreate, body_as
+from ..schemas import SprintCreate, SprintMove, TaskCreate, body_as, responsible_in
 from ...services.task_models import SprintActivity
 from ...services.task_reads import TaskReads
 from ..context import (
@@ -90,6 +90,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 depends_on=body.depends_on,
                 rests_on=body.rests_on,
                 labels=body.labels,
+                responsible=responsible_in(body),
             )
         )
 

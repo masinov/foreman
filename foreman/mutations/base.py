@@ -65,6 +65,18 @@ def slug_id(prefix: str, title: str, exists: Callable[[str], object | None]) -> 
     return candidate
 
 
+class _TheFiler:
+    """Stands for "whoever files this" where a task's responsible person is named."""
+
+    def __repr__(self) -> str:
+        return "THE_FILER"
+
+
+#: The default for a new task's responsible person: the person filing it
+#: (ADR-0050 section 3). ``None`` names nobody, which is the project's owners.
+THE_FILER = _TheFiler()
+
+
 class MutationError(ForemanError):
     """A requested change is not allowed. The message says why."""
 
@@ -132,6 +144,41 @@ class MutationBase:
             return
         self._project_roles.pop(project_id, None)
         authority.require(self.store, self.person, project_id, need, to=to)
+
+    def _of_project(self, person_id: str | None, project_id: str) -> Person | None:
+        """The person, if they can sign in and are in the project; else nothing."""
+
+        return authority.person_of_project(self.store, person_id, project_id)
+
+    def _responsible_for_new(self, project_id: str, named: object) -> str | None:
+        """The responsible person of a task being made (ADR-0050 section 3).
+
+        ``THE_FILER`` is the person filing it, or the person an agent or the
+        manager acts for; work nobody signed in files names nobody. A person
+        named outright must be in the project. ``None`` names nobody.
+        """
+
+        if named is THE_FILER:
+            filer = self.person.id if self.person is not None else self.on_behalf_of
+            person = self._of_project(filer, project_id)
+            return person.id if person is not None else None
+        if named is None:
+            return None
+        person = self._of_project(str(named), project_id)
+        if person is None:
+            raise MutationError(
+                "The responsible person must be an owner or a member of the project "
+                "who can sign in."
+            )
+        return person.id
+
+    def _inherited_responsible(self, source: Task | None) -> str | None:
+        """The responsible person derived work takes from the task it came from."""
+
+        if source is None:
+            return None
+        person = self._of_project(source.responsible_id, source.project_id)
+        return person.id if person is not None else None
 
     def _require_signed_in_person(self) -> None:
         """Refuse a gate's decision made through a script's token."""

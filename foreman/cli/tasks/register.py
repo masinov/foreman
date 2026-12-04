@@ -10,6 +10,7 @@ from ..common import (
     DB_OPTION_NOTE,
     add_db_option,
     add_json_option,
+    add_responsible_options,
     set_handler,
 )
 from .changes import handle_task_add, handle_task_edit, handle_task_override
@@ -21,6 +22,7 @@ from .lifecycle import (
     handle_task_cancel,
     handle_task_done,
     handle_task_reopen,
+    handle_task_responsible,
     handle_task_unblock,
 )
 from .reads import handle_task_list, handle_task_show
@@ -49,6 +51,7 @@ def register_task(subparsers: argparse._SubParsersAction) -> None:
     _register_accept(task_commands)
     _register_done(task_commands)
     _register_reopen(task_commands)
+    _register_responsible(task_commands)
     _register_edit(task_commands)
     _register_cancel(task_commands)
 
@@ -89,6 +92,7 @@ def _register_add(task_commands: argparse._SubParsersAction) -> None:
         metavar="TASK_IDS",
         help="Comma-separated task ids this task depends on (must exist in the same project).",
     )
+    add_responsible_options(task_add)
     add_db_option(
         task_add,
         help_text=f"The database containing the project. {DB_OPTION_NOTE}",
@@ -354,6 +358,26 @@ def _register_reopen(task_commands: argparse._SubParsersAction) -> None:
         help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_reopen, handle_task_reopen, "task reopen")
+
+
+def _register_responsible(task_commands: argparse._SubParsersAction) -> None:
+    """`foreman task responsible`."""
+
+    responsible = task_commands.add_parser(
+        "responsible",
+        help="Name the person responsible for a task, or nobody (the project's owners).",
+    )
+    responsible.add_argument("task_id", help="Task id or key (FOR-56).")
+    who = responsible.add_mutually_exclusive_group(required=True)
+    who.add_argument("login", nargs="?", help="The person's login.")
+    who.add_argument(
+        "--nobody", action="store_true", help="Name nobody: it is the project's owners'."
+    )
+    add_db_option(
+        responsible,
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
+    )
+    set_handler(responsible, handle_task_responsible, "task responsible")
 
 
 def _register_edit(task_commands: argparse._SubParsersAction) -> None:

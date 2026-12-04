@@ -13,12 +13,14 @@ from .common import (
     DB_OPTION_NOTE,
     add_db_option,
     add_json_option,
+    add_responsible_options,
     cli_mutations,
     print_json,
     print_lines,
     resolve_db_path_or_print,
     resolve_project_or_print,
     resolve_task_or_print,
+    responsible_from_args,
     set_handler,
     truncate_text,
 )
@@ -119,6 +121,7 @@ def handle_backlog_add(args: argparse.Namespace) -> int:
                 labels=args.label,
                 priority=args.priority,
                 created_by=mutations.actor or "human",
+                responsible=responsible_from_args(store, args),
                 accept=args.accept,
             )
         except MutationError as exc:
@@ -316,6 +319,7 @@ def register_backlog(subparsers: argparse._SubParsersAction) -> None:
         action="store_true",
         help="File it already accepted: you are the one deciding.",
     )
+    add_responsible_options(backlog_add)
     add_db_option(backlog_add, help_text=project_db_help)
     set_handler(backlog_add, handle_backlog_add, "backlog add")
 

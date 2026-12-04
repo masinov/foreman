@@ -37,6 +37,7 @@ export const TOKEN = {
   name: "pagerduty",
   scopes: ["intake"],
   created_by: "human",
+  responsible: null,
   created_at: "2026-11-01T09:00:00Z",
   last_used_at: "2026-11-10T09:30:00Z",
   revoked_at: null,

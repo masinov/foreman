@@ -65,6 +65,9 @@ REQUIRED: dict[str, str] = {
     "restamp_document": MEMBER,
     "record_guidance": MEMBER,
     "add_task": MEMBER,
+    # A member gives up their own task; naming a person is an owner's, asked
+    # for inside ``set_responsible``.
+    "set_responsible": MEMBER,
     "record_merge_of_done_task": MEMBER,
     "answer_question": MEMBER,
     # Gates. Approving a merge asks for more inside ``decide_gate``; letting a
@@ -140,6 +143,22 @@ def role_in(store: ForemanStore, person: Person, project_id: str) -> str | None:
         return ADMINISTRATOR
     member = store.get_project_member(project_id, person.id)
     return member.role if member is not None else None
+
+
+def person_of_project(
+    store: ForemanStore, person_id: str | None, project_id: str
+) -> Person | None:
+    """The person, if they can sign in and are in the project; else nothing.
+
+    Who a task's responsible person may be (ADR-0050 section 3).
+    """
+
+    if not person_id:
+        return None
+    person = store.get_person(person_id)
+    if person is None or person.is_disabled:
+        return None
+    return person if role_in(store, person, project_id) is not None else None
 
 
 def allows(role: str | None, need: str) -> bool:

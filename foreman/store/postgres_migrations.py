@@ -639,4 +639,13 @@ CREATE UNIQUE INDEX idx_device_codes_hash ON device_codes (device_code_hash);
 CREATE UNIQUE INDEX idx_device_codes_user_code ON device_codes (user_code);
 """,
     ),
+    (
+        53,
+        "a task's responsible person, and the person an API token's work is filed for (ADR-0050 section 3)",
+        """
+ALTER TABLE tasks ADD COLUMN responsible_id TEXT REFERENCES people(id) ON DELETE SET NULL;
+CREATE INDEX idx_tasks_responsible ON tasks (responsible_id) WHERE responsible_id IS NOT NULL;
+ALTER TABLE api_tokens ADD COLUMN responsible_id TEXT REFERENCES people(id) ON DELETE SET NULL;
+""",
+    ),
 ]

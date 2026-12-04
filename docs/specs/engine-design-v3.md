@@ -1716,6 +1716,10 @@ machine. A Foreman server has people:
   (repository, workflows, policy, tokens) and deleting the project.
 - Only a project's owners and members, and administrators, see it.
 - A project always has an owner, and the server an administrator.
+- A task names one person of its project as responsible, or nobody, which
+  means the project's owners. Whoever files a task is its responsible person
+  unless they say otherwise; work that comes from a task takes that task's.
+  Every accepted task runs either way.
 - A human gate (section 6.7) is decided by a signed-in person, never by an
   agent.
 - A client who asks for work is a task's reporter, not a person of the server.

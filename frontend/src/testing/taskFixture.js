@@ -50,6 +50,7 @@ export function taskDetail(fields = {}) {
     priority: 0,
     branch_name: "foreman/for-14",
     created_by: "human",
+    responsible: null,
     created_at: on("11-10"),
     blocked_reason: "Waiting for merge approval.",
     acceptance_criteria: "Duration is reported\nThe result line is reported",

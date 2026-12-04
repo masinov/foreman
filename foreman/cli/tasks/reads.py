@@ -71,6 +71,8 @@ def handle_task_show(args: argparse.Namespace) -> int:
         f"Project: {history['project']['id']} | {history['project']['name'] or 'unknown'}",
         f"Sprint: {history['sprint']['id']} | {history['sprint']['title'] or 'unknown'}",
         f"Status: {task['status']} | type={task['task_type']} | created_by={task['created_by']}",
+        "Responsible: "
+        + (task["responsible"]["login"] if task.get("responsible") else "nobody (the owners)"),
         (
             f"Totals: runs={totals['run_count']} | "
             f"tokens={totals['total_token_count']} | "

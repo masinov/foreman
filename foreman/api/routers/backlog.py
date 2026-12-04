@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 
 from ...services.backlog import BACKLOG_PAGE_LIMIT
 from ..context import MAX_PAGE_LIMIT, ApiContext, split_values
-from ..schemas import BacklogFile, BacklogPlan, RequestedBy, TaskDecline, body_as
+from ..schemas import BacklogFile, BacklogPlan, RequestedBy, TaskDecline, body_as, responsible_in
 
 
 def build_router(ctx: ApiContext) -> APIRouter:
@@ -48,6 +48,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 priority=body.priority,
                 accept=body.accept,
                 requested_by=body.requested_by,
+                responsible=responsible_in(body),
             )
         )
 

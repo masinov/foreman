@@ -21,8 +21,9 @@ from ..domain.models import (
 from ..domain.policy import PolicyMatrix
 from ..engine.limits import resolve_project_settings
 from ..engine.selection import backlog_ready_for_foreman, pulled_task_ids
-from ..mutations import MutationError
+from ..mutations import THE_FILER, MutationError
 from ..store import ForemanStore
+from .actors import PeopleShown, named_person
 from .base import Service
 from .errors import InvalidRequestError, NotFoundError
 from .findings import findings_of_tasks
@@ -50,6 +51,7 @@ def serialize_backlog_task(
     task: Task,
     carried_from: dict[str, Any] | None = None,
     findings: list[dict[str, Any]] | None = None,
+    people: PeopleShown | None = None,
 ) -> dict[str, Any]:
     """One backlog row; ``carried_from`` is the sprint it was moved back from, if any.
 
@@ -69,6 +71,7 @@ def serialize_backlog_task(
         "rests_on": [ref.as_dict() for ref in task.rests_on],
         "labels": list(task.labels),
         "created_by": task.created_by,
+        "responsible": people.of(task.responsible_id) if people is not None else None,
         "created_at": task.created_at,
         "source": task_source(task),
         "carried_from": carried_from,
@@ -131,6 +134,7 @@ def read_backlog(
     backlog = store.get_backlog(project.id)
     origins = store.backlog_unplanned_origins(project.id) if tasks else {}
     found = findings_of_tasks(store, tasks) if tasks else {}
+    people = PeopleShown(store)
     return {
         "project_id": project.id,
         "backlog_id": backlog.id if backlog is not None else None,
@@ -138,7 +142,7 @@ def read_backlog(
         "foreman": foreman_and_the_backlog(store, project),
         "counts": {state: counts[status] for state, status in BACKLOG_STATES.items()},
         "tasks": [
-            serialize_backlog_task(task, origins.get(task.id), found.get(task.id))
+            serialize_backlog_task(task, origins.get(task.id), found.get(task.id), people)
             for task in tasks
         ],
         "total": total,
@@ -190,6 +194,7 @@ class BacklogService(Service):
         priority: int = 0,
         accept: bool = False,
         requested_by: str | None = None,
+        responsible: object = THE_FILER,
     ) -> dict[str, Any]:
         """File one task a person wrote into the backlog."""
 
@@ -205,6 +210,7 @@ class BacklogService(Service):
                 labels=labels,
                 priority=priority,
                 created_by=self._actor(requested_by) or "human",
+                responsible=named_person(self.store, responsible),
                 accept=accept,
             )
         except MutationError as exc:

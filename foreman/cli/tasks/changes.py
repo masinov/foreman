@@ -18,6 +18,7 @@ from ..common import (
     resolve_db_path_or_print,
     resolve_project_or_print,
     resolve_task_or_print,
+    responsible_from_args,
     select_task_creation_sprint,
 )
 
@@ -79,6 +80,7 @@ def handle_task_add(args: argparse.Namespace) -> int:
                 rests_on=getattr(args, "rests_on", None),
                 labels=getattr(args, "label", None),
                 depends_on=(getattr(args, "depends_on", None) or "").split(","),
+                responsible=responsible_from_args(store, args),
             )
         except MutationError as exc:
             print(str(exc), file=sys.stderr)

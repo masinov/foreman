@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
-import { accessRoutes, CHANNEL, MACHINE, RUNNERS, TOKEN } from "../../testing/accessFixture";
+import { accessRoutes, CHANNEL, MACHINE, MEMBERS_URL, membersPayload, RUNNERS, TOKEN } from "../../testing/accessFixture";
 import { SESSION } from "../../testing/workspaceFixture";
 import { definitionsPayload, editableRole } from "../../testing/settingsFixture";
 
@@ -179,6 +179,40 @@ describe("Workspace settings", () => {
       expect(screen.queryByText(secret)).toBeNull();
       expect(document.body.textContent).not.toContain(secret);
       expect(fetchImpl.calls.filter((call) => call.url === "/api/v1/tokens")).toHaveLength(2);
+    });
+
+    it("names a responsible person for a token only when one is chosen, and shows it in the list", async () => {
+      const ana = { id: "person-ana", login: "ana", name: "Ana Example" };
+      const routes = accessRoutes({ tokens: [{ ...TOKEN, responsible: ana }, { ...TOKEN, id: "tok-3", name: "ci" }] });
+      routes[`GET ${MEMBERS_URL}`] = membersPayload();
+      routes["POST /api/v1/projects/foreman/tokens"] = { ...TOKEN, id: "tok-2", name: "bot", secret: "fmn_x" };
+      const fetchImpl = await openPage(routes);
+      const posted = () => fetchImpl.calls.filter((call) => call.method === "POST").map((call) => call.body);
+
+      const tokens = within(section("Access")).getByRole("table", { name: "API tokens" });
+      expect(within(tokens).getByText("pagerduty").closest("tr")).toHaveTextContent("responsible: Ana Example");
+      expect(within(tokens).getByText("ci").closest("tr")).not.toHaveTextContent("responsible");
+
+      // Left at the project's owners, nothing is sent.
+      fireEvent.click(within(section("Access")).getByRole("button", { name: "New token" }));
+      let form = screen.getByRole("dialog", { name: "New token" });
+      const choice = within(form).getByLabelText("Responsible person");
+      await within(choice).findByRole("option", { name: "Ana Example" });
+      expect(choice).toHaveValue("");
+      expect(within(choice).getAllByRole("option")[0]).toHaveTextContent("The project's owners");
+      fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "bot" } });
+      fireEvent.click(within(form).getByRole("button", { name: "Create token" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+      expect(posted()).toEqual([{ name: "bot", scopes: ["intake"] }]);
+
+      fireEvent.click(within(section("Access")).getByRole("button", { name: "New token" }));
+      form = screen.getByRole("dialog", { name: "New token" });
+      await within(form).findByRole("option", { name: "Ana Example" });
+      fireEvent.change(within(form).getByLabelText("Responsible person"), { target: { value: "person-ana" } });
+      fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "bot" } });
+      fireEvent.click(within(form).getByRole("button", { name: "Create token" }));
+      await screen.findByRole("dialog", { name: "Copy the secret now" });
+      expect(posted()[1]).toEqual({ name: "bot", scopes: ["intake"], responsible: "person-ana" });
     });
 
     it("says when the browser will not copy", async () => {

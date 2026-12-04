@@ -49,6 +49,11 @@ TABLES_EMPTIED_IN_A_COPY: tuple[str, ...] = (
     "leases",
 )
 
+#: Columns that name a row of a table a copy does not carry: left empty.
+COLUMNS_EMPTIED_IN_A_COPY: dict[str, tuple[str, ...]] = {
+    "tasks": ("responsible_id",),
+}
+
 #: Where a copy is written in the directory it is given (``.review/``).
 POSTGRES_COPY_FILE = "live.url"
 
@@ -279,7 +284,10 @@ def _copy_rows(source, target, project_id: str | None, schema: str = "public") -
         if table == _LEDGER or table in TABLES_EMPTIED_IN_A_COPY:
             continue
         wanted = _columns(source, table, schema)
-        columns = [name for name in _columns(target, table) if name in wanted]
+        emptied = COLUMNS_EMPTIED_IN_A_COPY.get(table, ())
+        columns = [
+            name for name in _columns(target, table) if name in wanted and name not in emptied
+        ]
         if not columns:
             continue
         where, params = "", ()

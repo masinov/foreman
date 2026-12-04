@@ -26,11 +26,12 @@ from ..domain.rests_on import RestsOnError
 from ..domain.settings import SettingsError, settings_of
 from ..engine.document_changes import changes_by_document
 from ..engine.plan import plan_payload
-from ..mutations import MutationError
+from ..mutations import THE_FILER, MutationError
 from ..mutations.gates import GateVersionChanged, GateVersionInvalid
 from ..repo.frozen import branch_head
 from ..repo.git import GitError
 from ..repo.rests_on import default_branch_commit
+from .actors import PeopleShown, named_person
 from .base import Service
 from .errors import (
     ActionFailedError,
@@ -300,6 +301,8 @@ class TaskService(Service):
             "worktree_path": task.worktree_path,
             "assigned_role": task.assigned_role,
             "created_by": task.created_by,
+            # The person responsible, or nothing: the project's owners (ADR-0050 section 3).
+            "responsible": PeopleShown(self.store).of(task.responsible_id),
             "created_at": task.created_at,
             "blocked_reason": task.blocked_reason,
             # A user's hold on the task, or on its sprint or the workspace
@@ -362,6 +365,17 @@ class TaskService(Service):
             "runs": runs_data,
         }
 
+    def set_responsible(self, task_id: str, *, responsible: object) -> dict[str, Any]:
+        """Name a task's responsible person (an id or a login), or nobody with ``None``."""
+
+        task = self._require_task(task_id)
+        named = named_person(self.store, responsible)
+        try:
+            self._mutations().set_responsible(task, named if isinstance(named, str) else None)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc), field="responsible") from exc
+        return self.get_task(task_id)
+
     def create_task(
         self,
         sprint_id: str,
@@ -373,6 +387,7 @@ class TaskService(Service):
         depends_on: list[str] | None = None,
         rests_on: list[Any] | None = None,
         labels: list[str] | None = None,
+        responsible: object = THE_FILER,
     ) -> dict[str, Any]:
         """Create one task in a sprint.
 
@@ -391,6 +406,7 @@ class TaskService(Service):
                 depends_on=depends_on or (),
                 rests_on=rests_on,
                 labels=labels,
+                responsible=named_person(self.store, responsible),
             )
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
