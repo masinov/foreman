@@ -661,7 +661,7 @@ describe("a task closed by hand", () => {
     });
     await renderTask(BASE, taskRoutes({ task }));
     const details = await screen.findByRole("region", { name: "Details" });
-    expect(details).toHaveTextContent(/Marked done\s*Closed by hand by alice on 13 Nov, not checked by Foreman\. Done elsewhere\./);
+    expect(details).toHaveTextContent(/Marked done\s*By hand by alice on 13 Nov, not checked by Foreman\. Done elsewhere\./);
     expect(details).toHaveTextContent(/Status\s*Done · closed by hand/);
   });
 
@@ -760,7 +760,7 @@ describe("a task merged by hand", () => {
     await renderTask(BASE, taskRoutes({ task: handMerged() }));
     const details = await screen.findByRole("region", { name: "Details" });
     expect(details).toHaveTextContent(/Status\s*Done · merged by hand/);
-    expect(details).toHaveTextContent(`Marked doneMerged by hand by masis on 12 Nov as b8c0097. ${REASON}`);
+    expect(details).toHaveTextContent(`MergedBy hand by masis on 12 Nov as b8c0097. ${REASON}`);
   });
 });
 

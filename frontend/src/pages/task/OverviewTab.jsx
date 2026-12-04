@@ -156,10 +156,10 @@ function Details({ task, workflow }) {
     hand
       ? {
           key: "closed",
-          term: "Marked done",
+          term: hand.term,
           value: (
             <>
-              {hand.sentence}
+              {hand.detail}
               {task.finished.reason ? <span className="secondary"> {task.finished.reason}</span> : null}
             </>
           ),
