@@ -65,6 +65,9 @@ AGENT_LIFECYCLE_EVENT_TYPES = frozenset(
         "agent.infra_error",
         "agent.killed",
         "agent.rate_limit",
+        # A step sent to a worker: it waits for one, and one took it.
+        "agent.worker_waiting",
+        "agent.worker_acquired",
     }
 )
 

@@ -1,0 +1,155 @@
+"""Running a step on a worker, as the engine sees it (ADR-0047 section 4).
+
+``WorkerStepRunner`` is an ``AgentRunner``: the engine starts it as it starts
+Claude Code or Codex, and reads the same events from it. Instead of starting
+a harness it puts the step in the database for a worker to take, and yields
+the events the worker sends as they arrive. While it waits it yields
+``agent.tick``, so the engine keeps its task's lease and hears a person's
+Stop. A worker that stops renewing loses the step, and the step ends with an
+error that says so: a lost worker is shown to a person, never retried in
+silence.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator, Sequence
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from ..domain.people import instant_of, instant_text
+from ..domain.workers import WorkerStep
+from ..store import ForemanStore
+from . import wire
+from .base import AgentEvent, AgentRunConfig
+
+#: How often the database is read for the step's new events.
+POLL_SECONDS = 0.5
+#: How often the engine is ticked while nothing arrives.
+TICK_SECONDS = 10.0
+#: How long a step waits for a worker before the wait is said in the activity.
+SAY_WAITING_AFTER_SECONDS = 15.0
+
+
+class WorkerStepRunner:
+    """Sends one task's agent steps to a worker and yields what comes back."""
+
+    def __init__(
+        self,
+        store: ForemanStore,
+        *,
+        project_id: str,
+        task_id: str,
+        labels: Sequence[str] = (),
+        sleep: Callable[[float], None] = time.sleep,
+        monotonic: Callable[[], float] = time.monotonic,
+        now: Callable[[], datetime] | None = None,
+        poll_seconds: float = POLL_SECONDS,
+        tick_seconds: float = TICK_SECONDS,
+    ) -> None:
+        self.store = store
+        self.project_id = project_id
+        self.task_id = task_id
+        self.labels = list(labels)
+        self._sleep = sleep
+        self._monotonic = monotonic
+        self._now = now or (lambda: datetime.now(timezone.utc))
+        self.poll_seconds = poll_seconds
+        self.tick_seconds = tick_seconds
+
+    def run(self, config: AgentRunConfig) -> Iterator[AgentEvent]:
+        step = self.store.queue_worker_step(
+            WorkerStep(
+                id=f"wstep-{uuid4().hex[:16]}",
+                project_id=self.project_id,
+                task_id=self.task_id,
+                backend=config.backend,
+                config=wire.config_to_wire(config),
+                labels=self.labels,
+                # A task stays on its worker: its session and its worktree
+                # are there.
+                pinned_worker_id=self.store.last_worker_of_task(self.task_id),
+                created_at=instant_text(self._now()),
+            )
+        )
+        try:
+            yield from self._follow(step)
+        finally:
+            # Also when the engine stops reading (a person's Stop, a
+            # shutdown): the worker is told at its next renewal.
+            self.store.close_worker_step(step.id, instant_text(self._now()))
+
+    def _follow(self, step: WorkerStep) -> Iterator[AgentEvent]:
+        seen = 0
+        queued_at = last_tick = self._monotonic()
+        said_waiting = said_acquired = False
+        while True:
+            current = self.store.get_worker_step(step.id)
+            if current is None:
+                yield _error("The step sent to a worker is gone from the database.")
+                return
+            events = self.store.worker_step_events_after(step.id, seen)
+            if current.state != "queued" and not said_acquired:
+                said_acquired = True
+                yield AgentEvent("agent.worker_acquired", {"worker": self._worker_name(current)})
+            for event in events:
+                seen = event.seq
+                yield AgentEvent(event.event_type, event.payload, event.timestamp)
+            if current.state == "finished":
+                if seen < current.last_event_seq:
+                    continue
+                wire.raise_failure(current.result)
+                if current.result.get("outcome") == wire.CANCELLED:
+                    yield _error("The worker stopped the step.", worker_lost=True)
+                return
+            if current.state in ("lost", "cancelled"):
+                yield _error(
+                    f"The worker {self._worker_name(current)} was revoked or the step was "
+                    "cancelled while it ran.",
+                    worker_lost=True,
+                )
+                return
+            if (
+                current.state == "running"
+                and current.lease_expires_at
+                and instant_of(current.lease_expires_at) < self._now()
+            ):
+                name = self._worker_name(current)
+                self.store.lose_worker_step(
+                    step.id, fencing=current.fencing, at=instant_text(self._now())
+                )
+                yield _error(
+                    f"The worker {name} stopped answering while it ran this step. "
+                    "The step is lost; what it had committed is on the task's branch.",
+                    worker_lost=True,
+                )
+                return
+            if events:
+                continue
+            moment = self._monotonic()
+            if (
+                current.state == "queued"
+                and not said_waiting
+                and moment - queued_at >= SAY_WAITING_AFTER_SECONDS
+            ):
+                said_waiting = True
+                yield AgentEvent(
+                    "agent.worker_waiting",
+                    {
+                        "labels": list(current.labels),
+                        "worker": self._worker_name(current, pinned=True),
+                    },
+                )
+            if moment - last_tick >= self.tick_seconds:
+                last_tick = moment
+                yield AgentEvent("agent.tick")
+            self._sleep(self.poll_seconds)
+
+    def _worker_name(self, step: WorkerStep, *, pinned: bool = False) -> str | None:
+        worker_id = step.pinned_worker_id if pinned else step.worker_id
+        worker = self.store.get_worker(worker_id) if worker_id else None
+        return worker.name if worker is not None else None
+
+
+def _error(message: str, **flags: bool) -> AgentEvent:
+    return AgentEvent("agent.error", {"error": message, **flags})

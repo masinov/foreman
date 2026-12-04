@@ -707,7 +707,17 @@ foreman task responsible <task> <login>|--nobody           # who is responsible;
 foreman login [--server URL] [--name NAME]                 # sign the command line in: approve a code in the browser
 foreman whoami
 foreman logout
+foreman worker add <name> [--label L]... [--project P]...  # on the server: print the worker's one-time token
+foreman worker list
+foreman worker revoke <name>
+foreman worker enrol --server URL --token TOKEN            # on the worker's machine
+foreman worker run [--once]                                # on the worker's machine: take steps and run them
+foreman worker forget
 ```
+
+A worker runs agents' steps for the server on its own machine
+(`docs/guide/workers.md`). Today it must still see the server's disk, so it
+runs on the server's machine.
 
 `foreman user` and `foreman member` run on the server's machine and need no
 sign-in. Signed in (`foreman login`), every command acts as that person and
@@ -2258,6 +2268,8 @@ not name, is refused.
 | `sandbox_allow_unix_sockets` | `false` | lets a review sandbox's commands create unix sockets, which a browser needs for the screenshots script; the host's `/run` and temporary directories are closed to it (host-level; §24) |
 | `sandbox_database_copy` | `false` | gives a review sandbox a copy of this project's records (a database of its own whose address is in `.review/live.url`, dropped when the step ends), without other projects, tokens, notification destinations or the manager's conversations (host-level; §24) |
 | `agent_test_postgres` | `false` | gives every agent step of this project a Postgres to test against: a container of the step's own that Foreman starts with Docker or Podman (no network, a unix socket, no trusted role) and removes when the step ends, and a login in it that is not the superuser, as `FOREMAN_TEST_POSTGRES_URL` with `FOREMAN_REQUIRE_POSTGRES=1`, so the Postgres cases fail instead of skipping. A review sandbox reaches it through the socket and no host is opened; a step that cannot be given one is refused; a Codex step is not given one and is told so. Host-level (docs/TESTING.md, "A Postgres for an agent's steps") |
+| `steps_run_on` | `engine` | where an agent's step runs: `engine` (the engine starts the harness itself) or `worker` (the step is sent to a worker, `foreman worker run`; with none running the step waits). Host-level (`docs/guide/workers.md`) |
+| `worker_labels` | none | the labels a worker must have to take this project's steps, as a list or comma-separated (`windows,cad`). Host-level |
 | `write_checkpoint_notes` | `false` | when a sprint is finished, commit a note of its goal, tasks and follow-ups to `docs/checkpoints/<tag>.md` on the default branch before the sprint is tagged (ADR-0036). The tag is made either way |
 | `generate_changelog` | `false` | when a sprint is finished, fold the `changes/<task key>.md` files into a section of `CHANGELOG.md` (newest sprint first, above what the file held before) and remove them, in the checkpoint's commit (ADR-0040). Off: the file and `changes/` are left as they are. `foreman changelog <project> [--sprint <id>]` does the same by hand |
 | `generate_copies` | `false` | Foreman writes `docs/STATUS.md` and `docs/sprints/current.md` from its database when a sprint starts and when it finishes (in the checkpoint's commit), and a finished sprint's archive copy `docs/sprints/archive/sprint-<n>-<slug>.md` (ADR-0040); a sprint's finish and the command also write `docs/sprints/backlog.md`. An archive file written by hand is never replaced. No task edits them. `foreman copies <project> [--sprint <id>]` writes them by hand |

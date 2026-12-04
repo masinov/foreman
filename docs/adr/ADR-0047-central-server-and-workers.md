@@ -190,6 +190,34 @@ makes that entry.
 **Temporal stays a later option** behind the same seam, if keeping workers
 alive proves costly. One step maps to one of its Standalone Activities.
 
+Found building the protocol (build order, 4; Claude's, 2026-12-05; the owner
+has not been asked to rule on them):
+
+- **The engine sends a step to a worker where the harness is started,** not
+  above it: `WorkerStepRunner` is one more `AgentRunner`, so the engine's
+  retries, its lease, a person's Stop and the run's records are the ones it
+  has. The worker runs one attempt and reports how it failed.
+- **A project chooses,** with the host-level setting `steps_run_on`
+  (`engine`, the default, or `worker`). "A single-machine install runs a
+  worker" is not true yet: the engine still starts the harness itself unless
+  the project says otherwise. Making the worker the only way is a later
+  change of that default.
+- **A worker renews every 15 seconds,** not every minute: a person's Stop
+  reaches the harness with the next renewal or batch of events. The lease is
+  3 minutes.
+- **A lost step ends as a failed step** that is not counted against its own
+  work, and the workflow's route decides. Moving a task to another worker as
+  a person's decision is not built: the next step of a task whose worker was
+  revoked goes to any worker.
+- **Not built yet:** the short-lived session token (a worker polls with its
+  credential); events buffered on the worker's disk (they are held in
+  memory); revoking at two levels (there is one: everything ends); steps
+  that are not an agent's (tests and builds run on the server); a page for
+  workers.
+- **The worker still needs the server's disk and is sent the harness's
+  environment.** Both end with build order 5 (§6, §7). Until then a worker
+  runs on the server's machine.
+
 ### 5. Workers on Windows, and workers that drive a desktop application
 
 - **A worker that drives a desktop application runs as a process in an

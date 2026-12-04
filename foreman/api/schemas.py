@@ -298,6 +298,28 @@ class TokenCreate(_Body):
     responsible: str | None = None
 
 
+class WorkerEnrol(_Body):
+    token: str = ""
+
+
+class WorkerPoll(_Body):
+    wait_seconds: float = 0.0
+
+
+class WorkerRenew(_Body):
+    fencing: int = 0
+
+
+class WorkerEvents(_Body):
+    fencing: int = 0
+    events: list[dict[str, Any]] = []
+
+
+class WorkerFinish(_Body):
+    fencing: int = 0
+    result: dict[str, Any] = {}
+
+
 class TaskResponsible(_Body):
     """Who is responsible for a task: a person by id or login, or null for nobody."""
 

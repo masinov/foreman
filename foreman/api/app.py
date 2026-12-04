@@ -31,6 +31,8 @@ from .guard import SAFE_METHODS, browser_request_violation
 from ..mutations import NotAllowed
 from ..domain.people import TOKEN_KIND_PERSONAL, looks_like_personal_token
 from ..mutations.people import holder_of_token, person_of_session
+from ..mutations.workers import WorkerRefused
+from ..domain.workers import looks_like_worker_secret
 from ..services.errors import (
     ActionFailedError,
     UnauthenticatedError,
@@ -67,6 +69,7 @@ from .routers import (
     sprints,
     tasks,
     worktrees,
+    workers,
 )
 
 #: Mounted in this order under every API prefix.
@@ -86,6 +89,7 @@ ROUTERS = (
     roles,
     access,
     auth,
+    workers,
 )
 
 _LOGGER = logging.getLogger("foreman.dashboard")
@@ -129,6 +133,15 @@ _OPEN_ROUTES = (
     "auth/device",
     "auth/device/token",
 )
+
+
+def _is_worker_path(path: str) -> bool:
+    """True for the worker protocol's routes, ``<api prefix>/worker/...``."""
+
+    for prefix in sorted(API_PREFIXES, key=len, reverse=True):
+        if path.startswith(prefix + "/"):
+            return path[len(prefix) :].startswith("/worker/")
+    return False
 
 
 def _needs_no_session(path: str) -> bool:
@@ -265,7 +278,30 @@ def _add_access_checks(app: FastAPI, db_path: str, guard_origins: tuple[str, ...
         path = request.url.path
         if path.startswith("/api/") and request.method != "OPTIONS":
             presented = presented_token(request)
-            if _is_intake_path(path):
+            if _is_worker_path(path):
+                # The worker protocol takes a worker's own secrets and never a
+                # person's session (ADR-0047 section 4); each route checks
+                # the one it needs against the database.
+                # Enrolling carries its one-time token in the body.
+                if not looks_like_worker_secret(presented) and not path.endswith("/worker/enrol"):
+                    return JSONResponse(
+                        _error_body(
+                            "Unauthorized: this route is a worker's "
+                            "(`foreman worker enrol`, `foreman worker run`).",
+                            "unauthorized",
+                        ),
+                        status_code=401,
+                        headers={"WWW-Authenticate": "Bearer"},
+                    )
+            elif looks_like_worker_secret(presented):
+                return JSONResponse(
+                    _error_body(
+                        "Forbidden: a worker's credential is only valid on the worker routes.",
+                        "forbidden",
+                    ),
+                    status_code=403,
+                )
+            elif _is_intake_path(path):
                 # Intake records which system filed the work, so it takes a
                 # project's token and never a person's session.
                 if not looks_like_api_token(presented):
@@ -417,6 +453,10 @@ def _add_error_envelope(app: FastAPI) -> None:
     @app.exception_handler(ForbiddenError)
     async def handle_permission(_: Request, exc: ForbiddenError) -> JSONResponse:
         return JSONResponse(_error_body(str(exc), "not_permitted"), status_code=403)
+
+    @app.exception_handler(WorkerRefused)
+    async def handle_worker_refused(_: Request, exc: WorkerRefused) -> JSONResponse:
+        return JSONResponse(_error_body(str(exc), "conflict"), status_code=409)
 
     @app.exception_handler(NotAllowed)
     async def handle_not_allowed(_: Request, exc: NotAllowed) -> JSONResponse:

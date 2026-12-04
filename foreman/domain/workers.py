@@ -1,0 +1,171 @@
+"""Workers: the programs that run steps for the server (ADR-0047 section 4).
+
+The engine stays on the server. A step that runs an agent is sent to a
+worker: a program on a machine that connects out to the server, takes the
+step under a lease, runs the harness there and sends back what it does. This
+module names what the two sides share: a worker, a step sent to one, an event
+of it, and the three secrets (the one-time enrol token, the worker's own
+credential, and the credential of one step).
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any
+
+from .errors import ForemanError
+from .models import utc_now_text
+
+#: The one-time token an administrator hands to a new worker.
+ENROL_TOKEN_PREFIX = "fme_"
+#: A worker's own credential: it polls and takes steps with it.
+WORKER_CREDENTIAL_PREFIX = "fmw_"
+#: The credential of one step, bound to its worker and its lease.
+STEP_TOKEN_PREFIX = "fms_"
+
+#: How long an enrol token can be exchanged.
+ENROL_LIFETIME = timedelta(hours=1)
+#: How long a worker holds a step without renewing before it counts as lost.
+STEP_LEASE_SECONDS = 180.0
+#: How often a worker renews its step.
+STEP_RENEW_SECONDS = 15.0
+#: The longest the server holds a worker's poll open.
+POLL_SECONDS = 50.0
+#: The most events one batch carries.
+MAX_EVENTS_PER_BATCH = 500
+
+STEP_STATES: tuple[str, ...] = ("queued", "running", "finished", "lost", "cancelled")
+
+_SECRET_BYTES = 32
+_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
+_LABEL = re.compile(r"^[a-z0-9][a-z0-9._:-]{0,62}$")
+
+
+class WorkerError(ForemanError):
+    """A worker's name or labels are not valid. The message says why."""
+
+
+@dataclass(slots=True)
+class Worker:
+    """A program enrolled to run steps. Its secrets are never in this record."""
+
+    id: str
+    name: str
+    #: What the machine offers (an operating system, installed software).
+    labels: list[str] = field(default_factory=list)
+    #: The projects it may serve; empty means every project.
+    project_ids: list[str] = field(default_factory=list)
+    enrol_hash: str | None = None
+    enrol_expires_at: str | None = None
+    credential_hash: str | None = None
+    created_by: str = ""
+    created_at: str = field(default_factory=utc_now_text)
+    enrolled_at: str | None = None
+    last_seen_at: str | None = None
+    revoked_at: str | None = None
+
+    @property
+    def is_enrolled(self) -> bool:
+        return self.credential_hash is not None
+
+    @property
+    def is_revoked(self) -> bool:
+        return self.revoked_at is not None
+
+    def may_serve(self, project_id: str, labels: list[str] | tuple[str, ...]) -> bool:
+        """Whether a step of this project that asks for ``labels`` can go to it."""
+
+        if self.project_ids and project_id not in self.project_ids:
+            return False
+        return set(labels) <= set(self.labels)
+
+
+@dataclass(slots=True)
+class WorkerStep:
+    """One step sent to a worker: what to run, who took it, and how it ended."""
+
+    id: str
+    project_id: str
+    task_id: str
+    backend: str
+    #: What the worker is started with (``runner.wire``); emptied when the step ends.
+    config: dict[str, Any] = field(default_factory=dict)
+    #: Labels a worker must have to take it.
+    labels: list[str] = field(default_factory=list)
+    #: The only worker that may take it: the one the task's earlier steps ran
+    #: on, where its session and worktree are.
+    pinned_worker_id: str | None = None
+    state: str = "queued"
+    worker_id: str | None = None
+    #: Raised each time the step is taken or declared lost; a call that
+    #: carries an older number is refused.
+    fencing: int = 0
+    step_token_hash: str | None = None
+    lease_expires_at: str | None = None
+    last_event_seq: int = 0
+    result: dict[str, Any] = field(default_factory=dict)
+    created_at: str = field(default_factory=utc_now_text)
+    acquired_at: str | None = None
+    finished_at: str | None = None
+
+
+@dataclass(slots=True)
+class WorkerStepEvent:
+    """One event of a step, numbered by its worker from 1."""
+
+    seq: int
+    event_type: str
+    payload: dict[str, Any] = field(default_factory=dict)
+    timestamp: str = field(default_factory=utc_now_text)
+
+
+def mint_enrol_token() -> str:
+    return ENROL_TOKEN_PREFIX + secrets.token_urlsafe(_SECRET_BYTES)
+
+
+def mint_worker_credential() -> str:
+    return WORKER_CREDENTIAL_PREFIX + secrets.token_urlsafe(_SECRET_BYTES)
+
+
+def mint_step_token() -> str:
+    return STEP_TOKEN_PREFIX + secrets.token_urlsafe(_SECRET_BYTES)
+
+
+def looks_like_worker_secret(presented: str | None) -> bool:
+    """Whether a presented credential is one of a worker's three."""
+
+    return bool(presented) and presented.strip().startswith(
+        (ENROL_TOKEN_PREFIX, WORKER_CREDENTIAL_PREFIX, STEP_TOKEN_PREFIX)
+    )
+
+
+def clean_worker_name(name: str) -> str:
+    cleaned = (name or "").strip().lower()
+    if not _NAME.match(cleaned):
+        raise WorkerError(
+            "A worker's name is 1 to 63 characters: lower-case letters, digits, "
+            "`.`, `_` and `-`, starting with a letter or a digit."
+        )
+    return cleaned
+
+
+def clean_worker_labels(labels: object) -> list[str]:
+    """Labels as they are stored: lower case, each once, sorted."""
+
+    if labels is None:
+        return []
+    if isinstance(labels, str) or not isinstance(labels, (list, tuple, set, frozenset)):
+        raise WorkerError("Labels are a list of words.")
+    cleaned: set[str] = set()
+    for label in labels:
+        text = str(label).strip().lower()
+        if not _LABEL.match(text):
+            raise WorkerError(
+                f"{label!r} is not a label: 1 to 63 lower-case letters, digits, "
+                "`.`, `_`, `:` and `-`, starting with a letter or a digit."
+            )
+        cleaned.add(text)
+    return sorted(cleaned)

@@ -91,3 +91,22 @@ server (FOR-175, the review's copy of the database), the owner answered:
   a server named in the configuration and never on the server Foreman runs on.
   This is for the time being. See `docs/TESTING.md`, "A Postgres for an agent's
   steps" (FOR-178), and `foreman/store/postgres_container.py`.
+
+## 2026-12-05 (the owner)
+
+After the people and roles of ADR-0050 were built:
+
+> Ok. Say i am on my computer now and I want to code through foreman's
+> central server. I need the harness (claude code in this case) to operate in
+> my computer since it needs to use windows programs. How do I do it?
+
+Claude answered (2026-12-05) that it could not be done yet: every agent's step
+ran on the server, and steps 4 to 6 of ADR-0047's build order were not built
+(the worker protocol, repositories and secrets, a worker on another machine).
+The owner:
+
+> Push after every slice please. Go forward with the worker protocol.
+
+The protocol, with the worker on the server's own machine, is FOR-200
+(`docs/guide/workers.md`). The owner's own computer is reached after the
+repository travels to the worker and model keys stay on the server.

@@ -1,0 +1,238 @@
+"""Workers (ADR-0047 section 4).
+
+``foreman worker add|list|revoke`` work on the server's own machine, like
+``foreman user``. ``foreman worker enrol`` and ``foreman worker run`` are the
+other side: they run on the machine that will run the steps, and need only
+the server's address.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import socket
+import sys
+
+from ..api.runtime import DEFAULT_DASHBOARD_HOST, DEFAULT_DASHBOARD_PORT
+from ..mutations import MutationError, workers
+from ..runner import install_shutdown_handlers, EngineShutdown
+from ..services.workers import list_workers
+from ..store import ForemanStore
+from ..worker import (
+    ServerRefused,
+    Worker,
+    WorkerState,
+    WorkerStopped,
+    call_server,
+    read_worker_state,
+    remove_worker_state,
+    write_worker_state,
+)
+from ..worker.state import worker_state_path
+from .acting import acting_name
+from .common import (
+    DB_OPTION_NOTE,
+    add_db_option,
+    add_json_option,
+    print_json,
+    print_lines,
+    read_or_print,
+    resolve_db_path_or_print,
+    set_handler,
+)
+
+
+def _state_word(worker: dict) -> str:
+    if worker["revoked_at"]:
+        return "revoked"
+    if not worker["enrolled"]:
+        return "not enrolled yet"
+    return f"last seen {worker['last_seen_at']}" if worker["last_seen_at"] else "enrolled, never seen"
+
+
+def handle_worker_add(args: argparse.Namespace) -> int:
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        try:
+            added = workers.add_worker(
+                store,
+                name=args.name,
+                labels=args.label or (),
+                project_ids=args.project or (),
+                actor=acting_name(store),
+            )
+        except MutationError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    worker = added.worker
+    print_lines(
+        "Worker added",
+        f"Worker: {worker.name}",
+        f"Labels: {', '.join(worker.labels) or 'none'}",
+        f"Projects: {', '.join(worker.project_ids) or 'every project'}",
+        "",
+        f"  {added.enrol_token}",
+        "",
+        "This token is shown once and works once, for an hour. On the worker's machine:",
+        f"  foreman worker enrol --server <this server's address> --token {added.enrol_token}",
+        "  foreman worker run",
+    )
+    return 0
+
+
+def handle_worker_list(args: argparse.Namespace) -> int:
+    listing = read_or_print(args, list_workers)
+    if listing is None:
+        return 1
+    if getattr(args, "json", False):
+        print_json(listing)
+        return 0
+    if not listing["workers"]:
+        print_lines("Workers: none.", "Add one: `foreman worker add <name> [--label LABEL]`")
+        return 0
+    print_lines(
+        "Workers",
+        *(
+            f"- {worker['name']} | labels: {', '.join(worker['labels']) or 'none'} | "
+            f"projects: {', '.join(worker['project_ids']) or 'every project'} | {_state_word(worker)}"
+            for worker in listing["workers"]
+        ),
+    )
+    return 0
+
+
+def handle_worker_revoke(args: argparse.Namespace) -> int:
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        try:
+            worker = workers.revoke_worker(store, args.name)
+        except MutationError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    print_lines(
+        "Worker revoked",
+        f"Worker: {worker.name}",
+        "It takes no more steps, and a step it was running is lost.",
+    )
+    return 0
+
+
+def _default_server() -> str:
+    return f"http://{DEFAULT_DASHBOARD_HOST}:{DEFAULT_DASHBOARD_PORT}"
+
+
+def handle_worker_enrol(args: argparse.Namespace) -> int:
+    server = (args.server or _default_server()).rstrip("/")
+    try:
+        answer = call_server(server, "POST", "/worker/enrol", {"token": args.token})
+    except ServerRefused as exc:
+        print(f"foreman: {exc}", file=sys.stderr)
+        return 1
+    path = write_worker_state(
+        WorkerState(
+            server=server,
+            credential=str(answer["credential"]),
+            name=str(answer.get("name") or ""),
+            worker_id=str(answer.get("worker_id") or ""),
+        )
+    )
+    print_lines(
+        "This machine is enrolled",
+        f"Worker: {answer.get('name')} on {socket.gethostname()}",
+        f"Server: {server}",
+        f"Kept in: {path}",
+        "Start it: `foreman worker run`",
+    )
+    return 0
+
+
+def handle_worker_run(args: argparse.Namespace) -> int:
+    state = read_worker_state()
+    if state is None:
+        print(
+            "foreman: this machine is not enrolled as a worker. Add it on the server "
+            "(`foreman worker add <name>`) and run `foreman worker enrol` here.",
+            file=sys.stderr,
+        )
+        return 1
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    install_shutdown_handlers()
+    print_lines(f"Worker {state.name} is waiting for steps from {state.server}. Ctrl-C stops it.")
+    try:
+        Worker(state.server, state.credential).run(once=args.once)
+    except WorkerStopped as exc:
+        print(f"foreman: {exc}", file=sys.stderr)
+        return 1
+    except (EngineShutdown, KeyboardInterrupt):
+        print_lines("Worker stopped.")
+    return 0
+
+
+def handle_worker_forget(args: argparse.Namespace) -> int:
+    removed = remove_worker_state()
+    print_lines(
+        f"Removed {worker_state_path()}." if removed else "This machine was not enrolled.",
+        "Revoke it on the server too: `foreman worker revoke <name>`." if removed else "",
+    )
+    return 0
+
+
+def register_worker(subparsers: argparse._SubParsersAction) -> None:
+    """Add `foreman worker` to the parser."""
+
+    parser = subparsers.add_parser(
+        "worker", help="Manage and run workers: the programs that run steps for the server."
+    )
+    commands = parser.add_subparsers(dest="worker_command")
+    parser.set_defaults(handler=None, command_path="worker")
+    server_db = f"The server's database. {DB_OPTION_NOTE}"
+
+    add = commands.add_parser("add", help="Add a worker and print its one-time enrol token.")
+    add.add_argument("name", help="A name for it, such as the machine's.")
+    add.add_argument(
+        "--label",
+        action="append",
+        help="What the machine offers (`windows`, `gpu`); repeatable. A project's steps go "
+        "only to a worker with every label the project asks for.",
+    )
+    add.add_argument(
+        "--project",
+        action="append",
+        help="A project it may serve; repeatable. Without one it serves every project.",
+    )
+    add_db_option(add, help_text=server_db)
+    set_handler(add, handle_worker_add, "worker add")
+
+    listing = commands.add_parser("list", help="List the server's workers.")
+    add_json_option(listing)
+    add_db_option(listing, help_text=server_db)
+    set_handler(listing, handle_worker_list, "worker list")
+
+    revoke = commands.add_parser(
+        "revoke", help="End a worker: it takes no more steps and the one it runs is lost."
+    )
+    revoke.add_argument("name", help="The worker's name.")
+    add_db_option(revoke, help_text=server_db)
+    set_handler(revoke, handle_worker_revoke, "worker revoke")
+
+    enrol = commands.add_parser(
+        "enrol", help="On the worker's machine: exchange the one-time token for its credential."
+    )
+    enrol.add_argument("--server", help="The server's address (http://127.0.0.1:8080 by default).")
+    enrol.add_argument("--token", required=True, help="The token `foreman worker add` printed.")
+    set_handler(enrol, handle_worker_enrol, "worker enrol")
+
+    run = commands.add_parser("run", help="On the worker's machine: take steps and run them.")
+    run.add_argument("--once", action="store_true", help="Run one step, then stop.")
+    set_handler(run, handle_worker_run, "worker run")
+
+    forget = commands.add_parser(
+        "forget", help="On the worker's machine: remove its credential from this machine."
+    )
+    set_handler(forget, handle_worker_forget, "worker forget")
