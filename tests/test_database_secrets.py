@@ -23,6 +23,7 @@ from foreman.runner.env import agent_environment, resolve_env
 from foreman.store import ForemanStore, redact_text, redacted_address, scrub_secrets
 from foreman.store.dialect import address_secrets, handed_out_address
 from foreman.store.session_login import lacks_session_database, make_session_login, sweep_session_roles
+from postgres_support import login_address
 
 PW = "Zq9Vx7Lm"
 
@@ -343,7 +344,14 @@ def test_a_session_login_under_a_createrole_login_that_is_no_superuser_is_droppe
     manager = f"mgr_{uuid.uuid4().hex[:10]}"
     password = f"Pw{uuid.uuid4().hex}"
     postgres_server._run(f"CREATE ROLE \"{manager}\" LOGIN CREATEROLE NOSUPERUSER PASSWORD '{password}'")
+    postgres_server._run(f'ALTER DATABASE "{name}" OWNER TO "{manager}"')
     with ForemanStore(admin_address) as store:
+        # From Postgres 15 ``public`` is the database owner's, so the login may make tables
+        # in it now; before, everyone may unless the server took it away.
+        if not store._connection.execute(
+            "SELECT has_schema_privilege(?, 'public', 'CREATE')", (manager,)
+        ).fetchone()[0]:
+            store._connection.execute(f'GRANT CREATE ON SCHEMA public TO "{manager}"')
         # What a deploy as that login would have made: tables it owns.
         store._connection.execute(
             "DO $$ DECLARE r record; BEGIN "
@@ -352,10 +360,7 @@ def test_a_session_login_under_a_createrole_login_that_is_no_superuser_is_droppe
             "FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' LOOP "
             f"EXECUTE format('ALTER SEQUENCE public.%I OWNER TO \"{manager}\"', r.sequencename); END LOOP; END $$"
         )
-    postgres_server._run(f'ALTER DATABASE "{name}" OWNER TO "{manager}"')
-    parts = urlsplit(admin_address)
-    host = f"[{parts.hostname}]" if ":" in (parts.hostname or "") else parts.hostname
-    address = admin_address.replace(parts.netloc, f"{manager}:{password}@{host}" + (f":{parts.port}" if parts.port else ""))
+    address = login_address(admin_address, manager, password)
     login = None
     try:
         login = make_session_login(address)
@@ -498,7 +503,13 @@ def test_a_session_login_refused_over_schema_public_says_how_to_fix_it(createrol
     postgres_server._run(f"CREATE ROLE \"{manager}\" LOGIN CREATEROLE NOSUPERUSER PASSWORD '{password}'")
     with ForemanStore(admin_address) as store:
         # A deploy as that login: it owns the tables. ``public`` stays the
-        # server's, with CREATE for everyone, which the login cannot revoke.
+        # server's, with CREATE for everyone, which the login cannot revoke (as
+        # before Postgres 15, where ``public`` was not the database owner's).
+        if store._connection.execute(
+            "SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'public'"
+        ).fetchone()[0] == "pg_database_owner":
+            store._connection.execute("ALTER SCHEMA public OWNER TO CURRENT_USER")
+        store._connection.execute("GRANT CREATE ON SCHEMA public TO PUBLIC")
         store._connection.execute(
             "DO $$ DECLARE r record; BEGIN "
             "FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP "
@@ -506,11 +517,8 @@ def test_a_session_login_refused_over_schema_public_says_how_to_fix_it(createrol
             "FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' LOOP "
             f"EXECUTE format('ALTER SEQUENCE public.%I OWNER TO \"{manager}\"', r.sequencename); END LOOP; END $$"
         )
-        store._connection.execute("GRANT CREATE ON SCHEMA public TO PUBLIC")
     postgres_server._run(f'ALTER DATABASE "{name}" OWNER TO "{manager}"')
-    parts = urlsplit(admin_address)
-    host = f"[{parts.hostname}]" if ":" in (parts.hostname or "") else parts.hostname
-    address = admin_address.replace(parts.netloc, f"{manager}:{password}@{host}" + (f":{parts.port}" if parts.port else ""))
+    address = login_address(admin_address, manager, password)
     try:
         with caplog.at_level("WARNING", logger="foreman.store.session_login"):
             assert make_session_login(address) is None

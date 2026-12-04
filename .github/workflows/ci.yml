@@ -53,7 +53,7 @@ jobs:
         # A review's copy of the database is made in a container Foreman starts
         # (foreman/store/postgres_container.py); its tests run here, and fail
         # rather than skip where there is no runtime (FOR-F22).
-        run: docker pull postgres:13-alpine
+        run: docker pull postgres:17-alpine
       - uses: actions/setup-node@v4
         with:
           node-version: 22

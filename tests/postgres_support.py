@@ -45,6 +45,24 @@ def address_of(admin: str, database: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, "/" + database, parts.query, parts.fragment))
 
 
+def login_address(admin: str, role: str, password: str, database: str | None = None) -> str:
+    """``admin``'s server (a host and port, or a socket in ``?host=``) as ``role``, on ``database``."""
+
+    parts = urlsplit(admin)
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    netloc = f"{role}:{password}@{host}" + (f":{parts.port}" if parts.port else "")
+    path = "/" + database if database is not None else parts.path
+    return urlunsplit((parts.scheme, netloc, path, parts.query, parts.fragment))
+
+
+def with_options(address: str, options: str) -> str:
+    """``address`` with more query options, after the ones it has (a socket's ``host``)."""
+
+    return f"{address}{'&' if urlsplit(address).query else '?'}{options}"
+
+
 _BYTE_ORDER_DATABASE = "ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'"
 
 
@@ -122,12 +140,7 @@ class PostgresTestServer:
         password = f"Pw{uuid.uuid4().hex}"
         self._run(f"CREATE ROLE \"{role}\" LOGIN SUPERUSER PASSWORD '{password}'")
         self._logins.setdefault(database, []).append(role)
-        parts = urlsplit(self.admin)
-        host = parts.hostname or ""
-        if ":" in host:
-            host = f"[{host}]"
-        netloc = f"{role}:{password}@{host}" + (f":{parts.port}" if parts.port else "")
-        return urlunsplit((parts.scheme, netloc, "/" + database, "", "")), password
+        return login_address(self.admin, role, password, database), password
 
     def drop(self, name: str) -> None:
         self._run(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')

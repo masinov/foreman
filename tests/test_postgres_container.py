@@ -128,12 +128,46 @@ def test_nobody_but_foreman_is_the_superuser_and_there_is_no_trust(private: Post
         for statement in (
             "COPY (SELECT 1) TO PROGRAM 'id'",
             "SELECT pg_read_file('/etc/passwd')",
-            "CREATE ROLE other LOGIN",
+            "CREATE ROLE other SUPERUSER",
             "ALTER ROLE postgres PASSWORD 'mine'",
             "CREATE EXTENSION plpythonu",
+            # CREATEROLE before Postgres 16 could hand itself these: not on the image's.
+            "GRANT pg_execute_server_program TO current_user",
+            "GRANT pg_read_server_files TO current_user",
+            "GRANT pg_write_server_files TO current_user",
+            "GRANT pg_signal_backend TO public",
         ):
             with pytest.raises(psycopg.Error):
                 connection.execute(statement)
+
+
+@needs_a_container
+def test_a_steps_login_makes_roles_and_ends_their_connections_and_nothing_of_foremans(
+    private: PostgresContainer,
+) -> None:
+    """What the suite does in a review step: a manager turn's session login, a forced drop."""
+
+    import psycopg
+    from psycopg import sql
+
+    step = private.create_login("a step", create_databases=True)
+    with psycopg.connect(step.address, autocommit=True) as connection:
+        connection.execute("CREATE ROLE made_by_step LOGIN PASSWORD 'pw'")
+        connection.execute(
+            "CREATE DATABASE dropped_by_step TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'"
+        )
+        connection.execute("GRANT CONNECT ON DATABASE dropped_by_step TO made_by_step")
+        held = psycopg.connect(private.address_of("made_by_step", "dropped_by_step", "pw"), connect_timeout=3)
+        try:
+            connection.execute("DROP DATABASE dropped_by_step WITH (FORCE)")
+        finally:
+            held.close()
+        with private.admin_connection() as admin:
+            foremans = admin.execute("SELECT pg_backend_pid()").fetchone()[0]
+            with pytest.raises(psycopg.Error):
+                connection.execute(sql.SQL("SELECT pg_terminate_backend({})").format(sql.Literal(foremans)))
+            assert admin.execute("SELECT 1").fetchone() == (1,)
+        connection.execute("DROP ROLE made_by_step")
 
 
 @needs_a_container
