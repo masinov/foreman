@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+import weakref
 from typing import Any, Iterable, Sequence
 
 from ..domain.childenv import register_database_address
@@ -320,6 +321,12 @@ def connection_defaults(address: str, connect_timeout: float | None = None) -> d
 
 _SHARED_POOLS: dict[tuple[str, float], Any] = {}
 _SHARED_LOCK = threading.Lock()
+#: Connections each pool has given to a store and not had back. The pool's own
+#: count also holds the connections it is still trying to make, so it cannot
+#: tell a pool whose connections are all in use (busy) from one that lost its
+#: server (ADR-0047 section 2).
+_IN_USE: "weakref.WeakKeyDictionary[Any, int]" = weakref.WeakKeyDictionary()
+_IN_USE_LOCK = threading.Lock()
 
 
 class _Opening:
@@ -446,24 +453,66 @@ class PostgresConnection:
     def _acquire(self) -> Any:
         """A connection from the pool, or an error that says why there is none.
 
-        The pool retries a dead server with a growing delay (up to 16 s), so
-        a caller would wait for it, and again after the server is back. A wait
-        that fails drops the pool instead: the cause is read by connecting
-        directly, and the next call opens a fresh pool at once.
+        A wait of ``ACQUIRE_TIMEOUT_SECONDS`` that gets nothing asks the server
+        directly why. A server that does not answer is down: the pool is
+        dropped (it would retry with a growing delay, up to 16 s, and make the
+        caller wait for it after the server is back) and the reason said. A
+        server that answers while every connection of the pool is in use is
+        busy, not down: the caller keeps waiting, up to the busy timeout, as it
+        would for the writers' lock. A server that answers while the pool holds
+        fewer connections than it may means the pool lost it: a fresh pool is
+        opened at once.
         """
 
-        from psycopg_pool import PoolTimeout
+        import psycopg
+        from psycopg_pool import PoolClosed, PoolTimeout
 
         # A pool dropped by an earlier outage is replaced, never left closed:
         # the store (an engine's, the CLI's, the dashboard's) works again as
         # soon as the server does.
         if self._pool.closed:
             self._reopen_pool()
-        try:
-            return self._pool.getconn(timeout=self.ACQUIRE_TIMEOUT_SECONDS)
-        except PoolTimeout:
-            self._drop_pool()
-            raise self._why_unreachable() from None
+        started = time.monotonic()
+        deadline = started + max(self.ACQUIRE_TIMEOUT_SECONDS, self._busy_timeout_seconds)
+        reopened = False
+        while True:
+            wait = max(0.0, min(self.ACQUIRE_TIMEOUT_SECONDS, deadline - time.monotonic()))
+            try:
+                raw = self._pool.getconn(timeout=wait)
+            except PoolClosed:
+                # Another store sharing the pool dropped it while this one waited.
+                if time.monotonic() >= deadline:
+                    raise
+                self._reopen_pool()
+                continue
+            except PoolTimeout:
+                pass
+            else:
+                with _IN_USE_LOCK:
+                    _IN_USE[self._pool] = _IN_USE.get(self._pool, 0) + 1
+                return raw
+            down = self._unreachable()
+            if down is not None:
+                self._drop_pool()
+                raise down
+            if not self._all_connections_in_use():
+                if reopened:
+                    raise psycopg.OperationalError(
+                        "no connection from a fresh pool although the server answers"
+                    )
+                self._drop_pool()
+                self._reopen_pool()
+                reopened = True
+                continue
+            if time.monotonic() >= deadline:
+                raise psycopg.OperationalError(
+                    f"no connection from the pool in {time.monotonic() - started:.0f} s: "
+                    "all its connections were in use for the whole wait"
+                )
+
+    def _all_connections_in_use(self) -> bool:
+        with _IN_USE_LOCK:
+            return _IN_USE.get(self._pool, 0) >= self._pool.max_size
 
     def _reopen_pool(self) -> None:
         import psycopg
@@ -488,6 +537,9 @@ class PostgresConnection:
     def _putconn(self, raw: Any) -> None:
         # Back to the pool it came from, which a drop may have replaced since.
         pool = getattr(raw, "_pool", None) or self._pool
+        with _IN_USE_LOCK:
+            if _IN_USE.get(pool, 0) > 0:
+                _IN_USE[pool] -= 1
         pool.putconn(raw)
 
     def _drop_pool(self) -> None:
@@ -496,12 +548,29 @@ class PostgresConnection:
             for key, kept in list(_SHARED_POOLS.items()):
                 if kept is pool:
                     del _SHARED_POOLS[key]
-        try:
-            pool.close(timeout=0)
-        except Exception:  # noqa: BLE001 - dropping a pool that is already broken
-            pass
 
-    def _why_unreachable(self) -> Exception:
+        def close() -> None:
+            try:
+                pool.close(timeout=CONNECT_TIMEOUT_SECONDS + 1)
+            except Exception:  # noqa: BLE001 - dropping a pool that is already broken
+                pass
+
+        # Its workers may be in a connect to the dead server, for up to the
+        # connect timeout: they are waited for off the caller's thread. The
+        # pool is marked closed first thing in ``close``, and that is waited
+        # for here, so no store takes a connection from it after this returns.
+        threading.Thread(target=close, name="foreman-dropped-connections-closing", daemon=True).start()
+        until = time.monotonic() + 1.0
+        while not pool.closed and time.monotonic() < until:
+            time.sleep(0.001)
+
+    #: What a server that is up but full says to one more connection: it is
+    #: busy, not down.
+    _FULL_SERVER = ("too many clients", "remaining connection slots are reserved")
+
+    def _unreachable(self) -> Exception | None:
+        """The error that says the server is down, or None when it answers (busy or full)."""
+
         import psycopg
 
         address = self._address
@@ -510,13 +579,12 @@ class PostgresConnection:
                 address, autocommit=True, **connection_defaults(address, self.ACQUIRE_TIMEOUT_SECONDS)
             ).close()
         except psycopg.Error as exc:
+            if any(words in str(exc) for words in self._FULL_SERVER):
+                return None
             return psycopg.OperationalError(
                 scrub_secrets(f"the database is not reachable: {exc}".strip(), [address])
             )
-        return psycopg.OperationalError(
-            "no connection from the pool in "
-            f"{self.ACQUIRE_TIMEOUT_SECONDS:g} s: its connections were all busy or the pool had lost the server"
-        )
+        return None
 
     @staticmethod
     def _open_pool(
@@ -750,21 +818,35 @@ class ChangeListener:
 
     ``wait`` blocks until a notice arrives or the time is up. A notice sent
     while the listener is away (before it listened, or while its connection
-    was down) is lost; ``wait`` says so, by returning ``None`` once when it
-    had to connect again, so the caller reads the tables instead of trusting
-    the silence.
+    was down) is lost; ``wait`` says so, by returning ``None`` while it is away
+    and once more when it has connected again, so the caller reads the tables
+    instead of trusting the silence.
+
+    The first connection is made at once. A lost one is made again on a thread
+    of its own, never in ``wait``: a host that drops packets holds an attempt
+    for the connect timeout, and the engine's ticks must not wait for it. The
+    attempts back off, from ``RECONNECT_SECONDS`` doubling to
+    ``RECONNECT_MAX_SECONDS``, so a server that is down is not called every
+    second for as long as it is down.
     """
 
     #: The least time between two attempts to connect again.
     RECONNECT_SECONDS = 1.0
-    #: The longest one attempt to connect may block ``wait`` (and so a tick of
-    #: the engine): a host that drops packets is given up on after this.
+    #: The most time between two attempts to connect again.
+    RECONNECT_MAX_SECONDS = 30.0
+    #: The longest one attempt to connect may take: a host that drops packets
+    #: is given up on after this.
     CONNECT_TIMEOUT_SECONDS = 3
 
     def __init__(self, address: str) -> None:
         self._address = address
         self._raw: Any = None
         self._next_attempt = 0.0
+        self._failures = 0
+        self._closed = False
+        # Connected again on the reconnect thread, and not yet said by ``wait``.
+        self._back = False
+        self._reconnecting: threading.Thread | None = None
         self._connect()
 
     def _connect(self) -> bool:
@@ -779,13 +861,25 @@ class ChangeListener:
             raw.execute(f"LISTEN {CHANGE_CHANNEL}")
         except psycopg.Error:
             self._raw = None
+            self._failures += 1
+            delay = min(self.RECONNECT_MAX_SECONDS, self.RECONNECT_SECONDS * 2 ** (self._failures - 1))
+            # After the attempt: an attempt that takes 3 s must not leave the
+            # next one due at once.
+            self._next_attempt = time.monotonic() + delay
             return False
-        finally:
-            # After the attempt: a connect that takes 3 s must not leave the next
-            # one due at once, or every wait would block for it back to back.
-            self._next_attempt = time.monotonic() + self.RECONNECT_SECONDS
+        if self._closed:
+            raw.close()
+            return False
+        self._failures = 0
         self._raw = raw
         return True
+
+    def _reconnect(self) -> None:
+        # Set before the connection is: ``wait`` must never see it listening
+        # without being told it was away (while connecting it is not listening).
+        self._back = True
+        if not self._connect():
+            self._back = False
 
     @property
     def listening(self) -> bool:
@@ -797,11 +891,18 @@ class ChangeListener:
         import psycopg
 
         if not self.listening:
-            if time.monotonic() >= self._next_attempt:
-                self._connect()
+            running = self._reconnecting is not None and self._reconnecting.is_alive()
+            if not running and not self._closed and time.monotonic() >= self._next_attempt:
+                self._reconnecting = threading.Thread(
+                    target=self._reconnect, name="foreman-listener-reconnect", daemon=True
+                )
+                self._reconnecting.start()
             # Away: anything may have happened, and nothing was heard.
-            if not self.listening:
-                time.sleep(max(0.0, timeout))
+            time.sleep(max(0.0, timeout))
+            return None
+        if self._back:
+            # Listening again since the last wait: what was sent before is lost.
+            self._back = False
             return None
         try:
             # Runs to the end of the batch that arrived (stop_after=1 ends it
@@ -811,14 +912,20 @@ class ChangeListener:
             for _ in self._raw.notifies(timeout=max(0.0, timeout), stop_after=1):
                 heard = True
         except psycopg.Error:
-            self.close()
+            self.close_connection()
             return None
         return heard
 
-    def close(self) -> None:
+    def close_connection(self) -> None:
+        """Drop the connection, to be made again; ``close`` ends the listener."""
+
         raw, self._raw = self._raw, None
         if raw is not None and not raw.closed:
             try:
                 raw.close()
             except Exception:  # noqa: BLE001 - closing a broken connection
                 pass
+
+    def close(self) -> None:
+        self._closed = True
+        self.close_connection()
