@@ -13,6 +13,7 @@ import httpx
 from foreman import __version__
 from foreman.domain.api_tokens import hash_token_secret
 from foreman.api.app import create_dashboard_app
+from foreman.api.sessions import CSRF_HEADER
 from foreman.domain.models import Project
 from foreman.data import ROLES_DIR
 from foreman.definitions.layers import save_role
@@ -20,11 +21,14 @@ from foreman.definitions.roles import load_roles
 from foreman.runner.discovery import describe_runners
 from foreman.store import ForemanStore, database_display
 
+from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
+
 BASE = "/api/v1"
 
 
 class AccessApiCase(unittest.TestCase):
-    auth_token: str | None = None
+    #: Whether the case's requests are a signed-in administrator's.
+    signed_in = True
 
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
@@ -35,7 +39,8 @@ class AccessApiCase(unittest.TestCase):
         self.addCleanup(self.store.close)
         self.store.save_project(Project(id="alpha", name="Alpha", repo_path=self._temp.name, workflow_id="development"))
         self.store.save_project(Project(id="beta", name="Beta", repo_path=self._temp.name, workflow_id="development"))
-        self.app = create_dashboard_app(self.db_path, auth_token=self.auth_token)
+        build = signed_in_dashboard_app if self.signed_in else create_dashboard_app
+        self.app = build(self.db_path)
 
     def call(self, method: str, path: str, **kwargs) -> httpx.Response:
         async def run():
@@ -47,12 +52,20 @@ class AccessApiCase(unittest.TestCase):
 
 
 class SessionAndMachineTests(AccessApiCase):
-    def test_no_authentication_reports_the_local_operator(self) -> None:
-        body = self.call("GET", "/session").json()
-        self.assertEqual(body["authentication"], "none")
-        self.assertEqual(body["name"], "Local operator")
-        self.assertFalse(body["can_sign_out"])
-        self.assertIsNone(body["identity_provider"])
+    def test_the_session_reports_the_person_signed_in(self) -> None:
+        person = self.store.get_person_by_login(TEST_LOGIN)
+        self.assertEqual(
+            self.call("GET", "/session").json(),
+            {
+                "authentication": "account",
+                "person_id": person.id,
+                "login": TEST_LOGIN,
+                "name": person.name,
+                "is_administrator": True,
+                "can_sign_out": True,
+                "identity_provider": None,
+            },
+        )
 
     def test_machine_reports_database_version_and_address(self) -> None:
         body = self.call("GET", "/machine").json()
@@ -61,18 +74,12 @@ class SessionAndMachineTests(AccessApiCase):
         self.assertEqual(body["address"], "http://localhost:8123")
 
 
-class TokenSessionTests(AccessApiCase):
-    auth_token = "dash-secret"
+class SignedOutTests(AccessApiCase):
+    signed_in = False
 
-    def test_a_dashboard_token_session_names_the_token_and_can_sign_out(self) -> None:
-        self.assertEqual(self.call("GET", "/session").status_code, 401)
-        body = self.call("GET", "/session", headers={"Authorization": "Bearer dash-secret"}).json()
-        self.assertEqual(body["authentication"], "token")
-        self.assertEqual(body["name"], "Dashboard token")
-        self.assertTrue(body["can_sign_out"])
-
-    def test_every_new_route_needs_the_dashboard_token(self) -> None:
+    def test_every_route_needs_a_session(self) -> None:
         for method, path in (
+            ("GET", "/session"),
             ("GET", "/tokens"),
             ("GET", "/runners"),
             ("GET", "/machine"),
@@ -82,7 +89,10 @@ class TokenSessionTests(AccessApiCase):
             ("DELETE", "/notification-channels/dst-x"),
         ):
             with self.subTest(path=path):
-                self.assertEqual(self.call(method, path).status_code, 401)
+                response = self.call(method, path, headers={CSRF_HEADER: "1"})
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.json()["code"], "unauthorized")
+                self.assertNotIn("www-authenticate", response.headers)
 
 
 class RunnerTests(AccessApiCase):

@@ -160,3 +160,10 @@ were then.
 - In-place link buttons (`button.row-link` in `Rests on` / `Frozen files` and
   `.run-facts__pick` in `Activity`) match `a` links across the dashboard: no
   underline at rest, gold on hover (owner, 2026-11-30).
+- Sign-in (2026-12-04, owner, ADR-0050): the spec describes a single operator
+  and no accounts, and the design's identity is "the name of the access token
+  in use" (`docs/design/dashboard-v7/README.md`, and the token page in
+  `legacy-capabilities.md`). The code has people who sign in with a login and
+  a password, a sign-in page and a set-password page the design does not
+  draw, and no shared access token. The spec is revised when owners and
+  members land (ADR-0050's build order, 2).

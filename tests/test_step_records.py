@@ -11,7 +11,6 @@ from pathlib import Path
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.definitions.records import RECORD_PROBLEM_PREFIX, parse_record_declaration
 from foreman.definitions.roles import RoleLoadError, default_roles_dir, load_role_text, load_roles
 from foreman.domain.models import Run
@@ -23,6 +22,7 @@ from foreman.runner.base import AgentEvent
 from foreman.store import ForemanStore
 
 from engine_support import OrchestratorTestCase, ScriptedAgentExecutor, ScriptedNativeRunner, reviewed
+from sign_in_support import signed_in_dashboard_app
 
 ROLE = """
 [role]
@@ -329,7 +329,7 @@ class EngineRecordTests(OrchestratorTestCase):
         return store, store.get_task(task.id), prompts, runner, db_path
 
     def get(self, db_path, path: str) -> httpx.Response:
-        app = create_dashboard_app(str(db_path), auth_token=None)
+        app = signed_in_dashboard_app(str(db_path))
 
         async def call():
             transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)

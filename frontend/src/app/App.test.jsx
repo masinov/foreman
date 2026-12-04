@@ -24,7 +24,7 @@ describe("App routing and shell", () => {
     const crumbs = within(banner).getByRole("navigation", { name: "Breadcrumb" });
     // The wordmark is the one link to the workspace; the breadcrumb is empty here.
     expect(within(crumbs).queryAllByRole("listitem")).toHaveLength(0);
-    expect(await within(banner).findByRole("button", { name: /^You: Local operator/ })).toBeInTheDocument();
+    expect(await within(banner).findByRole("button", { name: /^You: Ada Lovelace/ })).toBeInTheDocument();
     expect(document.querySelector(".manager-slot")).toBeNull();
     expect(within(banner).queryByRole("button", { name: "Manager" })).toBeNull();
     expect(await screen.findByText("FOR-14")).toBeInTheDocument();
@@ -146,38 +146,88 @@ describe("App routing and shell", () => {
 });
 
 describe("signing in", () => {
-  const refusal = () => reply(401, { error: "Unauthorized: a dashboard token is required.", code: "unauthorized" });
+  const refusal = () => reply(401, { error: "Sign in to use the dashboard.", code: "unauthorized" });
+  const SIGN_IN = "POST /api/v1/auth/sign-in";
 
-  afterEach(() => window.localStorage.clear());
+  /** A server where nobody is signed in until the right login and password arrive. */
+  function signedOutRoutes() {
+    const open = workspaceRoutes();
+    const state = { signedIn: false };
+    const routes = {};
+    for (const [key, answer] of Object.entries(open)) routes[key] = () => (state.signedIn ? answer : refusal());
+    routes[SIGN_IN] = ({ init }) => {
+      const { login, password } = JSON.parse(init.body);
+      if (login !== "ada" || password !== " s3cret pass ") {
+        return reply(401, { error: "The login or the password is wrong.", code: "unauthorized" });
+      }
+      state.signedIn = true;
+      return open["GET /api/v1/session"];
+    };
+    return routes;
+  }
 
-  it("asks for the access token when the server wants one, tries it, keeps it and shows the dashboard", async () => {
-    const routes = workspaceRoutes();
-    const open = { ...routes };
-    for (const key of Object.keys(routes)) routes[key] = refusal;
-    const fetchImpl = createFakeFetch(routes);
+  function fill(login, password) {
+    fireEvent.change(screen.getByLabelText(/^Login/), { target: { value: login } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: password } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  }
+
+  it("asks for a login and a password when nobody is signed in, and shows the dashboard once they are right", async () => {
+    const fetchImpl = createFakeFetch(signedOutRoutes());
     renderApp("/dashboard", fetchImpl);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
+    expect(screen.getByLabelText(/^Login/)).toHaveAttribute("autocomplete", "username");
+    expect(screen.getByLabelText(/^Password/)).toHaveAttribute("autocomplete", "current-password");
+    expect(
+      screen.getByText("An administrator makes your account and gives you a link to set your password."),
+    ).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/token/i);
 
-    // An empty answer and a wrong token each say so; nothing is kept.
+    // Nothing is sent until both are filled in.
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(screen.getByText("Paste the access token.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/^Access token/), { target: { value: "wrong" } });
-    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("The server did not accept that token.")).toBeInTheDocument();
-    expect(window.localStorage.getItem("foreman.dashboard.token")).toBeNull();
+    expect(screen.getByText("Enter your login.")).toBeInTheDocument();
+    expect(screen.getByText("Enter your password.")).toBeInTheDocument();
+    expect(fetchImpl.calls.some((call) => call.method === "POST")).toBe(false);
 
-    // The right one is presented as a bearer token, then kept.
-    Object.assign(routes, open);
-    fireEvent.change(screen.getByLabelText(/^Access token/), { target: { value: " s3cret " } });
-    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    // A refusal shows the server's sentence and the page stays.
+    fill("ada", "wrong");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The login or the password is wrong.");
+    expect(screen.getByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
+
+    // The login is trimmed, the password is sent as typed; the data is read again.
+    fill(" ada ", " s3cret pass ");
     expect(await screen.findByRole("region", { name: /Needs you/ })).toBeInTheDocument();
-    expect(window.localStorage.getItem("foreman.dashboard.token")).toBe("s3cret");
-    expect(fetchImpl.headers.some((headers) => headers.Authorization === "Bearer s3cret")).toBe(true);
+    expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
+    const index = fetchImpl.calls.findLastIndex((call) => call.url === "/api/v1/auth/sign-in");
+    expect(fetchImpl.calls[index].body).toEqual({ login: "ada", password: " s3cret pass " });
+    expect(fetchImpl.headers[index]["X-Foreman-Csrf"]).toBe("1");
+    expect(fetchImpl.headers.some((headers) => "Authorization" in headers)).toBe(false);
+    expect(window.localStorage.getItem("foreman.dashboard.token")).toBeNull();
   });
 
-  it("does not ask when the server wants no token", async () => {
+  it("shows the server's sentence after too many wrong attempts", async () => {
+    const routes = signedOutRoutes();
+    routes[SIGN_IN] = reply(401, { error: "Too many wrong attempts. Try again in 15 minutes.", code: "unauthorized" });
+    renderApp("/dashboard", createFakeFetch(routes));
+    await screen.findByRole("heading", { level: 1, name: "Sign in" });
+    fill("ada", "whatever it is");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many wrong attempts. Try again in 15 minutes.");
+  });
+
+  it("asks again when the session ends while the dashboard is open", async () => {
+    const routes = workspaceRoutes();
+    const fetchImpl = createFakeFetch(routes);
+    renderApp("/dashboard", fetchImpl);
+    await screen.findByRole("region", { name: /Needs you/ });
+    for (const key of Object.keys(routes)) routes[key] = refusal;
+    fireEvent.click(await within(screen.getByRole("banner")).findByRole("button", { name: /^You: Ada Lovelace/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Workspace settings" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("does not ask when somebody is signed in", async () => {
     renderApp("/dashboard", createFakeFetch(workspaceRoutes()));
     await screen.findByRole("region", { name: /Needs you/ });
     expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();

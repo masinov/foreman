@@ -12,10 +12,10 @@ import unittest
 import httpx
 
 from foreman.cli import main
-from foreman.api.app import create_dashboard_app
 from foreman.domain.models import Project, Sprint, Task
 from foreman.mutations import MutationError, Mutations
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 class _Workspace(unittest.TestCase):
@@ -106,7 +106,7 @@ class EditMutationTests(_Workspace):
 class EditApiTests(_Workspace):
     def patch(self, task_id: str, body: dict) -> httpx.Response:
         async def send() -> httpx.Response:
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
                 return await client.patch(f"/api/v1/tasks/{task_id}", json=body)

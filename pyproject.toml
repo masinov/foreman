@@ -24,6 +24,9 @@ dependencies = [
   # The store's Postgres driver and its connection pool (ADR-0047 §2). Only
   # foreman/store/ imports it. The binary build needs no libpq on the host.
   "psycopg[binary,pool]>=3.2,<4",
+  # A person's password is kept as an Argon2id hash (ADR-0047 §3). Only
+  # foreman/domain/people.py imports it.
+  "argon2-cffi>=23.1,<26",
 ]
 
 [project.scripts]

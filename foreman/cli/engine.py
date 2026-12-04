@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
@@ -176,7 +175,6 @@ def _log_schema_refusal(db_path, project_id: str, message: str) -> None:
     """
 
     from datetime import datetime, timezone
-    from pathlib import Path
 
     from ..engine.control import SERVE_LOG_NAME, serve_log_path
     from ..repo.context import DEFAULT_CONTEXT_DIR
@@ -250,13 +248,6 @@ def handle_dashboard(args: argparse.Namespace) -> int:
     if db_path is None:
         return 1
 
-    token = args.token
-    if args.token_file:
-        try:
-            token = Path(args.token_file).expanduser().read_text(encoding="utf-8").strip()
-        except OSError as exc:
-            print(f"Failed to read --token-file: {exc}", file=sys.stderr)
-            return 1
     try:
         run_dashboard_server(
             db_path=db_path,
@@ -265,9 +256,7 @@ def handle_dashboard(args: argparse.Namespace) -> int:
             frontend_mode=args.frontend_mode,
             frontend_dev_url=args.frontend_dev_url,
             reload=args.reload,
-            auth_token=token or None,
             allowed_origins=tuple(args.allowed_origins),
-            allow_insecure_network=args.allow_insecure_network,
             allow_remote_manager=args.allow_remote_manager,
         )
     except SchemaVersionError as exc:
@@ -580,31 +569,12 @@ def register_dashboard(subparsers: argparse._SubParsersAction) -> None:
         help="Enable uvicorn reload support for local dashboard backend development.",
     )
     dashboard_parser.add_argument(
-        "--token",
-        default=os.environ.get("FOREMAN_DASHBOARD_TOKEN"),
-        help=(
-            "Shared access token required on every /api request "
-            "(default: FOREMAN_DASHBOARD_TOKEN). Required for non-loopback binds."
-        ),
-    )
-    dashboard_parser.add_argument(
-        "--token-file",
-        dest="token_file",
-        help="Read the access token from a file instead of the command line.",
-    )
-    dashboard_parser.add_argument(
         "--allowed-origin",
         dest="allowed_origins",
         action="append",
         default=[],
         metavar="ORIGIN",
         help="Allow cross-origin browser requests from ORIGIN (repeatable). Off by default.",
-    )
-    dashboard_parser.add_argument(
-        "--allow-insecure-network",
-        dest="allow_insecure_network",
-        action="store_true",
-        help="Permit a non-loopback bind without a token (trusted networks only).",
     )
     dashboard_parser.add_argument(
         "--allow-remote-manager",

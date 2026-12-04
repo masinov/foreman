@@ -17,7 +17,7 @@ Foreman checks that the commit is on the default branch, holds the head of
 the task's branch and is the commit that brought it in (not a later one), and
 refuses otherwise. It records the person's approval at
 the merge-approval gate and the merge itself as the task's merge, both named
-for the person (`docs/adr/new-a-hand-merge-is-the-tasks-merge.md`). The task
+for the person (`docs/adr/ADR-0049-a-hand-merge-is-the-tasks-merge.md`). The task
 page's Steps table then reads Merge "Merged by hand as b8c0097" and Merge
 approval "Approved", by the person; the sprint's list reads "Done · merged by
 hand". The steps that ran keep their own results: a review that failed still

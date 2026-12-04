@@ -12,13 +12,13 @@ from pathlib import Path
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.cli.parser import main
 from foreman.domain.models import Event, Project, Run, Sprint, Task, TokenUsage
 from foreman.domain.outcome_numbers import outcome_numbers
 from foreman.services import Services
 from foreman.services.errors import NotFoundError
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 class Story:
@@ -393,7 +393,7 @@ class OutcomeSurfacesTests(unittest.TestCase):
         self.assertIn("Unknown project", err)
 
     def test_the_api_route_answers_with_the_same_numbers(self) -> None:
-        app = create_dashboard_app(self.db_path, auth_token=None)
+        app = signed_in_dashboard_app(self.db_path)
 
         async def call():
             transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)

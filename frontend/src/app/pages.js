@@ -1,3 +1,4 @@
+import { SetPasswordPage } from "../pages/account/SetPasswordPage";
 import { ProjectBacklogPage, ProjectPage } from "../pages/project/ProjectPages";
 import { ProjectSettingsPage } from "../pages/settings/SettingsPages";
 import { SprintPage } from "../pages/sprint/SprintPages";
@@ -28,6 +29,12 @@ export const BUILT_PAGES = {
   "task-changes": TaskPage,
   "task-checks": TaskPage,
   "task-activity": TaskPage,
+};
+
+// Pages for someone who is not signed in (the routes marked `signedOut`).
+// The application draws them outside its sign-in and its shell.
+export const SIGNED_OUT_PAGES = {
+  "set-password": SetPasswordPage,
 };
 
 // The page a route belongs to, where several routes are tabs of one page.

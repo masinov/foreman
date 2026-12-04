@@ -1,4 +1,4 @@
-"""Workspace settings: the session, this machine, runners, API tokens and notification channels."""
+"""Workspace settings: this machine, runners, API tokens and notification channels."""
 
 from __future__ import annotations
 
@@ -16,10 +16,6 @@ def build_router(ctx: ApiContext) -> APIRouter:
 
     router = APIRouter()
     with_store = ctx.with_store
-
-    @router.get("/session")
-    def get_session() -> dict[str, Any]:
-        return access.describe_session(auth_required=ctx.auth_required)
 
     @router.get("/machine")
     def get_machine(request: Request) -> dict[str, Any]:

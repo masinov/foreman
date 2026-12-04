@@ -1,9 +1,12 @@
-import { readDashboardToken } from "./token";
-
 // Every request goes to the versioned API (ADR-0019).
 export const API_BASE = "/api/v1";
 
 const UNREADABLE_RESPONSE = "Foreman answered with something the dashboard could not read.";
+// Every request that changes something says it comes from the dashboard's own
+// script: a page elsewhere cannot set a header on a request it makes with the
+// person's cookie. The server refuses a write without it.
+const CSRF_HEADER = "X-Foreman-Csrf";
+
 const UNREACHABLE = "The dashboard could not reach Foreman. Check that the server is running.";
 
 /**
@@ -68,15 +71,14 @@ function errorFromResponse(response, payload) {
 export function createApiClient({
   fetchImpl = globalThis.fetch,
   eventSourceImpl = globalThis.EventSource,
-  tokenProvider = readDashboardToken,
   base = API_BASE,
 } = {}) {
   if (typeof fetchImpl !== "function") {
     throw new Error("A fetch implementation is required.");
   }
 
-  // Who wants to know that the server refused this browser's token (or the
-  // lack of one). The application shows its sign-in page when that happens.
+  // Who wants to know that the server says nobody is signed in on this
+  // browser. The application shows its sign-in page when that happens.
   const unauthorizedListeners = new Set();
   function onUnauthorized(listener) {
     unauthorizedListeners.add(listener);
@@ -87,15 +89,17 @@ export function createApiClient({
   }
 
   /**
-   * `token` in the options presents that token instead of the stored one
-   * (trying a token before keeping it); a refusal of it is the caller's to
-   * handle and is not announced.
+   * The browser holds no credential a script can read: the session is a
+   * cookie the server sets, and the browser sends it to this origin.
+   *
+   * `ownRefusal: true` in the options is for a request made by someone who is
+   * not signed in yet (signing in, setting a password from a link): a 401 is
+   * the caller's to show and is not announced.
    */
-  async function request(method, path, { body, signal, token: presented } = {}) {
-    const token = presented ?? tokenProvider();
+  async function request(method, path, { body, signal, ownRefusal = false } = {}) {
     const headers = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (method !== "GET") headers[CSRF_HEADER] = "1";
 
     let response;
     try {
@@ -103,6 +107,7 @@ export function createApiClient({
         method,
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
+        credentials: "same-origin",
         signal,
       });
     } catch (error) {
@@ -112,7 +117,7 @@ export function createApiClient({
 
     const { ok, payload } = await readEnvelope(response);
     if (!response.ok) {
-      if (presented === undefined) refused(response);
+      if (!ownRefusal) refused(response);
       throw errorFromResponse(response, payload);
     }
     if (!ok) throw new ApiError(UNREADABLE_RESPONSE, { code: "invalid_response", status: response.status });
@@ -126,13 +131,17 @@ export function createApiClient({
    * error; a stream that breaks part-way throws a sentence.
    */
   async function* postLines(path, body, { signal } = {}) {
-    const token = tokenProvider();
-    const headers = { Accept: "application/x-ndjson", "Content-Type": "application/json" };
-    if (token) headers.Authorization = `Bearer ${token}`;
+    const headers = { Accept: "application/x-ndjson", "Content-Type": "application/json", [CSRF_HEADER]: "1" };
 
     let response;
     try {
-      response = await fetchImpl(`${base}${path}`, { method: "POST", headers, body: JSON.stringify(body), signal });
+      response = await fetchImpl(`${base}${path}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        credentials: "same-origin",
+        signal,
+      });
     } catch (error) {
       if (error?.name === "AbortError") throw error;
       throw new ApiError(UNREACHABLE, { code: "network_error", status: 0 });
@@ -192,16 +201,12 @@ export function createApiClient({
 
   /**
    * Follow a server-sent event stream. `onMessage` gets each message's data,
-   * parsed. An EventSource cannot send headers, so the token goes in the
-   * query, which the API accepts for this. Returns a function that closes the
-   * stream. Where the browser has no EventSource nothing is opened.
+   * parsed. The browser sends the session cookie with it, as with any request
+   * to this origin. Returns a function that closes the stream. Where the browser has no EventSource nothing is opened.
    */
   function stream(path, { onMessage }) {
     if (typeof eventSourceImpl !== "function") return () => {};
-    const token = tokenProvider();
-    const separator = path.includes("?") ? "&" : "?";
-    const url = `${base}${path}${token ? `${separator}token=${encodeURIComponent(token)}` : ""}`;
-    const source = new eventSourceImpl(url);
+    const source = new eventSourceImpl(`${base}${path}`);
     source.onmessage = (message) => {
       let data;
       try {

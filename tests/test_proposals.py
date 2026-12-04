@@ -20,7 +20,6 @@ import httpx
 
 from foreman.cli import main
 from foreman.cli.parser import MANAGER_SESSION_COMMANDS
-from foreman.api.app import create_dashboard_app
 from foreman.domain.models import Project, Sprint, Task
 from foreman.mutations import Mutations
 from foreman.manager.proposals import (
@@ -31,6 +30,7 @@ from foreman.manager.proposals import (
     normalize_operations,
 )
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 class ProposalCase(unittest.TestCase):
@@ -509,7 +509,7 @@ class RefTests(ProposalCase):
 class ProposalApiTests(ProposalCase):
     def setUp(self) -> None:
         super().setUp()
-        self.app = create_dashboard_app(self.db_path, auth_token=None)
+        self.app = signed_in_dashboard_app(self.db_path)
 
     def request(self, method: str, path: str, **kwargs) -> httpx.Response:
         async def call():

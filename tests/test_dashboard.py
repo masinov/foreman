@@ -19,7 +19,6 @@ from foreman.services.errors import (
     NotFoundError,
     InvalidRequestError,
 )
-from foreman.api.app import create_dashboard_app
 from foreman.engine.control import ServeSpawn
 from foreman.domain.leases import generate_lease_token
 from foreman.domain.models import Event, Project, Run, Sprint, Task
@@ -27,6 +26,7 @@ from foreman.store import is_database_address
 from foreman.store import ENGINE_RESOURCE_TYPE, ForemanStore
 
 from plan_workflow import install_plan_workflow
+from sign_in_support import signed_in_dashboard_app
 
 
 class RecordingSpawner:
@@ -218,7 +218,7 @@ class DashboardBackendTests(unittest.TestCase):
                 tzinfo=timezone.utc,
             ),
         )
-        cls.app = create_dashboard_app(str(cls.db_path))
+        cls.app = signed_in_dashboard_app(str(cls.db_path))
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -397,7 +397,7 @@ class DashboardBackendTests(unittest.TestCase):
 
     def test_fastapi_dev_mode_redirects_dashboard_shell_to_vite(self):
         """Frontend dev mode redirects dashboard shell routes to the Vite server."""
-        app = create_dashboard_app(
+        app = signed_in_dashboard_app(
             str(self.db_path),
             frontend_mode="dev",
             frontend_dev_url="http://127.0.0.1:5173",
@@ -523,7 +523,7 @@ class DashboardApproveDenyIntegrationTests(unittest.TestCase):
         """Send one request to a fresh app bound to the test database."""
 
         async def send():
-            transport = httpx.ASGITransport(app=create_dashboard_app(str(self.db_path)))
+            transport = httpx.ASGITransport(app=signed_in_dashboard_app(str(self.db_path)))
             async with httpx.AsyncClient(
                 transport=transport,
                 base_url="http://testserver",
@@ -815,7 +815,7 @@ class DashboardSettingsTests(unittest.TestCase):
 
     def _request(self, method, url, **kwargs):
         async def send():
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport,
@@ -1078,7 +1078,7 @@ class DashboardAutonomyLevelTests(unittest.TestCase):
 
     def _request(self, method, url, **kwargs):
         async def send():
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
                 return await client.request(method, url, **kwargs)
@@ -1210,7 +1210,7 @@ class DashboardSprintLifecycleTests(unittest.TestCase):
 
     def _request(self, method, url, **kwargs):
         async def send():
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport,
@@ -1640,7 +1640,7 @@ class DashboardSprintTaskBacklogTests(unittest.TestCase):
 
     def _request(self, method, url, **kwargs):
         async def send():
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport,
@@ -2350,7 +2350,7 @@ class DashboardTaskEditingTests(unittest.TestCase):
 
     def _request(self, method, url, **kwargs):
         async def send():
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport,
@@ -2656,7 +2656,7 @@ class DashboardTier2Tests(unittest.TestCase):
 
     def _request(self, method, url, **kwargs):
         async def send():
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport,
@@ -3075,7 +3075,7 @@ class DashboardTaskEditEventTests(unittest.TestCase):
 
     def _request(self, method, url, **kwargs):
         async def send():
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport,
@@ -3207,7 +3207,7 @@ class DashboardRolesTests(unittest.TestCase):
 
     def _request(self, method, url, **kwargs):
         async def send():
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport,
@@ -3436,7 +3436,7 @@ class DashboardDecisionGateTests(unittest.TestCase):
 
     def _request(self, method, url, **kwargs):
         async def send():
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
                 return await client.request(method, url, **kwargs)
@@ -3635,7 +3635,7 @@ class DashboardMetaAgentTests(unittest.TestCase):
 
     def _request(self, method, url, **kwargs):
         async def send():
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
                 return await client.request(method, url, **kwargs)
@@ -3699,7 +3699,7 @@ class DashboardMetaAgentTests(unittest.TestCase):
     def test_a_reply_in_progress_holds_new_messages_and_clearing(self):
         """While the manager answers, another message or a clear is refused."""
         project = self._seed()
-        app = create_dashboard_app(str(self.db_path))
+        app = signed_in_dashboard_app(str(self.db_path))
         store = ForemanStore(self.db_path)
         store.initialize()
         store.start_meta_reply(project.id, text="first")

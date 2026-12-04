@@ -18,6 +18,7 @@ import httpx
 
 from engine_support import OrchestratorTestCase, ScriptedAgentExecutor
 from foreman.api.app import create_dashboard_app
+from foreman.api.sessions import CSRF_HEADER
 from foreman.cli import main
 from foreman.domain.findings import (
     BEING_FIXED,
@@ -42,6 +43,7 @@ from foreman.services.backlog import read_backlog
 from foreman.services.findings import read_finding, read_findings
 from foreman.services.tasks import TaskService
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 def _now() -> str:
@@ -700,15 +702,13 @@ class CliTests(FindingsCase):
 
 
 class ApiCase(FindingsCase):
-    auth_token: str | None = None
-
     def setUp(self) -> None:
         super().setUp()
-        self.app = create_dashboard_app(self.db_path, auth_token=self.auth_token)
+        self.app = signed_in_dashboard_app(self.db_path)
 
-    def call(self, method: str, path: str, **kwargs) -> httpx.Response:
+    def call(self, method: str, path: str, *, app=None, **kwargs) -> httpx.Response:
         async def go():
-            transport = httpx.ASGITransport(app=self.app, raise_app_exceptions=False)
+            transport = httpx.ASGITransport(app=app or self.app, raise_app_exceptions=False)
             async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
                 return await client.request(method, "/api/v1" + path, **kwargs)
 
@@ -762,8 +762,6 @@ class ApiTests(ApiCase):
 
 
 class ApiGuardTests(ApiCase):
-    auth_token = "dash-secret"
-
     ROUTES = (
         ("GET", "/projects/p1/findings", None),
         ("POST", "/projects/p1/findings", {"title": "x", "severity": "S1"}),
@@ -775,17 +773,21 @@ class ApiGuardTests(ApiCase):
         ("POST", "/projects/p1/findings/FOR-F1/undo", {}),
     )
 
-    def test_every_findings_route_needs_the_dashboard_token(self) -> None:
+    def test_every_findings_route_needs_a_session(self) -> None:
         self.report()
+        signed_out = create_dashboard_app(self.db_path)
+        csrf = {CSRF_HEADER: "1"}
         for method, path, body in self.ROUTES:
             with self.subTest(path=path, method=method):
-                self.assertEqual(self.call(method, path, json=body).status_code, 401)
-                project_token = self.call(method, path, json=body, headers={"Authorization": "Bearer fmn_abc"})
-                self.assertEqual(project_token.status_code, 403)
-                opened = self.call(method, path, json=body, headers={"Authorization": "Bearer dash-secret"})
+                anonymous = self.call(method, path, app=signed_out, json=body, headers=csrf)
+                self.assertEqual(anonymous.status_code, 401)
+                for app in (signed_out, self.app):
+                    project_token = self.call(
+                        method, path, app=app, json=body, headers={**csrf, "Authorization": "Bearer fmn_abc"})
+                    self.assertEqual(project_token.status_code, 403)
+                opened = self.call(method, path, json=body)
                 self.assertNotIn(opened.status_code, (401, 403))
-                foreign = self.call(method, path, json=body, headers={
-                    "Authorization": "Bearer dash-secret", "Origin": "https://evil.example"})
+                foreign = self.call(method, path, json=body, headers={"Origin": "https://evil.example"})
                 self.assertEqual(foreign.status_code, 403)
         self.assertEqual(self.fresh(self.store.list_findings("p1")[-1]).finding_key, "FOR-F1")
 

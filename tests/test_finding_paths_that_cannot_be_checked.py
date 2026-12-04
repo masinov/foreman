@@ -18,7 +18,6 @@ from unittest import mock
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.cli import main
 from foreman.domain.findings import match_key, outside_path_key, repo_relative_path
 from foreman.domain.models import Event, Project, Run, Sprint, Task
@@ -26,6 +25,7 @@ from foreman.mutations import Mutations
 from foreman.repo import worktrees
 from foreman.repo.worktrees import worktree_root
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 class PathCase(unittest.TestCase):
@@ -84,7 +84,7 @@ class AnErrorWhileCheckingAPathMeansOutside(PathCase):
         self.assertKept(finding)
 
     def test_from_the_api(self) -> None:
-        app = create_dashboard_app(self.db_path)
+        app = signed_in_dashboard_app(self.db_path)
 
         async def go():
             transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)

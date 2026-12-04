@@ -56,7 +56,6 @@ class AgentEnvironmentTests(unittest.TestCase):
         "ANTHROPIC_API_KEY": "model-key",
         "CLAUDE_CONFIG_DIR": "/home/op/.claude",
         "OPENAI_API_KEY": "other-model-key",
-        "FOREMAN_DASHBOARD_TOKEN": "dashboard-secret",
         "FOREMAN_DB": "/srv/foreman.db",
         "GITHUB_TOKEN": "forge-secret",
         "AWS_SECRET_ACCESS_KEY": "cloud-secret",
@@ -68,7 +67,7 @@ class AgentEnvironmentTests(unittest.TestCase):
         environment = agent_environment(host=self.HOST)
 
         for name in (
-            "FOREMAN_DASHBOARD_TOKEN", "FOREMAN_DB", "GITHUB_TOKEN",
+            "FOREMAN_DB", "GITHUB_TOKEN",
             "AWS_SECRET_ACCESS_KEY", "SSH_AUTH_SOCK", "DATABASE_URL",
         ):
             self.assertNotIn(name, environment)

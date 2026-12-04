@@ -10,13 +10,13 @@ import unittest
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.domain.models import Project, Run, Sprint, Task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentEventRecord
 from foreman.services import Services
 from foreman.store import ForemanStore
 from test_cli import REPO_ROOT, cli_argv, cli_env
+from sign_in_support import signed_in_dashboard_app
 
 
 class FiledFromTests(unittest.TestCase):
@@ -66,7 +66,7 @@ class FiledFromTests(unittest.TestCase):
             self.filed_id = store.list_tasks(sprint_id=backlog.id)[0].id
 
     def request(self, path: str) -> httpx.Response:
-        app = create_dashboard_app(self.db_path, auth_token=None)
+        app = signed_in_dashboard_app(self.db_path)
 
         async def call():
             transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)

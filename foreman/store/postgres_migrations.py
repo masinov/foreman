@@ -539,4 +539,47 @@ END
 $body$;
 """,
     ),
+    (
+        49,
+        "people, their sessions and one-time password links (ADR-0050 section 1, ADR-0047 section 3)",
+        """
+CREATE TABLE people (
+    id                      TEXT PRIMARY KEY,
+    login                   TEXT NOT NULL,
+    name                    TEXT NOT NULL,
+    password_hash           TEXT NOT NULL DEFAULT '',
+    is_administrator        BOOLEAN NOT NULL DEFAULT FALSE,
+    disabled_at             TIMESTAMPTZ,
+    created_by              TEXT NOT NULL DEFAULT '',
+    created_at              TIMESTAMPTZ NOT NULL,
+    failed_sign_ins         BIGINT NOT NULL DEFAULT 0,
+    last_failed_sign_in_at  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX idx_people_login ON people (lower(login));
+
+CREATE TABLE sessions (
+    id            TEXT PRIMARY KEY,
+    person_id     TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    token_hash    TEXT NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL,
+    last_seen_at  TIMESTAMPTZ NOT NULL,
+    expires_at    TIMESTAMPTZ NOT NULL,
+    ended_at      TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX idx_sessions_token_hash ON sessions (token_hash);
+CREATE INDEX idx_sessions_person ON sessions (person_id);
+
+CREATE TABLE password_links (
+    id          TEXT PRIMARY KEY,
+    person_id   TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    token_hash  TEXT NOT NULL,
+    created_by  TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    used_at     TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX idx_password_links_token_hash ON password_links (token_hash);
+CREATE INDEX idx_password_links_person ON password_links (person_id);
+""",
+    ),
 ]

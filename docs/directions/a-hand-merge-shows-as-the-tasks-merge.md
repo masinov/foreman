@@ -22,4 +22,4 @@ the person in By, Merge approval approved by that person, and the steps that
 ran keep their true results; the board and every place that shows a task's
 merge or completion say who completed it and how.
 
-Became task FOR-185. Led to: `docs/adr/new-a-hand-merge-is-the-tasks-merge.md`.
+Became task FOR-185. Led to: `docs/adr/ADR-0049-a-hand-merge-is-the-tasks-merge.md`.

@@ -5,6 +5,7 @@ describe("route table", () => {
   it.each([
     ["/dashboard", "workspace", {}],
     ["/dashboard/settings", "workspace-settings", {}],
+    ["/dashboard/set-password/s3-cret", "set-password", { secret: "s3-cret" }],
     ["/dashboard/projects/p1", "project", { projectId: "p1" }],
     ["/dashboard/projects/p1/backlog", "project-backlog", { projectId: "p1" }],
     ["/dashboard/projects/p1/findings", "project-findings", { projectId: "p1" }],
@@ -38,6 +39,14 @@ describe("route table", () => {
     expect(matchRoute(paths.projectSettingsWorkflow("x/y")).params).toEqual({ projectId: "x/y" });
     expect(matchRoute(paths.taskChecks("t")).route.name).toBe("task-checks");
     expect(matchRoute(paths.sprintBoard("s")).route.name).toBe("sprint-board");
+    expect(matchRoute(paths.setPassword("a/b")).params).toEqual({ secret: "a/b" });
+  });
+
+  it("marks the pages for someone who is not signed in, each with a page", async () => {
+    const { SIGNED_OUT_PAGES } = await import("./pages");
+    const signedOut = ROUTES.filter((route) => route.signedOut).map((route) => route.name);
+    expect(signedOut).toEqual(["set-password"]);
+    expect(Object.keys(SIGNED_OUT_PAGES)).toEqual(signedOut);
   });
 
   it("names the commands for a route without a page, from the manual", () => {

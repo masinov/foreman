@@ -12,6 +12,7 @@ from unittest import mock
 
 from foreman.api import assets as dashboard_assets
 from foreman.api.assets import MISSING_BUNDLE_MESSAGE, build_dashboard_assets, dashboard_bundle_is_stale
+from sign_in_support import signed_in_dashboard_app
 
 
 class BundleFreshnessTests(unittest.TestCase):
@@ -116,7 +117,6 @@ class ShellWithoutBundleTests(unittest.TestCase):
     def test_the_api_works_and_the_shell_says_how_to_build(self) -> None:
         from fastapi.testclient import TestClient
 
-        from foreman.api.app import create_dashboard_app
         from foreman.store import ForemanStore
 
         temp = tempfile.TemporaryDirectory()
@@ -129,7 +129,7 @@ class ShellWithoutBundleTests(unittest.TestCase):
         with mock.patch("foreman.api.app.dashboard_assets_present", return_value=False), mock.patch(
             "foreman.api.app.DASHBOARD_INDEX_PATH", missing
         ):
-            client = TestClient(create_dashboard_app(db_path))
+            client = TestClient(signed_in_dashboard_app(db_path))
             shell = client.get("/dashboard")
             projects = client.get("/api/v1/projects")
 

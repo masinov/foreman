@@ -27,6 +27,7 @@ from foreman.domain.api_tokens import (
     normalize_scopes,
 )
 from foreman.api.app import create_dashboard_app
+from foreman.api.sessions import CSRF_HEADER, SESSION_COOKIE
 from foreman.services.errors import (
     UnauthenticatedError,
     ForbiddenError,
@@ -39,6 +40,7 @@ from foreman.domain.models import NotificationDestination, Project, Sprint, Task
 from foreman.store import ForemanStore
 
 from tests.test_cli import cli_argv, cli_env
+from sign_in_support import add_signed_in_person, signed_in_dashboard_app
 
 
 class ApiTokenSecretTests(unittest.TestCase):
@@ -68,8 +70,8 @@ class ApiTokenSecretTests(unittest.TestCase):
         with self.assertRaises(ApiTokenError):
             normalize_scopes(["admin"])
 
-    def test_the_dashboard_token_is_not_mistaken_for_an_api_token(self) -> None:
-        self.assertFalse(looks_like_api_token("dashboard-secret"))
+    def test_another_secret_is_not_mistaken_for_an_api_token(self) -> None:
+        self.assertFalse(looks_like_api_token("a-session-secret"))
         self.assertFalse(looks_like_api_token(None))
         self.assertFalse(looks_like_api_token(""))
 
@@ -441,8 +443,6 @@ class IntakeServiceTests(unittest.TestCase):
 class IntakeEndpointTests(unittest.TestCase):
     """`POST /api/projects/{id}/intake` and the credential the middleware allows."""
 
-    DASHBOARD_TOKEN = "dashboard-secret"
-
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
@@ -470,20 +470,27 @@ class IntakeEndpointTests(unittest.TestCase):
         store.revoke_api_token(self.revoked_token.id)
         store.close()
 
-        self.app = create_dashboard_app(str(self.db_path), auth_token=self.DASHBOARD_TOKEN)
+        # No one is signed in: a project's token is all intake asks for.
+        self.app = create_dashboard_app(str(self.db_path))
+        self.session = {
+            "Cookie": f"{SESSION_COOKIE}={add_signed_in_person(str(self.db_path))}",
+            CSRF_HEADER: "1",
+        }
 
-    def request(self, method, path, *, token=None, json_body=None):
+    def request(self, method, path, *, token=None, json_body=None, session=False):
         async def _call():
             transport = httpx.ASGITransport(app=self.app)
             headers = {"Authorization": f"Bearer {token}"} if token else {}
+            if session:
+                headers.update(self.session)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                 return await client.request(method, path, headers=headers, json=json_body)
 
         return asyncio.run(_call())
 
-    def post_intake(self, body, *, token=None, project="project-1"):
+    def post_intake(self, body, *, token=None, project="project-1", session=False):
         return self.request(
-            "POST", f"/api/projects/{project}/intake", token=token, json_body=body
+            "POST", f"/api/projects/{project}/intake", token=token, json_body=body, session=session
         )
 
     BODY = {
@@ -503,11 +510,13 @@ class IntakeEndpointTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 401)
         self.assertIn("Unauthorized", response.json()["error"])
+        self.assertEqual(response.headers.get("www-authenticate"), "Bearer")
 
-    def test_the_dashboard_token_is_not_accepted_on_intake(self) -> None:
-        response = self.post_intake(self.BODY, token=self.DASHBOARD_TOKEN)
+    def test_a_persons_session_is_not_accepted_on_intake(self) -> None:
+        response = self.post_intake(self.BODY, session=True)
 
         self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.headers.get("www-authenticate"), "Bearer")
 
     def test_a_revoked_token_is_401(self) -> None:
         response = self.post_intake(self.BODY, token=self.revoked_secret)
@@ -575,22 +584,18 @@ class IntakeEndpointTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 403)
                 self.assertIn("intake", response.json()["error"])
 
-    def test_the_dashboard_token_still_opens_the_other_routes(self) -> None:
-        response = self.request("GET", "/api/projects", token=self.DASHBOARD_TOKEN)
+    def test_a_session_still_opens_the_other_routes(self) -> None:
+        self.assertEqual(self.request("GET", "/api/projects").status_code, 401)
+
+        response = self.request("GET", "/api/projects", session=True)
 
         self.assertEqual(response.status_code, 200)
 
-    def test_an_intake_token_is_refused_even_without_a_dashboard_token(self) -> None:
-        open_app = create_dashboard_app(str(self.db_path), auth_token=None)
+    def test_an_intake_token_is_refused_even_from_a_person_who_is_signed_in(self) -> None:
+        response = self.request("GET", "/api/projects", token=self.secret, session=True)
 
-        async def _call():
-            transport = httpx.ASGITransport(app=open_app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-                return await client.get(
-                    "/api/projects", headers={"Authorization": f"Bearer {self.secret}"}
-                )
-
-        self.assertEqual(asyncio.run(_call()).status_code, 403)
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("intake", response.json()["error"])
 
 
 class TokenCliTests(unittest.TestCase):
@@ -932,7 +937,7 @@ class ProjectPolicyEndpointTests(unittest.TestCase):
             self.api.projects.get_project_policy("project-2", task_id="task-1")
 
     def test_the_route_serves_both_shapes(self) -> None:
-        app = create_dashboard_app(db_path=self.db_path)
+        app = signed_in_dashboard_app(self.db_path)
 
         async def call():
             transport = httpx.ASGITransport(app=app)

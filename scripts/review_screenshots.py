@@ -186,6 +186,27 @@ def main() -> int:
         drop()
 
 
+def preview_session(location: str) -> str:
+    """Sign a person in on the copy and return their session's secret.
+
+    Every dashboard route needs a session (ADR-0050), and a copy carries no
+    people: one is made for the pictures, in the copy alone, with a password
+    nobody keeps.
+    """
+
+    import secrets
+
+    from foreman.api.sessions import SESSION_COOKIE
+    from foreman.mutations import people
+
+    with ForemanStore(location) as store:
+        issued = people.add_person(
+            store, login="review", name="Review", administrator=True, actor="review_screenshots"
+        )
+        signed = people.set_password_with_link(store, issued.secret, secrets.token_urlsafe(24))
+    return f"{SESSION_COOKIE}={signed.secret}"
+
+
 def serve_and_shoot(root: Path, out: Path, location: str, paths: list[str]) -> int:
     # The address (with its password) goes by environment, not by argument,
     # which ``ps`` would show.
@@ -208,6 +229,7 @@ def serve_and_shoot(root: Path, out: Path, location: str, paths: list[str]) -> i
 
     from playwright.sync_api import sync_playwright
 
+    cookie = preview_session(location)
     port = free_port()
     log = (out / "dashboard.log").open("w")
     server = subprocess.Popen(
@@ -228,9 +250,12 @@ def serve_and_shoot(root: Path, out: Path, location: str, paths: list[str]) -> i
             if proxy:
                 options["proxy"] = proxy
             browser = playwright.chromium.launch(**options)
+            # Sent as a header: the cookie is Secure, and this page is plain http.
+            signed_in = browser.new_context(extra_http_headers={"Cookie": cookie})
             for path in paths:
                 for width, height in WIDTHS:
-                    page = browser.new_page(viewport={"width": width, "height": height})
+                    page = signed_in.new_page()
+                    page.set_viewport_size({"width": width, "height": height})
                     page.goto(f"http://127.0.0.1:{port}{path}")
                     page.wait_for_load_state("networkidle")
                     target = out / f"{page_name(path)}-{width}.png"

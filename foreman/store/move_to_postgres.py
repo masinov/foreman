@@ -121,6 +121,9 @@ def move(source_path: Path, target_address: str) -> MoveReport:
     try:
         with ForemanStore(target_address) as fresh:
             fresh.initialize()
+            # Postgres has moved on from the last schema SQLite had: the
+            # tables added since stay empty, and the version is Postgres's.
+            version = fresh.schema_version()
         return _copy_all(source_path, target_address, version)
     except BaseException:
         # It was empty: it is left empty, so the move can be run again.

@@ -3,12 +3,14 @@ import { segment } from "./client";
 /**
  * Who is acting, what can reach Foreman and where it speaks: the reads and
  * writes behind workspace settings. Each write is the operation the CLI has
- * (`foreman token`, `foreman notify`) on the same service.
+ * (`foreman token`, `foreman notify`) on the same service. Signing in and out,
+ * and setting a password from a link, are here too.
  */
 
 /**
- * Who the server says is acting: `{ authentication: "none" | "token", name,
- * can_sign_out, identity_provider }`.
+ * Who is signed in: `{ authentication: "account", person_id, login, name,
+ * is_administrator, can_sign_out, identity_provider }`. Rejects with status
+ * 401 when nobody is.
  */
 export function getSession(client, options) {
   return client.get("/session", options);
@@ -63,11 +65,34 @@ export function deleteChannel(client, channelId, options) {
   return client.delete(`/notification-channels/${segment(channelId)}`, options);
 }
 
+// The requests below are made by someone who is not signed in yet, so a 401
+// among their answers is theirs to show, not a session that ended.
+const SIGNED_OUT = { ownRefusal: true };
+
 /**
- * Ask the server whether it accepts `token`, without keeping it. Resolves
- * with the session it would give; rejects with the API's error (status 401
- * when the token is not accepted).
+ * Sign in. Resolves with the session (the server sets its cookie on the
+ * answer); rejects with the API's sentence when the login or the password is
+ * wrong, or after too many wrong attempts.
  */
-export function checkToken(client, token, options) {
-  return client.get("/session", { ...options, token });
+export function signIn(client, { login, password }, options) {
+  return client.post("/auth/sign-in", { login, password }, { ...options, ...SIGNED_OUT });
+}
+
+/** End this browser's session. */
+export function signOut(client, options) {
+  return client.post("/auth/sign-out", undefined, options);
+}
+
+/**
+ * Who a link to set a password is for: `{ login, name, has_password }`.
+ * Rejects with status 404 when the link has been used, has expired or never
+ * existed.
+ */
+export function getPasswordLink(client, secret, options) {
+  return client.get(`/auth/password-links/${segment(secret)}`, { ...options, ...SIGNED_OUT });
+}
+
+/** Set the password the link is for. Resolves with the session: the person is signed in. */
+export function setPasswordWithLink(client, secret, password, options) {
+  return client.post(`/auth/password-links/${segment(secret)}`, { password }, { ...options, ...SIGNED_OUT });
 }

@@ -9,9 +9,9 @@ import unittest
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.domain.models import Project
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 class EngineCommandApiTests(unittest.TestCase):
@@ -23,7 +23,7 @@ class EngineCommandApiTests(unittest.TestCase):
         self.store.initialize()
         self.addCleanup(self.store.close)
         self.store.save_project(Project(id="p1", name="P1", repo_path=self._temp.name, workflow_id="development"))
-        self.app = create_dashboard_app(self.db_path, auth_token=None)
+        self.app = signed_in_dashboard_app(self.db_path)
 
     def post(self, path: str, body: dict) -> httpx.Response:
         async def call():

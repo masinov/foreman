@@ -1,96 +1,98 @@
 import React, { useEffect, useState } from "react";
 
-import { checkToken } from "../api/access";
+import { signIn } from "../api/access";
 import { useApiClient, useDataRefresh } from "../api/ApiProvider";
 import { errorSentence } from "../api/client";
-import { writeDashboardToken } from "../api/token";
 import { Button } from "../ui/Button";
 import { Field } from "../ui/Field";
-import { Logo } from "../ui/Logo";
+import { SignedOutFrame } from "./SignedOutFrame";
 
 /**
- * The page a person sees when the server wants an access token and this
- * browser has none it accepts. The token is tried first; only one the server
- * accepts is kept.
+ * The page a person sees when the server says nobody is signed in on this
+ * browser. The server keeps the session in a cookie it sets on the answer;
+ * nothing of it is held here.
  */
 function SignInPage({ onSignedIn }) {
   const client = useApiClient();
-  const [token, setToken] = useState("");
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState(null);
+  const [passwordError, setPasswordError] = useState(null);
   const [error, setError] = useState(null);
   const [checking, setChecking] = useState(false);
 
   async function submit(event) {
     event.preventDefault();
-    const candidate = token.trim();
-    if (!candidate) {
-      setError("Paste the access token.");
-      return;
-    }
-    setChecking(true);
+    const name = login.trim();
+    setLoginError(name ? null : "Enter your login.");
+    setPasswordError(password ? null : "Enter your password.");
     setError(null);
+    if (!name || !password) return;
+    setChecking(true);
     try {
-      await checkToken(client, candidate);
+      await signIn(client, { login: name, password });
     } catch (caught) {
       setChecking(false);
-      setError(caught?.status === 401 ? "The server did not accept that token." : errorSentence(caught));
-      return;
-    }
-    if (!writeDashboardToken(candidate)) {
-      setChecking(false);
-      setError("This browser would not keep the token. Allow site data for this address and try again.");
+      // The server's own sentence: a wrong login or password, or too many tries.
+      setError(errorSentence(caught));
       return;
     }
     onSignedIn();
   }
 
   return (
-    <div className="shell">
-      <header className="topbar">
-        <div className="topbar__inner">
-          <span className="topbar__home">
-            <Logo />
-          </span>
+    <SignedOutFrame title="Sign in">
+      <form className="sign-in__form" onSubmit={submit} noValidate>
+        <Field
+          label="Login"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={login}
+          onChange={(event) => {
+            setLogin(event.target.value);
+            setLoginError(null);
+            setError(null);
+          }}
+          error={loginError}
+          required
+          autoFocus
+        />
+        <Field
+          label="Password"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(event) => {
+            setPassword(event.target.value);
+            setPasswordError(null);
+            setError(null);
+          }}
+          error={passwordError}
+          required
+        />
+        {error ? (
+          <p className="notice notice--error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div>
+          <Button type="submit" disabled={checking}>
+            {checking ? "Signing in…" : "Sign in"}
+          </Button>
         </div>
-      </header>
-      <main className="page" id="main">
-        <div className="sign-in">
-        <h1 className="page-title">Sign in</h1>
-        <p className="sign-in__text">
-          This dashboard asks for an access token. It is the one the server was started with (
-          <span className="mono">foreman dashboard --token</span>, or{" "}
-          <span className="mono">FOREMAN_DASHBOARD_TOKEN</span>); whoever runs the server has it.
-        </p>
-        <form className="sign-in__form" onSubmit={submit} noValidate>
-          <Field
-            label="Access token"
-            type="password"
-            autoComplete="current-password"
-            value={token}
-            onChange={(event) => {
-              setToken(event.target.value);
-              setError(null);
-            }}
-            error={error}
-            hint="Kept in this browser only. Sign out, in the menu under your name, forgets it."
-            required
-            autoFocus
-          />
-          <div>
-            <Button type="submit" disabled={checking}>
-              {checking ? "Checking…" : "Sign in"}
-            </Button>
-          </div>
-        </form>
-        </div>
-      </main>
-    </div>
+      </form>
+      <p className="sign-in__text">
+        An administrator makes your account and gives you a link to set your password.
+      </p>
+    </SignedOutFrame>
   );
 }
 
 /**
- * Shows the application until the server refuses a request for want of a
- * token it accepts, then the sign-in page in its place. That covers the first
- * visit and a token that stops being accepted while the dashboard is open.
+ * Shows the application until the server answers that nobody is signed in,
+ * then the sign-in page in its place. That covers the first visit and a
+ * session that ends while the dashboard is open.
  */
 export function SignInGate({ children }) {
   const client = useApiClient();

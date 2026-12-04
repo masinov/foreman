@@ -9,7 +9,6 @@ import unittest
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.domain.models import (
     CompletionEvidence,
     DecisionGate,
@@ -22,6 +21,7 @@ from foreman.domain.models import (
 from foreman.store import ForemanStore, StoreBase
 
 from plan_workflow import PLAN_WORKFLOW, install_plan_workflow
+from sign_in_support import signed_in_dashboard_app
 
 ENGINE = "engine"
 
@@ -34,7 +34,7 @@ class WorkspaceApiCase(unittest.TestCase):
         self.store = ForemanStore(self.db_path)
         self.store.initialize()
         self.addCleanup(self.store.close)
-        self.app = create_dashboard_app(self.db_path, auth_token=None)
+        self.app = signed_in_dashboard_app(self.db_path)
 
     def get(self, path: str) -> httpx.Response:
         async def call():

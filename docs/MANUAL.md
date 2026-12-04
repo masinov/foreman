@@ -640,7 +640,8 @@ Every read command takes `--json` and prints one JSON document instead of
 text: `projects`, `project`, `status`, `board`, `cost`, `outcomes`,
 `history`, `transcript`, `sprint list`, `task list`, `task show`,
 `backlog list`, `proposal list`, `proposal show`, `worktree list`,
-`token list`, `notify list`, `notify deliveries`, `engine status`, `roles`,
+`token list`, `user list`, `notify list`, `notify deliveries`, `engine status`,
+`roles`,
 `workflows`, `role list`, `role show`, `workflow list`, `workflow show` and
 `db version`. The text and the document come from the same read, the one
 the dashboard's API uses where there is one, so they never disagree.
@@ -688,6 +689,20 @@ foreman worktree prune <project-id>   # drop trees of done/cancelled tasks + dan
 ```
 
 Every task runs in its own git worktree; see [§24 Worktrees](#24-worktrees).
+
+### People
+
+```bash
+foreman user add <login> --name "NAME" [--administrator]   # print the one-time link that sets the password
+foreman user list                                          # administrator, disabled, no password yet
+foreman user reset <login>                                 # end their sessions, print a new link
+foreman user disable <login>                               # no sign-in; records keep the name
+foreman user enable <login>
+foreman user administrator <login> [--remove]
+```
+
+These run on the server's machine and need no sign-in
+(`docs/guide/signing-in.md`).
 
 ### API tokens
 
@@ -2333,26 +2348,29 @@ counts; `foreman status` counts a question with the tasks waiting on a person.
 
 ### Access and exposure
 
-The dashboard binds to `localhost` by default and is open on that bind. To
-expose it on a network, start it with a shared token:
+The dashboard binds to `localhost` by default. People sign in with a login
+and a password on any bind (ADR-0050; `docs/guide/signing-in.md` has the
+whole of it):
 
 ```bash
-export FOREMAN_DASHBOARD_TOKEN="$(openssl rand -hex 24)"
-./venv/bin/foreman dashboard --host 0.0.0.0            # token read from the env
-./venv/bin/foreman dashboard --host 0.0.0.0 --token-file ~/.foreman/dashboard.token
+./venv/bin/foreman user add ada --name "Ada Lovelace" --administrator   # prints a one-time link
+./venv/bin/foreman dashboard
 ```
 
-- Every `/api` request must carry the token: `Authorization: Bearer <token>`,
-  `X-Foreman-Token: <token>`, or `?token=<token>` on GET requests only (used
-  by the event stream, because `EventSource` cannot set headers). Missing or
-  wrong tokens get **401**. The React shell asks for the token once and keeps it in the
-  browser's local storage.
-- A non-loopback bind **without** a token is refused. Pass
-  `--allow-insecure-network` only on a network you trust.
+- Every `/api` request needs a signed-in person's session, except signing in,
+  the one-time link that sets a password, and intake (§25). Without one the
+  answer is **401** and the dashboard shows its sign-in page.
+- The browser holds one cookie (`__Host-foreman-session`: `HttpOnly`,
+  `Secure`). A browser keeps it only over HTTPS, so a dashboard bound with
+  `--host` to a network address needs a TLS proxy in front; `foreman
+  dashboard` says so when it starts. Opened as `http://localhost` (on the
+  server or through a port forward) it works as it is.
+- A request that changes something carries the `X-Foreman-Csrf` header, which
+  the dashboard sends and a page on another origin cannot.
 - The **manager chat** runs an agent session with a shell on the server. It is
   enabled on loopback binds and disabled elsewhere (its routes answer **403**)
-  unless you pass `--allow-remote-manager`, in which case every token holder
-  can run that agent. Its `foreman` commands cannot change project state
+  unless you pass `--allow-remote-manager`, in which case every signed-in
+  person can run that agent. Its `foreman` commands cannot change project state
   (ADR-0022), but the shell itself is not sandboxed.
 - Cross-origin browser calls are refused with **403**, not only left without
   CORS headers: a request whose `Origin` is not the dashboard's own is
@@ -2401,7 +2419,7 @@ which token filed each task.
 | `GET /api/tasks/{id}` · `PATCH` · `DELETE` | task detail / edit / delete |
 | `POST /api/tasks/{id}/stop\|cancel\|approve\|deny\|accept` | task actions; `accept` moves a `triage` task to `todo` (§14) |
 | `POST /api/tasks/{id}/messages` | post a human message to a task |
-| `POST /api/projects/{id}/intake` | **file work from another system** (project API token, not the dashboard token — §25) |
+| `POST /api/projects/{id}/intake` | **file work from another system** (project API token, not a person's session — §25) |
 | `GET /api/projects/{id}/agent/status` | engine residency, pause state, heartbeat age, current task, recent commands |
 | `POST /api/projects/{id}/agent/start\|stop` | queue `resume` (spawning `foreman serve` if none is resident) / queue `pause` |
 | `GET /api/projects/{id}/engine/commands` | recent engine commands (`limit`, `status`) |
@@ -3091,10 +3109,10 @@ job. One `POST` files a task; Foreman decides where it lands.
 
 ### The token
 
-Intake is authenticated by a **project API token**, not the dashboard's shared
-token. The two are deliberately separate credentials: the dashboard token is a
-session key every holder shares, while an API token is named, scoped to one
-project, revocable on its own, and recorded on every task it files.
+Intake is authenticated by a **project API token**, not a person's session.
+The two are deliberately separate credentials: a session is a person in a
+browser, while an API token is named for the system that holds it, scoped to
+one project, revocable on its own, and recorded on every task it files.
 
 ```bash
 ./venv/bin/foreman token create foreman --name pagerduty
@@ -3217,9 +3235,8 @@ Every intake task records where it came from:
 | **403** | A live token belonging to another project, or one without the `intake` scope |
 | **400** | Missing `title`, an unknown `task_type`, or a malformed `source` |
 
-A project API token is refused with **403** on every other `/api` route,
-whether or not a dashboard token is configured — a leaked intake token can
-never be replayed as a dashboard session.
+A project API token is refused with **403** on every other `/api` route: a
+leaked intake token can never be replayed as a dashboard session.
 
 See [ADR-0013](adr/ADR-0013-intake-endpoint-and-api-tokens.md) and
 [ADR-0014](adr/ADR-0014-autonomy-as-policy.md).
@@ -3248,9 +3265,9 @@ See [ADR-0013](adr/ADR-0013-intake-endpoint-and-api-tokens.md) and
 | `engine.worktree_limit_exceeded` in the event stream | Every reclaim candidate had uncommitted work, so the cap yielded rather than destroying it. Finish or cancel those tasks, or raise `max_live_worktrees` (§24). |
 | A paused task's worktree disappeared | It was reclaimed under `max_live_worktrees`. Nothing was lost — the tree was clean, so its branch has everything, and the next visit recreates it (§24). |
 | Your checkout suddenly shows a large uncommitted diff | You are sitting on the default branch, a task merged into it, and your checkout could not be brought along (the task's activity says "The project's folder still shows an older main" and why: usually staged changes). Commit or unstage them, then `git merge --ff-only main` or `git reset --hard main` if nothing of yours is in it. |
-| Intake answers 401 with a token you just created | The dashboard's shared token was sent instead of the project API token — intake takes only the `fmn_…` secret from `foreman token create`. |
+| Intake answers 401 with a token you just created | Something other than the project API token was sent — intake takes only the `fmn_…` secret from `foreman token create`. |
 | Intake answers 403 | The token is live but belongs to another project (or lacks `intake`). `foreman token list <project>` shows which project's tokens exist. |
-| A route other than intake answers 403 with "only valid on … /intake" | An `fmn_…` API token was sent to a dashboard route. Use the dashboard token there. |
+| A route other than intake answers 403 with "only valid on … /intake" | An `fmn_…` API token was sent to a dashboard route. Those take a signed-in person's session. |
 | Intake keeps returning 200 and never creates a task | It is idempotent on `(system, external_ref)`: that pair was filed before. Send a new `external_ref`, or omit `source` to force a new task. |
 | Intake tasks are filed but never run | They are in the backlog, which never runs. Accept them if they are filed, then plan them into a sprint: `foreman backlog plan <project> <task-id>... --sprint <sprint-id>`. |
 | `.foreman/worktrees/` keeps growing | Trees of tasks that never reached `mark_done`. Lower `max_live_worktrees`, or run `foreman worktree prune <project>` (or Settings → Task working copies → Remove unused copies) to remove anything done, cancelled, or unclaimed. |

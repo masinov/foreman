@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hmac
 import mimetypes
 import os
 from pathlib import Path
@@ -11,6 +10,7 @@ from typing import Any
 import logging
 
 from fastapi import FastAPI, Request
+from starlette.concurrency import run_in_threadpool
 
 from .. import __version__
 from fastapi.exceptions import RequestValidationError
@@ -27,7 +27,8 @@ from .assets import (
     normalize_frontend_dev_url,
 )
 from ..domain.api_tokens import looks_like_api_token
-from .guard import browser_request_violation
+from .guard import SAFE_METHODS, browser_request_violation
+from ..mutations.people import person_of_session
 from ..services.errors import (
     ActionFailedError,
     UnauthenticatedError,
@@ -42,10 +43,13 @@ from .context import (
     TOKEN_HEADER,
     ApiContext,
     DashboardForbiddenError,
+    open_store,
     presented_token,
 )
+from .sessions import CSRF_HEADER, SIGN_IN_REQUIRED, presented_session
 from .routers import (
     access,
+    auth,
     backlog,
     engine,
     findings,
@@ -77,16 +81,10 @@ ROUTERS = (
     tasks,
     roles,
     access,
+    auth,
 )
 
 _LOGGER = logging.getLogger("foreman.dashboard")
-
-
-def _token_matches(request: Request, expected: str) -> bool:
-    presented = presented_token(request)
-    if not presented:
-        return False
-    return hmac.compare_digest(presented.encode("utf-8"), expected.encode("utf-8"))
 
 
 def _error_body(message: str, code: str, field: str | None = None) -> dict[str, str]:
@@ -117,28 +115,40 @@ def _is_intake_path(path: str) -> bool:
     return False
 
 
+#: Routes a person reaches before they are signed in: signing in and out, and
+#: the one-time link that sets a password.
+_OPEN_ROUTES = ("auth/sign-in", "auth/sign-out", "auth/password-links/")
+
+
+def _needs_no_session(path: str) -> bool:
+    for prefix in sorted(API_PREFIXES, key=len, reverse=True):
+        if path.startswith(prefix + "/"):
+            rest = path[len(prefix) + 1 :]
+            return any(rest == route or (route.endswith("/") and rest.startswith(route)) for route in _OPEN_ROUTES)
+    return False
+
+
 def create_dashboard_app(
     db_path: str,
     *,
     frontend_mode: str = "dist",
     frontend_dev_url: str | None = None,
-    auth_token: str | None = None,
     allowed_origins: tuple[str, ...] | list[str] = (),
     manager_enabled: bool = True,
     trusted_hosts: tuple[str, ...] | list[str] | None = None,
 ) -> FastAPI:
     """Create the FastAPI application used for dashboard delivery.
 
-    ``auth_token`` protects every ``/api`` route with a shared token
-    (``Authorization: Bearer``, ``X-Foreman-Token``, or ``?token=`` for the
-    event stream). ``allowed_origins`` enables CORS only for the listed
-    origins; the shipped frontend is same-origin and needs none.
-    ``manager_enabled`` gates the manager chat, whose agent session reads the
-    repository and runs foreman commands on the server, and must stay off on non-loopback binds
+    Every ``/api`` route needs a signed-in person's session (ADR-0050), except
+    signing in, the one-time password link, and intake, which takes a project
+    API token. ``allowed_origins`` enables CORS only for the listed origins;
+    the shipped frontend is same-origin and needs none. ``manager_enabled``
+    gates the manager chat, whose agent session reads the repository and runs
+    foreman commands on the server, and must stay off on non-loopback binds
     unless explicitly allowed. ``trusted_hosts`` lists the host names the API
-    answers to; the runtime sets it whenever no token protects the API, so a
-    hostile name re-pointed at this machine is refused. ``None`` leaves the
-    ``Host`` header unchecked.
+    answers to; the runtime sets it on a loopback bind, so a hostile name
+    re-pointed at this machine is refused. ``None`` leaves the ``Host`` header
+    unchecked.
     """
 
     frontend_dev_url = _checked_frontend_mode(frontend_mode, frontend_dev_url)
@@ -148,8 +158,8 @@ def create_dashboard_app(
         title="Foreman Dashboard API",
         version=__version__,
         # The generated schema carries no request or response models yet, and
-        # these routes sit outside /api, so they would be served without the
-        # token. They return with the typed API contract.
+        # these routes sit outside /api, so they would be served without a
+        # session. They return with the typed API contract.
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -161,7 +171,6 @@ def create_dashboard_app(
     app.router.on_shutdown.append(close_shared_pools)
     app.state.frontend_mode = frontend_mode
     app.state.frontend_dev_url = frontend_dev_url
-    app.state.auth_token = auth_token or None
     app.state.manager_enabled = bool(manager_enabled)
     origins = tuple(origin.strip() for origin in allowed_origins if origin and origin.strip())
     app.state.trusted_hosts = tuple(trusted_hosts) if trusted_hosts is not None else None
@@ -173,12 +182,13 @@ def create_dashboard_app(
             CORSMiddleware,
             allow_origins=list(origins),
             allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-            allow_headers=["Authorization", "Content-Type", TOKEN_HEADER],
+            allow_headers=["Authorization", "Content-Type", TOKEN_HEADER, CSRF_HEADER],
+            allow_credentials=True,
         )
 
-    _add_access_checks(app, guard_origins)
+    _add_access_checks(app, db_path, guard_origins)
     _add_error_envelope(app)
-    _add_routers(app, db_path, manager_enabled=manager_enabled, auth_token=auth_token)
+    _add_routers(app, db_path, manager_enabled=manager_enabled)
     _add_frontend_routes(app, frontend_mode, frontend_dev_url)
     return app
 
@@ -212,34 +222,37 @@ def _prepare_store(db_path: str) -> None:
         init_store.close()
 
 
-def _add_access_checks(app: FastAPI, guard_origins: tuple[str, ...]) -> None:
+def _add_access_checks(app: FastAPI, db_path: str, guard_origins: tuple[str, ...]) -> None:
     """Which credential opens which route, and refusing foreign browser requests.
 
     Starlette runs the middleware added last first, so the browser check
     runs before the credential check.
     """
 
+    def _person_for(secret: str | None):
+        if not secret:
+            return None
+        with open_store(db_path) as store:
+            return person_of_session(store, secret)
+
     @app.middleware("http")
-    async def require_dashboard_token(request: Request, call_next):
+    async def require_session(request: Request, call_next):
         """Separate the two credentials that can reach ``/api``.
 
-        The shared dashboard token opens every route except intake; a project
-        API token opens intake and nothing else. The second half holds whether
-        or not a dashboard token is configured, so a leaked intake token can
-        never be replayed as a dashboard session on an unauthenticated bind.
-        The intake route authenticates its own token against the database --
-        the middleware only decides which credential is allowed where.
+        A person's session opens every route except intake; a project API
+        token opens intake and nothing else, so a leaked intake token is never
+        a way into the dashboard. The intake route authenticates its own token
+        against the database: here it is only decided which credential is
+        allowed where. A request that changes something must carry the CSRF
+        header as well, signing in included.
         """
 
         path = request.url.path
-        expected = app.state.auth_token
         if path.startswith("/api/") and request.method != "OPTIONS":
-            is_intake = _is_intake_path(path)
             presented = presented_token(request)
-            is_dashboard_token = bool(expected) and _token_matches(request, expected)
-            if is_intake:
-                # The dashboard's shared token is a session credential, not an
-                # attributable identity; intake records who filed the work.
+            if _is_intake_path(path):
+                # Intake records which system filed the work, so it takes a
+                # project's token and never a person's session.
                 if not looks_like_api_token(presented):
                     return JSONResponse(
                         {
@@ -251,7 +264,7 @@ def _add_access_checks(app: FastAPI, guard_origins: tuple[str, ...]) -> None:
                         status_code=401,
                         headers={"WWW-Authenticate": "Bearer"},
                     )
-            elif not is_dashboard_token and looks_like_api_token(presented):
+            elif looks_like_api_token(presented):
                 return JSONResponse(
                     _error_body(
                         "Forbidden: a project API token is only valid on "
@@ -260,12 +273,22 @@ def _add_access_checks(app: FastAPI, guard_origins: tuple[str, ...]) -> None:
                     ),
                     status_code=403,
                 )
-            elif expected and not is_dashboard_token:
-                return JSONResponse(
-                    _error_body("Unauthorized: a dashboard token is required.", "unauthorized"),
-                    status_code=401,
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
+            else:
+                if request.method not in SAFE_METHODS and not request.headers.get(CSRF_HEADER):
+                    return JSONResponse(
+                        _error_body(
+                            f"Forbidden: a request that changes something carries the {CSRF_HEADER} header.",
+                            "forbidden",
+                        ),
+                        status_code=403,
+                    )
+                if not _needs_no_session(path):
+                    person = await run_in_threadpool(_person_for, presented_session(request))
+                    if person is None:
+                        return JSONResponse(
+                            _error_body(SIGN_IN_REQUIRED, "unauthorized"), status_code=401
+                        )
+                    request.state.person = person
         return await call_next(request)
 
     @app.middleware("http")
@@ -346,11 +369,7 @@ def _add_error_envelope(app: FastAPI) -> None:
 
     @app.exception_handler(UnauthenticatedError)
     async def handle_auth(_: Request, exc: UnauthenticatedError) -> JSONResponse:
-        return JSONResponse(
-            _error_body(str(exc), "unauthorized"),
-            status_code=401,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        return JSONResponse(_error_body(str(exc), "unauthorized"), status_code=401)
 
     @app.exception_handler(ForbiddenError)
     async def handle_permission(_: Request, exc: ForbiddenError) -> JSONResponse:
@@ -361,16 +380,10 @@ def _add_error_envelope(app: FastAPI) -> None:
         return JSONResponse(_error_body(str(exc), "forbidden"), status_code=403)
 
 
-def _add_routers(
-    app: FastAPI, db_path: str, *, manager_enabled: bool, auth_token: str | None
-) -> None:
+def _add_routers(app: FastAPI, db_path: str, *, manager_enabled: bool) -> None:
     """Mount every router under every prefix the API is served under."""
 
-    context = ApiContext(
-        db_path=db_path,
-        manager_enabled=bool(manager_enabled),
-        auth_required=bool(auth_token),
-    )
+    context = ApiContext(db_path=db_path, manager_enabled=bool(manager_enabled))
     for prefix in API_PREFIXES:
         for module in ROUTERS:
             app.include_router(module.build_router(context), prefix=prefix)
@@ -435,7 +448,6 @@ def create_dashboard_app_from_env() -> FastAPI:
 
     frontend_mode = os.environ.get("FOREMAN_DASHBOARD_FRONTEND_MODE", "dist")
     frontend_dev_url = os.environ.get("FOREMAN_DASHBOARD_FRONTEND_DEV_URL")
-    auth_token = os.environ.get("FOREMAN_DASHBOARD_TOKEN") or None
     allowed_origins = tuple(
         origin for origin in os.environ.get("FOREMAN_DASHBOARD_ALLOWED_ORIGINS", "").split(",") if origin
     )
@@ -450,7 +462,6 @@ def create_dashboard_app_from_env() -> FastAPI:
         db_path,
         frontend_mode=frontend_mode,
         frontend_dev_url=frontend_dev_url,
-        auth_token=auth_token,
         allowed_origins=allowed_origins,
         manager_enabled=manager_enabled,
         trusted_hosts=trusted_hosts,

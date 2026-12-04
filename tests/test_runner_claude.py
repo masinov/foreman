@@ -174,7 +174,7 @@ class ClaudeCodeRunnerTests(unittest.TestCase):
         )
         popen = _PopenRecorder(process)
         runner = ClaudeCodeRunner(popen_factory=popen, clock=lambda: 0.0, which=lambda _: "/usr/bin/claude")
-        host = {"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "k", "FOREMAN_DASHBOARD_TOKEN": "t", "GITHUB_TOKEN": "g"}
+        host = {"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "k", "AWS_SECRET_ACCESS_KEY": "t", "GITHUB_TOKEN": "g"}
 
         with patch.dict(os.environ, host, clear=True):
             list(runner.run(config))
@@ -182,7 +182,7 @@ class ClaudeCodeRunnerTests(unittest.TestCase):
         env = popen.calls[0][1]["env"]
         self.assertEqual(env["PATH"], "/usr/bin")
         self.assertEqual(env["ANTHROPIC_API_KEY"], "k")
-        self.assertNotIn("FOREMAN_DASHBOARD_TOKEN", env)
+        self.assertNotIn("AWS_SECRET_ACCESS_KEY", env)
         self.assertNotIn("GITHUB_TOKEN", env)
 
     def test_a_roles_allowlist_is_the_agents_whole_tool_set(self) -> None:

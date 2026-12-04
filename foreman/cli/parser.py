@@ -30,6 +30,7 @@ from . import (
     proposals,
     sprints,
     tokens,
+    users,
     worktree,
 )
 from .tasks import (
@@ -107,6 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
     proposals.register_proposal(subparsers)
     worktree.register_worktree(subparsers)
     tokens.register_token(subparsers)
+    users.register_user(subparsers)
     notify.register_notify(subparsers)
     engine.register_run(subparsers)
     engine.register_serve(subparsers)

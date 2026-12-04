@@ -7,6 +7,8 @@ const enc = (value) => encodeURIComponent(String(value));
 export const paths = {
   workspace: () => DASHBOARD,
   workspaceSettings: () => `${DASHBOARD}/settings`,
+  // The link an administrator gives a person to set their password.
+  setPassword: (secret) => `${DASHBOARD}/set-password/${enc(secret)}`,
   project: (projectId) => `${DASHBOARD}/projects/${enc(projectId)}`,
   projectBacklog: (projectId) => `${paths.project(projectId)}/backlog`,
   projectFindings: (projectId, filters = null) => {

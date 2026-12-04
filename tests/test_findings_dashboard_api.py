@@ -10,11 +10,11 @@ from pathlib import Path
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.domain.models import Event, Project, Run, Sprint
 from foreman.mutations import Mutations
 from foreman.services.sprints import SprintService
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 def _now() -> str:
@@ -37,7 +37,7 @@ class FindingsDashboardApiTests(unittest.TestCase):
         self.store.save_project(self.project)
         self.store.save_sprint(Sprint(id="p1-backlog", project_id="p1", title="Backlog", kind="backlog"))
         self.person = Mutations(self.store, via="cli", actor="mario")
-        self.app = create_dashboard_app(self.db_path)
+        self.app = signed_in_dashboard_app(self.db_path)
 
     def tearDown(self) -> None:
         self.store.close()

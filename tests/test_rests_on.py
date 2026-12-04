@@ -29,6 +29,7 @@ from foreman.services.task_reads import TaskReads
 from foreman.store import ForemanStore
 
 from engine_support import RepoTestCase
+from sign_in_support import signed_in_dashboard_app
 
 ADR = "docs/adr/ADR-0041.md"
 SPEC = "docs/specs/engine-design-v3.md"
@@ -567,14 +568,13 @@ class HeadingAndRestampTests(_Repo):
 
         import httpx
 
-        from foreman.api.app import create_dashboard_app
 
         created = self.api.tasks.create_task("s1", title="T", rests_on=[f"{ADR}#6", f"{ADR}#7"])
         (self.repo / ADR).write_text("# ADR-0041\nChanged.\n", encoding="utf-8")
         head = self.commit("docs: change the ADR")
 
         async def send(method: str, url: str, **kwargs: object) -> httpx.Response:
-            transport = httpx.ASGITransport(app=create_dashboard_app(str(self.db_path)))
+            transport = httpx.ASGITransport(app=signed_in_dashboard_app(str(self.db_path)))
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
                 return await client.request(method, url, **kwargs)
 

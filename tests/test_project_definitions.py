@@ -14,7 +14,6 @@ import httpx
 
 from foreman.cli import main
 from foreman.cli.parser import MANAGER_SESSION_COMMANDS
-from foreman.api.app import create_dashboard_app
 from foreman.services.definition_forms import (
     describe_project_definitions,
     role_text_from_fields,
@@ -34,6 +33,7 @@ from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.definitions.roles import RoleLoadError, load_role_text, load_roles
 from foreman.definitions.workflows import load_workflow_text
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 def shipped_role(role_id: str) -> str:
@@ -814,7 +814,7 @@ to = "done"
 class ApiTests(_Workspace):
     def request(self, method: str, path: str, **kwargs):
         async def send():
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://testserver"
             ) as client:

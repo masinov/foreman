@@ -24,6 +24,7 @@ from foreman.store import ForemanStore, redact_text, redacted_address, scrub_sec
 from foreman.store.addresses import address_secrets, handed_out_address
 from foreman.store.session_login import lacks_session_database, make_session_login, sweep_session_roles
 from postgres_support import login_address
+from sign_in_support import signed_in_dashboard_app
 
 PW = "Zq9Vx7Lm"
 
@@ -227,14 +228,13 @@ def test_the_children_of_the_engine_are_given_no_address(monkeypatch):
 def test_no_api_response_carries_a_database_addresss_password(served_login):
     import httpx
 
-    from foreman.api.app import create_dashboard_app
     from foreman.store import database_display
 
     address, password = served_login
     with ForemanStore(address) as store:
         store.initialize()
     assert password not in database_display(address)
-    app = create_dashboard_app(address)
+    app = signed_in_dashboard_app(address)
     seen = []
 
     async def run():

@@ -184,7 +184,7 @@ Primary persisted entities:
   `services/task_reads.py` and drawn by the Activity tab. No git call is
   made when a page is read.
 - a merge a person made by hand is recorded as the task's merge
-  (`docs/adr/new-a-hand-merge-is-the-tasks-merge.md`): `mutations/merges.py`
+  (`docs/adr/ADR-0049-a-hand-merge-is-the-tasks-merge.md`): `mutations/merges.py`
   checks the commit (on the default branch, holding the branch's head) and
   writes, with the close, the person's gate approval, a merge-step run
   (backend `human`, record `hand_merge`) and its `engine.merge` event (`by`,
@@ -720,9 +720,8 @@ tracker, a chat bot, a CI job (ADR-0013).
   the filing. Auth raises `UnauthenticatedError` (401) or `ForbiddenError`
   (403) so the transport maps status codes instead of deciding them.
 - `foreman/api/` — the route, and the middleware rule that
-  keeps the two credentials apart: the shared dashboard token is refused on
-  intake, and a project API token is refused on every other `/api` route
-  whether or not a dashboard token is configured.
+  keeps the two credentials apart: a person's session is not accepted on
+  intake, and a project API token is refused on every other `/api` route.
 - `foreman/cli/` — `foreman token create|list|revoke`.
 
 Two shapes are worth preserving. **Intake is idempotent on the caller's own
@@ -730,6 +729,43 @@ key** `(project, source.system, source.external_ref)`, because the caller is
 what retries; Foreman-generated keys would force callers to store Foreman
 state. Work filed without a sprint goes to the project's **backlog**
 (ADR-0021, which replaced the standing intake queue sprint of ADR-0013).
+
+### People and sign-in (ADR-0050, ADR-0047 section 3)
+
+A person signs in with a login and a password; every dashboard route needs
+their session. `docs/guide/signing-in.md` is the operator's page.
+
+- `foreman/domain/people.py`: `Person`, `Session`, `PasswordLink`, what a
+  login and a password must be, the Argon2id hash (the only module that
+  imports `argon2`), and the secrets of sessions and links, of which only a
+  SHA-256 is kept.
+- `foreman/store/people.py` (`PeopleStore`, schema version 49): the tables
+  `people`, `sessions`, `password_links`. An agent session's database login
+  cannot read them (`store/session_login.py`), and a review's copy leaves
+  them empty (`store/review_copy.py`).
+- `foreman/mutations/people.py`: the rules, shared by the CLI and the API. A
+  login is unique; a password is set only through a one-time link; the server
+  always has an administrator who can sign in; a disabled person's sessions
+  end; sign-in refuses with one sentence and waits after ten wrong passwords.
+- `foreman/services/people.py`: payloads (never a hash) and the services'
+  errors. `require_administrator` is the one permission there is so far;
+  owners and members come with `project_members` (ADR-0050's build order, 2),
+  and the checks then move to the mutations layer.
+- `foreman/api/sessions.py`: the cookie (`__Host-foreman-session`, `HttpOnly`,
+  `Secure`; over plain http to a loopback host name, and only there,
+  `foreman-session` without the prefix, which a browser refuses over http)
+  and the CSRF header. `foreman/api/app.py`'s `require_session`
+  decides which credential opens which route: a session everywhere, a project
+  API token on intake only, nothing on signing in and the one-time link. It
+  puts the person on `request.state.person`; a route reads it with
+  `signed_in_person`.
+- `foreman/api/routers/auth.py`: `/auth/sign-in`, `/auth/sign-out`,
+  `/auth/password-links/{secret}`, `/session`, `/people...`.
+- `foreman/cli/users.py`: `foreman user add|list|reset|disable|enable|administrator`,
+  on the server's machine, with no sign-in.
+
+Records do not name the signed-in person yet (`requested_by` still comes
+from the request): that is ADR-0050's build order, 3.
 
 ### The backlog (ADR-0021)
 

@@ -36,37 +36,25 @@ class DashboardSecurity:
     """Resolved security posture for one dashboard process."""
 
     host: str
-    auth_token: str | None
     manager_enabled: bool
     notices: tuple[str, ...] = field(default_factory=tuple)
 
 
-def dashboard_security_policy(
-    host: str,
-    *,
-    auth_token: str | None,
-    allow_insecure_network: bool = False,
-    allow_remote_manager: bool = False,
-) -> DashboardSecurity:
+def dashboard_security_policy(host: str, *, allow_remote_manager: bool = False) -> DashboardSecurity:
     """Decide what a bind host is allowed to expose.
 
-    A non-loopback bind needs a shared token unless the operator explicitly
-    accepts an open network; the manager chat, whose agent session reads the
-    repository and runs foreman commands on the server, stays loopback-only unless explicitly allowed.
+    People sign in on any bind (ADR-0050). The manager chat, whose agent
+    session reads the repository and runs foreman commands on the server,
+    stays loopback-only unless explicitly allowed.
     """
 
     loopback = is_loopback_host(host)
     notices: list[str] = []
-    if not loopback and not auth_token and not allow_insecure_network:
-        raise RuntimeError(
-            f"Refusing to bind the dashboard to {host!r} without a token. Pass --token "
-            "(or set FOREMAN_DASHBOARD_TOKEN), or pass --allow-insecure-network on a "
-            "network you trust."
-        )
-    if not loopback and not auth_token:
+    if not loopback:
         notices.append(
-            f"WARNING: the dashboard is reachable on {host} without a token; anyone on "
-            "the network can start and stop agents."
+            f"The dashboard is reachable on {host}. A browser keeps the session cookie only "
+            "over HTTPS: put a TLS proxy in front of this address. Plain http works at "
+            "http://localhost on this machine only."
         )
     manager_enabled = loopback or allow_remote_manager
     if not manager_enabled:
@@ -76,16 +64,11 @@ def dashboard_security_policy(
         )
     elif not loopback:
         notices.append(
-            "WARNING: the manager chat is enabled on a non-loopback bind; every token "
-            "holder can start an agent session that reads the project repositories and runs "
+            "WARNING: the manager chat is enabled on a non-loopback bind; every signed-in "
+            "person can start an agent session that reads the project repositories and runs "
             "foreman commands on this host."
         )
-    return DashboardSecurity(
-        host=host,
-        auth_token=auth_token or None,
-        manager_enabled=manager_enabled,
-        notices=tuple(notices),
-    )
+    return DashboardSecurity(host=host, manager_enabled=manager_enabled, notices=tuple(notices))
 
 
 def run_dashboard_server(
@@ -96,19 +79,12 @@ def run_dashboard_server(
     frontend_mode: str = "dist",
     frontend_dev_url: str = DEFAULT_FRONTEND_DEV_URL,
     reload: bool = False,
-    auth_token: str | None = None,
     allowed_origins: tuple[str, ...] = (),
-    allow_insecure_network: bool = False,
     allow_remote_manager: bool = False,
 ) -> None:
     """Run the dashboard web server through the FastAPI backend."""
 
-    security = dashboard_security_policy(
-        host,
-        auth_token=auth_token,
-        allow_insecure_network=allow_insecure_network,
-        allow_remote_manager=allow_remote_manager,
-    )
+    security = dashboard_security_policy(host, allow_remote_manager=allow_remote_manager)
 
     try:
         import uvicorn
@@ -119,6 +95,7 @@ def run_dashboard_server(
 
     with ForemanStore(db_path) as schema_store:
         schema_store.check_schema()
+        nobody_yet = not schema_store.list_people()
 
     if frontend_mode == "dist":
         prepare_dashboard_assets()
@@ -135,20 +112,21 @@ def run_dashboard_server(
         print(f"Foreman dashboard backend running at http://{host}:{port}")
         print(f"Frontend dev server: {frontend_dev_url}/dashboard")
     print(f"Database: {redacted_address(str(db_path))}")
-    print("Access token: required" if security.auth_token else "Access token: none (loopback only)")
+    if nobody_yet:
+        print(
+            "Nobody can sign in yet. Add the first administrator: "
+            "`foreman user add <login> --name \"<name>\" --administrator`."
+        )
     for notice in security.notices:
         print(notice)
     print("Press Ctrl+C to stop.")
-    # Without a token nothing but the Host header tells the dashboard's own
-    # page from a hostile name re-pointed at this machine.
-    trusted_hosts = None if security.auth_token else trusted_hosts_for_bind(host)
+    # On a loopback bind the names the dashboard answers to are known, so a
+    # hostile name re-pointed at this machine is refused. Behind a proxy the
+    # public name is the proxy's to check.
+    trusted_hosts = trusted_hosts_for_bind(host) if is_loopback_host(host) else None
     if reload:
         os.environ["FOREMAN_DASHBOARD_DB_PATH"] = db_path
         os.environ["FOREMAN_DASHBOARD_FRONTEND_MODE"] = frontend_mode
-        if security.auth_token:
-            os.environ["FOREMAN_DASHBOARD_TOKEN"] = security.auth_token
-        else:
-            os.environ.pop("FOREMAN_DASHBOARD_TOKEN", None)
         os.environ["FOREMAN_DASHBOARD_ALLOWED_ORIGINS"] = ",".join(allowed_origins)
         os.environ["FOREMAN_DASHBOARD_MANAGER"] = "1" if security.manager_enabled else "0"
         if trusted_hosts is None:
@@ -166,7 +144,6 @@ def run_dashboard_server(
             db_path,
             frontend_mode=frontend_mode,
             frontend_dev_url=frontend_dev_url if frontend_mode == "dev" else None,
-            auth_token=security.auth_token,
             allowed_origins=allowed_origins,
             manager_enabled=security.manager_enabled,
             trusted_hosts=trusted_hosts,
