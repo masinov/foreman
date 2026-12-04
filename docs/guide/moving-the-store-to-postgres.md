@@ -299,4 +299,5 @@ only what ADR-0047 quotes them on.
    own in a Docker or Podman container. The database leaves the repository's
    folder (FOR-88). (Done: `foreman db setup`, `docs/guide/setting-up-the-database.md`.)
 7. `foreman db migrate-to-postgres`, the move of a live install, and SQLite
-   retired.
+   retired. (The command and the move: FOR-172, `docs/guide/setting-up-the-database.md`.
+   SQLite retired: FOR-191.)

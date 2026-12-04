@@ -256,6 +256,8 @@ def install_path_redirect(redirect: PathRedirect):
             db_path = redirect.address_for(text)
         original(self, db_path, *args, **kwargs)
 
+    # A test that needs a real SQLite file beside the Postgres ones (moving one into Postgres) opens it with this.
+    opened_on_postgres.__wrapped__ = original  # type: ignore[attr-defined]
     StoreBase.__init__ = opened_on_postgres  # type: ignore[method-assign]
 
     def undo() -> None:
