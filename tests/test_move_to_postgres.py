@@ -25,9 +25,12 @@ pytestmark = pytest.mark.usefixtures("postgres_server", "sqlite_files_are_sqlite
 def sqlite_files_are_sqlite(monkeypatch):
     """A path opens the SQLite file itself, even where the suite runs its stores on Postgres."""
 
+    import inspect
+
     from foreman.store.base import StoreBase
 
-    monkeypatch.setattr(StoreBase, "__init__", getattr(StoreBase.__init__, "__wrapped__", StoreBase.__init__))
+    # Every redirect installed (a worker's start-up hook and the suite's own) is peeled off.
+    monkeypatch.setattr(StoreBase, "__init__", inspect.unwrap(StoreBase.__init__))
 
 _IN_LIST = re.compile(r"(\w+)\s+(?:NOT\s+)?IN\s*\(([^)]*)\)", re.IGNORECASE)
 
