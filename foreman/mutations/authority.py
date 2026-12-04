@@ -69,6 +69,7 @@ REQUIRED: dict[str, str] = {
     "answer_question": MEMBER,
     # Gates. Approving a merge asks for more inside ``decide_gate``; letting a
     # task merge past a check is an approval of its merge.
+    "authorize_gate_decision": MEMBER,
     "decide_gate": MEMBER,
     "send_back": MEMBER,
     "waive_merge": OWNER,

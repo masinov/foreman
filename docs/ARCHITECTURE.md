@@ -782,6 +782,33 @@ their session. `docs/guide/signing-in.md` is the operator's page.
   (`meta_turns.actor`, schema version 51). An agent's step names nobody until
   tasks have a responsible person (build order, 5).
 
+### The command line's sign-in and a person's tokens (ADR-0050 section 5, ADR-0047 section 3)
+
+- `personal_tokens` and `device_codes` (schema version 52, `store/people.py`):
+  a token is `fmp_...`, kept as a SHA-256, of kind `personal` (a script's,
+  with an expiry) or `cli` (the command line's sign-in, lasting from its last
+  use). Neither table is readable by an agent session's login or carried in
+  a review's copy.
+- `mutations/people.py`: `create_personal_token`, `revoke_personal_token`,
+  `holder_of_token`; the device code of RFC 8628 as `start_device_sign_in`,
+  `answer_device` (a signed-in person approves or refuses the short code) and
+  `exchange_device_code` (the command line's poll: `DevicePending` until
+  then, one token per code).
+- `api/app.py`'s `require_session` takes `Authorization: Bearer fmp_...` in
+  place of a session and asks it for no CSRF header. `ACTING_BY_SCRIPT` marks
+  a `personal` token's request: `Services(by_script=True)` makes
+  `Mutations(decides_gates=False)`, and `authorize_gate_decision`,
+  `waive_merge` and `resolve_decision_gate` refuse. `person_in_a_browser`
+  guards what a token never does (making a token, approving a device code).
+- `cli/session.py`: `foreman login|logout|whoami` over HTTP;
+  `domain/credentials.py` keeps the sign-in (`credentials.toml`, `0600`).
+- `cli/acting.py`: `acting_person(store)` is the person the sign-in file's
+  token names, looked up on a connection of its own, and never inside a
+  manager's session; `cli_mutations` passes them to `Mutations`, so the
+  permission table holds at the terminal. `acting_name` is what CLI records
+  name. With no sign-in both fall back to the server's own (no person, the
+  operating system user).
+
 ### Owners and members (ADR-0050 section 2)
 
 Who may see and change a project is decided in two places, and nowhere else:
@@ -793,7 +820,7 @@ Who may see and change a project is decided in two places, and nowhere else:
   argument (a project, or a task, sprint or finding of one). A test holds
   that no operation is missing from the table. `Mutations(person=...)` is the
   signed-in person; without one the change is the server's own (the engine, a
-  policy, intake, the terminal until the CLI signs in) and nothing is checked.
+  policy, intake, a terminal with no sign-in) and nothing is checked.
   A refusal is `NotAllowed`, which is not a `MutationError`: it passes through
   the services unchanged and the API answers 403 `not_permitted`. What the
   table cannot say is checked inside the operation (`decide_gate`: approving

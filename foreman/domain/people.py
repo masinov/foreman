@@ -37,6 +37,27 @@ MAX_FAILED_SIGN_INS = 10
 #: How long it waits, from the last wrong password.
 SIGN_IN_LOCK = timedelta(minutes=15)
 
+#: How a token of a person starts, so it is told from a project's (``fmn_``).
+PERSONAL_TOKEN_PREFIX = "fmp_"
+#: A token a script uses, made by its person, with an expiry they choose.
+TOKEN_KIND_PERSONAL = "personal"
+#: A token the command line got by signing in with a device code.
+TOKEN_KIND_CLI = "cli"
+TOKEN_KINDS: tuple[str, ...] = (TOKEN_KIND_PERSONAL, TOKEN_KIND_CLI)
+#: A script's token lasts this long unless its person says otherwise, and never longer than the second.
+PERSONAL_TOKEN_DEFAULT_DAYS = 90
+PERSONAL_TOKEN_MAX_DAYS = 365
+#: The command line's sign-in lasts as a session does, from its last use.
+CLI_TOKEN_LIFETIME = SESSION_LIFETIME
+
+#: How long a device code can be approved, and how often the command line asks.
+DEVICE_CODE_LIFETIME = timedelta(minutes=10)
+DEVICE_POLL_SECONDS = 3
+#: At most this many device codes wait for approval at once: asking for one needs no sign-in.
+MAX_PENDING_DEVICE_CODES = 50
+# No vowels (no words), and none of the letters and digits mistaken for each other.
+_USER_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"
+
 _LOGIN = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$")
 _SECRET_BYTES = 32
 
@@ -117,6 +138,75 @@ class ProjectMember:
     @property
     def is_owner(self) -> bool:
         return self.role == "owner"
+
+
+@dataclass(slots=True)
+class PersonalToken:
+    """A person's token: a script's, or the command line's sign-in.
+
+    ``token_hash`` is the SHA-256 of the secret, which is shown once.
+    """
+
+    id: str
+    person_id: str
+    name: str
+    token_hash: str
+    expires_at: str
+    kind: str = TOKEN_KIND_PERSONAL
+    created_at: str = field(default_factory=utc_now_text)
+    last_used_at: str | None = None
+    revoked_at: str | None = None
+
+
+@dataclass(slots=True)
+class DeviceCode:
+    """A sign-in the command line started and a person approves in a browser (RFC 8628)."""
+
+    id: str
+    device_code_hash: str
+    user_code: str
+    expires_at: str
+    client_name: str = ""
+    created_at: str = field(default_factory=utc_now_text)
+    approved_by: str | None = None
+    decided_at: str | None = None
+    denied: bool = False
+    consumed_at: str | None = None
+
+
+def mint_personal_token() -> str:
+    """Return one new secret for a person's token."""
+
+    return PERSONAL_TOKEN_PREFIX + secrets.token_urlsafe(_SECRET_BYTES)
+
+
+def looks_like_personal_token(presented: str | None) -> bool:
+    """Whether a presented credential has the shape of a person's token."""
+
+    return bool(presented) and presented.strip().startswith(PERSONAL_TOKEN_PREFIX)
+
+
+def mint_user_code() -> str:
+    """Return the short code a person types to approve a device: ``XXXX-XXXX``."""
+
+    letters = "".join(secrets.choice(_USER_CODE_ALPHABET) for _ in range(8))
+    return f"{letters[:4]}-{letters[4:]}"
+
+
+def clean_user_code(code: str) -> str:
+    """A typed code as it is stored: upper case, with its dash."""
+
+    letters = "".join(ch for ch in (code or "").upper() if ch.isalnum())
+    return f"{letters[:4]}-{letters[4:]}" if len(letters) == 8 else letters
+
+
+def clean_token_name(name: str) -> str:
+    cleaned = " ".join((name or "").split())
+    if not cleaned:
+        raise PeopleError("A token needs a name.")
+    if len(cleaned) > 80:
+        raise PeopleError("A token's name is at most 80 characters.")
+    return cleaned
 
 
 def clean_project_role(role: str) -> str:

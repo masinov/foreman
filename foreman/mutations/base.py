@@ -88,6 +88,7 @@ class MutationBase:
         defer_side_effects: bool = False,
         person: Person | None = None,
         on_behalf_of: str | None = None,
+        decides_gates: bool = True,
     ) -> None:
         self.store = store
         self.via = via
@@ -96,6 +97,9 @@ class MutationBase:
         #: The id of the person an agent or the manager acts for, or nothing
         #: (ADR-0050 section 4). A person acts for themselves.
         self.on_behalf_of = on_behalf_of
+        #: False for a script's token: a gate is decided by a person, signed
+        #: in, themselves (ADR-0050 section 4).
+        self.decides_gates = decides_gates
         self._project_roles: dict[str, str | None] = {}
         self.role = role
         self.proposal_id = proposal_id
@@ -128,6 +132,14 @@ class MutationBase:
             return
         self._project_roles.pop(project_id, None)
         authority.require(self.store, self.person, project_id, need, to=to)
+
+    def _require_signed_in_person(self) -> None:
+        """Refuse a gate's decision made through a script's token."""
+
+        if not self.decides_gates:
+            raise authority.NotAllowed(
+                "A gate is decided by a person who is signed in, not through a token."
+            )
 
     def _name_documents(
         self, project: Project | None, wanted: object, already: list[DocumentRef] | None = None

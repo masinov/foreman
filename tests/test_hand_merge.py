@@ -221,7 +221,7 @@ class TheChecksRefuse(HandMergeCase):
         out, err = io.StringIO(), io.StringIO()
 
         with redirect_stdout(out), redirect_stderr(err), mock.patch(
-            "foreman.cli.common.default_command_requester", return_value="ada"
+            "foreman.cli.acting.default_command_requester", return_value="ada"
         ):
             code = main(["task", "done", "P-1", "--merged", sha, "--reason", "Merged.", "--db", self.store.location])
 
@@ -233,7 +233,7 @@ class TheChecksRefuse(HandMergeCase):
         sha = self.merge_by_hand()
         out = io.StringIO()
 
-        with redirect_stdout(out), mock.patch("foreman.cli.common.default_command_requester", return_value="ada"):
+        with redirect_stdout(out), mock.patch("foreman.cli.acting.default_command_requester", return_value="ada"):
             code = main(["task", "done", "P-1", "--merged", sha, "--reason", "Merged.", "--db", self.store.location])
 
         self.assertEqual(code, 0, out.getvalue())

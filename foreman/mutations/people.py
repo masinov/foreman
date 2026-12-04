@@ -10,11 +10,24 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from ..domain.people import (
+    CLI_TOKEN_LIFETIME,
+    DEVICE_CODE_LIFETIME,
     MAX_FAILED_SIGN_INS,
+    MAX_PENDING_DEVICE_CODES,
+    PERSONAL_TOKEN_DEFAULT_DAYS,
+    PERSONAL_TOKEN_MAX_DAYS,
+    TOKEN_KIND_CLI,
+    TOKEN_KIND_PERSONAL,
+    DeviceCode,
+    PersonalToken,
+    clean_token_name,
+    clean_user_code,
+    mint_personal_token,
+    mint_user_code,
     PASSWORD_LINK_LIFETIME,
     SESSION_LIFETIME,
     SESSION_TOUCH_INTERVAL,
@@ -46,6 +59,14 @@ SIGN_IN_REFUSED = "The login or the password is wrong."
 
 class SignInRefused(MutationError):
     """Sign-in did not succeed. The message is safe to show."""
+
+
+class TokenRefused(MutationError):
+    """A token that cannot be made. ``field`` names what was wrong."""
+
+    def __init__(self, message: str, *, field: str) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 class LinkRefused(MutationError):
@@ -197,6 +218,7 @@ def disable_person(store: ForemanStore, login: str, *, now: Clock = _utc_now) ->
             )
         store.set_person_disabled(person.id, moment)
         store.end_sessions_of(person.id, moment)
+        store.revoke_personal_tokens_of(person.id, moment)
         return store.get_person(person.id) or person
 
 
@@ -286,6 +308,9 @@ def set_password_with_link(
             )
         store.set_person_password(person.id, password_hash)
         store.end_sessions_of(person.id, instant_text(moment))
+        # The command line's sign-ins are sessions too; a script's token is
+        # a credential of its own and stays.
+        store.revoke_personal_tokens_of(person.id, instant_text(moment), kind=TOKEN_KIND_CLI)
         return _start_session(store, store.get_person(person.id) or person, moment)
 
 
@@ -350,3 +375,227 @@ def person_of_session(
             expires_at=instant_text(moment + SESSION_LIFETIME),
         )
     return person
+
+
+# --- A person's tokens ---------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class IssuedToken:
+    """A token just made. ``secret`` exists only here."""
+
+    token: PersonalToken
+    secret: str
+
+
+@dataclass(frozen=True)
+class TokenHolder:
+    """Who a presented token signs in, and the token."""
+
+    person: Person
+    token: PersonalToken
+
+
+def _issue_token(
+    store: ForemanStore, person: Person, *, name: str, kind: str, moment: datetime, lifetime
+) -> IssuedToken:
+    secret = mint_personal_token()
+    token = store.save_personal_token(
+        PersonalToken(
+            id=f"ptok-{uuid4().hex[:12]}",
+            person_id=person.id,
+            name=name,
+            kind=kind,
+            token_hash=hash_secret(secret),
+            created_at=instant_text(moment),
+            expires_at=instant_text(moment + lifetime),
+        )
+    )
+    return IssuedToken(token=token, secret=secret)
+
+
+def create_personal_token(
+    store: ForemanStore,
+    person: Person,
+    *,
+    name: str,
+    expires_in_days: int | None = None,
+    now: Clock = _utc_now,
+) -> IssuedToken:
+    """Make a token a script signs in with as ``person``. Its secret is returned once."""
+
+    try:
+        cleaned = clean_token_name(name)
+    except PeopleError as exc:
+        raise TokenRefused(str(exc), field="name") from exc
+    days = PERSONAL_TOKEN_DEFAULT_DAYS if expires_in_days is None else expires_in_days
+    if not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= PERSONAL_TOKEN_MAX_DAYS:
+        raise TokenRefused(
+            f"A token lasts between 1 and {PERSONAL_TOKEN_MAX_DAYS} days.", field="expires_in_days"
+        )
+    return _issue_token(
+        store, person, name=cleaned, kind=TOKEN_KIND_PERSONAL, moment=now(), lifetime=timedelta(days=days)
+    )
+
+
+def revoke_personal_token(
+    store: ForemanStore, person: Person, token_id: str, *, now: Clock = _utc_now
+) -> PersonalToken:
+    """Revoke one of a person's own tokens. Another person's is not found."""
+
+    token = store.get_personal_token(token_id)
+    if token is None or token.person_id != person.id:
+        raise MutationError("There is no such token.")
+    store.revoke_personal_token(token.id, instant_text(now()))
+    return store.get_personal_token(token.id) or token
+
+
+def holder_of_token(
+    store: ForemanStore, secret: str | None, *, now: Clock = _utc_now
+) -> TokenHolder | None:
+    """Who a presented token signs in, or ``None``.
+
+    Its use is written at most once in ``SESSION_TOUCH_INTERVAL``; the command
+    line's sign-in also lasts from its last use, as a session does.
+    """
+
+    if not secret:
+        return None
+    moment = now()
+    found = store.find_live_personal_token(hash_secret(secret), instant_text(moment))
+    if found is None:
+        return None
+    token, person = found
+    if (
+        token.last_used_at is None
+        or instant_of(token.last_used_at) + SESSION_TOUCH_INTERVAL < moment
+    ):
+        store.touch_personal_token(
+            token.id,
+            last_used_at=instant_text(moment),
+            expires_at=instant_text(moment + CLI_TOKEN_LIFETIME)
+            if token.kind == TOKEN_KIND_CLI
+            else None,
+        )
+    return TokenHolder(person=person, token=token)
+
+
+def revoke_presented_token(store: ForemanStore, secret: str, *, now: Clock = _utc_now) -> None:
+    """Revoke the token a secret names (the command line signing out). Unknown ones are ignored."""
+
+    found = store.find_live_personal_token(hash_secret(secret), instant_text(now()))
+    if found is not None:
+        store.revoke_personal_token(found[0].id, instant_text(now()))
+
+
+# --- The command line signs in with a device code (RFC 8628) --------------------
+
+
+class DevicePending(MutationError):
+    """The person has not answered yet: the command line asks again."""
+
+
+class DeviceRefused(MutationError):
+    """The code expired, was denied, was used, or is unknown."""
+
+
+@dataclass(frozen=True)
+class StartedDevice:
+    """A device sign-in just started. ``device_code`` exists only here."""
+
+    code: DeviceCode
+    device_code: str
+
+
+def start_device_sign_in(
+    store: ForemanStore, *, client_name: str = "", now: Clock = _utc_now
+) -> StartedDevice:
+    """Start a sign-in for the command line: a code to show, and one to poll with."""
+
+    moment = now()
+    with store.atomic():
+        if store.count_pending_device_codes(instant_text(moment)) >= MAX_PENDING_DEVICE_CODES:
+            raise MutationError(
+                "Too many sign-ins are waiting to be approved. Try again in a few minutes."
+            )
+        device_code = mint_secret()
+        for _ in range(5):
+            user_code = mint_user_code()
+            if store.find_device_code(user_code=user_code) is None:
+                break
+        code = store.save_device_code(
+            DeviceCode(
+                id=f"device-{uuid4().hex[:12]}",
+                device_code_hash=hash_secret(device_code),
+                user_code=user_code,
+                client_name=" ".join((client_name or "").split())[:80],
+                created_at=instant_text(moment),
+                expires_at=instant_text(moment + DEVICE_CODE_LIFETIME),
+            )
+        )
+    return StartedDevice(code=code, device_code=device_code)
+
+
+def waiting_device(store: ForemanStore, user_code: str, *, now: Clock = _utc_now) -> DeviceCode:
+    """The sign-in a typed code names, while a person can still answer it."""
+
+    code = store.find_device_code(user_code=clean_user_code(user_code))
+    if (
+        code is None
+        or code.decided_at is not None
+        or instant_of(code.expires_at) <= now()
+    ):
+        raise DeviceRefused(
+            "There is no sign-in waiting with this code. Check it, or run `foreman login` again."
+        )
+    return code
+
+
+def answer_device(
+    store: ForemanStore, user_code: str, person: Person, *, approve: bool, now: Clock = _utc_now
+) -> DeviceCode:
+    """A signed-in person lets the command line sign in as them, or refuses."""
+
+    moment = now()
+    with store.atomic():
+        code = waiting_device(store, user_code, now=lambda: moment)
+        answered = store.decide_device_code(
+            code.id,
+            approved_by=person.id if approve else None,
+            denied=not approve,
+            decided_at=instant_text(moment),
+        )
+        if not answered:
+            raise DeviceRefused("This sign-in was already answered.")
+        return store.find_device_code(user_code=code.user_code) or code
+
+
+def exchange_device_code(
+    store: ForemanStore, device_code: str, *, now: Clock = _utc_now
+) -> IssuedToken:
+    """Give the command line its token once a person approved; say to wait until then."""
+
+    moment = now()
+    with store.atomic():
+        code = store.find_device_code(device_code_hash=hash_secret(device_code))
+        if code is None or code.consumed_at is not None:
+            raise DeviceRefused("This sign-in is not known. Run `foreman login` again.")
+        if code.denied:
+            raise DeviceRefused("The sign-in was refused in the browser.")
+        if instant_of(code.expires_at) <= moment:
+            raise DeviceRefused("The code expired before it was approved. Run `foreman login` again.")
+        if code.approved_by is None:
+            raise DevicePending("Waiting for the sign-in to be approved in the browser.")
+        person = store.get_person(code.approved_by)
+        if person is None or person.is_disabled or not store.consume_device_code(
+            code.id, instant_text(moment)
+        ):
+            raise DeviceRefused("This sign-in is not known. Run `foreman login` again.")
+        return _issue_token(
+            store,
+            person,
+            name=code.client_name or "Command line",
+            kind=TOKEN_KIND_CLI,
+            moment=moment,
+            lifetime=CLI_TOKEN_LIFETIME,
+        )

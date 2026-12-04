@@ -34,6 +34,12 @@ export const ROUTES = [
     signedOut: true,
   },
   {
+    name: "device",
+    pattern: "/device",
+    level: "workspace",
+    title: "Sign in the command line",
+  },
+  {
     name: "project",
     pattern: "/projects/:projectId",
     level: "project",

@@ -23,7 +23,7 @@ describe("Workspace settings", () => {
     expect(screen.getByRole("heading", { name: "Workspace settings", level: 1 })).toBeInTheDocument();
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
-    ).toEqual(["Workflows", "Roles", "Access", "People", "Notification channels", "Runners", "This machine"]);
+    ).toEqual(["Workflows", "Roles", "Access", "People", "Your tokens", "Notification channels", "Runners", "This machine"]);
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     // The wordmark is the way to the workspace; the breadcrumb names this page.
     expect(within(crumbs).getByText("Workspace settings")).toHaveAttribute("aria-current", "page");
@@ -159,7 +159,7 @@ describe("Workspace settings", () => {
       };
       const fetchImpl = await openPage(routes);
 
-      fireEvent.click(screen.getByRole("button", { name: "New token" }));
+      fireEvent.click(within(section("Access")).getByRole("button", { name: "New token" }));
       const form = screen.getByRole("dialog", { name: "New token" });
       fireEvent.click(within(form).getByRole("button", { name: "Create token" }));
       expect(within(form).getByText("A token needs a name.")).toBeInTheDocument();
@@ -189,7 +189,7 @@ describe("Workspace settings", () => {
       const routes = accessRoutes();
       routes["POST /api/v1/projects/foreman/tokens"] = { ...TOKEN, secret: "fmn_x" };
       await openPage(routes);
-      fireEvent.click(screen.getByRole("button", { name: "New token" }));
+      fireEvent.click(within(section("Access")).getByRole("button", { name: "New token" }));
       fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ci" } });
       fireEvent.click(screen.getByRole("button", { name: "Create token" }));
       fireEvent.click(await screen.findByRole("button", { name: "Copy secret" }));
@@ -204,7 +204,7 @@ describe("Workspace settings", () => {
         field: "name",
       });
       await openPage(routes);
-      fireEvent.click(screen.getByRole("button", { name: "New token" }));
+      fireEvent.click(within(section("Access")).getByRole("button", { name: "New token" }));
       fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ci" } });
       fireEvent.click(screen.getByRole("button", { name: "Create token" }));
       expect(await screen.findByText("An API token needs a name.")).toBeInTheDocument();

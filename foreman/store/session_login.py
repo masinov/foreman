@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 #: Tables a session login does not read: the API tokens, and people with their
 #: password hashes, sessions and one-time links.
-UNREADABLE_TABLES: tuple[str, ...] = ("api_tokens", "people", "sessions", "password_links")
+UNREADABLE_TABLES: tuple[str, ...] = ("api_tokens", "people", "sessions", "password_links", "personal_tokens", "device_codes")
 #: Tables it reads and never changes: the engine's leases (and so its fencing)
 #: and where notifications go. ``foreman engine status`` and ``foreman notify``
 #: show them to a manager.

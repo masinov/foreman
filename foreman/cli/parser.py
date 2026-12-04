@@ -29,6 +29,7 @@ from . import (
     outcomes,
     projects,
     proposals,
+    session,
     sprints,
     tokens,
     users,
@@ -111,6 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     tokens.register_token(subparsers)
     users.register_user(subparsers)
     members.register_member(subparsers)
+    session.register_session(subparsers)
     notify.register_notify(subparsers)
     engine.register_run(subparsers)
     engine.register_serve(subparsers)

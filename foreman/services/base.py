@@ -53,6 +53,9 @@ class Service:
     #: ``Services``. ``None`` is the server's own terminal and its tests: every
     #: project is seen and nothing is refused (ADR-0050 section 5).
     person: Person | None = None
+    #: True when the request came with a script's token rather than a
+    #: person's own sign-in: it decides no gate (ADR-0050 section 4).
+    by_script: bool = False
 
     def __init__(
         self,
@@ -131,6 +134,7 @@ class Service:
             actor=self._actor(requested_by),
             now=self._now,
             person=self.person,
+            decides_gates=not self.by_script,
         )
 
     def _gate_steps(self, project: Project | None) -> WorkflowGateSteps:

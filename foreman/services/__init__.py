@@ -67,6 +67,7 @@ class Services:
         now_factory: Callable[[], datetime] | None = None,
         serve_spawner: ServeSpawner | None = None,
         person: Person | None = None,
+        by_script: bool = False,
     ) -> None:
         self.store = store
         self.person = person
@@ -90,3 +91,4 @@ class Services:
         for service in vars(self).values():
             if isinstance(service, Service):
                 service.person = person
+                service.by_script = by_script

@@ -6,6 +6,7 @@ describe("route table", () => {
     ["/dashboard", "workspace", {}],
     ["/dashboard/settings", "workspace-settings", {}],
     ["/dashboard/set-password/s3-cret", "set-password", { secret: "s3-cret" }],
+    ["/dashboard/device", "device", {}],
     ["/dashboard/projects/p1", "project", { projectId: "p1" }],
     ["/dashboard/projects/p1/backlog", "project-backlog", { projectId: "p1" }],
     ["/dashboard/projects/p1/findings", "project-findings", { projectId: "p1" }],
@@ -41,6 +42,9 @@ describe("route table", () => {
     expect(matchRoute(paths.taskChecks("t")).route.name).toBe("task-checks");
     expect(matchRoute(paths.sprintBoard("s")).route.name).toBe("sprint-board");
     expect(matchRoute(paths.setPassword("a/b")).params).toEqual({ secret: "a/b" });
+    expect(paths.device()).toBe("/dashboard/device");
+    expect(paths.device("ABCD-EFGH")).toBe("/dashboard/device?code=ABCD-EFGH");
+    expect(matchRoute(new URL(paths.device("AB CD"), "http://x").pathname).route.name).toBe("device");
   });
 
   it("marks the pages for someone who is not signed in, each with a page", async () => {
