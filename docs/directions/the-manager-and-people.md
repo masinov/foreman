@@ -53,3 +53,52 @@ Settled in discussion with the owner on 2026-11-19. Stage 2 of
   resources, deploying) as policies with defaults a project can change.
 - **Deferred:** decisions sent back to a ticketing app (owner: "let's not try
   to close absolutely everything right now").
+
+## 2026-12-04: the roles made simple, and who is responsible
+
+- Date: owner, 2026-12-04, on the first draft of the people ADR
+  (`docs/adr/ADR-0050-people-roles-and-responsibility.md`)
+
+The first draft had three levels, a table of thirteen rows of what a member
+and an owner may each do, and only a server administrator able to create a
+project. The owner's words on it, in order:
+
+> This is a bizarre level of bureaucracy to me tbh. Who can create projects
+> then?
+
+> "A task runs only when accepted and someone is responsible" but this doesn't
+> have to be a person, correct?
+
+> An administrator cannot manage the repos then? Cannot delete a project or a
+> system?
+
+What Claude proposed in answer (2026-12-04), and the owner accepted ("Good. I
+agree. Proceed with the implementation."):
+
+- **Three roles:** administrator (the whole server), owner (one project or
+  system), member (one project).
+- **Anyone signed in can create a project or a system** and becomes its owner.
+- **A member does everything in a project except four things:** approving the
+  merge of someone else's task, adding or removing people and changing their
+  role, changing settings (repository, workflows, policy, tokens), and
+  deleting the project or system. An owner does all of it.
+- **An administrator does what an owner does, in every project and system,**
+  and alone manages accounts (add, disable, reset; make an administrator).
+- **Only a project's owners and members, and administrators, see it.**
+- **A project always has an owner, and the server an administrator:** the last
+  one cannot leave or be demoted.
+- **A person is disabled, never deleted.** A client is still a task's
+  reporter, not a user.
+- **A task's responsible is a named person, or failing that the project's
+  owners.** Every accepted task runs. This revises the 2026-11-19 line "A task
+  runs only when it is accepted and has a responsible person": naming a person
+  is optional, and decides who gets the notices and who approves the merge as
+  their own.
+- **An agent is never responsible.** It acts on behalf of whoever is, with no
+  more rights than that person. A gate is decided by a signed-in person.
+- **Every record names who acted** (a person, an agent, the engine) and on
+  whose behalf.
+
+Handing over, requests for a change to someone else's task, notices per person
+and the manager conversation per person (2026-11-19) stay decided and are
+built last, to be looked at again when real use shows the need.

@@ -77,3 +77,5 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0046 | A System Is Capabilities And Rules That Its Files Serve, And The Work Is A Tree Of Goals | accepted |
 | ADR-0047 | One Foreman Server Per Company, Postgres, Its Own Sign-In, And Workers That Connect Out | accepted |
 | ADR-0048 | Foreman Supports Python 3.12 Only | accepted |
+| ADR-0049 | A Merge A Person Made By Hand Is Recorded As The Task's Merge | proposed |
+| ADR-0050 | People: Administrators, Owners And Members, And Who Is Responsible For A Task | accepted |

@@ -1,4 +1,4 @@
-# ADR-XXXX: A Merge A Person Made By Hand Is Recorded As The Task's Merge
+# ADR-0049: A Merge A Person Made By Hand Is Recorded As The Task's Merge
 
 - **Status:** proposed (Claude, 2026-12-04, for FOR-185; the owner's
   direction asks for the result, the shape is Claude's)
