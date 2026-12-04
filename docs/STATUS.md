@@ -6,7 +6,11 @@ Project: Foreman. Default branch: main. Schema version: 48.
 
 ## Active sprint
 
-None is active.
+Sprint 76: Postgres finished (started 2026-12-04): 4 todo.
+
+Foreman runs on Postgres only (ADR-0047 §2, docs/guide/moving-the-store-to-postgres.md tasks 6-7): a review step's own Postgres has the rights the suite needs and agent_test_postgres is on, one command sets up a server's database (an existing Postgres or Foreman's own container) outside the repository, foreman db migrate-to-postgres moves an install and this one has moved, and the store's SQLite path is retired. Done by hand (owner, 2026-12-04: "Continue and finish postgres manually").
+
+The tasks are in `docs/sprints/current.md`.
 
 ## Held or blocked
 
@@ -14,7 +18,7 @@ Nothing is held or blocked.
 
 ## Last finished sprints
 
-- Sprint 75: the Postgres store made sound, finished 2026-12-04: 17 of 17 tasks done.
+- Sprint 75: the Postgres store made sound, finished 2026-12-04: 17 of 17 tasks done, tag `checkpoint-20261204-sprint-75-the-postgres-store-made-sound`.
 - Sprint 74: the store on Postgres, finished 2026-12-03: 5 of 5 tasks done, tag `checkpoint-20261203-sprint-74-the-store-on-postgres`.
 - Sprint 73: the project model ADR and the dashboard leftovers, finished 2026-12-03: 3 of 3 tasks done, tag `checkpoint-20261203-sprint-73-the-project-model-adr-and-the-dashboar`.
 - Sprint 72: tightening and safety fixes, finished 2026-12-02: 11 of 11 tasks done, tag `checkpoint-20261202-sprint-72-tightening-and-safety-fixes`.
