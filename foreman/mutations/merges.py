@@ -70,8 +70,10 @@ class MergeMutations(MutationBase):
     def _check_hand_merge(self, task: Task, project: Project, commit: str) -> HandMerge:
         """The merge ``commit`` is, once the repository shows it holds the task's work.
 
-        Refused when the commit is unknown, not on the default branch, or does
-        not hold the head of the task's branch. A branch that is gone is
+        Refused when the commit is unknown, not on the default branch, does
+        not hold the head of the task's branch, or is a later commit than the
+        one that brought the head in (its first parent already held it). A
+        branch that is gone is
         judged by the last commit a step of the task recorded.
         """
 
@@ -105,6 +107,14 @@ class MergeMutations(MutationBase):
                         f"({head[:10]}): the task's work is not all in it."
                     )
             parents = commit_parents(repo, sha)
+            # The commit must be the one that brought the head in, not any
+            # later commit on the default branch: one whose first parent
+            # already holds the head merged nothing of the task's.
+            if head is not None and sha != head and parents and is_ancestor(repo, head, parents[0]):
+                raise MutationError(
+                    f"Commit {sha[:10]} is not the merge of branch {task.branch_name}: {branch} held its "
+                    f"head ({head[:10]}) before it. Name the commit that merged the task."
+                )
             # A merge commit's first parent is the default branch before it; a
             # squashed commit's only parent is too. A fast-forward (the
             # commit is the branch's head) leaves it unknown.

@@ -28,8 +28,10 @@ reached", its findings stayed "closed by hand", and nothing named who merged.
    <commit> --reason ...`. Foreman refuses it, changing nothing, unless the
    commit is on the project's default branch and holds the head of the task's
    branch (the branch's ref; when the branch is gone, the last commit a step
-   of the task recorded). A task's merge is recorded once since it was last
-   reopened.
+   of the task recorded), and is the commit that brought that head in: one
+   whose first parent already holds the head is a later commit, and is
+   refused (a fast-forward names the head itself). A task's merge is recorded
+   once since it was last reopened.
 2. The merge is recorded as the merge step records one: a run of the
    workflow's merge step (`_builtin:merge`) and an `engine.merge` event on it.
    There is one merge event type, whoever merged. What tells a person's merge

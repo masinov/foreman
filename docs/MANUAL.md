@@ -403,7 +403,8 @@ task that is already closed, and leaves the worktree for `worktree prune`.
 `task done --merged COMMIT` is for a task a person merged into the default
 branch by hand. Foreman checks that the commit is on the default branch and
 holds the head of the task's branch (when the branch is gone, the last commit
-a step of the task recorded), and refuses otherwise, changing nothing. It
+a step of the task recorded), and that it is the commit that brought the head
+in, not a later one; it refuses otherwise, changing nothing. It
 then records, with the close, the person's approval at the merge-approval
 gate and the merge itself, as a run of the merge step and an `engine.merge`
 event naming the person (`by`, `by_hand`): every count of merges (the

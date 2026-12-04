@@ -191,6 +191,24 @@ class TheChecksRefuse(HandMergeCase):
             self.person.complete_task(self.task, "Merged.", merged=sha)
         self.assert_nothing_recorded()
 
+    def test_a_later_commit_on_the_default_branch_than_the_merge(self) -> None:
+        self.merge_by_hand()
+        (self.repo / "later.md").write_text("later work\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "later work on main")
+        later = git(self.repo, "rev-parse", "HEAD")
+
+        with self.assertRaisesRegex(MutationError, f"is not the merge of branch {BRANCH}"):
+            self.person.complete_task(self.task, "Merged.", merged=later)
+        self.assert_nothing_recorded()
+
+    def test_a_fast_forward_is_the_branch_head_itself(self) -> None:
+        git(self.repo, "merge", "-q", "--ff-only", BRANCH)
+
+        self.person.complete_task(self.task, "Merged by hand.", merged=self.head)
+
+        self.assertEqual(self.rows("SELECT sha FROM task_merges"), [(self.head,)])
+
     def test_a_commit_the_repository_does_not_have(self) -> None:
         with self.assertRaisesRegex(MutationError, "is not in the repository"):
             self.person.complete_task(self.task, "Merged.", merged="0123456789abcdef")

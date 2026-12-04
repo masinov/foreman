@@ -13,8 +13,9 @@ the commit they merged it as:
 
     foreman task done FOR-178 --merged b8c0097 --reason "Merged by hand after an independent review."
 
-Foreman checks that the commit is on the default branch and holds the head of
-the task's branch, and refuses otherwise. It records the person's approval at
+Foreman checks that the commit is on the default branch, holds the head of
+the task's branch and is the commit that brought it in (not a later one), and
+refuses otherwise. It records the person's approval at
 the merge-approval gate and the merge itself as the task's merge, both named
 for the person (`docs/adr/new-a-hand-merge-is-the-tasks-merge.md`). The task
 page's Steps table then reads Merge "Merged by hand as b8c0097" and Merge
