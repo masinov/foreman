@@ -726,6 +726,9 @@ foreman role reset <project> <id>      # back to the shipped role
 foreman workflow list|show|set|reset   # the same for workflows (ADR-0024)
 foreman role list --workspace          # the workspace's defaults: every project without its own version runs with them
 foreman role show --workspace <id>     # (also set --file F, reset <id>; the same four for `foreman workflow`)
+foreman db setup --container          # Foreman's own Postgres, set up and migrated
+foreman db setup --existing           # an existing Postgres (address on standard input)
+foreman db start                      # start Foreman's own Postgres container
 foreman db version                    # current schema version
 foreman db migrate                    # apply pending migrations
 foreman dashboard                     # start the web dashboard
@@ -2519,6 +2522,17 @@ migration.
 foreman db version          # current applied schema version
 foreman db migrate          # apply any pending migrations
 ```
+
+**Setting up a server's database.** `foreman db setup --container` starts
+Foreman's own Postgres (Docker or Podman; its data in a named volume, reached
+through a unix socket only the operator opens) and `foreman db setup --existing`
+uses a database and role a person made (the role owns the database and is not a
+superuser; the address is read from standard input). Either way the database is
+migrated and its address is kept in `~/.config/foreman/database.toml` (`0600`),
+which every command then uses unless `--db`, `$FOREMAN_DATABASE_URL` or
+`$FOREMAN_DB` says otherwise. `foreman db start [--upgrade]` starts the container
+(a command that needs it starts it too). See
+`docs/guide/setting-up-the-database.md`.
 
 **Upgrade steps.** Migrating is a deploy step: stop `foreman serve` and the
 dashboard, update Foreman, run `foreman db migrate`, start them again. The
