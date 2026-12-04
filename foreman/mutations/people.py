@@ -22,6 +22,7 @@ from ..domain.people import (
     PasswordLink,
     PeopleError,
     Person,
+    ProjectMember,
     Session,
     clean_login,
     clean_name,
@@ -95,6 +96,28 @@ def _issue_link(store: ForemanStore, person: Person, *, actor: str, now: datetim
     return IssuedLink(person=person, link=link, secret=secret)
 
 
+def _own_projects_without_owner(
+    store: ForemanStore, person: Person, *, actor: str, moment: datetime
+) -> None:
+    """Make an administrator the owner of every project nobody owns.
+
+    The projects that existed before anyone could sign in are the first
+    administrator's (ADR-0050 section 3). After that a project gets its owner
+    when it is made, so there is nothing left for a later administrator.
+    """
+
+    for project_id in store.list_projects_without_owner():
+        store.set_project_member(
+            ProjectMember(
+                project_id=project_id,
+                person_id=person.id,
+                role="owner",
+                added_by=actor,
+                added_at=instant_text(moment),
+            )
+        )
+
+
 def add_person(
     store: ForemanStore,
     *,
@@ -128,6 +151,8 @@ def add_person(
             )
         except INTEGRITY_ERRORS as exc:
             raise MutationError(f"The login {cleaned_login!r} is taken.") from exc
+        if person.is_administrator:
+            _own_projects_without_owner(store, person, actor=actor, moment=moment)
         return _issue_link(store, person, actor=actor, now=moment)
 
 
@@ -164,6 +189,12 @@ def disable_person(store: ForemanStore, login: str, *, now: Clock = _utc_now) ->
                 f"{person.login} is the only administrator who can sign in. "
                 "Make another person an administrator first."
             )
+        owned = store.projects_only_owned_by(person.id)
+        if owned:
+            raise MutationError(
+                f"{person.login} is the only owner of {', '.join(owned)}. "
+                "Make another person an owner there first."
+            )
         store.set_person_disabled(person.id, moment)
         store.end_sessions_of(person.id, moment)
         return store.get_person(person.id) or person
@@ -179,7 +210,9 @@ def enable_person(store: ForemanStore, login: str) -> Person:
         return store.get_person(person.id) or person
 
 
-def set_administrator(store: ForemanStore, login: str, administrator: bool) -> Person:
+def set_administrator(
+    store: ForemanStore, login: str, administrator: bool, *, actor: str = ""
+) -> Person:
     """Make a person an administrator, or stop them being one."""
 
     with store.atomic():
@@ -196,6 +229,10 @@ def set_administrator(store: ForemanStore, login: str, administrator: bool) -> P
                 "Make another person an administrator first."
             )
         store.set_person_administrator(person.id, bool(administrator))
+        if administrator and not person.is_disabled:
+            _own_projects_without_owner(
+                store, person, actor=actor, moment=datetime.now(timezone.utc)
+            )
         return store.get_person(person.id) or person
 
 

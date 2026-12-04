@@ -79,6 +79,13 @@ export const ROUTES = [
     title: "Project settings, Roles",
   },
   {
+    name: "project-settings-people",
+    cli: ({ projectId }) => [`foreman member list ${projectId}`],
+    pattern: "/projects/:projectId/settings/people",
+    level: "project",
+    title: "Project settings, People",
+  },
+  {
     name: "sprint",
     cli: ({ sprintId }) => ["foreman board", `foreman watch --sprint ${sprintId}`],
     pattern: "/sprints/:sprintId",

@@ -23,6 +23,7 @@ from . import (
     findings,
     gates,
     holds,
+    members,
     monitor,
     notify,
     outcomes,
@@ -109,6 +110,7 @@ def build_parser() -> argparse.ArgumentParser:
     worktree.register_worktree(subparsers)
     tokens.register_token(subparsers)
     users.register_user(subparsers)
+    members.register_member(subparsers)
     notify.register_notify(subparsers)
     engine.register_run(subparsers)
     engine.register_serve(subparsers)

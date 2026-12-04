@@ -35,6 +35,7 @@ from ..history.routes import RouteChoice, record_route_taken, resolve_route
 from ..notifications.delivery import NotificationDispatcher
 from ..repo.git import GitError, head_sha
 from ..store import ForemanStore
+from . import authority
 from .base import MutationBase, MutationError
 
 #: The evidence checks a person may waive for one merge.
@@ -372,6 +373,13 @@ class GateMutations(MutationBase):
             raise MutationError(f"Unknown gate decision: {outcome}.")
         clean_note = (note or "").strip() or None
         stop = find_gate_stop(self.store, task.id, outcome, self._project_workflow)
+        gate_step = stop.workflow.get_step(stop.paused_step)
+        if outcome == "approve" and gate_step is not None and gate_step.policy == "merge_approval":
+            # A person approves the merge of a task they are responsible for,
+            # and an owner anyone's (ADR-0050 section 2). No task names its
+            # responsible person yet, and a task that names nobody is its
+            # owners' (section 3).
+            self._require(task.project_id, authority.OWNER, to="approve a task's merge")
         recorded = record_gate_decision(
             self.store,
             RunRecords(self.store, NotificationDispatcher(self.store)),

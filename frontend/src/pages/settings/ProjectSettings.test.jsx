@@ -18,6 +18,7 @@ import {
 const GENERAL = "/dashboard/projects/foreman/settings";
 const WORKFLOW = "/dashboard/projects/foreman/settings/workflow";
 const ROLES = "/dashboard/projects/foreman/settings/roles";
+const PEOPLE = "/dashboard/projects/foreman/settings/people";
 
 async function renderGeneral(routes = settingsRoutes()) {
   const fetchImpl = createFakeFetch(routes);
@@ -29,7 +30,7 @@ async function renderGeneral(routes = settingsRoutes()) {
 const saves = (fetchImpl) => fetchImpl.calls.filter((call) => `${call.method} ${call.url}` === SAVE_URL);
 
 describe("the page around project settings", () => {
-  it("is a page of its own: breadcrumb, three tabs, no work row and no Needs you", async () => {
+  it("is a page of its own: breadcrumb, four tabs, no work row and no Needs you", async () => {
     await renderGeneral();
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(crumbs).queryByRole("link", { name: "Workspace" })).toBeNull();
@@ -41,7 +42,7 @@ describe("the page around project settings", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Project settings" })).toBeInTheDocument();
     expect(await screen.findByText("Foreman · /srv/foreman")).toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "Project settings" });
-    expect(within(tabs).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([GENERAL, WORKFLOW, ROLES]);
+    expect(within(tabs).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([GENERAL, WORKFLOW, ROLES, PEOPLE]);
     expect(within(tabs).getByRole("link", { current: "page" })).toHaveTextContent("General");
     expect(screen.queryByRole("region", { name: /needs you/i })).toBeNull();
     expect(screen.queryByText(/Needs you/i, { selector: "h2" })).toBeNull();

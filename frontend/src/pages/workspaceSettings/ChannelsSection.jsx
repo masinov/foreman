@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import { createChannel, deleteChannel, listChannels } from "../../api/access";
 import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
+import { canChangeProject } from "../../api/people";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { Button } from "../../ui/Button";
@@ -137,14 +138,30 @@ export function ChannelsSection() {
   const placeholder = useDelayedFlag(channels.loading && !channels.data);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState(null);
+  const seen = workspace.data?.projects ?? [];
+  // A channel is its project's owners' and administrators' to add and remove
+  // (ADR-0050): a member sees it and is offered neither.
+  const projects = seen.filter(canChangeProject);
+  const readOnly = new Set(seen.filter((project) => !canChangeProject(project)).map((project) => project.id));
+  const canAdd = !workspace.data || seen.length === 0 || projects.length > 0;
 
   return (
     <section className="settings-block" aria-labelledby="channels-title">
       <SectionHeading
         id="channels-title"
         title="Notification channels"
-        actions={<Button onClick={() => setAdding(true)}>Add channel</Button>}
+        actions={canAdd ? <Button onClick={() => setAdding(true)}>Add channel</Button> : null}
       />
+      {readOnly.size > 0 ? (
+        <p className="notice">
+          Only an owner of a project or an administrator adds or removes its channels. You are a member of{" "}
+          {seen
+            .filter((project) => readOnly.has(project.id))
+            .map((project) => project.name)
+            .join(", ")}
+          .
+        </p>
+      ) : null}
       {channels.error ? (
         <p className="notice notice--error" role="alert">
           {channels.error}
@@ -178,18 +195,19 @@ export function ChannelsSection() {
               key: "remove",
               header: <span className="visually-hidden">Actions</span>,
               className: "settings-block__action",
-              render: (channel) => (
-                <Button inRow aria-label={`Remove ${channel.name}`} onClick={() => setRemoving(channel)}>
-                  Remove
-                </Button>
-              ),
+              render: (channel) =>
+                readOnly.has(channel.project_id) ? null : (
+                  <Button inRow aria-label={`Remove ${channel.name}`} onClick={() => setRemoving(channel)}>
+                    Remove
+                  </Button>
+                ),
             },
           ]}
         />
       )}
       <AddChannelDialog
         open={adding}
-        projects={workspace.data?.projects ?? []}
+        projects={projects}
         onClose={() => setAdding(false)}
         onAdded={() => {
           setAdding(false);

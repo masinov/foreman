@@ -27,6 +27,7 @@ export const paths = {
   projectSettings: (projectId) => `${paths.project(projectId)}/settings`,
   projectSettingsWorkflow: (projectId) => `${paths.project(projectId)}/settings/workflow`,
   projectSettingsRoles: (projectId) => `${paths.project(projectId)}/settings/roles`,
+  projectSettingsPeople: (projectId) => `${paths.project(projectId)}/settings/people`,
   sprint: (sprintId) => `${DASHBOARD}/sprints/${enc(sprintId)}`,
   sprintBoard: (sprintId) => `${paths.sprint(sprintId)}/board`,
   sprintActivity: (sprintId) => `${paths.sprint(sprintId)}/activity`,

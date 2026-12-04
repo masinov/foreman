@@ -582,4 +582,19 @@ CREATE UNIQUE INDEX idx_password_links_token_hash ON password_links (token_hash)
 CREATE INDEX idx_password_links_person ON password_links (person_id);
 """,
     ),
+    (
+        50,
+        "a project's owners and members (ADR-0050 section 2)",
+        """
+CREATE TABLE project_members (
+    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    person_id   TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    role        TEXT NOT NULL CHECK (role IN ('owner', 'member')),
+    added_by    TEXT NOT NULL DEFAULT '',
+    added_at    TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (project_id, person_id)
+);
+CREATE INDEX idx_project_members_person ON project_members (person_id);
+""",
+    ),
 ]

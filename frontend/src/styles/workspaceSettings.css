@@ -29,6 +29,10 @@
   white-space: nowrap;
 }
 
+.settings-block__action .button + .button {
+  margin-left: var(--space-1);
+}
+
 
 .machine {
   margin: 0;

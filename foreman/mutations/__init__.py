@@ -20,31 +20,36 @@ The rules are kept in a part per area, like the store's: ``projects``,
 answer to an agent's question), ``backlog``,
 ``sprints``, ``decision_gates``, ``holds`` (Pause, Stop, Resume, Block;
 ADR-0043) and ``findings`` (reporting a finding and a person's decisions on
-it; ADR-0045), over ``base`` (who acts, the audit
-event). No surface writes a project, sprint or task row itself; a test
+it; ADR-0045) and ``members`` (a project's owners and members), over ``base``
+(who acts, the audit event) and ``authority`` (who may make each change;
+ADR-0050 section 2). No surface writes a project, sprint or task row itself; a test
 holds that (``tests/test_layers.py``). ``Mutations`` puts them together; every part may call the
 others' operations through it, as ``send_back`` unblocks a task.
 """
 
 from __future__ import annotations
 
+from .authority import NotAllowed, guarded
 from .backlog import BacklogMutations
 from .base import MutationError
 from .decision_gates import DecisionGateMutations
 from .findings import FindingMutations
 from .gates import GateMutations
 from .holds import HoldMutations
+from .members import MemberMutations
 from .merges import MergeMutations
 from .projects import ProjectMutations
 from .questions import QuestionMutations
 from .sprints import SprintMutations
 from .tasks import TaskMutations
 
-__all__ = ["MutationError", "Mutations"]
+__all__ = ["MutationError", "Mutations", "NotAllowed"]
 
 
+@guarded
 class Mutations(
     ProjectMutations,
+    MemberMutations,
     TaskMutations,
     MergeMutations,
     GateMutations,

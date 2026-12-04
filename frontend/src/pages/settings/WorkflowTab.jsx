@@ -12,6 +12,7 @@ import { ORIGIN } from "./definitionWords";
 import { decider } from "./settingsWords";
 import { BLANK, StartFrom } from "./StartFrom";
 import { WorkflowEditor } from "./WorkflowEditor";
+import { OWNERS_ONLY, useCanChangeProject } from "./useCanChangeProject";
 import { REQUIREMENT_SOURCES, stepRows } from "./workflowWords";
 
 function How({ how }) {
@@ -123,6 +124,8 @@ export function WorkflowTab({ projectId }) {
     getProjectDefinitions(client, projectId, options),
   );
   const [changing, setChanging] = useState(false);
+  // The workflow a project uses, and its own workflows, are an owner's to change.
+  const canChange = useCanChangeProject(projectId);
   // null, or the step editor: `{ id }` on a workflow, `{ id, isNew }` on a new one started from it.
   const [editing, setEditing] = useState(null);
   const [starting, setStarting] = useState(false);
@@ -166,6 +169,7 @@ export function WorkflowTab({ projectId }) {
           {definitions.error}
         </p>
       ) : null}
+      {canChange ? null : <p className="notice">{OWNERS_ONLY}</p>}
       <section className="settings-section" aria-labelledby="workflow-steps">
         <SectionHeading
           id="workflow-steps"
@@ -176,15 +180,17 @@ export function WorkflowTab({ projectId }) {
           }
           note={ORIGIN[own?.origin] || undefined}
           actions={
-            <>
-              <Button disabled={!own} onClick={() => setEditing({ id: definition.id })}>
-                Edit steps
-              </Button>
-              <Button disabled={!definitions.data} onClick={() => setStarting(true)}>
-                New workflow
-              </Button>
-              <Button onClick={() => setChanging(true)}>Use another workflow</Button>
-            </>
+            canChange ? (
+              <>
+                <Button disabled={!own} onClick={() => setEditing({ id: definition.id })}>
+                  Edit steps
+                </Button>
+                <Button disabled={!definitions.data} onClick={() => setStarting(true)}>
+                  New workflow
+                </Button>
+                <Button onClick={() => setChanging(true)}>Use another workflow</Button>
+              </>
+            ) : null
           }
         />
         <Steps rows={rows} />
@@ -224,15 +230,19 @@ export function WorkflowTab({ projectId }) {
                 ),
               },
               { key: "origin", header: "Origin", render: (row) => ORIGIN[row.origin] || "" },
-              {
-                key: "action",
-                header: "",
-                render: (row) => (
-                  <Button variant="quiet" inRow aria-label={`Edit workflow ${row.name}`} onClick={() => setEditing({ id: row.id })}>
-                    Edit
-                  </Button>
-                ),
-              },
+              ...(canChange
+                ? [
+                    {
+                      key: "action",
+                      header: "",
+                      render: (row) => (
+                        <Button variant="quiet" inRow aria-label={`Edit workflow ${row.name}`} onClick={() => setEditing({ id: row.id })}>
+                          Edit
+                        </Button>
+                      ),
+                    },
+                  ]
+                : []),
             ]}
           />
         </section>

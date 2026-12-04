@@ -114,10 +114,12 @@ def set_disabled(store: ForemanStore, person_id: str, disabled: bool) -> dict[st
     return {"person": person_payload(changed)}
 
 
-def set_administrator(store: ForemanStore, person_id: str, administrator: bool) -> dict[str, Any]:
+def set_administrator(
+    store: ForemanStore, person_id: str, administrator: bool, *, actor: str = ""
+) -> dict[str, Any]:
     person = _person_by_id(store, person_id)
     try:
-        changed = changes.set_administrator(store, person.login, administrator)
+        changed = changes.set_administrator(store, person.login, administrator, actor=actor)
     except MutationError as exc:
         raise InvalidRequestError(str(exc)) from exc
     return {"person": person_payload(changed)}

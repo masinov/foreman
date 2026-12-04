@@ -9,7 +9,7 @@ from typing import Any
 
 import logging
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from starlette.concurrency import run_in_threadpool
 
 from .. import __version__
@@ -28,6 +28,7 @@ from .assets import (
 )
 from ..domain.api_tokens import looks_like_api_token
 from .guard import SAFE_METHODS, browser_request_violation
+from ..mutations import NotAllowed
 from ..mutations.people import person_of_session
 from ..services.errors import (
     ActionFailedError,
@@ -39,6 +40,7 @@ from ..services.errors import (
 )
 from ..store import ForemanStore
 from .context import (
+    ACTING_PERSON,
     API_PREFIXES,
     TOKEN_HEADER,
     ApiContext,
@@ -289,6 +291,12 @@ def _add_access_checks(app: FastAPI, db_path: str, guard_origins: tuple[str, ...
                             _error_body(SIGN_IN_REQUIRED, "unauthorized"), status_code=401
                         )
                     request.state.person = person
+                    # The routes' services are made for this person.
+                    acting = ACTING_PERSON.set(person)
+                    try:
+                        return await call_next(request)
+                    finally:
+                        ACTING_PERSON.reset(acting)
         return await call_next(request)
 
     @app.middleware("http")
@@ -375,6 +383,10 @@ def _add_error_envelope(app: FastAPI) -> None:
     async def handle_permission(_: Request, exc: ForbiddenError) -> JSONResponse:
         return JSONResponse(_error_body(str(exc), "not_permitted"), status_code=403)
 
+    @app.exception_handler(NotAllowed)
+    async def handle_not_allowed(_: Request, exc: NotAllowed) -> JSONResponse:
+        return JSONResponse(_error_body(str(exc), "not_permitted"), status_code=403)
+
     @app.exception_handler(DashboardForbiddenError)
     async def handle_forbidden(_: Request, exc: DashboardForbiddenError) -> JSONResponse:
         return JSONResponse(_error_body(str(exc), "forbidden"), status_code=403)
@@ -386,7 +398,12 @@ def _add_routers(app: FastAPI, db_path: str, *, manager_enabled: bool) -> None:
     context = ApiContext(db_path=db_path, manager_enabled=bool(manager_enabled))
     for prefix in API_PREFIXES:
         for module in ROUTERS:
-            app.include_router(module.build_router(context), prefix=prefix)
+            app.include_router(
+                module.build_router(context),
+                prefix=prefix,
+                # Only a project's people see what is in it (ADR-0050 section 2).
+                dependencies=[Depends(context.require_visible)],
+            )
 
 
 def _add_frontend_routes(app: FastAPI, frontend_mode: str, frontend_dev_url: str | None) -> None:

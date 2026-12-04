@@ -62,6 +62,7 @@ class ProposalService(Service):
             via="dashboard",
             actor=(requested_by or "").strip() or None,
             now=self._now,
+            person=self.person,
         )
         try:
             proposal = (

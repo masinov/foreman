@@ -10,9 +10,17 @@ export const ENGINE_STATES = {
   notRunning: "not_running",
 };
 
-/** Every project, and the workspace's block when it is blocked. */
+/**
+ * Every project, the workspace's block when it is blocked, and `canHoldAll`:
+ * whether the reader may pause, stop, resume, block and unblock every project
+ * at once (an administrator's, ADR-0050).
+ */
 export function getWorkspace(client, options) {
   return client
     .get("/workspace", options)
-    .then((payload) => ({ projects: payload?.projects ?? [], block: payload?.block ?? null }));
+    .then((payload) => ({
+      projects: payload?.projects ?? [],
+      block: payload?.block ?? null,
+      canHoldAll: Boolean(payload?.can_hold_all),
+    }));
 }

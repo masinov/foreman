@@ -497,7 +497,7 @@ class MilestoneTests(WorkspaceApiCase):
 
 class WorkspaceTests(WorkspaceApiCase):
     def test_empty_workspace(self) -> None:
-        self.assertEqual(self.get("/api/v1/workspace").json(), {"projects": [], "block": None})
+        self.assertEqual(self.get("/api/v1/workspace").json(), {"projects": [], "block": None, "can_hold_all": True})
 
     def test_planned_sprints_counts_only_planned_ones(self) -> None:
         self.project("p1")

@@ -36,10 +36,48 @@ administrator is locked out.
 A person is disabled, never deleted. The last administrator who can sign in
 cannot be disabled or stop being one.
 
-An administrator does the same from the API (`GET|POST /api/v1/people`,
-`POST /api/v1/people/{id}/reset-password|disable|enable|administrator`). The
-dashboard has no page for it yet: that comes with owners and members
-(ADR-0050's build order, 2).
+An administrator does the same in the dashboard (Workspace settings, People)
+and from the API (`GET|POST /api/v1/people`,
+`POST /api/v1/people/{id}/reset-password|disable|enable|administrator`).
+
+## A project's people
+
+A person sees the projects they are in, and an administrator sees every one.
+Three roles (ADR-0050 §2):
+
+| | Member | Owner | Administrator |
+|---|---|---|---|
+| See the project, work on tasks and sprints, start and stop the engine, talk to the manager | yes | yes | every project |
+| Approve a merge, or let a task merge past a check | no (until a task names its responsible person) | yes | yes |
+| Add or remove people, change their role | no | yes | yes |
+| Change settings, roles and workflows, tokens and notification channels | no | yes | yes |
+| Change the workspace's default roles and workflows | no | no | yes |
+| Pause, Stop, Resume or Block every project at once | no | no | yes |
+| Manage accounts | no | no | yes |
+
+- **Whoever creates a project owns it.** Anyone signed in can create one in
+  the dashboard. A project made at the server's terminal (`foreman init`) is
+  the first administrator's, and the projects that existed before anyone could
+  sign in became theirs when they were added.
+- **An owner manages the project's people** in the project's settings
+  (People), by login. On the server's machine, with no sign-in:
+
+| Command | What it does |
+|---|---|
+| `foreman member list <project> [--json]` | the project's owners and members |
+| `foreman member add <project> <login> [--owner]` | adds a person, as a member unless `--owner` |
+| `foreman member role <project> <login> owner\|member` | changes what they are |
+| `foreman member remove <project> <login>` | takes them out of the project |
+
+- **A project keeps an owner.** Its only owner cannot be made a member,
+  removed, or disabled, until another person is an owner there.
+- **A project a person is not in does not exist for them:** its pages and
+  its API paths answer "not found".
+- **What is refused says who may do it,** with HTTP 403 and the code
+  `not_permitted`.
+- **Commands at the server's terminal are not checked** until the CLI signs
+  in (ADR-0050 §5): whoever can read the database's address acts as the
+  server.
 
 ## What the server keeps
 

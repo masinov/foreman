@@ -12,6 +12,7 @@ describe("route table", () => {
     ["/dashboard/projects/p1/activity", "project-activity", { projectId: "p1" }],
     ["/dashboard/projects/p1/settings", "project-settings", { projectId: "p1" }],
     ["/dashboard/projects/p1/settings/workflow", "project-settings-workflow", { projectId: "p1" }],
+    ["/dashboard/projects/p1/settings/people", "project-settings-people", { projectId: "p1" }],
     ["/dashboard/sprints/s1", "sprint", { sprintId: "s1" }],
     ["/dashboard/sprints/s1/board", "sprint-board", { sprintId: "s1" }],
     ["/dashboard/tasks/t1", "task", { taskId: "t1" }],
@@ -80,6 +81,7 @@ describe("pageKey", () => {
     expect(pageKey("project-activity", { projectId: "p" })).toBe(pageKey("project", { projectId: "p" }));
     expect(pageKey("sprint-board", { sprintId: "s" })).toBe(pageKey("sprint", { sprintId: "s" }));
     expect(pageKey("project-settings-roles", { projectId: "p" })).toBe(pageKey("project-settings", { projectId: "p" }));
+    expect(pageKey("project-settings-people", { projectId: "p" })).toBe(pageKey("project-settings", { projectId: "p" }));
     // The backlog and the settings are pages of their own, not tabs of the project.
     expect(pageKey("project-backlog", { projectId: "p" })).not.toBe(pageKey("project", { projectId: "p" }));
     expect(pageKey("project-findings", { projectId: "p" })).toBe(pageKey("project-backlog", { projectId: "p" }));

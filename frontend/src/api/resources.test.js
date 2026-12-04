@@ -49,7 +49,7 @@ describe("resource modules", () => {
 
   it("read the workspace, needs you and milestones", async () => {
     const fetchImpl = createFakeFetch({
-      "GET /api/v1/workspace": { projects: [{ id: "p" }] },
+      "GET /api/v1/workspace": { projects: [{ id: "p" }], can_hold_all: true },
       "GET /api/v1/needs-you?limit=5&offset=0": { items: [{ task_id: "t" }], total: 9 },
       "GET /api/v1/projects/p%201/needs-you?limit=5": { items: [], total: 0 },
       "GET /api/v1/projects/p/milestones?kind=engine_started&kind=engine_stopped&kind=engine_paused&kind=engine_resumed&kind=engine_lost&limit=25&offset=25": {
@@ -59,7 +59,7 @@ describe("resource modules", () => {
       "GET /api/v1/milestones?limit=10": { milestones: [], total: 0 },
     });
     const client = testClient(fetchImpl);
-    expect(await getWorkspace(client)).toEqual({ projects: [{ id: "p" }], block: null });
+    expect(await getWorkspace(client)).toEqual({ projects: [{ id: "p" }], block: null, canHoldAll: true });
     expect(await listNeedsYou(client, { limit: 5, offset: 0 })).toEqual({ items: [{ task_id: "t" }], total: 9 });
     expect(await listNeedsYou(client, { projectId: "p 1", limit: 5 })).toEqual({ items: [], total: 0 });
     const engine = MILESTONE_FILTERS.find((filter) => filter.key === "worker").kinds;

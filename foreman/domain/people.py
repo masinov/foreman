@@ -100,6 +100,34 @@ class PasswordLink:
     used_at: str | None = None
 
 
+#: What a person is in a project (ADR-0050 section 2).
+PROJECT_ROLES: tuple[str, ...] = ("owner", "member")
+
+
+@dataclass(slots=True)
+class ProjectMember:
+    """A person of a project, as its owner or its member (ADR-0050 section 2)."""
+
+    project_id: str
+    person_id: str
+    role: str = "member"
+    added_by: str = ""
+    added_at: str = field(default_factory=utc_now_text)
+
+    @property
+    def is_owner(self) -> bool:
+        return self.role == "owner"
+
+
+def clean_project_role(role: str) -> str:
+    """Return ``role`` when it names one of a project's two roles."""
+
+    cleaned = (role or "").strip().lower()
+    if cleaned not in PROJECT_ROLES:
+        raise PeopleError("A person is a project's owner or its member.")
+    return cleaned
+
+
 def clean_login(login: str) -> str:
     """Return ``login`` as it is stored: lower case, checked."""
 

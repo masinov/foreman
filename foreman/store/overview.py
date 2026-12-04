@@ -533,10 +533,14 @@ class OverviewStore(StoreBase):
         kinds: Sequence[str] | None = None,
         limit: int = 50,
         offset: int = 0,
+        among: Sequence[str] | None = None,
     ) -> tuple[list[MilestoneRow], int]:
-        """Return one page of milestones, newest first, and how many match in all."""
+        """Return one page of milestones, newest first, and how many match in all.
 
-        where, params = self._milestone_filter(project_id, kinds)
+        ``among`` keeps the milestones of those projects only; ``None`` is every project.
+        """
+
+        where, params = self._milestone_filter(project_id, kinds, among)
         total = int(
             self._connection.execute(
                 f"WITH m AS ({_milestones_sql()}) SELECT COUNT(*) AS n FROM m {where}",
@@ -577,10 +581,15 @@ class OverviewStore(StoreBase):
 
     @staticmethod
     def _milestone_filter(
-        project_id: str | None, kinds: Sequence[str] | None
+        project_id: str | None,
+        kinds: Sequence[str] | None,
+        among: Sequence[str] | None = None,
     ) -> tuple[str, tuple[Any, ...]]:
         filters: list[str] = []
         params: list[Any] = []
+        if among is not None:
+            filters.append("m.project_id = ANY(%s)")
+            params.append(list(among))
         if project_id is not None:
             filters.append("m.project_id = %s")
             params.append(project_id)

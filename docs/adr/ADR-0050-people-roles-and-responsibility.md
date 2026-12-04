@@ -2,9 +2,10 @@
 
 - **Status:** accepted (2026-12-04). The owner accepted the roles, what each
   may do and who is responsible for a task on 2026-12-04
-  (`docs/directions/the-manager-and-people.md`). Two points are Claude's and
-  the owner has not been asked to rule on them: §3's existing records and §5's
-  single machine. They are marked.
+  (`docs/directions/the-manager-and-people.md`). Some points are Claude's and
+  the owner has not been asked to rule on them: §3's existing records, §5's
+  single machine and loopback cookie, and the list at the end of §2. They are
+  marked.
 - **Date:** 2026-12-04
 - **Direction:** `docs/directions/the-manager-and-people.md`,
   `docs/directions/central-server-and-workers.md`
@@ -79,6 +80,25 @@ What each may do:
   people.
 - **There are no other roles,** no groups inside a project, and no setting
   that changes the table, until a need is shown.
+
+Found building slice 2 (Claude's, 2026-12-04; the owner has not been asked to
+rule on them):
+
+- **A path about a project its reader is not in answers "not found",** the
+  same as for a record that does not exist, so it says nothing about the
+  project.
+- **Tokens, notification channels and a project's own roles and workflows
+  are settings,** an owner's to change. Pause, Stop, Resume and Block of
+  every project at once, and the workspace's default roles and workflows,
+  are an administrator's.
+- **Until a task names its responsible person (build order, 5), only an owner
+  or an administrator approves a merge.** A task that names nobody is its
+  owners' (§3), and no task names anyone yet. Letting a task merge past a
+  check (a waiver) is an owner's for good.
+- **A project made at the server's terminal is the first administrator's,**
+  until the CLI signs in (§5): `foreman init` has no person to make its owner.
+- **A person who is a project's only owner cannot be disabled** until another
+  is made an owner there.
 
 ### 3. Who is responsible for a task
 

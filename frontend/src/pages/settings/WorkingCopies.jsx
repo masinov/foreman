@@ -12,6 +12,7 @@ import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
 import { humanize, plural } from "../../ui/format";
 import { useNotice } from "../../ui/Toast";
+import { useCanChangeProject } from "./useCanChangeProject";
 
 // A task that is finished one way or another no longer needs its copy.
 const FINISHED = new Set(["done", "cancelled", "declined"]);
@@ -50,6 +51,8 @@ export function WorkingCopies({ projectId }) {
     listWorkingCopies(apiClient, projectId, options),
   );
   const [busy, setBusy] = useState(false);
+  // Removing copies is one of the project's settings: not offered to a member.
+  const canChange = useCanChangeProject(projectId);
   const [notice, setNotice] = useNotice();
 
   async function removeUnused() {
@@ -89,6 +92,7 @@ export function WorkingCopies({ projectId }) {
             : null
         }
         actions={
+          !canChange ? null : (
           <Button
             disabled={busy || !data || unusedCount === 0}
             title={data && unusedCount === 0 ? "Every working copy is in use." : undefined}
@@ -96,6 +100,7 @@ export function WorkingCopies({ projectId }) {
           >
             {busy ? "Removing…" : "Remove unused"}
           </Button>
+          )
         }
       />
       {list.error ? (

@@ -22,7 +22,9 @@ from ..domain.models import (
     Sprint,
     Task,
 )
+from ..domain.people import Person
 from ..mutations import Mutations
+from ..mutations import authority
 from ..mutations.gates import current_gate_version
 from ..mutations.questions import pending_question
 from ..store import ForemanStore
@@ -34,8 +36,23 @@ from .errors import NotFoundError
 DASHBOARD_REQUESTER = "dashboard"
 
 
+def visible_projects(store: ForemanStore, person: Person | None) -> list[Project]:
+    """The projects ``person`` may see (ADR-0050 section 2); every one when nobody is named."""
+
+    projects = store.list_projects()
+    if person is None or person.is_administrator:
+        return projects
+    mine = store.project_roles_of(person.id)
+    return [project for project in projects if project.id in mine]
+
+
 class Service:
     """What every service shares: the store, the clock, and finding a record or refusing."""
+
+    #: The signed-in person a request or a command is made by, set by
+    #: ``Services``. ``None`` is the server's own terminal and its tests: every
+    #: project is seen and nothing is refused (ADR-0050 section 5).
+    person: Person | None = None
 
     def __init__(
         self,
@@ -45,6 +62,18 @@ class Service:
     ) -> None:
         self.store = store
         self._now = now_factory or (lambda: datetime.now(timezone.utc))
+
+    def _visible_projects(self) -> list[Project]:
+        """The projects the person may see: theirs, or every one for an administrator."""
+
+        return visible_projects(self.store, self.person)
+
+    def _role_in(self, project_id: str) -> str | None:
+        """What the person is in a project, for a payload: ``None`` when nobody is signed in."""
+
+        if self.person is None:
+            return None
+        return authority.role_in(self.store, self.person, project_id)
 
     def _require_sprint(self, sprint_id: str) -> Sprint:
         """Return a sprint; the backlog is not one (ADR-0021) and is not found."""
@@ -87,7 +116,9 @@ class Service:
         """
 
         actor = (requested_by or "").strip() or None
-        return Mutations(self.store, via="dashboard", actor=actor, now=self._now)
+        return Mutations(
+            self.store, via="dashboard", actor=actor, now=self._now, person=self.person
+        )
 
     def _gate_steps(self, project: Project | None) -> WorkflowGateSteps:
         """Resolve the human-gate steps of a project's workflow."""

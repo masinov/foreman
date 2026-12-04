@@ -8,6 +8,7 @@ import { Mono } from "../../ui/Mono";
 import { Tabs } from "../../ui/Tabs";
 import { ConfirmDialog } from "../workspaceSettings/ConfirmDialog";
 import { GeneralTab } from "./GeneralTab";
+import { PeopleTab } from "./PeopleTab";
 import { RolesTab } from "./RolesTab";
 import { WorkflowTab } from "./WorkflowTab";
 
@@ -16,7 +17,7 @@ import "../../styles/settings.css";
 
 /**
  * Project settings is a page of its own, not a tab of the project: a title,
- * its two tabs, and nothing of the project page's head (no engine row, no
+ * its tabs, and nothing of the project page's head (no engine row, no
  * Needs you). The engine and manager are in the top bar.
  */
 function SettingsLayout({ projectId, onBeforeNavigate = null, children }) {
@@ -53,6 +54,7 @@ function SettingsLayout({ projectId, onBeforeNavigate = null, children }) {
           { href: paths.projectSettings(projectId), label: "General" },
           { href: paths.projectSettingsWorkflow(projectId), label: "Workflow" },
           { href: paths.projectSettingsRoles(projectId), label: "Roles" },
+          { href: paths.projectSettingsPeople(projectId), label: "People" },
         ]}
       />
       <div className="settings-page__tab">{children}</div>
@@ -65,10 +67,11 @@ const TABS = {
   "project-settings": GeneralTab,
   "project-settings-workflow": WorkflowTab,
   "project-settings-roles": RolesTab,
+  "project-settings-people": PeopleTab,
 };
 
 /**
- * /dashboard/projects/{id}/settings and its /workflow and /roles: one page.
+ * /dashboard/projects/{id}/settings and its /workflow, /roles and /people: one page.
  * The head and the tab bar stay as they are when the tab changes.
  */
 export function ProjectSettingsPage({ params, routeName }) {

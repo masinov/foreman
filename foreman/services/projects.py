@@ -87,7 +87,7 @@ class ProjectService(Service):
         # landing page resolves each distinct workflow once rather than once
         # per project.
         gates_by_workflow: dict[str, WorkflowGateSteps] = {}
-        for project in self.store.list_projects():
+        for project in self._visible_projects():
             active_sprint = self.store.get_active_sprint(project.id)
             engine = describe_engine(self.store, project.id, now=self._now())
             if project.id not in gates_by_workflow:
@@ -97,6 +97,7 @@ class ProjectService(Service):
                     "id": project.id,
                     "name": project.name,
                     "workflow_id": project.workflow_id,
+                    "your_role": self._role_in(project.id),
                     "status": self.get_project_status(project.id),
                     "agent_running": engine.resident,
                     "engine": serialize_engine_state(engine),
@@ -127,6 +128,7 @@ class ProjectService(Service):
         return {
             "id": project.id,
             "name": project.name,
+            "your_role": self._role_in(project.id),
             "workflow_id": project.workflow_id,
             "default_branch": project.default_branch,
             "repo_path": project.repo_path,
@@ -225,6 +227,7 @@ class ProjectService(Service):
             "name": project.name,
             "repo_path": project.repo_path,
             "workflow_id": project.workflow_id,
+            "your_role": self._role_in(project.id),
             "status": "idle",
         }
 

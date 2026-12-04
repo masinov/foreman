@@ -34,6 +34,7 @@ from ..definitions.gate_steps import HUMAN_GATE_ROLE
 from ..definitions.layers import project_definitions
 from ..domain.errors import ForemanError
 from ..domain.models import PROPOSAL_STATES, Project, Proposal
+from ..domain.people import Person
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_documents
 from ..mutations import MutationError, Mutations
 from ..mutations.gates import gate_version_now
@@ -665,10 +666,14 @@ class Proposals:
         via: str,
         actor: str | None = None,
         now: Callable[[], datetime] | None = None,
+        person: Person | None = None,
     ) -> None:
         self.store = store
         self.via = via
         self.actor = actor
+        #: The signed-in person confirming: a proposal changes only what they
+        #: may change themselves (ADR-0050 section 4).
+        self.person = person
         self._now = now or (lambda: datetime.now(timezone.utc))
 
     def create(
@@ -816,6 +821,7 @@ class Proposals:
             now=self._now,
             proposal_id=proposal.id,
             defer_side_effects=True,
+            person=self.person,
         )
 
 

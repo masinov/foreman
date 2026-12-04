@@ -12,6 +12,7 @@ import { PathGroups, ProjectLabels } from "./RoutingVocabulary";
 import { ReadOnlyRow, SettingRow, SettingsSection } from "./SettingRow";
 import { changedKeys, changesOf, sourceOf, toDraft } from "./settingsForm";
 import { WorkingCopies } from "./WorkingCopies";
+import { OWNERS_ONLY, useCanChangeProject } from "./useCanChangeProject";
 import { DECIDERS, machineRows, NOTE_CHOICES, NOTIFICATIONS, ON_OFF_CHOICES } from "./settingsWords";
 
 function Choice({ options, value, onChange, ...controlProps }) {
@@ -58,8 +59,11 @@ function MachineValue({ value, empty }) {
  * The form. `initial` is what was read; the draft is what is typed. Save sends
  * only the settings that changed; a refusal from the API is shown beside the
  * setting it names, and what could not be tied to one shows beside Save.
+ *
+ * `readOnly` is for a member of the project, who reads its settings and
+ * changes none (ADR-0050): every control is off and there is no Save.
  */
-function GeneralForm({ projectId, settings, onSaved, onDirtyChange }) {
+function GeneralForm({ projectId, settings, onSaved, onDirtyChange, readOnly = false }) {
   const client = useApiClient();
   // The page reads its data again whenever the project changes (app/useLiveData).
   // The draft starts over only when the values read are different, never
@@ -154,6 +158,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange }) {
 
   async function save(event) {
     event.preventDefault();
+    if (readOnly) return;
     if (conflicts.size > 0) {
       const names = [...conflicts].join(", ");
       setConflicts(new Set());
@@ -225,7 +230,9 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange }) {
 
   return (
     <div className="settings">
+      {readOnly ? <p className="notice">{OWNERS_ONLY}</p> : null}
       <form className="settings" onSubmit={save} onReset={(event) => { event.preventDefault(); discard(); }} noValidate>
+        <fieldset className="settings settings__fields" disabled={readOnly}>
         <SettingsSection
           id="settings-who"
         title="Who decides"
@@ -344,7 +351,9 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange }) {
           "Foreman writes docs/STATUS.md and docs/sprints/current.md from its database when a sprint starts and when it finishes, with the finished sprint's copy in docs/sprints/archive/ and a copy of the backlog in docs/sprints/backlog.md",
         )}
       </SettingsSection>
+        </fieldset>
 
+      {readOnly ? null : (
       <div className="settings__actions">
         <Button type="submit" variant="default" disabled={!dirty || saving}>
           {saving ? "Saving…" : "Save changes"}
@@ -358,6 +367,7 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange }) {
           </span>
         ) : null}
       </div>
+      )}
       </form>
 
       <WorkingCopies projectId={projectId} />
@@ -366,9 +376,11 @@ function GeneralForm({ projectId, settings, onSaved, onDirtyChange }) {
         id="settings-machine"
         title="This machine"
         note={
-          <>
-            <Mono>foreman config {projectId} --set key=value</Mono>
-          </>
+          readOnly ? null : (
+            <>
+              <Mono>foreman config {projectId} --set key=value</Mono>
+            </>
+          )
         }
       >
         {machine.map((entry) => (
@@ -386,6 +398,7 @@ export function GeneralTab({ projectId, onDirtyChange }) {
   const settings = useResource(["project-settings", projectId], (client, options) =>
     getProjectSettings(client, projectId, options),
   );
+  const canChange = useCanChangeProject(projectId);
   if (settings.error && !settings.data) {
     return (
       <p className="notice notice--error" role="alert">
@@ -394,5 +407,5 @@ export function GeneralTab({ projectId, onDirtyChange }) {
     );
   }
   if (!settings.data) return <p className="notice">Loading settings…</p>;
-  return <GeneralForm projectId={projectId} settings={settings.data} onSaved={settings.reload} onDirtyChange={onDirtyChange} />;
+  return <GeneralForm projectId={projectId} settings={settings.data} onSaved={settings.reload} onDirtyChange={onDirtyChange} readOnly={!canChange} />;
 }

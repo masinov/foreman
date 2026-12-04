@@ -314,3 +314,12 @@ class PersonCreate(_Body):
 
 class AdministratorSet(_Body):
     is_administrator: bool = False
+
+
+class MemberAdd(_Body):
+    login: str
+    role: str = "member"
+
+
+class MemberRole(_Body):
+    role: str

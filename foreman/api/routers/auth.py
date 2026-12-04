@@ -10,7 +10,15 @@ from fastapi.responses import JSONResponse
 from ...mutations import people as changes
 from ...services import people
 from ..context import ApiContext
-from ..schemas import AdministratorSet, PasswordSet, PersonCreate, SignIn, body_as
+from ..schemas import (
+    AdministratorSet,
+    MemberAdd,
+    MemberRole,
+    PasswordSet,
+    PersonCreate,
+    SignIn,
+    body_as,
+)
 from ..sessions import (
     clear_session_cookie,
     presented_session,
@@ -107,9 +115,36 @@ def build_router(ctx: ApiContext) -> APIRouter:
         request: Request,
         body: AdministratorSet = Depends(body_as(AdministratorSet)),
     ) -> dict[str, Any]:
-        people.require_administrator(signed_in_person(request))
+        actor = signed_in_person(request)
+        people.require_administrator(actor)
         return with_store(
-            lambda store: people.set_administrator(store, person_id, body.is_administrator)
+            lambda store: people.set_administrator(
+                store, person_id, body.is_administrator, actor=people.actor_of(actor)
+            )
         )
+
+    @router.get("/projects/{project_id}/members")
+    def list_members(project_id: str) -> dict[str, Any]:
+        return ctx.with_api(lambda api: api.members.list_members(project_id))
+
+    @router.post("/projects/{project_id}/members")
+    def add_member(
+        project_id: str, body: MemberAdd = Depends(body_as(MemberAdd))
+    ) -> dict[str, Any]:
+        return ctx.with_api(
+            lambda api: api.members.add_member(project_id, login=body.login, role=body.role)
+        )
+
+    @router.patch("/projects/{project_id}/members/{person_id}")
+    def set_member_role(
+        project_id: str, person_id: str, body: MemberRole = Depends(body_as(MemberRole))
+    ) -> dict[str, Any]:
+        return ctx.with_api(
+            lambda api: api.members.set_role(project_id, person_id, role=body.role)
+        )
+
+    @router.delete("/projects/{project_id}/members/{person_id}")
+    def remove_member(project_id: str, person_id: str) -> dict[str, Any]:
+        return ctx.with_api(lambda api: api.members.remove_member(project_id, person_id))
 
     return router

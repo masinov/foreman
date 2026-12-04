@@ -14,6 +14,7 @@ One service per area, each in its own module:
 - ``backlog``: the backlog's reads and actions (ADR-0021),
 - ``findings``: findings, their worked-out state and a person's decisions (ADR-0045),
 - ``intake``: work filed by another system (ADR-0013),
+- ``members``: a project's owners and members (ADR-0050 section 2),
 - ``proposals``: the manager's proposals (ADR-0022),
 - ``decision_gates``: questions raised for a person,
 - ``worktrees``: a project's task worktrees,
@@ -33,14 +34,17 @@ from collections.abc import Callable
 from datetime import datetime
 
 from ..engine.control import ServeSpawner
+from ..domain.people import Person
 from ..store import ForemanStore
 from .backlog import BacklogService
+from .base import Service
 from .decision_gates import DecisionGateService
 from .definitions import DefinitionService
 from .engine import EngineService
 from .findings import FindingService
 from .holds import HoldService
 from .intake import IntakeService
+from .members import MemberService
 from .outcomes import OutcomeService
 from .projects import ProjectService
 from .reports import ReportService
@@ -62,8 +66,10 @@ class Services:
         *,
         now_factory: Callable[[], datetime] | None = None,
         serve_spawner: ServeSpawner | None = None,
+        person: Person | None = None,
     ) -> None:
         self.store = store
+        self.person = person
         clock = {"now_factory": now_factory}
         self.definitions = DefinitionService(store, **clock)
         self.projects = ProjectService(store, definitions=self.definitions, **clock)
@@ -80,3 +86,7 @@ class Services:
         self.holds = HoldService(store, **clock)
         self.outcomes = OutcomeService(store, **clock)
         self.reports = ReportService(store, **clock)
+        self.members = MemberService(store, **clock)
+        for service in vars(self).values():
+            if isinstance(service, Service):
+                service.person = person

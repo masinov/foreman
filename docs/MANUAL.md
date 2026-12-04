@@ -640,7 +640,7 @@ Every read command takes `--json` and prints one JSON document instead of
 text: `projects`, `project`, `status`, `board`, `cost`, `outcomes`,
 `history`, `transcript`, `sprint list`, `task list`, `task show`,
 `backlog list`, `proposal list`, `proposal show`, `worktree list`,
-`token list`, `user list`, `notify list`, `notify deliveries`, `engine status`,
+`token list`, `user list`, `member list`, `notify list`, `notify deliveries`, `engine status`,
 `roles`,
 `workflows`, `role list`, `role show`, `workflow list`, `workflow show` and
 `db version`. The text and the document come from the same read, the one
@@ -699,6 +699,10 @@ foreman user reset <login>                                 # end their sessions,
 foreman user disable <login>                               # no sign-in; records keep the name
 foreman user enable <login>
 foreman user administrator <login> [--remove]
+foreman member list <project>                              # a project's owners and members
+foreman member add <project> <login> [--owner]             # a member unless --owner
+foreman member role <project> <login> owner|member
+foreman member remove <project> <login>                    # the only owner stays
 ```
 
 These run on the server's machine and need no sign-in
