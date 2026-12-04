@@ -15,12 +15,12 @@ from ..definitions.workflows import WorkflowLoadError
 from ..domain.models import Event, Project, Sprint, Task
 from ..domain.settings import DATABASE_ENV, DATABASE_URL_ENV
 from ..manager.proposals import manager_session
-from ..mutations import Mutations
+from ..mutations import THE_FILER, MutationError, Mutations
 from ..repo.scaffold import (
     DEFAULT_CONTEXT_DIR,
     DEFAULT_DB_FILENAME,
 )
-from ..services.actors import show_actors
+from ..services.actors import named_person, show_actors
 from ..services.errors import InvalidRequestError, NotFoundError
 from ..store import ForemanStore, database_location, redact_text
 
@@ -603,3 +603,38 @@ def read_or_print(
         except (NotFoundError, InvalidRequestError) as exc:
             print(str(exc), file=sys.stderr)
             return None
+
+
+def add_responsible_options(parser: argparse.ArgumentParser) -> None:
+    """``--responsible`` and ``--no-responsible`` of a command that makes a task."""
+
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--responsible",
+        metavar="LOGIN",
+        help="The person responsible for it. Defaults to you, when you are signed in "
+        "(`foreman login`).",
+    )
+    group.add_argument(
+        "--no-responsible",
+        action="store_true",
+        help="Name nobody: it is the project's owners'.",
+    )
+
+
+def responsible_from_args(store: ForemanStore, args: argparse.Namespace) -> object:
+    """Who the command names as responsible: a person's id, nobody, or the filer."""
+
+    if getattr(args, "no_responsible", False):
+        return None
+    login = getattr(args, "responsible", None)
+    return person_named(store, login) if login else THE_FILER
+
+
+def person_named(store: ForemanStore, login: str) -> str:
+    """The id of the person with this login (or id); refused when there is none."""
+
+    try:
+        return str(named_person(store, login))
+    except InvalidRequestError as exc:
+        raise MutationError(str(exc)) from exc

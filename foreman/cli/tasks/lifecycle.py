@@ -15,6 +15,7 @@ from ...store import ForemanStore, redacted_address
 from ..common import (
     format_step_visits,
     cli_mutations,
+    person_named,
     print_lines,
     resolve_db_path_or_print,
     resolve_task_or_print,
@@ -281,6 +282,36 @@ def handle_task_reopen(args: argparse.Namespace) -> int:
         f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"Status: {task.status}",
+    )
+    return 0
+
+
+def handle_task_responsible(args: argparse.Namespace) -> int:
+    """Handle ``foreman task responsible``."""
+
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        task = resolve_task_or_print(store, args.task_id)
+        if task is None:
+            return 1
+        named = None if args.nobody else person_named(store, args.login)
+        try:
+            changed = cli_mutations(store).set_responsible(task, named)
+        except MutationError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        person = store.get_person(changed.responsible_id) if changed.responsible_id else None
+        db_path = store.db_path
+
+    print_lines(
+        "Responsible person set",
+        f"Database: {redacted_address(str(db_path))}",
+        f"Task: {task.id} | {task.title}",
+        f"Responsible: {person.login if person is not None else 'nobody (the owners)'}",
     )
     return 0
 

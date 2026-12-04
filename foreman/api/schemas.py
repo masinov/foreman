@@ -20,6 +20,7 @@ from typing import Any, TypeVar
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
+from ..mutations import THE_FILER
 from ..services.errors import InvalidRequestError
 from .context import read_json_body
 
@@ -56,6 +57,9 @@ class TaskCreate(_Body):
     #: Labels the project names (its `labels` setting).
     labels: list[str] | None = None
     depends_on: list[str] | None = None
+    #: The responsible person, by id or login; null names nobody (the
+    #: project's owners). Left out, it is the person filing.
+    responsible: str | None = None
 
 
 class RequestedBy(_Body):
@@ -97,6 +101,8 @@ class BacklogFile(_Body):
     #: File it already accepted: the person filing it is the one deciding.
     accept: bool = False
     requested_by: str | None = None
+    #: As ``TaskCreate.responsible``.
+    responsible: str | None = None
 
 
 class TaskDecline(_Body):
@@ -288,6 +294,20 @@ def body_as(model: type[_M]):
 class TokenCreate(_Body):
     name: str = ""
     scopes: list[str] | None = None
+    #: The person its filed work is the responsibility of, by id or login.
+    responsible: str | None = None
+
+
+class TaskResponsible(_Body):
+    """Who is responsible for a task: a person by id or login, or null for nobody."""
+
+    responsible: str | None = None
+
+
+def responsible_in(body: _Body) -> object:
+    """What a body says about the responsible person: left out, it is the filer."""
+
+    return body.responsible if "responsible" in body.model_fields_set else THE_FILER  # type: ignore[attr-defined]
 
 
 class ChannelCreate(_Body):

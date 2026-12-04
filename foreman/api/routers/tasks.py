@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskDenial, TaskUnblock, body_as
+from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskDenial, TaskResponsible, TaskUnblock, body_as
 from ...services.task_reads import TaskReads
 from ...services.task_models import FileDiff, RunOutput, TaskDocument, TaskDocumentChange, TaskChanges, TaskChecks, TaskRuns
 from ..context import (
@@ -122,6 +122,16 @@ def build_router(ctx: ApiContext) -> APIRouter:
     ) -> dict[str, Any]:
         return with_api(
             lambda api: api.tasks.create_human_message(task_id, text=body.text)
+        )
+
+    @router.put("/tasks/{task_id}/responsible")
+    def set_task_responsible(
+        task_id: str, body: TaskResponsible = Depends(body_as(TaskResponsible))
+    ) -> dict[str, Any]:
+        """Name the task's responsible person, or nobody: the project's owners."""
+
+        return with_api(
+            lambda api: api.tasks.set_responsible(task_id, responsible=body.responsible)
         )
 
     @router.post("/tasks/{task_id}/steer")

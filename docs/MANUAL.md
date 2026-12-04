@@ -703,6 +703,7 @@ foreman member list <project>                              # a project's owners 
 foreman member add <project> <login> [--owner]             # a member unless --owner
 foreman member role <project> <login> owner|member
 foreman member remove <project> <login>                    # the only owner stays
+foreman task responsible <task> <login>|--nobody           # who is responsible; nobody is the owners
 foreman login [--server URL] [--name NAME]                 # sign the command line in: approve a code in the browser
 foreman whoami
 foreman logout
@@ -718,6 +719,7 @@ as the server (`docs/guide/signing-in.md`).
 ```bash
 foreman token create <project-id> --name NAME   # print the secret once
 foreman token create <project-id> --name NAME --scope intake
+foreman token create <project-id> --name NAME --responsible LOGIN   # what it files is that person's
 foreman token list <project-id>                 # id, name, scopes, last use
 foreman token revoke <project-id> <token-id>    # stop it authenticating
 ```

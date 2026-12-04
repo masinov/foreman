@@ -15,6 +15,7 @@ from ..domain.models import Event, Run, Task
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_entry
 from ..engine.control import describe_engine
 from ..store import redacted_address
+from .actors import PeopleShown
 from .base import Service
 from .errors import InvalidRequestError, NotFoundError
 from .findings import findings_of_tasks
@@ -286,6 +287,7 @@ class ReportService(Service):
                 "status": task.status,
                 "task_type": task.task_type,
                 "created_by": task.created_by,
+                "responsible": PeopleShown(self.store).of(task.responsible_id),
                 "branch_name": task.branch_name,
                 "worktree_path": task.worktree_path,
                 "assigned_role": task.assigned_role,

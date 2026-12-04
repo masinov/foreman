@@ -30,6 +30,7 @@ from ..domain.actors import person_actor
 from ..domain.people import Person
 from ..mutations import authority
 from ..store import ForemanStore, database_display
+from .actors import PeopleShown, named_person
 from .base import visible_projects
 from .errors import InvalidRequestError, NotFoundError
 
@@ -67,7 +68,9 @@ def describe_runner_backends(store: ForemanStore) -> dict[str, Any]:
 # ── API tokens ───────────────────────────────────────────────────────────
 
 
-def _token_payload(token: ApiToken, project_names: dict[str, str]) -> dict[str, Any]:
+def _token_payload(
+    token: ApiToken, project_names: dict[str, str], people: PeopleShown | None = None
+) -> dict[str, Any]:
     return {
         "id": token.id,
         "project_id": token.project_id,
@@ -75,6 +78,8 @@ def _token_payload(token: ApiToken, project_names: dict[str, str]) -> dict[str, 
         "name": token.name,
         "scopes": list(token.scopes),
         "created_by": token.created_by,
+        # Whose the work it files is, or nothing: the project's owners.
+        "responsible": people.of(token.responsible_id) if people is not None else None,
         "created_at": token.created_at,
         "last_used_at": token.last_used_at,
         "revoked_at": token.revoked_at,
@@ -90,7 +95,9 @@ def list_tokens(store: ForemanStore, person: Person | None = None) -> dict[str, 
     tokens = [token for project in projects for token in store.list_api_tokens(project.id)]
     tokens.sort(key=lambda token: (token.created_at, token.id), reverse=True)
     return {
-        "tokens": [_token_payload(token, names) for token in tokens],
+        "tokens": [_token_payload(token, names, PeopleShown(store)) for token in tokens]
+        if tokens
+        else [],
         "scopes": sorted(API_TOKEN_SCOPES),
     }
 
@@ -102,8 +109,12 @@ def create_token(
     name: str,
     scopes: list[str] | None,
     person: Person | None = None,
+    responsible: str | None = None,
 ) -> dict[str, Any]:
     """Mint a token. The payload's ``secret`` is the only time it is ever shown.
+
+    ``responsible`` names (by id or login) the person its filed work is the
+    responsibility of; without one it is the owners' (ADR-0050 section 3).
 
     Tokens are a project's settings: an owner's to change (ADR-0050 section 2).
     """
@@ -116,16 +127,27 @@ def create_token(
         raise InvalidRequestError("A token needs a name.", field="name")
     if scopes is not None and len(scopes) == 0:
         raise InvalidRequestError("Choose at least one scope for the token.", field="scopes")
+    named = named_person(store, responsible)
+    if named is not None and authority.person_of_project(store, str(named), project.id) is None:
+        raise InvalidRequestError(
+            "The responsible person must be an owner or a member of the project "
+            "who can sign in.",
+            field="responsible",
+        )
     try:
         token, secret = store.create_api_token(
             project_id=project.id,
             name=name,
             scopes=scopes,
             created_by=person_actor(person.id) if person is not None else CREATED_BY,
+            responsible_id=str(named) if named is not None else None,
         )
     except (ApiTokenError, ValueError) as exc:
         raise InvalidRequestError(str(exc), field="name" if "name" in str(exc) else "scopes") from exc
-    return {**_token_payload(token, {project.id: project.name}), "secret": secret}
+    return {
+        **_token_payload(token, {project.id: project.name}, PeopleShown(store)),
+        "secret": secret,
+    }
 
 
 def revoke_token(

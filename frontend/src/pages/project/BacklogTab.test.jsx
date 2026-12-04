@@ -54,6 +54,16 @@ describe("the backlog tab", () => {
     for (const row of rows) expect(within(row).getByRole("button", { name: /^Decline / })).toBeInTheDocument();
   });
 
+  it("names the responsible person beside who filed a task, when there is one", async () => {
+    const named = backlogTask("task-named", "Name the runner in the log", "accepted", {
+      responsible: { id: "person-ana", login: "ana", name: "Ana Example" },
+    });
+    await renderBacklog(backlogRoutes([named, ACCEPTED[2]]));
+    const rows = within(backlogSection()).getAllByRole("row").slice(1);
+    expect(within(rows[0]).getByText(/9 Nov · responsible: Ana Example/)).toBeInTheDocument();
+    expect(rows[1]).not.toHaveTextContent("responsible");
+  });
+
   it("lists requests apart where Foreman starts backlog work, and says how many it has started", async () => {
     await renderBacklog(backlogRoutes([FILED, ...ACCEPTED], STARTS));
     const requests = requestsSection();

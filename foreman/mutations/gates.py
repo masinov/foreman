@@ -367,10 +367,17 @@ class GateMutations(MutationBase):
         gate_step = stop.workflow.get_step(stop.paused_step)
         if outcome == "approve" and gate_step is not None and gate_step.policy == "merge_approval":
             # A person approves the merge of a task they are responsible for,
-            # and an owner anyone's (ADR-0050 section 2). No task names its
-            # responsible person yet, and a task that names nobody is its
-            # owners' (section 3).
-            self._require(task.project_id, authority.OWNER, to="approve a task's merge")
+            # and an owner anyone's (ADR-0050 section 2). A task that names
+            # nobody is its owners' (section 3). Read again: the task in hand
+            # may be older than a change of its responsible person.
+            current = self.store.get_task(task.id) or task
+            own = self.person is not None and current.responsible_id == self.person.id
+            if not own:
+                self._require(
+                    task.project_id,
+                    authority.OWNER,
+                    to="approve the merge of a task that is not yours",
+                )
         return stop
 
     def decide_gate(

@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 
 import { createToken, getSession, listTokens, revokeToken } from "../../api/access";
 import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
-import { canChangeProject } from "../../api/people";
+import { canChangeProject, listMembers } from "../../api/people";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { Button } from "../../ui/Button";
@@ -19,7 +19,16 @@ import { ProjectSelect } from "./ProjectSelect";
 
 function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
   const client = useApiClient();
+  const responsibleId = useId();
   const [projectId, setProjectId] = useState("");
+  // The person the work this token files is the responsibility of; "" is the project's owners.
+  const [responsible, setResponsible] = useState("");
+  const people = useResource(
+    ["project-members", projectId],
+    (apiClient, options) => listMembers(apiClient, projectId, options),
+    { enabled: open && Boolean(projectId) },
+  );
+  const members = (people.data?.members ?? []).filter((member) => !member.disabled);
   const [name, setName] = useState("");
   const [chosen, setChosen] = useState([]);
   const [nameError, setNameError] = useState(null);
@@ -29,6 +38,7 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
   useEffect(() => {
     if (!open) return;
     setProjectId(projects[0]?.id ?? "");
+    setResponsible("");
     setName("");
     setChosen(scopes.includes("intake") ? ["intake"] : scopes.slice(0, 1));
     setNameError(null);
@@ -69,7 +79,9 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
     setSaving(true);
     setError(null);
     try {
-      onCreated(await createToken(client, targetProject, { name: name.trim(), scopes: chosen }));
+      // Only a person of the project the token is for: the list may still be another project's.
+      const named = members.some((member) => member.person_id === responsible) ? responsible : "";
+      onCreated(await createToken(client, targetProject, { name: name.trim(), scopes: chosen, responsible: named }));
     } catch (caught) {
       if (caught.field === "name") setNameError(errorSentence(caught));
       else setError(errorSentence(caught));
@@ -90,8 +102,36 @@ function NewTokenDialog({ open, projects, scopes, onClose, onCreated }) {
         {projects.length === 0 ? (
           <p className="notice">There are no projects yet. A token belongs to a project.</p>
         ) : (
-          <ProjectSelect projects={projects} value={projectId} onChange={setProjectId} />
+          <ProjectSelect
+            projects={projects}
+            value={projectId}
+            onChange={(id) => {
+              setProjectId(id);
+              setResponsible("");
+            }}
+          />
         )}
+        {projectId ? (
+          <div className="field">
+            <label className="field__label" htmlFor={responsibleId}>
+              Responsible person
+            </label>
+            <select
+              id={responsibleId}
+              className="field__input"
+              value={responsible}
+              onChange={(event) => setResponsible(event.target.value)}
+            >
+              <option value="">The project's owners</option>
+              {members.map((member) => (
+                <option key={member.person_id} value={member.person_id}>
+                  {member.name || member.login}
+                </option>
+              ))}
+            </select>
+            <span className="field__hint">Who the work this token files is the responsibility of.</span>
+          </div>
+        ) : null}
         <Field
           label="Name"
           hint="What holds this token, for example pagerduty or ci. It is recorded on every task the token files."
@@ -235,7 +275,11 @@ export function AccessSection() {
               render: (token) => (
                 <span className={token.active ? undefined : "settings-block__revoked"}>
                   {token.name}
-                  <span className="settings-block__aside"> · {token.project_name}</span>
+                  <span className="settings-block__aside">
+                    {" "}
+                    · {token.project_name}
+                    {token.responsible ? ` · responsible: ${token.responsible.name || token.responsible.login}` : ""}
+                  </span>
                 </span>
               ),
             },

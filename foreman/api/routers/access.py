@@ -37,7 +37,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def create_token(project_id: str, body: TokenCreate = Depends(body_as(TokenCreate))) -> dict[str, Any]:
         return with_store(
             lambda store: access.create_token(
-                store, project_id, name=body.name, scopes=body.scopes, person=ACTING_PERSON.get()
+                store,
+                project_id,
+                name=body.name,
+                scopes=body.scopes,
+                person=ACTING_PERSON.get(),
+                responsible=body.responsible,
             )
         )
 

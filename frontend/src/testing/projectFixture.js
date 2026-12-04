@@ -86,6 +86,7 @@ export function backlogTask(id, title, state, fields = {}) {
     description: null,
     acceptance_criteria: null,
     created_by: "human",
+    responsible: null,
     created_at: on("11-09"),
     source: null,
     carried_from: null,

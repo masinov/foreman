@@ -219,6 +219,9 @@ def disable_person(store: ForemanStore, login: str, *, now: Clock = _utc_now) ->
         store.set_person_disabled(person.id, moment)
         store.end_sessions_of(person.id, moment)
         store.revoke_personal_tokens_of(person.id, moment)
+        # Their tasks are left with nobody named: the owners (ADR-0050 section 6).
+        store.release_tasks_of(person.id)
+        store.release_api_tokens_of(person.id)
         return store.get_person(person.id) or person
 
 

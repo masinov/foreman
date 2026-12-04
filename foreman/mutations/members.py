@@ -87,3 +87,8 @@ class MemberMutations(MutationBase):
                 raise MutationError(f"That person is not in {project.name}.")
             self._refuse_last_owner(project, member, person)
             self.store.remove_project_member(project.id, person_id)
+            if not person.is_administrator:
+                # Their tasks are left with nobody named: the owners
+                # (ADR-0050 section 6).
+                self.store.release_tasks_of(person_id, project.id)
+                self.store.release_api_tokens_of(person_id, project.id)

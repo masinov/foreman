@@ -18,6 +18,7 @@ import { useProjectEngine } from "../shared/useProjectEngine";
 import { stageOf } from "../sprint/taskStage";
 import { Overrides } from "./Overrides";
 import { FrozenFiles } from "./FrozenFiles";
+import { Responsible } from "./Responsible";
 import { Plan, PlannedCriteria, planCoversCriteria } from "./Plan";
 import { RestsOn } from "./RestsOn";
 import { filedBy, stepRows, whoDecides } from "./taskWords";
@@ -142,7 +143,7 @@ function FiledFrom({ from }) {
   );
 }
 
-function Details({ task, workflow }) {
+function Details({ task, workflow, onChanged }) {
   const usage = task.totals?.token_usage ?? {};
   const engine = useProjectEngine(task.project_id);
   const stage = stageOf(task, engine);
@@ -245,6 +246,7 @@ function Details({ task, workflow }) {
           </span>
         ) : null,
     },
+    { key: "responsible", term: "Responsible", value: <Responsible task={task} onChanged={onChanged} /> },
     task.assigned_role ? { key: "role", term: "Last role", value: humanize(task.assigned_role) } : null,
   ].filter((row) => row && row.value !== null);
 
@@ -284,7 +286,7 @@ export function OverviewTab({ task, changed }) {
         <RestsOn task={task} onChanged={changed} />
       </div>
       <aside className="page-overview__aside" aria-label="Details and overrides">
-        <Details task={task} workflow={workflow} />
+        <Details task={task} workflow={workflow} onChanged={changed} />
         {finished ? null : <Overrides task={task} workflow={workflow.data} onSaved={() => changed(null)} />}
       </aside>
     </div>

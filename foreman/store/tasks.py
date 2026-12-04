@@ -187,8 +187,8 @@ class TaskStore(StoreBase):
                     executor_overrides_json, rests_on_json, labels_json, frozen_json,
                     source_system, source_ref, source_url, reporter,
                     created_at, started_at, completed_at,
-                    paused_at, paused_by, pause_mode, block_requested
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    paused_at, paused_by, pause_mode, block_requested, responsible_id
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                           %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     sprint_id = excluded.sprint_id,
@@ -270,6 +270,9 @@ class TaskStore(StoreBase):
                     task.paused_by,
                     task.pause_mode,
                     task.block_requested,
+                    # As a pause: written with a new row, and changed only
+                    # by set_task_responsible.
+                    task.responsible_id,
                 ),
             )
             return task_key
@@ -390,6 +393,33 @@ class TaskStore(StoreBase):
             ).rowcount
 
         return self._write(_claim) > 0
+
+    def set_task_responsible(self, task_id: str, person_id: str | None) -> bool:
+        """Name a task's responsible person, or nobody: its project's owners."""
+
+        def _set(connection: Any) -> int:
+            return connection.execute(
+                "UPDATE tasks SET responsible_id = %s WHERE id = %s", (person_id, task_id)
+            ).rowcount
+
+        return self._write(_set) > 0
+
+    def release_tasks_of(self, person_id: str, project_id: str | None = None) -> list[str]:
+        """Leave a person's unfinished tasks with nobody named; returns their ids.
+
+        Of one project, or of every project. A finished task keeps the name.
+        """
+
+        def _release(connection: Any) -> list[str]:
+            rows = connection.execute(
+                "UPDATE tasks SET responsible_id = NULL WHERE responsible_id = %s "
+                "AND status NOT IN ('done', 'cancelled') "
+                "AND (%s::text IS NULL OR project_id = %s) RETURNING id",
+                (person_id, project_id, project_id),
+            ).fetchall()
+            return sorted(row[0] for row in rows)
+
+        return self._write(_release)
 
     def get_task(self, task_id: str) -> Task | None:
         """Return one task by identifier."""

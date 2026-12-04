@@ -6,12 +6,14 @@ import argparse
 import sys
 
 from ..domain.api_tokens import API_TOKEN_SCOPES, ApiTokenError
+from ..mutations.authority import person_of_project
 from ..services.access import project_tokens
 from ..store import ForemanStore
 from .common import (
     DB_OPTION_NOTE,
     add_db_option,
     add_json_option,
+    person_named,
     print_json,
     print_lines,
     read_or_print,
@@ -33,11 +35,23 @@ def handle_token_create(args: argparse.Namespace) -> int:
         project = resolve_project_or_print(store, args.project_id)
         if project is None:
             return 1
+        responsible_id = None
+        if args.responsible:
+            named = person_named(store, args.responsible)
+            if person_of_project(store, named, project.id) is None:
+                print(
+                    f"{args.responsible} is not an owner or a member of {project.name} "
+                    "who can sign in.",
+                    file=sys.stderr,
+                )
+                return 1
+            responsible_id = named
         try:
             token, secret = store.create_api_token(
                 project_id=project.id,
                 name=args.name,
                 scopes=args.scope or None,
+                responsible_id=responsible_id,
             )
         except (ApiTokenError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
@@ -142,6 +156,12 @@ def register_token(subparsers: argparse._SubParsersAction) -> None:
         action="append",
         choices=sorted(API_TOKEN_SCOPES),
         help="Scope to grant; repeatable. Defaults to `intake`.",
+    )
+    token_create.add_argument(
+        "--responsible",
+        metavar="LOGIN",
+        help="The person the work it files is the responsibility of. "
+        "Without one it is the project's owners'.",
     )
     add_db_option(
         token_create,

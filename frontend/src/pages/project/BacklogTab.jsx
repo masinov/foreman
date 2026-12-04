@@ -216,6 +216,7 @@ export function BacklogTab({ projectId, revision, onChanged, tabLine = null }) {
       <span className="quiet">
         {filedBy(task)}
         {when ? `, ${when}` : ""}
+        {task.responsible ? ` · responsible: ${task.responsible.name || task.responsible.login}` : ""}
       </span>
     );
   };

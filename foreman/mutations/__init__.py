@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from .authority import NotAllowed, guarded
 from .backlog import BacklogMutations
-from .base import MutationError
+from .base import THE_FILER, MutationError
 from .decision_gates import DecisionGateMutations
 from .findings import FindingMutations
 from .gates import GateMutations
@@ -43,7 +43,7 @@ from .questions import QuestionMutations
 from .sprints import SprintMutations
 from .tasks import TaskMutations
 
-__all__ = ["MutationError", "Mutations", "NotAllowed"]
+__all__ = ["THE_FILER", "MutationError", "Mutations", "NotAllowed"]
 
 
 @guarded

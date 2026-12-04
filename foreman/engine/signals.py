@@ -148,7 +148,11 @@ class SignalHandler:
             digest = _signal_digest(task, run, role_id, payload, _TASK_FIELDS)
             try:
                 filed, earlier = Mutations(
-                    self.store, via="engine", actor=f"agent:{role_id}", role=role_id
+                    self.store,
+                    via="engine",
+                    actor=f"agent:{role_id}",
+                    role=role_id,
+                    on_behalf_of=task.responsible_id,
                 ).file_task_by_signal(
                     project,
                     task,
@@ -236,7 +240,11 @@ class SignalHandler:
         digest = _signal_digest(task, run, role_id, payload, _FINDING_FIELDS)
         try:
             reported = Mutations(
-                self.store, via="engine", actor=f"agent:{role_id}", role=role_id
+                self.store,
+                via="engine",
+                actor=f"agent:{role_id}",
+                role=role_id,
+                on_behalf_of=task.responsible_id,
             ).report_finding(
                 project,
                 title=str(payload.get("title") or ""),

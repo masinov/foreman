@@ -779,8 +779,8 @@ their session. `docs/guide/signing-in.md` is the operator's page.
 - `Mutations(on_behalf_of=...)` puts the person an agent or the manager acts
   for in an audit event's payload. The manager's proposals carry it in
   `proposals.on_behalf_of`, read from who wrote the turn they answer
-  (`meta_turns.actor`, schema version 51). An agent's step names nobody until
-  tasks have a responsible person (build order, 5).
+  (`meta_turns.actor`, schema version 51). What an agent's step files or
+  reports names its task's responsible person (schema version 53).
 
 ### The command line's sign-in and a person's tokens (ADR-0050 section 5, ADR-0047 section 3)
 
@@ -823,8 +823,9 @@ Who may see and change a project is decided in two places, and nowhere else:
   policy, intake, a terminal with no sign-in) and nothing is checked.
   A refusal is `NotAllowed`, which is not a `MutationError`: it passes through
   the services unchanged and the API answers 403 `not_permitted`. What the
-  table cannot say is checked inside the operation (`decide_gate`: approving
-  a merge is an owner's) or with `authority.require` (tokens and channels in
+  table cannot say is checked inside the operation (`authorize_gate_decision`:
+  approving a merge is its task's responsible person's or an owner's;
+  `set_responsible`: naming a person is an owner's) or with `authority.require` (tokens and channels in
   `services/access.py`, roles and workflows in `services/definitions.py`).
 - **`foreman/services/visibility.py`: who may see a project.** Every router
   is mounted with `ApiContext.require_visible`, which finds the project a
@@ -842,6 +843,20 @@ The rest: `project_members` (schema version 50, `store/people.py`);
 `api/context.py`'s `ACTING_PERSON`, set by `require_session`, so
 `ctx.with_api` builds `Services(store, person=...)`. Project payloads carry
 `your_role`.
+
+### A task's responsible person (ADR-0050 section 3)
+
+`tasks.responsible_id` is a person or nothing, and nothing is the project's
+owners. It is written when the task's row is made and changed only by
+`Mutations.set_responsible` (`ForemanStore.set_task_responsible`): `save_task`
+leaves it alone on an update, as it leaves a pause, so a task the engine read
+earlier cannot undo a change. `MutationBase._responsible_for_new` decides it
+for a new task (`THE_FILER`, the default, is the signed-in person or the
+person acted for; `None` is nobody; an id must be a person of the project),
+and `_inherited_responsible` for work that comes from a task. The engine
+builds an agent's `Mutations` with `on_behalf_of` set to it. A review's copy
+of the database carries no people, so it leaves the column empty
+(`COLUMNS_EMPTIED_IN_A_COPY`).
 
 ### The backlog (ADR-0021)
 

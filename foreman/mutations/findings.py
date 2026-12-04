@@ -69,7 +69,7 @@ from ..domain.models import Event, Project, Task
 from .backlog import FiledTask
 from ..repo.escape_checks import clean_check_path, verify_check
 from ..repo.worktrees import DEFAULT_WORKTREE_ROOT, CheckoutFolders, WorktreeError, checkout_folders, is_project_checkout
-from .base import FilingRefused, MutationBase, MutationError
+from .base import THE_FILER, FilingRefused, MutationBase, MutationError
 
 #: States a repeat is a sighting on whenever a match is in one (rule 4).
 _STANDING_STATES: frozenset[str] = frozenset({OPEN, OPEN_AGAIN, BEING_FIXED})
@@ -401,6 +401,25 @@ class FindingMutations(MutationBase):
                 ReportedFinding(finding=finding, came_back=came_back), activity
             )
 
+    def _responsible_for_fix(self, project: Project, findings: Sequence[Finding]) -> object:
+        """Who a fix task is the responsibility of (ADR-0050 section 3).
+
+        The responsible person of the tasks its findings were found in, when
+        they name one person between them. Findings found in tasks of several
+        people, or of nobody, leave it to the owners; findings found in no
+        task (reported by hand) are the work of whoever accepts them.
+        """
+
+        sources = []
+        for key in dict.fromkeys(f.found_task_key for f in findings if f.found_task_key):
+            source = self.store.task_by_key(project.id, key)
+            if source is not None:
+                sources.append(source)
+        if not sources:
+            return THE_FILER
+        named = {self._inherited_responsible(source) for source in sources}
+        return named.pop() if len(named) == 1 else None
+
     def file_task_by_signal(
         self,
         project: Project,
@@ -456,6 +475,8 @@ class FindingMutations(MutationBase):
                         )
             if filer:
                 self._check_filing_limit(project, filer, limit, "task")
+            # Derived work is its source task's person's (ADR-0050 section 3).
+            file_args.setdefault("responsible", self._inherited_responsible(task))
             filed = self.file_task(project, title=clean, **file_args)  # type: ignore[arg-type]
             if filer:
                 self.store.save_agent_task_filing(
@@ -917,6 +938,7 @@ class FindingMutations(MutationBase):
                 acceptance_criteria=criteria,
                 labels=labels,
                 created_by=self.actor or "human",
+                responsible=self._responsible_for_fix(project, ordered),
                 accept=True,
                 event_payload={"findings": [f.finding_key for f in ordered]},
             ).task

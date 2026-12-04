@@ -38,6 +38,7 @@ class ApiTokenStore(StoreBase):
         scopes: Sequence[str] | None = None,
         created_by: str = "human",
         token_id: str | None = None,
+        responsible_id: str | None = None,
     ) -> tuple[ApiToken, str]:
         """Mint one project API token.
 
@@ -57,6 +58,7 @@ class ApiTokenStore(StoreBase):
             token_hash=hash_token_secret(secret),
             scopes=list(normalize_scopes(scopes)),
             created_by=created_by,
+            responsible_id=responsible_id,
         )
 
         def _write(connection: Any) -> None:
@@ -64,8 +66,8 @@ class ApiTokenStore(StoreBase):
                 """
                 INSERT INTO api_tokens (
                     id, project_id, name, token_hash, scopes_json, created_by,
-                    created_at, last_used_at, revoked_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    created_at, last_used_at, revoked_at, responsible_id
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     token.id,
@@ -77,6 +79,7 @@ class ApiTokenStore(StoreBase):
                     token.created_at,
                     token.last_used_at,
                     token.revoked_at,
+                    token.responsible_id,
                 ),
             )
 
@@ -113,6 +116,18 @@ class ApiTokenStore(StoreBase):
         self._write(_touch)
         token.last_used_at = used_at
         return token
+
+    def release_api_tokens_of(self, person_id: str, project_id: str | None = None) -> None:
+        """Stop a person's tokens naming them: what they file is then the owners'."""
+
+        def _release(connection: Any) -> None:
+            connection.execute(
+                "UPDATE api_tokens SET responsible_id = NULL WHERE responsible_id = %s "
+                "AND (%s::text IS NULL OR project_id = %s)",
+                (person_id, project_id, project_id),
+            )
+
+        self._write(_release)
 
     def get_api_token(self, token_id: str) -> ApiToken | None:
         """Return one API token by identifier, revoked or not."""
