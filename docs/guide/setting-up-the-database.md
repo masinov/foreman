@@ -11,7 +11,31 @@ foreman db setup --existing      # a Postgres a person runs; the address on stan
 
 An install that still runs on SQLite (a `.foreman.db` in the repository) is
 not set up this way: setup refuses there, because Foreman would then open an
-empty database. `foreman db migrate-to-postgres` moves it.
+empty database. `foreman db migrate-to-postgres` moves it (below).
+
+## Moving an install from SQLite
+
+```bash
+foreman engine shutdown <project>        # every project's engine, and stop the dashboard
+foreman db migrate                       # the SQLite database at this Foreman's version
+foreman db migrate-to-postgres --container   # or --existing, the address on standard input
+```
+
+It sets the database up as `foreman db setup` does, builds the schema with
+Foreman's migrations, and copies every table in one transaction, parents before
+children: SQLite's `0`/`1` become booleans, its times `timestamptz`, its JSON
+text `json`, and a NUL (which Postgres cannot hold) is replaced as every write
+replaces it. Each table's row count is compared before it commits; then the
+configuration is written and Foreman uses Postgres from the next command on.
+
+It refuses, and changes nothing, while an engine holds a project, when the
+SQLite database is at another schema version, and when the Postgres database
+already holds tables. A move that fails leaves the Postgres database empty
+again, so it can be run again. The SQLite file is only read and is kept where
+it was; Foreman no longer opens it (`--db` still can). `--from PATH` names
+another file.
+
+An install of a few hundred thousand rows moves in about a minute.
 
 ## Where the address is kept
 

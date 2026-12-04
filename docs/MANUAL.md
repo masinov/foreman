@@ -729,6 +729,7 @@ foreman role show --workspace <id>     # (also set --file F, reset <id>; the sam
 foreman db setup --container          # Foreman's own Postgres, set up and migrated
 foreman db setup --existing           # an existing Postgres (address on standard input)
 foreman db start                      # start Foreman's own Postgres container
+foreman db migrate-to-postgres --container   # move this install's SQLite database into Postgres
 foreman db version                    # current schema version
 foreman db migrate                    # apply pending migrations
 foreman dashboard                     # start the web dashboard
@@ -2531,8 +2532,10 @@ superuser; the address is read from standard input). Either way the database is
 migrated and its address is kept in `~/.config/foreman/database.toml` (`0600`),
 which every command then uses unless `--db`, `$FOREMAN_DATABASE_URL` or
 `$FOREMAN_DB` says otherwise. `foreman db start [--upgrade]` starts the container
-(a command that needs it starts it too). See
-`docs/guide/setting-up-the-database.md`.
+(a command that needs it starts it too). An install on SQLite moves with
+`foreman db migrate-to-postgres --container` (or `--existing`), with its engines
+and dashboard stopped: every table is copied in one transaction and checked by
+count, and the SQLite file is kept. See `docs/guide/setting-up-the-database.md`.
 
 **Upgrade steps.** Migrating is a deploy step: stop `foreman serve` and the
 dashboard, update Foreman, run `foreman db migrate`, start them again. The

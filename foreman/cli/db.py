@@ -12,6 +12,7 @@ from ..domain.database_config import DatabaseConfig, DatabaseConfigError, config
 from ..domain.settings import DATABASE_ENV
 from ..store import ForemanStore, redacted_address, scrub_secrets
 from ..store.postgres_container import PostgresContainerError
+from ..store.move_to_postgres import MoveRefused, move
 from ..store.server_database import ServerContainer, check_existing, server_state_dir
 from .common import (
     RUNTIME_DIR_REFUSAL,
@@ -162,6 +163,70 @@ def handle_db_setup(args: argparse.Namespace) -> int:
     return 0
 
 
+def handle_db_migrate_to_postgres(args: argparse.Namespace) -> int:
+    """Handle ``foreman db migrate-to-postgres``: set a server's database up and move the install into it."""
+
+    if _inside_runtime_dir(Path.cwd()):
+        print(RUNTIME_DIR_REFUSAL, file=sys.stderr)
+        return 1
+    try:
+        current = read_config()
+    except DatabaseConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if current is not None:
+        print(
+            f"Foreman is already set up on Postgres ({config_path()}): there is nothing to move.",
+            file=sys.stderr,
+        )
+        return 1
+    source = Path(args.source).expanduser().resolve() if args.source else _sqlite_in_use()
+    if source is None:
+        print(
+            "No SQLite database to move was found here: run it in the repository whose `.foreman.db` "
+            "Foreman uses, or name the file with --from.",
+            file=sys.stderr,
+        )
+        return 1
+    repo_root = discover_repo_root()
+    refuse_inside = (repo_root,) if repo_root is not None else ()
+    address = ""
+    try:
+        if args.container:
+            container = ServerContainer()
+            container.ensure_running()
+            address = container.foreman_address()
+            config = DatabaseConfig(kind="container", address=address, state_dir=container.state_dir)
+            where = f"Foreman's own Postgres in the container {container.name} (data in the volume {container.volume})"
+        else:
+            address = _read_address()
+            if not address.startswith(("postgresql://", "postgres://")):
+                print("That is not a postgresql:// address.", file=sys.stderr)
+                return 1
+            check = check_existing(address)
+            for note in check.notes:
+                print(f"Note: {note}")
+            if check.refusals:
+                for refusal in check.refusals:
+                    print(refusal, file=sys.stderr)
+                return 1
+            config = DatabaseConfig(kind="existing", address=address)
+            where = f"{redacted_address(address)} (Postgres {check.server_version})"
+        print(f"Moving {source} into {where}...")
+        report = move(source, config.address)
+        path = write_config(config, refuse_inside=refuse_inside)
+    except (MoveRefused, PostgresContainerError, DatabaseConfigError) as exc:
+        print(scrub_secrets(str(exc), [address]), file=sys.stderr)
+        return 1
+    for table, rows in report.rows.items():
+        if rows:
+            print(f"  {table}: {rows}")
+    print(f"Moved {report.total} rows in {len(report.rows)} tables; schema version {report.schema_version}.")
+    print(f"Foreman now uses that database (its address is in {path}).")
+    print(f"The SQLite file {source} is kept as it was; Foreman no longer opens it.")
+    return 0
+
+
 def handle_db_start(args: argparse.Namespace) -> int:
     """Handle ``foreman db start``: Foreman's own container running, upgraded if asked."""
 
@@ -233,6 +298,26 @@ def register_db(subparsers: argparse._SubParsersAction) -> None:
     )
     add_json_option(db_setup_parser)
     set_handler(db_setup_parser, handle_db_setup, "db setup")
+
+    db_move_parser = db_commands.add_parser(
+        "migrate-to-postgres",
+        help="Move this install's SQLite database into Postgres, and use Postgres from now on.",
+        description=(
+            "With every engine and the dashboard stopped: set up a server's database (as `foreman db "
+            "setup` does, --container or --existing) and copy the SQLite database into it, every "
+            "table and row, checked by count. Refused while an engine holds a project, when the "
+            "SQLite database is not at this Foreman's schema version, or when the Postgres database "
+            "is not empty. The SQLite file is only read and is kept."
+        ),
+    )
+    target = db_move_parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--container", action="store_true", help="Into Foreman's own Postgres in a container.")
+    target.add_argument("--existing", action="store_true", help="Into an existing Postgres; its address on standard input.")
+    db_move_parser.add_argument(
+        "--from", dest="source", metavar="PATH",
+        help="The SQLite file to move (default: the one Foreman uses here).",
+    )
+    set_handler(db_move_parser, handle_db_migrate_to_postgres, "db migrate-to-postgres")
 
     db_start_parser = db_commands.add_parser(
         "start",
