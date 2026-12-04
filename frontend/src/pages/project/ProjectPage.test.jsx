@@ -73,7 +73,7 @@ describe("the project page head", () => {
       ["Activity", "/dashboard/projects/foreman/activity"],
     ]);
     expect(within(tabs).getByRole("link", { name: currentTab === "Sprints" ? "Sprints 2" : currentTab })).toHaveAttribute("aria-current", "page");
-    expect(document.title).toBe(`Foreman, ${currentTab} · Foreman`);
+    await waitFor(() => expect(document.title).toBe(`Foreman, ${currentTab} · Foreman`));
   });
 
   it("says when there is no such project", async () => {
