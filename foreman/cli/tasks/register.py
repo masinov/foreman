@@ -318,7 +318,10 @@ def _register_done(task_commands: argparse._SubParsersAction) -> None:
 
     task_done = task_commands.add_parser(
         "done",
-        help="Mark a task done by hand, for work finished outside the engine.",
+        help=(
+            "Mark a task done by hand, for work finished outside the engine; with --merged, "
+            "record the merge you made by hand as the task's merge."
+        ),
     )
     task_done.add_argument("task_id", help="Task id or key (FOR-56).")
     task_done.add_argument("--reason", required=True, help="Why it is done; recorded on the task.")
