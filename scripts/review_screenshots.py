@@ -91,7 +91,7 @@ def preview_database(source: str, out: Path, *, given_by_review: bool):
         with ForemanStore(source) as store:
             copy = make_review_copy(store, None, out)
         if copy is None:
-            return None, None, "Could not make a copy of the Postgres database: see .review/copy-failed.txt (it needs docker or podman, and the image postgres:13-alpine)."
+            return None, None, "Could not make a copy of the Postgres database: see .review/copy-failed.txt (it needs docker or podman, and the image postgres:17-alpine)."
         return copy.location, copy.drop, None
     target = out / "review.db"
     backup_database(Path(source), target)

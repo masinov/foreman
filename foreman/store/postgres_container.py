@@ -31,8 +31,14 @@ the container's state directory (``0600``) that is never in the socket directory
 the only directory a step is given. A step's login is not a superuser: it owns a
 database of its own (the one its address names) and may create databases, and
 ``PUBLIC`` may connect to none of the others, nor create in ``public`` of
-``template1`` or ``postgres``. What it cannot do: run a program, read a file, or
-reach another role's data.
+``template1`` or ``postgres``. A step's test login (``create_login`` with
+``create_databases``) may also make roles and end the connections of the roles it
+made (``CREATEROLE``, ``pg_signal_backend``), because the cases it tests do (a
+manager turn makes a session login; a test database is dropped ``WITH (FORCE)``).
+From Postgres 16 a ``CREATEROLE`` role administers only the roles it made, and
+``pg_signal_backend`` never reaches a superuser's connection, so the image is 16 or
+later. What no login can do: run a program, read a file, or reach another role's
+data.
 
 Docker's rootless mode and Podman are both used as they are: the socket directory
 is mounted at the server's own, and the server's data lives in a volume of the
@@ -58,8 +64,10 @@ from ..domain.errors import ForemanError
 
 logger = logging.getLogger(__name__)
 
-#: The oldest version Foreman supports (docs/TESTING.md).
-IMAGE = "postgres:13-alpine"
+#: Foreman's own containers. Not the oldest version Foreman supports (13, docs/TESTING.md,
+#: which CI's service tests): 16 or later, where a ``CREATEROLE`` login reaches only the roles
+#: it made and cannot grant itself a predefined role such as ``pg_execute_server_program``.
+IMAGE = "postgres:17-alpine"
 CONTAINER_NAME = "foreman-test-postgres"
 #: Where the image's server puts its socket.
 _SOCKET_IN_CONTAINER = "/var/run/postgresql"
@@ -385,6 +393,8 @@ class PostgresContainer:
             "--network", "none",
             "--security-opt", "no-new-privileges",
             "--cap-drop", "ALL",
+            # Docker's 64 MB is too little for a server under a parallel suite's load.
+            "--shm-size", "256m",
             *(f"--cap-add={name}" for name in ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID")),
             "-v", f"{self.socket_dir}:{_SOCKET_IN_CONTAINER}",
             "-v", f"{self.state_dir / 'init'}:/docker-entrypoint-initdb.d:ro",
@@ -447,7 +457,9 @@ class PostgresContainer:
 
         What a step's tests use, with ``create_databases``: the Postgres cases
         make a database each from the one its address names, and the role owns
-        them. It is not a superuser and connects to no other database.
+        them; they make session logins (``CREATEROLE``) and drop a database whose
+        connections are still open (``pg_signal_backend``). It is not a superuser
+        and connects to no other database.
         """
 
         return self._make(label, create_databases=create_databases)
@@ -469,10 +481,18 @@ class PostgresContainer:
             with self.admin_connection() as connection:
                 connection.execute(
                     sql.SQL(
-                        "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS "
-                        + ("CREATEDB" if create_databases else "NOCREATEDB") + " PASSWORD {}"
+                        "CREATE ROLE {} LOGIN NOSUPERUSER NOREPLICATION NOBYPASSRLS "
+                        + ("CREATEDB CREATEROLE" if create_databases else "NOCREATEDB NOCREATEROLE")
+                        + " PASSWORD {}"
                     ).format(name, sql.Literal(password))
                 )
+                if create_databases:
+                    connection.execute(sql.SQL("GRANT pg_signal_backend TO {}").format(name))
+                    # As before Postgres 16: it may act as the roles it makes (give them
+                    # what it owns, drop what they own), and as no other.
+                    connection.execute(
+                        sql.SQL("ALTER ROLE {} SET createrole_self_grant = 'set, inherit'").format(name)
+                    )
                 connection.execute(
                     sql.SQL(
                         "CREATE DATABASE {} OWNER {} TEMPLATE template0 ENCODING 'UTF8' "

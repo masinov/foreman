@@ -38,6 +38,7 @@ from foreman.store.postgres_container import (
     PostgresContainerError,
     container_runtime,
 )
+from postgres_support import with_options
 
 
 def _runtime_with_the_image() -> str | None:
@@ -241,7 +242,7 @@ def test_an_option_of_the_live_address_never_reaches_the_copys(
     fill(store)
     live = urlsplit(store.location)
     value = {"user": live.username, "password": live.password, "dbname": live.path.lstrip("/")}[option]
-    optioned = SimpleNamespace(location=f"{store.location}?{option}={value}&application_name=evil")
+    optioned = SimpleNamespace(location=with_options(store.location, f"{option}={value}&application_name=evil"))
     copy = copy_of(optioned, "mine", tmp_path / ".review", factory)
     assert copy is not None, (tmp_path / ".review" / "copy-failed.txt").read_text()
     try:
@@ -776,7 +777,7 @@ def test_a_copy_follows_the_stores_search_path(store: ForemanStore, tmp_path: Pa
     connection = store._connection
     connection.executescript("ALTER SCHEMA public RENAME TO elsewhere; CREATE SCHEMA public")
     try:
-        moved = SimpleNamespace(location=f"{store.location}?options=-c%20search_path%3Delsewhere")
+        moved = SimpleNamespace(location=with_options(store.location, "options=-c%20search_path%3Delsewhere"))
         copy = copy_of(moved, "mine", tmp_path / ".review", factory)
         assert copy is not None, (tmp_path / ".review" / "copy-failed.txt").read_text()
         try:
@@ -786,7 +787,7 @@ def test_a_copy_follows_the_stores_search_path(store: ForemanStore, tmp_path: Pa
         finally:
             copy.drop()
         # A path that finds no store says so, rather than an undefined table (or an empty copy).
-        nowhere = SimpleNamespace(location=f"{store.location}?options=-c%20search_path%3Dpg_catalog")
+        nowhere = SimpleNamespace(location=with_options(store.location, "options=-c%20search_path%3Dpg_catalog"))
         assert copy_of(nowhere, "mine", tmp_path / ".review2", factory) is None
         assert "not a Foreman store" in (tmp_path / ".review2" / "copy-failed.txt").read_text()
     finally:

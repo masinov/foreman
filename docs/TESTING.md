@@ -169,7 +169,13 @@ named in the configuration and never the one Foreman runs on:
 ```
 
 It is a host-level setting (the dashboard cannot change it). Docker (rootless
-works) or Podman must be on the machine, and `postgres:13-alpine` pulled once.
+works) or Podman must be on the machine, and `postgres:17-alpine` pulled once.
+Foreman's own containers run Postgres 17, not 13: the step's login may make roles
+and end their connections (`CREATEROLE`, `pg_signal_backend`), because the suite's
+manager turns make a session login and a test database is dropped `WITH (FORCE)`.
+From Postgres 16 such a login reaches only the roles it made, and it acts as them
+(`createrole_self_grant`), not as Foreman's superuser. CI's own service stays on 13,
+the oldest version Foreman supports.
 
 **One container for each step.** A step runs code nobody has read, so what it can
 reach in its server is everything in it: each step has a container of its own,

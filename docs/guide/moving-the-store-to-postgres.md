@@ -268,7 +268,7 @@ only what ADR-0047 quotes them on.
   (`PostgresContainer.drop`), then the container, and logs each step that fails.
   The Postgres cases of `tests/test_review_database_copy.py` need a container
   runtime with the image: on a developer's machine without one they are skipped;
-  CI pulls `postgres:13-alpine` and the cases there fail rather than skip
+  CI pulls `postgres:17-alpine` and the cases there fail rather than skip
   (FOR-F22): `CI` or `FOREMAN_REQUIRE_CONTAINER_RUNTIME` decides it, not
   `FOREMAN_REQUIRE_POSTGRES`, which a review of a project with `agent_test_postgres`
   has set and whose sandbox cannot reach Docker (FOR-F75). Two of them fail on the old code by construction: the duplicate is
