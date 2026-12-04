@@ -22,6 +22,7 @@ connection and write helper in ``base`` (``postgres`` is the connection,
 - ``outcomes``: ``OutcomeStore``, the records outcome numbers are computed from (ADR-0034)
 - ``holds``: ``HoldStore``, a user's pauses and blocks (ADR-0043)
 - ``findings``: ``FindingStore``, what is found wrong and its decision (ADR-0045)
+- ``workers``: ``WorkerStore``, workers and the steps sent to them (ADR-0047 section 4)
 - ``people``: ``PeopleStore``, people, their sessions and one-time password links (ADR-0050)
 """
 
@@ -40,6 +41,7 @@ from .notifications import NotificationStore
 from .outcomes import OutcomeStore
 from .overview import OverviewStore
 from .people import PeopleStore
+from .workers import WorkerStore
 from .projects import ProjectStore
 from .proposals import ProposalStore
 from .runs import RunStore
@@ -70,6 +72,7 @@ class ForemanStore(
     HoldStore,
     FindingStore,
     PeopleStore,
+    WorkerStore,
 ):
     """Persist and query Foreman entities."""
 

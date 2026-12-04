@@ -62,6 +62,8 @@ const MACHINE_ROWS = {
   sandbox_allow_unix_sockets: { label: "A review sandbox may use unix sockets (a browser)", empty: "No" },
   sandbox_database_copy: { label: "A review sandbox gets a copy of this project's records", empty: "No" },
   agent_test_postgres: { label: "Agents' steps get a Postgres container to test against", empty: "No" },
+  steps_run_on: { label: "Where agents' steps run", empty: "On the server, started by the engine" },
+  worker_labels: { label: "Labels a worker needs to take this project's steps", empty: "None" },
 };
 
 /**

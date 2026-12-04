@@ -1,0 +1,330 @@
+"""Workers, the steps sent to them and the events they send back (ADR-0047 section 4)."""
+
+from __future__ import annotations
+
+from typing import Any, Sequence
+
+from ..domain.workers import Worker, WorkerStep, WorkerStepEvent
+from .base import StoreBase
+from .rows import _json_dumps, _load_json_dict, _load_json_list
+
+
+def _row_to_worker(row: Any) -> Worker:
+    return Worker(
+        id=row["id"],
+        name=row["name"],
+        labels=_load_json_list(row["labels_json"]),
+        project_ids=_load_json_list(row["project_ids_json"]),
+        enrol_hash=row["enrol_hash"],
+        enrol_expires_at=row["enrol_expires_at"],
+        credential_hash=row["credential_hash"],
+        created_by=row["created_by"],
+        created_at=row["created_at"],
+        enrolled_at=row["enrolled_at"],
+        last_seen_at=row["last_seen_at"],
+        revoked_at=row["revoked_at"],
+    )
+
+
+def _row_to_worker_step(row: Any) -> WorkerStep:
+    return WorkerStep(
+        id=row["id"],
+        project_id=row["project_id"],
+        task_id=row["task_id"],
+        backend=row["backend"],
+        config=_load_json_dict(row["config_json"]),
+        labels=_load_json_list(row["labels_json"]),
+        pinned_worker_id=row["pinned_worker_id"],
+        state=row["state"],
+        worker_id=row["worker_id"],
+        fencing=int(row["fencing"]),
+        step_token_hash=row["step_token_hash"],
+        lease_expires_at=row["lease_expires_at"],
+        last_event_seq=int(row["last_event_seq"]),
+        result=_load_json_dict(row["result_json"]),
+        created_at=row["created_at"],
+        acquired_at=row["acquired_at"],
+        finished_at=row["finished_at"],
+    )
+
+
+class WorkerStore(StoreBase):
+    """Workers and the steps sent to them."""
+
+    # Workers ----------------------------------------------------------------
+
+    def save_worker(self, worker: Worker) -> Worker:
+        """Insert a worker. A name already taken raises the store's integrity error."""
+
+        def _insert(connection: Any) -> None:
+            connection.execute(
+                """
+                INSERT INTO workers (
+                    id, name, labels_json, project_ids_json, enrol_hash, enrol_expires_at,
+                    credential_hash, created_by, created_at, enrolled_at, last_seen_at, revoked_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    worker.id,
+                    worker.name,
+                    _json_dumps(worker.labels),
+                    _json_dumps(worker.project_ids),
+                    worker.enrol_hash,
+                    worker.enrol_expires_at,
+                    worker.credential_hash,
+                    worker.created_by,
+                    worker.created_at,
+                    worker.enrolled_at,
+                    worker.last_seen_at,
+                    worker.revoked_at,
+                ),
+            )
+
+        self._write(_insert)
+        return worker
+
+    def _one_worker(self, where: str, value: str) -> Worker | None:
+        row = self._connection.execute(
+            f"SELECT * FROM workers WHERE {where} = %s", (value,)  # noqa: S608 - a fixed column name
+        ).fetchone()
+        return _row_to_worker(row) if row else None
+
+    def get_worker(self, worker_id: str) -> Worker | None:
+        return self._one_worker("id", worker_id)
+
+    def get_worker_by_name(self, name: str) -> Worker | None:
+        return self._one_worker("name", name)
+
+    def worker_by_enrol_hash(self, enrol_hash: str) -> Worker | None:
+        return self._one_worker("enrol_hash", enrol_hash)
+
+    def worker_by_credential_hash(self, credential_hash: str) -> Worker | None:
+        return self._one_worker("credential_hash", credential_hash)
+
+    def list_workers(self) -> list[Worker]:
+        rows = self._connection.execute("SELECT * FROM workers ORDER BY name").fetchall()
+        return [_row_to_worker(row) for row in rows]
+
+    def enrol_worker(self, worker_id: str, *, enrol_hash: str, credential_hash: str, at: str) -> bool:
+        """Exchange the one-time token for the worker's credential; once only."""
+
+        def _enrol(connection: Any) -> int:
+            return connection.execute(
+                "UPDATE workers SET credential_hash = %s, enrolled_at = %s, enrol_hash = NULL, "
+                "enrol_expires_at = NULL WHERE id = %s AND enrol_hash = %s AND revoked_at IS NULL",
+                (credential_hash, at, worker_id, enrol_hash),
+            ).rowcount
+
+        return self._write(_enrol) > 0
+
+    def touch_worker(self, worker_id: str, at: str) -> None:
+        self._write(
+            lambda connection: connection.execute(
+                "UPDATE workers SET last_seen_at = %s WHERE id = %s", (at, worker_id)
+            )
+        )
+
+    def revoke_worker(self, worker_id: str, at: str) -> None:
+        """End a worker: its credential, its enrol token and the steps it holds."""
+
+        def _revoke(connection: Any) -> None:
+            connection.execute(
+                "UPDATE workers SET revoked_at = COALESCE(revoked_at, %s), credential_hash = NULL, "
+                "enrol_hash = NULL, enrol_expires_at = NULL WHERE id = %s",
+                (at, worker_id),
+            )
+            connection.execute(
+                "UPDATE worker_steps SET state = 'lost', fencing = fencing + 1, "
+                "step_token_hash = NULL, finished_at = %s "
+                "WHERE worker_id = %s AND state = 'running'",
+                (at, worker_id),
+            )
+
+        self._write(_revoke)
+
+    # Steps ------------------------------------------------------------------
+
+    def queue_worker_step(self, step: WorkerStep) -> WorkerStep:
+        def _insert(connection: Any) -> None:
+            connection.execute(
+                """
+                INSERT INTO worker_steps (
+                    id, project_id, task_id, backend, config_json, labels_json,
+                    pinned_worker_id, state, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'queued', %s)
+                """,
+                (
+                    step.id,
+                    step.project_id,
+                    step.task_id,
+                    step.backend,
+                    _json_dumps(step.config),
+                    _json_dumps(step.labels),
+                    step.pinned_worker_id,
+                    step.created_at,
+                ),
+            )
+
+        self._write(_insert)
+        return step
+
+    def get_worker_step(self, step_id: str) -> WorkerStep | None:
+        row = self._connection.execute(
+            "SELECT * FROM worker_steps WHERE id = %s", (step_id,)
+        ).fetchone()
+        return _row_to_worker_step(row) if row else None
+
+    def worker_step_by_token_hash(self, token_hash: str) -> WorkerStep | None:
+        row = self._connection.execute(
+            "SELECT * FROM worker_steps WHERE step_token_hash = %s", (token_hash,)
+        ).fetchone()
+        return _row_to_worker_step(row) if row else None
+
+    def queued_worker_steps(self, worker_id: str) -> list[WorkerStep]:
+        """The steps waiting that this worker is not kept from, oldest first."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM worker_steps WHERE state = 'queued' "
+            "AND (pinned_worker_id IS NULL OR pinned_worker_id = %s) ORDER BY created_at, id",
+            (worker_id,),
+        ).fetchall()
+        return [_row_to_worker_step(row) for row in rows]
+
+    def last_worker_of_task(self, task_id: str) -> str | None:
+        """The worker the task's latest step ran on, if it can still take one."""
+
+        row = self._connection.execute(
+            "SELECT s.worker_id FROM worker_steps s JOIN workers w ON w.id = s.worker_id "
+            "WHERE s.task_id = %s AND w.revoked_at IS NULL "
+            "ORDER BY s.acquired_at DESC NULLS LAST LIMIT 1",
+            (task_id,),
+        ).fetchone()
+        return row[0] if row else None
+
+    def acquire_worker_step(
+        self, step_id: str, *, worker_id: str, token_hash: str, lease_expires_at: str, at: str
+    ) -> WorkerStep | None:
+        """Give a waiting step to one worker; ``None`` when another took it first."""
+
+        def _acquire(connection: Any) -> Any:
+            return connection.execute(
+                "UPDATE worker_steps SET state = 'running', worker_id = %s, fencing = fencing + 1, "
+                "step_token_hash = %s, lease_expires_at = %s, acquired_at = %s "
+                "WHERE id = %s AND state = 'queued' "
+                "AND (pinned_worker_id IS NULL OR pinned_worker_id = %s) RETURNING *",
+                (worker_id, token_hash, lease_expires_at, at, step_id, worker_id),
+            ).fetchone()
+
+        row = self._write(_acquire)
+        return _row_to_worker_step(row) if row else None
+
+    def renew_worker_step(self, step_id: str, *, fencing: int, lease_expires_at: str) -> bool:
+        def _renew(connection: Any) -> int:
+            return connection.execute(
+                "UPDATE worker_steps SET lease_expires_at = %s "
+                "WHERE id = %s AND state = 'running' AND fencing = %s",
+                (lease_expires_at, step_id, fencing),
+            ).rowcount
+
+        return self._write(_renew) > 0
+
+    def append_worker_step_events(
+        self, step_id: str, *, fencing: int, events: Sequence[WorkerStepEvent]
+    ) -> int | None:
+        """Keep a batch of a running step's events; the last number now held.
+
+        Events are numbered from 1 with no gaps. One already held is skipped,
+        so a batch sent again after a lost answer changes nothing; one that
+        would leave a gap is not taken, and the number returned tells the
+        worker where to send from. ``None`` when the step is not this
+        holder's any more.
+        """
+
+        def _append(connection: Any) -> int | None:
+            row = connection.execute(
+                "SELECT last_event_seq FROM worker_steps "
+                "WHERE id = %s AND state = 'running' AND fencing = %s FOR UPDATE",
+                (step_id, fencing),
+            ).fetchone()
+            if row is None:
+                return None
+            last = int(row[0])
+            for event in sorted(events, key=lambda item: item.seq):
+                if event.seq != last + 1:
+                    if event.seq <= last:
+                        continue
+                    break
+                connection.execute(
+                    "INSERT INTO worker_step_events (step_id, seq, event_type, payload_json, timestamp) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (step_id, event.seq, event.event_type, _json_dumps(event.payload), event.timestamp),
+                )
+                last = event.seq
+            connection.execute(
+                "UPDATE worker_steps SET last_event_seq = %s WHERE id = %s", (last, step_id)
+            )
+            return last
+
+        return self._write(_append)
+
+    def worker_step_events_after(self, step_id: str, seq: int) -> list[WorkerStepEvent]:
+        rows = self._connection.execute(
+            "SELECT seq, event_type, payload_json, timestamp FROM worker_step_events "
+            "WHERE step_id = %s AND seq > %s ORDER BY seq",
+            (step_id, seq),
+        ).fetchall()
+        return [
+            WorkerStepEvent(
+                seq=int(row["seq"]),
+                event_type=row["event_type"],
+                payload=_load_json_dict(row["payload_json"]),
+                timestamp=row["timestamp"],
+            )
+            for row in rows
+        ]
+
+    def finish_worker_step(
+        self, step_id: str, *, fencing: int, result: dict[str, Any], at: str
+    ) -> bool:
+        def _finish(connection: Any) -> int:
+            return connection.execute(
+                "UPDATE worker_steps SET state = 'finished', result_json = %s, finished_at = %s, "
+                "step_token_hash = NULL WHERE id = %s AND state = 'running' AND fencing = %s",
+                (_json_dumps(result), at, step_id, fencing),
+            ).rowcount
+
+        return self._write(_finish) > 0
+
+    def lose_worker_step(self, step_id: str, *, fencing: int, at: str) -> bool:
+        """Declare a running step lost: whatever still carries its number is refused."""
+
+        def _lose(connection: Any) -> int:
+            return connection.execute(
+                "UPDATE worker_steps SET state = 'lost', fencing = fencing + 1, finished_at = %s, "
+                "step_token_hash = NULL WHERE id = %s AND state = 'running' AND fencing = %s",
+                (at, step_id, fencing),
+            ).rowcount
+
+        return self._write(_lose) > 0
+
+    def close_worker_step(self, step_id: str, at: str) -> None:
+        """The server is done with a step: nothing of what it ran with is kept.
+
+        A step still waiting or running is cancelled; its worker learns it at
+        its next renewal. The events were the engine's to read and are its
+        own records now, and the configuration can hold what a step may not
+        leave behind.
+        """
+
+        def _close(connection: Any) -> None:
+            connection.execute(
+                "UPDATE worker_steps SET state = 'cancelled', finished_at = %s "
+                "WHERE id = %s AND state IN ('queued', 'running')",
+                (at, step_id),
+            )
+            connection.execute(
+                "UPDATE worker_steps SET config_json = '{}' WHERE id = %s", (step_id,)
+            )
+            connection.execute("DELETE FROM worker_step_events WHERE step_id = %s", (step_id,))
+
+        self._write(_close)

@@ -33,6 +33,7 @@ from ..store.review_copy import ReviewCopy, copy_failure, make_review_copy
 from ..runner.base import AgentRunner as NativeAgentRunner
 from ..runner.env import passthrough_env, resolve_env
 from ..runner.process import EngineShutdown
+from ..runner.worker_steps import WorkerStepRunner
 from ..repo.worktrees import WorktreeError, WorktreeManager
 from .branch_sync import task_working_dir
 from .coerce import coerce_float_value, coerce_int_value, optional_string
@@ -543,6 +544,17 @@ class AgentStepRunner:
             raise OrchestratorError(
                 f"No native runner is configured for backend {role.agent.backend!r}."
             )
+        settings = resolve_project_settings(project)
+        if settings.steps_run_on == "worker":
+            # The step is sent to a worker, which starts the harness where it
+            # runs (ADR-0047 section 4); the events come back the same way.
+            runner = WorkerStepRunner(
+                self.records.store,
+                project_id=project.id,
+                task_id=task.id,
+                labels=settings.worker_labels,
+                now=self.utc_now,
+            )
 
         if model is None:
             model = resolve_step_model(
@@ -929,6 +941,6 @@ def _failure_type_for_error(payload: Mapping[str, Any]) -> str:
         return "quota"
     if payload.get("preflight_failed"):
         return "preflight"
-    if payload.get("retries_exhausted"):
+    if payload.get("retries_exhausted") or payload.get("worker_lost"):
         return "infrastructure"
     return "agent"

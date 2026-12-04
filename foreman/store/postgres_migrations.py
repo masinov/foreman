@@ -648,4 +648,60 @@ CREATE INDEX idx_tasks_responsible ON tasks (responsible_id) WHERE responsible_i
 ALTER TABLE api_tokens ADD COLUMN responsible_id TEXT REFERENCES people(id) ON DELETE SET NULL;
 """,
     ),
+    (
+        54,
+        "workers, the steps sent to them and the events they send back (ADR-0047 section 4)",
+        """
+CREATE TABLE workers (
+    id                TEXT PRIMARY KEY,
+    name              TEXT NOT NULL,
+    labels_json       JSON NOT NULL DEFAULT '[]',
+    project_ids_json  JSON NOT NULL DEFAULT '[]',
+    enrol_hash        TEXT,
+    enrol_expires_at  TIMESTAMPTZ,
+    credential_hash   TEXT,
+    created_by        TEXT NOT NULL DEFAULT '',
+    created_at        TIMESTAMPTZ NOT NULL,
+    enrolled_at       TIMESTAMPTZ,
+    last_seen_at      TIMESTAMPTZ,
+    revoked_at        TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX idx_workers_name ON workers (name);
+CREATE UNIQUE INDEX idx_workers_enrol ON workers (enrol_hash) WHERE enrol_hash IS NOT NULL;
+CREATE UNIQUE INDEX idx_workers_credential ON workers (credential_hash) WHERE credential_hash IS NOT NULL;
+
+CREATE TABLE worker_steps (
+    id                TEXT PRIMARY KEY,
+    project_id        TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    task_id           TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    backend           TEXT NOT NULL,
+    config_json       JSON NOT NULL DEFAULT '{}',
+    labels_json       JSON NOT NULL DEFAULT '[]',
+    pinned_worker_id  TEXT REFERENCES workers(id) ON DELETE SET NULL,
+    state             TEXT NOT NULL DEFAULT 'queued'
+                      CHECK (state IN ('queued', 'running', 'finished', 'lost', 'cancelled')),
+    worker_id         TEXT REFERENCES workers(id) ON DELETE SET NULL,
+    fencing           BIGINT NOT NULL DEFAULT 0,
+    step_token_hash   TEXT,
+    lease_expires_at  TIMESTAMPTZ,
+    last_event_seq    BIGINT NOT NULL DEFAULT 0,
+    result_json       JSON NOT NULL DEFAULT '{}',
+    created_at        TIMESTAMPTZ NOT NULL,
+    acquired_at       TIMESTAMPTZ,
+    finished_at       TIMESTAMPTZ
+);
+CREATE INDEX idx_worker_steps_queued ON worker_steps (created_at) WHERE state = 'queued';
+CREATE INDEX idx_worker_steps_task ON worker_steps (task_id, created_at);
+CREATE UNIQUE INDEX idx_worker_steps_token ON worker_steps (step_token_hash) WHERE step_token_hash IS NOT NULL;
+
+CREATE TABLE worker_step_events (
+    step_id       TEXT NOT NULL REFERENCES worker_steps(id) ON DELETE CASCADE,
+    seq           BIGINT NOT NULL,
+    event_type    TEXT NOT NULL,
+    payload_json  JSON NOT NULL DEFAULT '{}',
+    timestamp     TEXT NOT NULL,
+    PRIMARY KEY (step_id, seq)
+);
+""",
+    ),
 ]

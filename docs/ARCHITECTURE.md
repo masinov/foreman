@@ -858,6 +858,33 @@ builds an agent's `Mutations` with `on_behalf_of` set to it. A review's copy
 of the database carries no people, so it leaves the column empty
 (`COLUMNS_EMPTIED_IN_A_COPY`).
 
+### Workers (ADR-0047 section 4)
+
+An agent's step can run on a worker: a program that connects out to the
+server's API, takes the step and starts the harness on its own machine
+(`docs/guide/workers.md`).
+
+- **`foreman/runner/worker_steps.py` (`WorkerStepRunner`)** is the server's
+  side, and an `AgentRunner` like `ClaudeCodeRunner`: `AgentStepRunner`
+  uses it instead of the backend's own runner when the project's
+  `steps_run_on` is `worker`. It queues a row of `worker_steps`, yields the
+  rows of `worker_step_events` as they arrive, ticks while it waits, raises
+  the failure the worker reported (`runner/wire.py`) so `run_with_retry`
+  decides, declares a step lost when its lease lapses, and on any exit
+  (`finally`) cancels a step still open and empties what it ran with.
+- **`foreman/mutations/workers.py`** holds the protocol's rules as functions
+  of the store: enrolling once, which step a worker is offered (labels,
+  projects, the task's own worker), the lease and its fencing number,
+  numbered events kept once, finishing. `foreman/store/workers.py` is the
+  tables (schema version 54); each change of a step's state is one `UPDATE`
+  that names the state and fencing number it expects.
+- **`foreman/api/routers/workers.py`** is the protocol over HTTP. The
+  middleware lets a worker's secrets (`fme_`, `fmw_`, `fms_`) reach
+  `/worker/...` and nothing else, and no session reach those routes.
+- **`foreman/worker/`** is the program (`foreman worker run`): its own layer
+  under `cli`, importing only `runner` and `domain`, so it needs no database.
+  One step at a time; a second thread sends events and renews the lease.
+
 ### The backlog (ADR-0021)
 
 Work flows one way: filed, accepted, planned into a sprint. The backlog is

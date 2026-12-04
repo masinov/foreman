@@ -9,14 +9,10 @@ waits for its token. The token is kept for this person at this machine
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import socket
 import sys
 import time
-import urllib.error
-import urllib.request
-from typing import Any
 
 from ..api.runtime import DEFAULT_DASHBOARD_HOST, DEFAULT_DASHBOARD_PORT
 from ..domain.credentials import (
@@ -26,51 +22,12 @@ from ..domain.credentials import (
     remove_credentials,
     write_credentials,
 )
+from ..worker.http import ServerRefused, call_server
 from .common import print_lines, set_handler
 
 DASHBOARD_URL_ENV = "FOREMAN_DASHBOARD_URL"
-_API = "/api/v1"
 
-
-class ServerRefused(Exception):
-    """The server answered with an error. ``code`` is its error code, when it gave one."""
-
-    def __init__(self, message: str, *, status: int = 0, code: str = "") -> None:
-        super().__init__(message)
-        self.status = status
-        self.code = code
-
-
-def call_server(
-    server: str, method: str, path: str, body: dict[str, Any] | None = None, token: str | None = None
-) -> dict[str, Any]:
-    """One request to a Foreman server's API; its JSON answer, or ``ServerRefused``."""
-
-    headers = {"Accept": "application/json", "X-Foreman-Csrf": "1"}
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode("utf-8")
-        headers["Content-Type"] = "application/json"
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(  # noqa: S310 - the address is the operator's own server
-        f"{server}{_API}{path}", data=data, headers=headers, method=method
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
-            return json.loads(response.read().decode("utf-8") or "{}")
-    except urllib.error.HTTPError as exc:
-        try:
-            answer = json.loads(exc.read().decode("utf-8") or "{}")
-        except ValueError:
-            answer = {}
-        raise ServerRefused(
-            str(answer.get("error") or f"The server answered {exc.code}."),
-            status=exc.code,
-            code=str(answer.get("code") or ""),
-        ) from exc
-    except (urllib.error.URLError, OSError, ValueError) as exc:
-        raise ServerRefused(f"The server at {server} could not be reached: {exc}") from exc
+__all__ = ["ServerRefused", "call_server"]
 
 
 def _server(args: argparse.Namespace) -> str:

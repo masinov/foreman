@@ -13,6 +13,7 @@ exhaustive_ignores =
 layers =
     __main__
     cli
+    worker
     api
     services
     manager

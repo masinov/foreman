@@ -1,0 +1,289 @@
+"""The worker's loop: poll, take a step, run its harness, send what it does.
+
+One step at a time (ADR-0047 section 9). While a step runs, a second thread
+sends the events gathered so far and renews the step's lease; the server's
+answers tell it when a person stopped the step or the server gave it up.
+Events are numbered and kept until the server acknowledges them, so a
+connection that drops loses none: they are sent again from the last
+acknowledged number.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from ..domain.errors import ForemanError
+from ..domain.workers import MAX_EVENTS_PER_BATCH, POLL_SECONDS, STEP_RENEW_SECONDS
+from ..runner import AgentEvent, AgentRunner, ClaudeCodeRunner, CodexRunner
+from ..runner import wire
+from .http import ServerRefused, call_server
+
+logger = logging.getLogger("foreman.worker")
+
+#: How often gathered events are sent.
+FLUSH_SECONDS = 0.3
+#: How long to wait before asking again after the server could not be reached.
+RETRY_SECONDS = 5.0
+#: How long the last events and the step's end are tried for before giving up.
+FINISH_PATIENCE_SECONDS = 180.0
+
+Call = Callable[..., dict[str, Any]]
+
+
+class WorkerStopped(ForemanError):
+    """The worker cannot go on: the server does not know its credential any more."""
+
+
+class _StepChannel:
+    """One running step's line to the server: its events out, renewals, and what comes back."""
+
+    def __init__(
+        self,
+        *,
+        call: Call,
+        server: str,
+        step_id: str,
+        token: str,
+        fencing: int,
+        renew_seconds: float,
+        flush_seconds: float,
+        monotonic: Callable[[], float],
+    ) -> None:
+        self._call = call
+        self._server = server
+        self._path = f"/worker/steps/{step_id}"
+        self._token = token
+        self._fencing = fencing
+        self._renew_seconds = renew_seconds
+        self._flush_seconds = flush_seconds
+        self._monotonic = monotonic
+        self._lock = threading.Lock()
+        self._pending: list[dict[str, Any]] = []
+        self._next_seq = 1
+        #: The server asked for the step to be stopped.
+        self.cancel = threading.Event()
+        #: The step is not this worker's any more; nothing more is sent.
+        self.lost = threading.Event()
+        self._done = threading.Event()
+        self._thread = threading.Thread(target=self._serve, name="foreman-worker-step", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def add(self, event: AgentEvent) -> None:
+        with self._lock:
+            self._pending.append(
+                {
+                    "seq": self._next_seq,
+                    "event_type": event.event_type,
+                    "payload": event.payload,
+                    "timestamp": event.timestamp,
+                }
+            )
+            self._next_seq += 1
+
+    @property
+    def interrupted(self) -> bool:
+        return self.cancel.is_set() or self.lost.is_set()
+
+    def _post(self, what: str, body: dict[str, Any]) -> dict[str, Any] | None:
+        """One call for this step; ``None`` when the server could not be reached."""
+
+        try:
+            return self._call(
+                self._server,
+                "POST",
+                f"{self._path}/{what}",
+                {"fencing": self._fencing, **body},
+                self._token,
+            )
+        except ServerRefused as exc:
+            if exc.unreachable:
+                logger.warning("The server could not be reached (%s); trying again.", exc)
+                return None
+            # The server knows the step and says it is not ours.
+            logger.warning("The server refused the step's %s: %s", what, exc)
+            self.lost.set()
+            return {}
+
+    def flush(self) -> bool:
+        """Send what is gathered. False when some of it is still to be sent."""
+
+        with self._lock:
+            batch = list(self._pending[:MAX_EVENTS_PER_BATCH])
+        if not batch or self.lost.is_set():
+            return True
+        answer = self._post("events", {"events": batch})
+        if answer is None:
+            return False
+        if answer.get("cancel"):
+            self.cancel.set()
+        acknowledged = answer.get("acknowledged")
+        if isinstance(acknowledged, int):
+            with self._lock:
+                self._pending = [item for item in self._pending if item["seq"] > acknowledged]
+                return not self._pending
+        return self.lost.is_set() or self.cancel.is_set()
+
+    def _renew(self) -> None:
+        answer = self._post("renew", {})
+        if answer and answer.get("cancel"):
+            self.cancel.set()
+
+    def _serve(self) -> None:
+        last_renewal = self._monotonic()
+        while not self._done.wait(self._flush_seconds) and not self.lost.is_set():
+            self.flush()
+            if self._monotonic() - last_renewal >= self._renew_seconds:
+                last_renewal = self._monotonic()
+                self._renew()
+
+    def finish(self, result: Mapping[str, Any], *, sleep: Callable[[float], None]) -> None:
+        """Send the last events and how the step ended, patiently."""
+
+        self._done.set()
+        self._thread.join(timeout=30)
+        deadline = self._monotonic() + FINISH_PATIENCE_SECONDS
+        while not self.lost.is_set() and not self.cancel.is_set():
+            if self.flush():
+                break
+            if self._monotonic() >= deadline:
+                logger.error("The step's last events could not be sent; the server will count it lost.")
+                return
+            sleep(RETRY_SECONDS)
+        while not self.lost.is_set():
+            if self._post("finish", {"result": dict(result)}) is not None:
+                return
+            if self._monotonic() >= deadline:
+                logger.error("The step's end could not be sent; the server will count it lost.")
+                return
+            sleep(RETRY_SECONDS)
+
+
+class Worker:
+    """Runs the steps a Foreman server sends to this machine."""
+
+    def __init__(
+        self,
+        server: str,
+        credential: str,
+        *,
+        runners: Mapping[str, AgentRunner] | None = None,
+        call: Call = call_server,
+        sleep: Callable[[float], None] = time.sleep,
+        monotonic: Callable[[], float] = time.monotonic,
+        poll_seconds: float = POLL_SECONDS,
+        flush_seconds: float = FLUSH_SECONDS,
+    ) -> None:
+        self.server = server.rstrip("/")
+        self.credential = credential
+        self.runners: dict[str, AgentRunner] = (
+            dict(runners)
+            if runners is not None
+            else {"claude_code": ClaudeCodeRunner(), "codex": CodexRunner()}
+        )
+        self._call = call
+        self._sleep = sleep
+        self._monotonic = monotonic
+        self.poll_seconds = poll_seconds
+        self.flush_seconds = flush_seconds
+
+    def run(self, stop: threading.Event | None = None, *, once: bool = False) -> int:
+        """Take steps until ``stop`` is set (or one was run, with ``once``); how many ran."""
+
+        stop = stop or threading.Event()
+        ran = 0
+        while not stop.is_set():
+            offered = self._poll()
+            if offered is None:
+                continue
+            if self.run_step(str(offered["id"])):
+                ran += 1
+                if once:
+                    break
+        return ran
+
+    def _poll(self) -> dict[str, Any] | None:
+        try:
+            answer = self._call(
+                self.server,
+                "POST",
+                "/worker/poll",
+                {"wait_seconds": self.poll_seconds},
+                self.credential,
+                timeout=self.poll_seconds + 20,
+            )
+        except ServerRefused as exc:
+            if exc.status in (401, 403):
+                raise WorkerStopped(
+                    f"The server does not accept this worker's credential: {exc} "
+                    "It was revoked, or this machine was never enrolled there."
+                ) from exc
+            logger.warning("Asking for a step failed (%s); trying again.", exc)
+            self._sleep(RETRY_SECONDS)
+            return None
+        step = answer.get("step")
+        return step if isinstance(step, dict) and step.get("id") else None
+
+    def run_step(self, step_id: str) -> bool:
+        """Take one offered step and run it to its end. False when another worker took it."""
+
+        try:
+            acquired = self._call(
+                self.server, "POST", f"/worker/steps/{step_id}/acquire", {}, self.credential
+            )
+        except ServerRefused as exc:
+            logger.info("The step %s was not taken: %s", step_id, exc)
+            return False
+        channel = _StepChannel(
+            call=self._call,
+            server=self.server,
+            step_id=step_id,
+            token=str(acquired["step_token"]),
+            fencing=int(acquired["fencing"]),
+            renew_seconds=float(acquired.get("renew_seconds") or STEP_RENEW_SECONDS),
+            flush_seconds=self.flush_seconds,
+            monotonic=self._monotonic,
+        )
+        channel.start()
+        logger.info("Running step %s (task %s).", step_id, acquired.get("task_id"))
+        result = self._run_harness(acquired.get("config") or {}, channel)
+        if channel.cancel.is_set():
+            result = wire.cancelled()
+        channel.finish(result, sleep=self._sleep)
+        logger.info("Step %s ended: %s.", step_id, "lost" if channel.lost.is_set() else result["outcome"])
+        return True
+
+    def _run_harness(self, config_data: dict[str, Any], channel: _StepChannel) -> dict[str, Any]:
+        try:
+            config = wire.config_from_wire(config_data)
+        except (KeyError, TypeError, ValueError) as exc:
+            return wire.failure_to_wire(RuntimeError(f"The worker could not read the step: {exc}"))
+        runner = self.runners.get(config.backend)
+        if runner is None:
+            from ..runner import PreflightError
+
+            return wire.failure_to_wire(
+                PreflightError(f"This worker has no harness for the backend {config.backend!r}.")
+            )
+        events = runner.run(config)
+        try:
+            for event in events:
+                if channel.interrupted:
+                    break
+                if event.event_type == "agent.tick":
+                    # The harness's sign of life; the server makes its own.
+                    continue
+                channel.add(event)
+            return wire.completed()
+        except Exception as exc:  # noqa: BLE001 - every failure of a harness is reported, none ends the worker
+            return wire.failure_to_wire(exc)
+        finally:
+            close = getattr(events, "close", None)
+            if close is not None:
+                # Stops the harness's process when the step was interrupted.
+                close()

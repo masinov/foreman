@@ -33,6 +33,7 @@ from . import (
     sprints,
     tokens,
     users,
+    workers,
     worktree,
 )
 from .tasks import (
@@ -113,6 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
     users.register_user(subparsers)
     members.register_member(subparsers)
     session.register_session(subparsers)
+    workers.register_worker(subparsers)
     notify.register_notify(subparsers)
     engine.register_run(subparsers)
     engine.register_serve(subparsers)

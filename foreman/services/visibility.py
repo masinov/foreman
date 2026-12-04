@@ -56,6 +56,8 @@ UNSCOPED: frozenset[str] = frozenset(
         "definition_id",
         "user_code",
         "personal_token_id",
+        # A step sent to a worker: the worker's own credential opens it.
+        "step_id",
     }
 )
 

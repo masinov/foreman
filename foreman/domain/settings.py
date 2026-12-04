@@ -35,6 +35,8 @@ HOST_LEVEL_SETTINGS: frozenset[str] = frozenset(
         "sandbox_allow_unix_sockets",
         "sandbox_database_copy",
         "agent_test_postgres",
+        "steps_run_on",
+        "worker_labels",
     }
 )
 
@@ -118,6 +120,10 @@ class ProjectSettings:
     prompt_retention_days: int | None = None
     # Engine resilience knobs read by the orchestrator.
     max_infra_retries: int = 3
+    # Where an agent's step runs (ADR-0047 section 4): started by the engine
+    # itself, or sent to a worker that has every label in ``worker_labels``.
+    steps_run_on: str = "engine"
+    worker_labels: tuple[str, ...] = ()
     active_run_recovery_timeout_minutes: int = 0
     context_dir: str = ""
     # Where the per-task git worktrees live. Empty means the default,
@@ -248,6 +254,8 @@ class ProjectSettings:
                 raw.get("prompt_retention_days")
             ),
             max_infra_retries=_validate_non_negative_int(raw.get("max_infra_retries"), default=3),
+            steps_run_on=_validate_steps_run_on(raw.get("steps_run_on")),
+            worker_labels=_validate_worker_labels(raw.get("worker_labels")),
             active_run_recovery_timeout_minutes=_validate_non_negative_int(
                 raw.get("active_run_recovery_timeout_minutes"), default=0
             ),
@@ -541,6 +549,30 @@ def _validate_policy_rules(value: Any) -> dict[str, dict[str, str]]:
             cleaned[decision] = str(decision_value)
         rules[task_type] = cleaned
     return rules
+
+
+STEPS_RUN_ON: tuple[str, ...] = ("engine", "worker")
+
+
+def _validate_steps_run_on(value: Any) -> str:
+    if value in (None, ""):
+        return "engine"
+    if value not in STEPS_RUN_ON:
+        raise SettingsError(f"steps_run_on must be 'engine' or 'worker', got {value!r}")
+    return str(value)
+
+
+def _validate_worker_labels(value: Any) -> tuple[str, ...]:
+    from .workers import WorkerError, clean_worker_labels
+
+    if value in (None, ""):
+        return ()
+    if isinstance(value, str):
+        value = [part for part in (item.strip() for item in value.split(",")) if part]
+    try:
+        return tuple(clean_worker_labels(value))
+    except WorkerError as exc:
+        raise SettingsError(f"worker_labels: {exc}") from exc
 
 
 def _validate_task_selection_mode(value: Any) -> str:
