@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import sqlite3
+import psycopg
 import tempfile
 import unittest
 from pathlib import Path
@@ -55,7 +55,7 @@ def failing_commits(count: int, *, skip: int = 0):
             left["skip"] -= 1
         elif self_._atomic and left["n"] > 0:
             left["n"] -= 1
-            raise sqlite3.OperationalError("database or disk is full")
+            raise psycopg.OperationalError("database or disk is full")
         return self_._raw.commit()
 
     return mock.patch.object(store_base._Connection, "commit", commit, create=True)

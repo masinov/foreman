@@ -424,7 +424,7 @@ def register_run(subparsers: argparse._SubParsersAction) -> None:
     run_parser.add_argument("--task", help="Single task identifier to run.")
     add_db_option(
         run_parser,
-        help_text=f"Path to the SQLite store containing the project workflow state. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project workflow state. {DB_OPTION_NOTE}",
     )
     run_parser.add_argument(
         "--json-logs",
@@ -460,7 +460,7 @@ def register_serve(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         serve_parser,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     set_handler(serve_parser, handle_serve, "serve")
 
@@ -492,7 +492,7 @@ def register_engine(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         engine_status,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     add_json_option(engine_status)
     set_handler(engine_status, handle_engine_status, "engine status")
@@ -514,7 +514,7 @@ def register_engine(subparsers: argparse._SubParsersAction) -> None:
         )
         add_db_option(
             sub,
-            help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+            help_text=f"The database containing the project. {DB_OPTION_NOTE}",
         )
         sub.set_defaults(engine_command_name=command_name)
         set_handler(sub, handle_engine_command, f"engine {name}")
@@ -544,7 +544,7 @@ def register_dashboard(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         dashboard_parser,
-        help_text=f"Path to the SQLite store for dashboard data. {DB_OPTION_NOTE}",
+        help_text=f"The database for dashboard data. {DB_OPTION_NOTE}",
     )
     dashboard_parser.add_argument(
         "--host",

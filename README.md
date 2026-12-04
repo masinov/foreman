@@ -40,7 +40,7 @@ The integrated pre-release baseline now contains:
 
 - the product spec and UI mockup,
 - two supervised autonomous entry points in `scripts/`,
-- a runnable `foreman/` package with SQLite-backed models, store, and CLI,
+- a runnable `foreman/` package with Postgres-backed models, store, and CLI,
 - shipped declarative `foreman/data/roles/*.toml` and `foreman/data/workflows/*.toml` plus loader and
   prompt-rendering support,
 - an orchestrator with built-ins for tests, merge, mark-done, human gates, and
@@ -52,10 +52,11 @@ The integrated pre-release baseline now contains:
   (Foreman's own Postgres in Docker or Podman, its data in a volume) or
   `--existing` (a Postgres a person runs), its address kept in
   `~/.config/foreman/database.toml`, outside every repository
-  (`docs/guide/setting-up-the-database.md`); an install not yet moved keeps its
-  repo-local `.foreman.db`, and `--db` overrides either,
-- `foreman init` defaulting to `<repo>/.foreman.db` for project scaffold
-  generation and persisted project initialization,
+  (`docs/guide/setting-up-the-database.md`); an install from before, with a
+  SQLite `.foreman.db`, moves once with `foreman db migrate-to-postgres`, and
+  `--db` takes a `postgresql://` address,
+- `foreman init` registering the project in the configured database, for
+  project scaffold generation and persisted project initialization,
 - persisted human-gate approval and denial flows with deferred or immediate
   native resume depending on runtime availability,
 - native Claude Code and Codex runners with structured event capture, retry

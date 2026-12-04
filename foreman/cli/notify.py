@@ -320,7 +320,7 @@ def register_notify(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         notify_add,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     set_handler(notify_add, handle_notify_add, "notify add")
 
@@ -331,7 +331,7 @@ def register_notify(subparsers: argparse._SubParsersAction) -> None:
     notify_list.add_argument("project_id", help="Project identifier.")
     add_db_option(
         notify_list,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     add_json_option(notify_list)
     set_handler(notify_list, handle_notify_list, "notify list")
@@ -344,7 +344,7 @@ def register_notify(subparsers: argparse._SubParsersAction) -> None:
     notify_remove.add_argument("destination", help="Destination identifier or name.")
     add_db_option(
         notify_remove,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     set_handler(notify_remove, handle_notify_remove, "notify remove")
 
@@ -356,7 +356,7 @@ def register_notify(subparsers: argparse._SubParsersAction) -> None:
     notify_test.add_argument("destination", help="Destination identifier or name.")
     add_db_option(
         notify_test,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     set_handler(notify_test, handle_notify_test, "notify test")
 
@@ -378,7 +378,7 @@ def register_notify(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         notify_deliveries,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     add_json_option(notify_deliveries)
     set_handler(notify_deliveries, handle_notify_deliveries, "notify deliveries")

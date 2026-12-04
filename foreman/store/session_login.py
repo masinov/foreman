@@ -22,7 +22,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass
 
-from .dialect import address_for_database, handed_out_address, is_database_address
+from .addresses import address_for_database, handed_out_address, is_database_address
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ def _drop_role(admin_address: str, role: str) -> None:
     quoted = role.replace('"', '""')
     admin = PostgresConnection(admin_address)
     try:
-        if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = ?", (role,)).fetchone() is None:
+        if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone() is None:
             return
         # A login that has CREATEROLE and is no superuser may drop a role only
         # as a member of it (``DROP OWNED`` asks for it): it made the role, so
@@ -78,14 +78,14 @@ def _drop_role(admin_address: str, role: str) -> None:
             admin.commit()
         except Exception:  # noqa: BLE001
             admin.rollback()
-        admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = ?", (role,))
+        admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = %s", (role,))
         # The databases where the role owns something or was granted something:
         # the ones ``DROP ROLE`` would refuse over (``pg_shdepend``), and no others.
         databases = [
             row[0]
             for row in admin.execute(
                 "SELECT DISTINCT d.datname FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid "
-                "JOIN pg_roles r ON r.oid = s.refobjid WHERE r.rolname = ? AND s.dbid <> 0 AND d.datallowconn",
+                "JOIN pg_roles r ON r.oid = s.refobjid WHERE r.rolname = %s AND s.dbid <> 0 AND d.datallowconn",
                 (role,),
             ).fetchall()
         ]
@@ -94,7 +94,7 @@ def _drop_role(admin_address: str, role: str) -> None:
                 connection = PostgresConnection(address_for_database(admin_address, database))
             except Exception:
                 # A database dropped since the list was read has nothing of the role's.
-                still = admin.execute("SELECT 1 FROM pg_database WHERE datname = ?", (database,)).fetchone()
+                still = admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (database,)).fetchone()
                 if still is None:
                     continue
                 raise
@@ -126,7 +126,7 @@ def sweep_session_roles(admin_address: str) -> int:
             roles = [
                 row[0]
                 for row in admin.execute(
-                    "SELECT rolname FROM pg_roles WHERE rolname LIKE ? "
+                    "SELECT rolname FROM pg_roles WHERE rolname LIKE %s "
                     "AND rolvaliduntil IS NOT NULL AND rolvaliduntil < now()",
                     (prefix.replace("_", "\\_") + "%",),
                 ).fetchall()
@@ -221,7 +221,7 @@ def make_session_login(address: str | None) -> SessionLogin | None:
         # ``public`` (before Postgres 15 it belongs to ``postgres``): the role
         # could then plant objects. Such a role is not given out.
         can_create = admin.execute(
-            "SELECT has_schema_privilege(?, 'public', 'CREATE')", (role,)
+            "SELECT has_schema_privilege(%s, 'public', 'CREATE')", (role,)
         ).fetchone()[0]
         if can_create:
             raise PermissionError(

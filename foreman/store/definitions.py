@@ -7,7 +7,8 @@ or ``None`` for the workspace.
 
 from __future__ import annotations
 
-import sqlite3
+from typing import Any
+
 from dataclasses import dataclass
 
 from .base import StoreBase
@@ -32,7 +33,7 @@ class StoredDefinition:
 _COLUMNS = "kind, definition_id, revision, body, removed, changed_by, changed_at"
 
 
-def _row(project_id: str | None, row: sqlite3.Row) -> StoredDefinition:
+def _row(project_id: str | None, row: Any) -> StoredDefinition:
     return StoredDefinition(
         project_id=project_id,
         kind=row["kind"],
@@ -50,7 +51,7 @@ def _scope(project_id: str | None) -> tuple[str, str, tuple[str, ...]]:
 
     if project_id is None:
         return "workspace_definitions", "1 = 1", ()
-    return "definitions", "project_id = ?", (project_id,)
+    return "definitions", "project_id = %s", (project_id,)
 
 
 class DefinitionStore(StoreBase):
@@ -72,22 +73,22 @@ class DefinitionStore(StoreBase):
         table, where, scope = _scope(project_id)
         result: list[int] = []
 
-        def _write(connection: sqlite3.Connection) -> None:
+        def _write(connection: Any) -> None:
             revision = int(
                 connection.execute(
                     f"SELECT COALESCE(MAX(revision), 0) + 1 FROM {table} "
-                    f"WHERE {where} AND kind = ? AND definition_id = ?",
+                    f"WHERE {where} AND kind = %s AND definition_id = %s",
                     (*scope, kind, definition_id),
                 ).fetchone()[0]
             )
             values = (kind, definition_id, revision, body, bool(removed), changed_by, changed_at)
             if project_id is None:
                 connection.execute(
-                    f"INSERT INTO {table} ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)", values
+                    f"INSERT INTO {table} ({_COLUMNS}) VALUES (%s, %s, %s, %s, %s, %s, %s)", values
                 )
             else:
                 connection.execute(
-                    f"INSERT INTO {table} (project_id, {_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    f"INSERT INTO {table} (project_id, {_COLUMNS}) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                     (project_id, *values),
                 )
             result.append(revision)
@@ -106,7 +107,7 @@ class DefinitionStore(StoreBase):
         params: list[str] = list(scope)
         kind_clause = ""
         if kind is not None:
-            kind_clause = " AND d.kind = ?"
+            kind_clause = " AND d.kind = %s"
             params.append(kind)
         same_scope = "" if project_id is None else "m.project_id = d.project_id AND "
         rows = self._connection.execute(
@@ -125,8 +126,8 @@ class DefinitionStore(StoreBase):
 
         table, where, scope = _scope(project_id)
         rows = self._connection.execute(
-            f"SELECT {_COLUMNS} FROM {table} WHERE {where} AND kind = ? "
-            "AND definition_id = ? ORDER BY revision DESC",
+            f"SELECT {_COLUMNS} FROM {table} WHERE {where} AND kind = %s "
+            "AND definition_id = %s ORDER BY revision DESC",
             (*scope, kind, definition_id),
         ).fetchall()
         return [_row(project_id, row) for row in rows]

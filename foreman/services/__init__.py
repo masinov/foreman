@@ -1,7 +1,7 @@
 """What a person can read and do in Foreman, for every surface (ADR-0032).
 
 The HTTP API and the CLI call the same services, so a list, a task or an
-action means the same thing in both. A service reads and writes SQLite
+action means the same thing in both. A service reads and writes the store
 (ADR-0002), changes state only through ``foreman.mutations``, holds no
 process handles, returns plain dicts and raises the errors in ``errors``.
 

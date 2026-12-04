@@ -1,9 +1,9 @@
-"""Persistence layer for Foreman: SQLite, and Postgres while the move to it runs.
+"""Persistence layer for Foreman, on Postgres (ADR-0047 §2).
 
 ``ForemanStore`` is the one object the rest of Foreman talks to. It is put
 together from a part per aggregate, each in its own module, over the
-connection and write helper in ``base`` (the seam between SQLite and Postgres, with
-``dialect`` and ``postgres``):
+connection and write helper in ``base`` (``postgres`` is the connection,
+``sql`` the fragments the parts share, ``addresses`` what reads an address):
 
 - ``projects``: ``ProjectStore``
 - ``sprints``: ``SprintStore``
@@ -26,7 +26,7 @@ connection and write helper in ``base`` (the seam between SQLite and Postgres, w
 
 from __future__ import annotations
 
-from .base import ENGINE_RESOURCE_TYPE, MigrationError, SchemaVersionError, StoreBase, _SCHEMA_MIGRATIONS_DDL
+from .base import ENGINE_RESOURCE_TYPE, MigrationError, NotADatabaseAddressError, SchemaVersionError, StoreBase
 from .commands import EngineCommandStore
 from .definitions import DefinitionStore
 from .events import EventStore
@@ -44,7 +44,7 @@ from .runs import RunStore
 from .sprints import SprintStore
 from .tasks import TaskStore
 from .tokens import ApiTokenStore
-from .dialect import database_display, database_folder, database_handoff, database_location, is_database_address, redact_text, redacted_address, scrub_secrets
+from .addresses import database_display, database_folder, database_handoff, database_location, is_database_address, redact_text, redacted_address, scrub_secrets
 from .errors import DATABASE_ERRORS, INTEGRITY_ERRORS
 from .rows import derive_task_key_prefix
 
@@ -68,7 +68,7 @@ class ForemanStore(
     HoldStore,
     FindingStore,
 ):
-    """Persist and query Foreman entities in SQLite."""
+    """Persist and query Foreman entities."""
 
 
 __all__ = [
@@ -79,7 +79,7 @@ __all__ = [
     "MigrationError",
     "StoreBase",
     "SchemaVersionError",
-    "_SCHEMA_MIGRATIONS_DDL",
+    "NotADatabaseAddressError",
     "derive_task_key_prefix",
     "database_location",
     "database_folder",

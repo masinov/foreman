@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from typing import Any, Sequence
 
 from ..domain.models import Proposal
@@ -20,7 +19,7 @@ _UPDATES = ", ".join(
 )
 
 
-def _row_to_proposal(row: sqlite3.Row) -> Proposal:
+def _row_to_proposal(row: Any) -> Proposal:
     return Proposal(
         id=row["id"],
         project_id=row["project_id"],
@@ -62,10 +61,10 @@ class ProposalStore(StoreBase):
             json.dumps(proposal.outcome, sort_keys=True),
         )
 
-        def _write(connection: sqlite3.Connection) -> None:
+        def _write(connection: Any) -> None:
             connection.execute(
                 f"INSERT INTO proposals ({_COLUMNS}) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
                 f"ON CONFLICT (id) DO UPDATE SET {_UPDATES}",
                 values,
             )
@@ -75,7 +74,7 @@ class ProposalStore(StoreBase):
 
     def get_proposal(self, proposal_id: str) -> Proposal | None:
         row = self._connection.execute(
-            f"SELECT {_COLUMNS} FROM proposals WHERE id = ?", (proposal_id,)
+            f"SELECT {_COLUMNS} FROM proposals WHERE id = %s", (proposal_id,)
         ).fetchone()
         return _row_to_proposal(row) if row is not None else None
 
@@ -89,10 +88,10 @@ class ProposalStore(StoreBase):
     ) -> tuple[list[Proposal], int]:
         """Return one page of a project's proposals, newest first, and the total."""
 
-        where = "project_id = ?"
+        where = "project_id = %s"
         params: list[Any] = [project_id]
         if states:
-            where += f" AND state IN ({', '.join('?' for _ in states)})"
+            where += f" AND state IN ({', '.join('%s' for _ in states)})"
             params.extend(states)
         total = int(
             self._connection.execute(
@@ -102,7 +101,7 @@ class ProposalStore(StoreBase):
         page_clause = ""
         page_params: list[Any] = []
         if limit is not None:
-            page_clause = " LIMIT ? OFFSET ?"
+            page_clause = " LIMIT %s OFFSET %s"
             page_params = [limit, offset]
         rows = self._connection.execute(
             f"SELECT {_COLUMNS} FROM proposals WHERE {where} "
@@ -115,7 +114,7 @@ class ProposalStore(StoreBase):
         """Return the proposals made during one manager turn, oldest first."""
 
         rows = self._connection.execute(
-            f"SELECT {_COLUMNS} FROM proposals WHERE turn_id = ? ORDER BY created_at, id",
+            f"SELECT {_COLUMNS} FROM proposals WHERE turn_id = %s ORDER BY created_at, id",
             (turn_id,),
         ).fetchall()
         return [_row_to_proposal(row) for row in rows]

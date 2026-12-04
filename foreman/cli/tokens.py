@@ -145,7 +145,7 @@ def register_token(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         token_create,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     set_handler(token_create, handle_token_create, "token create")
 
@@ -156,7 +156,7 @@ def register_token(subparsers: argparse._SubParsersAction) -> None:
     token_list.add_argument("project_id", help="Project identifier.")
     add_db_option(
         token_list,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     add_json_option(token_list)
     set_handler(token_list, handle_token_list, "token list")
@@ -169,7 +169,7 @@ def register_token(subparsers: argparse._SubParsersAction) -> None:
     token_revoke.add_argument("token_id", help="API token identifier.")
     add_db_option(
         token_revoke,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     set_handler(token_revoke, handle_token_revoke, "token revoke")
 

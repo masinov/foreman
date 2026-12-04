@@ -23,10 +23,10 @@ class OutcomeStore(StoreBase):
     ) -> tuple[list[Task], list[Run], list[Event]]:
         """The tasks of *project_id* (or of *sprint_id*), their runs and their outcome events."""
 
-        scope = "tasks.project_id = ?"
+        scope = "tasks.project_id = %s"
         params: list[Any] = [project_id]
         if sprint_id is not None:
-            scope += " AND tasks.sprint_id = ?"
+            scope += " AND tasks.sprint_id = %s"
             params.append(sprint_id)
         return self._outcome_records(scope, params)
 
@@ -52,7 +52,7 @@ class OutcomeStore(StoreBase):
                 params,
             )
         ]
-        placeholders = ", ".join("?" for _ in OUTCOME_EVENT_TYPES)
+        placeholders = ", ".join("%s" for _ in OUTCOME_EVENT_TYPES)
         events = [
             _row_to_event(row)
             for row in connection.execute(

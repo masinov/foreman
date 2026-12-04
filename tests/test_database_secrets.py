@@ -21,7 +21,7 @@ from foreman.manager import agent as meta_agent
 from foreman.runner.base import PreflightError
 from foreman.runner.env import agent_environment, resolve_env
 from foreman.store import ForemanStore, redact_text, redacted_address, scrub_secrets
-from foreman.store.dialect import address_secrets, handed_out_address
+from foreman.store.addresses import address_secrets, handed_out_address
 from foreman.store.session_login import lacks_session_database, make_session_login, sweep_session_roles
 from postgres_support import login_address
 
@@ -255,11 +255,11 @@ def test_no_api_response_carries_a_database_addresss_password(served_login):
 
 def _role_exists(address: str, role: str) -> bool:
     with ForemanStore(address) as store:
-        return store._connection.execute("SELECT 1 FROM pg_roles WHERE rolname = ?", (role,)).fetchone() is not None
+        return store._connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone() is not None
 
 
 def test_a_session_role_that_planted_objects_is_still_dropped_and_cannot_create_in_public(superuser_server, served_address):
-    from foreman.store.dialect import address_for_database
+    from foreman.store.addresses import address_for_database
 
     login = make_session_login(served_address)
     assert login is not None
@@ -287,7 +287,7 @@ def test_a_session_role_that_planted_objects_is_still_dropped_and_cannot_create_
         if planted_elsewhere:
             with _connect(address_for_database(served_address, "postgres")) as connection:
                 left = connection.execute(
-                    "SELECT 1 FROM pg_tables WHERE tablename = ?", (f"planted_by_{role}",)
+                    "SELECT 1 FROM pg_tables WHERE tablename = %s", (f"planted_by_{role}",)
                 ).fetchone()
                 assert left is None
     finally:
@@ -349,7 +349,7 @@ def test_a_session_login_under_a_createrole_login_that_is_no_superuser_is_droppe
         # From Postgres 15 ``public`` is the database owner's, so the login may make tables
         # in it now; before, everyone may unless the server took it away.
         if not store._connection.execute(
-            "SELECT has_schema_privilege(?, 'public', 'CREATE')", (manager,)
+            "SELECT has_schema_privilege(%s, 'public', 'CREATE')", (manager,)
         ).fetchone()[0]:
             store._connection.execute(f'GRANT CREATE ON SCHEMA public TO "{manager}"')
         # What a deploy as that login would have made: tables it owns.
@@ -374,7 +374,7 @@ def test_a_session_login_under_a_createrole_login_that_is_no_superuser_is_droppe
         left = PostgresConnection(address)
         try:
             rows = left.execute(
-                "SELECT rolname FROM pg_roles WHERE rolname LIKE ?",
+                "SELECT rolname FROM pg_roles WHERE rolname LIKE %s",
                 (session_role_prefix(name).replace("_", "\\_") + "%",),
             ).fetchall()
         finally:

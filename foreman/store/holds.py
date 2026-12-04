@@ -9,14 +9,15 @@ workspace is a row of ``holds``.
 
 from __future__ import annotations
 
-import sqlite3
+from typing import Any
+
 from collections.abc import Iterable
 
 from ..domain.holds import PAUSABLE_TASK_STATUSES, WORKSPACE_SCOPE_ID, LevelBlock
 from .base import StoreBase
 
 
-def _block_from_row(row: sqlite3.Row) -> LevelBlock:
+def _block_from_row(row: Any) -> LevelBlock:
     return LevelBlock(
         scope=row["scope"],
         scope_id=row["scope_id"],
@@ -28,7 +29,7 @@ def _block_from_row(row: sqlite3.Row) -> LevelBlock:
 
 
 def _placeholders(values: list[str]) -> str:
-    return ", ".join("?" for _ in values)
+    return ", ".join("%s" for _ in values)
 
 
 class HoldStore(StoreBase):
@@ -56,7 +57,7 @@ class HoldStore(StoreBase):
             return []
         statuses = sorted(PAUSABLE_TASK_STATUSES)
 
-        def _write(connection: sqlite3.Connection) -> list[str]:
+        def _write(connection: Any) -> list[str]:
             rows = connection.execute(
                 f"SELECT id FROM tasks WHERE id IN ({_placeholders(ids)}) "
                 f"AND status IN ({_placeholders(statuses)})",
@@ -68,11 +69,11 @@ class HoldStore(StoreBase):
             connection.execute(
                 f"""
                 UPDATE tasks
-                SET paused_at = COALESCE(paused_at, ?),
-                    paused_by = COALESCE(paused_by, ?),
+                SET paused_at = COALESCE(paused_at, %s),
+                    paused_by = COALESCE(paused_by, %s),
                     pause_mode = CASE
-                        WHEN ? = 'now' THEN 'now'
-                        ELSE COALESCE(pause_mode, ?)
+                        WHEN %s = 'now' THEN 'now'
+                        ELSE COALESCE(pause_mode, %s)
                     END
                 WHERE id IN ({_placeholders(changed)})
                 """,
@@ -93,7 +94,7 @@ class HoldStore(StoreBase):
         if not ids:
             return []
 
-        def _write(connection: sqlite3.Connection) -> list[str]:
+        def _write(connection: Any) -> list[str]:
             rows = connection.execute(
                 f"SELECT id FROM tasks WHERE id IN ({_placeholders(ids)}) "
                 "AND paused_at IS NOT NULL AND block_requested IS NULL",
@@ -120,7 +121,7 @@ class HoldStore(StoreBase):
         self._write(
             lambda connection: connection.execute(
                 "UPDATE tasks SET paused_at = NULL, paused_by = NULL, "
-                "pause_mode = NULL, block_requested = NULL WHERE id = ?",
+                "pause_mode = NULL, block_requested = NULL WHERE id = %s",
                 (task_id,),
             )
         )
@@ -134,7 +135,7 @@ class HoldStore(StoreBase):
 
         self._write(
             lambda connection: connection.execute(
-                "UPDATE tasks SET block_requested = ? WHERE id = ?",
+                "UPDATE tasks SET block_requested = %s WHERE id = %s",
                 (reason, task_id),
             )
         )
@@ -142,10 +143,10 @@ class HoldStore(StoreBase):
     def withdraw_task_block_request(self, task_id: str) -> bool:
         """Forget a Block that was still waiting for the task's step to end."""
 
-        def _write(connection: sqlite3.Connection) -> bool:
+        def _write(connection: Any) -> bool:
             cursor = connection.execute(
                 "UPDATE tasks SET block_requested = NULL "
-                "WHERE id = ? AND block_requested IS NOT NULL",
+                "WHERE id = %s AND block_requested IS NOT NULL",
                 (task_id,),
             )
             return cursor.rowcount > 0
@@ -161,10 +162,10 @@ class HoldStore(StoreBase):
         waiting (a user unblocked it meanwhile). A user's pause stays.
         """
 
-        def _write(connection: sqlite3.Connection) -> str | None:
+        def _write(connection: Any) -> str | None:
             self.check_task_fence(connection, task_id)
             row = connection.execute(
-                "SELECT block_requested FROM tasks WHERE id = ? "
+                "SELECT block_requested FROM tasks WHERE id = %s "
                 "AND block_requested IS NOT NULL AND status != 'cancelled'",
                 (task_id,),
             ).fetchone()
@@ -178,7 +179,7 @@ class HoldStore(StoreBase):
                     -- Unblock starts the workflow over; a step left here could
                     -- read as a gate waiting for a decision.
                     workflow_current_step = NULL, workflow_carried_output = NULL
-                WHERE id = ?
+                WHERE id = %s
                 """,
                 (task_id,),
             )
@@ -190,7 +191,7 @@ class HoldStore(StoreBase):
 
     def get_level_block(self, scope: str, scope_id: str) -> LevelBlock | None:
         row = self._connection.execute(
-            "SELECT * FROM holds WHERE scope = ? AND scope_id = ?",
+            "SELECT * FROM holds WHERE scope = %s AND scope_id = %s",
             (scope, scope_id),
         ).fetchone()
         return _block_from_row(row) if row is not None else None
@@ -212,11 +213,11 @@ class HoldStore(StoreBase):
     def set_level_block(self, block: LevelBlock) -> LevelBlock:
         """Set a block. A level already blocked keeps its first block."""
 
-        def _write(connection: sqlite3.Connection) -> None:
+        def _write(connection: Any) -> None:
             connection.execute(
                 """
                 INSERT INTO holds (scope, scope_id, project_id, reason, set_by, set_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 ON CONFLICT(scope, scope_id) DO NOTHING
                 """,
                 (
@@ -237,9 +238,9 @@ class HoldStore(StoreBase):
     def delete_level_block(self, scope: str, scope_id: str) -> bool:
         """Lift a block. False when there was none."""
 
-        def _write(connection: sqlite3.Connection) -> bool:
+        def _write(connection: Any) -> bool:
             cursor = connection.execute(
-                "DELETE FROM holds WHERE scope = ? AND scope_id = ?",
+                "DELETE FROM holds WHERE scope = %s AND scope_id = %s",
                 (scope, scope_id),
             )
             return cursor.rowcount > 0

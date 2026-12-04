@@ -20,7 +20,7 @@ being corrected, and the gaps the next sprint is expected to close.
 
 Foreman is an autonomous development engine that:
 
-- stores structured project state in SQLite,
+- stores structured project state in Postgres,
 - projects ephemeral runtime context into a gitignored repo path,
 - drives delivery through declarative roles and workflows,
 - records runs and events for later inspection,
@@ -109,38 +109,39 @@ these parts of `foreman/engine/`, each taking only what it uses:
 | `evidence` (`EvidenceBuilder`) | the facts recorded before a merge (ADR-0018) |
 | `gates`, `sprints`, `retention` | gate policy, sprint flow, history pruning |
 
-`ForemanStore` (`foreman/store/`) is one SQLite connection with a part per
+`ForemanStore` (`foreman/store/`) is one Postgres connection with a part per
 aggregate (`projects`, `sprints`, `tasks`, `runs`, `events`, `gates`, `meta`,
 `leases`, `commands`, `tokens`, `notifications`) over `base` (connection,
 `_write`, migrations) and `rows` (row to model). Every write goes through
 `_write` or `retried_on_lock`, so a held database lock is waited out.
 
-While the move to Postgres runs (ADR-0047 §2,
-`docs/guide/moving-the-store-to-postgres.md`) the store opens either engine:
-a `postgresql://` address (`FOREMAN_DATABASE_URL`, or `--db` given one) is
-Postgres through psycopg 3, anything else a SQLite file. The differences live
-in three files of `foreman/store/`: `base.py` is the connection seam,
-`postgres.py` makes a psycopg connection answer as `sqlite3` does (`?`
-placeholders, rows by name, times as UTC ISO 8601 text, JSON as text) and
-`dialect.py` holds the statements and SQL fragments that differ.
-`postgres_migrations.py` is Postgres's schema: a baseline that builds SQLite's
-schema at version 46 under that number, then every later migration written for
-both. Nothing outside `foreman/store/` imports psycopg or asks which engine it
-has. The projects, sprints, tasks, runs, events, commands and leases modules
-run on Postgres, and so do the rest of the store's modules and the whole test suite
-(task 4): only `foreman/store/` imports `sqlite3` or `psycopg` (the one exception is a
-review's database copy in `engine/agent_step.py`, task 5), and everything else catches
+The store runs on Postgres only (ADR-0047 §2, FOR-191,
+`docs/guide/moving-the-store-to-postgres.md`): it opens a `postgresql://`
+address (`--db`, `FOREMAN_DATABASE_URL`, or the one `foreman db setup` wrote to
+`~/.config/foreman/database.toml`) through psycopg 3 and refuses anything else.
+In `foreman/store/`, `base.py` holds the connection, the write helper, the
+writers' lock and the migrations; `postgres.py` is `PostgresConnection` (pooled
+psycopg 3, the `NOTIFY` doorbell on commit, cleaning of text Postgres cannot
+hold; its loaders return times as UTC ISO 8601 text and JSON as text, which is
+how the models hold them); `fragments.py` holds the SQL fragments several
+modules share, as plain functions; and `addresses.py` reads and redacts a
+`postgresql://` address. SQL is written with `%s` placeholders.
+`postgres_migrations.py` is the schema: a baseline at version 46, then numbered
+migrations. Only `foreman/store/` imports `psycopg`, and everything else catches
 `foreman.store.DATABASE_ERRORS` and reopens a database from `store.location`.
+`move_to_postgres.py` (`foreman db migrate-to-postgres`, which moves an install
+from before out of its SQLite `.foreman.db`) is the only module that imports
+`sqlite3`.
 
 Events are numbered per project (`events.seq`, taken from `projects.event_seq`
 under the project row's lock, in the writing transaction), so numbers commit in
 order and a reader that goes on from the last number it saw (`list_events_after_number`,
-the event cursors) skips none. A committed write on Postgres rings a `NOTIFY`
+the event cursors) skips none. A committed write rings a `NOTIFY`
 doorbell (sent by the connection seam in `postgres.py`); `store.watch_changes()`
 (`foreman/store/changes.py`) is what the dashboard's event stream waits on: one
-direct listening connection on Postgres with a slow poll as the fallback,
-`PRAGMA data_version` on SQLite. A lease row takes its fencing number and its
-expiry on the database's clock (`dialect.clock_now`) in one conditional
+direct listening connection with a slow poll (5 s) as the fallback.
+A lease row takes its fencing number and its
+expiry on the database's clock (`clock_timestamp()`) in one conditional
 statement, and a write under a lease holds that lease's row until it commits.
 `foreman/store/postgres_container.py` starts the Postgres container the agents'
 steps test against (and a review's copy goes in), with Docker or Podman, reached
@@ -149,7 +150,7 @@ by a unix socket (the owner's decision of 2026-12-03; `docs/TESTING.md`).
 
 ## Source of truth
 
-Foreman's runtime source of truth is SQLite.
+Foreman's runtime source of truth is Postgres.
 
 Sprint lifecycle at the end of a sprint (ADR-0025, `SprintFlow.resolve`): when
 every task of the active sprint is `done` or `cancelled`, a project whose
@@ -227,7 +228,7 @@ be generated or projected rather than treated as the product database.
 
 The repository now ships:
 
-- typed models and a currently bootstrap SQLite schema for projects, sprints,
+- typed models and a currently bootstrap Postgres schema for projects, sprints,
   tasks,
   runs, and events,
 - query helpers for project status, sprint board state, run totals, and recent
@@ -471,9 +472,9 @@ The current runtime supports:
   when the sandbox opened and **puts it back** if it moved; the step fails
   (`failure_type` `sandbox`). It also runs when the step is killed.
   For a project with `sandbox_database_copy`, `AgentStepRunner._give_database_copy`
-  puts a copy of the database in `.review/` (a SQLite backup at `live.db`; on Postgres a database and role of its own in a container of Foreman's, reached by a unix socket, its address in `live.url`, dropped when the step ends; `foreman/store/review_copy.py`), with only that
+  puts a copy of the database in `.review/` (a database and role of its own in a container of Foreman's, reached by a unix socket, its address in `live.url`, dropped when the step ends; `foreman/store/review_copy.py`), with only that
   project's rows and without tokens, notification destinations or the
-  manager's conversations, vacuumed. The step runs with `--setting-sources
+  manager's conversations. The step runs with `--setting-sources
   user` and `disableAllHooks` (the branch's `.claude/settings.json` sets
   nothing), a short temporary directory of its own (`SandboxPolicy.temp_dir`),
   and without the variables of the Claude Code session the engine runs in
@@ -519,7 +520,7 @@ ADR-0011 is the active contract for engine residency and concurrency.
   Renewal runs on a daemon timer thread with its **own** `ForemanStore`
   connection, deliberately independent of agent output.
 - `foreman/engine/resident.py` — `ResidentEngine`, the loop: one `run_project` pass per
-  iteration, an idle wait on `PRAGMA data_version` or the poll interval,
+  iteration, an idle wait on `store.data_version()` or the poll interval,
   per-task failure isolation with a doubling backoff, and a clean SIGTERM stop.
   `serve_project()` composes the lock and the loop; the CLI handler stays thin
   (arguments, exit codes, messages) and the loop is unit-testable without a
@@ -548,8 +549,8 @@ is also the audit trail: who asked, when, and what the engine did about it.
 - `foreman/store/commands.py` and `foreman/store/leases.py` —
   `enqueue_engine_command`, `list_engine_commands`,
   `next_pending_engine_command`, `mark_engine_command`, and `get_engine_lock`.
-  The insert commits on its own connection, which is what makes an idle
-  engine's `PRAGMA data_version` wait notice a command without polling a table.
+  The insert's commit rings the `NOTIFY` doorbell, which is what makes an idle
+  engine's `data_version()` wait notice a command without polling a table.
 - `foreman/domain/errors.py` — `EngineCommandInterrupt`, a `BaseException` so the
   orchestrator's defensive `except Exception` fallbacks cannot turn a
   `shutdown`, a `steer_task` or a user's Stop (`TaskStoppedInterrupt`, its
@@ -1208,8 +1209,8 @@ leaves, and the names of what it names as they were.
   with the confirming person as actor and `proposal_id` on every audit event,
   and marks the proposal `failed` (nothing applied) when one is refused.
   Worktree removal for a cancelled task is deferred until after the commit.
-- `foreman/store/base.py`: `atomic()` holds one `BEGIN IMMEDIATE`
-  transaction; the store's `with self._connection:` blocks join it instead of
+- `foreman/store/base.py`: `atomic()` holds one write
+  transaction (the writers' lock held to its end); the store's `with self._connection:` blocks join it instead of
   committing (`_Connection`).
 - `foreman/api/routers/proposals.py`: `GET /projects/{id}/proposals`,
   `GET /proposals/{id}`, `POST /proposals/{id}/confirm|decline`.
@@ -1227,7 +1228,7 @@ The current implementation debt in this area is explicit:
 - browser-driven dashboard E2E coverage now exists, but newer surfaces still
   need more coverage, especially the meta-agent panel and recent queue or
   editing flows,
-- the SSE transport still polls SQLite directly inside the FastAPI stream
+- the SSE transport still reads the store directly inside the FastAPI stream
   loop.
 
 The current CLI watch baseline now includes:
@@ -1236,7 +1237,7 @@ The current CLI watch baseline now includes:
   project-wide activity when no sprint is active,
 - explicit sprint tails for one sprint's persisted activity,
 - explicit run tails for one run's persisted activity,
-- incremental cursor-based delivery from SQLite rather than repeated
+- incremental cursor-based delivery from the store rather than repeated
   snapshot rendering.
 
 ## Current runtime constraints worth preserving
@@ -1251,12 +1252,13 @@ The current CLI watch baseline now includes:
   successful workflow termination instead of a fallback block.
 - `foreman init` never overwrites a repo's existing `AGENTS.md`; generated
   instructions remain a one-time scaffold that the user owns afterward.
-- Repo-local CLI discovery uses a hidden `.foreman.db` file and walks up from
-  the current working directory to find an existing database.
-- `foreman init` defaults to `<repo>/.foreman.db`, and scaffolded repos keep
-  that file gitignored.
-- `--db PATH` remains the explicit override for alternate stores and
-  out-of-repo inspection.
+- The CLI uses the database `foreman db setup` configured
+  (`~/.config/foreman/database.toml`); with none set up, a command says to run
+  `foreman db setup`.
+- `foreman init` registers the project in the configured database and creates
+  no database file.
+- `--db` with a `postgresql://` address remains the explicit override for
+  alternate stores.
 - secure workflow selection is currently explicit at project init time via
   `workflow_id`, including `foreman init --workflow development_secure`.
 - Deferred human-gate resume is represented by an `in_progress` task whose
@@ -1300,13 +1302,13 @@ The current CLI watch baseline now includes:
   session, process-group termination, and a registry drained on SIGTERM,
   SIGINT, and exit; `EngineShutdown` and `LeaseLostError` settle the active
   run as `killed` and leave the task at its persisted resume point.
-- file-backed stores run in WAL mode with a 30 s busy timeout and retrying
-  hot writes so the engine, dashboard, and CLI can share one database file;
-  migrations apply atomically per version inside `BEGIN IMMEDIATE`.
-- a migration is a script, or code in `PYTHON_MIGRATIONS` when SQLite's
-  `ALTER` cannot do it: migration 33 rebuilds `tasks` without `complexity`
-  (the task size label is gone; `DROP COLUMN` needs SQLite 3.35), with foreign
-  keys off around the step so the tables that refer to tasks are not cascaded.
+- a write waits up to 30 s for the writers' lock (`lock_timeout`) and hot
+  writes are retried, so the engine, dashboard, and CLI can share one database;
+  migrations apply atomically per version, one transaction each, under an
+  advisory lock.
+- a migration is a script (`foreman/store/postgres_migrations.py`): a baseline
+  at version 46, then numbered migrations. `tasks` has no `complexity` (the
+  task size label is gone).
   The intake API still accepts a `complexity` and ignores it.
 - gate decisions and decision gates carry `ON DELETE` rules (migration 14),
   and store deletes are dependent-aware, so retention and deletion never
@@ -1328,7 +1330,7 @@ The current CLI watch baseline now includes:
   governs who finishes a sprint. The earlier placeholder tasks are gone.
 - `session_persistence` is a role-level policy with scope `task + role +
   backend`, and fresh orchestrator invocations now reload the last compatible
-  persisted session from SQLite for persistent roles.
+  persisted session from the store for persistent roles.
 - Codex token usage is persisted accurately, but the current app-server
   contract does not expose USD pricing, so Codex `cost_usd` remains zero.
 - Third-party Claude Code endpoints should use distinct `CLAUDE_CONFIG_DIR`
@@ -1342,7 +1344,7 @@ The current CLI watch baseline now includes:
   but stays on a direct store-read loop instead of going through the HTTP SSE
   transport.
 - `.foreman/status.md` still emits an explicit open-decisions placeholder
-  because the SQLite schema does not yet persist decision records.
+  because the schema does not yet persist decision records.
 
 ## 2026 tightening items (Items 1–23)
 

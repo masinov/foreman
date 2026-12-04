@@ -70,9 +70,9 @@ temporary project-memory scaffold:
 finished sprint's archive file are not among them: Foreman writes them from its database (ADR-0040).
 
 Do not confuse this bootstrap scaffold with permission to land throwaway or
-prototype-grade architecture. Per the spec, Foreman's runtime source of truth
-should move into SQLite, with markdown becoming projection rather than primary
-state.
+prototype-grade architecture. Foreman's runtime source of truth is its
+database (Postgres, ADR-0047 §2; the spec says SQLite), with markdown a
+projection rather than primary state.
 
 ## Implementation Standard
 
@@ -135,8 +135,8 @@ Preserve the core architecture from the spec:
 
 Preserve the core product commitments:
 
-- SQLite is the structured source of truth for projects, sprints, tasks, runs,
-  and events.
+- The database (Postgres, ADR-0047 §2; the spec's SQLite) is the structured
+  source of truth for projects, sprints, tasks, runs, and events.
 - `.foreman/` is runtime context projection, not committed product state.
 - roles and workflows are declarative TOML, not hard-coded per project.
 - both Claude Code and Codex backends remain first-class targets.
@@ -274,7 +274,7 @@ regenerates the index in `docs/adr/README.md`: its list, below the
 `foreman:adr-index` line, is generated and never edited; the introduction above
 the line is written by hand (ADR-0040). Good ADR candidates in this repo include:
 
-- SQLite schema shape,
+- database schema shape,
 - orchestrator loop semantics,
 - runner session handling,
 - human-gate behavior,
@@ -326,7 +326,9 @@ in `docs/guide/validation-baseline.md`):
 - `./venv/bin/python -m py_compile scripts/validate_repo_memory.py`
 - `./venv/bin/python -m pytest tests -n auto -q` (the whole Python suite, in
   parallel; run a touched module alone with `./venv/bin/python -m pytest
-  tests/test_x.py`)
+  tests/test_x.py`). It needs a throwaway Postgres named in
+  `FOREMAN_TEST_POSTGRES_URL` (`docs/TESTING.md`); without one, every test that
+  opens a store is skipped, which is not a pass.
 
 As implementation lands, add and run:
 

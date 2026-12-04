@@ -29,7 +29,7 @@ from ..runner import AgentRunConfig, PreflightError, run_with_retry
 from ..domain.sandbox import SandboxPolicy
 from ..domain.settings import REQUIRE_POSTGRES_ENV, TEST_POSTGRES_URL_ENV, without_database_env
 from ..store.postgres_container import ContainerLogin, PostgresContainer, PostgresContainerError, sweep_stale
-from ..store.review_copy import ReviewCopy, copy_failure, copy_needs_a_container, make_review_copy
+from ..store.review_copy import ReviewCopy, copy_failure, make_review_copy
 from ..runner.base import AgentRunner as NativeAgentRunner
 from ..runner.env import passthrough_env, resolve_env
 from ..runner.process import EngineShutdown
@@ -456,10 +456,9 @@ class AgentStepRunner:
 
         Only for a project that asks (``sandbox_database_copy``): the sandbox
         cannot read the main checkout, where the live database is, and the
-        reviewer's screenshot script serves the dashboard from a database. On
-        SQLite the copy is a snapshot at ``.review/live.db``; on Postgres it is
-        a database and a role of its own (``.review/live.url`` holds the
-        address, which is not the server's). Either holds only this project's
+        reviewer's screenshot script serves the dashboard from a database. The
+        copy is a database and a role of its own (``.review/live.url`` holds
+        the address, which is not the server's). It holds only this project's
         rows: another project's records, every API token, notification
         destination and delivery, the manager's conversations and the leases
         are taken out (``foreman/store/review_copy.py``). The caller drops the
@@ -470,15 +469,13 @@ class AgentStepRunner:
         store = getattr(self.records, "store", None)
         if store is None:
             return None
-        # One an engine that died left behind goes first; a Postgres copy is made
-        # in a container of its own, that its drop removes. A SQLite store has no
-        # container to sweep, and a machine without Docker must not fail it.
-        if copy_needs_a_container(store):
-            try:
-                self.sweep_stale_postgres()
-            except PostgresContainerError as error:
-                # The copy says why it cannot be made, and the reviewer is told.
-                logger.warning("stale Postgres containers were not swept: %s", error)
+        # One an engine that died left behind goes first; the copy is made in a
+        # container of its own, that its drop removes.
+        try:
+            self.sweep_stale_postgres()
+        except PostgresContainerError as error:
+            # The copy says why it cannot be made, and the reviewer is told.
+            logger.warning("stale Postgres containers were not swept: %s", error)
         return make_review_copy(
             store, project_id, sandbox_path / REVIEW_COPY_DIRECTORY,
             container_factory=self.postgres_container_factory,
@@ -585,7 +582,7 @@ class AgentStepRunner:
         # Heartbeat the task lease while the native runner streams so a long
         # run keeps the lease alive between steps. We track the last heartbeat
         # wall-clock time and only renew once the configured interval has
-        # elapsed to avoid hammering SQLite on every event.
+        # elapsed to avoid hammering the database on every event.
         heartbeat_interval = self.heartbeat_seconds
         last_heartbeat: datetime | None = None
         last_poll = time.monotonic()

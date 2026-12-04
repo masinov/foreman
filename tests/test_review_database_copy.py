@@ -24,12 +24,11 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
-from sqlite_reasons import SQLITE_STORE
 
 from foreman.domain.models import Event, NotificationDestination, Project, Sprint, Task
 from foreman.engine.agent_step import AgentStepRunner
 from foreman.store import ForemanStore
-from foreman.store.dialect import is_database_address
+from foreman.store.addresses import is_database_address
 from foreman.store.review_copy import TABLES_EMPTIED_IN_A_COPY, make_review_copy
 from foreman.store.postgres import redacted_address
 from foreman.store.postgres_container import (
@@ -165,7 +164,7 @@ def test_the_copy_holds_only_the_project_and_the_emptied_tables_are_empty(store:
             assert {"events", "tasks", "sprints"} <= set(tables)
             for table in tables:
                 other = held._connection.execute(
-                    f'SELECT COUNT(*) FROM "{table}" WHERE project_id <> ?', ("mine",)
+                    f'SELECT COUNT(*) FROM "{table}" WHERE project_id <> %s', ("mine",)
                 ).fetchone()[0]
                 assert other == 0, f"{table} holds rows of another project"
             assert sorted(r[0] for r in held._connection.execute("SELECT id FROM events").fetchall()) == [
@@ -742,11 +741,11 @@ def test_the_screenshot_script_says_why_it_has_no_database(tmp_path: Path, monke
     assert script.main() == 2
     error = capsys.readouterr().err
     assert "no docker" in error and "copy-failed.txt" in error
-    assert "No database at" not in error
-    # Without a failure to report, it names where it looked.
+    assert "No database:" not in error
+    # Without a failure to report, it says how to name one.
     (tmp_path / ".review" / "copy-failed.txt").unlink()
     assert script.main() == 2
-    assert "No database at" in capsys.readouterr().err
+    assert "No database:" in capsys.readouterr().err
 
 
 # --- FOR-F77: leftovers of the copy ---
@@ -792,22 +791,6 @@ def test_a_copy_follows_the_stores_search_path(store: ForemanStore, tmp_path: Pa
         assert "not a Foreman store" in (tmp_path / ".review2" / "copy-failed.txt").read_text()
     finally:
         connection.executescript("DROP SCHEMA public; ALTER SCHEMA elsewhere RENAME TO public")
-
-
-@pytest.mark.sqlite_only(SQLITE_STORE)
-def test_a_sqlite_review_never_touches_docker(tmp_path: Path) -> None:
-    """Stale Postgres leftovers and no Docker must not fail a review whose store is SQLite."""
-
-    from foreman.store.postgres_container import sweep_stale
-
-    path = tmp_path / "foreman.db"
-    with ForemanStore(path) as sqlite_store:
-        sqlite_store.initialize()
-        fill(sqlite_store)
-        seen = _sandboxed_step(tmp_path, sqlite_store, after_copy=make_review_copy)
-        assert seen["swept"] == [], "no sweep of Postgres containers for a SQLite store"
-        assert seen["prompt"] == "Review it."
-        assert callable(sweep_stale)
 
 
 def test_a_failed_copy_is_reported_without_depending_on_the_loggers_propagation(

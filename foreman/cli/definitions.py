@@ -214,7 +214,7 @@ def _register(subparsers: argparse._SubParsersAction, kind: str) -> None:
             sub.add_argument(
                 "--file", required=True, help=f"TOML file holding the {kind}, or - for standard input."
             )
-        sub.add_argument("--db", help="Path to the SQLite store. Defaults to $FOREMAN_DB, else repo-local discovery.")
+        sub.add_argument("--db", help="The database: its postgresql:// address. Defaults to $FOREMAN_DATABASE_URL, else $FOREMAN_DB, else the database `foreman db setup` configured.")
         if json_output:
             add_json_option(sub)
         sub.set_defaults(kind=kind)

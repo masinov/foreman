@@ -175,7 +175,7 @@ def register_sprint(subparsers: argparse._SubParsersAction) -> None:
     sprint_add.add_argument("--goal", required=True, help="Sprint goal.")
     add_db_option(
         sprint_add,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     set_handler(sprint_add, handle_sprint_add, "sprint add")
 
@@ -186,7 +186,7 @@ def register_sprint(subparsers: argparse._SubParsersAction) -> None:
     sprint_activate.add_argument("sprint_id", help="Sprint identifier.")
     add_db_option(
         sprint_activate,
-        help_text=f"Path to the SQLite store containing the sprint. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the sprint. {DB_OPTION_NOTE}",
     )
     set_handler(sprint_activate, handle_sprint_activate, "sprint activate")
 
@@ -194,7 +194,7 @@ def register_sprint(subparsers: argparse._SubParsersAction) -> None:
     sprint_list.add_argument("project_id", help="Project identifier.")
     add_db_option(
         sprint_list,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     add_json_option(sprint_list)
     set_handler(sprint_list, handle_sprint_list, "sprint list")
@@ -206,7 +206,7 @@ def register_sprint(subparsers: argparse._SubParsersAction) -> None:
     sprint_complete.add_argument("sprint_id", help="Sprint identifier.")
     add_db_option(
         sprint_complete,
-        help_text=f"Path to the SQLite store containing the sprint. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the sprint. {DB_OPTION_NOTE}",
     )
     set_handler(sprint_complete, handle_sprint_complete, "sprint complete")
 

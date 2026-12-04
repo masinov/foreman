@@ -13,9 +13,9 @@ import json as _json
 from dataclasses import dataclass
 from typing import Any, Sequence
 
+from . import fragments
 from ..domain.models import DecisionGate, Sprint, Task, TASK_STATUSES
 from .base import ENGINE_RESOURCE_TYPE, StoreBase
-from .dialect import Dialect
 from .rows import _row_to_gate, _row_to_sprint, _row_to_task
 
 #: Every kind of milestone, in the order the API documents them.
@@ -101,7 +101,7 @@ SPRINT_LIST_ORDERS: dict[str, str] = {
 #   whole workspace, is a milestone (ADR-0043); one of the workspace is in
 #   every project's feed, its subject the workspace. A task's own are the
 #   sprint's activity.
-def _milestones_sql(d: Dialect) -> str:
+def _milestones_sql() -> str:
     return f"""
     SELECT 'sprint_started' AS kind, s.started_at AS at, s.project_id AS project_id,
            s.id AS sprint_id, NULL AS actor, s.id AS ref, NULL AS merged_count,
@@ -118,11 +118,11 @@ def _milestones_sql(d: Dialect) -> str:
       AND s.kind = 'sprint'
     UNION ALL
     SELECT 'plan_confirmed', pr.decided_at, pr.project_id,
-           {d.json_path_text('pr.operations_json', 0, 'sprint_id')}, pr.decided_by, pr.id,
+           {fragments.json_path_text('pr.operations_json', 0, 'sprint_id')}, pr.decided_by, pr.id,
            NULL, pr.reason,
-           CASE {d.json_path_text('pr.operations_json', 0, 'kind')}
+           CASE {fragments.json_path_text('pr.operations_json', 0, 'kind')}
              WHEN 'file_task' THEN 'Backlog'
-             WHEN 'plan_tasks' THEN {d.json_path_text('pr.operations_json', 0, 'new_sprint', 'title')}
+             WHEN 'plan_tasks' THEN {fragments.json_path_text('pr.operations_json', 0, 'new_sprint', 'title')}
            END
     FROM proposals pr
     WHERE pr.state = 'confirmed' AND pr.decided_at IS NOT NULL
@@ -135,15 +135,15 @@ def _milestones_sql(d: Dialect) -> str:
       AND NOT EXISTS (
         SELECT 1 FROM leases l
         WHERE l.project_id = c.project_id AND l.resource_type = '{ENGINE_RESOURCE_TYPE}'
-          AND {d.as_instant('c.requested_at')} <= {d.as_instant('l.acquired_at')}
-          AND {d.as_instant('c.completed_at')} >= {d.as_instant('l.acquired_at')})
+          AND {fragments.as_instant('c.requested_at')} <= {fragments.as_instant('l.acquired_at')}
+          AND {fragments.as_instant('c.completed_at')} >= {fragments.as_instant('l.acquired_at')})
     UNION ALL
     SELECT 'engine_started', l.acquired_at, l.project_id, NULL,
            (SELECT c.requested_by FROM engine_commands c
              WHERE c.project_id = l.project_id AND c.command = 'resume'
                AND c.status = 'completed'
-               AND {d.as_instant('c.requested_at')} <= {d.as_instant('l.acquired_at')}
-               AND {d.as_instant('c.completed_at')} >= {d.as_instant('l.acquired_at')}
+               AND {fragments.as_instant('c.requested_at')} <= {fragments.as_instant('l.acquired_at')}
+               AND {fragments.as_instant('c.completed_at')} >= {fragments.as_instant('l.acquired_at')}
              ORDER BY c.requested_at DESC LIMIT 1),
            l.id, NULL, NULL, NULL
     FROM leases l
@@ -164,12 +164,12 @@ def _milestones_sql(d: Dialect) -> str:
     FROM leases l
     WHERE l.resource_type = '{ENGINE_RESOURCE_TYPE}'
       AND (l.status = 'expired'
-           OR (l.status = 'active' AND {d.as_instant('l.expires_at')} < {d.as_instant(d.clock_now)}))
+           OR (l.status = 'active' AND {fragments.as_instant('l.expires_at')} < {fragments.as_instant(fragments.CLOCK_NOW)}))
     UNION ALL
     SELECT {_HOLD_KIND_SQL}, e.timestamp, e.project_id, e.sprint_id,
-           {d.json_text('e.payload_json', 'by')}, e.id, NULL,
-           {d.json_text('e.payload_json', 'reason')},
-           CASE WHEN e.event_type LIKE 'human.workspace_%' THEN 'Workspace' END
+           {fragments.json_text('e.payload_json', 'by')}, e.id, NULL,
+           {fragments.json_text('e.payload_json', 'reason')},
+           CASE WHEN e.event_type LIKE 'human.workspace_%%' THEN 'Workspace' END
     FROM events e
     WHERE e.event_type IN ({_HOLD_EVENTS_SQL})
 """
@@ -179,25 +179,25 @@ def _milestones_sql(d: Dialect) -> str:
 # record of its last completion (ADR-0037), as {tag, sha, problem}; a
 # sprint finished before tagging existed has none. Read over the milestone
 # ``m`` joined to its sprint ``s``.
-def _checkpoint_sql(d: Dialect) -> str:
+def _checkpoint_sql() -> str:
     problem = (
         "CASE WHEN e.event_type = 'engine.checkpoint_failed' THEN "
-        + d.json_text("e.payload_json", "reason")
+        + fragments.json_text("e.payload_json", "reason")
         + " END"
     )
-    checkpoint = d.json_object(
-        "'tag'", d.json_text("e.payload_json", "tag"),
-        "'sha'", d.json_text("e.payload_json", "sha"),
+    checkpoint = fragments.json_object(
+        "'tag'", fragments.json_text("e.payload_json", "tag"),
+        "'sha'", fragments.json_text("e.payload_json", "sha"),
         "'problem'", problem,
     )
-    completed = d.as_instant(d.json_text("e.payload_json", "completed_at"))
+    completed = fragments.as_instant(fragments.json_text("e.payload_json", "completed_at"))
     return f"""
     CASE WHEN m.kind = 'sprint_finished' THEN (
       SELECT {checkpoint}
       FROM events e
       WHERE e.sprint_id = s.id
         AND e.event_type IN ('engine.checkpoint', 'engine.checkpoint_failed')
-        AND {completed} = {d.as_instant('s.completed_at')}
+        AND {completed} = {fragments.as_instant('s.completed_at')}
       ORDER BY e.timestamp DESC, e.seq DESC LIMIT 1)
     END
 """
@@ -254,7 +254,7 @@ class OverviewStore(StoreBase):
         if not sprint_ids:
             return {}
         rows = self._connection.execute(
-            f"SELECT id, title FROM sprints WHERE id IN ({', '.join('?' for _ in sprint_ids)})",
+            f"SELECT id, title FROM sprints WHERE id IN ({', '.join('%s' for _ in sprint_ids)})",
             tuple(sprint_ids),
         ).fetchall()
         return {row["id"]: row["title"] for row in rows}
@@ -279,15 +279,15 @@ class OverviewStore(StoreBase):
         if order not in SPRINT_LIST_ORDERS:
             raise ValueError(f"Unknown sprint order: {order}")
 
-        filters = ["project_id = ?", "kind = 'sprint'"]
+        filters = ["project_id = %s", "kind = 'sprint'"]
         params: list[Any] = [project_id]
         if statuses:
-            filters.append(f"status IN ({', '.join('?' for _ in statuses)})")
+            filters.append(f"status IN ({', '.join('%s' for _ in statuses)})")
             params.extend(statuses)
         if query:
             escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            like = self._dialect.like_nocase
-            filters.append(f"({like('title', '?')} OR {like('id', '?')})")
+            like = fragments.like_nocase
+            filters.append(f"({like('title', '%s')} OR {like('id', '%s')})")
             params.extend([f"%{escaped}%", f"%{escaped}%"])
         where = " AND ".join(filters)
         total = int(
@@ -301,7 +301,7 @@ class OverviewStore(StoreBase):
         )
         page_params = list(params)
         if limit is not None:
-            sql += " LIMIT ? OFFSET ?"
+            sql += " LIMIT %s OFFSET %s"
             page_params.extend([max(0, int(limit)), max(0, int(offset))])
         rows = self._connection.execute(sql, tuple(page_params)).fetchall()
         return [_row_to_sprint(row) for row in rows], total
@@ -319,7 +319,7 @@ class OverviewStore(StoreBase):
         rows = self._connection.execute(
             f"""
             SELECT sprint_id, status, COUNT(*) AS value FROM tasks
-            WHERE sprint_id IN ({', '.join('?' for _ in sprint_ids)})
+            WHERE sprint_id IN ({', '.join('%s' for _ in sprint_ids)})
             GROUP BY sprint_id, status
             """,
             tuple(sprint_ids),
@@ -338,7 +338,7 @@ class OverviewStore(StoreBase):
         rows = self._connection.execute(
             f"""
             SELECT sprint_id, MAX(timestamp) AS at FROM events
-            WHERE event_type = ? AND sprint_id IN ({', '.join('?' for _ in sprint_ids)})
+            WHERE event_type = %s AND sprint_id IN ({', '.join('%s' for _ in sprint_ids)})
             GROUP BY sprint_id
             """,
             (event_type, *sprint_ids),
@@ -355,7 +355,7 @@ class OverviewStore(StoreBase):
             f"""
             SELECT t.sprint_id AS sprint_id, COALESCE(SUM(r.cost_usd), 0.0) AS cost
             FROM runs r JOIN tasks t ON t.id = r.task_id
-            WHERE t.sprint_id IN ({', '.join('?' for _ in sprint_ids)})
+            WHERE t.sprint_id IN ({', '.join('%s' for _ in sprint_ids)})
             GROUP BY t.sprint_id
             """,
             tuple(sprint_ids),
@@ -416,7 +416,7 @@ class OverviewStore(StoreBase):
 
         base = (
             "FROM tasks t JOIN sprints b ON b.id = t.sprint_id "
-            "WHERE b.project_id = ? AND b.kind = 'backlog'"
+            "WHERE b.project_id = %s AND b.kind = 'backlog'"
         )
         counts = {status: 0 for status in ("triage", "todo", "declined")}
         for row in self._connection.execute(
@@ -428,14 +428,14 @@ class OverviewStore(StoreBase):
 
         if not statuses:
             return [], 0, counts
-        where = base + f" AND t.status IN ({', '.join('?' for _ in statuses)})"
+        where = base + f" AND t.status IN ({', '.join('%s' for _ in statuses)})"
         params: list[Any] = [project_id, *statuses]
         if query:
             escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            like = self._dialect.like_nocase
+            like = fragments.like_nocase
             where += (
-                f" AND ({like('t.title', '?')} OR {like('t.task_key', '?')}"
-                f" OR {like('t.id', '?')})"
+                f" AND ({like('t.title', '%s')} OR {like('t.task_key', '%s')}"
+                f" OR {like('t.id', '%s')})"
             )
             params.extend([f"%{escaped}%"] * 3)
         total = int(
@@ -448,7 +448,7 @@ class OverviewStore(StoreBase):
         )
         page_params = list(params)
         if limit is not None:
-            sql += " LIMIT ? OFFSET ?"
+            sql += " LIMIT %s OFFSET %s"
             page_params.extend([max(0, int(limit)), max(0, int(offset))])
         rows = self._connection.execute(sql, tuple(page_params)).fetchall()
         return [_row_to_task(row) for row in rows], total, counts
@@ -464,12 +464,12 @@ class OverviewStore(StoreBase):
         rows = self._connection.execute(
             f"""
             SELECT e.task_id AS task_id,
-                   {self._dialect.json_text('e.payload_json', 'from_sprint_id')} AS sprint_id,
-                   {self._dialect.json_text('e.payload_json', 'from_sprint_title')} AS sprint_title
+                   {fragments.json_text('e.payload_json', 'from_sprint_id')} AS sprint_id,
+                   {fragments.json_text('e.payload_json', 'from_sprint_title')} AS sprint_title
             FROM events e
             JOIN tasks t ON t.id = e.task_id
             JOIN sprints b ON b.id = t.sprint_id
-            WHERE b.project_id = ? AND b.kind = 'backlog'
+            WHERE b.project_id = %s AND b.kind = 'backlog'
               AND e.event_type = 'human.task_unplanned'
             ORDER BY e.timestamp ASC, e.seq ASC
             """,
@@ -505,7 +505,7 @@ class OverviewStore(StoreBase):
         """
         params: tuple[Any, ...] = ()
         if project_id is not None:
-            sql += " AND t.project_id = ?"
+            sql += " AND t.project_id = %s"
             params = (project_id,)
         return [
             (_row_to_task(row), str(row["waiting_since"]))
@@ -520,7 +520,7 @@ class OverviewStore(StoreBase):
         sql = "SELECT * FROM decision_gates WHERE status = 'pending'"
         params: tuple[Any, ...] = ()
         if project_id is not None:
-            sql += " AND project_id = ?"
+            sql += " AND project_id = %s"
             params = (project_id,)
         return [_row_to_gate(row) for row in self._connection.execute(sql, params).fetchall()]
 
@@ -539,13 +539,13 @@ class OverviewStore(StoreBase):
         where, params = self._milestone_filter(project_id, kinds)
         total = int(
             self._connection.execute(
-                f"WITH m AS ({_milestones_sql(self._dialect)}) SELECT COUNT(*) AS n FROM m {where}",
+                f"WITH m AS ({_milestones_sql()}) SELECT COUNT(*) AS n FROM m {where}",
                 params,
             ).fetchone()["n"]
         )
         rows = self._connection.execute(
             self._milestone_select(where)
-            + f" ORDER BY {self._dialect.as_instant('m.at')} DESC, m.ref DESC LIMIT ? OFFSET ?",
+            + f" ORDER BY {fragments.as_instant('m.at')} DESC, m.ref DESC LIMIT %s OFFSET %s",
             (*params, max(0, int(limit)), max(0, int(offset))),
         ).fetchall()
         return [_row_to_milestone(row) for row in rows], total
@@ -555,11 +555,11 @@ class OverviewStore(StoreBase):
 
         rows = self._connection.execute(
             f"""
-            WITH m AS ({_milestones_sql(self._dialect)}),
+            WITH m AS ({_milestones_sql()}),
             ranked AS (
               SELECT m.*, ROW_NUMBER() OVER (
                 PARTITION BY m.project_id
-                ORDER BY {self._dialect.as_instant('m.at')} DESC, m.ref DESC
+                ORDER BY {fragments.as_instant('m.at')} DESC, m.ref DESC
               ) AS position
               FROM m
             )
@@ -582,20 +582,20 @@ class OverviewStore(StoreBase):
         filters: list[str] = []
         params: list[Any] = []
         if project_id is not None:
-            filters.append("m.project_id = ?")
+            filters.append("m.project_id = %s")
             params.append(project_id)
         if kinds:
-            filters.append(f"m.kind IN ({', '.join('?' for _ in kinds)})")
+            filters.append(f"m.kind IN ({', '.join('%s' for _ in kinds)})")
             params.extend(kinds)
         return (f"WHERE {' AND '.join(filters)}" if filters else ""), tuple(params)
 
     def _milestone_select(self, where: str) -> str:
         return f"""
-            WITH m AS ({_milestones_sql(self._dialect)})
+            WITH m AS ({_milestones_sql()})
             SELECT m.kind, m.at, m.project_id, m.actor, m.ref, m.merged_count, m.detail,
                    p.name AS project_name,
                    s.id AS sprint_id, COALESCE(s.title, m.subject) AS sprint_title,
-                   {_checkpoint_sql(self._dialect)} AS checkpoint_json
+                   {_checkpoint_sql()} AS checkpoint_json
             FROM m
             JOIN projects p ON p.id = m.project_id
             LEFT JOIN sprints s ON s.id = m.sprint_id

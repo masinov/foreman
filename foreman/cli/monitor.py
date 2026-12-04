@@ -514,7 +514,7 @@ def handle_watch(args: argparse.Namespace) -> int:
         last_event_id = plan.recent_events[-1].id if plan.recent_events else None
         last_activity_at = time.monotonic()
         # Only run the event query when another connection (the engine) has
-        # committed since the last tick; PRAGMA data_version is the cheap check.
+        # committed since the last tick; data_version() is the cheap check.
         last_data_version: int | None = None
         try:
             while True:
@@ -599,7 +599,7 @@ def register_board(subparsers: argparse._SubParsersAction) -> None:
     board_parser.add_argument("project_id", help="Project identifier.")
     add_db_option(
         board_parser,
-        help_text=f"Path to the SQLite store containing the project board state. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project board state. {DB_OPTION_NOTE}",
     )
     add_json_option(board_parser)
     set_handler(board_parser, handle_board, "board")
@@ -626,7 +626,7 @@ def register_watch(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         watch_parser,
-        help_text=f"Path to the SQLite store containing project or run activity. {DB_OPTION_NOTE}",
+        help_text=f"The database containing project or run activity. {DB_OPTION_NOTE}",
     )
     set_handler(watch_parser, handle_watch, "watch")
 
@@ -640,7 +640,7 @@ def register_cost(subparsers: argparse._SubParsersAction) -> None:
     cost_parser.add_argument("--sprint", help="Sprint identifier.")
     add_db_option(
         cost_parser,
-        help_text=f"Path to the SQLite store containing project run totals. {DB_OPTION_NOTE}",
+        help_text=f"The database containing project run totals. {DB_OPTION_NOTE}",
     )
     add_json_option(cost_parser)
     set_handler(cost_parser, handle_cost, "cost")
@@ -657,7 +657,7 @@ def register_history(subparsers: argparse._SubParsersAction) -> None:
     history_parser.add_argument("task_id", help="Task id or key (FOR-56).")
     add_db_option(
         history_parser,
-        help_text=f"Path to the SQLite store containing task history. {DB_OPTION_NOTE}",
+        help_text=f"The database containing task history. {DB_OPTION_NOTE}",
     )
     add_json_option(history_parser)
     set_handler(history_parser, handle_history, "history")
@@ -674,7 +674,7 @@ def register_transcript(subparsers: argparse._SubParsersAction) -> None:
     transcript_parser.add_argument("run_id", help="Run identifier.")
     add_db_option(
         transcript_parser,
-        help_text=f"Path to the SQLite store containing the run transcript. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the run transcript. {DB_OPTION_NOTE}",
     )
     add_json_option(transcript_parser)
     set_handler(transcript_parser, handle_transcript, "transcript")

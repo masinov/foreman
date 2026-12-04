@@ -168,7 +168,7 @@ def _add_target(parser: argparse.ArgumentParser, *, tasks: bool) -> None:
     parser.add_argument("--all", action="store_true", help="The whole workspace.")
     add_db_option(
         parser,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
 
 

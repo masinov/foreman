@@ -1,25 +1,20 @@
 """Regression coverage for the sprint-53 store safety slice.
 
 Covers the Phase 0 defects found by the production-readiness review:
-foreign-key failures on retention and deletes, multi-process SQLite sharing
-(WAL, busy handling, write retries), atomic migrations, sequence-based task
-keys, and validated project settings at every write boundary.
+foreign-key failures on retention and deletes, atomic migrations,
+sequence-based task keys, and validated project settings at every write
+boundary. (Writers that wait for each other: tests/test_writers_take_turns.py.)
 """
 
 from __future__ import annotations
 
-import pytest
-from sqlite_reasons import MIGRATION_HISTORY, PRAGMA
-import sqlite3
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
 
 from foreman.services import Services
 from foreman.services.errors import InvalidRequestError
-from foreman.store.migrations import MIGRATIONS
 from foreman.store import INTEGRITY_ERRORS
 from foreman.domain.models import (
     DecisionGate,
@@ -34,8 +29,7 @@ from foreman.domain.models import (
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.errors import OrchestratorError
 from foreman.domain.settings import ProjectSettings, SettingsError
-from foreman.store import ForemanStore
-from foreman.store.base import MigrationError, _SCHEMA_MIGRATIONS_DDL, _split_sql_statements
+from foreman.store import ForemanStore, MigrationError
 
 _OLD = "2020-01-01T00:00:00.000000Z"
 _CUTOFF = "2025-01-01T00:00:00.000000Z"
@@ -126,137 +120,6 @@ def _count(store: ForemanStore, table: str, where: str = "1=1", params: tuple = 
         f"SELECT COUNT(*) AS n FROM {table} WHERE {where}", params
     ).fetchone()
     return int(row["n"])
-
-
-class ConnectionSafetyTests(unittest.TestCase):
-    """The engine, dashboard, and CLI share one file; writes must survive that."""
-
-    @pytest.mark.sqlite_only(PRAGMA)
-    def test_file_store_uses_wal_and_a_real_busy_timeout(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            with ForemanStore(Path(tmp) / "safety.db") as store:
-                store.upgrade()
-                journal = store._connection.execute("PRAGMA journal_mode").fetchone()[0]
-                busy = store._connection.execute("PRAGMA busy_timeout").fetchone()[0]
-                synchronous = store._connection.execute("PRAGMA synchronous").fetchone()[0]
-        self.assertEqual(str(journal).lower(), "wal")
-        self.assertEqual(int(busy), int(ForemanStore.DEFAULT_BUSY_TIMEOUT_SECONDS * 1000))
-        self.assertEqual(int(synchronous), 1)  # NORMAL
-
-    @pytest.mark.sqlite_only(PRAGMA)
-    def test_memory_store_skips_wal(self) -> None:
-        with ForemanStore(":memory:") as store:
-            store.upgrade()
-            journal = store._connection.execute("PRAGMA journal_mode").fetchone()[0]
-        self.assertEqual(str(journal).lower(), "memory")
-
-    @pytest.mark.sqlite_only(PRAGMA)
-    def test_hot_writes_retry_while_another_process_holds_the_lock(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "safety.db"
-            with ForemanStore(db_path) as seed:
-                seed.upgrade()
-                _, _, task = _seed(seed)
-                run = _old_run(seed, task)
-
-            writer = ForemanStore(db_path, busy_timeout_seconds=0.05, write_retries=8)
-            blocker = sqlite3.connect(str(db_path), timeout=1.0, check_same_thread=False)
-            blocker.execute("BEGIN IMMEDIATE")
-            blocker.execute("UPDATE projects SET updated_at = updated_at")
-
-            def release() -> None:
-                time.sleep(0.4)
-                blocker.commit()
-
-            threading.Thread(target=release, daemon=True).start()
-            started = time.monotonic()
-            writer.save_event(
-                Event(
-                    id="late-event",
-                    run_id=run.id,
-                    task_id=task.id,
-                    project_id=task.project_id,
-                    event_type="agent.message",
-                    timestamp=_OLD,
-                )
-            )
-            elapsed = time.monotonic() - started
-            self.assertGreaterEqual(elapsed, 0.3)
-            self.assertIsNotNone(writer.get_event("late-event"))
-            writer.close()
-            blocker.close()
-
-    @pytest.mark.sqlite_only(PRAGMA)
-    def test_writes_that_hold_their_own_transaction_wait_out_a_lock_too(self) -> None:
-        """Lease, sprint and project writes used to fail at once on a held lock."""
-
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "safety.db"
-            with ForemanStore(db_path) as seed:
-                seed.upgrade()
-                project, sprint, task = _seed(seed)
-
-            writer = ForemanStore(db_path, busy_timeout_seconds=0.05, write_retries=8)
-            blocker = sqlite3.connect(str(db_path), timeout=1.0, check_same_thread=False)
-            blocker.execute("BEGIN IMMEDIATE")
-            blocker.execute("UPDATE projects SET updated_at = updated_at")
-
-            def release() -> None:
-                time.sleep(0.4)
-                blocker.commit()
-
-            threading.Thread(target=release, daemon=True).start()
-            started = time.monotonic()
-            lease = writer.acquire_lease(
-                project_id=project.id,
-                resource_type="task",
-                resource_id=task.id,
-                holder_id="engine-a",
-                lease_token="token-a",
-            )
-            elapsed = time.monotonic() - started
-            self.assertGreaterEqual(elapsed, 0.3)
-            self.assertIsNotNone(lease)
-
-            # The same holds for the other parts of the store.
-            sprint.title = "Renamed"
-            writer.save_sprint(sprint)
-            project.name = "Renamed"
-            writer.save_project(project)
-            self.assertEqual(writer.get_sprint(sprint.id).title, "Renamed")
-            self.assertEqual(writer.get_project(project.id).name, "Renamed")
-            writer.close()
-            blocker.close()
-
-    @pytest.mark.sqlite_only(PRAGMA)
-    def test_hot_write_fails_clearly_when_retries_are_exhausted(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "safety.db"
-            with ForemanStore(db_path) as seed:
-                seed.upgrade()
-                _, _, task = _seed(seed)
-                run = _old_run(seed, task)
-
-            writer = ForemanStore(db_path, busy_timeout_seconds=0.02, write_retries=1)
-            blocker = sqlite3.connect(str(db_path), timeout=1.0, check_same_thread=False)
-            blocker.execute("BEGIN IMMEDIATE")
-            blocker.execute("UPDATE projects SET updated_at = updated_at")
-            try:
-                with self.assertRaises(sqlite3.OperationalError):
-                    writer.save_event(
-                        Event(
-                            id="never",
-                            run_id=run.id,
-                            task_id=task.id,
-                            project_id=task.project_id,
-                            event_type="agent.message",
-                            timestamp=_OLD,
-                        )
-                    )
-            finally:
-                blocker.rollback()
-                blocker.close()
-                writer.close()
 
 
 class TaskKeySequenceTests(unittest.TestCase):
@@ -399,7 +262,7 @@ class DependentDeleteTests(unittest.TestCase):
             for table in ("runs", "events", "human_gate_decisions", "merge_waivers"):
                 self.assertEqual(_count(store, table), 0, table)
             self.assertEqual(
-                _count(store, "leases", "resource_type = 'task' AND resource_id = ?", (task.id,)),
+                _count(store, "leases", "resource_type = 'task' AND resource_id = %s", (task.id,)),
                 0,
             )
 
@@ -443,41 +306,20 @@ class DependentDeleteTests(unittest.TestCase):
 
 
 class MigrationSafetyTests(unittest.TestCase):
-    """Migrations apply atomically and upgrade legacy databases in place."""
+    """Migrations apply atomically."""
 
-    def test_sql_splitter_ignores_semicolons_inside_comments(self) -> None:
-        sql = """
-        -- first; comment
-        CREATE TABLE x (a);
-
-        -- trailing; comment only
-        CREATE TABLE y (
-            b  -- inline; note
-        );
-        """
-        statements = _split_sql_statements(sql)
-        self.assertEqual(len(statements), 2)
-        self.assertTrue(statements[0].endswith("CREATE TABLE x (a);"))
-
-    @pytest.mark.sqlite_only(MIGRATION_HISTORY)
     def test_failed_migration_is_rolled_back_atomically(self) -> None:
         with ForemanStore(":memory:") as store:
             store.upgrade()
-            latest = max(m[0] for m in MIGRATIONS)
+            latest = store.latest_schema_version()
             bad = (
                 latest + 1,
                 "creates then fails",
-                "CREATE TABLE t_partial (a); CREATE TABLE t_partial (a);",
+                "CREATE TABLE t_partial (a TEXT); CREATE TABLE t_partial (a TEXT);",
             )
             with self.assertRaises(MigrationError):
                 store.migrate([bad])
-            tables = {
-                row["name"]
-                for row in store._connection.execute(
-                    "SELECT name FROM sqlite_master WHERE type = 'table'"
-                ).fetchall()
-            }
-            self.assertNotIn("t_partial", tables)
+            self.assertNotIn("t_partial", store._table_names())
             self.assertEqual(store.schema_version(), latest)
             self.assertFalse(store._connection.in_transaction)
 
@@ -485,107 +327,6 @@ class MigrationSafetyTests(unittest.TestCase):
         with ForemanStore(":memory:") as store:
             store.upgrade()
             self.assertEqual(store.migrate(), [])
-
-    @pytest.mark.sqlite_only(MIGRATION_HISTORY)
-    def test_legacy_v13_database_upgrades_with_decisions_and_unique_keys(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "legacy.db"
-            legacy = ForemanStore(db_path)
-            legacy._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
-            legacy.migrate(MIGRATIONS[:13])
-            self.assertEqual(legacy.schema_version(), 13)
-            conn = legacy._connection
-            with conn:
-                conn.execute(
-                    "INSERT INTO projects (id, name, repo_path, workflow_id, created_at,"
-                    " updated_at, task_key_prefix) VALUES ('p', 'Safety Project', '/tmp/x',"
-                    " 'development', ?, ?, 'SP')",
-                    (_OLD, _OLD),
-                )
-                conn.execute(
-                    "INSERT INTO sprints (id, project_id, title, status, created_at)"
-                    " VALUES ('s', 'p', 'S', 'active', ?)",
-                    (_OLD,),
-                )
-                for task_id, key in (("t1", "SP-1"), ("t2", "SP-1"), ("t3", "SP-3")):
-                    conn.execute(
-                        "INSERT INTO tasks (id, sprint_id, project_id, title, status,"
-                        " created_at, task_key) VALUES (?, 's', 'p', ?, 'done', ?, ?)",
-                        (task_id, task_id, _OLD, key),
-                    )
-                conn.execute(
-                    "INSERT INTO runs (id, task_id, project_id, role_id, workflow_step,"
-                    " agent_backend, status, completed_at, created_at) VALUES ('r', 't1', 'p',"
-                    " 'developer', 'develop', 'claude_code', 'completed', ?, ?)",
-                    (_OLD, _OLD),
-                )
-                conn.execute(
-                    "INSERT INTO human_gate_decisions (id, task_id, project_id, workflow_step,"
-                    " decision, decided_at, run_id) VALUES ('d', 't1', 'p', 'gate',"
-                    " 'approve', ?, 'r')",
-                    (_OLD,),
-                )
-                conn.execute(
-                    "INSERT INTO decision_gates (id, project_id, sprint_id, raised_at,"
-                    " conflict_description) VALUES ('g', 'p', 's', ?, 'conflict')",
-                    (_OLD,),
-                )
-            legacy.close()
-
-            with ForemanStore(db_path) as store:
-                applied = store.upgrade()
-                # Every migration after the legacy version, whatever the
-                # latest one happens to be — this test is about the v14
-                # rebuild surviving real data, not about the version count.
-                self.assertEqual(
-                    applied, [version for version, _, _ in MIGRATIONS if version > 13]
-                )
-                self.assertIn(14, applied)
-
-                decision_fks = {
-                    row["from"]: row["on_delete"]
-                    for row in store._connection.execute(
-                        "PRAGMA foreign_key_list(human_gate_decisions)"
-                    ).fetchall()
-                }
-                self.assertEqual(decision_fks["run_id"], "SET NULL")
-                self.assertEqual(decision_fks["task_id"], "CASCADE")
-                gate_fks = {
-                    row["from"]: row["on_delete"]
-                    for row in store._connection.execute(
-                        "PRAGMA foreign_key_list(decision_gates)"
-                    ).fetchall()
-                }
-                self.assertEqual(gate_fks["sprint_id"], "CASCADE")
-
-                indexes = {
-                    row["name"]
-                    for row in store._connection.execute(
-                        "SELECT name FROM sqlite_master WHERE type = 'index'"
-                    ).fetchall()
-                }
-                self.assertIn("idx_events_task", indexes)
-                self.assertIn("idx_tasks_task_key_unique", indexes)
-
-                keys = sorted(
-                    row["task_key"]
-                    for row in store._connection.execute("SELECT task_key FROM tasks").fetchall()
-                )
-                self.assertEqual(len(set(keys)), 3)
-                self.assertEqual(keys, ["SP-1", "SP-3", "SP-4"])
-                seq = store._connection.execute(
-                    "SELECT task_key_seq FROM projects WHERE id = 'p'"
-                ).fetchone()[0]
-                self.assertEqual(int(seq), 4)
-
-                self.assertEqual(_count(store, "human_gate_decisions"), 1)
-                self.assertEqual(
-                    store.prune_old_runs(project_id="p", older_than=_CUTOFF), 1
-                )
-                self.assertEqual(_count(store, "human_gate_decisions"), 1)
-                store.delete_sprint("s")
-                self.assertEqual(_count(store, "decision_gates"), 0)
-                self.assertEqual(_count(store, "human_gate_decisions"), 0)
 
 
 class SettingsValidationTests(unittest.TestCase):

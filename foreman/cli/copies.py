@@ -85,6 +85,6 @@ def register_copies(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         parser,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     set_handler(parser, handle_copies, "copies")

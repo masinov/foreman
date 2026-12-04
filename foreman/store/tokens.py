@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import sqlite3
+from typing import Any
+
 from typing import Sequence
 from uuid import uuid4
 
@@ -58,13 +59,13 @@ class ApiTokenStore(StoreBase):
             created_by=created_by,
         )
 
-        def _write(connection: sqlite3.Connection) -> None:
+        def _write(connection: Any) -> None:
             connection.execute(
                 """
                 INSERT INTO api_tokens (
                     id, project_id, name, token_hash, scopes_json, created_by,
                     created_at, last_used_at, revoked_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     token.id,
@@ -95,7 +96,7 @@ class ApiTokenStore(StoreBase):
         except ApiTokenError:
             return None
         row = self._connection.execute(
-            "SELECT * FROM api_tokens WHERE token_hash = ? AND revoked_at IS NULL",
+            "SELECT * FROM api_tokens WHERE token_hash = %s AND revoked_at IS NULL",
             (token_hash,),
         ).fetchone()
         if row is None:
@@ -103,9 +104,9 @@ class ApiTokenStore(StoreBase):
         token = _row_to_api_token(row)
         used_at = utc_now_text()
 
-        def _touch(connection: sqlite3.Connection) -> None:
+        def _touch(connection: Any) -> None:
             connection.execute(
-                "UPDATE api_tokens SET last_used_at = ? WHERE id = ?",
+                "UPDATE api_tokens SET last_used_at = %s WHERE id = %s",
                 (used_at, token.id),
             )
 
@@ -117,7 +118,7 @@ class ApiTokenStore(StoreBase):
         """Return one API token by identifier, revoked or not."""
 
         row = self._connection.execute(
-            "SELECT * FROM api_tokens WHERE id = ?",
+            "SELECT * FROM api_tokens WHERE id = %s",
             (token_id,),
         ).fetchone()
         return _row_to_api_token(row) if row else None
@@ -127,7 +128,7 @@ class ApiTokenStore(StoreBase):
     ) -> list[ApiToken]:
         """List a project's API tokens, most recently created first."""
 
-        query = "SELECT * FROM api_tokens WHERE project_id = ?"
+        query = "SELECT * FROM api_tokens WHERE project_id = %s"
         if not include_revoked:
             query += " AND revoked_at IS NULL"
         query += " ORDER BY created_at DESC, id DESC"
@@ -149,9 +150,9 @@ class ApiTokenStore(StoreBase):
             return existing
         revoked_at = utc_now_text()
 
-        def _write(connection: sqlite3.Connection) -> None:
+        def _write(connection: Any) -> None:
             connection.execute(
-                "UPDATE api_tokens SET revoked_at = ? WHERE id = ?",
+                "UPDATE api_tokens SET revoked_at = %s WHERE id = %s",
                 (revoked_at, token_id),
             )
 

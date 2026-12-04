@@ -154,3 +154,12 @@ class DatabaseDriversStayInTheStoreTests(unittest.TestCase):
             if drivers:
                 found.append(f"{relative}: {', '.join(sorted(drivers))}")
         self.assertEqual(found, [], "a module outside foreman/store imports a database driver")
+
+    def test_only_the_move_from_an_old_install_reads_sqlite(self) -> None:
+        # The store runs on Postgres only; `move_to_postgres` reads an old install's SQLite file.
+        found = [
+            path.name
+            for path in sorted((ROOT / "store").rglob("*.py"))
+            if "sqlite3" in _imported_drivers(ast.parse(path.read_text()))
+        ]
+        self.assertEqual(found, ["move_to_postgres.py"])

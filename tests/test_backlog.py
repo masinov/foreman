@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import io
 import json
-import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,7 +16,7 @@ from foreman.cli import main
 from foreman.api.app import create_dashboard_app
 from foreman.domain.models import Project, Sprint, Task
 from foreman.mutations import Mutations
-from foreman.store import ForemanStore
+from foreman.store import ForemanStore, StoreBase
 
 
 class BacklogCase(unittest.TestCase):
@@ -212,20 +211,19 @@ class BacklogApiTests(BacklogCase):
     def test_the_query_count_does_not_grow_with_tasks(self) -> None:
         def count() -> int:
             statements: list[str] = []
-            original = sqlite3.connect
+            original = StoreBase.__init__
 
-            def traced(*args, **kwargs):
-                connection = original(*args, **kwargs)
-                connection.set_trace_callback(statements.append)
-                return connection
+            def traced(store_self, *args, **kwargs):
+                original(store_self, *args, **kwargs)
+                store_self._connection.set_trace_callback(statements.append)
 
-            sqlite3.connect = traced
+            StoreBase.__init__ = traced
             try:
                 self.assertEqual(
                     self.request("GET", "/api/v1/projects/p1/backlog").status_code, 200
                 )
             finally:
-                sqlite3.connect = original
+                StoreBase.__init__ = original
             return len([s for s in statements if s.lstrip().upper().startswith(("SELECT", "WITH"))])
 
         def add(n: int, prefix: str) -> None:

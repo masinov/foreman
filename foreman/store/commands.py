@@ -34,8 +34,7 @@ class EngineCommandStore(StoreBase):
     ) -> EngineCommand:
         """Queue one control instruction for the project's resident engine.
 
-        The insert commits on this connection, which bumps ``PRAGMA
-        data_version`` for every *other* connection — so a resident engine
+        The insert's commit rings the doorbell (``NOTIFY``) — so a resident engine
         sitting in its idle wait notices the command without polling any table.
         """
 
@@ -58,7 +57,7 @@ class EngineCommandStore(StoreBase):
                 INSERT INTO engine_commands (
                     id, project_id, command, task_id, requested_by, requested_at,
                     status, acknowledged_at, completed_at, result_detail
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     record.id,
@@ -81,7 +80,7 @@ class EngineCommandStore(StoreBase):
         """Return one engine command by identifier."""
 
         row = self._connection.execute(
-            "SELECT * FROM engine_commands WHERE id = ?",
+            "SELECT * FROM engine_commands WHERE id = %s",
             (command_id,),
         ).fetchone()
         return _row_to_engine_command(row) if row else None
@@ -95,10 +94,10 @@ class EngineCommandStore(StoreBase):
     ) -> list[EngineCommand]:
         """List a project's engine commands, most recently requested first."""
 
-        conditions = ["project_id = ?"]
+        conditions = ["project_id = %s"]
         params: list[Any] = [project_id]
         if status is not None:
-            conditions.append("status = ?")
+            conditions.append("status = %s")
             params.append(status)
         params.append(max(0, int(limit)))
         rows = self._connection.execute(
@@ -106,7 +105,7 @@ class EngineCommandStore(StoreBase):
             SELECT * FROM engine_commands
             WHERE {' AND '.join(conditions)}
             ORDER BY requested_at DESC, id DESC
-            LIMIT ?
+            LIMIT %s
             """,
             tuple(params),
         ).fetchall()
@@ -123,7 +122,7 @@ class EngineCommandStore(StoreBase):
         rows = self._connection.execute(
             """
             SELECT DISTINCT task_id FROM engine_commands
-            WHERE project_id = ? AND command = 'run_task' AND task_id IS NOT NULL
+            WHERE project_id = %s AND command = 'run_task' AND task_id IS NOT NULL
               AND status IN ('pending', 'acknowledged')
             """,
             (project_id,),
@@ -141,7 +140,7 @@ class EngineCommandStore(StoreBase):
         row = self._connection.execute(
             """
             SELECT * FROM engine_commands
-            WHERE project_id = ? AND status = 'pending'
+            WHERE project_id = %s AND status = 'pending'
             ORDER BY requested_at ASC, id ASC
             LIMIT 1
             """,
@@ -171,20 +170,20 @@ class EngineCommandStore(StoreBase):
         now = utc_now_text()
 
         def _write(connection: Any) -> None:
-            assignments = ["status = ?"]
+            assignments = ["status = %s"]
             params: list[Any] = [status]
             if status == "acknowledged":
-                assignments.append("acknowledged_at = ?")
+                assignments.append("acknowledged_at = %s")
                 params.append(now)
             elif status in {"completed", "rejected"}:
-                assignments.append("completed_at = ?")
+                assignments.append("completed_at = %s")
                 params.append(now)
             if detail is not None:
-                assignments.append("result_detail = ?")
+                assignments.append("result_detail = %s")
                 params.append(detail)
             params.append(command_id)
             connection.execute(
-                f"UPDATE engine_commands SET {', '.join(assignments)} WHERE id = ?",
+                f"UPDATE engine_commands SET {', '.join(assignments)} WHERE id = %s",
                 tuple(params),
             )
 

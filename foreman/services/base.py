@@ -1,6 +1,6 @@
 """What every service shares (ADR-0032).
 
-A service reads and writes SQLite (ADR-0002) and holds no process handles.
+A service reads and writes the store (ADR-0002) and holds no process handles.
 It returns plain dicts, the same for the HTTP API and the CLI, and raises
 the errors in ``errors``, which each surface translates.
 """

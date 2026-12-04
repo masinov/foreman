@@ -7,20 +7,11 @@ on:
 
 jobs:
   python:
-    # The whole suite on each engine (ADR-0047 section 2): SQLite, the default,
-    # on both Python versions, and Postgres 13, the oldest version ADR-0047
-    # supports, with FOREMAN_TEST_ENGINE=postgresql, which makes every store a
-    # test opens on a path open a Postgres database of its own
-    # (docs/TESTING.md). Both have the Postgres service, so the cases that run
-    # on both engines never skip here: a missing server fails the job.
+    # The suite runs on Postgres (ADR-0047 section 2), on version 13, the oldest
+    # Foreman supports. A store a test opens on a path opens a Postgres database
+    # of its own (docs/TESTING.md). A missing server fails the job, never skips.
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {python-version: "3.12", engine: sqlite}
-          - {python-version: "3.12", engine: postgresql}
-    name: python (${{ matrix.python-version }}, ${{ matrix.engine }})
+    name: python (3.12)
     services:
       postgres:
         image: postgres:13
@@ -36,12 +27,11 @@ jobs:
     env:
       FOREMAN_TEST_POSTGRES_URL: postgresql://postgres:foreman@localhost:5432/postgres
       FOREMAN_REQUIRE_POSTGRES: "1"
-      FOREMAN_TEST_ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
       - name: Install
         run: |
           python -m venv venv
@@ -65,13 +55,10 @@ jobs:
           npm --prefix frontend ci
           npm --prefix frontend run build
       - name: Lint
-        if: matrix.engine == 'sqlite'
         run: ./venv/bin/ruff check foreman tests scripts
       - name: Layers (ADR-0032) and the database drivers (ADR-0047)
-        if: matrix.engine == 'sqlite'
         run: ./venv/bin/lint-imports
       - name: Repository memory
-        if: matrix.engine == 'sqlite'
         run: ./venv/bin/python scripts/validate_repo_memory.py
       - name: Tests
         run: |

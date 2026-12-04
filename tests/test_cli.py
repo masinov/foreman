@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-from sqlite_reasons import REPO_LOCAL
 import contextlib
 import fcntl
 import json
@@ -18,6 +16,7 @@ import unittest
 
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.store import ForemanStore
+from foreman.store.postgres_migrations import POSTGRES_MIGRATIONS
 
 from plan_workflow import install_plan_workflow
 
@@ -269,15 +268,6 @@ class ForemanCLISmokeTests(unittest.TestCase):
                 f"git {' '.join(args)} failed\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
             )
         return result
-
-    def create_repo_store(self) -> tuple[ForemanStore, Path, Path]:
-        repo_path = self.create_repo_path()
-        (repo_path / "AGENTS.md").write_text("# Repo Instructions\n", encoding="utf-8")
-        db_path = repo_path / ".foreman.db"
-        store = ForemanStore(db_path)
-        self.addCleanup(store.close)
-        store.initialize()
-        return store, db_path, repo_path
 
     def seed_monitoring_state(self, store: ForemanStore) -> dict[str, str]:
         project = Project(
@@ -1668,28 +1658,23 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertIn("Run the Foreman dashboard backend and Vite frontend together.", result.stdout)
         self.assertIn("--backend-reload", result.stdout)
 
-    def test_projects_command_reports_discovery_error_outside_repo(self) -> None:
+    def test_projects_command_reports_no_database_outside_repo(self) -> None:
         cwd = self.create_repo_path().parent
         result = self.run_cli_in(cwd, "projects")
 
         self.assertEqual(result.returncode, 1)
-        self.assertTrue(
-            "Could not discover a Foreman repository" in result.stderr
-            or "No repo-local Foreman database found" in result.stderr,
-            result.stderr,
-        )
+        self.assertIn("No database is set up for Foreman. Run `foreman db setup --container`", result.stderr)
         self.assertEqual(result.stdout, "")
 
-    def test_status_command_reports_missing_repo_local_db(self) -> None:
+    def test_status_command_reports_no_database_inside_a_repo(self) -> None:
         repo_path = self.create_repo_path()
         (repo_path / "AGENTS.md").write_text("# Repo Instructions\n", encoding="utf-8")
         result = self.run_cli_in(repo_path, "status")
 
         self.assertEqual(result.returncode, 1)
-        self.assertIn(
-            f"No repo-local Foreman database found at {repo_path / '.foreman.db'}",
-            result.stderr,
-        )
+        # A repository has no database of its own: nothing is looked for in it.
+        self.assertIn("No database is set up for Foreman. Run `foreman db setup --container`", result.stderr)
+        self.assertIn("or pass `--db` a postgresql:// address", result.stderr)
         self.assertEqual(result.stdout, "")
 
     def test_init_command_scaffolds_repo_and_persists_project_with_db_path(self) -> None:
@@ -1752,36 +1737,6 @@ class ForemanCLISmokeTests(unittest.TestCase):
         # model the dashboard offers.
         self.assertEqual(project.settings["merge_approval"], "human")
         self.assertEqual(project.settings["default_model"], "claude-sonnet-5-5")
-
-    @pytest.mark.sqlite_only(REPO_LOCAL)
-    def test_init_command_defaults_to_repo_local_db_when_db_is_omitted(self) -> None:
-        temp_dir = tempfile.TemporaryDirectory()
-        self.addCleanup(temp_dir.cleanup)
-        repo_path = Path(temp_dir.name) / "target-repo"
-        repo_path.mkdir()
-        spec_path = repo_path / "docs" / "spec.md"
-        spec_path.parent.mkdir(parents=True)
-        spec_path.write_text("# Spec\n", encoding="utf-8")
-        default_db_path = repo_path / ".foreman.db"
-
-        result = self.run_cli(
-            "init",
-            str(repo_path),
-            "--name",
-            "Sample Project",
-            "--spec",
-            "docs/spec.md",
-        )
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"Database: {default_db_path}", result.stdout)
-        self.assertTrue(default_db_path.is_file())
-
-        with ForemanStore(default_db_path) as store:
-            store.initialize()
-            project = store.find_project_by_repo_path(str(repo_path))
-
-        self.assertIsNotNone(project)
 
     def test_init_command_accepts_secure_workflow_selection(self) -> None:
         temp_dir = tempfile.TemporaryDirectory()
@@ -1976,71 +1931,6 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertIn("project-1 | Foreman Demo | workflow=development | active_sprint=Sprint 1", result.stdout)
         self.assertIn("repo=/tmp/foreman-demo | triage=0 todo=0 in_progress=1 blocked=0 done=0 cancelled=0", result.stdout)
 
-    @pytest.mark.sqlite_only(REPO_LOCAL)
-    def test_projects_command_can_discover_repo_local_db_from_nested_cwd(self) -> None:
-        store, db_path, repo_path = self.create_repo_store()
-        project = Project(
-            id="project-1",
-            name="Foreman Demo",
-            repo_path=str(repo_path),
-            workflow_id="development",
-            created_at="2026-03-30T09:00:00Z",
-            updated_at="2026-03-30T09:00:00Z",
-        )
-        sprint = Sprint(
-            id="sprint-1",
-            project_id=project.id,
-            title="Sprint 1",
-            goal="Bootstrap persistence",
-            status="active",
-            order_index=1,
-            created_at="2026-03-30T09:05:00Z",
-            started_at="2026-03-30T09:10:00Z",
-        )
-        store.save_project(project)
-        store.save_sprint(sprint)
-        nested_cwd = repo_path / "src" / "module"
-        nested_cwd.mkdir(parents=True)
-
-        result = self.run_cli_in(nested_cwd, "projects")
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"Database: {db_path}", result.stdout)
-        self.assertIn("project-1 | Foreman Demo | workflow=development | active_sprint=Sprint 1", result.stdout)
-
-    @pytest.mark.sqlite_only(REPO_LOCAL)
-    def test_projects_command_explicit_db_overrides_repo_local_discovery(self) -> None:
-        discovered_store, discovered_db_path, repo_path = self.create_repo_store()
-        discovered_store.save_project(
-            Project(
-                id="project-discovered",
-                name="Discovered Project",
-                repo_path=str(repo_path),
-                workflow_id="development",
-                created_at="2026-03-30T09:00:00Z",
-                updated_at="2026-03-30T09:00:00Z",
-            )
-        )
-
-        override_store, override_db_path = self.create_store()
-        override_store.save_project(
-            Project(
-                id="project-override",
-                name="Override Project",
-                repo_path="/tmp/override",
-                workflow_id="development_secure",
-                created_at="2026-03-30T09:00:00Z",
-                updated_at="2026-03-30T09:00:00Z",
-            )
-        )
-
-        result = self.run_cli_in(repo_path, "projects", "--db", str(override_db_path))
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"Database: {override_db_path}", result.stdout)
-        self.assertIn("project-override | Override Project | workflow=development_secure", result.stdout)
-        self.assertNotIn("project-discovered", result.stdout)
-
     def test_status_command_can_read_store_with_db_path(self) -> None:
         store, db_path = self.create_store()
         project = Project(
@@ -2128,18 +2018,6 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertIn("blocked_kind=gate | reason=Awaiting human approval", result.stdout)
         self.assertIn("Done (1)", result.stdout)
         self.assertIn("task-done | refactor | Land store summaries", result.stdout)
-
-    @pytest.mark.sqlite_only(REPO_LOCAL)
-    def test_board_command_can_discover_repo_local_db_without_flag(self) -> None:
-        store, db_path, repo_path = self.create_repo_store()
-        fixture = self.seed_monitoring_state(store)
-
-        result = self.run_cli_in(repo_path, "board", fixture["project_id"])
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"Database: {db_path}", result.stdout)
-        self.assertIn("Board", result.stdout)
-        self.assertIn("Sprint: sprint-1 | Monitoring Sprint", result.stdout)
 
     def test_history_command_shows_runs_and_events_for_one_task(self) -> None:
         store, db_path = self.create_store()
@@ -2459,54 +2337,6 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertIsNone(refreshed.workflow_carried_output)
         self.assertIsNone(refreshed.blocked_reason)
 
-    @pytest.mark.sqlite_only(REPO_LOCAL)
-    def test_approve_command_can_discover_repo_local_db_without_flag(self) -> None:
-        store, db_path, repo_path = self.create_repo_store()
-        project = Project(
-            id="project-1",
-            name="Foreman Demo",
-            repo_path="/tmp/foreman-demo",
-            workflow_id="development_with_architect",
-            default_branch="main",
-            settings={"task_selection_mode": "directed"},
-            created_at="2026-03-30T09:00:00Z",
-            updated_at="2026-03-30T09:00:00Z",
-        )
-        sprint = Sprint(
-            id="sprint-1",
-            project_id=project.id,
-            title="Sprint 1",
-            goal="Resume paused work",
-            status="active",
-            order_index=1,
-            created_at="2026-03-30T09:05:00Z",
-            started_at="2026-03-30T09:10:00Z",
-        )
-        task = Task(
-            id="task-1",
-            sprint_id=sprint.id,
-            project_id=project.id,
-            title="Approve the architect plan",
-            status="blocked",
-            task_type="feature",
-            branch_name="feat/task-1-approve-the-architect-plan",
-            blocked_reason="Awaiting human approval",
-            workflow_current_step="human_approval",
-            created_at="2026-03-30T09:15:00Z",
-            started_at="2026-03-30T09:16:00Z",
-        )
-        store.save_project(project)
-        install_plan_workflow(store, project.id)
-        store.save_sprint(sprint)
-        store.save_task(task)
-
-        result = self.run_cli_in(repo_path, "approve", "task-1")
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"Database: {db_path}", result.stdout)
-        self.assertIn("Approved task", result.stdout)
-        self.assertIn("Persisted step: develop", result.stdout)
-
     def test_deny_command_carries_the_note_into_the_deferred_resume_state(self) -> None:
         store, db_path = self.create_store()
         project = Project(
@@ -2595,9 +2425,8 @@ class DbCommandTests(unittest.TestCase):
         result = self.run_cli("db", "migrate", "--db", str(self.db_path))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Applied", result.stdout)
-        with ForemanStore(str(self.db_path)) as store:
-            versions = [version for version, _, _ in store._dialect.migrations]
-        # SQLite's history starts at 1; Postgres starts at its baseline.
+        versions = [version for version, _, _ in POSTGRES_MIGRATIONS]
+        # The history starts at its baseline.
         self.assertIn(f"[{versions[0]}]", result.stdout)
         self.assertIn(f"[{versions[1]}]", result.stdout)
 
@@ -2630,10 +2459,9 @@ class DbCommandTests(unittest.TestCase):
         self.assertIn("up to date", result.stdout)
 
     def test_db_version_on_uninitialised_database_returns_zero(self) -> None:
-        import sqlite3 as _sqlite3
-        conn = _sqlite3.connect(str(self.db_path))
-        conn.execute("CREATE TABLE stub (id INTEGER)")
-        conn.close()
+        with ForemanStore(str(self.db_path)) as store:
+            with store._connection:
+                store._connection.execute("CREATE TABLE stub (id INTEGER)")
 
         result = self.run_cli("db", "version", "--db", str(self.db_path))
         self.assertEqual(result.returncode, 0, result.stderr)

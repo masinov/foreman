@@ -1,11 +1,11 @@
-"""Runs, events, commands and leases in the store, on both engines.
+"""Runs, events, commands and leases in the store.
 
-Each case runs on SQLite and, where a Postgres is set up (docs/TESTING.md), on
-Postgres (docs/guide/moving-the-store-to-postgres.md, task 3): events numbered
+What the move to Postgres brought (docs/guide/moving-the-store-to-postgres.md,
+task 3): events numbered
 per project in commit order, the doorbell a write rings and the stream that
 listens for it, and a lease with a fencing token. Times are compared as
-instants: SQLite gives back the text a model wrote, Postgres the same instant
-in UTC.
+instants: the database gives back the same instant in UTC, not the text a
+model wrote.
 """
 
 from __future__ import annotations
@@ -73,9 +73,7 @@ def seeded(store: ForemanStore) -> ForemanStore:
 
 
 @pytest.fixture
-def postgres_database(engine: str, database: str) -> str:
-    if engine != "postgresql":
-        pytest.skip("Postgres only")
+def postgres_database(database: str) -> str:
     return database
 
 
@@ -129,7 +127,7 @@ def test_a_tasks_runs_page_numbers_attempts_and_reads_event_fields(seeded: Forem
     by_id = {r.id: (commit, report) for r, _, commit, report in rows}
     assert by_id["r2"][0] == "def456"
     assert by_id["r1"][0] is None
-    # The report is JSON text of an object on both engines.
+    # The report is JSON text of an object.
     assert by_id["r3"][1] is None or isinstance(by_id["r3"][1], dict)
     page, total = seeded.list_task_runs_page("t-p1", limit=1, offset=1, skip_roles=("code_reviewer",))
     assert total == 2 and [r.id for r, *_ in page] == ["r1"]
@@ -471,20 +469,6 @@ def test_the_poll_delivers_when_the_listener_cannot_connect(postgres_database: s
     assert len(arrived) == 1
 
 
-def test_the_stream_follows_events_on_sqlite_too(engine: str, database: str) -> None:
-    if engine != "sqlite":
-        pytest.skip("SQLite only")
-    with ForemanStore(database) as setup:
-        seed(setup)
-
-    def write() -> None:
-        with ForemanStore(database) as writer:
-            writer.save_event(event("a"))
-
-    arrived, _ = _follow_stream(database, write)
-    assert len(arrived) == 1
-
-
 # --- commands ---
 
 
@@ -562,7 +546,7 @@ def test_a_lease_is_taken_renewed_and_released_by_its_holder(seeded: ForemanStor
 
 
 def test_a_lease_expires_on_the_databases_clock(seeded: ForemanStore) -> None:
-    clock = seeded._connection.execute(f"SELECT {seeded._dialect.clock_now}").fetchone()[0]
+    clock = seeded._connection.execute("SELECT clock_timestamp()").fetchone()[0]
     lease = acquire(seeded, "a", seconds=120)
     assert abs((instant(lease.acquired_at) - instant(clock)).total_seconds()) < 5
     assert abs((instant(lease.expires_at) - instant(lease.acquired_at)).total_seconds() - 120) < 1

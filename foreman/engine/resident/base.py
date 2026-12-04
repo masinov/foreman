@@ -140,7 +140,7 @@ def quota_wait_seconds(retry_after: str | None, *, now: datetime) -> float:
     return min(max(seconds, MIN_QUOTA_WAIT_SECONDS), MAX_QUOTA_WAIT_SECONDS)
 
 
-#: How often the idle wait re-reads ``PRAGMA data_version``. Small enough that
+#: How often the idle wait re-reads ``store.data_version()``. Small enough that
 #: work arriving from another process is picked up promptly, and cheap enough
 #: that it is the only thing an idle engine does between wakes.
 DATA_VERSION_TICK_SECONDS = 0.5

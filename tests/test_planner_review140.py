@@ -223,7 +223,7 @@ class CapUnblockTests(rev._Planned):
         payload = {k: v for k, v in cap.payload.items() if k != "touched"}
         with self.store._connection:
             self.store._connection.execute(
-                "UPDATE events SET payload_json = ? WHERE id = ?", (json.dumps(payload), cap.id))
+                "UPDATE events SET payload_json = %s WHERE id = %s", (json.dumps(payload), cap.id))
         self._accept()
         self.m().unblock_task(self.now())
         self._runs_the_plan_step_once_more()

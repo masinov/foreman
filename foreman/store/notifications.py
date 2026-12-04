@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from typing import Any
 from uuid import uuid4
 
@@ -37,13 +36,13 @@ class NotificationStore(StoreBase):
 
         destination.updated_at = utc_now_text()
 
-        def _write(connection: sqlite3.Connection) -> None:
+        def _write(connection: Any) -> None:
             connection.execute(
                 """
                 INSERT INTO notification_destinations (
                     id, project_id, name, kind, target, config_json, enabled,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name,
                     kind = excluded.kind,
@@ -74,7 +73,7 @@ class NotificationStore(StoreBase):
         """Return one destination by identifier, enabled or not."""
 
         row = self._connection.execute(
-            "SELECT * FROM notification_destinations WHERE id = ?",
+            "SELECT * FROM notification_destinations WHERE id = %s",
             (destination_id,),
         ).fetchone()
         return _row_to_notification_destination(row) if row else None
@@ -85,7 +84,7 @@ class NotificationStore(StoreBase):
         """Return one destination by the name a person refers to it by."""
 
         row = self._connection.execute(
-            "SELECT * FROM notification_destinations WHERE project_id = ? AND name = ?",
+            "SELECT * FROM notification_destinations WHERE project_id = %s AND name = %s",
             (project_id, (name or "").strip()),
         ).fetchone()
         return _row_to_notification_destination(row) if row else None
@@ -100,7 +99,7 @@ class NotificationStore(StoreBase):
         must not accumulate a queue it will never be sent.
         """
 
-        query = "SELECT * FROM notification_destinations WHERE project_id = ?"
+        query = "SELECT * FROM notification_destinations WHERE project_id = %s"
         if not include_disabled:
             query += " AND enabled"
         query += " ORDER BY created_at ASC, id ASC"
@@ -120,13 +119,13 @@ class NotificationStore(StoreBase):
         if existing is None:
             return False
 
-        def _write(connection: sqlite3.Connection) -> None:
+        def _write(connection: Any) -> None:
             connection.execute(
-                "DELETE FROM notification_deliveries WHERE destination_id = ?",
+                "DELETE FROM notification_deliveries WHERE destination_id = %s",
                 (destination_id,),
             )
             connection.execute(
-                "DELETE FROM notification_destinations WHERE id = ?",
+                "DELETE FROM notification_destinations WHERE id = %s",
                 (destination_id,),
             )
 
@@ -168,7 +167,7 @@ class NotificationStore(StoreBase):
             updated_at=now,
         )
 
-        def _write(connection: sqlite3.Connection) -> int:
+        def _write(connection: Any) -> int:
             cursor = connection.execute(
                 """
                 INSERT INTO notification_deliveries (
@@ -176,7 +175,7 @@ class NotificationStore(StoreBase):
                     payload_json, status, attempts, max_attempts,
                     next_attempt_at, last_error, created_at, updated_at,
                     delivered_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, NULL, ?, ?, NULL)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending', 0, %s, %s, NULL, %s, %s, NULL)
                 ON CONFLICT DO NOTHING
                 """,
                 (
@@ -201,7 +200,7 @@ class NotificationStore(StoreBase):
         """Return one delivery by identifier."""
 
         row = self._connection.execute(
-            "SELECT * FROM notification_deliveries WHERE id = ?",
+            "SELECT * FROM notification_deliveries WHERE id = %s",
             (delivery_id,),
         ).fetchone()
         return _row_to_notification_delivery(row) if row else None
@@ -219,9 +218,9 @@ class NotificationStore(StoreBase):
         rows = self._connection.execute(
             """
             SELECT * FROM notification_deliveries
-            WHERE project_id = ? AND status = 'pending' AND next_attempt_at <= ?
+            WHERE project_id = %s AND status = 'pending' AND next_attempt_at <= %s
             ORDER BY next_attempt_at ASC, created_at ASC, id ASC
-            LIMIT ?
+            LIMIT %s
             """,
             (project_id, now, max(1, int(limit))),
         ).fetchall()
@@ -236,12 +235,12 @@ class NotificationStore(StoreBase):
     ) -> list[NotificationDelivery]:
         """List a project's deliveries, most recent first, for an operator."""
 
-        query = "SELECT * FROM notification_deliveries WHERE project_id = ?"
+        query = "SELECT * FROM notification_deliveries WHERE project_id = %s"
         params: list[Any] = [project_id]
         if status:
-            query += " AND status = ?"
+            query += " AND status = %s"
             params.append(status)
-        query += " ORDER BY created_at DESC, id DESC LIMIT ?"
+        query += " ORDER BY created_at DESC, id DESC LIMIT %s"
         params.append(max(1, int(limit)))
         rows = self._connection.execute(query, tuple(params)).fetchall()
         return [_row_to_notification_delivery(row) for row in rows]
@@ -275,13 +274,13 @@ class NotificationStore(StoreBase):
         delivered_at = now if status == "delivered" else existing.delivered_at
         scheduled = next_attempt_at or existing.next_attempt_at
 
-        def _write(connection: sqlite3.Connection) -> None:
+        def _write(connection: Any) -> None:
             connection.execute(
                 """
                 UPDATE notification_deliveries
-                SET status = ?, attempts = ?, last_error = ?, next_attempt_at = ?,
-                    updated_at = ?, delivered_at = ?
-                WHERE id = ?
+                SET status = %s, attempts = %s, last_error = %s, next_attempt_at = %s,
+                    updated_at = %s, delivered_at = %s
+                WHERE id = %s
                 """,
                 (
                     status,
@@ -309,7 +308,7 @@ class NotificationStore(StoreBase):
         rows = self._connection.execute(
             """
             SELECT status, COUNT(*) AS total FROM notification_deliveries
-            WHERE project_id = ? GROUP BY status
+            WHERE project_id = %s GROUP BY status
             """,
             (project_id,),
         ).fetchall()

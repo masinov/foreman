@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import sqlite3
+import psycopg
 import tempfile
 import threading
 import unittest
@@ -236,7 +236,7 @@ class CollectingNeverFailsTheMerge(EngineCase):
 
     def test_an_error_reading_what_waits(self) -> None:
         self.seed()
-        with mock.patch.object(ForemanStore, "review_collection", side_effect=sqlite3.OperationalError("disk I/O error")):
+        with mock.patch.object(ForemanStore, "review_collection", side_effect=psycopg.OperationalError("disk I/O error")):
             self.run_it()
 
     def test_an_error_writing_the_collected_event(self) -> None:
@@ -244,7 +244,7 @@ class CollectingNeverFailsTheMerge(EngineCase):
         # rolls the collecting back, and the failure is recorded.
         self.seed()
         with only_while_collecting(ForemanStore, "save_event", raising_on(
-                ForemanStore.save_event, sqlite3.OperationalError("database is locked"),
+                ForemanStore.save_event, psycopg.OperationalError("database is locked"),
                 when=event_of(COLLECTED_EVENT))):
             task = self.run_it()
         row = self.store.review_collection(self.project.id, task.task_key)
@@ -274,13 +274,13 @@ class CollectingNeverFailsTheMerge(EngineCase):
                 self.tearDown_store()
                 self.setUp()
                 self.seed()
-                with only_while_collecting(target, name, mock.Mock(side_effect=sqlite3.OperationalError(label))):
+                with only_while_collecting(target, name, mock.Mock(side_effect=psycopg.OperationalError(label))):
                     task = self.run_it()
                 self.assert_recoverable(task)
 
     def test_the_failure_record_failing_too_leaves_it_waiting(self) -> None:
         self.seed()
-        boom = sqlite3.OperationalError("disk I/O error")
+        boom = psycopg.OperationalError("disk I/O error")
 
         def collect(self_, project, task_key):
             with mock.patch.object(ForemanStore, "save_finding", mock.Mock(side_effect=boom)), \
@@ -296,7 +296,7 @@ class CollectingNeverFailsTheMerge(EngineCase):
 
     def test_an_error_writing_the_failures_line_leaves_it_waiting(self) -> None:
         self.seed()
-        boom = sqlite3.OperationalError("disk I/O error")
+        boom = psycopg.OperationalError("disk I/O error")
 
         def collect(self_, project, task_key):
             with mock.patch.object(ForemanStore, "save_finding", mock.Mock(side_effect=boom)), \
@@ -442,14 +442,14 @@ class AStartWithTwoTasksWaiting(EngineCase):
 
                 def broken_task_by_key(self_, project_id, task_key):
                     if task_key == first_key:
-                        raise sqlite3.OperationalError("disk I/O error")
+                        raise psycopg.OperationalError("disk I/O error")
                     return original(self_, project_id, task_key)
 
                 original = ForemanStore.task_by_key
                 patches = [mock.patch.object(ForemanStore, "task_by_key", broken_task_by_key)]
                 if failure_too:
                     patches.append(mock.patch.object(ForemanStore, "mark_review_collection_failed",
-                                                     mock.Mock(side_effect=sqlite3.OperationalError("locked"))))
+                                                     mock.Mock(side_effect=psycopg.OperationalError("locked"))))
                 with contextlib.ExitStack() as stack:
                     for patch in patches:
                         stack.enter_context(patch)
@@ -589,7 +589,7 @@ class NothingToCollectAddsNoLine(StoreCase):
 class Retrying(StoreCase):
     def failed(self, n: int = 1, findings=(("S3", "Kept"),)) -> Task:
         task = self.merged(n, list(findings))
-        with mock.patch.object(ForemanStore, "mark_review_collected", side_effect=sqlite3.OperationalError("disk I/O error")):
+        with mock.patch.object(ForemanStore, "mark_review_collected", side_effect=psycopg.OperationalError("disk I/O error")):
             self.assertIsNone(self.collector.collect(self.project, task.task_key))
         self.assertTrue(self.row(task).failed)
         return task

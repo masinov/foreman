@@ -62,7 +62,7 @@ def test_writers_in_opposite_orders_do_not_deadlock(store, database) -> None:
                     with mine.atomic():
                         if first_project:
                             mine._connection.execute(
-                                "UPDATE projects SET name = name WHERE id = ?", (project.id,)
+                                "UPDATE projects SET name = name WHERE id = %s", (project.id,)
                             )
                             mine._connection.execute(
                                 "UPDATE sprints SET title = title WHERE id = 's2'"
@@ -72,7 +72,7 @@ def test_writers_in_opposite_orders_do_not_deadlock(store, database) -> None:
                                 "UPDATE sprints SET title = title WHERE id = 's2'"
                             )
                             mine._connection.execute(
-                                "UPDATE projects SET name = name WHERE id = ?", (project.id,)
+                                "UPDATE projects SET name = name WHERE id = %s", (project.id,)
                             )
         except BaseException as exc:  # noqa: BLE001
             errors.append(exc)

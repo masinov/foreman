@@ -4,10 +4,11 @@ checks, BEGIN IMMEDIATE frozen saves, and bounded nested-repo hashing (FOR-102, 
 
 from __future__ import annotations
 
-import sqlite3
 import time
 from pathlib import Path
 from unittest import mock
+
+import psycopg.errors
 
 from foreman.domain.frozen import Frozen, FrozenPin
 from foreman.domain.models import CompletionEvidence, Project, Sprint, Task
@@ -21,16 +22,8 @@ from foreman.store import ForemanStore
 from engine_support import RepoTestCase
 
 
-def _lock_errors() -> tuple[type[Exception], ...]:
-    # A writer that cannot get the lock in time: SQLite's error, or Postgres's lock timeout.
-    try:
-        import psycopg.errors
-    except ImportError:
-        return (sqlite3.OperationalError,)
-    return (sqlite3.OperationalError, psycopg.errors.LockNotAvailable)
-
-
-_LOCK_ERRORS = _lock_errors()
+# A writer that cannot get the lock in time: Postgres's lock timeout.
+_LOCK_ERRORS = (psycopg.errors.LockNotAvailable,)
 
 
 class MergeCommitAndFreezeRaceTests(RepoTestCase):

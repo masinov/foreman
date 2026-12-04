@@ -91,7 +91,7 @@ def _register_add(task_commands: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         task_add,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     set_handler(task_add, handle_task_add, "task add")
 
@@ -155,7 +155,7 @@ def _register_override(task_commands: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         task_override,
-        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_override, handle_task_override, "task override")
 
@@ -173,7 +173,7 @@ def _register_list(task_commands: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         task_list,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     add_json_option(task_list)
     set_handler(task_list, handle_task_list, "task list")
@@ -198,7 +198,7 @@ def _register_show(task_commands: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         task_show,
-        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     add_json_option(task_show)
     set_handler(task_show, handle_task_show, "task show")
@@ -212,7 +212,7 @@ def _register_block(task_commands: argparse._SubParsersAction) -> None:
     task_block.add_argument("--reason", required=True, help="Blocking reason.")
     add_db_option(
         task_block,
-        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_block, handle_task_block, "task block")
 
@@ -233,7 +233,7 @@ def _register_unblock(task_commands: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         task_unblock,
-        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_unblock, handle_task_unblock, "task unblock")
 
@@ -265,7 +265,7 @@ def _register_accept_frozen(task_commands: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         accept,
-        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(accept, handle_task_accept_frozen, "task accept-frozen")
 
@@ -293,7 +293,7 @@ def _register_answer(task_commands: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         task_answer,
-        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_answer, handle_task_answer, "task answer")
 
@@ -308,7 +308,7 @@ def _register_accept(task_commands: argparse._SubParsersAction) -> None:
     task_accept.add_argument("task_id", help="Task id or key (FOR-56).")
     add_db_option(
         task_accept,
-        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_accept, handle_task_accept, "task accept")
 
@@ -336,7 +336,7 @@ def _register_done(task_commands: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         task_done,
-        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_done, handle_task_done, "task done")
 
@@ -351,7 +351,7 @@ def _register_reopen(task_commands: argparse._SubParsersAction) -> None:
     task_reopen.add_argument("task_id", help="Task id or key (FOR-56).")
     add_db_option(
         task_reopen,
-        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_reopen, handle_task_reopen, "task reopen")
 
@@ -442,7 +442,7 @@ def _register_edit(task_commands: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         task_edit,
-        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_edit, handle_task_edit, "task edit")
 
@@ -454,6 +454,6 @@ def _register_cancel(task_commands: argparse._SubParsersAction) -> None:
     task_cancel.add_argument("task_id", help="Task id or key (FOR-56).")
     add_db_option(
         task_cancel,
-        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_cancel, handle_task_cancel, "task cancel")

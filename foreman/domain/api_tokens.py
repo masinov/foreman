@@ -2,7 +2,7 @@
 
 The one rule this module exists to enforce: Foreman never keeps the secret.
 :func:`mint_token_secret` produces it, the caller shows it to a person once,
-and only :func:`hash_token_secret` output reaches SQLite or a log line. Keeping
+and only :func:`hash_token_secret` output reaches the database or a log line. Keeping
 minting, hashing, and the scope vocabulary here means the store, the CLI, and
 the HTTP layer all agree on what a token is without any of them re-deriving the
 format.

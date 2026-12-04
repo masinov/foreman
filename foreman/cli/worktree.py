@@ -121,7 +121,7 @@ def register_worktree(subparsers: argparse._SubParsersAction) -> None:
     worktree_list.add_argument("project_id", help="Project identifier.")
     add_db_option(
         worktree_list,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     add_json_option(worktree_list)
     set_handler(worktree_list, handle_worktree_list, "worktree list")
@@ -133,7 +133,7 @@ def register_worktree(subparsers: argparse._SubParsersAction) -> None:
     worktree_prune.add_argument("project_id", help="Project identifier.")
     add_db_option(
         worktree_prune,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     set_handler(worktree_prune, handle_worktree_prune, "worktree prune")
 

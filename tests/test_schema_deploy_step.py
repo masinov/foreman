@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
-from sqlite_reasons import OLD_SCHEMA
 import argparse
 import contextlib
 import io
-import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,88 +13,32 @@ from foreman.api.app import create_dashboard_app
 from foreman.cli.common import EXIT_SCHEMA_REFUSED
 from foreman.cli.engine import handle_dashboard, handle_serve
 from foreman.store import ForemanStore, SchemaVersionError
-from foreman.store.base import _SCHEMA_MIGRATIONS_DDL, _split_sql_statements
-from foreman.store.migrations import MIGRATIONS
+from foreman.store.base import _LEDGER_DDL
+from foreman.store.postgres_migrations import POSTGRES_BASELINE_VERSION, POSTGRES_MIGRATIONS
 
-LATEST = max(m[0] for m in MIGRATIONS)
-#: The migration that adds the drifted columns back (``_add_drifted_columns``).
-DRIFT_VERSION = 36
-DRIFT = [
-    ("tasks", "completion_evidence_json"),
-    ("tasks", "executor_overrides_json"),
-    ("tasks", "task_key"),
-    ("tasks", "worktree_path"),
-    ("projects", "task_key_prefix"),
-]
-
-
-def _columns(store: ForemanStore, table: str) -> set[str]:
-    return {r["name"] for r in store._connection.execute(f"PRAGMA table_info({table})")}
-
-
-def _without_column(column: str) -> list[tuple[int, str, str]]:
-    """The migrations as an old branch's database saw them: no statement names the column."""
-
-    pattern = re.compile(rf"\b{column}\b")
-    out = []
-    for version, description, sql in MIGRATIONS:
-        kept = [st for st in _split_sql_statements(sql) if not pattern.search(st)]
-        out.append((version, description, "\n".join(kept) if kept else "SELECT 1;"))
-    return out
+LATEST = max(m[0] for m in POSTGRES_MIGRATIONS)
+#: What a database made by an earlier release holds: the baseline, and nothing after it.
+BASELINE_ONLY = [m for m in POSTGRES_MIGRATIONS if m[0] <= POSTGRES_BASELINE_VERSION]
 
 
 class DriftMigrationTests(unittest.TestCase):
-    @pytest.mark.sqlite_only(OLD_SCHEMA)
-    def test_each_missing_column_is_added_by_the_migration_only(self) -> None:
-        for table, column in DRIFT:
-            with self.subTest(column=column), tempfile.TemporaryDirectory() as tmp:
-                db = Path(tmp) / "f.db"
-                with ForemanStore(db) as store:
-                    store._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
-                    store.migrate(_without_column(column)[: DRIFT_VERSION - 1])
-                    self.assertEqual(store.schema_version(), DRIFT_VERSION - 1)
-                    self.assertNotIn(column, _columns(store, table))
-                with ForemanStore(db) as store:
-                    # Opening repairs nothing.
-                    self.assertNotIn(column, _columns(store, table))
-                    self.assertEqual(store.migrate(), list(range(DRIFT_VERSION, LATEST + 1)))
-                    self.assertIn(column, _columns(store, table))
-
     def test_store_has_no_repair_at_open(self) -> None:
         self.assertFalse(hasattr(ForemanStore, "_repair_known_schema_drift"))
-
-    @pytest.mark.sqlite_only(OLD_SCHEMA)
-    def test_initializing_a_store_at_the_latest_version_repairs_nothing(self) -> None:
-        # The old repair ran in initialize(): a database whose ledger says it
-        # is current but lacks a column keeps lacking it. (task_key is left
-        # out: initialize() numbers tasks by it, so no database can open
-        # without it.)
-        for table, column in DRIFT:
-            if column == "task_key":
-                continue
-            with self.subTest(column=column), tempfile.TemporaryDirectory() as tmp:
-                db = Path(tmp) / "f.db"
-                with ForemanStore(db) as store:
-                    store._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
-                    store.migrate(_without_column(column))
-                    self.assertEqual(store.schema_version(), LATEST)
-                    self.assertNotIn(column, _columns(store, table))
-                with ForemanStore(db) as store:
-                    store.initialize()
-                    self.assertNotIn(column, _columns(store, table))
 
 
 class SchemaCheckTests(unittest.TestCase):
     def _db(self, tmp: str, *, older: bool = False, newer: bool = False) -> str:
         path = str(Path(tmp) / "f.db")
         with ForemanStore(path) as store:
-            store._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
-            if not older:
+            store._connection.executescript(_LEDGER_DDL)
+            if older:
+                store.migrate(BASELINE_ONLY)
+            else:
                 store.initialize()
             if newer:
                 store._connection.execute(
                     "INSERT INTO schema_migrations (version, description, applied_at)"
-                    " VALUES (?, 'future', 'now')",
+                    " VALUES (%s, 'future', 'now')",
                     (LATEST + 1,),
                 )
                 store._connection.commit()
@@ -131,7 +72,7 @@ class SchemaCheckTests(unittest.TestCase):
                     create_dashboard_app(path)
                 self.assertEqual(
                     ForemanStore(path).schema_version(),
-                    LATEST + 1 if kind.get("newer") else 0,
+                    LATEST + 1 if kind.get("newer") else POSTGRES_BASELINE_VERSION,
                 )
 
     def test_dashboard_command_prints_the_refusal(self) -> None:

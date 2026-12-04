@@ -3,8 +3,9 @@
 The cutover of ADR-0047 §2. With every engine stopped, the move:
 
 1. refuses a source that an engine still holds (a live engine lease) or that is
-   not at the code's schema version (``foreman db migrate`` first), and a target
-   that already holds tables;
+   not at the last schema version SQLite had (``SQLITE_SCHEMA_VERSION``; an older
+   file is migrated by the last Foreman that ran on SQLite), and a target that
+   already holds tables;
 2. builds the target's schema with Foreman's own migrations;
 3. copies every table, parents before children, in one transaction, converting
    what the two engines store differently: SQLite's ``0``/``1`` become booleans;
@@ -15,7 +16,8 @@ The cutover of ADR-0047 §2. With every engine stopped, the move:
    copied themselves;
 4. compares each table's row count before it commits.
 
-The SQLite file is only read.
+The SQLite file is only read, with ``sqlite3``: no store opens it. This module
+is the one place Foreman still reads SQLite.
 """
 
 from __future__ import annotations
@@ -28,6 +30,13 @@ from pathlib import Path
 from .review_copy import _parents_first, _self_references, _tables_in_dependency_order
 
 _LEDGER = "schema_migrations"
+
+#: The schema version of the last SQLite store: Postgres's baseline builds that schema,
+#: under the same number, and only a file at it has a place for every column.
+SQLITE_SCHEMA_VERSION = 48
+
+#: The last Foreman whose store ran on SQLite: it migrates an older file to ``SQLITE_SCHEMA_VERSION``.
+LAST_SQLITE_FOREMAN = "commit bef1cb91, the merge of FOR-172"
 _BATCH = 500
 
 
@@ -49,26 +58,42 @@ class MoveReport:
 def check_source(source_path: Path) -> int:
     """The SQLite store's schema version, after refusing one that cannot be moved now."""
 
-    from . import ForemanStore
-
     if not source_path.is_file():
         raise MoveRefused(f"There is no SQLite database at {source_path}.")
-    with ForemanStore(source_path) as store:
-        version, latest = store.schema_version(), store.latest_schema_version()
-        if version != latest:
+    source = sqlite3.connect(f"file:{source_path}?mode=ro", uri=True)
+    try:
+        try:
+            version = source.execute(f"SELECT max(version) FROM {_LEDGER}").fetchone()[0] or 0
+        except sqlite3.DatabaseError as exc:
+            raise MoveRefused(f"{source_path} is not a Foreman SQLite database: {exc}.") from exc
+        if version != SQLITE_SCHEMA_VERSION:
             raise MoveRefused(
-                f"The SQLite database is at schema version {version} and this Foreman's is {latest}: "
-                "run `foreman db migrate` first, so both are the same."
-            )
-        now = datetime.now(timezone.utc)
-        for project in store.list_projects():
-            lock = store.get_engine_lock(project.id)
-            if lock is not None and not lock.is_expired(now):
-                raise MoveRefused(
-                    f"An engine holds the project {project.id!r} (holder {lock.holder_id}, until "
-                    f"{lock.expires_at}): stop it (`foreman engine shutdown {project.id}`) and the "
-                    "dashboard, then move."
+                f"The SQLite database is at schema version {version}, and the move reads version "
+                f"{SQLITE_SCHEMA_VERSION}, the last one SQLite had. "
+                + (
+                    f"Migrate it first with the last Foreman that ran on SQLite ({LAST_SQLITE_FOREMAN}): "
+                    "its `foreman db migrate`."
+                    if version < SQLITE_SCHEMA_VERSION
+                    else "It was written by a Foreman this one does not know."
                 )
+            )
+        # Times are ISO 8601 text in UTC, which compares as text.
+        now = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+        held = source.execute(
+            "SELECT project_id, holder_id, expires_at FROM leases "
+            "WHERE resource_type = 'engine' AND status = 'active' AND expires_at >= ? "
+            "ORDER BY project_id LIMIT 1",
+            (now,),
+        ).fetchone()
+        if held is not None:
+            project_id, holder, expires_at = held
+            raise MoveRefused(
+                f"An engine holds the project {project_id!r} (holder {holder}, until "
+                f"{expires_at}): stop it (`foreman engine shutdown {project_id}`) and the "
+                "dashboard, then move."
+            )
+    finally:
+        source.close()
     return version
 
 
@@ -162,7 +187,7 @@ def _column_types(target, table: str) -> dict[str, str]:
         name: kind
         for name, kind in target.execute(
             "SELECT column_name, data_type FROM information_schema.columns "
-            "WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_position",
+            "WHERE table_schema = current_schema() AND table_name = %s ORDER BY ordinal_position",
             (table,),
         ).fetchall()
     }
@@ -179,7 +204,7 @@ def _copy_table(source: sqlite3.Connection, target, table: str) -> int:
     columns = list(types)
     booleans = [i for i, name in enumerate(columns) if types[name] == "boolean"]
     listed = ", ".join(f'"{name}"' for name in columns)
-    insert = f'INSERT INTO "{table}" ({listed}) VALUES ({", ".join("?" for _ in columns)})'
+    insert = f'INSERT INTO "{table}" ({listed}) VALUES ({", ".join("%s" for _ in columns)})'
     cursor = source.execute(f'SELECT {listed} FROM "{table}"')
 
     def converted(row: tuple) -> tuple:

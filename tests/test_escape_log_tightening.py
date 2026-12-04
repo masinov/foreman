@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
-from sqlite_reasons import OLD_SCHEMA
-import tempfile
 import unittest
-from pathlib import Path
 
 from foreman.domain.escapes import (
     MISSED_BY,
@@ -17,12 +13,10 @@ from foreman.domain.escapes import (
     escape_numbers,
 )
 from foreman.domain.findings import OPEN, Finding
-from foreman.domain.models import Event, Project, Run, Sprint
+from foreman.domain.models import Event, Run
 from foreman.mutations import MutationError, Mutations
 from foreman.services import Services
 from foreman.services.escapes import review_findings_of_task
-from foreman.store import ForemanStore, _SCHEMA_MIGRATIONS_DDL
-from foreman.store.migrations import MIGRATIONS
 
 from test_escape_log import EscapeCase, GitCase, _at, run_cli
 from test_findings import ApiCase
@@ -147,53 +141,6 @@ class CaughtByReviewAndMigration46Tests(EscapeCase):
         self.assertEqual(self.fresh(finding).missed_by, "caught_by_review")
         numbers = Services(self.store).outcomes.numbers("p1")["escapes"]
         self.assertEqual(numbers["by_missed_by"]["caught_by_review"], 1)
-
-    @pytest.mark.sqlite_only(OLD_SCHEMA)
-    def test_upgrade_from_45_keeps_findings_indexes_and_allows_caught_by_review(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "m45.db"
-            store = ForemanStore(db_path)
-            store._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
-            store.migrate([m for m in MIGRATIONS if m[0] <= 45])
-            store.save_project(Project(id="p1", name="P", repo_path=tmp, workflow_id="development"))
-            store.save_sprint(Sprint(id="s1", project_id="p1", title="S", status="active"))
-            store._connection.execute(
-                "INSERT INTO tasks (id, sprint_id, project_id, title, task_key, created_at) "
-                "VALUES ('t1', 's1', 'p1', 'T', 'FOR-1', '2026-11-01')"
-            )
-            store._connection.execute(
-                "INSERT INTO findings (id, project_id, finding_key, title, severity, match_key, "
-                "source, reported_by, introduced_by, missed_by, created_at) "
-                "VALUES ('f1', 'p1', 'FOR-F1', 'Existing', 'S2', 'mk1', 'person', 'human:m', 'FOR-1', 'tests', '2026-11-02')"
-            )
-            store._connection.commit()
-            store.close()
-
-            reopened = ForemanStore(db_path)
-            self.addCleanup(reopened.close)
-            self.assertEqual(reopened.upgrade(), [v for v, _, _ in MIGRATIONS if v >= 46])
-            self.assertEqual(reopened.upgrade(), [])
-
-            kept = reopened.get_finding("f1")
-            self.assertIsNotNone(kept)
-            self.assertEqual(kept.title, "Existing")
-            self.assertEqual(kept.missed_by, "tests")
-
-            reopened._connection.execute(
-                "UPDATE findings SET missed_by = 'caught_by_review' WHERE id = 'f1'"
-            )
-            self.assertEqual(reopened.get_finding("f1").missed_by, "caught_by_review")
-
-            task_cols = {row[1] for row in reopened._connection.execute("PRAGMA table_info(tasks)")}
-            self.assertIn("runs_pruned", task_cols)
-            indexes = {
-                row[0]
-                for row in reopened._connection.execute(
-                    "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'findings'"
-                )
-            }
-            self.assertLessEqual({"idx_findings_introduced", "idx_findings_match"}, indexes)
-
 
 class PrunedReviewsAndShareBoundTests(EscapeCase):
     def test_pruned_review_runs_mark_reviews_pruned_and_cli_says_so(self) -> None:

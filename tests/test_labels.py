@@ -214,38 +214,6 @@ class StoreTests(_Project):
 
         self.assertEqual(self.stored(task.id).labels, [])
 
-    def test_the_migration_gives_an_existing_task_none(self) -> None:
-        from test_migrations import IncrementalUpgradeTests
-
-        # The labels column came with migration 37: start just before it, not
-        # before whatever the latest migration is.
-        before = 36
-        old = IncrementalUpgradeTests()._apply_migrations_up_to(before)
-        connection = old._connection
-        try:
-            stamp = "2026-01-01T00:00:00+00:00"
-            connection.execute(
-                "INSERT INTO projects (id, name, repo_path, workflow_id, created_at, updated_at)"
-                " VALUES ('p', 'P', '/tmp/x', 'development', ?, ?)",
-                (stamp, stamp),
-            )
-            connection.execute(
-                "INSERT INTO sprints (id, project_id, title, status, created_at)"
-                " VALUES ('s', 'p', 'S', 'active', ?)",
-                (stamp,),
-            )
-            connection.execute(
-                "INSERT INTO tasks (id, sprint_id, project_id, title, created_at)"
-                " VALUES ('t', 's', 'p', 'Old', ?)",
-                (stamp,),
-            )
-            old.migrate()
-            task = old.get_task("t")
-        finally:
-            connection.close()
-
-        self.assertEqual(task.labels, [])
-
 
 class MutationTests(_Project):
     def test_a_label_the_project_does_not_name_is_refused_with_the_names_it_does(self) -> None:

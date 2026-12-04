@@ -34,7 +34,7 @@ class GateStore(StoreBase):
                     id, project_id, sprint_id, raised_at,
                     conflict_description, suggested_order, suggested_reason,
                     status, resolved_at, resolved_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     status = excluded.status,
                     resolved_at = excluded.resolved_at,
@@ -58,7 +58,7 @@ class GateStore(StoreBase):
     def get_decision_gate(self, gate_id: str) -> DecisionGate | None:
         """Return one decision gate by id."""
         row = self._connection.execute(
-            "SELECT * FROM decision_gates WHERE id = ?", (gate_id,)
+            "SELECT * FROM decision_gates WHERE id = %s", (gate_id,)
         ).fetchone()
         return _row_to_gate(row) if row else None
 
@@ -71,12 +71,12 @@ class GateStore(StoreBase):
         """List decision gates for a project, optionally filtered by status."""
         if status is not None:
             rows = self._connection.execute(
-                "SELECT * FROM decision_gates WHERE project_id = ? AND status = ? ORDER BY raised_at DESC",
+                "SELECT * FROM decision_gates WHERE project_id = %s AND status = %s ORDER BY raised_at DESC",
                 (project_id, status),
             ).fetchall()
         else:
             rows = self._connection.execute(
-                "SELECT * FROM decision_gates WHERE project_id = ? ORDER BY raised_at DESC",
+                "SELECT * FROM decision_gates WHERE project_id = %s ORDER BY raised_at DESC",
                 (project_id,),
             ).fetchall()
         return [_row_to_gate(row) for row in rows]
@@ -98,7 +98,7 @@ class GateStore(StoreBase):
                     decision, note, decided_by, decided_at, run_id,
                     branch_sha, base_sha, plan_fingerprint, plan_run_id,
                     version_named
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     decision.id,
@@ -130,7 +130,7 @@ class GateStore(StoreBase):
         row = self._connection.execute(
             """
             SELECT * FROM human_gate_decisions
-            WHERE task_id = ? AND workflow_step = ?
+            WHERE task_id = %s AND workflow_step = %s
             ORDER BY decided_at DESC
             LIMIT 1
             """,
@@ -143,7 +143,7 @@ class GateStore(StoreBase):
 
         if not run_ids:
             return {}
-        marks = ", ".join("?" for _ in run_ids)
+        marks = ", ".join("%s" for _ in run_ids)
         rows = self._connection.execute(
             f"SELECT * FROM human_gate_decisions WHERE run_id IN ({marks})",
             list(run_ids),
@@ -160,7 +160,7 @@ class GateStore(StoreBase):
                     id, task_id, project_id, waiver_type, reason,
                     approved_by, approved_at, branch_name, head_sha, base_sha,
                     expires_at, revoked_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     waiver.id,
@@ -182,7 +182,7 @@ class GateStore(StoreBase):
     def get_merge_waiver(self, waiver_id: str) -> MergeWaiver | None:
         """Return a merge waiver by ID."""
         row = self._connection.execute(
-            "SELECT * FROM merge_waivers WHERE id = ?",
+            "SELECT * FROM merge_waivers WHERE id = %s",
             (waiver_id,),
         ).fetchone()
         return _row_to_merge_waiver(row) if row else None
@@ -206,15 +206,15 @@ class GateStore(StoreBase):
         now = utc_now_text()
         # The type is a condition only when given: a bare parameter in
         # ``? IS NULL`` has no type on Postgres.
-        type_clause = "" if waiver_type is None else " AND waiver_type = ?"
+        type_clause = "" if waiver_type is None else " AND waiver_type = %s"
         row = self._connection.execute(
             f"""
             SELECT * FROM merge_waivers
-            WHERE task_id = ?
-              AND branch_name = ?
-              AND head_sha = ?
+            WHERE task_id = %s
+              AND branch_name = %s
+              AND head_sha = %s
               AND revoked_at IS NULL
-              AND (expires_at IS NULL OR expires_at > ?){type_clause}
+              AND (expires_at IS NULL OR expires_at > %s){type_clause}
             ORDER BY approved_at DESC
             LIMIT 1
             """,
@@ -230,14 +230,14 @@ class GateStore(StoreBase):
     ) -> list[MergeWaiver]:
         """Return active (non-revoked, non-expired) waivers for a task and branch."""
         now = utc_now_text()
-        type_clause = "" if waiver_type is None else " AND waiver_type = ?"
+        type_clause = "" if waiver_type is None else " AND waiver_type = %s"
         rows = self._connection.execute(
             f"""
             SELECT * FROM merge_waivers
-            WHERE task_id = ?
-              AND branch_name = ?
+            WHERE task_id = %s
+              AND branch_name = %s
               AND revoked_at IS NULL
-              AND (expires_at IS NULL OR expires_at > ?){type_clause}
+              AND (expires_at IS NULL OR expires_at > %s){type_clause}
             ORDER BY approved_at DESC
             """,
             (task_id, branch_name, now, *(() if waiver_type is None else (waiver_type,))),
@@ -250,7 +250,7 @@ class GateStore(StoreBase):
         now = utc_now_text()
         with self._connection:
             cursor = self._connection.execute(
-                "UPDATE merge_waivers SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+                "UPDATE merge_waivers SET revoked_at = %s WHERE id = %s AND revoked_at IS NULL",
                 (now, waiver_id),
             )
             return cursor.rowcount > 0

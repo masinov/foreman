@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-from sqlite_reasons import CATALOG
 import unittest
 
 from foreman.domain.models import Event, Project, Run, Sprint, Task
@@ -320,18 +318,6 @@ class StripOldRunPromptsTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # Migration 2 — index exists after fresh install
 # ---------------------------------------------------------------------------
-
-class Migration2IndexTests(unittest.TestCase):
-
-    @pytest.mark.sqlite_only(CATALOG)
-    def test_idx_runs_project_completed_exists(self) -> None:
-        with _make_store() as store:
-            rows = store._connection.execute(
-                "SELECT name FROM sqlite_master WHERE type='index' AND name=?",
-                ("idx_runs_project_completed",),
-            ).fetchall()
-            self.assertEqual(len(rows), 1)
-
 
 if __name__ == "__main__":
     unittest.main()

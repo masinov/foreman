@@ -2,7 +2,7 @@
 
 JSON may escape half of a surrogate pair (``"\\ud83d"``, an emoji cut in
 two), and ``json.loads`` gives it back as a lone surrogate. Python keeps it,
-but it cannot be encoded as UTF-8: SQLite refuses the row, a log line or a
+but it cannot be encoded as UTF-8: the database refuses the row, a log line or a
 page cannot print it. Text an agent sends (a verdict's record, a signal) is
 cleaned as it comes in, so one odd character never loses the rest
 (ADR-0045 section 2, rule 2).

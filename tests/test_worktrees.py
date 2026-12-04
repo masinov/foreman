@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from pathlib import Path
 import os
-import sqlite3
 import subprocess
 import tempfile
 import time
@@ -18,7 +17,6 @@ import unittest
 from unittest import mock
 
 from engine_support import SEEDED_CRITERIA, DEV_REPORT, reviewed
-from foreman.store.migrations import MIGRATIONS
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.errors import OrchestratorError
@@ -901,67 +899,8 @@ def _age(manager: WorktreeManager, path: Path, *, seconds: int) -> None:
     os.utime(index, (stamp, stamp))
 
 
-class Migration16Tests(unittest.TestCase):
-    """`tasks.worktree_path` must appear at version 16 and only at version 16."""
-
-    @staticmethod
-    def _connection_at_version(version: int) -> sqlite3.Connection:
-        conn = sqlite3.connect(":memory:")
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS schema_migrations (
-                version     INTEGER PRIMARY KEY,
-                description TEXT NOT NULL,
-                applied_at  TEXT NOT NULL
-            );
-            """
-        )
-        now = "2026-09-05T00:00:00Z"
-        for number, description, sql in sorted(MIGRATIONS, key=lambda entry: entry[0]):
-            if number > version:
-                break
-            conn.executescript(sql)
-            conn.execute(
-                "INSERT INTO schema_migrations (version, description, applied_at)"
-                " VALUES (?, ?, ?)",
-                (number, description, now),
-            )
-        conn.commit()
-        return conn
-
-    @staticmethod
-    def _store_on(conn: sqlite3.Connection) -> ForemanStore:
-        store = ForemanStore.__new__(ForemanStore)
-        store.db_path = ":memory:"
-        store._connection = conn
-        store._write_retries = 3
-        return store
-
-    def _task_columns(self, conn: sqlite3.Connection) -> set[str]:
-        return {str(row["name"]) for row in conn.execute("PRAGMA table_info(tasks)")}
-
-    def test_a_database_at_version_15_has_no_worktree_path_column(self) -> None:
-        conn = self._connection_at_version(15)
-        self.addCleanup(conn.close)
-
-        self.assertEqual(self._store_on(conn).schema_version(), 15)
-        self.assertNotIn("worktree_path", self._task_columns(conn))
-
-    def test_migration_16_applies_cleanly_to_a_version_15_database(self) -> None:
-        conn = self._connection_at_version(15)
-        self.addCleanup(conn.close)
-        store = self._store_on(conn)
-
-        applied = store.migrate()
-
-        self.assertIn(16, applied)
-        # migrate() catches the database up to head, which moves as later
-        # migrations land; what this test owns is that 16 applied and left the
-        # column behind.
-        self.assertEqual(store.schema_version(), max(v for v, _, _ in MIGRATIONS))
-        self.assertIn("worktree_path", self._task_columns(conn))
+class WorktreePathColumnTests(unittest.TestCase):
+    """`tasks.worktree_path` is nullable and survives a save."""
 
     def test_worktree_path_is_nullable_and_round_trips(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

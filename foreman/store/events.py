@@ -30,7 +30,7 @@ class EventStore(StoreBase):
         row = self._connection.execute(
             """
             SELECT timestamp FROM events
-            WHERE run_id = ?
+            WHERE run_id = %s
             ORDER BY timestamp DESC, seq DESC, id DESC
             LIMIT 1
             """,
@@ -67,22 +67,22 @@ class EventStore(StoreBase):
                 _json_dumps(event.payload),
             )
             exists = connection.execute(
-                "SELECT 1 FROM events WHERE id = ?", (event.id,)
+                "SELECT 1 FROM events WHERE id = %s", (event.id,)
             ).fetchone()
             if exists is not None:
                 connection.execute(
                     """
                     UPDATE events SET
-                        run_id = ?, task_id = ?, sprint_id = ?, finding_id = ?,
-                        project_id = ?, event_type = ?, role_id = ?, timestamp = ?,
-                        payload_json = ?
-                    WHERE id = ?
+                        run_id = %s, task_id = %s, sprint_id = %s, finding_id = %s,
+                        project_id = %s, event_type = %s, role_id = %s, timestamp = %s,
+                        payload_json = %s
+                    WHERE id = %s
                     """,
                     (*fields, event.id),
                 )
                 written.append(
                     int(connection.execute(
-                        "SELECT seq FROM events WHERE id = ?", (event.id,)
+                        "SELECT seq FROM events WHERE id = %s", (event.id,)
                     ).fetchone()[0])
                 )
                 return
@@ -92,7 +92,7 @@ class EventStore(StoreBase):
                 INSERT INTO events (
                     run_id, task_id, sprint_id, finding_id, project_id, event_type,
                     role_id, timestamp, payload_json, id, seq
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (*fields, event.id, number),
             )
@@ -108,17 +108,14 @@ class EventStore(StoreBase):
         """The project's next event number, taken under the lock of its row."""
 
         bumped = connection.execute(
-            "UPDATE projects SET event_seq = event_seq + 1 WHERE id = ?", (project_id,)
-        )
-        if bumped.rowcount != 1:
+            "UPDATE projects SET event_seq = event_seq + 1 WHERE id = %s RETURNING event_seq",
+            (project_id,),
+        ).fetchone()
+        if bumped is None:
             raise ForemanError(
                 f"An event cannot be written for project {project_id!r}: there is no such project."
             )
-        return int(
-            connection.execute(
-                "SELECT event_seq FROM projects WHERE id = ?", (project_id,)
-            ).fetchone()[0]
-        )
+        return int(bumped[0])
 
     def list_events_after_number(
         self, project_id: str, after: int, *, limit: int | None = None
@@ -129,10 +126,10 @@ class EventStore(StoreBase):
         commit in order, so it skips nothing (``save_event``).
         """
 
-        sql = "SELECT * FROM events WHERE project_id = ? AND seq > ? ORDER BY seq ASC"
+        sql = "SELECT * FROM events WHERE project_id = %s AND seq > %s ORDER BY seq ASC"
         params: list[Any] = [project_id, int(after)]
         if limit is not None:
-            sql += " LIMIT ?"
+            sql += " LIMIT %s"
             params.append(limit)
         rows = self._connection.execute(sql, tuple(params)).fetchall()
         return [_row_to_event(row) for row in rows]
@@ -141,7 +138,7 @@ class EventStore(StoreBase):
         """The number of a project's newest committed event; 0 when it has none."""
 
         row = self._connection.execute(
-            "SELECT COALESCE(MAX(seq), 0) FROM events WHERE project_id = ?", (project_id,)
+            "SELECT COALESCE(MAX(seq), 0) FROM events WHERE project_id = %s", (project_id,)
         ).fetchone()
         return int(row[0])
 
@@ -149,7 +146,7 @@ class EventStore(StoreBase):
         """Return one event by identifier."""
 
         row = self._connection.execute(
-            "SELECT * FROM events WHERE id = ?",
+            "SELECT * FROM events WHERE id = %s",
             (event_id,),
         ).fetchone()
         return _row_to_event(row) if row else None
@@ -158,7 +155,7 @@ class EventStore(StoreBase):
         """Return the project, number and timestamp an incremental event query goes on from."""
 
         return self._connection.execute(
-            "SELECT project_id, seq, timestamp FROM events WHERE id = ?",
+            "SELECT project_id, seq, timestamp FROM events WHERE id = %s",
             (event_id,),
         ).fetchone()
 
@@ -171,7 +168,7 @@ class EventStore(StoreBase):
         """
 
         row = self._connection.execute(
-            "SELECT 1 FROM events WHERE task_id = ? AND event_type = ? LIMIT 1",
+            "SELECT 1 FROM events WHERE task_id = %s AND event_type = %s LIMIT 1",
             (task_id, event_type),
         ).fetchone()
         return row is not None
@@ -180,7 +177,7 @@ class EventStore(StoreBase):
         """The task's most recent event of one type, or None."""
 
         row = self._connection.execute(
-            "SELECT e.* FROM events e WHERE e.task_id = ? AND e.event_type = ? "
+            "SELECT e.* FROM events e WHERE e.task_id = %s AND e.event_type = %s "
             "ORDER BY e.timestamp DESC, e.seq DESC, e.id DESC LIMIT 1",
             (task_id, event_type),
         ).fetchone()
@@ -200,13 +197,13 @@ class EventStore(StoreBase):
         filters: list[str] = []
         params: list[Any] = []
         if run_id is not None:
-            filters.append("e.run_id = ?")
+            filters.append("e.run_id = %s")
             params.append(run_id)
         if task_id is not None:
-            filters.append("e.task_id = ?")
+            filters.append("e.task_id = %s")
             params.append(task_id)
         if project_id is not None:
-            filters.append("e.project_id = ?")
+            filters.append("e.project_id = %s")
             params.append(project_id)
         if after_event_id is not None:
             marker = self._get_event_cursor_marker(after_event_id)
@@ -214,7 +211,7 @@ class EventStore(StoreBase):
                 return []
             # Read by number, in the event's own project: what committed
             # after the marker has a higher number (``save_event``).
-            filters.append("e.project_id = ? AND e.seq > ?")
+            filters.append("e.project_id = %s AND e.seq > %s")
             params.extend([marker["project_id"], marker["seq"]])
 
         sql = "SELECT e.* FROM events e"
@@ -225,7 +222,7 @@ class EventStore(StoreBase):
         else:
             sql = f"{sql} ORDER BY e.timestamp ASC, e.seq ASC, e.id ASC"
         if limit is not None:
-            sql = f"{sql} LIMIT ?"
+            sql = f"{sql} LIMIT %s"
             params.append(limit)
 
         rows = self._connection.execute(sql, tuple(params)).fetchall()
@@ -262,16 +259,16 @@ class EventStore(StoreBase):
         # (``list_recent_sprint_events``), so what lies before a cursor is what
         # has a lower number, whatever the clocks said.
         if after_event_id is not None:
-            sql += " WHERE project_id = ? AND seq > ? ORDER BY seq ASC"
+            sql += " WHERE project_id = %s AND seq > %s ORDER BY seq ASC"
             params.extend([marker["project_id"], marker["seq"]])
         elif before_event_id is not None:
             order = "DESC"
-            sql += " WHERE project_id = ? AND seq < ? ORDER BY seq DESC"
+            sql += " WHERE project_id = %s AND seq < %s ORDER BY seq DESC"
             params.extend([marker["project_id"], marker["seq"]])
         else:
             sql += " ORDER BY seq ASC, id ASC"
         if limit is not None:
-            sql += " LIMIT ?"
+            sql += " LIMIT %s"
             params.append(limit)
         events = [_row_to_event(row) for row in self._connection.execute(sql, tuple(params)).fetchall()]
         if order == "DESC":
@@ -291,7 +288,7 @@ class EventStore(StoreBase):
         if limit <= 0:
             return []
         sql, params = self._sprint_events_sql(sprint_id, event_types)
-        sql += " ORDER BY seq DESC, id DESC LIMIT ?"
+        sql += " ORDER BY seq DESC, id DESC LIMIT %s"
         params.append(limit)
         events = [_row_to_event(row) for row in self._connection.execute(sql, tuple(params)).fetchall()]
         events.reverse()
@@ -306,17 +303,17 @@ class EventStore(StoreBase):
         type_clause = ""
         type_params: list[Any] = []
         if event_types:
-            type_clause = f" AND e.event_type IN ({', '.join('?' for _ in event_types)})"
+            type_clause = f" AND e.event_type IN ({', '.join('%s' for _ in event_types)})"
             type_params = list(event_types)
         sql = f"""
             SELECT * FROM (
                 SELECT e.*
                 FROM events e INNER JOIN tasks t ON t.id = e.task_id
-                WHERE t.sprint_id = ?{type_clause}
+                WHERE t.sprint_id = %s{type_clause}
                 UNION ALL
                 SELECT e.*
                 FROM events e
-                WHERE e.sprint_id = ?{type_clause}
+                WHERE e.sprint_id = %s{type_clause}
             ) AS sprint_events
         """
         return sql, [sprint_id, *type_params, sprint_id, *type_params]
@@ -345,22 +342,22 @@ class EventStore(StoreBase):
         filters: list[str] = []
         params: list[Any] = []
         if run_id is not None:
-            filters.append("run_id = ?")
+            filters.append("run_id = %s")
             params.append(run_id)
         if task_id is not None:
-            filters.append("task_id = ?")
+            filters.append("task_id = %s")
             params.append(task_id)
         if project_id is not None:
-            filters.append("project_id = ?")
+            filters.append("project_id = %s")
             params.append(project_id)
 
         sql = "SELECT * FROM events"
         if filters:
             sql = f"{sql} WHERE {' AND '.join(filters)}"
         if filters:
-            sql = f"{sql} ORDER BY seq DESC, id DESC LIMIT ?"
+            sql = f"{sql} ORDER BY seq DESC, id DESC LIMIT %s"
         else:
-            sql = f"{sql} ORDER BY timestamp DESC, seq DESC, id DESC LIMIT ?"
+            sql = f"{sql} ORDER BY timestamp DESC, seq DESC, id DESC LIMIT %s"
         params.append(limit)
 
         rows = self._connection.execute(sql, tuple(params)).fetchall()
@@ -388,15 +385,15 @@ class EventStore(StoreBase):
             cursor = self._connection.execute(
                 f"""
                 DELETE FROM events
-                WHERE project_id = ?
-                  AND timestamp < ?
+                WHERE project_id = %s
+                  AND timestamp < %s
                   AND sprint_id IS NULL
                   AND finding_id IS NULL
                   AND NOT EXISTS (
                       SELECT 1
                       FROM tasks
                       WHERE tasks.id = events.task_id
-                        AND tasks.status IN ({", ".join("?" for _ in _PRUNE_PROTECTED_TASK_STATUSES)})
+                        AND tasks.status IN ({", ".join("%s" for _ in _PRUNE_PROTECTED_TASK_STATUSES)})
                   )
                 """,
                 (

@@ -728,8 +728,8 @@ def register_finding(subparsers: argparse._SubParsersAction) -> None:
     commands = finding_parser.add_subparsers(
         dest="finding_command", metavar="finding_command", required=True
     )
-    project_db_help = f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}"
-    finding_db_help = f"Path to the SQLite store containing the finding. {DB_OPTION_NOTE}"
+    project_db_help = f"The database containing the project. {DB_OPTION_NOTE}"
+    finding_db_help = f"The database containing the finding. {DB_OPTION_NOTE}"
 
     def finding_ref(parser: argparse.ArgumentParser) -> None:
         parser.add_argument("finding", help="Finding id or key (FOR-F12).")
@@ -838,7 +838,7 @@ def register_finding(subparsers: argparse._SubParsersAction) -> None:
         "--project", help="The project the key belongs to, when several projects have it."
     )
     add_json_option(collect)
-    add_db_option(collect, help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}")
+    add_db_option(collect, help_text=f"The database containing the task. {DB_OPTION_NOTE}")
     set_handler(collect, handle_finding_collect, "finding collect")
 
     escape = commands.add_parser(

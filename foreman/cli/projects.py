@@ -325,7 +325,7 @@ def register_init(subparsers: argparse._SubParsersAction) -> None:
     init_parser.add_argument("--spec", required=True, help="Path to the project spec.")
     add_db_option(
         init_parser,
-        help_text=f"Path to the SQLite store to initialize or update. Defaults to <repo>/{DEFAULT_DB_FILENAME}.",
+        help_text="The database to initialize or update: its postgresql:// address. Defaults to the database `foreman db setup` configured.",
     )
     init_parser.add_argument(
         "--workflow",
@@ -369,7 +369,7 @@ def register_project(subparsers: argparse._SubParsersAction) -> None:
     project_parser.add_argument("project_id", help="Project identifier.")
     add_db_option(
         project_parser,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     add_json_option(project_parser)
     set_handler(project_parser, handle_project, "project")
@@ -394,7 +394,7 @@ def register_config(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         config_parser,
-        help_text=f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the project. {DB_OPTION_NOTE}",
     )
     set_handler(config_parser, handle_config, "config")
 

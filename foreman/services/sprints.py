@@ -33,7 +33,7 @@ STREAM_BATCH_LIMIT = 100
 STREAM_HEARTBEAT_SECONDS = 10.0
 
 
-# Each tick now costs one PRAGMA data_version unless the DB actually changed, so
+# Each tick now costs one data_version() check unless the DB actually changed, so
 # we can poll more responsively without hammering the full sprint-events query.
 STREAM_POLL_INTERVAL_SECONDS = 0.25
 

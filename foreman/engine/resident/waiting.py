@@ -30,10 +30,10 @@ class Waiting(ResidentEngineBase):
         for six hours would not be controllable, so a queued command cuts the
         wait short and the loop drains it on the next pass.
 
-        ``data_version`` is checked first because it is a pragma rather than a
-        table read, so the common case — nothing committed since the last tick
-        — costs nothing beyond it. Only an actual commit by another connection
-        is worth a lookup in ``engine_commands``.
+        ``data_version`` is checked first because it reads no table, so the
+        common case — nothing committed since the last tick — costs nothing
+        beyond it. Only a commit (or the slow poll) is worth a lookup in
+        ``engine_commands``.
         """
 
         deadline = self._monotonic() + seconds
@@ -52,9 +52,9 @@ class Waiting(ResidentEngineBase):
     def _wait_for_change(self, timeout: float) -> bool:
         """Block until another process commits, or ``timeout`` elapses.
 
-        ``PRAGMA data_version`` only moves when a *different* connection
-        commits, so this detects a task queued by the dashboard, the CLI, or
-        the intake API without polling any table. The baseline is re-read on
+        ``store.data_version()`` moves when a commit rings the doorbell, so
+        this detects a task queued by the dashboard, the CLI, or the intake
+        API without polling any table. The baseline is re-read on
         every wait.
 
         A commit is not necessarily about this project: lock heartbeats,

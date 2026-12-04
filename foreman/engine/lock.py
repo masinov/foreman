@@ -54,7 +54,7 @@ DEFAULT_LEASE_DURATION_SECONDS = 120.0
 DEFAULT_HEARTBEAT_SECONDS = 20.0
 
 #: Consecutive heartbeat write failures tolerated before the lock is declared
-#: lost. A single transient SQLite lock error must not stop the engine; a
+#: lost. A single transient database error must not stop the engine; a
 #: database that stays unreachable for three intervals means it must.
 HEARTBEAT_FAILURE_TOLERANCE = 3
 
@@ -111,7 +111,7 @@ class EngineLock:
     """Hold the per-project engine lease for the duration of a ``with`` block.
 
     ``store`` is used from the calling thread only. The heartbeat thread gets
-    its own :class:`ForemanStore` from ``store_factory`` because a SQLite
+    its own :class:`ForemanStore` from ``store_factory`` because a store's
     connection must not be shared across threads.
     """
 

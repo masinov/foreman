@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
+from . import fragments
 from ..domain.frozen import Frozen
 from ..domain.models import (
     TASK_STATUSES,
@@ -65,21 +66,21 @@ class TaskStore(StoreBase):
         """
 
         assignments = [
-            "status = ?",
-            "blocked_reason = ?",
-            "branch_name = ?",
-            "worktree_path = ?",
-            "assigned_role = ?",
-            "workflow_current_step = ?",
-            "workflow_carried_output = ?",
-            "step_start_step = ?",
-            "step_start_head = ?",
-            "step_start_dirty = ?",
-            "step_visit_counts = ?",
-            "step_failures = ?",
-            "completion_evidence_json = ?",
-            "started_at = ?",
-            "completed_at = ?",
+            "status = %s",
+            "blocked_reason = %s",
+            "branch_name = %s",
+            "worktree_path = %s",
+            "assigned_role = %s",
+            "workflow_current_step = %s",
+            "workflow_carried_output = %s",
+            "step_start_step = %s",
+            "step_start_head = %s",
+            "step_start_dirty = %s",
+            "step_visit_counts = %s",
+            "step_failures = %s",
+            "completion_evidence_json = %s",
+            "started_at = %s",
+            "completed_at = %s",
         ]
         values: list[Any] = [
             task.status,
@@ -99,7 +100,7 @@ class TaskStore(StoreBase):
             task.completed_at,
         ]
         if include_definition:
-            assignments += ["title = ?", "task_type = ?", "acceptance_criteria = ?"]
+            assignments += ["title = %s", "task_type = %s", "acceptance_criteria = %s"]
             values += [task.title, task.task_type, task.acceptance_criteria]
 
         # The frozen record is written with a compare against what the task
@@ -114,14 +115,14 @@ class TaskStore(StoreBase):
             frozen = task.frozen
             if task.frozen_read is not None:
                 row = connection.execute(
-                    "SELECT frozen_json FROM tasks WHERE id = ?", (task.id,)
+                    "SELECT frozen_json FROM tasks WHERE id = %s", (task.id,)
                 ).fetchone()
                 if row is not None:
                     stored = Frozen.from_mapping(_load_json_dict(row["frozen_json"] or ""))
                     frozen = task.frozen.merged(base=task.frozen_read, theirs=stored)
             cursor = connection.execute(
-                f"UPDATE tasks SET {', '.join(assignments)}, frozen_json = ? "
-                "WHERE id = ? AND status != 'cancelled'",
+                f"UPDATE tasks SET {', '.join(assignments)}, frozen_json = %s "
+                "WHERE id = %s AND status != 'cancelled'",
                 (*values, _json_dumps(frozen.as_dict()), task.id),
             )
             if cursor.rowcount:
@@ -136,7 +137,7 @@ class TaskStore(StoreBase):
     def frozen_record(self, task_id: str) -> str | None:
         """The stored text of a task's frozen record, as it is now (``None``: no such task)."""
 
-        row = self._connection.execute("SELECT frozen_json FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        row = self._connection.execute("SELECT frozen_json FROM tasks WHERE id = %s", (task_id,)).fetchone()
         return None if row is None else (row["frozen_json"] or "")
 
     def replace_frozen(self, task_id: str, *, expected: str | None, frozen: Frozen) -> bool:
@@ -149,8 +150,8 @@ class TaskStore(StoreBase):
 
         def _write(connection: Any) -> int:
             cursor = connection.execute(
-                "UPDATE tasks SET frozen_json = ? WHERE id = ? AND status != 'cancelled' "
-                "AND COALESCE(CAST(frozen_json AS TEXT), '') = ?",
+                "UPDATE tasks SET frozen_json = %s WHERE id = %s AND status != 'cancelled' "
+                "AND COALESCE(CAST(frozen_json AS TEXT), '') = %s",
                 (_json_dumps(frozen.as_dict()), task_id, expected or ""),
             )
             return cursor.rowcount
@@ -187,8 +188,8 @@ class TaskStore(StoreBase):
                     source_system, source_ref, source_url, reporter,
                     created_at, started_at, completed_at,
                     paused_at, paused_by, pause_mode, block_requested
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     sprint_id = excluded.sprint_id,
                     project_id = excluded.project_id,
@@ -280,7 +281,7 @@ class TaskStore(StoreBase):
         """Return the project's task-key prefix, deriving and persisting one if unset."""
 
         row = self._connection.execute(
-            "SELECT name, task_key_prefix FROM projects WHERE id = ?",
+            "SELECT name, task_key_prefix FROM projects WHERE id = %s",
             (project_id,),
         ).fetchone()
         if row is None:
@@ -290,7 +291,7 @@ class TaskStore(StoreBase):
             return prefix
         prefix = derive_task_key_prefix(row["name"])
         self._connection.execute(
-            "UPDATE projects SET task_key_prefix = ? WHERE id = ?",
+            "UPDATE projects SET task_key_prefix = %s WHERE id = %s",
             (prefix, project_id),
         )
         return prefix
@@ -306,19 +307,16 @@ class TaskStore(StoreBase):
 
         prefix = self._ensure_project_key_prefix(project_id)
         while True:
-            self._connection.execute(
-                "UPDATE projects SET task_key_seq = task_key_seq + 1 WHERE id = ?",
-                (project_id,),
-            )
             row = self._connection.execute(
-                "SELECT task_key_seq FROM projects WHERE id = ?",
+                "UPDATE projects SET task_key_seq = task_key_seq + 1 WHERE id = %s "
+                "RETURNING task_key_seq",
                 (project_id,),
             ).fetchone()
             if row is None:
                 return f"{prefix}-1"
             candidate = f"{prefix}-{int(row['task_key_seq'])}"
             taken = self._connection.execute(
-                "SELECT 1 FROM tasks WHERE project_id = ? AND task_key = ? LIMIT 1",
+                "SELECT 1 FROM tasks WHERE project_id = %s AND task_key = %s LIMIT 1",
                 (project_id, candidate),
             ).fetchone()
             if taken is None:
@@ -339,13 +337,13 @@ class TaskStore(StoreBase):
             ]
             for project_id in project_ids:
                 keyless = self._connection.execute(
-                    "SELECT id FROM tasks WHERE project_id = ? AND task_key = '' "
+                    "SELECT id FROM tasks WHERE project_id = %s AND task_key = '' "
                     "ORDER BY created_at, id",
                     (project_id,),
                 ).fetchall()
                 for row in keyless:
                     self._connection.execute(
-                        "UPDATE tasks SET task_key = ? WHERE id = ?",
+                        "UPDATE tasks SET task_key = %s WHERE id = %s",
                         (self._next_task_key(project_id), row["id"]),
                     )
             self._record_merges_of_keyed_tasks()
@@ -361,17 +359,13 @@ class TaskStore(StoreBase):
 
         if "task_merges" not in self._table_names():
             return
-        dialect = self._dialect
-        valid = dialect.json_is_valid("e.payload_json")
         self._connection.execute(
             f"""
             INSERT INTO task_merges
                 (event_id, project_id, task_key, merged_at, sha, target_before)
             SELECT e.id, t.project_id, t.task_key, e.timestamp,
-                   CASE WHEN {valid}
-                        THEN {dialect.json_text("e.payload_json", "sha")} END,
-                   CASE WHEN {valid}
-                        THEN {dialect.json_text("e.payload_json", "target_before")} END
+                   {fragments.json_text("e.payload_json", "sha")},
+                   {fragments.json_text("e.payload_json", "target_before")}
             FROM events e JOIN tasks t ON t.id = e.task_id
             WHERE e.event_type = 'engine.merge' AND t.task_key <> ''
               AND NOT EXISTS (SELECT 1 FROM task_merges m WHERE m.event_id = e.id)
@@ -391,7 +385,7 @@ class TaskStore(StoreBase):
         def _claim(connection: Any) -> int:
             return connection.execute(
                 "UPDATE tasks SET status = 'in_progress', blocked_reason = NULL "
-                "WHERE id = ? AND status = 'blocked' AND blocked_reason = ?",
+                "WHERE id = %s AND status = 'blocked' AND blocked_reason = %s",
                 (task_id, waiting_reason),
             ).rowcount
 
@@ -401,7 +395,7 @@ class TaskStore(StoreBase):
         """Return one task by identifier."""
 
         row = self._connection.execute(
-            "SELECT * FROM tasks WHERE id = ?",
+            "SELECT * FROM tasks WHERE id = %s",
             (task_id,),
         ).fetchone()
         return _row_to_task(row) if row else None
@@ -412,10 +406,10 @@ class TaskStore(StoreBase):
         A key is unique within a project, not across them. Matching ignores case.
         """
 
-        sql = "SELECT * FROM tasks WHERE LOWER(task_key) = LOWER(?) AND task_key <> ''"
+        sql = "SELECT * FROM tasks WHERE LOWER(task_key) = LOWER(%s) AND task_key <> ''"
         params: list[Any] = [task_key.strip()]
         if project_id is not None:
-            sql += " AND project_id = ?"
+            sql += " AND project_id = %s"
             params.append(project_id)
         sql += " ORDER BY project_id, id"
         rows = self._connection.execute(sql, tuple(params)).fetchall()
@@ -436,15 +430,15 @@ class TaskStore(StoreBase):
         if status is not None and statuses is not None:
             raise ValueError("Provide either status or statuses, not both.")
         if project_id is not None:
-            filters.append("project_id = ?")
+            filters.append("project_id = %s")
             params.append(project_id)
         if sprint_id is not None:
-            filters.append("sprint_id = ?")
+            filters.append("sprint_id = %s")
             params.append(sprint_id)
         if status is not None:
             statuses = (status,)
         if statuses is not None:
-            placeholders = ", ".join("?" for _ in statuses)
+            placeholders = ", ".join("%s" for _ in statuses)
             filters.append(f"status IN ({placeholders})")
             params.extend(statuses)
 
@@ -460,7 +454,7 @@ class TaskStore(StoreBase):
         """Return the next order_index for a task in a sprint (max + 1)."""
         row = self._connection.execute(
             """
-            SELECT MAX(order_index) AS max_idx FROM tasks WHERE sprint_id = ?
+            SELECT MAX(order_index) AS max_idx FROM tasks WHERE sprint_id = %s
             """,
             (sprint_id,),
         ).fetchone()
@@ -478,7 +472,7 @@ class TaskStore(StoreBase):
         row = self._connection.execute(
             """
             SELECT * FROM tasks
-            WHERE project_id = ? AND branch_name = ?
+            WHERE project_id = %s AND branch_name = %s
             ORDER BY
                 CASE status
                     WHEN 'in_progress' THEN 0
@@ -502,8 +496,8 @@ class TaskStore(StoreBase):
         """Delete a task and everything that hangs off it, in one transaction."""
 
         with self._connection:
-            self._delete_task_dependents(self._connection, "SELECT ? AS id", (task_id,))
-            self._connection.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+            self._delete_task_dependents(self._connection, "SELECT %s AS id", (task_id,))
+            self._connection.execute("DELETE FROM tasks WHERE id = %s", (task_id,))
         return {"ok": "deleted"}
 
     @staticmethod
@@ -553,10 +547,10 @@ class TaskStore(StoreBase):
         filters: list[str] = []
         params: list[Any] = []
         if project_id is not None:
-            filters.append("project_id = ?")
+            filters.append("project_id = %s")
             params.append(project_id)
         if sprint_id is not None:
-            filters.append("sprint_id = ?")
+            filters.append("sprint_id = %s")
             params.append(sprint_id)
         if filters:
             sql = f"{sql} WHERE {' AND '.join(filters)}"
@@ -581,7 +575,7 @@ class TaskStore(StoreBase):
         row = self._connection.execute(
             """
             SELECT * FROM tasks
-            WHERE project_id = ? AND source_system = ? AND source_ref = ?
+            WHERE project_id = %s AND source_system = %s AND source_ref = %s
             ORDER BY created_at ASC, id ASC
             LIMIT 1
             """,

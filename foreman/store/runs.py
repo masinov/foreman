@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Sequence
 
+from . import fragments
 from ..domain.activity import WhoRule
 
 from ..domain.models import (
@@ -59,7 +60,7 @@ class RunStore(StoreBase):
                     failure_type, started_at, completed_at, created_at,
                     input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
                     commit_sha, session_cost_usd, record_json, verdict_refused
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     task_id = excluded.task_id,
                     project_id = excluded.project_id,
@@ -130,7 +131,7 @@ class RunStore(StoreBase):
         """Return one run by identifier."""
 
         row = self._connection.execute(
-            "SELECT * FROM runs WHERE id = ?",
+            "SELECT * FROM runs WHERE id = %s",
             (run_id,),
         ).fetchone()
         return _row_to_run(row) if row else None
@@ -150,15 +151,15 @@ class RunStore(StoreBase):
         if status is not None and statuses is not None:
             raise ValueError("Provide either status or statuses, not both.")
         if task_id is not None:
-            filters.append("task_id = ?")
+            filters.append("task_id = %s")
             params.append(task_id)
         if project_id is not None:
-            filters.append("project_id = ?")
+            filters.append("project_id = %s")
             params.append(project_id)
         if status is not None:
             statuses = (status,)
         if statuses is not None:
-            placeholders = ", ".join("?" for _ in statuses)
+            placeholders = ", ".join("%s" for _ in statuses)
             filters.append(f"status IN ({placeholders})")
             params.extend(statuses)
 
@@ -192,13 +193,13 @@ class RunStore(StoreBase):
         kept on the task is about it, and is listed (ADR-0037).
         """
 
-        json_text = self._dialect.json_text
+        json_text = fragments.json_text
         commit_sql = "r.commit_sha"
         commit_params: list[Any] = []
         for event_type, field in commit_events:
             commit_sql += (
                 f", (SELECT {json_text('e.payload_json', _json_field(field))} FROM events e"
-                " WHERE e.run_id = r.id AND e.event_type = ?"
+                " WHERE e.run_id = r.id AND e.event_type = %s"
                 " ORDER BY e.timestamp DESC, e.seq DESC LIMIT 1)"
             )
             commit_params.append(event_type)
@@ -207,21 +208,21 @@ class RunStore(StoreBase):
         if report_event is not None:
             report_sql = (
                 f"(SELECT {json_text('e.payload_json', _json_field(report_event[1]))} FROM events e"
-                " WHERE e.run_id = r.id AND e.event_type = ?"
+                " WHERE e.run_id = r.id AND e.event_type = %s"
                 " ORDER BY e.timestamp DESC, e.seq DESC LIMIT 1)"
             )
             report_params = [report_event[0]]
-        marks = ", ".join("?" for _ in skip_roles) or "NULL"
+        marks = ", ".join("%s" for _ in skip_roles) or "NULL"
         steps_sql = f"""
             WITH numbered AS (
                 SELECT r.*,
                        ROW_NUMBER() OVER (
-                           PARTITION BY r.workflow_step, r.role_id = CAST(COALESCE(?, '') AS TEXT)
+                           PARTITION BY r.workflow_step, r.role_id = CAST(COALESCE(%s, '') AS TEXT)
                            ORDER BY r.created_at, r.id
                        ) AS attempt,
                        COALESCE({commit_sql}, NULL) AS step_commit,
                        {report_sql} AS step_report
-                FROM runs r WHERE r.task_id = ?
+                FROM runs r WHERE r.task_id = %s
             )
             SELECT * FROM numbered
             WHERE role_id NOT IN ({marks})
@@ -233,7 +234,7 @@ class RunStore(StoreBase):
             f"SELECT COUNT(*) FROM ({steps_sql}) AS steps", params
         ).fetchone()[0]
         rows = self._connection.execute(
-            f"{steps_sql} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+            f"{steps_sql} ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s",
             [*params, limit, offset],
         ).fetchall()
         return [
@@ -270,9 +271,9 @@ class RunStore(StoreBase):
         """
 
         def marks(values: Sequence[str]) -> str:
-            return ", ".join("?" for _ in values) or "NULL"
+            return ", ".join("%s" for _ in values) or "NULL"
 
-        json_text = self._dialect.json_text
+        json_text = fragments.json_text
         hand_types = list(hand_events)
         rows_sql = f"""
             SELECT 'run' AS source, r.id AS id, r.task_id AS task_id,
@@ -283,23 +284,23 @@ class RunStore(StoreBase):
                    r.commit_sha AS commit_sha, r.duration_ms AS duration_ms,
                    r.cost_usd AS cost_usd, NULL AS actor,
                    CASE WHEN r.agent_backend IN ({marks(who.user_backends)})
-                             OR r.role_id IN ({marks(who.user_roles)}) THEN ?
+                             OR r.role_id IN ({marks(who.user_roles)}) THEN %s
                         WHEN r.agent_backend IN ({marks(who.engine_backends)})
-                             OR substr(r.role_id, 1, ?) = ? THEN ?
+                             OR substr(r.role_id, 1, %s) = %s THEN %s
                         ELSE r.role_id END AS who
             FROM runs r JOIN tasks t ON t.id = r.task_id
-            WHERE t.sprint_id = ?
+            WHERE t.sprint_id = %s
               AND r.role_id NOT IN ({marks(skip_roles)})
               AND COALESCE(r.outcome, '') NOT IN ({marks(skip_outcomes)})
-              AND NOT (r.role_id = ? AND r.agent_backend <> 'human')
+              AND NOT (r.role_id = %s AND r.agent_backend <> 'human')
             UNION ALL
             SELECT 'event', e.id, e.task_id, e.timestamp, NULL, 'human', 'human', NULL,
                    'completed',
-                   CASE e.event_type {" ".join("WHEN ? THEN ?" for _ in hand_types)} END,
+                   CASE e.event_type {" ".join("WHEN %s THEN %s" for _ in hand_types)} END,
                    {json_text("e.payload_json", "reason")}, NULL, NULL, 0,
-                   {json_text("e.payload_json", "by")}, ?
+                   {json_text("e.payload_json", "by")}, %s
             FROM events e JOIN tasks t ON t.id = e.task_id
-            WHERE t.sprint_id = ? AND e.event_type IN ({marks(hand_types)})
+            WHERE t.sprint_id = %s AND e.event_type IN ({marks(hand_types)})
         """
         params: list[Any] = [
             *who.user_backends, *who.user_roles, who.user,
@@ -325,7 +326,7 @@ class RunStore(StoreBase):
             )
             all_params.extend([*problem_outcomes, *problem_statuses])
         if by:
-            conditions.append("a.who = ?")
+            conditions.append("a.who = %s")
             all_params.append(by)
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         params = all_params
@@ -334,7 +335,7 @@ class RunStore(StoreBase):
         ).fetchone()[0]
         rows = self._connection.execute(
             f"SELECT a.* FROM ({rows_sql}) a {where}"
-            f" ORDER BY {self._dialect.as_instant('a.at')} DESC, a.id DESC LIMIT ? OFFSET ?",
+            f" ORDER BY {fragments.as_instant('a.at')} DESC, a.id DESC LIMIT %s OFFSET %s",
             [*params, limit, offset],
         ).fetchall()
         return [dict(row) for row in rows], int(total), present
@@ -345,7 +346,7 @@ class RunStore(StoreBase):
         row = self._connection.execute(
             """
             SELECT * FROM runs
-            WHERE task_id = ?
+            WHERE task_id = %s
             ORDER BY created_at DESC, id DESC
             LIMIT 1
             """,
@@ -362,8 +363,8 @@ class RunStore(StoreBase):
         row = self._connection.execute(
             """
             SELECT session_cost_usd FROM runs
-            WHERE session_id = ?
-              AND agent_backend = ?
+            WHERE session_id = %s
+              AND agent_backend = %s
               AND session_cost_usd IS NOT NULL
             ORDER BY created_at DESC, id DESC
             LIMIT 1
@@ -384,9 +385,9 @@ class RunStore(StoreBase):
         row = self._connection.execute(
             """
             SELECT session_id FROM runs
-            WHERE task_id = ?
-              AND role_id = ?
-              AND agent_backend = ?
+            WHERE task_id = %s
+              AND role_id = %s
+              AND agent_backend = %s
               AND session_id IS NOT NULL
               AND session_id != ''
             ORDER BY created_at DESC, id DESC
@@ -420,8 +421,8 @@ class RunStore(StoreBase):
 
         qualifying_sql = """
             SELECT id FROM runs
-            WHERE project_id = ?
-              AND completed_at < ?
+            WHERE project_id = %s
+              AND completed_at < %s
               AND status IN ({statuses})
               AND NOT EXISTS (
                   SELECT 1 FROM tasks
@@ -435,8 +436,8 @@ class RunStore(StoreBase):
                   WHERE tasks.id = runs.task_id AND c.collected_at IS NULL
               )
         """.format(
-            statuses=", ".join("?" for _ in self._PRUNE_TERMINAL_RUN_STATUSES),
-            protected=", ".join("?" for _ in _PRUNE_PROTECTED_TASK_STATUSES),
+            statuses=", ".join("%s" for _ in self._PRUNE_TERMINAL_RUN_STATUSES),
+            protected=", ".join("%s" for _ in _PRUNE_PROTECTED_TASK_STATUSES),
         )
         qualifying_params = (
             project_id,
@@ -454,8 +455,7 @@ class RunStore(StoreBase):
                     SELECT DISTINCT task_id FROM runs
                     WHERE id IN ({qualifying_sql})
                       AND task_id IS NOT NULL
-                      AND {self._dialect.json_is_valid("record_json")}
-                      AND {self._dialect.json_text("record_json", "kind")} = 'review_verdict'
+                      AND {fragments.json_text("record_json", "kind")} = 'review_verdict'
                 )
                 """,
                 qualifying_params,
@@ -480,7 +480,7 @@ class RunStore(StoreBase):
         """Whether retention has pruned completed ``review_verdict`` runs for ``task_id``."""
 
         row = self._connection.execute(
-            "SELECT runs_pruned FROM tasks WHERE id = ?",
+            "SELECT runs_pruned FROM tasks WHERE id = %s",
             (task_id,),
         ).fetchone()
         return bool(row["runs_pruned"]) if row is not None else False
@@ -506,12 +506,12 @@ class RunStore(StoreBase):
                 """
                 UPDATE runs
                 SET prompt_text = NULL
-                WHERE project_id = ?
-                  AND completed_at < ?
+                WHERE project_id = %s
+                  AND completed_at < %s
                   AND prompt_text IS NOT NULL
                   AND status IN ({statuses})
                 """.format(
-                    statuses=", ".join("?" for _ in self._PRUNE_TERMINAL_RUN_STATUSES)
+                    statuses=", ".join("%s" for _ in self._PRUNE_TERMINAL_RUN_STATUSES)
                 ),
                 (
                     project_id,
@@ -536,13 +536,13 @@ class RunStore(StoreBase):
 
         if sprint_id is not None:
             join_clause = " JOIN tasks ON tasks.id = runs.task_id"
-            filters.append("tasks.sprint_id = ?")
+            filters.append("tasks.sprint_id = %s")
             params.append(sprint_id)
         if project_id is not None:
-            filters.append("runs.project_id = ?")
+            filters.append("runs.project_id = %s")
             params.append(project_id)
         if task_id is not None:
-            filters.append("runs.task_id = ?")
+            filters.append("runs.task_id = %s")
             params.append(task_id)
 
         sql = """
@@ -592,10 +592,10 @@ class RunStore(StoreBase):
         filters: list[str] = []
         params: list[Any] = []
         if project_id is not None:
-            filters.append("tasks.project_id = ?")
+            filters.append("tasks.project_id = %s")
             params.append(project_id)
         if sprint_id is not None:
-            filters.append("tasks.sprint_id = ?")
+            filters.append("tasks.sprint_id = %s")
             params.append(sprint_id)
 
         sql = """
