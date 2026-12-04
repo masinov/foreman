@@ -224,7 +224,7 @@ class HumanGateTests(OrchestratorTestCase):
             self.assertEqual(decision.task.workflow_current_step, "develop")
             self.assertEqual(executor.call_counts.get("developer", 0), 0)
             recorded = store._connection.execute(
-                "SELECT decision FROM human_gate_decisions WHERE task_id = ?", (task.id,)
+                "SELECT decision FROM human_gate_decisions WHERE task_id = %s", (task.id,)
             ).fetchall()
             self.assertEqual([row["decision"] for row in recorded], ["approve"])
 

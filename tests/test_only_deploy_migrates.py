@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-from sqlite_reasons import FILE_BYTES, REVIEW_COPY
 import contextlib
 import hashlib
 import io
@@ -16,15 +14,27 @@ from unittest import mock
 from foreman.cli import main
 from foreman.cli.common import DB_ENV, discover_repo_local_db_path, resolve_db_path
 from foreman.runner.env import agent_environment
-from foreman.store import ForemanStore
-from foreman.store.base import _SCHEMA_MIGRATIONS_DDL
-from foreman.store.migrations import MIGRATIONS
+from foreman.store import ForemanStore, SchemaVersionError
+from foreman.store.base import _LEDGER_DDL
+from foreman.store.postgres_migrations import POSTGRES_BASELINE_VERSION, POSTGRES_MIGRATIONS
 
-LATEST = max(m[0] for m in MIGRATIONS)
+LATEST = max(m[0] for m in POSTGRES_MIGRATIONS)
+#: What a database made by an earlier release holds: the baseline, and nothing after it.
+BASELINE_ONLY = [m for m in POSTGRES_MIGRATIONS if m[0] <= POSTGRES_BASELINE_VERSION]
 
 
 def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _state(path: Path) -> tuple[int, list[str], list[int]]:
+    """What a refused command must leave as it was: the version, the tables and the ledger."""
+
+    with ForemanStore(path) as store:
+        ledger = store._connection.execute(
+            "SELECT version FROM schema_migrations ORDER BY version"
+        ).fetchall() if "schema_migrations" in store._table_names() else []
+        return store.schema_version(), sorted(store._table_names()), [row["version"] for row in ledger]
 
 
 def _cli(*argv: str) -> tuple[int, str]:
@@ -39,22 +49,20 @@ class RefusedAtAnotherVersionTests(unittest.TestCase):
         path = Path(tmp) / "f.db"
         with ForemanStore(path) as store:
             if kind == "older":
-                # A database made by the release before: its last migration
-                # was never run (deleting its ledger row would leave its
-                # changes in the tables, and run it twice).
-                store._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
-                store.migrate(sorted(MIGRATIONS)[: LATEST - 1])
+                # A database made by an earlier release: the migrations after
+                # the baseline were never run.
+                store._connection.executescript(_LEDGER_DDL)
+                store.migrate(BASELINE_ONLY)
             else:
                 store.upgrade()
                 store._connection.execute(
                     "INSERT INTO schema_migrations (version, description, applied_at)"
-                    " VALUES (?, 'future', 'now')",
+                    " VALUES (%s, 'future', 'now')",
                     (LATEST + 1,),
                 )
             store._connection.commit()
         return path
 
-    @pytest.mark.sqlite_only(FILE_BYTES)
     def test_commands_refuse_and_change_nothing_in_both_directions(self) -> None:
         commands = (
             ("backlog", "list", "p"),
@@ -65,56 +73,50 @@ class RefusedAtAnotherVersionTests(unittest.TestCase):
             for command in commands:
                 with self.subTest(kind=kind, command=command), tempfile.TemporaryDirectory() as tmp:
                     path = self._database(tmp, kind)
-                    before = _digest(path)
+                    before = _state(path)
                     code, text = _cli(*command, "--db", str(path))
                     self.assertEqual(code, 1)
                     self.assertIn(kind, text)
                     self.assertIn(wanted, text)
-                    self.assertEqual(_digest(path), before)
+                    self.assertEqual(_state(path), before)
 
     def test_a_new_database_is_created_at_the_latest_version(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with ForemanStore(Path(tmp) / "new.db") as store:
-                self.assertEqual(store.initialize(), [v for v, _, _ in sorted(store._dialect.migrations)])
+                self.assertEqual(store.initialize(), sorted(v for v, _, _ in POSTGRES_MIGRATIONS))
                 self.assertEqual(store.schema_version(), store.latest_schema_version())
 
-    @pytest.mark.sqlite_only(FILE_BYTES)
     def test_an_old_database_with_tables_but_no_ledger_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "f.db"
             with ForemanStore(path) as store:
-                store._connection.execute("CREATE TABLE tasks (id TEXT)")
-                store._connection.commit()
-            before = _digest(path)
+                store._connection.executescript("CREATE TABLE tasks (id TEXT)")
+            before = _state(path)
             with ForemanStore(path) as store:
-                from foreman.store import SchemaVersionError
-
                 with self.assertRaises(SchemaVersionError):
                     store.initialize()
-            self.assertEqual(_digest(path), before)
+            self.assertEqual(_state(path), before)
 
-    @pytest.mark.sqlite_only(FILE_BYTES)
     def test_db_migrate_is_the_path_that_migrates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = self._database(tmp, "older")
             code, _ = _cli("backlog", "list", "p", "--db", str(path))
             self.assertEqual(code, 1)
             with ForemanStore(path) as store:
-                self.assertEqual(store.schema_version(), LATEST - 1)
+                self.assertEqual(store.schema_version(), POSTGRES_BASELINE_VERSION)
             code, text = _cli("db", "migrate", "--db", str(path))
             self.assertEqual(code, 0, text)
             with ForemanStore(path) as store:
                 self.assertEqual(store.schema_version(), LATEST)
 
-    @pytest.mark.sqlite_only(FILE_BYTES)
     def test_db_migrate_refuses_a_newer_database(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = self._database(tmp, "newer")
-            before = _digest(path)
+            before = _state(path)
             code, text = _cli("db", "migrate", "--db", str(path))
             self.assertEqual(code, 1)
             self.assertIn("Upgrade Foreman", text)
-            self.assertEqual(_digest(path), before)
+            self.assertEqual(_state(path), before)
 
 
 class DatabaseDiscoveryTests(unittest.TestCase):
@@ -238,37 +240,6 @@ class CodeAnAgentWroteTests(unittest.TestCase):
 class ReviewDatabaseCopyTests(unittest.TestCase):
     """A review's copy holds this project's rows only, and nothing that is a credential."""
 
-    @pytest.mark.sqlite_only(REVIEW_COPY)
-    def test_the_copy_keeps_only_the_project_and_drops_credentials_and_chat(self) -> None:
-        from foreman.domain.models import NotificationDestination, Project
-        from foreman.store.review_copy import keep_only_project as _keep_only_project
-
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "copy.db"
-            with ForemanStore(path) as store:
-                store.initialize()
-                for pid in ("mine", "theirs"):
-                    store.save_project(Project(
-                        id=pid, name=pid, repo_path=f"/{pid}", workflow_id="development",
-                    ))
-                    store.append_meta_turn(project_id=pid, role="user", text=f"secret-{pid}")
-                    store.create_api_token(project_id=pid, name="t")
-                    store.save_notification_destination(NotificationDestination(
-                        id=f"d-{pid}", project_id=pid, name="hook", kind="webhook",
-                        target=f"https://hooks.invalid/{pid}",
-                    ))
-            _keep_only_project(path, "mine")
-            with ForemanStore(path) as store:
-                rows = store._connection.execute("SELECT id FROM projects").fetchall()
-                self.assertEqual([row[0] for row in rows], ["mine"])
-                for table in ("meta_turns", "api_tokens", "notification_destinations"):
-                    count = store._connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-                    self.assertEqual(count, 0, table)
-            # Vacuumed: nothing deleted is left in the file's free pages.
-            raw = path.read_bytes()
-            self.assertNotIn(b"secret-theirs", raw)
-            self.assertNotIn(b"hooks.invalid", raw)
-
     def test_a_project_that_does_not_ask_gets_no_copy(self) -> None:
         from foreman.domain.settings import ProjectSettings
 
@@ -316,7 +287,7 @@ class ServeRefusalLogTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / ".foreman.db"
             with ForemanStore(path) as store:
-                store._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
+                store._connection.executescript(_LEDGER_DDL)
                 store._connection.commit()
             args = argparse.Namespace(db=str(path), project_id="p", poll_seconds=1.0, once=True)
             with contextlib.redirect_stderr(io.StringIO()):

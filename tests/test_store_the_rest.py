@@ -1,9 +1,7 @@
-"""Findings, gates, notifications, tokens, proposals, definitions, the manager's turns and the overview, on both engines.
+"""Findings, gates, notifications, tokens, proposals, definitions, the manager's turns and the overview.
 
-Each case runs on SQLite and, where a Postgres is set up (docs/TESTING.md), on
-Postgres (docs/guide/moving-the-store-to-postgres.md, task 4). The suite as a
-whole also runs on Postgres (``FOREMAN_TEST_ENGINE=postgresql``); these cases
-hold what the move changed in the store's SQL, one thing each: lists of keys
+These cases hold what the move to Postgres changed in the store's SQL
+(docs/guide/moving-the-store-to-postgres.md, task 4), one thing each: lists of keys
 and of ``(project, key)`` pairs as JSON, order without ``rowid``, a flag that is
 a ``boolean``, the upsert that was ``INSERT OR REPLACE``, a condition on an
 optional parameter, case-blind search, and what the store hands outside.
@@ -212,7 +210,7 @@ def test_two_tokens_never_share_a_hash(store: ForemanStore) -> None:
     with pytest.raises(INTEGRITY_ERRORS):
         store._connection.execute(
             "INSERT INTO api_tokens (id, project_id, name, token_hash, scopes_json, created_by, created_at)"
-            " VALUES ('dup', 'p1', 'dup', ?, '[]', 'ada', ?)",
+            " VALUES ('dup', 'p1', 'dup', %s, '[]', 'ada', %s)",
             (token.token_hash, NOW),
         )
     store._connection.rollback()
@@ -333,7 +331,7 @@ def test_a_merge_whose_event_was_pruned_comes_before_the_ones_that_kept_theirs(s
     merge_event(store, task, 2, "2026-03-30T11:00:00Z")
     merge_event(store, task, 3, "2026-03-30T12:00:00Z")
     with store._connection:
-        store._connection.execute("DELETE FROM events WHERE id = ?", ("me2",))
+        store._connection.execute("DELETE FROM events WHERE id = %s", ("me2",))
     # Recorded: 2 (event gone), then 1 and 3 by their numbers. NULLS LAST would put 2 last.
     assert [m.sha for m in store.task_merges("p1", key)] == ["sha2", "sha1", "sha3"]
     facts = store.finding_task_facts([("p1", key)])
@@ -356,11 +354,9 @@ def test_a_row_with_json_the_database_cannot_hold_is_still_saved(store: ForemanS
     assert text.startswith("cut ") and text.endswith(" end")
 
 
-def test_the_store_says_where_it_is_and_names_the_errors_it_raises(store: ForemanStore, engine: str) -> None:
-    assert store.location
-    if engine == "postgresql":
-        assert store.location.startswith("postgresql://") and "***" not in store.location
-        assert store.db_path != store.location and "***" in store.db_path
+def test_the_store_says_where_it_is_and_names_the_errors_it_raises(store: ForemanStore) -> None:
+    assert store.location.startswith("postgresql://") and "***" not in store.location
+    assert store.db_path != store.location and "***" in store.db_path
     with pytest.raises(DATABASE_ERRORS):
         store._connection.execute("SELECT * FROM no_such_table")
     store._connection.rollback()

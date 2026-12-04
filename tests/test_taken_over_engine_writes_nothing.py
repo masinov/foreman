@@ -1,6 +1,4 @@
 """A taken-over engine writes nothing (FOR-F42 to FOR-F47).
-
-Each test runs on both engines (the ``store`` fixture) unless it is about one.
 """
 
 from __future__ import annotations
@@ -316,9 +314,7 @@ def test_a_tiny_busy_timeout_still_bounds_the_wait() -> None:
     assert "lock_timeout=0" not in options
 
 
-def test_a_failed_commit_releases_the_writer_lock(engine: str, database: str) -> None:
-    if engine != "postgresql":
-        pytest.skip("the advisory writer lock is Postgres's")
+def test_a_failed_commit_releases_the_writer_lock(database: str) -> None:
     first = ForemanStore(database)
     second = ForemanStore(database, busy_timeout_seconds=2.0)
     try:

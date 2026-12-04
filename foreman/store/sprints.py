@@ -42,7 +42,7 @@ class SprintStore(StoreBase):
                 INSERT INTO sprints (
                     id, project_id, title, goal, status, order_index, created_at,
                     started_at, completed_at, kind
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     project_id = excluded.project_id,
                     title = excluded.title,
@@ -73,7 +73,7 @@ class SprintStore(StoreBase):
         """Return one sprint by identifier."""
 
         row = self._connection.execute(
-            "SELECT * FROM sprints WHERE id = ?",
+            "SELECT * FROM sprints WHERE id = %s",
             (sprint_id,),
         ).fetchone()
         return _row_to_sprint(row) if row else None
@@ -84,7 +84,7 @@ class SprintStore(StoreBase):
         rows = self._connection.execute(
             """
             SELECT * FROM sprints
-            WHERE project_id = ? AND kind = 'sprint'
+            WHERE project_id = %s AND kind = 'sprint'
             ORDER BY order_index ASC, created_at ASC, id ASC
             """,
             (project_id,),
@@ -97,7 +97,7 @@ class SprintStore(StoreBase):
         row = self._connection.execute(
             """
             SELECT * FROM sprints
-            WHERE project_id = ? AND status = 'active' AND kind = 'sprint'
+            WHERE project_id = %s AND status = 'active' AND kind = 'sprint'
             ORDER BY started_at DESC NULLS LAST, created_at DESC, id DESC
             LIMIT 1
             """,
@@ -111,7 +111,7 @@ class SprintStore(StoreBase):
         row = self._connection.execute(
             """
             SELECT * FROM sprints
-            WHERE project_id = ? AND status = 'planned' AND kind = 'sprint'
+            WHERE project_id = %s AND status = 'planned' AND kind = 'sprint'
             ORDER BY order_index ASC, created_at ASC, id ASC
             LIMIT 1
             """,
@@ -123,7 +123,7 @@ class SprintStore(StoreBase):
         """Return the project's backlog row, or None before anything was filed."""
 
         row = self._connection.execute(
-            "SELECT * FROM sprints WHERE project_id = ? AND kind = 'backlog'",
+            "SELECT * FROM sprints WHERE project_id = %s AND kind = 'backlog'",
             (project_id,),
         ).fetchone()
         return _row_to_sprint(row) if row else None
@@ -139,7 +139,7 @@ class SprintStore(StoreBase):
 
         with self._connection:
             row = self._connection.execute(
-                "SELECT * FROM sprints WHERE project_id = ? AND kind = 'backlog'",
+                "SELECT * FROM sprints WHERE project_id = %s AND kind = 'backlog'",
                 (project_id,),
             ).fetchone()
             if row is not None:
@@ -147,7 +147,7 @@ class SprintStore(StoreBase):
             backlog_id = f"{project_id}-backlog"
             suffix = 2
             while self._connection.execute(
-                "SELECT 1 FROM sprints WHERE id = ?", (backlog_id,)
+                "SELECT 1 FROM sprints WHERE id = %s", (backlog_id,)
             ).fetchone():
                 backlog_id = f"{project_id}-backlog-{suffix}"
                 suffix += 1
@@ -155,13 +155,13 @@ class SprintStore(StoreBase):
                 """
                 INSERT INTO sprints (
                     id, project_id, title, goal, status, order_index, created_at, kind
-                ) VALUES (?, ?, ?, ?, 'planned', 0, ?, 'backlog')
+                ) VALUES (%s, %s, %s, %s, 'planned', 0, %s, 'backlog')
                 ON CONFLICT DO NOTHING
                 """,
                 (backlog_id, project_id, BACKLOG_TITLE, BACKLOG_GOAL, created_at),
             )
             row = self._connection.execute(
-                "SELECT * FROM sprints WHERE project_id = ? AND kind = 'backlog'",
+                "SELECT * FROM sprints WHERE project_id = %s AND kind = 'backlog'",
                 (project_id,),
             ).fetchone()
         return _row_to_sprint(row)
@@ -186,7 +186,7 @@ class SprintStore(StoreBase):
         end of the destination, in the order given.
         """
 
-        status_marks = ", ".join("?" for _ in from_statuses)
+        status_marks = ", ".join("%s" for _ in from_statuses)
         with self._connection:
             if new_sprint is not None:
                 self._connection.execute(
@@ -194,7 +194,7 @@ class SprintStore(StoreBase):
                     INSERT INTO sprints (
                         id, project_id, title, goal, status, order_index, created_at,
                         started_at, completed_at, kind
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         new_sprint.id,
@@ -210,18 +210,18 @@ class SprintStore(StoreBase):
                     ),
                 )
             row = self._connection.execute(
-                "SELECT MAX(order_index) AS top FROM tasks WHERE sprint_id = ?",
+                "SELECT MAX(order_index) AS top FROM tasks WHERE sprint_id = %s",
                 (to_sprint_id,),
             ).fetchone()
             next_index = (row["top"] if row["top"] is not None else -1) + 1
             for task_id in task_ids:
                 cursor = self._connection.execute(
                     f"""
-                    UPDATE tasks SET sprint_id = ?, order_index = ?,
+                    UPDATE tasks SET sprint_id = %s, order_index = %s,
                         -- A hold does not move with the task (ADR-0043).
                         paused_at = NULL, paused_by = NULL, pause_mode = NULL,
                         block_requested = NULL
-                    WHERE id = ? AND sprint_id = ? AND status IN ({status_marks})
+                    WHERE id = %s AND sprint_id = %s AND status IN ({status_marks})
                     """,
                     (to_sprint_id, next_index, task_id, from_sprint_id, *from_statuses),
                 )
@@ -236,16 +236,16 @@ class SprintStore(StoreBase):
         with self._connection:
             self._delete_task_dependents(
                 self._connection,
-                "SELECT id FROM tasks WHERE sprint_id = ?",
+                "SELECT id FROM tasks WHERE sprint_id = %s",
                 (sprint_id,),
             )
-            self._connection.execute("DELETE FROM tasks WHERE sprint_id = ?", (sprint_id,))
+            self._connection.execute("DELETE FROM tasks WHERE sprint_id = %s", (sprint_id,))
             self._connection.execute(
-                "DELETE FROM decision_gates WHERE sprint_id = ?", (sprint_id,)
+                "DELETE FROM decision_gates WHERE sprint_id = %s", (sprint_id,)
             )
             # The sprint's own records (ADR-0037).
-            self._connection.execute("DELETE FROM events WHERE sprint_id = ?", (sprint_id,))
-            self._connection.execute("DELETE FROM sprints WHERE id = ?", (sprint_id,))
+            self._connection.execute("DELETE FROM events WHERE sprint_id = %s", (sprint_id,))
+            self._connection.execute("DELETE FROM sprints WHERE id = %s", (sprint_id,))
         return {"ok": "deleted"}
 
     def count_active_sprints(self) -> int:

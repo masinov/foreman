@@ -77,8 +77,9 @@ Project   one repository + spec + workflow + autonomy level
 
 Two hard commitments shape everything:
 
-- **SQLite is the source of truth.** Projects, sprints, tasks, runs, and events
-  all live in a `.foreman.db` next to the repo. Markdown docs are projection,
+- **Postgres is the source of truth.** Projects, sprints, tasks, runs, and events
+  all live in the database `foreman db setup` configured, outside every
+  repository. Markdown docs are projection,
   not primary state.
 - **`.foreman/` is runtime projection, not committed state.** The orchestrator
   writes context files there for agents to read; it is gitignored and
@@ -115,7 +116,8 @@ the retry budget.
 ## 3. Quickstart
 
 ```bash
-# 1. Initialize a repo as a Foreman project (creates <repo>/.foreman.db).
+# 1. Initialize a repo as a Foreman project (registers it in the database
+#    `foreman db setup` configured; it creates no database file).
 ./venv/bin/foreman init /path/to/repo \
     --name "My Project" \
     --spec docs/spec.md \
@@ -156,8 +158,9 @@ from the default branch it left. A run that stops there reports
 exiting when the queue empties it waits and picks up work added later, from any
 process. See [§6.1](#61-foreman-serve-the-resident-engine).
 
-Most commands accept `--db PATH`; by default they discover the repo-local
-`.foreman.db`.
+Most commands accept `--db` with a `postgresql://` address; by default they use
+the database `foreman db setup` configured, and with none set up they say to
+run `foreman db setup`.
 
 ---
 
@@ -204,7 +207,7 @@ loading.) A role's `[agent.env]` can set the variable back to `0`.
 
 ## 5. Data model
 
-All entities live in SQLite (`foreman/store.py` is the only data-access layer).
+All entities live in Postgres (`foreman/store/` is the only data-access layer).
 
 - **Project** — `id`, `name`, `repo_path`, `spec_path`, `workflow_id`,
   `default_branch`, `autonomy_level` (`directed`/`supervised`/`autonomous`),
@@ -729,7 +732,7 @@ foreman role show --workspace <id>     # (also set --file F, reset <id>; the sam
 foreman db setup --container          # Foreman's own Postgres, set up and migrated
 foreman db setup --existing           # an existing Postgres (address on standard input)
 foreman db start                      # start Foreman's own Postgres container
-foreman db migrate-to-postgres --container   # move this install's SQLite database into Postgres
+foreman db migrate-to-postgres --container   # move an install from before, with a SQLite .foreman.db, into Postgres
 foreman db version                    # current schema version
 foreman db migrate                    # apply pending migrations
 foreman dashboard                     # start the web dashboard
@@ -807,7 +810,7 @@ full either way; the mapping lives in `foreman.history.logs.event_log_level`.
 `--once` runs exactly one pass and exits, for cron-style deployment and for
 tests. Retention pruning and crash recovery run at startup and after any pass
 that executed work — never on an idle wake, so an idle engine does nothing
-between wakes but re-read `PRAGMA data_version`.
+between wakes but re-read `store.data_version()`.
 
 Exit codes: `0` on a clean stop (including SIGTERM), `1` when the lock is
 refused, when it is lost to another engine, or on a project-level error.
@@ -1887,7 +1890,7 @@ interactively, promotes plans into tasks, and assigns them to cheaper workers.
 
 ### Persistence & state
 
-- Sessions and turns persist in SQLite (`meta_sessions`, `meta_turns`,
+- Sessions and turns persist in the database (`meta_sessions`, `meta_turns`,
   migration 11). History survives dashboard restarts.
 - Every turn is prefixed with a freshly regenerated **state header** — a compact
   snapshot of project/workflow/autonomy, sprint list + task counts, the active
@@ -2227,7 +2230,7 @@ not name, is refused.
 | `sandbox_allowed_hosts` | `[]` | hosts a review sandbox may reach, as names or `*.example.com`; none by default, `localhost` always works (host-level; §24) |
 | `sandbox_read_paths` | `[]` | absolute paths (`~/` allowed) a review sandbox may read although they lie under your home directory or beside the repository: a toolchain, a package cache (host-level; §24) |
 | `sandbox_allow_unix_sockets` | `false` | lets a review sandbox's commands create unix sockets, which a browser needs for the screenshots script; the host's `/run` and temporary directories are closed to it (host-level; §24) |
-| `sandbox_database_copy` | `false` | gives a review sandbox a copy of this project's records (`.review/live.db`, or on Postgres a database of its own whose address is in `.review/live.url`, dropped when the step ends), without other projects, tokens, notification destinations or the manager's conversations (host-level; §24) |
+| `sandbox_database_copy` | `false` | gives a review sandbox a copy of this project's records (a database of its own whose address is in `.review/live.url`, dropped when the step ends), without other projects, tokens, notification destinations or the manager's conversations (host-level; §24) |
 | `agent_test_postgres` | `false` | gives every agent step of this project a Postgres to test against: a container of the step's own that Foreman starts with Docker or Podman (no network, a unix socket, no trusted role) and removes when the step ends, and a login in it that is not the superuser, as `FOREMAN_TEST_POSTGRES_URL` with `FOREMAN_REQUIRE_POSTGRES=1`, so the Postgres cases fail instead of skipping. A review sandbox reaches it through the socket and no host is opened; a step that cannot be given one is refused; a Codex step is not given one and is told so. Host-level (docs/TESTING.md, "A Postgres for an agent's steps") |
 | `write_checkpoint_notes` | `false` | when a sprint is finished, commit a note of its goal, tasks and follow-ups to `docs/checkpoints/<tag>.md` on the default branch before the sprint is tagged (ADR-0036). The tag is made either way |
 | `generate_changelog` | `false` | when a sprint is finished, fold the `changes/<task key>.md` files into a section of `CHANGELOG.md` (newest sprint first, above what the file held before) and remove them, in the checkpoint's commit (ADR-0040). Off: the file and `changes/` are left as they are. `foreman changelog <project> [--sprint <id>]` does the same by hand |
@@ -2270,7 +2273,7 @@ services (`foreman/services/`, one per area, put together by `Services`); the
 services are the only thing that touches the store. Fresh services are
 constructed per request and
 holds no process handles: everything Run and Pause do survives request
-boundaries because it lives in SQLite, not in the web process.
+boundaries because it lives in the database, not in the web process.
 
 ### Run, Pause, and the engine header
 
@@ -2290,7 +2293,8 @@ releases the lock and exits 0.
 
 The fallback spawn is for the single-machine case: with nothing resident there
 is no engine to send `resume` to, so the service starts
-`foreman serve <project> --db <path>` detached, with stdout and stderr appended
+`foreman serve <project>` detached (the database's address in its environment,
+not in its arguments), with stdout and stderr appended
 to `.foreman/serve.log` in the project's context directory. The requester is
 recorded on the queued command either way, so the command log answers "who
 started this".
@@ -2393,7 +2397,7 @@ which token filed each task.
 | `GET /api/sprints/{id}/tasks` · `POST` | list / create tasks |
 | `GET /api/sprints/{id}/events` | paginated sprint events |
 | `GET /api/sprints/{id}/activity` | what happened to the sprint's tasks, newest first: runs and what a person did by hand; `only=problems` for send-backs, failures and blocks |
-| `GET /api/sprints/{id}/stream` | **SSE** live activity (data_version-gated) |
+| `GET /api/sprints/{id}/stream` | **SSE** live activity (waits on `store.watch_changes()`) |
 | `GET /api/tasks/{id}` · `PATCH` · `DELETE` | task detail / edit / delete |
 | `POST /api/tasks/{id}/stop\|cancel\|approve\|deny\|accept` | task actions; `accept` moves a `triage` task to `todo` (§14) |
 | `POST /api/tasks/{id}/messages` | post a human message to a task |
@@ -2414,9 +2418,11 @@ which token filed each task.
 
 ### Streaming efficiency
 
-The SSE loop and `foreman watch` both gate their expensive query on SQLite's
-`PRAGMA data_version`: each 0.25 s tick reads one pragma and only runs the
-sprint-events query when another connection has actually committed. Heartbeats
+The SSE loop and `foreman watch` both gate their expensive query on the
+`NOTIFY` doorbell a committed write rings: the stream waits on
+`store.watch_changes()` and `foreman watch` reads `store.data_version()` each
+0.25 s tick, and each runs the sprint-events query only when a write has been
+committed, or at the slow poll (5 s) as the fallback. Heartbeats
 keep the stream alive when idle.
 
 ---
@@ -2532,10 +2538,14 @@ superuser; the address is read from standard input). Either way the database is
 migrated and its address is kept in `~/.config/foreman/database.toml` (`0600`),
 which every command then uses unless `--db`, `$FOREMAN_DATABASE_URL` or
 `$FOREMAN_DB` says otherwise. `foreman db start [--upgrade]` starts the container
-(a command that needs it starts it too). An install on SQLite moves with
+(a command that needs it starts it too). Postgres is Foreman's only database
+(ADR-0047 §2): there is no `.foreman.db`. An install from before, with a SQLite
+`.foreman.db` (at schema version 48; an older one is migrated first by the last
+Foreman that ran on SQLite, commit `bef1cb91`), moves once with
 `foreman db migrate-to-postgres --container` (or `--existing`), with its engines
 and dashboard stopped: every table is copied in one transaction and checked by
-count, and the SQLite file is kept. See `docs/guide/setting-up-the-database.md`.
+count, and the SQLite file is kept. Every other command refuses the file and
+says so. See `docs/guide/setting-up-the-database.md`.
 
 **Upgrade steps.** Migrating is a deploy step: stop `foreman serve` and the
 dashboard, update Foreman, run `foreman db migrate`, start them again. The
@@ -2543,15 +2553,14 @@ store no longer repairs the schema when it opens. **Only `foreman db migrate`
 migrates.** Every other command (`foreman run`, `foreman backlog list`, `foreman
 task show`, and the worker and dashboard) creates a new database at the latest
 version but refuses an existing one at another version, and changes nothing in
-the file, with a message naming what to do: run `foreman db migrate` when it is
+it, with a message naming what to do: run `foreman db migrate` when it is
 older than the code, upgrade Foreman when it is newer (a database cannot be
 taken back). `foreman serve` and `foreman dashboard` then exit with status 78,
 which the systemd units do not restart (section 6.2).
 
-A command finds its database in the repository it runs in, never in a parent
-of it: the search stops at the first directory with a `.git`, and at
-Foreman's runtime directory `.foreman/`. A task worktree or sandbox under
-`.foreman/worktrees/` finds none unless given `--db` or `FOREMAN_DB`, and
+A command uses the configured database, never a file in the repository it runs
+in. A task worktree or sandbox under Foreman's runtime directory `.foreman/`
+is refused it unless given `--db`, `$FOREMAN_DATABASE_URL` or `FOREMAN_DB`, and
 says so. Code an agent wrote never gets `FOREMAN_DB`, even when the engine's
 own environment has it: not the agent, not the test command, not the
 worktree setup command. A project cannot pass it through
@@ -2559,14 +2568,12 @@ worktree setup command. A project cannot pass it through
 database, `.foreman/` and `.git`.
 
 Each migration is applied atomically: its statements and its ledger row run
-inside one `BEGIN IMMEDIATE` transaction, so a failing migration leaves the
+inside one transaction, under an advisory lock, so a failing migration leaves the
 database at the previous version and raises `MigrationError`. Two processes
 that initialize the same database at once cannot double-apply a version.
 
-File-backed databases open in WAL mode with `synchronous=NORMAL` and a 30 s
-busy timeout so the engine, the dashboard, and the CLI can share one file.
-Expect `.foreman.db-wal` and `.foreman.db-shm` sidecar files next to the
-database; scaffolded repositories ignore them. WAL needs a local filesystem.
+A write waits up to 30 s for the writers' lock, so the engine, the dashboard,
+and the CLI can share one database.
 
 Recent migrations:
 
@@ -2711,8 +2718,8 @@ the two will happen when it queues the command.
 
 ### How fast a command lands
 
-An idle engine wakes on `PRAGMA data_version`, and the insert commits from a
-different connection, so a queued command wakes the engine within one tick
+An idle engine wakes on `store.data_version()`, and the insert's commit rings
+the `NOTIFY` doorbell, so a queued command wakes the engine within one tick
 (0.5 s) rather than waiting out the poll interval. An engine that is mid-task
 checks for commands, and for a user's Stop, before every workflow step, on
 every `agent.tick` and every few seconds while a runner streams, and every two
@@ -2722,8 +2729,8 @@ quietly for twenty minutes.
 An engine that is *deliberately* waiting — backing off after a failed task, or
 sitting out a backend quota reset that can be six hours away — also cuts that
 wait short when a command arrives. An engine that ignored `shutdown` until the
-quota reset would not be controllable, so the wait re-reads `data_version` each
-tick and only looks in `engine_commands` when another connection has actually
+quota reset would not be controllable, so the wait re-reads `data_version()` each
+tick and only looks in `engine_commands` when a write has been
 committed.
 
 ### Worked example
@@ -2731,7 +2738,7 @@ committed.
 ```console
 $ foreman engine status foreman
 Engine status
-Database: /src/foreman/.foreman.db
+Database: postgresql://foreman:***@/foreman?host=/home/you/.local/state/foreman/server/socket
 Project: foreman | Foreman
 Resident engine: 5e29e543-0e1c-4a6f-9a9e-1c2f1b6d40aa
 State: running
@@ -2743,7 +2750,7 @@ Recent commands (0):
 
 $ foreman engine stop-task foreman task-49 --by carla
 Queued engine command: stop_task
-Database: /src/foreman/.foreman.db
+Database: postgresql://foreman:***@/foreman?host=/home/you/.local/state/foreman/server/socket
 Project: foreman | Foreman
 Command id: cmd-9f1c2a7b41e0
 Requested by: carla
@@ -2973,12 +2980,13 @@ What a project sets, all host-level (`foreman config <project> --set`):
   is **read-only** to the step (a build that writes into a linked
   `node_modules` fails). The clone is given the repository's git identity
   (`user.name`, `user.email`), as your `~/.gitconfig` is closed to it.
-- `sandbox_database_copy`: puts a copy of **this project's** records in the
-  clone, at `.review/live.db`, for `scripts/review_screenshots.py` (which
-  cannot read the main checkout). Off by default. The copy is made with
-  SQLite's backup, then every other project's rows, the API tokens, the
+- `sandbox_database_copy`: gives the clone a copy of **this project's**
+  records, its address at `.review/live.url`, for `scripts/review_screenshots.py` (which
+  cannot read the main checkout). Off by default. The copy is a database and
+  role of its own in a container Foreman starts, dropped when the step ends;
+  every other project's rows, the API tokens, the
   notification destinations and deliveries, the manager's conversations and
-  the leases are taken out and the file is vacuumed. What is left (this
+  the leases are left out. What is left (this
   project's tasks, runs, transcripts) is readable by the reviewer.
 
 A server's admin login (Assay's `.env.admin`) or any other secret is **never
@@ -3104,7 +3112,7 @@ This secret is shown once and is not stored — only its SHA-256 is.
 Copy it now; if it is lost, revoke this token and create another.
 ```
 
-The secret is shown exactly once. Only its SHA-256 reaches SQLite, so a stolen
+The secret is shown exactly once. Only its SHA-256 reaches the database, so a stolen
 database yields no usable credential and there is no "show me the token again".
 Lost it? `foreman token revoke` and create another.
 
@@ -3225,14 +3233,14 @@ See [ADR-0013](adr/ADR-0013-intake-endpoint-and-api-tokens.md) and
 | One failed run with `preflight_failed: true` | Backend executable missing or a required `[agent.env]` `env:NAME` var is unset. Install/repair the backend or export the variable; no retries were consumed. |
 | Task blocked with `engine.completion_guard` | The merge proof gate failed (weak/docs-only/criteria). Strengthen the change, or `foreman waive-merge` for a criteria-only block. |
 | Task blocked at a step with `workflow.loop_limit` | The step bounced `> max_step_visits` times. Inspect `foreman history`; raise `max_step_visits` only if the loop is legitimately long. |
-| Manager chat "forgot" recent state | It shouldn't — the state header is regenerated each turn from the DB. If stale, confirm the dashboard is hitting the right `.foreman.db`. |
+| Manager chat "forgot" recent state | It shouldn't — the state header is regenerated each turn from the DB. If stale, confirm the dashboard is hitting the right database. |
 | `meta/supervise` returns 409 | The `engine.attention_needed` event was already consumed by a prior supervision turn (idempotency guard). |
 | Cost shows `$0.00` but tokens are counted | Expected for third-party Anthropic-compatible endpoints; see `zero_cost_token_runs` in totals. |
 | Dashboard header says "not running" while work is happening | Residency is the engine lease. A `foreman run` that crashed leaves the lease until it expires (120 s); an engine started outside the dashboard shows as resident as soon as it takes the lock. |
 | Dashboard Pause seems to do nothing | `pause` is queued, not signalled. Check `foreman engine status <project>`: a `pending` command means no engine is resident to apply it, and it will be rejected as stale when one starts. |
 | `Another Foreman engine is already running project ...` | A resident `foreman serve` (or another `run`) holds the project engine lock. Stop it with `foreman engine shutdown <project>`, or wait out its 120 s lease if the holder was killed. |
 | `serve` never picks up a queued task | Check the task is `todo` in the **active** sprint and its dependencies are satisfied. `serve.idle` with `stop_reason` tells you which. |
-| SSE/watch feels laggy | Both gate on `PRAGMA data_version` at 0.25 s; they only re-query after another connection commits. A same-process writer won't bump it, but those loops never write. |
+| SSE/watch feels laggy | Both gate on the `NOTIFY` doorbell a committed write rings; they only re-query after a write commits, or at the slow poll (5 s) when a notice was lost. |
 | Run refuses to start: "git does not ignore …" | The worktree root would be committed. Add `.foreman/` to `.gitignore`, or point `worktree_root` somewhere ignored (§24). |
 | `_builtin:run_tests` fails with "no such file or directory" | The test command needs ignored local state the fresh worktree does not have. Set `worktree_setup_command` to build it (§24). |
 | `worktree_setup_command failed with exit code …` | The tree's environment could not be built, so no step ran in it. The tree is still on disk — reproduce the command there by hand. Fixing the setting reprovisions every tree on its next visit. |

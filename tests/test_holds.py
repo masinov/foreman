@@ -8,8 +8,6 @@ steps, what waits for it, its sprint's finish and the next sprint's start.
 
 from __future__ import annotations
 
-import pytest
-from sqlite_reasons import OLD_SCHEMA
 import tempfile
 import time
 import unittest
@@ -673,79 +671,3 @@ class HoldsCliTests(_Store):
         self.assertIn("--task, --sprint or --all", result.stderr)
 
 
-class CarriedOverTests(unittest.TestCase):
-    """Migration 31 keeps a user's stop and pause from before holds existed."""
-
-    @pytest.mark.sqlite_only(OLD_SCHEMA)
-    def test_a_standing_engine_pause_and_a_stopped_task_become_pauses(self) -> None:
-        from foreman.store import _SCHEMA_MIGRATIONS_DDL
-        from foreman.store.migrations import MIGRATIONS
-
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        store = ForemanStore(Path(temp.name) / "foreman.db")
-        self.addCleanup(store.close)
-        store._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
-        store.migrate([m for m in MIGRATIONS if m[0] <= 30])
-        connection = store._connection
-        with connection:
-            for project_id in ("stopped", "running", "restarted"):
-                connection.execute(
-                    "INSERT INTO projects (id, name, repo_path, workflow_id, created_at, updated_at)"
-                    " VALUES (?, ?, '/tmp', 'development', 'x', 'x')",
-                    (project_id, project_id),
-                )
-                connection.execute(
-                    "INSERT INTO sprints (id, project_id, title, status, order_index, created_at)"
-                    " VALUES (?, ?, 'S', 'active', 0, 'x')",
-                    (f"s-{project_id}", project_id),
-                )
-                for task_id, status, reason, step in (
-                    (f"{project_id}-todo", "todo", None, None),
-                    (f"{project_id}-done", "done", None, None),
-                ):
-                    connection.execute(
-                        "INSERT INTO tasks (id, sprint_id, project_id, title, task_key, status,"
-                        " task_type, created_by, created_at, blocked_reason, workflow_current_step)"
-                        " VALUES (?, ?, ?, 'T', ?, ?, 'feature', 'human', 'x', ?, ?)",
-                        (task_id, f"s-{project_id}", project_id, task_id, status, reason, step),
-                    )
-            connection.execute(
-                "INSERT INTO tasks (id, sprint_id, project_id, title, task_key, status,"
-                " task_type, created_by, created_at, blocked_reason, workflow_current_step)"
-                " VALUES ('cut', 's-running', 'running', 'T', 'cut', 'blocked', 'feature', 'human',"
-                " 'x', 'Stopped by dana', 'review')"
-            )
-            for project_id, command, at in (
-                ("stopped", "resume", "2026-11-01T00:00:00Z"),
-                ("stopped", "shutdown", "2026-11-02T00:00:00Z"),
-                ("running", "pause", "2026-11-01T00:00:00Z"),
-                ("running", "resume", "2026-11-02T00:00:00Z"),
-                # Shut down, then a worker started again by hand: not a stop.
-                ("restarted", "shutdown", "2026-11-02T00:00:00Z"),
-            ):
-                connection.execute(
-                    "INSERT INTO engine_commands (id, project_id, command, requested_by, requested_at,"
-                    " status, completed_at) VALUES (?, ?, ?, 'ana', ?, 'completed', ?)",
-                    (f"{project_id}-{command}", project_id, command, at, at),
-                )
-
-            connection.execute(
-                "INSERT INTO leases (id, project_id, resource_type, resource_id, holder_id, lease_token,"
-                " status, acquired_at, heartbeat_at, expires_at) VALUES ('l-r', 'restarted', 'engine',"
-                " 'restarted', 'w', 't', 'active', '2026-11-03T00:00:00Z', '2026-11-03T00:00:00Z',"
-                " '2999-01-01T00:00:00Z')"
-            )
-
-        store.migrate(MIGRATIONS)
-        self.assertIsNone(store.get_task("restarted-todo").paused_at)
-
-        stopped = store.get_task("stopped-todo")
-        self.assertEqual((stopped.paused_by, stopped.pause_mode), ("ana", "finish_step"))
-        self.assertIsNone(store.get_task("stopped-done").paused_at)
-        self.assertIsNone(store.get_task("running-todo").paused_at)
-        cut = store.get_task("cut")
-        self.assertEqual(
-            (cut.status, cut.blocked_reason, cut.paused_by, cut.pause_mode, cut.workflow_current_step),
-            ("in_progress", None, "dana", "now", "review"),
-        )

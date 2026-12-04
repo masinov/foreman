@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
+from . import fragments
 from ..domain.models import (
     EngineLockView,
     Lease,
@@ -25,7 +26,7 @@ class LeaseStore(StoreBase):
     def get_lease(self, lease_id: str) -> Lease | None:
         """Return one lease by identifier."""
         row = self._connection.execute(
-            "SELECT * FROM leases WHERE id = ?",
+            "SELECT * FROM leases WHERE id = %s",
             (lease_id,),
         ).fetchone()
         return _row_to_lease(row) if row else None
@@ -41,9 +42,9 @@ class LeaseStore(StoreBase):
         row = self._connection.execute(
             """
             SELECT * FROM leases
-            WHERE project_id = ?
-              AND resource_type = ?
-              AND resource_id = ?
+            WHERE project_id = %s
+              AND resource_type = %s
+              AND resource_id = %s
               AND status = 'active'
             LIMIT 1
             """,
@@ -74,9 +75,9 @@ class LeaseStore(StoreBase):
                     """
                     UPDATE leases
                     SET status = 'expired'
-                    WHERE project_id = ?
-                      AND resource_type = ?
-                      AND resource_id = ?
+                    WHERE project_id = %s
+                      AND resource_type = %s
+                      AND resource_id = %s
                       AND status = 'active'
                     """,
                     (project_id, resource_type, resource_id),
@@ -89,14 +90,14 @@ class LeaseStore(StoreBase):
         """Expire the resource's active lease if its expiry has passed on the database's clock."""
 
         return self._connection.execute(
-            f"""
+            """
             UPDATE leases
             SET status = 'expired'
-            WHERE project_id = ?
-              AND resource_type = ?
-              AND resource_id = ?
+            WHERE project_id = %s
+              AND resource_type = %s
+              AND resource_id = %s
               AND status = 'active'
-              AND expires_at < {self._dialect.clock_now}
+              AND expires_at < clock_timestamp()
             """,
             (project_id, resource_type, resource_id),
         )
@@ -122,7 +123,6 @@ class LeaseStore(StoreBase):
 
         The fencing_token is auto-incremented: new leases get MAX(existing) + 1.
         """
-        dialect = self._dialect
         lease_id = f"lease-{uuid4().hex[:12]}"
 
         with self._connection:
@@ -142,11 +142,11 @@ class LeaseStore(StoreBase):
                     lease_token, fencing_token, status,
                     acquired_at, heartbeat_at, expires_at, released_at
                 )
-                SELECT ?, ?, ?, ?, ?, ?, COALESCE(MAX(fencing_token), 0) + 1, 'active',
-                       {dialect.clock_now}, {dialect.clock_now},
-                       {dialect.clock_offset("CAST(? AS DOUBLE PRECISION)")}, NULL
+                SELECT %s, %s, %s, %s, %s, %s, COALESCE(MAX(fencing_token), 0) + 1, 'active',
+                       clock_timestamp(), clock_timestamp(),
+                       {fragments.clock_offset("CAST(%s AS DOUBLE PRECISION)")}, NULL
                 FROM leases
-                WHERE project_id = ? AND resource_type = ? AND resource_id = ?
+                WHERE project_id = %s AND resource_type = %s AND resource_id = %s
                 ON CONFLICT (project_id, resource_type, resource_id)
                     WHERE status = 'active' DO NOTHING
                 """,
@@ -177,7 +177,6 @@ class LeaseStore(StoreBase):
         Returns the renewed Lease on success.
         Returns None if: no active lease, holder_id mismatch, or token mismatch.
         """
-        dialect = self._dialect
 
         with self._connection:
             # One conditional update: the holder, the token and an expiry not
@@ -185,15 +184,15 @@ class LeaseStore(StoreBase):
             cursor = self._connection.execute(
                 f"""
                 UPDATE leases
-                SET heartbeat_at = {dialect.clock_now},
-                    expires_at = {dialect.clock_offset("CAST(? AS DOUBLE PRECISION)")}
-                WHERE project_id = ?
-                  AND resource_type = ?
-                  AND resource_id = ?
+                SET heartbeat_at = clock_timestamp(),
+                    expires_at = {fragments.clock_offset("CAST(%s AS DOUBLE PRECISION)")}
+                WHERE project_id = %s
+                  AND resource_type = %s
+                  AND resource_id = %s
                   AND status = 'active'
-                  AND holder_id = ?
-                  AND lease_token = ?
-                  AND expires_at >= {dialect.clock_now}
+                  AND holder_id = %s
+                  AND lease_token = %s
+                  AND expires_at >= clock_timestamp()
                 """,
                 (
                     float(duration_seconds), project_id, resource_type, resource_id,
@@ -207,7 +206,7 @@ class LeaseStore(StoreBase):
             row = self._connection.execute(
                 """
                 SELECT * FROM leases
-                WHERE project_id = ? AND resource_type = ? AND resource_id = ?
+                WHERE project_id = %s AND resource_type = %s AND resource_id = %s
                   AND status = 'active'
                 """,
                 (project_id, resource_type, resource_id),
@@ -232,15 +231,15 @@ class LeaseStore(StoreBase):
         """
         with self._connection:
             cursor = self._connection.execute(
-                f"""
+                """
                 UPDATE leases
-                SET status = 'released', released_at = {self._dialect.clock_now}
-                WHERE project_id = ?
-                  AND resource_type = ?
-                  AND resource_id = ?
+                SET status = 'released', released_at = clock_timestamp()
+                WHERE project_id = %s
+                  AND resource_type = %s
+                  AND resource_id = %s
                   AND status = 'active'
-                  AND holder_id = ?
-                  AND lease_token = ?
+                  AND holder_id = %s
+                  AND lease_token = %s
                 """,
                 (project_id, resource_type, resource_id, holder_id, lease_token),
             )
@@ -267,16 +266,16 @@ class LeaseStore(StoreBase):
 
         if older_than_seconds is not None:
             conditions.append(
-                f"heartbeat_at < {self._dialect.clock_offset('-CAST(? AS DOUBLE PRECISION)')}"
+                f"heartbeat_at < {fragments.clock_offset('-CAST(%s AS DOUBLE PRECISION)')}"
             )
             params.append(float(older_than_seconds))
 
         if holder_id is not None:
-            conditions.append("holder_id = ?")
+            conditions.append("holder_id = %s")
             params.append(holder_id)
 
         if project_id is not None:
-            conditions.append("project_id = ?")
+            conditions.append("project_id = %s")
             params.append(project_id)
 
         where_clause = " AND ".join(conditions)
@@ -306,19 +305,19 @@ class LeaseStore(StoreBase):
         params: list[Any] = []
 
         if project_id is not None:
-            conditions.append("project_id = ?")
+            conditions.append("project_id = %s")
             params.append(project_id)
         if resource_type is not None:
-            conditions.append("resource_type = ?")
+            conditions.append("resource_type = %s")
             params.append(resource_type)
         if resource_id is not None:
-            conditions.append("resource_id = ?")
+            conditions.append("resource_id = %s")
             params.append(resource_id)
         if holder_id is not None:
-            conditions.append("holder_id = ?")
+            conditions.append("holder_id = %s")
             params.append(holder_id)
         if status is not None:
-            conditions.append("status = ?")
+            conditions.append("status = %s")
             params.append(status)
 
         sql = "SELECT * FROM leases"

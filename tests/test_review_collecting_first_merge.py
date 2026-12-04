@@ -6,15 +6,9 @@ merge recorded before collecting existed counts as one.
 
 from __future__ import annotations
 
-import pytest
-from sqlite_reasons import OLD_SCHEMA
-import tempfile
 import unittest
-from pathlib import Path
 
-from foreman.domain.models import Event, Project, Sprint, Task
-from foreman.store import ForemanStore, _SCHEMA_MIGRATIONS_DDL
-from foreman.store.migrations import MIGRATIONS
+from foreman.domain.models import Event, Task
 
 from review_collecting_support import StoreCase
 
@@ -56,36 +50,6 @@ class OnlyTheFirstMergeWaits(StoreCase):
         self.merged(1)
         other = self.merged(2)
         self.assertTrue(self.store.review_collection("p1", other.task_key).waiting)
-
-
-class AMergeBeforeTheUpgrade(unittest.TestCase):
-    @pytest.mark.sqlite_only(OLD_SCHEMA)
-    def test_a_database_at_schema_42_with_an_earlier_merge(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            store = ForemanStore(Path(tmp) / "foreman.db")
-            store._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
-            store.migrate([m for m in MIGRATIONS if m[0] <= 41])
-            store.save_project(Project(id="p1", name="P", repo_path=tmp, workflow_id="development"))
-            store.save_sprint(Sprint(id="s1", project_id="p1", title="S", status="active"))
-            store.save_task(Task(id="t1", sprint_id="s1", project_id="p1", title="T", task_key="FOR-1"))
-            store._connection.execute(
-                "INSERT INTO runs (id, task_id, project_id, role_id, workflow_step, agent_backend, created_at) "
-                "VALUES ('r1', 't1', 'p1', '_builtin:merge', 'merge', 'builtin', '2026-01-01')")
-            # Written as a database of that schema had it: events had no numbers yet.
-            store._connection.execute(
-                "INSERT INTO events (id, run_id, task_id, project_id, event_type, timestamp, payload_json) "
-                "VALUES ('e1', 'r1', 't1', 'p1', 'engine.merge', '2026-01-01T00:00:00Z', '{}')")
-            store._connection.commit()
-            store.migrate([m for m in MIGRATIONS if m[0] <= 42])
-            self.assertIsNone(store.review_collection("p1", "FOR-1"), "merges before 42 are not collected")
-            store.close()
-            store = ForemanStore(Path(tmp) / "foreman.db")
-            self.addCleanup(store.close)
-            self.assertEqual(store.upgrade(), [v for v, _, _ in MIGRATIONS if v >= 43])
-            store.save_event(Event(id="e2", run_id="r1", task_id="t1", project_id="p1",
-                                   event_type="engine.merge", timestamp="2026-02-01T00:00:00Z", payload={}))
-            self.assertIsNone(store.review_collection("p1", "FOR-1"))
-            self.assertEqual(len(store.task_merges("p1", "FOR-1")), 2)
 
 
 if __name__ == "__main__":

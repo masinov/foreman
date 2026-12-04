@@ -85,79 +85,73 @@ ln -s "$PWD/venv" /tmp/wt-selftest/venv
 git worktree remove --force /tmp/wt-selftest
 ```
 
-## The Postgres cases
+## The suite needs a Postgres
 
-The store runs on SQLite and Postgres until the cutover
-(`docs/guide/moving-the-store-to-postgres.md`). The `store`, `blank_database`
-and `engine` fixtures in `tests/conftest.py` run a test once per engine, and
-`tests/test_postgres_schema.py` compares the two schemas (tables, columns,
-nullability, keys, indexes, each column's default, the CHECKs, the index
-predicates (`WHERE`), the triggers that do work, and whole-number width: SQLite's
-`INTEGER` is 64-bit, so Postgres's is `bigint`) and fails on any difference. Its
-second test changes one thing at a time on Postgres and expects each to be seen. The `database`
-fixture gives the location of the store's database, for a test that opens a second
-connection; a test that reopens a store takes `store.location`, not `store.db_path`
-(which hides a password). Every store module has moved. The modules' own cases:
-projects, sprints and tasks
+The store runs on Postgres only (ADR-0047 §2, FOR-191), and so does the suite.
+Start a throwaway server of your own (rootless Docker works; version 13 is the
+oldest Foreman supports) and name it:
+
+```bash
+docker run -d --name foreman-test-pg -e POSTGRES_PASSWORD=<a password> \
+  -p 127.0.0.1:55432:5432 postgres:13-alpine -c fsync=off -c max_connections=400
+export FOREMAN_TEST_POSTGRES_URL=postgresql://postgres:<a password>@127.0.0.1:55432/postgres
+./venv/bin/python -m pytest tests -n auto -q
+docker rm -f foreman-test-pg     # when done
+```
+
+`FOREMAN_TEST_POSTGRES_URL` is the address of the server's maintenance
+database, with the right to create databases. Never point it at a server
+anything else uses, and never at Foreman's own database. Without it, every
+test that opens a store is skipped, with the reason, and the rest run; with
+`FOREMAN_REQUIRE_POSTGRES=1` a missing or unreachable server fails instead. CI
+runs the suite once, on Python 3.12, with a Postgres 13 service and
+`FOREMAN_REQUIRE_POSTGRES=1`.
+
+**How a test gets its database.** Two ways:
+
+- The `store`, `database` and `blank_database` fixtures in `tests/conftest.py`:
+  each test run builds a template database with the current schema, makes a
+  database of its own for each test from it, and drops it when the test ends
+  (a name `foreman_tpl_*` or `foreman_test_*`). Each pytest-xdist worker has
+  its own template, so `-n auto` works. The `database` fixture gives the
+  address, for a test that opens a second connection; a test that reopens a
+  store takes `store.location`, not `store.db_path` (which hides the password).
+- Most tests name their database by a path in a temporary folder, as they did
+  when the store was a SQLite file. In the suite, a store opened on a path opens
+  a Postgres database of its own instead, one for each distinct path (two stores
+  on one path share it), empty until `initialize()`, in the test and in each
+  `foreman` command it starts (`tests/pg_redirect/` is put on `PYTHONPATH` for
+  them; a test that builds a child's environment keeps `PYTHONPATH`). They are
+  dropped when the worker ends. Outside the suite a path is refused. A new test
+  takes the fixtures.
+
+The test databases are made `LC_COLLATE 'C'`, as the store requires (it refuses
+a database that sorts text by a locale: `initialize`, `check_schema` and
+`upgrade` say so, with the statement that makes a right one).
+
+**Writing a test.** SQL given to a store's connection is Postgres's: `%s`
+placeholders, and a literal `%` written `%%` in a statement that has
+parameters. A constraint's error is `INTEGRITY_ERRORS`, any other
+`DATABASE_ERRORS` (`foreman.store`), never the driver's own. The printed
+address is `store.db_path`. A time written as `…+00:00` comes back as `…Z`, and
+a JSON object's text comes back as written; a test that reads a time back
+compares instants.
+
+The store's own cases: opening, migrating and checking a database
+(`tests/test_store_engines.py`), projects, sprints and tasks
 (`tests/test_store_projects_sprints_tasks.py`, which includes two connections
-allocating task keys at once), and runs, events, commands and leases
+allocating task keys at once), runs, events, commands and leases
 (`tests/test_store_runs_events_commands_leases.py`: two writers numbering events
 while a reader never skips one, the `NOTIFY` doorbell waking the stream, the slow
 poll delivering when the listener is away, and a stale lease holder's write refused
 by its fencing token), and findings, gates, notifications, tokens, proposals,
 definitions, the manager's turns and the overview (`tests/test_store_the_rest.py`).
-
-**The whole suite on Postgres.** `FOREMAN_TEST_ENGINE=postgresql` (with the
-server below) runs every test of the suite with its stores on Postgres: a store
-opened on a file path opens a database of its own, one for each distinct path,
-in the test and in each `foreman` command it starts (`tests/pg_redirect/` is put
-on `PYTHONPATH` for them; a test that builds a child's environment keeps
-`PYTHONPATH`). A test that works on the SQLite file itself (migrating an old
-schema up, `PRAGMA`s, WAL, a file's bytes, a repo-local `.foreman.db`) carries
-`@pytest.mark.sqlite_only(REASON)` and is skipped there; a new one that is not
-about SQLite does not. The reason is one of `tests/sqlite_reasons.py` (old-schema
-migration, PRAGMA/WAL/busy, file bytes, repo-local discovery, SQLite's catalog, a
-review copy file, a dropped guard trigger, migration numbers, the schema
-comparison), and `tests/test_sqlite_only_marks.py` lists every marked test: a
-new mark is a line there, which a review reads. A mark without a reason fails the
-collection. Before adding one, make the test portable: the error is
-`INTEGRITY_ERRORS`, not `sqlite3.IntegrityError`; the printed address is
-`store.db_path`; the time is `...Z` in the far future, not `'2999'`. Times written as `…+00:00` come back as `…Z` on Postgres, and
-a JSON object's text comes back as written; a test that reads a time back
-compares instants.
-
-Without a Postgres the Postgres cases are skipped, with the reason. To run
-them, start a throwaway server of your own (rootless Docker works; version 13
-is the oldest Foreman supports) and name it:
-
-```bash
-docker run -d --name foreman-test-pg -e POSTGRES_PASSWORD=foreman \
-  -p 127.0.0.1:55432:5432 postgres:13-alpine -c fsync=off
-export FOREMAN_TEST_POSTGRES_URL=postgresql://postgres:foreman@127.0.0.1:55432/postgres
-./venv/bin/python -m pytest tests/test_store_engines.py tests/test_postgres_schema.py \
-  tests/test_store_projects_sprints_tasks.py
-FOREMAN_TEST_ENGINE=postgresql ./venv/bin/python -m pytest tests -n auto -q   # the whole suite
-docker rm -f foreman-test-pg     # when done
-```
-
-`FOREMAN_TEST_POSTGRES_URL` is the address of the server's maintenance
-database, with the right to create databases. The test databases are made
-`LC_COLLATE 'C'`, as the store requires (it refuses a database that sorts text by
-a locale: `initialize`, `check_schema` and `upgrade` say so, with the statement
-that makes a right one). Never point it at a server
-anything else uses: each test run builds a template database with the current
-schema, makes a database of its own for each test from it, and drops it when the
-test ends (a name `foreman_tpl_*` or `foreman_test_*`). Each pytest-xdist worker
-has its own template, so `-n auto` works.
-
-CI runs the whole suite once on each engine: the `python` job's matrix has
-SQLite and `FOREMAN_TEST_ENGINE=postgresql`, both on Python 3.12, each
-with a Postgres 13 service and `FOREMAN_REQUIRE_POSTGRES=1`, so a missing server
-fails there instead of skipping.
+Moving an old install's SQLite file is `tests/test_move_to_postgres.py`.
 
 ### A Postgres for an agent's steps
 
-The developer's and the reviewer's steps run the Postgres cases too, or the
+The developer's and the reviewer's steps need a Postgres to run the suite at
+all (every test that opens a store), or the
 review approves what it could not run (sprint 74's defects were approved so: its
 reviewer had no Postgres). The owner's decision (2026-12-03,
 `docs/directions/central-server-and-workers.md`): use Docker for it for the time
@@ -237,7 +231,7 @@ service is `foreman/store/postgres_container.py` (`PostgresContainer`: `private`
 
 The current suite covers:
 
-- `tests/test_store.py` for SQLite round-trips, status-filtered reads, run
+- `tests/test_store.py` for store round-trips, status-filtered reads, run
   totals, recent-event slices, incremental event cursors, sprint-scoped event
   queries, and event retention pruning
 - `tests/test_store_engines.py` for opening, migrating and checking a store on
@@ -379,7 +373,7 @@ change touches. Use a copy of the database when a step would change state.
 Unit tests:
 
 - model validation
-- SQLite store round-trips
+- store round-trips
 - role and workflow parsing
 - signal parsing
 - dashboard service payloads and action behavior

@@ -20,7 +20,7 @@ def test_no_downloaded_package_is_committed_at_the_root() -> None:
     assert not list(ROOT.glob("*.whl"))
 
 
-def test_rows_is_about_rows_and_does_not_import_the_sqlite_driver() -> None:
+def test_rows_is_about_rows_and_does_not_import_a_database_driver() -> None:
     tree = ast.parse((STORE / "rows.py").read_text(encoding="utf-8"))
     imported = {
         alias.name.split(".")[0]
@@ -39,6 +39,6 @@ def test_store_modules_end_with_one_newline_and_the_migration_list_closes_on_its
     for path in sorted(STORE.glob("*.py")):
         text = path.read_text(encoding="utf-8")
         assert text.endswith("\n") and not text.endswith("\n\n"), f"{path.name} ends untidily"
-    migrations = (STORE / "migrations.py").read_text(encoding="utf-8")
+    migrations = (STORE / "postgres_migrations.py").read_text(encoding="utf-8")
     assert "    ),]" not in migrations
     assert "\n    ),\n]\n" in migrations

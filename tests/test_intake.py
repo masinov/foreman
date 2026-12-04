@@ -6,11 +6,8 @@ never reaches a real ``claude`` or ``codex`` binary.
 
 from __future__ import annotations
 
-import pytest
-from sqlite_reasons import FILE_BYTES, OLD_SCHEMA
 import asyncio
 import json
-import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -108,15 +105,6 @@ class ApiTokenStoreTests(unittest.TestCase):
         self.assertIsNone(token.last_used_at)
         self.assertEqual(token.token_hash, hash_token_secret(secret))
 
-    @pytest.mark.sqlite_only(FILE_BYTES)
-    def test_only_the_hash_reaches_the_database_file(self) -> None:
-        _, secret = self.store.create_api_token(project_id="project-1", name="ci")
-        self.store.close()
-
-        raw = self.db_path.read_bytes()
-        self.assertNotIn(secret.encode("utf-8"), raw)
-        self.assertIn(hash_token_secret(secret).encode("utf-8"), raw)
-
     def test_a_nameless_token_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
             self.store.create_api_token(project_id="project-1", name="  ")
@@ -181,50 +169,6 @@ class ApiTokenStoreTests(unittest.TestCase):
 class IntakeMigrationTests(unittest.TestCase):
     """Migration 17 must reach a database that stopped at version 16."""
 
-    @pytest.mark.sqlite_only(OLD_SCHEMA)
-    def test_applies_cleanly_to_a_version_16_database(self) -> None:
-        from foreman.store.migrations import MIGRATIONS
-        from foreman.store import _SCHEMA_MIGRATIONS_DDL
-
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "old.db"
-            connection = sqlite3.connect(db_path)
-            connection.executescript(_SCHEMA_MIGRATIONS_DDL)
-            for version, description, sql in MIGRATIONS:
-                if version > 16:
-                    continue
-                connection.executescript(sql)
-                connection.execute(
-                    "INSERT INTO schema_migrations (version, description, applied_at) "
-                    "VALUES (?, ?, datetime('now'))",
-                    (version, description),
-                )
-            connection.commit()
-            connection.close()
-
-            with ForemanStore(db_path) as store:
-                applied = store.migrate()
-
-                self.assertIn(17, applied)
-                # The head version, not the literal 17: this test is about
-                # migration 17 reaching an old database, not about 17 being
-                # the newest migration Foreman has.
-                self.assertEqual(store.schema_version(), MIGRATIONS[-1][0])
-                tables = {
-                    row["name"]
-                    for row in store._connection.execute(
-                        "SELECT name FROM sqlite_master WHERE type='table'"
-                    )
-                }
-                self.assertIn("api_tokens", tables)
-                columns = {
-                    row["name"]
-                    for row in store._connection.execute("PRAGMA table_info(tasks)")
-                }
-                self.assertLessEqual(
-                    {"source_system", "source_ref", "source_url", "reporter"}, columns
-                )
-
     def test_two_tokens_can_never_share_a_hash(self) -> None:
         with ForemanStore(":memory:") as store:
             store.initialize()
@@ -237,7 +181,7 @@ class IntakeMigrationTests(unittest.TestCase):
                 store._connection.execute(
                     "INSERT INTO api_tokens (id, project_id, name, token_hash, "
                     "scopes_json, created_by, created_at) "
-                    "VALUES ('tok-dup', 'p', 'b', ?, '[\"intake\"]', 'human', 'now')",
+                    "VALUES ('tok-dup', 'p', 'b', %s, '[\"intake\"]', 'human', 'now')",
                     (token.token_hash,),
                 )
 
@@ -477,7 +421,7 @@ class IntakeServiceTests(unittest.TestCase):
         secret = mint_token_secret()
         self.store._connection.execute(
             "INSERT INTO api_tokens (id, project_id, name, token_hash, scopes_json, "
-            "created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "created_by, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
             (
                 "tok-scopeless",
                 "project-1",

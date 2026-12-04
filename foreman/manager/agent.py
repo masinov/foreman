@@ -1,7 +1,7 @@
 """Meta-agent service: durable, store-backed planning chat per project.
 
 Each project gets one long-lived Claude Code session. Sessions and turns are
-persisted in SQLite (``meta_sessions`` / ``meta_turns``) so chat history and
+persisted in the database (``meta_sessions`` / ``meta_turns``) so chat history and
 session resumption survive dashboard restarts. The Claude Code resume id is
 read from and written to the store rather than an in-process registry.
 

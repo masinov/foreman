@@ -235,26 +235,36 @@ def shared_postgres_pools_are_closed():
         module.close_shared_pools()
 
 
-# --- The store on both engines (ADR-0047 §2, docs/guide/moving-the-store-to-postgres.md) ---
+# --- The store's Postgres (ADR-0047 §2, docs/TESTING.md) ---
 
 import postgres_support as _postgres_support  # noqa: E402
 from postgres_support import SKIP_REASON, _Unreachable, connect_server  # noqa: E402
 
-ENGINES = ("sqlite", "postgresql")
-
 
 @pytest.fixture(scope="session")
-def postgres_server():
-    """The throwaway Postgres of this worker, with its template; skips without one."""
+def _test_server():
+    """(server, None) for this worker's throwaway Postgres with its template, or (None, why there is none)."""
 
     try:
         server = connect_server()
     except _Unreachable as exc:
-        pytest.skip(str(exc))
+        yield None, str(exc)
+        return
     if server is None:
-        pytest.skip(SKIP_REASON)
-    yield server
+        yield None, SKIP_REASON
+        return
+    yield server, None
     server.close()
+
+
+@pytest.fixture(scope="session")
+def postgres_server(_test_server):
+    """The throwaway Postgres of this worker; skips without one."""
+
+    server, reason = _test_server
+    if server is None:
+        pytest.skip(reason)
+    return server
 
 
 @pytest.fixture
@@ -293,52 +303,30 @@ def served_login(superuser_server):
     postgres_server.drop(name)
 
 
-@pytest.fixture(params=ENGINES)
-def engine(request: pytest.FixtureRequest) -> str:
-    """The engine this case runs on; the Postgres case is skipped where there is none."""
-
-    if request.param == "postgresql":
-        request.getfixturevalue("postgres_server")
-    return request.param
-
-
 @pytest.fixture
-def blank_database(engine: str, request: pytest.FixtureRequest, tmp_path):
-    """The location of a database with no tables: a SQLite path or a ``postgresql://`` address."""
+def blank_database(postgres_server):
+    """The address of a database with no tables."""
 
-    if engine == "sqlite":
-        yield str(tmp_path / "blank.db")
-        return
-    server = request.getfixturevalue("postgres_server")
-    name, address = server.new_database(migrated=False)
+    name, address = postgres_server.new_database(migrated=False)
     yield address
-    server.drop(name)
+    postgres_server.drop(name)
 
 
 @pytest.fixture
-def database(engine: str, request: pytest.FixtureRequest, tmp_path):
-    """The location of a database at the current schema: a SQLite path or an address.
+def database(postgres_server):
+    """The address of a database at the current schema.
 
     A test that needs a second connection to the store's database opens it here.
     """
 
-    from foreman.store import ForemanStore
-
-    if engine == "sqlite":
-        location = str(tmp_path / "foreman.db")
-        with ForemanStore(location) as created:
-            created.initialize()
-        yield location
-        return
-    server = request.getfixturevalue("postgres_server")
-    name, address = server.new_database(migrated=True)
+    name, address = postgres_server.new_database(migrated=True)
     yield address
-    server.drop(name)
+    postgres_server.drop(name)
 
 
 @pytest.fixture
 def store(database: str):
-    """A store at the current schema, on each engine in turn."""
+    """A store at the current schema."""
 
     from foreman.store import ForemanStore
 
@@ -348,62 +336,40 @@ def store(database: str):
     opened.close()
 
 
-# --- The whole suite on Postgres (FOREMAN_TEST_ENGINE=postgresql) ---------------
+# --- A store on a path -------------------------------------------------------------
 #
-# Most tests make a store from a file path. With ``FOREMAN_TEST_ENGINE=postgresql``
-# a store opened on a path opens a Postgres database of its own instead, one for
-# each distinct path (so two stores on one path share it, as two on one file do),
-# empty until ``initialize()`` as a new file is. The databases are dropped when
-# the worker ends. A test that reads or writes the file itself (``sqlite3``, the
-# file's size, a CLI run in a subprocess on the path) is SQLite's by nature and
-# carries ``@pytest.mark.sqlite_only``; CI runs the suite once on each engine.
+# Most tests name their database by a path in a temporary folder, as they did
+# when the store was a SQLite file. A store opened on a path, in the test's
+# process and in every ``foreman`` command it starts, opens a Postgres database
+# of its own instead: one for each distinct path (so two stores on one path
+# share it), empty until ``initialize()``. The databases are dropped when the
+# worker ends. Outside the suite a path is refused: Foreman opens Postgres only.
 
-ENGINE_UNDER_TEST = os.environ.get("FOREMAN_TEST_ENGINE", "sqlite").strip().lower()
-
-
-def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line(
-        "markers",
-        "sqlite_only(reason): the test works on the SQLite file itself or its history; skipped on "
-        "Postgres. The reason is one of tests/sqlite_reasons.py, and the test is listed in "
-        "tests/test_sqlite_only_marks.py",
+# Inherited by every command a test starts: the session names the databases of
+# this worker, and the start-up hook makes the command open them.
+os.environ[_postgres_support.SESSION_ENV] = uuid.uuid4().hex[:10]
+os.environ["PYTHONPATH"] = os.pathsep.join(
+    part
+    for part in (
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "pg_redirect"),
+        os.environ.get("PYTHONPATH", ""),
     )
+    if part
+)
 
 
-def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    for item in items:
-        mark = item.get_closest_marker("sqlite_only")
-        if mark is not None and not (mark.args and isinstance(mark.args[0], str) and mark.args[0].strip()):
-            raise pytest.UsageError(
-                f"{item.nodeid}: a sqlite_only mark gives its reason (tests/sqlite_reasons.py)"
-            )
-    if ENGINE_UNDER_TEST != "postgresql":
-        return
-    skip = pytest.mark.skip(reason="works on the SQLite file itself (FOREMAN_TEST_ENGINE=postgresql)")
-    for item in items:
-        if item.get_closest_marker("sqlite_only") is not None:
-            item.add_marker(skip)
+@pytest.fixture(scope="session", autouse=True)
+def _stores_on_postgres(_test_server):
+    """A store opened on a path opens the path's Postgres database; without a server the test is skipped."""
 
-
-if ENGINE_UNDER_TEST == "postgresql":
-    # Inherited by every command a test starts: the session names the databases
-    # of this worker, and the start-up hook makes the command open them.
-    os.environ[_postgres_support.SESSION_ENV] = uuid.uuid4().hex[:10]
-    os.environ["PYTHONPATH"] = os.pathsep.join(
-        part
-        for part in (
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), "pg_redirect"),
-            os.environ.get("PYTHONPATH", ""),
-        )
-        if part
-    )
-
-    @pytest.fixture(scope="session", autouse=True)
-    def _stores_on_postgres(postgres_server):
-        redirect = _postgres_support.PathRedirect(
-            postgres_server.admin, os.environ[_postgres_support.SESSION_ENV]
-        )
-        undo = _postgres_support.install_path_redirect(redirect)
+    server, reason = _test_server
+    if server is None:
+        undo = _postgres_support.install_no_server(reason)
         yield
         undo()
-        redirect.drop_all()
+        return
+    redirect = _postgres_support.PathRedirect(server.admin, os.environ[_postgres_support.SESSION_ENV])
+    undo = _postgres_support.install_path_redirect(redirect)
+    yield
+    undo()
+    redirect.drop_all()

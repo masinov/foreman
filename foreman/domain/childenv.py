@@ -1,8 +1,7 @@
 """The environment of a process Foreman starts that is not Foreman itself.
 
 The engine, the dashboard and ``foreman serve`` hold the database's location
-in their environment: a SQLite file's path, or a Postgres address with the
-server's password. A child that runs a model, the branch's tests, a git hook or
+in their environment: a Postgres address with the server's password. A child that runs a model, the branch's tests, a git hook or
 ``npm`` is not given it, whatever the variable is called (FOR-F60).
 """
 
@@ -15,7 +14,7 @@ from typing import Any
 
 #: A variable that names the database a ``foreman`` command opens.
 DATABASE_ENV = "FOREMAN_DB"
-#: A ``postgresql://`` address: the store opens Postgres instead of a SQLite file.
+#: A ``postgresql://`` address: the database the store opens.
 DATABASE_URL_ENV = "FOREMAN_DATABASE_URL"
 #: What the dashboard's reload mode hands its worker: the same location.
 DASHBOARD_DATABASE_ENV = "FOREMAN_DASHBOARD_DB_PATH"

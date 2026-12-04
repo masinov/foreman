@@ -1,4 +1,4 @@
-"""The engine command table: migration 15, the store round-trip, the lock view.
+"""The engine command table: its schema, the store round-trip, the lock view.
 
 These tests cover the durable control channel on its own — schema shape,
 persistence, and the token-free engine lock view. How a resident engine *acts*
@@ -10,13 +10,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import sqlite3
 import tempfile
 import unittest
 
 from foreman.store import INTEGRITY_ERRORS
 
-from foreman.store.migrations import MIGRATIONS
+from foreman.store.postgres_migrations import POSTGRES_BASELINE_VERSION, POSTGRES_MIGRATIONS
 from foreman.domain.models import (
     ENGINE_COMMAND_STATUSES,
     ENGINE_COMMANDS,
@@ -28,79 +27,25 @@ from foreman.domain.models import (
 )
 from foreman.store import ForemanStore
 
-_SCHEMA_MIGRATIONS_DDL = """
-CREATE TABLE IF NOT EXISTS schema_migrations (
-    version     INTEGER PRIMARY KEY,
-    description TEXT NOT NULL,
-    applied_at  TEXT NOT NULL
-);
-"""
 
+class EngineCommandSchemaTests(unittest.TestCase):
+    """The shape of `engine_commands` in a migrated database."""
 
-def _connection_at_version(version: int) -> sqlite3.Connection:
-    """An in-memory database with migrations applied only up to ``version``."""
-
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.executescript(_SCHEMA_MIGRATIONS_DDL)
-    now = datetime.now(timezone.utc).isoformat()
-    for number, description, sql in sorted(MIGRATIONS, key=lambda m: m[0]):
-        if number > version:
-            break
-        conn.executescript(sql)
-        conn.execute(
-            "INSERT INTO schema_migrations (version, description, applied_at)"
-            " VALUES (?, ?, ?)",
-            (number, description, now),
-        )
-    conn.commit()
-    return conn
-
-
-def _store_on(conn: sqlite3.Connection) -> ForemanStore:
-    store = ForemanStore.__new__(ForemanStore)
-    store.db_path = ":memory:"
-    store._connection = conn
-    store._write_retries = 3
-    return store
-
-
-class Migration15Tests(unittest.TestCase):
-    """`engine_commands` must appear at version 15 and only at version 15."""
-
-    def test_a_database_at_version_14_has_no_engine_commands_table(self) -> None:
-        conn = _connection_at_version(14)
-        self.addCleanup(conn.close)
-        self.assertEqual(_store_on(conn).schema_version(), 14)
-        self.assertIsNone(
-            conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name='engine_commands'"
-            ).fetchone()
-        )
-
-    def test_migration_15_applies_cleanly_to_a_version_14_database(self) -> None:
-        conn = _connection_at_version(14)
-        self.addCleanup(conn.close)
-        store = _store_on(conn)
-
-        applied = store.migrate()
-
-        self.assertIn(15, applied)
-        self.assertGreaterEqual(store.schema_version(), 15)
-        self.assertIsNotNone(
-            conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name='engine_commands'"
-            ).fetchone()
-        )
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.store = ForemanStore(Path(self._temp.name) / "foreman.db")
+        self.addCleanup(self.store.close)
+        self.store.initialize()
+        self.conn = self.store._connection
 
     def test_engine_commands_has_the_documented_columns(self) -> None:
-        conn = _connection_at_version(15)
-        self.addCleanup(conn.close)
-
         columns = {
-            row["name"]: row
-            for row in conn.execute("PRAGMA table_info(engine_commands)").fetchall()
+            row["column_name"]: row["is_nullable"]
+            for row in self.conn.execute(
+                "SELECT column_name, is_nullable FROM information_schema.columns"
+                " WHERE table_schema = current_schema() AND table_name = 'engine_commands'"
+            ).fetchall()
         }
 
         self.assertEqual(
@@ -119,72 +64,59 @@ class Migration15Tests(unittest.TestCase):
             },
         )
         for required in ("project_id", "command", "requested_by", "requested_at", "status"):
-            self.assertEqual(columns[required]["notnull"], 1, required)
-        self.assertEqual(
-            columns["task_id"]["notnull"], 0, "task_id must be nullable"
-        )
+            self.assertEqual(columns[required], "NO", required)
+        self.assertEqual(columns["task_id"], "YES", "task_id must be nullable")
 
     def test_the_lookup_index_covers_project_status_and_request_time(self) -> None:
-        conn = _connection_at_version(15)
-        self.addCleanup(conn.close)
+        row = self.conn.execute(
+            "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema()"
+            " AND tablename = 'engine_commands'"
+            " AND indexname = 'idx_engine_commands_project_status'"
+        ).fetchone()
 
-        indexes = [
-            row["name"]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='index' "
-                "AND tbl_name='engine_commands'"
-            ).fetchall()
-        ]
-        self.assertIn("idx_engine_commands_project_status", indexes)
-        columns = [
-            row["name"]
-            for row in conn.execute(
-                "PRAGMA index_info(idx_engine_commands_project_status)"
-            ).fetchall()
-        ]
-        self.assertEqual(columns, ["project_id", "status", "requested_at"])
+        self.assertIsNotNone(row)
+        self.assertIn("(project_id, status, requested_at)", row["indexdef"])
 
     def test_foreign_keys_cascade_from_projects_and_tasks(self) -> None:
-        conn = _connection_at_version(15)
-        self.addCleanup(conn.close)
-
         rules = {
-            row["table"]: (row["on_delete"], row["from"])
-            for row in conn.execute(
-                "PRAGMA foreign_key_list(engine_commands)"
+            row["referenced"]: (row["on_delete"], row["definition"])
+            for row in self.conn.execute(
+                "SELECT confrelid::regclass::text AS referenced, confdeltype::text AS on_delete,"
+                " pg_get_constraintdef(oid) AS definition FROM pg_constraint"
+                " WHERE conrelid = 'engine_commands'::regclass AND contype = 'f'"
             ).fetchall()
         }
-        self.assertEqual(rules["projects"], ("CASCADE", "project_id"))
-        self.assertEqual(rules["tasks"], ("CASCADE", "task_id"))
+        # 'c' is ON DELETE CASCADE.
+        self.assertEqual(rules["projects"][0], "c")
+        self.assertIn("FOREIGN KEY (project_id)", rules["projects"][1])
+        self.assertEqual(rules["tasks"][0], "c")
+        self.assertIn("FOREIGN KEY (task_id)", rules["tasks"][1])
 
     def test_the_command_and_status_vocabularies_are_constrained(self) -> None:
-        conn = _connection_at_version(15)
-        self.addCleanup(conn.close)
-        conn.execute(
-            "INSERT INTO projects (id, name, repo_path, workflow_id, created_at, updated_at)"
-            " VALUES ('p', 'P', '/tmp/p', 'development', 'now', 'now')"
+        self.store.save_project(
+            Project(id="p", name="P", repo_path="/tmp/p", workflow_id="development")
         )
+        now = datetime.now(timezone.utc).isoformat()
 
-        with self.assertRaises(INTEGRITY_ERRORS):
-            conn.execute(
-                "INSERT INTO engine_commands (id, project_id, command, requested_by,"
-                " requested_at, status) VALUES ('c1', 'p', 'self_destruct', 'me', 'now', 'pending')"
-            )
-        with self.assertRaises(INTEGRITY_ERRORS):
-            conn.execute(
-                "INSERT INTO engine_commands (id, project_id, command, requested_by,"
-                " requested_at, status) VALUES ('c2', 'p', 'pause', 'me', 'now', 'in_flight')"
-            )
+        for command, status in (("self_destruct", "pending"), ("pause", "in_flight")):
+            with self.assertRaises(INTEGRITY_ERRORS):
+                with self.conn:
+                    self.conn.execute(
+                        "INSERT INTO engine_commands (id, project_id, command, requested_by,"
+                        " requested_at, status) VALUES ('c1', 'p', %s, 'me', %s, %s)",
+                        (command, now, status),
+                    )
 
     def test_the_python_vocabulary_matches_the_schema_constraint(self) -> None:
         """The CHECK constraint and the model tuples must not drift apart."""
 
-        # Migration 28 rebuilt the table to add `steer_task`: its CHECK is the one in force.
-        sql = dict((v, s) for v, _d, s in MIGRATIONS)[28]
+        sql = dict((v, s) for v, _d, s in POSTGRES_MIGRATIONS)[POSTGRES_BASELINE_VERSION]
+        start = sql.index("CREATE TABLE engine_commands")
+        table = sql[start:sql.index(");", start)]
         for name in ENGINE_COMMANDS:
-            self.assertIn(f"'{name}'", sql)
+            self.assertIn(f"'{name}'", table)
         for status in ENGINE_COMMAND_STATUSES:
-            self.assertIn(f"'{status}'", sql)
+            self.assertIn(f"'{status}'", table)
         for name in ENGINE_COMMANDS_NEEDING_A_RESIDENT_ENGINE:
             self.assertIn(name, ENGINE_COMMANDS)
 
@@ -247,7 +179,7 @@ class EngineCommandStoreTests(unittest.TestCase):
         assert stored is not None
         self.assertIsNone(stored.task_id)
 
-    def test_an_unknown_command_name_is_refused_before_it_reaches_sqlite(self) -> None:
+    def test_an_unknown_command_name_is_refused_before_it_reaches_the_database(self) -> None:
         with self.assertRaises(ValueError) as caught:
             self.store.enqueue_engine_command(
                 project_id="project-1", command="explode", requested_by="bob"

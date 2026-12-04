@@ -1,14 +1,15 @@
-"""The Postgres end of the connection seam: psycopg 3 behind SQLite's connection API.
+"""The store's connection to Postgres, on psycopg 3 (ADR-0047 §2).
 
-The store's modules write SQL with ``?`` placeholders and read rows by name or
-position, as ``sqlite3`` gives them. ``PostgresConnection`` takes that calls
-and runs them on psycopg: ``?`` becomes ``%s``, a row reads by name and by
-position, and a write starts a transaction that ``commit()`` ends, as in
-``sqlite3``'s default mode. The loaders hand times back as ISO 8601 text in UTC
-and JSON as text, so rows read the same as SQLite's (``rows.py`` is unchanged).
+The store's modules write SQL for Postgres with ``%s`` placeholders (a literal
+``%`` is ``%%`` in a statement that has parameters) and read rows by name or
+position. ``PostgresConnection`` runs them on a pooled psycopg connection: a
+write starts a transaction, taking the writers' lock, that ``commit()`` ends,
+ringing the doorbell (``NOTIFY``) for whoever waits on the store; text that
+Postgres cannot hold is replaced before it is written. The loaders hand times
+back as ISO 8601 text in UTC and JSON as text: that is how Foreman's models
+hold them (``rows.py``).
 
-Only ``foreman/store`` imports psycopg. This module goes at the cutover, when
-the SQL is written for Postgres directly.
+Only ``foreman/store`` imports psycopg.
 """
 
 from __future__ import annotations
@@ -20,7 +21,8 @@ import weakref
 from typing import Any, Iterable, Sequence
 
 from ..domain.childenv import register_database_address
-from .dialect import POSTGRES, address_secrets, redacted_address, scrub_secrets  # noqa: F401 - redacted_address is re-exported
+from .fragments import BEGIN_WRITE
+from .addresses import address_secrets, redacted_address, scrub_secrets  # noqa: F401 - redacted_address is re-exported
 
 #: The channel a committed write rings: a doorbell, not a log. A listener that
 #: hears it reads the tables; one that was away reads them anyway (``changes.py``).
@@ -29,116 +31,29 @@ CHANGE_CHANNEL = "foreman_changes"
 #: The server's type numbers of ``json`` and ``jsonb``.
 _JSON_TYPE_OIDS = (114, 3802)
 
-#: Statements that start a transaction when none is open, as in ``sqlite3``.
+#: Statements that start a transaction when none is open.
 _WRITES = re.compile(r"\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
 
 
-_DOLLAR_TAG = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$")
+_PLACEHOLDER = re.compile(r"%(%|s)")
 
 
-def _segments(sql: str) -> list[tuple[bool, str]]:
-    """``sql`` cut into (is_code, text): quoted text, comments and dollar-quoted text are not code.
+def numbered_placeholders(sql: str) -> str:
+    """A statement written for psycopg (``%s``, ``%%``) as the server reads it (``$1``, ``%``)."""
 
-    Understood: ``'..'`` with ``''``, ``E'..'`` with backslash escapes, ``".."``,
-    ``-- ..``, ``/* .. */`` (which nests, as Postgres's do) and ``$tag$ .. $tag$``.
-    """
-
-    out: list[tuple[bool, str]] = []
-    code_from = 0
-    i, n = 0, len(sql)
-
-    def literal(end: int) -> None:
-        nonlocal code_from, i
-        if code_from < start:
-            out.append((True, sql[code_from:start]))
-        out.append((False, sql[start:end]))
-        code_from = i = end
-
-    while i < n:
-        char = sql[i]
-        start = i
-        if char in ("'", '"'):
-            escaped = (
-                char == "'" and i > 0 and sql[i - 1] in "eE"
-                and (i < 2 or not (sql[i - 2].isalnum() or sql[i - 2] == "_"))
-            )
-            if escaped:
-                start = i - 1
-            end = i + 1
-            while end < n:
-                if escaped and sql[end] == "\\":
-                    end += 2
-                    continue
-                if sql[end] == char:
-                    if end + 1 < n and sql[end + 1] == char:
-                        end += 2
-                        continue
-                    break
-                end += 1
-            i = end + 1
-            literal(min(i, n))
-        elif sql.startswith("--", i):
-            end = sql.find("\n", i)
-            i = n if end == -1 else end
-            literal(i)
-        elif sql.startswith("/*", i):
-            depth, end = 1, i + 2
-            while end < n and depth:
-                if sql.startswith("/*", end):
-                    depth, end = depth + 1, end + 2
-                elif sql.startswith("*/", end):
-                    depth, end = depth - 1, end + 2
-                else:
-                    end += 1
-            i = end
-            literal(i)
-        elif char == "$" and (i == 0 or not (sql[i - 1].isalnum() or sql[i - 1] == "_")) and (
-            (tag := _DOLLAR_TAG.match(sql, i)) is not None
-        ):
-            close = sql.find(tag.group(0), tag.end())
-            i = n if close == -1 else close + len(tag.group(0))
-            literal(i)
-        else:
-            i += 1
-    if code_from < n:
-        out.append((True, sql[code_from:]))
-    return out
-
-
-def translate_placeholders(sql: str, *, numbered: bool = False) -> str:
-    """``?`` to ``%s`` (or ``$1``, ``$2``... when ``numbered``), and ``??`` to a literal ``?``.
-
-    Only code is read: a ``?`` inside a string, a comment or dollar-quoted text
-    stays as it is. A literal ``%`` becomes ``%%`` for psycopg (not when
-    ``numbered``, which is raw SQL). ``??`` is how a ``?`` operator of ``jsonb``
-    is written.
-    """
-
-    out: list[str] = []
     count = 0
-    for is_code, text in _segments(sql):
-        if not is_code:
-            out.append(text if numbered else text.replace("%", "%%"))
-            continue
-        i, n = 0, len(text)
-        while i < n:
-            char = text[i]
-            if char == "?":
-                if i + 1 < n and text[i + 1] == "?":
-                    out.append("?")
-                    i += 2
-                    continue
-                count += 1
-                out.append(f"${count}" if numbered else "%s")
-            elif char == "%" and not numbered:
-                out.append("%%")
-            else:
-                out.append(char)
-            i += 1
-    return "".join(out)
+
+    def replace(match: "re.Match[str]") -> str:
+        nonlocal count
+        if match.group(1) == "%":
+            return "%"
+        count += 1
+        return f"${count}"
+
+    return _PLACEHOLDER.sub(replace, sql)
 
 
-# SQLite holds any JSON text. Postgres's operators (``->>``, ``json_array_elements``)
+# Postgres's JSON operators (``->>``, ``json_array_elements``)
 # fail on what it cannot decode: ``\u0000`` and a lone surrogate (``"\ud83d"``,
 # an emoji cut in two); and a text column holds no NUL character. An agent's
 # output can carry any of them, and a step must not fail for that, so a JSON
@@ -219,7 +134,7 @@ def _may_be_json(value: Any) -> bool:
 
 
 class Row(tuple):
-    """A result row that reads by column name and by position, as ``sqlite3.Row``."""
+    """A result row that reads by column name and by position."""
 
     _index: dict[str, int]
 
@@ -282,8 +197,7 @@ def connection_options(address: str, busy_timeout_seconds: float, read_only: boo
         # one pooled connection would not outlast it.
         ours.append("-c default_transaction_read_only=on")
     if "lock_timeout" not in given:
-        # 0 would mean "wait forever" on Postgres, and SQLite fails at once:
-        # the least bound is 1 ms.
+        # 0 would mean "wait forever": the least bound is 1 ms.
         ours.append(f"-c lock_timeout={max(1, int(busy_timeout_seconds * 1000))}")
     return " ".join(part for part in (given, *ours) if part)
 
@@ -352,7 +266,7 @@ def close_shared_pools() -> None:
 
 
 class PostgresConnection:
-    """A pooled psycopg connection that answers the calls the store makes of ``sqlite3``.
+    """The store's connection: statements run on pooled psycopg connections.
 
     Connections come from psycopg's pool (ADR-0047 §2), checked when taken, so
     a backend that was killed or restarted is replaced on the next call and
@@ -408,7 +322,7 @@ class PostgresConnection:
         self._held: Any = None
         # Whether the open transaction wrote: only a write rings the doorbell.
         self._wrote = False
-        # ``sqlite3``'s ``set_trace_callback``: told each statement as it runs.
+        # Told each statement as it runs (a test counts queries with it).
         self._trace: Any = None
 
     def _shared_pool(self, pool_class: Any, address: str, busy_timeout_seconds: float) -> Any:
@@ -651,14 +565,13 @@ class PostgresConnection:
     def execute(self, sql: str, params: Sequence[Any] | None = None):
         if params is not None:
             params = self._cleaned(sql, params)
-            sql = translate_placeholders(sql)
         if self._trace is not None:
             self._trace(sql)
         writes = _WRITES.match(sql) is not None
         if params is None and sql.lstrip()[:5].upper() == "BEGIN":
             return self._begin_write(sql)
         if writes and not self.in_transaction:
-            self._begin_write(POSTGRES.begin_write)
+            self._begin_write(BEGIN_WRITE)
         if writes:
             self._wrote = True
         return self._run(sql, params)
@@ -681,7 +594,7 @@ class PostgresConnection:
         """The positions of the parameters the server binds to ``json`` or ``jsonb``.
 
         Asked of the server (a statement prepared and described, then dropped),
-        because only it knows what a ``?`` stands for. Used for the rare text
+        because only it knows what a placeholder stands for. Used for the rare text
         that looks like JSON and holds an escape Postgres refuses.
         """
 
@@ -708,7 +621,7 @@ class PostgresConnection:
             pgconn.exec_(b"SAVEPOINT foreman_describe")
         found: set[int] = set()
         try:
-            prepared = pgconn.prepare(name, translate_placeholders(sql, numbered=True).encode())
+            prepared = pgconn.prepare(name, numbered_placeholders(sql).encode())
             if prepared.status != ExecStatus.COMMAND_OK:
                 # The statement itself is wrong; running it raises the server's own error.
                 if guarded:
@@ -801,16 +714,6 @@ class PostgresConnection:
         else:
             self.rollback()
         return False
-
-
-    # ``row_factory`` is set on a sqlite3 connection; the rows here already read by name.
-    @property
-    def row_factory(self) -> None:
-        return None
-
-    @row_factory.setter
-    def row_factory(self, _value: object) -> None:
-        return None
 
 
 class ChangeListener:

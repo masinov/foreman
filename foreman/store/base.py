@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import sqlite3
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -11,14 +10,10 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence, TypeVar
 
 from ..domain.errors import FencedWriteError, ForemanError
-from .dialect import (
-    MIGRATION_ADVISORY_LOCK,
-    POSTGRES,
-    SQLITE,
-    Dialect,
-    is_database_address,
-    sqlite_clock,
-)
+from . import fragments
+from .addresses import is_database_address
+from .postgres import PostgresConnection, redacted_address
+from .postgres_migrations import POSTGRES_MIGRATIONS
 
 #: Lease resource type for the per-project engine lock. Defined here rather
 #: than imported from ``foreman.engine.lock`` because that module imports the
@@ -45,54 +40,32 @@ class SchemaVersionError(ForemanError):
     """Raised when the database's schema version is not the code's."""
 
 
-def _split_sql_statements(sql: str) -> list[str]:
-    """Split a migration script into individual statements.
-
-    Uses ``sqlite3.complete_statement`` so semicolons inside comments or string
-    literals do not split a statement. Chunks that contain only comments and
-    whitespace are dropped.
-    """
-
-    statements: list[str] = []
-    buffer: list[str] = []
-    for line in sql.splitlines():
-        buffer.append(line)
-        candidate = "\n".join(buffer)
-        if sqlite3.complete_statement(candidate):
-            if _has_sql_content(candidate):
-                statements.append(candidate.strip())
-            buffer = []
-    leftover = "\n".join(buffer)
-    if _has_sql_content(leftover):
-        statements.append(leftover.strip())
-    return statements
+class NotADatabaseAddressError(ForemanError):
+    """Raised when a store is opened on something that is not a ``postgresql://`` address."""
 
 
-def _has_sql_content(chunk: str) -> bool:
-    for line in chunk.splitlines():
-        stripped = line.strip()
-        if stripped and not stripped.startswith("--"):
-            return True
-    return False
+#: The ledger of applied migrations, created before the first one.
+_LEDGER_DDL = """
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version     INTEGER PRIMARY KEY,
+    description TEXT NOT NULL,
+    applied_at  TIMESTAMPTZ NOT NULL
+);
+"""
 
-
-def _is_locked_error(exc: sqlite3.OperationalError) -> bool:
-    message = str(exc).lower()
-    return "database is locked" in message or "database table is locked" in message
-
-
-#: SQLite's ledger table; tests that build an old database by hand run it.
-_SCHEMA_MIGRATIONS_DDL = SQLITE.ledger_ddl
+#: The tables of the database, as rows with a ``name`` column.
+_LIST_TABLES = (
+    "SELECT table_name AS name FROM information_schema.tables "
+    "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
+)
 
 
 #: SQLSTATEs Postgres reports for a lock wait that timed out, a deadlock and a
-#: serialization failure: each is retried as SQLite's "database is locked" is.
+#: serialization failure: a write that meets one is retried.
 _RETRYABLE_SQLSTATES = frozenset({"55P03", "40P01", "40001"})
 
 
 def _is_retryable(exc: Exception) -> bool:
-    if isinstance(exc, sqlite3.OperationalError):
-        return _is_locked_error(exc)
     return getattr(exc, "sqlstate", None) in _RETRYABLE_SQLSTATES
 
 
@@ -127,18 +100,18 @@ def retried_on_lock(method: Callable[..., _T]) -> Callable[..., _T]:
 
 
 class _Connection:
-    """The store's SQLite connection, able to hold one transaction open.
+    """The store's connection, able to hold one transaction open.
 
     Store methods write inside ``with self._connection:``, which commits when
     the block ends. Outside ``StoreBase.atomic`` that is what happens. Inside
     it, those blocks join the open transaction instead: nothing commits until
     ``atomic`` does, and an error anywhere rolls all of it back. Everything
-    else is the ``sqlite3.Connection``.
+    else is the ``PostgresConnection``.
     """
 
     __slots__ = ("_raw", "_atomic")
 
-    def __init__(self, raw: sqlite3.Connection) -> None:
+    def __init__(self, raw: PostgresConnection) -> None:
         object.__setattr__(self, "_raw", raw)
         object.__setattr__(self, "_atomic", False)
 
@@ -148,7 +121,7 @@ class _Connection:
     def __setattr__(self, name: str, value: Any) -> None:
         setattr(self._raw, name, value)
 
-    def __enter__(self) -> sqlite3.Connection:
+    def __enter__(self) -> PostgresConnection:
         if self._atomic:
             return self._raw
         return self._raw.__enter__()
@@ -161,19 +134,11 @@ class _Connection:
 
 
 class StoreBase:
-    """One connection, SQLite or Postgres, with safe writes and schema migrations.
+    """One Postgres connection, with safe writes and schema migrations (ADR-0047 §2)."""
 
-    The connection is the seam of ADR-0047 §2 while both engines run: a
-    ``postgresql://`` address opens Postgres, anything else is a SQLite path.
-    What differs between them is in ``dialect`` and ``postgres``, not in the
-    store's modules.
-    """
-
-    #: The engine's statements; SQLite unless the store was opened on an address.
-    _dialect: Dialect = SQLITE
     #: The Postgres address, kept for the listener's own connection.
     _address: str = ""
-    #: The listener behind ``data_version`` on Postgres, opened when first asked.
+    #: The listener behind ``data_version``, opened when first asked.
     _version_watcher: Any = None
     #: Default wait for a busy database before a write attempt fails.
     DEFAULT_BUSY_TIMEOUT_SECONDS = 30.0
@@ -194,41 +159,25 @@ class StoreBase:
         write_retries: int = DEFAULT_WRITE_RETRIES,
         shared_pool: bool = False,
     ) -> None:
-        # ``shared_pool``: on Postgres, borrow connections from the process's
-        # one pool for this address (the dashboard's, a store for each request)
-        # instead of opening a pool of this store's own.
+        # ``shared_pool``: borrow connections from the process's one pool for
+        # this address (the dashboard's, a store for each request) instead of
+        # opening a pool of this store's own.
         self._task_fences: dict[str, tuple[str, int]] = {}
         self._busy_timeout_seconds = float(busy_timeout_seconds)
         self._write_retries = max(0, int(write_retries))
-        if is_database_address(str(db_path)):
-            from .postgres import PostgresConnection, redacted_address
-
-            self._dialect = POSTGRES
-            self._address = str(db_path).strip()
-            # What is shown never carries the password.
-            self.db_path = redacted_address(str(db_path).strip())
-            self._connection: Any = _Connection(
-                PostgresConnection(
-                    str(db_path).strip(), self._busy_timeout_seconds, shared=shared_pool
-                )
+        if not is_database_address(str(db_path)):
+            raise NotADatabaseAddressError(
+                f"Foreman's database is Postgres, and {str(db_path)!r} is not a postgresql:// address. "
+                "A new install sets its database up with `foreman db setup --container` (or "
+                "`--existing`); an install whose database is a SQLite file (`.foreman.db`) moves it "
+                "with `foreman db migrate-to-postgres`."
             )
-            return
-        self._dialect = SQLITE
-        if str(db_path) == ":memory:":
-            self.db_path = ":memory:"
-        else:
-            path = Path(db_path).expanduser()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            self.db_path = str(path)
-        self._connection = _Connection(
-            sqlite3.connect(self.db_path, timeout=self._busy_timeout_seconds)
+        self._address = str(db_path).strip()
+        # What is shown never carries the password.
+        self.db_path = redacted_address(self._address)
+        self._connection: Any = _Connection(
+            PostgresConnection(self._address, self._busy_timeout_seconds, shared=shared_pool)
         )
-        self._connection.row_factory = sqlite3.Row
-        self._connection.create_function("foreman_clock", 0, sqlite_clock)
-        self._connection.create_function("foreman_clock", 1, sqlite_clock)
-        self._connection.execute("PRAGMA foreign_keys = ON")
-        if self.db_path != ":memory:":
-            self._configure_file_database()
 
     def fence_task(self, project_id: str, task_id: str, fencing_token: int) -> None:
         """Guard every write this store makes for a task by the lease the caller holds.
@@ -250,9 +199,8 @@ class StoreBase:
         """Refuse, with ``FencedWriteError``, a write for a fenced task that its lease no longer covers.
 
         Must run inside a transaction that already holds the writer lock: a
-        write goes through :meth:`_write_immediate` (``BEGIN IMMEDIATE`` on
-        SQLite, ``BEGIN`` and the advisory writer lock on Postgres) before it
-        calls this. A check made before the transaction begins would take its
+        write goes through :meth:`_write_immediate` (``BEGIN`` and the advisory
+        writer lock) before it calls this. A check made before the transaction begins would take its
         ``FOR SHARE`` in autocommit and release it at once. A task this store
         has not fenced is not checked.
         """
@@ -273,19 +221,19 @@ class StoreBase:
         """Lock the writer's lease against a takeover and require it to be live.
 
         The lease must be the task's active one, with this number and an expiry
-        not yet passed on the database's clock. Its row is locked (``FOR SHARE``
-        on Postgres, the writer lock on SQLite) until the write commits, so
+        not yet passed on the database's clock. Its row is locked (``FOR SHARE``)
+        until the write commits, so
         the other engine's expiry of it waits for the commit and the check
         cannot go stale before the write lands. A holder whose lease lapsed,
         taken over or not, is refused.
         """
 
         held = connection.execute(
-            f"""
+            """
             SELECT 1 FROM leases
-            WHERE project_id = ? AND resource_type = 'task' AND resource_id = ?
-              AND status = 'active' AND fencing_token = ?
-              AND expires_at >= {self._dialect.clock_now} {self._dialect.lock_share}
+            WHERE project_id = %s AND resource_type = 'task' AND resource_id = %s
+              AND status = 'active' AND fencing_token = %s
+              AND expires_at >= clock_timestamp() FOR SHARE
             """,
             (project_id, task_id, fencing_token),
         ).fetchall()
@@ -294,7 +242,7 @@ class StoreBase:
         newest = connection.execute(
             """
             SELECT MAX(fencing_token) AS newest FROM leases
-            WHERE project_id = ? AND resource_type = 'task' AND resource_id = ?
+            WHERE project_id = %s AND resource_type = 'task' AND resource_id = %s
             """,
             (project_id, task_id),
         ).fetchone()["newest"]
@@ -310,32 +258,16 @@ class StoreBase:
 
     @property
     def location(self) -> str:
-        """What another connection opens to reach this database: a path, or the full address.
+        """What another connection opens to reach this database: the full address.
 
-        ``db_path`` is for showing: on Postgres it hides the password. A process
+        ``db_path`` is for showing: it hides the password. A process
         started to use the same database (a resident engine, a manager's
         session) is given this.
         """
 
-        return self._address or self.db_path
+        return self._address
 
-    def _configure_file_database(self) -> None:
-        """Configure a file-backed database for multi-process sharing.
-
-        The engine, the dashboard, and the CLI all open the same file. WAL mode
-        lets readers proceed while a writer commits, and ``synchronous=NORMAL``
-        keeps WAL durable across process crashes without an fsync per commit.
-        Failures (read-only media, unsupported filesystems) fall back to the
-        default journal silently; correctness does not depend on WAL.
-        """
-
-        try:
-            self._connection.execute("PRAGMA journal_mode = WAL").fetchone()
-            self._connection.execute("PRAGMA synchronous = NORMAL")
-        except sqlite3.OperationalError:
-            pass
-
-    def _write(self, operation: Callable[[sqlite3.Connection], _T]) -> _T:
+    def _write(self, operation: Callable[[Any], _T]) -> _T:
         """Run one write transaction, retrying when another process holds the lock.
 
         ``operation`` runs inside ``with self._connection`` so it commits on
@@ -351,11 +283,11 @@ class StoreBase:
 
         return _retry_when_locked(transaction, self._write_retries)
 
-    def _write_immediate(self, operation: Callable[[sqlite3.Connection], _T]) -> _T:
-        """Run a read-modify-write operation under an immediate SQLite write lock.
+    def _write_immediate(self, operation: Callable[[Any], _T]) -> _T:
+        """Run a read-modify-write operation holding the writers' lock.
 
         Joins an enclosing :meth:`atomic` block; otherwise opens a single
-        ``BEGIN IMMEDIATE`` transaction so reads inside ``operation`` cannot
+        write transaction so reads inside ``operation`` cannot
         be interleaved with another writer before the update commits.
         """
 
@@ -372,8 +304,8 @@ class StoreBase:
     def atomic(self, *, commit: bool = True) -> Iterator[None]:
         """Hold one write transaction open across several store calls.
 
-        Every store write inside the block joins one ``BEGIN IMMEDIATE``
-        transaction, so the block commits whole or not at all. An exception
+        Every store write inside the block joins one write
+        transaction (the writers' lock held to its end), so the block commits whole or not at all. An exception
         rolls it back and propagates. With ``commit=False`` it is always
         rolled back: a dry run that sees its own writes and leaves nothing.
         Blocks do not nest.
@@ -385,7 +317,7 @@ class StoreBase:
         if connection.in_transaction:
             connection.commit()
         _retry_when_locked(
-            lambda: connection.execute(self._dialect.begin_write), self._write_retries
+            lambda: connection.execute(fragments.BEGIN_WRITE), self._write_retries
         )
         object.__setattr__(connection, "_atomic", True)
         try:
@@ -417,17 +349,14 @@ class StoreBase:
     def watch_changes(self) -> Any:
         """A watcher a stream or a loop waits on: ``wait(timeout)`` is True when it should read.
 
-        On SQLite it watches ``data_version``; on Postgres it listens, on its
-        own direct connection, for the doorbell every committed write rings,
-        and says "read" now and then without one (``changes.py``). Close it
-        when done.
+        It listens, on its own direct connection, for the doorbell every
+        committed write rings, and says "read" now and then without one
+        (``changes.py``). Close it when done.
         """
 
-        from .changes import PostgresChangeWatcher, SqliteChangeWatcher
+        from .changes import PostgresChangeWatcher
 
-        if self._dialect is POSTGRES:
-            return PostgresChangeWatcher(self._address)
-        return SqliteChangeWatcher(self.db_path, self.data_version)
+        return PostgresChangeWatcher(self._address)
 
     def close(self) -> None:
         """Close the underlying connection, and the listener if one was opened."""
@@ -464,23 +393,20 @@ class StoreBase:
         self._check_collation()
         self._refuse_newer_schema()
         with self._connection:
-            self._connection.executescript(self._dialect.ledger_ddl)
+            self._connection.executescript(_LEDGER_DDL)
         applied = self.migrate()
         self._backfill_task_keys()
         return applied
 
     def _check_collation(self) -> None:
-        """Refuse a Postgres database that does not sort and fold text by bytes.
+        """Refuse a database that does not sort and fold text by bytes.
 
-        SQLite orders text by bytes and folds case for ASCII only. The store's
-        queries, ties broken by ``id`` and ``ILIKE`` rest on that, and a locale
-        (``en_US.UTF-8``) orders and folds differently. A database's collation
-        is fixed when it is created, so a wrong one is refused, with the
-        statement that makes a right one. SQLite has nothing to check.
+        The store's queries, ties broken by ``id`` and ``ILIKE`` rest on byte
+        order and ASCII case folding, and a locale (``en_US.UTF-8``) orders and
+        folds differently. A database's collation is fixed when it is created,
+        so a wrong one is refused, with the statement that makes a right one.
         """
 
-        if self._dialect is SQLITE:
-            return
         row = self._connection.execute(
             "SELECT datcollate, datctype FROM pg_database WHERE datname = current_database()"
         ).fetchone()
@@ -495,9 +421,9 @@ class StoreBase:
         )
 
     def _is_new_database(self) -> bool:
-        """True for a file with no tables of any kind, or only an empty ledger."""
+        """True for a database with no tables of any kind, or only an empty ledger."""
 
-        rows = self._connection.execute(self._dialect.list_tables).fetchall()
+        rows = self._connection.execute(_LIST_TABLES).fetchall()
         names = {row["name"] for row in rows}
         if not names:
             return True
@@ -510,18 +436,18 @@ class StoreBase:
             self.check_schema()
 
     def _table_names(self) -> set[str]:
-        rows = self._connection.execute(self._dialect.list_tables).fetchall()
+        rows = self._connection.execute(_LIST_TABLES).fetchall()
         return {row["name"] for row in rows}
 
     def latest_schema_version(self) -> int:
-        """The newest schema version this Foreman has a migration for, on this engine."""
+        """The newest schema version this Foreman has a migration for."""
 
-        return max((v for v, _, _ in self._dialect.migrations), default=0)
+        return max((v for v, _, _ in POSTGRES_MIGRATIONS), default=0)
 
     def migration_descriptions(self) -> dict[int, str]:
-        """What each migration of this engine does, by version."""
+        """What each migration does, by version."""
 
-        return {v: description for v, description, _ in self._dialect.migrations}
+        return {v: description for v, description, _ in POSTGRES_MIGRATIONS}
 
     def schema_version(self) -> int:
         """Return the highest migration version applied to this database, or 0."""
@@ -561,24 +487,18 @@ class StoreBase:
     def data_version(self) -> int:
         """A number that changes when something has been committed to the database.
 
-        On SQLite it is ``PRAGMA data_version``: it changes whenever *another*
-        connection commits. On Postgres it moves when a notice of a committed
-        write has reached this store's listener (any connection's, this one's
-        too). A reader holding its own connection (a stream or watch loop) can
-        poll this cheaply and skip its expensive query when nothing has changed
-        since the last tick.
+        It moves when a notice of a committed write has reached this store's
+        listener (any connection's, this one's too), when the listener has
+        reconnected, and at the slow poll otherwise. A reader holding its own
+        connection (a stream or watch loop) can poll this cheaply and skip its
+        expensive query when nothing has changed since the last tick.
         """
 
-        if self._dialect is not SQLITE:
-            if self._version_watcher is None:
-                from .changes import PostgresChangeWatcher
+        if self._version_watcher is None:
+            from .changes import PostgresChangeWatcher
 
-                self._version_watcher = PostgresChangeWatcher(self._address)
-            return self._version_watcher.version()
-        row = self._connection.execute("PRAGMA data_version").fetchone()
-        if row is None:
-            return 0
-        return int(row[0])
+            self._version_watcher = PostgresChangeWatcher(self._address)
+        return self._version_watcher.version()
 
     def migrate(
         self,
@@ -587,70 +507,52 @@ class StoreBase:
         """Apply all unapplied migrations in version order.
 
         Each migration's statements and its ledger row are applied inside one
-        ``BEGIN IMMEDIATE`` transaction: a failure rolls the whole migration
-        back and raises ``MigrationError``. The ledger is re-checked inside
-        the transaction so two processes migrating concurrently cannot apply
-        the same version twice.
+        transaction: a failure rolls the whole migration back and raises
+        ``MigrationError``. The ledger is re-checked inside the transaction,
+        under the migration lock, so two processes migrating concurrently
+        cannot apply the same version twice.
 
         Returns the list of version numbers that were applied in this call.
         Calling migrate() on an up-to-date database is a no-op that returns an
         empty list.
         """
 
-        entries = sorted(
-            self._dialect.migrations if migrations is None else migrations, key=lambda m: m[0]
-        )
+        entries = sorted(POSTGRES_MIGRATIONS if migrations is None else migrations, key=lambda m: m[0])
         current = self.schema_version()
         applied: list[int] = []
         now = datetime.now(timezone.utc).isoformat()
         connection = self._connection
 
-        for version, description, sql in entries:
+        for version, description, script in entries:
             if version <= current:
                 continue
             if connection.in_transaction:
                 connection.commit()
-            code = self._dialect.python_migrations.get(version) if migrations is None else None
-            if code is not None:
-                # Cannot be changed inside a transaction. Off, so a table the
-                # step rebuilds does not cascade to the tables that refer to it.
-                connection.execute("PRAGMA foreign_keys = OFF")
-            try:
-                if self._apply_migration(version, description, sql, code, now):
-                    applied.append(version)
-            finally:
-                if code is not None:
-                    connection.execute("PRAGMA foreign_keys = ON")
+            if self._apply_migration(version, description, script, now):
+                applied.append(version)
 
         return applied
 
-    def _apply_migration(self, version, description, sql, code, now) -> bool:
+    def _apply_migration(self, version, description, script, now) -> bool:
         """Apply one migration in its own transaction; False if already applied."""
 
         connection = self._connection
-        connection.execute(self._dialect.begin_write)
+        connection.execute(fragments.BEGIN_WRITE)
         try:
-            if self._dialect is POSTGRES:
-                # Held to the end of the transaction: one process migrates at a time.
-                connection.execute("SELECT pg_advisory_xact_lock(?)", (MIGRATION_ADVISORY_LOCK,))
+            # Held to the end of the transaction: one process migrates at a time.
+            connection.execute("SELECT pg_advisory_xact_lock(%s)", (fragments.MIGRATION_ADVISORY_LOCK,))
             already = connection.execute(
-                "SELECT 1 FROM schema_migrations WHERE version = ?",
+                "SELECT 1 FROM schema_migrations WHERE version = %s",
                 (version,),
             ).fetchone()
             if already is not None:
                 connection.rollback()
                 return False
-            if self._dialect is POSTGRES:
-                # The whole script in one batch: a function body holds semicolons.
-                connection.execute(sql)
-            else:
-                for statement in _split_sql_statements(sql):
-                    connection.execute(statement)
-            if code is not None:
-                code(connection)
+            # The whole script in one batch: a function body holds semicolons.
+            connection.execute(script)
             connection.execute(
                 "INSERT INTO schema_migrations (version, description, applied_at)"
-                " VALUES (?, ?, ?)",
+                " VALUES (%s, %s, %s)",
                 (version, description, now),
             )
             connection.commit()

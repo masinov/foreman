@@ -40,9 +40,8 @@ DB_ENV = DATABASE_ENV
 
 DB_OPTION_NOTE = (
     f"Defaults to ${DATABASE_URL_ENV} (a postgresql:// address), else ${DB_ENV}, "
-    "else the database `foreman db setup` configured, "
-    f"else repo-local `{DEFAULT_DB_FILENAME}` discovery; "
-    "pass `--db PATH` (or a postgresql:// address) to override."
+    "else the database `foreman db setup` configured; "
+    "pass `--db` a postgresql:// address to override."
 )
 
 
@@ -90,7 +89,7 @@ def add_db_option(
     parser: argparse.ArgumentParser,
     *,
     required: bool = False,
-    help_text: str = f"Path to the SQLite store. {DB_OPTION_NOTE}",
+    help_text: str = f"The database. {DB_OPTION_NOTE}",
 ) -> None:
     parser.add_argument(
         "--db",
@@ -187,7 +186,12 @@ def resolve_db_path(
     *,
     repo_path: str | Path | None = None,
 ) -> Path | str:
-    """The database to open: a SQLite file's path, or a ``postgresql://`` address."""
+    """The database to open: a ``postgresql://`` address.
+
+    Where nothing names one, the path of a repository's old SQLite file comes
+    back, and the store refuses it with what to run (``foreman db setup``, or
+    ``foreman db migrate-to-postgres`` for an install that has such a file).
+    """
 
     if explicit_db:
         return database_location(explicit_db)
@@ -219,16 +223,9 @@ def resolve_db_path(
     if discovered_db is not None:
         return discovered_db
 
-    repo_root = discover_repo_root()
-    if repo_root is not None:
-        raise CliResolutionError(
-            f"No repo-local Foreman database found at {repo_root / DEFAULT_DB_FILENAME}. "
-            "Run `foreman init <repo_path> --name <name> --spec <path>` or pass `--db PATH`."
-        )
-
     raise CliResolutionError(
-        "Could not discover a Foreman repository from the current directory. "
-        "Run the command from a Foreman repo or pass `--db PATH`."
+        "No database is set up for Foreman. Run `foreman db setup --container` (Foreman's own "
+        "Postgres) or `foreman db setup --existing`, or pass `--db` a postgresql:// address."
     )
 
 

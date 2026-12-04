@@ -31,7 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--db",
-        help="Optional SQLite store path to pass through to the dashboard backend.",
+        help="Optional database address to pass through to the dashboard backend.",
     )
     parser.add_argument(
         "--backend-host",

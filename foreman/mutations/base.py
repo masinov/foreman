@@ -249,7 +249,7 @@ class MutationBase:
             try:
                 yield
             except BaseException:
-                # SQLite may have rolled the whole transaction back already;
+                # The database may have rolled the whole transaction back already;
                 # there is then no savepoint to undo, and the real error must
                 # not be hidden by "no such savepoint".
                 if connection.in_transaction:

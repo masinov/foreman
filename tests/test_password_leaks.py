@@ -277,7 +277,7 @@ def test_a_manager_session_is_given_its_own_login_and_it_ends_with_the_session(
     # The role is gone when the session is.
     with ForemanStore(served_address) as store:
         left = store._connection.execute(
-            "SELECT count(*) FROM pg_roles WHERE rolname = ?",
+            "SELECT count(*) FROM pg_roles WHERE rolname = %s",
             (urlsplit(seen["env"]["FOREMAN_DB"]).username,),
         ).fetchone()[0]
     assert left == 0

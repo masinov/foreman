@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import pytest
-from sqlite_reasons import CATALOG, OLD_SCHEMA
 import tempfile
 import unittest
 
@@ -680,67 +678,6 @@ class ListLeasesTests(unittest.TestCase):
         self.assertEqual(len(active), 0)
         released = store.list_leases(status="released")
         self.assertEqual(len(released), 1)
-
-
-class MigrationTests(unittest.TestCase):
-    """Migration: existing DB without data loss."""
-
-    @pytest.mark.sqlite_only(CATALOG)
-    def test_fresh_db_creates_leases_table(self) -> None:
-        temp_dir = tempfile.TemporaryDirectory()
-        self.addCleanup(temp_dir.cleanup)
-        db_path = Path(temp_dir.name) / "foreman.db"
-        store = ForemanStore(db_path)
-        store.initialize()
-        # Leases table should exist.
-        rows = store._connection.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='leases'"
-        ).fetchall()
-        self.assertEqual(len(rows), 1)
-        # Indexes should also exist.
-        for idx in ["idx_leases_project_resource", "idx_leases_holder", "idx_leases_expires"]:
-            row = store._connection.execute(
-                f"SELECT name FROM sqlite_master WHERE type='index' AND name='{idx}'"
-            ).fetchone()
-            self.assertIsNotNone(row, f"Index {idx} not found")
-        unique_row = store._connection.execute(
-            """
-            SELECT sql FROM sqlite_master
-            WHERE type='index' AND name='idx_leases_active_resource_unique'
-            """
-        ).fetchone()
-        self.assertIsNotNone(unique_row)
-        self.assertIn("CREATE UNIQUE INDEX", unique_row["sql"])
-
-    @pytest.mark.sqlite_only(OLD_SCHEMA)
-    def test_leases_migration_upgrades_existing_db(self) -> None:
-        # Simulate a pre-migration-6 database with data.
-        temp_dir = tempfile.TemporaryDirectory()
-        self.addCleanup(temp_dir.cleanup)
-        db_path = Path(temp_dir.name) / "foreman.db"
-
-        # Create store and initialize up to version 5.
-        store = ForemanStore(db_path)
-        store.initialize()
-        # Override schema version to simulate pre-6 state. Later migrations must
-        # also be removed because schema_version() reports MAX(version).
-        store._connection.execute("DELETE FROM schema_migrations WHERE version >= 6")
-
-        # Verify migration 6 is not yet applied.
-        version = store.schema_version()
-        self.assertLess(version, 6)
-
-        # Re-initialize — should apply migration 6.
-        store2 = ForemanStore(db_path)
-        store2.initialize()
-        version2 = store2.schema_version()
-        self.assertGreaterEqual(version2, 6)
-
-        # Leases table should now exist.
-        rows = store2._connection.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='leases'"
-        ).fetchall()
-        self.assertEqual(len(rows), 1)
 
 
 class TaskLeaseHeartbeatTests(unittest.TestCase):

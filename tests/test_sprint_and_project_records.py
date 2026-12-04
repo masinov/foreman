@@ -3,23 +3,18 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import pytest
-from sqlite_reasons import OLD_SCHEMA
-import json
 from pathlib import Path
 import tempfile
 import unittest
 
 from foreman.store import INTEGRITY_ERRORS
 
-from foreman.domain.models import Project, Run, Sprint, Task, sprint_ready_to_finish
+from foreman.domain.models import Project, Sprint, Task, sprint_ready_to_finish
 from foreman.engine.sprints import SprintFlow
 from foreman.history.records import RunRecords
 from foreman.notifications.delivery import NotificationDispatcher
 from foreman.services.sprints import SprintService
 from foreman.store import ForemanStore
-from foreman.store.base import _SCHEMA_MIGRATIONS_DDL
-from foreman.store.migrations import MIGRATIONS
 
 
 def now() -> datetime:
@@ -123,7 +118,7 @@ class SprintRecordsTests(RecordsTestCase):
         with self.assertRaises(INTEGRITY_ERRORS):
             connection.execute(
                 "INSERT INTO events (id, run_id, task_id, sprint_id, project_id, event_type, timestamp)"
-                " VALUES ('e1', ?, 't1', ?, 'p', 'x', '2026-01-01T00:00:00Z')",
+                " VALUES ('e1', %s, 't1', %s, 'p', 'x', '2026-01-01T00:00:00Z')",
                 (run.id, sprint.id),
             )
         # A refused statement ends the transaction on Postgres.
@@ -189,113 +184,6 @@ class ProjectRecordsTests(RecordsTestCase):
         assert kept is not None
         self.assertEqual((kept.run_id, kept.task_id, kept.sprint_id), (None, None, None))
         self.assertEqual([e.id for e in self.store.list_events(project_id="p")], [event.id])
-
-
-class MovingOldRecordsTests(unittest.TestCase):
-    """Migration 29 moves what was pinned to a task through a made-up run."""
-
-    def setUp(self) -> None:
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        db_path = Path(temp.name) / "foreman.db"
-        store = ForemanStore(db_path)
-        store._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
-        store.migrate([m for m in MIGRATIONS if m[0] <= 28])
-        store.save_project(Project(id="p", name="P", repo_path=temp.name, workflow_id="development"))
-        store.save_sprint(Sprint(id="s", project_id="p", title="S", status="active"))
-        store.save_sprint(Sprint(id="s2", project_id="p", title="S2", status="planned", order_index=1))
-        for task in (
-            Task(id="t1", sprint_id="s", project_id="p", title="T1", status="done"),
-            Task(id="t2", sprint_id="s2", project_id="p", title="T2", status="in_progress"),
-        ):
-            # Raw, as the runs below: the store writes the current tasks
-            # columns, and this database is at migration 28.
-            store._connection.execute(
-                "INSERT INTO tasks (id, sprint_id, project_id, title, task_key, status,"
-                " task_type, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (task.id, task.sprint_id, task.project_id, task.title, task.id,
-                 task.status, task.task_type, task.created_by, task.created_at),
-            )
-
-        def save_run(run: Run) -> None:
-            # Raw: the store writes the current runs columns, and this database
-            # is at migration 28, before migration 29 moves these records.
-            store._connection.execute(
-                "INSERT INTO runs (id, task_id, project_id, role_id, workflow_step,"
-                " agent_backend, status, outcome, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (run.id, run.task_id, run.project_id, run.role_id, run.workflow_step,
-                 run.agent_backend, run.status, run.outcome, run.created_at),
-            )
-
-        def made_up(run_id: str, task_id: str, step: str = "orchestrator") -> None:
-            save_run(Run(
-                id=run_id, task_id=task_id, project_id="p", role_id="_builtin:orchestrator",
-                workflow_step=step, agent_backend="orchestrator", status="completed",
-                outcome="success", created_at="2026-11-01T00:00:00+00:00",
-            ))
-
-        def event(event_id: str, run_id: str, task_id: str, event_type: str, payload: dict) -> None:
-            store._connection.execute(
-                "INSERT INTO events (id, run_id, task_id, project_id, event_type, role_id, timestamp, payload_json)"
-                " VALUES (?, ?, ?, 'p', ?, '_builtin:orchestrator', '2026-11-01T00:00:00+00:00', ?)",
-                (event_id, run_id, task_id, event_type, json.dumps(payload)),
-            )
-
-        # The sprint's records, pinned to its first task, and one of another
-        # sprint pinned to a task of this one.
-        made_up("r-ready", "t1")
-        event("e-ready", "r-ready", "t1", "engine.sprint_ready", {"sprint_id": "s"})
-        made_up("r-turn", "t1")
-        event("e-turn", "r-turn", "t1", "engine.attention_needed", {"trigger": "sprint_resolved", "task_id": None})
-        made_up("r-check", "t1")
-        event("e-check", "r-check", "t1", "engine.checkpoint", {"sprint_id": "s2"})
-        event("e-push", "r-check", "t1", "engine.push", {"ref": "tag"})
-        # A command naming no task, pinned at the step of the task at hand,
-        # beside one naming its task.
-        made_up("r-cmd", "t2", step="develop")
-        event("e-cmd", "r-cmd", "t2", "engine.command_applied", {"command": "shutdown", "task_id": None})
-        made_up("r-own", "t2", step="develop")
-        event("e-own", "r-own", "t2", "engine.command_applied", {"command": "stop_task", "task_id": "t2"})
-        # A real run's event that happens to share a type stays.
-        save_run(Run(
-            id="r-merge", task_id="t1", project_id="p", role_id="_builtin:merge",
-            workflow_step="merge", agent_backend="builtin", status="completed",
-            outcome="success", created_at="2026-11-01T00:00:00+00:00",
-        ))
-        event("e-merge-push", "r-merge", "t1", "engine.push", {"ref": "main"})
-        store._connection.commit()
-        store.close()
-        self.store = ForemanStore(db_path)
-        self.addCleanup(self.store.close)
-        self.assertEqual(self.store.upgrade()[0], 29)
-
-    def owner(self, event_id: str) -> tuple[str | None, str | None, str | None]:
-        event = self.store.get_event(event_id)
-        assert event is not None
-        return (event.run_id, event.task_id, event.sprint_id)
-
-    @pytest.mark.sqlite_only(OLD_SCHEMA)
-    def test_sprint_records_go_to_their_sprint(self) -> None:
-        self.assertEqual(self.owner("e-ready"), (None, None, "s"))
-        # A sprint_resolved turn names no sprint: the sprint of its task, now named.
-        self.assertEqual(self.owner("e-turn"), (None, None, "s"))
-        turn = self.store.get_event("e-turn")
-        assert turn is not None
-        self.assertEqual(turn.payload["sprint_id"], "s")
-        # A checkpoint and its push go to the checkpoint's sprint.
-        self.assertEqual(self.owner("e-check"), (None, None, "s2"))
-        self.assertEqual(self.owner("e-push"), (None, None, "s2"))
-
-    @pytest.mark.sqlite_only(OLD_SCHEMA)
-    def test_project_records_lose_their_run_and_task(self) -> None:
-        self.assertEqual(self.owner("e-cmd"), (None, None, None))
-        self.assertEqual(self.owner("e-own"), ("r-own", "t2", None))
-        self.assertEqual(self.owner("e-merge-push"), ("r-merge", "t1", None))
-
-    @pytest.mark.sqlite_only(OLD_SCHEMA)
-    def test_made_up_runs_left_empty_are_deleted(self) -> None:
-        runs = {run.id for run in self.store.list_runs(project_id="p")}
-        self.assertEqual(runs, {"r-own", "r-merge"})
 
 
 if __name__ == "__main__":

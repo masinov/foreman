@@ -306,7 +306,7 @@ def test_the_dashboards_stores_share_one_pool_and_leak_no_threads(address: str) 
 def _backends(postgres_server, address: str) -> int:
     name = urlsplit(address).path.lstrip("/")
     return postgres_server._admin._connection.execute(
-        "SELECT count(*) FROM pg_stat_activity WHERE datname = ?", (name,)
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = %s", (name,)
     ).fetchone()[0]
 
 

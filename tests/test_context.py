@@ -123,7 +123,7 @@ class ContextProjectionTests(unittest.TestCase):
             "- Resolve projection ambiguity (task-3): Need schema clarification.",
             projection.status_markdown,
         )
-        self.assertIn("- Not yet persisted in SQLite.", projection.status_markdown)
+        self.assertIn("- Not yet persisted in the database.", projection.status_markdown)
 
     def test_write_project_context_writes_files_to_the_configured_runtime_directory(self) -> None:
         repo_path, db_path = self.create_workspace()

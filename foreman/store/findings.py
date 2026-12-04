@@ -9,10 +9,10 @@ every merge each had, from ``task_merges``) and hands them to ``foreman.domain.f
 from __future__ import annotations
 
 import json
-import sqlite3
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from . import fragments
 from ..domain.escapes import EscapeFacts, collection_state
 from ..domain.findings import (
     Finding,
@@ -90,7 +90,7 @@ _MUTABLE_COLUMNS = (
 )
 
 
-def _row_to_finding(row: sqlite3.Row) -> Finding:
+def _row_to_finding(row: Any) -> Finding:
     return Finding(**{column: row[column] for column in _FINDING_COLUMNS})
 
 
@@ -114,7 +114,7 @@ _MERGE_ORDER = "mev.seq NULLS FIRST, m.merged_at, m.event_id"
 
 def _linked_tasks(store: StoreBase) -> str:
     return f"""
-    FROM {store._dialect.json_pairs("?")} AS j
+    FROM {fragments.json_pairs("%s")} AS j
     JOIN tasks t ON t.project_id = j.first AND t.task_key = j.second
 """
 
@@ -131,14 +131,14 @@ class FindingStore(StoreBase):
         person's decision or correction changes are written.
         """
 
-        def _write(connection: sqlite3.Connection) -> str:
+        def _write(connection: Any) -> str:
             exists = connection.execute(
-                "SELECT finding_key FROM findings WHERE id = ?", (finding.id,)
+                "SELECT finding_key FROM findings WHERE id = %s", (finding.id,)
             ).fetchone()
             if exists is not None:
-                assignments = ", ".join(f"{column} = ?" for column in _MUTABLE_COLUMNS)
+                assignments = ", ".join(f"{column} = %s" for column in _MUTABLE_COLUMNS)
                 connection.execute(
-                    f"UPDATE findings SET {assignments} WHERE id = ?",
+                    f"UPDATE findings SET {assignments} WHERE id = %s",
                     (*(getattr(finding, column) for column in _MUTABLE_COLUMNS), finding.id),
                 )
                 return str(exists["finding_key"])
@@ -147,7 +147,7 @@ class FindingStore(StoreBase):
             values["finding_key"] = key
             connection.execute(
                 f"INSERT INTO findings ({', '.join(_FINDING_COLUMNS)}) "
-                f"VALUES ({', '.join('?' for _ in _FINDING_COLUMNS)})",
+                f"VALUES ({', '.join('%s' for _ in _FINDING_COLUMNS)})",
                 tuple(values[column] for column in _FINDING_COLUMNS),
             )
             return key
@@ -165,17 +165,17 @@ class FindingStore(StoreBase):
         prefix = self._ensure_project_key_prefix(project_id)  # type: ignore[attr-defined]
         while True:
             self._connection.execute(
-                "UPDATE projects SET finding_key_seq = finding_key_seq + 1 WHERE id = ?",
+                "UPDATE projects SET finding_key_seq = finding_key_seq + 1 WHERE id = %s",
                 (project_id,),
             )
             row = self._connection.execute(
-                "SELECT finding_key_seq FROM projects WHERE id = ?", (project_id,)
+                "SELECT finding_key_seq FROM projects WHERE id = %s", (project_id,)
             ).fetchone()
             if row is None:
                 raise ValueError(f"Project not found: {project_id}")
             candidate = f"{prefix}-F{int(row['finding_key_seq'])}"
             taken = self._connection.execute(
-                "SELECT 1 FROM findings WHERE project_id = ? AND finding_key = ? LIMIT 1",
+                "SELECT 1 FROM findings WHERE project_id = %s AND finding_key = %s LIMIT 1",
                 (project_id, candidate),
             ).fetchone()
             if taken is None:
@@ -183,17 +183,17 @@ class FindingStore(StoreBase):
 
     def get_finding(self, finding_id: str) -> Finding | None:
         row = self._connection.execute(
-            "SELECT * FROM findings WHERE id = ?", (finding_id,)
+            "SELECT * FROM findings WHERE id = %s", (finding_id,)
         ).fetchone()
         return _row_to_finding(row) if row is not None else None
 
     def find_findings_by_key(self, key: str, *, project_id: str | None = None) -> list[Finding]:
         """The findings carrying ``key`` (``FOR-F12``), one per project; case is ignored."""
 
-        sql = "SELECT * FROM findings WHERE lower(finding_key) = lower(?)"
+        sql = "SELECT * FROM findings WHERE lower(finding_key) = lower(%s)"
         params: list[Any] = [key.strip()]
         if project_id is not None:
-            sql += " AND project_id = ?"
+            sql += " AND project_id = %s"
             params.append(project_id)
         sql += " ORDER BY project_id, id"
         return [_row_to_finding(row) for row in self._connection.execute(sql, params).fetchall()]
@@ -202,7 +202,7 @@ class FindingStore(StoreBase):
         """Every finding of a project, newest first."""
 
         rows = self._connection.execute(
-            "SELECT * FROM findings WHERE project_id = ? ORDER BY created_at DESC, length(finding_key) DESC, finding_key DESC",
+            "SELECT * FROM findings WHERE project_id = %s ORDER BY created_at DESC, length(finding_key) DESC, finding_key DESC",
             (project_id,),
         ).fetchall()
         return [_row_to_finding(row) for row in rows]
@@ -214,7 +214,7 @@ class FindingStore(StoreBase):
         if not ids:
             return []
         rows = self._connection.execute(
-            f"SELECT * FROM findings WHERE project_id IN {self._dialect.json_values('?')} "
+            f"SELECT * FROM findings WHERE project_id IN {fragments.json_values('%s')} "
             "ORDER BY created_at DESC, length(finding_key) DESC, finding_key DESC",
             (_ids_json(ids),),
         ).fetchall()
@@ -222,7 +222,7 @@ class FindingStore(StoreBase):
 
     def findings_by_ids(self, ids: Iterable[str]) -> dict[str, Finding]:
         rows = self._connection.execute(
-            f"SELECT * FROM findings WHERE id IN {self._dialect.json_values('?')}",
+            f"SELECT * FROM findings WHERE id IN {fragments.json_values('%s')}",
             (_ids_json(ids),),
         ).fetchall()
         return {row["id"]: _row_to_finding(row) for row in rows}
@@ -231,7 +231,7 @@ class FindingStore(StoreBase):
         """The project's findings an exact repeat of ``match_key`` matches, newest first."""
 
         rows = self._connection.execute(
-            "SELECT * FROM findings WHERE project_id = ? AND match_key = ? "
+            "SELECT * FROM findings WHERE project_id = %s AND match_key = %s "
             "ORDER BY created_at DESC, length(finding_key) DESC, finding_key DESC",
             (project_id, match_key),
         ).fetchall()
@@ -241,7 +241,7 @@ class FindingStore(StoreBase):
         """The findings marked as duplicates of this one."""
 
         rows = self._connection.execute(
-            "SELECT * FROM findings WHERE duplicate_of = ? ORDER BY created_at, length(finding_key), finding_key",
+            "SELECT * FROM findings WHERE duplicate_of = %s ORDER BY created_at, length(finding_key), finding_key",
             (finding_id,),
         ).fetchall()
         return [_row_to_finding(row) for row in rows]
@@ -250,7 +250,7 @@ class FindingStore(StoreBase):
         """The findings accepted into each task, by ``(project_id, task_key)``, oldest first."""
 
         rows = self._connection.execute(
-            f"SELECT f.* FROM findings f JOIN {self._dialect.json_pairs('?')} AS j "
+            f"SELECT f.* FROM findings f JOIN {fragments.json_pairs('%s')} AS j "
             "ON f.project_id = j.first AND f.task_key = j.second "
             "WHERE f.decision = 'accepted' "
             "ORDER BY f.created_at, length(f.finding_key), f.finding_key",
@@ -267,7 +267,7 @@ class FindingStore(StoreBase):
         """Findings reported while each task ran, by ``(project_id, found_task_key)``."""
 
         rows = self._connection.execute(
-            f"SELECT f.* FROM findings f JOIN {self._dialect.json_pairs('?')} AS j "
+            f"SELECT f.* FROM findings f JOIN {fragments.json_pairs('%s')} AS j "
             "ON f.project_id = j.first AND f.found_task_key = j.second "
             "ORDER BY f.created_at DESC, length(f.finding_key) DESC, f.finding_key DESC",
             (_links_json(links),),
@@ -291,7 +291,7 @@ class FindingStore(StoreBase):
             for merge in self._connection.execute(
                 f"""
                 SELECT m.project_id, m.task_key, m.merged_at
-                FROM task_merges m JOIN {self._dialect.json_pairs('?')} AS j
+                FROM task_merges m JOIN {fragments.json_pairs('%s')} AS j
                   ON m.project_id = j.first AND m.task_key = j.second
                 {_MERGE_EVENT}
                 ORDER BY {_MERGE_ORDER}
@@ -318,7 +318,7 @@ class FindingStore(StoreBase):
 
         rows = self._connection.execute(
             "SELECT m.* FROM task_merges m "
-            f"{_MERGE_EVENT} WHERE m.project_id = ? AND m.task_key = ? "
+            f"{_MERGE_EVENT} WHERE m.project_id = %s AND m.task_key = %s "
             f"ORDER BY {_MERGE_ORDER}",
             (project_id, task_key),
         ).fetchall()
@@ -340,7 +340,7 @@ class FindingStore(StoreBase):
         """The project's findings that name the task that let them in, newest first."""
 
         rows = self._connection.execute(
-            "SELECT * FROM findings WHERE project_id = ? AND introduced_by IS NOT NULL "
+            "SELECT * FROM findings WHERE project_id = %s AND introduced_by IS NOT NULL "
             "ORDER BY created_at DESC, length(finding_key) DESC, finding_key DESC",
             (project_id,),
         ).fetchall()
@@ -351,7 +351,7 @@ class FindingStore(StoreBase):
 
         return (
             self._connection.execute(
-                "SELECT 1 FROM task_merges WHERE project_id = ? AND task_key = ? LIMIT 1",
+                "SELECT 1 FROM task_merges WHERE project_id = %s AND task_key = %s LIMIT 1",
                 (project_id, task_key),
             ).fetchone()
             is not None
@@ -374,7 +374,7 @@ class FindingStore(StoreBase):
         for row in self._connection.execute(
             f"""
             SELECT m.project_id, m.task_key, m.merged_at
-            FROM task_merges m JOIN {self._dialect.json_pairs('?')} AS j
+            FROM task_merges m JOIN {fragments.json_pairs('%s')} AS j
               ON m.project_id = j.first AND m.task_key = j.second
             {_MERGE_EVENT}
             ORDER BY {_MERGE_ORDER}
@@ -389,7 +389,7 @@ class FindingStore(StoreBase):
             (row["project_id"], row["task_key"]): collection_state(_row_to_collection(row))
             for row in self._connection.execute(
                 f"""
-                SELECT c.* FROM review_collections c JOIN {self._dialect.json_pairs('?')} AS j
+                SELECT c.* FROM review_collections c JOIN {fragments.json_pairs('%s')} AS j
                   ON c.project_id = j.first AND c.task_key = j.second
                 """,
                 (links,),
@@ -405,7 +405,7 @@ class FindingStore(StoreBase):
             SELECT id, duplicate_of, source, found_task_key
             FROM findings
             WHERE decision = 'duplicate'
-              AND duplicate_of IN {self._dialect.json_values('?')}
+              AND duplicate_of IN {fragments.json_values('%s')}
             """,
             (_ids_json(named_ids | canon_ids),),
         ).fetchall():
@@ -421,21 +421,20 @@ class FindingStore(StoreBase):
                 f"""
                 SELECT id, source, found_task_key
                 FROM findings
-                WHERE id IN {self._dialect.json_values('?')}
+                WHERE id IN {fragments.json_values('%s')}
                 """,
                 (_ids_json(canon_ids),),
             ).fetchall():
                 if row["source"] == "review" and row["found_task_key"]:
                     review_hits.setdefault(row["id"], set()).add(row["found_task_key"])
         all_ids = named_ids | canon_ids | dup_ids
-        dialect = self._dialect
         for row in self._connection.execute(
             f"""
-            SELECT finding_id, {dialect.json_text('payload_json', 'found_task_key')} AS task_key
+            SELECT finding_id, {fragments.json_text('payload_json', 'found_task_key')} AS task_key
             FROM events
-            WHERE event_type = 'finding.sighted' AND {dialect.json_is_valid('payload_json')}
-              AND {dialect.json_text('payload_json', 'source')} = 'review'
-              AND finding_id IN {dialect.json_values('?')}
+            WHERE event_type = 'finding.sighted'
+              AND {fragments.json_text('payload_json', 'source')} = 'review'
+              AND finding_id IN {fragments.json_values('%s')}
             """,
             (_ids_json(all_ids),),
         ).fetchall():
@@ -480,14 +479,14 @@ class FindingStore(StoreBase):
                 return 0
             row = self._connection.execute(
                 f"SELECT COUNT(DISTINCT m.task_key) AS n FROM task_merges m "
-                f"WHERE m.project_id = ?{deleted_clause} "
-                f"AND m.task_key IN {self._dialect.json_values('?')}",
+                f"WHERE m.project_id = %s{deleted_clause} "
+                f"AND m.task_key IN {fragments.json_values('%s')}",
                 (project_id, json.dumps(keys)),
             ).fetchone()
             return int(row["n"]) if row is not None else 0
         row = self._connection.execute(
             f"SELECT COUNT(DISTINCT m.task_key) AS n FROM task_merges m "
-            f"WHERE m.project_id = ?{deleted_clause}",
+            f"WHERE m.project_id = %s{deleted_clause}",
             (project_id,),
         ).fetchone()
         return int(row["n"]) if row is not None else 0
@@ -515,7 +514,7 @@ class FindingStore(StoreBase):
 
         rows = self._connection.execute(
             "SELECT finding_id, COUNT(*) AS n FROM events WHERE event_type = 'finding.sighted' "
-            f"AND finding_id IN {self._dialect.json_values('?')} GROUP BY finding_id",
+            f"AND finding_id IN {fragments.json_values('%s')} GROUP BY finding_id",
             (_ids_json(finding_ids),),
         ).fetchall()
         return {row["finding_id"]: int(row["n"]) for row in rows}
@@ -524,7 +523,7 @@ class FindingStore(StoreBase):
         """A finding's own events, oldest first."""
 
         rows = self._connection.execute(
-            "SELECT * FROM events WHERE finding_id = ? ORDER BY timestamp, seq",
+            "SELECT * FROM events WHERE finding_id = %s ORDER BY timestamp, seq",
             (finding_id,),
         ).fetchall()
         return [_row_to_event(row) for row in rows]
@@ -550,7 +549,7 @@ class FindingStore(StoreBase):
         """The task of a project carrying ``task_key``, exactly; never another one."""
 
         row = self._connection.execute(
-            "SELECT * FROM tasks WHERE project_id = ? AND task_key = ? AND task_key <> ''",
+            "SELECT * FROM tasks WHERE project_id = %s AND task_key = %s AND task_key <> ''",
             (project_id, task_key),
         ).fetchone()
         return _row_to_task(row) if row is not None else None
@@ -565,14 +564,12 @@ class FindingStore(StoreBase):
         nothing new.
         """
 
-        dialect = self._dialect
         row = self._connection.execute(
             f"""
             SELECT f.* FROM events e JOIN findings f ON f.id = e.finding_id
-            WHERE e.finding_id IS NOT NULL AND e.project_id = ?
+            WHERE e.finding_id IS NOT NULL AND e.project_id = %s
               AND e.event_type IN ('finding.reported', 'finding.sighted')
-              AND {dialect.json_is_valid('e.payload_json')}
-              AND {dialect.json_text('e.payload_json', 'signal')} = ?
+              AND {fragments.json_text('e.payload_json', 'signal')} = %s
             ORDER BY e.seq LIMIT 1
             """,
             (project_id, signal_digest),
@@ -594,18 +591,16 @@ class FindingStore(StoreBase):
         """
 
         tasks = self._connection.execute(
-            "SELECT COUNT(*) FROM agent_task_filings WHERE project_id = ? AND task_key = ?",
+            "SELECT COUNT(*) FROM agent_task_filings WHERE project_id = %s AND task_key = %s",
             (project_id, task_key),
         ).fetchone()[0]
-        dialect = self._dialect
         findings = self._connection.execute(
             f"""
             SELECT COUNT(*) FROM events
-            WHERE project_id = ? AND event_type = 'finding.reported'
-              AND {dialect.json_is_valid('payload_json')}
-              AND {dialect.json_text('payload_json', 'source')} = 'agent'
-              AND {dialect.json_text('payload_json', 'signal')} IS NOT NULL
-              AND {dialect.json_text('payload_json', 'found_task_key')} = ?
+            WHERE project_id = %s AND event_type = 'finding.reported'
+              AND {fragments.json_text('payload_json', 'source')} = 'agent'
+              AND {fragments.json_text('payload_json', 'signal')} IS NOT NULL
+              AND {fragments.json_text('payload_json', 'found_task_key')} = %s
             """,
             (project_id, task_key),
         ).fetchone()[0]
@@ -619,13 +614,11 @@ class FindingStore(StoreBase):
         is refused and recorded once.
         """
 
-        dialect = self._dialect
         row = self._connection.execute(
             f"""
             SELECT 1 FROM events
-            WHERE project_id = ? AND task_id = ? AND event_type = 'signal.rejected'
-              AND {dialect.json_is_valid('payload_json')}
-              AND {dialect.json_text('payload_json', 'digest')} = ?
+            WHERE project_id = %s AND task_id = %s AND event_type = 'signal.rejected'
+              AND {fragments.json_text('payload_json', 'digest')} = %s
             LIMIT 1
             """,
             (project_id, task_id, digest),
@@ -636,7 +629,7 @@ class FindingStore(StoreBase):
         """The key of the task an agent's signal with this digest filed, if it did."""
 
         row = self._connection.execute(
-            "SELECT filed_task_key FROM agent_task_filings WHERE project_id = ? AND digest = ?",
+            "SELECT filed_task_key FROM agent_task_filings WHERE project_id = %s AND digest = %s",
             (project_id, digest),
         ).fetchone()
         return row["filed_task_key"] if row is not None else None
@@ -649,7 +642,7 @@ class FindingStore(StoreBase):
                 """
                 INSERT INTO agent_task_filings
                     (project_id, digest, task_key, filed_task_key, created_at)
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s)
                 """,
                 (project_id, digest, task_key, filed_task_key, created_at),
             )
@@ -660,11 +653,11 @@ class FindingStore(StoreBase):
     ) -> list[tuple[str, str, str]]:
         """``(task_key, status, title)`` of the project's tasks in ``statuses``, oldest first."""
 
-        marks = ",".join("?" for _ in statuses)
+        marks = ",".join("%s" for _ in statuses)
         rows = self._connection.execute(
             f"""
             SELECT task_key, status, title FROM tasks
-            WHERE project_id = ? AND task_key <> '' AND status IN ({marks})
+            WHERE project_id = %s AND task_key <> '' AND status IN ({marks})
             ORDER BY created_at, id
             """,
             (project_id, *statuses),
@@ -677,7 +670,7 @@ class FindingStore(StoreBase):
         """The collecting of a task's review findings, by the task's key, or None."""
 
         row = self._connection.execute(
-            "SELECT * FROM review_collections WHERE project_id = ? AND task_key = ?",
+            "SELECT * FROM review_collections WHERE project_id = %s AND task_key = %s",
             (project_id, task_key),
         ).fetchone()
         return _row_to_collection(row) if row is not None else None
@@ -686,7 +679,7 @@ class FindingStore(StoreBase):
         """The collectings of every project for a task key (a deleted task's key has no task)."""
 
         rows = self._connection.execute(
-            "SELECT * FROM review_collections WHERE task_key = ? ORDER BY project_id",
+            "SELECT * FROM review_collections WHERE task_key = %s ORDER BY project_id",
             (task_key,),
         ).fetchall()
         return [_row_to_collection(row) for row in rows]
@@ -695,7 +688,7 @@ class FindingStore(StoreBase):
         """The merges of a project whose review findings are still to be collected, oldest first."""
 
         rows = self._connection.execute(
-            "SELECT * FROM review_collections WHERE project_id = ? "
+            "SELECT * FROM review_collections WHERE project_id = %s "
             "AND collected_at IS NULL AND failed_at IS NULL ORDER BY merged_at, task_key",
             (project_id,),
         ).fetchall()
@@ -723,11 +716,11 @@ class FindingStore(StoreBase):
 
         failed_clause = "" if after_failure else " AND failed_at IS NULL"
 
-        def _mark(connection: sqlite3.Connection) -> int:
+        def _mark(connection: Any) -> int:
             return connection.execute(
-                "UPDATE review_collections SET collected_at = ?, collected_by = ?, "
-                "reported = ?, sighted = ? "
-                "WHERE project_id = ? AND task_key = ? AND collected_at IS NULL" + failed_clause,
+                "UPDATE review_collections SET collected_at = %s, collected_by = %s, "
+                "reported = %s, sighted = %s "
+                "WHERE project_id = %s AND task_key = %s AND collected_at IS NULL" + failed_clause,
                 (at, by, reported, sighted, project_id, task_key),
             ).rowcount
 
@@ -738,10 +731,10 @@ class FindingStore(StoreBase):
     ) -> bool:
         """Record why a task's review findings could not be collected; False when already settled."""
 
-        def _mark(connection: sqlite3.Connection) -> int:
+        def _mark(connection: Any) -> int:
             return connection.execute(
-                "UPDATE review_collections SET failed_at = ?, error = ? "
-                "WHERE project_id = ? AND task_key = ? "
+                "UPDATE review_collections SET failed_at = %s, error = %s "
+                "WHERE project_id = %s AND task_key = %s "
                 "AND collected_at IS NULL AND failed_at IS NULL",
                 (at, error, project_id, task_key),
             ).rowcount
@@ -749,7 +742,7 @@ class FindingStore(StoreBase):
         return self._write(_mark) == 1
 
 
-def _row_to_collection(row: sqlite3.Row) -> ReviewCollection:
+def _row_to_collection(row: Any) -> ReviewCollection:
     return ReviewCollection(
         project_id=row["project_id"],
         task_key=row["task_key"],

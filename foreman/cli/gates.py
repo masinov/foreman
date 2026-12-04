@@ -207,7 +207,7 @@ def register_approve(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         approve_parser,
-        help_text=f"Path to the SQLite store containing the paused task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the paused task. {DB_OPTION_NOTE}",
     )
     set_handler(approve_parser, handle_approve, "approve")
 
@@ -221,7 +221,7 @@ def register_deny(subparsers: argparse._SubParsersAction) -> None:
     deny_parser.add_argument("--note", help="Optional denial note.")
     add_db_option(
         deny_parser,
-        help_text=f"Path to the SQLite store containing the paused task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the paused task. {DB_OPTION_NOTE}",
     )
     set_handler(deny_parser, handle_deny, "deny")
 
@@ -261,7 +261,7 @@ def register_waive_merge(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(
         waive_parser,
-        help_text=f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(waive_parser, handle_waive_merge, "waive-merge")
 
@@ -277,7 +277,7 @@ def register_revoke_waiver(subparsers: argparse._SubParsersAction) -> None:
     revoke_parser.add_argument("waiver_id", help="Waiver identifier.")
     add_db_option(
         revoke_parser,
-        help_text=f"Path to the SQLite store containing the waiver. {DB_OPTION_NOTE}",
+        help_text=f"The database containing the waiver. {DB_OPTION_NOTE}",
     )
     set_handler(revoke_parser, handle_revoke_waiver, "revoke-waiver")
 

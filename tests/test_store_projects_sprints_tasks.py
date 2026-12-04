@@ -362,12 +362,12 @@ def test_a_merge_recorded_before_the_task_had_a_key_is_recorded_when_it_has_one(
         seeded._connection.execute("UPDATE tasks SET task_key = '' WHERE id = 'a'")
         seeded._connection.execute(
             "INSERT INTO runs (id, task_id, project_id, role_id, workflow_step, agent_backend, created_at) "
-            "VALUES ('r1', 'a', 'p1', 'dev', 'merge', 'claude', ?)",
+            "VALUES ('r1', 'a', 'p1', 'dev', 'merge', 'claude', %s)",
             (NOW,),
         )
         seeded._connection.execute(
             "INSERT INTO events (id, run_id, task_id, project_id, event_type, timestamp, payload_json) "
-            "VALUES ('e1', 'r1', 'a', 'p1', 'engine.merge', ?, ?)",
+            "VALUES ('e1', 'r1', 'a', 'p1', 'engine.merge', %s, %s)",
             (NOW, '{"sha": "abc", "target_before": "def"}'),
         )
     assert seeded._connection.execute("SELECT COUNT(*) FROM task_merges").fetchone()[0] == 0

@@ -279,7 +279,7 @@ def register_proposal(subparsers: argparse._SubParsersAction) -> None:
     commands = proposal_parser.add_subparsers(
         dest="proposal_command", metavar="proposal_command", required=True
     )
-    db_help = f"Path to the SQLite store. {DB_OPTION_NOTE}"
+    db_help = f"The database. {DB_OPTION_NOTE}"
 
     create = commands.add_parser(
         "create", help="Check and store a proposal. A refused operation stores nothing."

@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
+from . import fragments
 from ..domain.models import (
     utc_now_text,
 )
@@ -34,7 +35,7 @@ class MetaSessionStore(StoreBase):
     def get_meta_session(self, project_id: str) -> str | None:
         """Return the stored Claude Code resume session id for a project, if any."""
         row = self._connection.execute(
-            "SELECT session_id FROM meta_sessions WHERE project_id = ?",
+            "SELECT session_id FROM meta_sessions WHERE project_id = %s",
             (project_id,),
         ).fetchone()
         return row["session_id"] if row else None
@@ -47,7 +48,7 @@ class MetaSessionStore(StoreBase):
             self._connection.execute(
                 """
                 INSERT INTO meta_sessions (project_id, session_id, updated_at)
-                VALUES (?, ?, ?)
+                VALUES (%s, %s, %s)
                 ON CONFLICT(project_id) DO UPDATE SET
                     session_id = excluded.session_id,
                     updated_at = excluded.updated_at
@@ -74,7 +75,7 @@ class MetaSessionStore(StoreBase):
                 """
                 INSERT INTO meta_turns (
                     id, project_id, role, text, tool_uses_json, origin, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     turn_id,
@@ -126,7 +127,7 @@ class MetaSessionStore(StoreBase):
 
         with self._connection:
             self._connection.execute(
-                "UPDATE meta_turns SET text = ?, tool_uses_json = ? WHERE id = ?",
+                "UPDATE meta_turns SET text = %s, tool_uses_json = %s WHERE id = %s",
                 (text, json.dumps(tool_uses), turn_id),
             )
 
@@ -134,8 +135,8 @@ class MetaSessionStore(StoreBase):
         """Whether the manager is still writing a reply in this project."""
 
         row = self._connection.execute(
-            "SELECT 1 FROM meta_turns WHERE project_id = ? AND role = 'assistant' "
-            f"AND {self._dialect.as_text('tool_uses_json')} LIKE ? LIMIT 1",
+            "SELECT 1 FROM meta_turns WHERE project_id = %s AND role = 'assistant' "
+            f"AND {fragments.as_text('tool_uses_json')} LIKE %s LIMIT 1",
             (project_id, _IN_PROGRESS_LIKE),
         ).fetchone()
         return row is not None
@@ -152,7 +153,7 @@ class MetaSessionStore(StoreBase):
 
         rows = self._connection.execute(
             "SELECT id, tool_uses_json FROM meta_turns WHERE role = 'assistant' "
-            f"AND {self._dialect.as_text('tool_uses_json')} LIKE ?",
+            f"AND {fragments.as_text('tool_uses_json')} LIKE %s",
             (_IN_PROGRESS_LIKE,),
         ).fetchall()
         with self._connection:
@@ -164,7 +165,7 @@ class MetaSessionStore(StoreBase):
                 ]
                 uses.append(REPLY_INTERRUPTED)
                 self._connection.execute(
-                    "UPDATE meta_turns SET tool_uses_json = ? WHERE id = ?",
+                    "UPDATE meta_turns SET tool_uses_json = %s WHERE id = %s",
                     (json.dumps(uses), row["id"]),
                 )
         return len(rows)
@@ -186,11 +187,11 @@ class MetaSessionStore(StoreBase):
         cursor_clause = ""
         if before_id is not None:
             anchor = self._connection.execute(
-                "SELECT created_at FROM meta_turns WHERE id = ?",
+                "SELECT created_at FROM meta_turns WHERE id = %s",
                 (before_id,),
             ).fetchone()
             if anchor is not None:
-                cursor_clause = " AND (created_at < ? OR (created_at = ? AND id < ?))"
+                cursor_clause = " AND (created_at < %s OR (created_at = %s AND id < %s))"
                 params.extend([anchor["created_at"], anchor["created_at"], before_id])
 
         # Fetch newest-first with one extra row to detect more history, then
@@ -200,9 +201,9 @@ class MetaSessionStore(StoreBase):
             f"""
             SELECT id, role, text, tool_uses_json, origin, created_at
             FROM meta_turns
-            WHERE project_id = ?{cursor_clause}
+            WHERE project_id = %s{cursor_clause}
             ORDER BY created_at DESC, id DESC
-            LIMIT ?
+            LIMIT %s
             """,
             tuple(params),
         ).fetchall()
@@ -233,8 +234,8 @@ class MetaSessionStore(StoreBase):
         row = self._connection.execute(
             f"""
             SELECT 1 FROM meta_turns
-            WHERE project_id = ? AND origin = 'supervision'
-              AND {self._dialect.as_text('tool_uses_json')} LIKE ?
+            WHERE project_id = %s AND origin = 'supervision'
+              AND {fragments.as_text('tool_uses_json')} LIKE %s
             LIMIT 1
             """,
             (project_id, like),
@@ -246,8 +247,8 @@ class MetaSessionStore(StoreBase):
         """Delete the stored session row and all turns for a project."""
         with self._connection:
             self._connection.execute(
-                "DELETE FROM meta_turns WHERE project_id = ?", (project_id,)
+                "DELETE FROM meta_turns WHERE project_id = %s", (project_id,)
             )
             self._connection.execute(
-                "DELETE FROM meta_sessions WHERE project_id = ?", (project_id,)
+                "DELETE FROM meta_sessions WHERE project_id = %s", (project_id,)
             )

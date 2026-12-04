@@ -306,7 +306,7 @@ def register_db(subparsers: argparse._SubParsersAction) -> None:
             "With every engine and the dashboard stopped: set up a server's database (as `foreman db "
             "setup` does, --container or --existing) and copy the SQLite database into it, every "
             "table and row, checked by count. Refused while an engine holds a project, when the "
-            "SQLite database is not at this Foreman's schema version, or when the Postgres database "
+            "SQLite database is not at schema version 48 (the last one SQLite had), or when the Postgres database "
             "is not empty. The SQLite file is only read and is kept."
         ),
     )

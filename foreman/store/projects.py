@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import fragments
 from ..domain.models import (
     Project,
 )
@@ -30,9 +31,8 @@ class ProjectStore(StoreBase):
         project's settings, sprints, tasks, commands or queued notifications.
         """
 
-        dialect = self._dialect
-        sprints = dialect.group_concat("id || '=' || status", ",")
-        tasks = dialect.group_concat(
+        sprints = fragments.group_concat("id || '=' || status", ",")
+        tasks = fragments.group_concat(
             "id || '=' || status || '@' || COALESCE(workflow_current_step, '')"
             " || '/' || COALESCE(sprint_id, '')",
             ",",
@@ -42,17 +42,17 @@ class ProjectStore(StoreBase):
             SELECT
                 (SELECT COALESCE(CAST(updated_at AS TEXT), '') || ':'
                         || COALESCE(CAST(settings_json AS TEXT), '')
-                   FROM projects WHERE id = ?),
+                   FROM projects WHERE id = %s),
                 (SELECT COALESCE({sprints}, '')
                    FROM (SELECT id, status FROM sprints
-                          WHERE project_id = ? ORDER BY id) AS ordered_sprints),
+                          WHERE project_id = %s ORDER BY id) AS ordered_sprints),
                 (SELECT COALESCE({tasks}, '')
                    FROM (SELECT id, status, workflow_current_step, sprint_id FROM tasks
-                          WHERE project_id = ? ORDER BY id) AS ordered_tasks),
+                          WHERE project_id = %s ORDER BY id) AS ordered_tasks),
                 (SELECT COUNT(*) FROM engine_commands
-                  WHERE project_id = ? AND status = 'pending'),
+                  WHERE project_id = %s AND status = 'pending'),
                 (SELECT COUNT(*) FROM notification_deliveries
-                  WHERE project_id = ? AND status = 'pending')
+                  WHERE project_id = %s AND status = 'pending')
             """,
             (project_id,) * 5,
         ).fetchone()
@@ -69,7 +69,7 @@ class ProjectStore(StoreBase):
                     id, name, repo_path, spec_path, methodology, workflow_id,
                     default_branch, autonomy_level, settings_json, task_key_prefix,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name,
                     repo_path = excluded.repo_path,
@@ -104,7 +104,7 @@ class ProjectStore(StoreBase):
         """Return one project by identifier."""
 
         row = self._connection.execute(
-            "SELECT * FROM projects WHERE id = ?",
+            "SELECT * FROM projects WHERE id = %s",
             (project_id,),
         ).fetchone()
         return _row_to_project(row) if row else None
@@ -113,7 +113,7 @@ class ProjectStore(StoreBase):
         """Return one project by repository path, if it exists."""
 
         row = self._connection.execute(
-            "SELECT * FROM projects WHERE repo_path = ? ORDER BY created_at ASC, id ASC LIMIT 1",
+            "SELECT * FROM projects WHERE repo_path = %s ORDER BY created_at ASC, id ASC LIMIT 1",
             (repo_path,),
         ).fetchone()
         return _row_to_project(row) if row else None

@@ -259,8 +259,8 @@ def register_backlog(subparsers: argparse._SubParsersAction) -> None:
     commands = backlog_parser.add_subparsers(
         dest="backlog_command", metavar="backlog_command", required=True
     )
-    project_db_help = f"Path to the SQLite store containing the project. {DB_OPTION_NOTE}"
-    task_db_help = f"Path to the SQLite store containing the task. {DB_OPTION_NOTE}"
+    project_db_help = f"The database containing the project. {DB_OPTION_NOTE}"
+    task_db_help = f"The database containing the task. {DB_OPTION_NOTE}"
 
     backlog_list = commands.add_parser(
         "list", help="List the backlog: filed work first, then accepted work."

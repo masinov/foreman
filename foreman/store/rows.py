@@ -1,4 +1,4 @@
-"""Turning SQLite rows into Foreman models, and values into JSON."""
+"""Turning rows into Foreman models, and values into JSON."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from ..domain.models import (
 )
 
 
-#: A row of either engine: read by column name (the seam's rows, ``postgres.py``).
+#: A row: read by column name (``postgres.py``).
 Row = Mapping[str, Any]
 
 

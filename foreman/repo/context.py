@@ -326,7 +326,7 @@ def render_project_status(
             reason = task.blocked_reason or "No reason recorded."
             lines.append(f"- {task.title} ({task.id}): {reason}")
 
-    lines.extend(["", "## Open Decisions", "- Not yet persisted in SQLite."])
+    lines.extend(["", "## Open Decisions", "- Not yet persisted in the database."])
     return "\n".join(lines) + "\n"
 
 

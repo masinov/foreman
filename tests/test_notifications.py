@@ -11,10 +11,8 @@ Every test stubs the transport. Nothing here opens a socket.
 
 from __future__ import annotations
 
-import pytest
-from sqlite_reasons import OLD_SCHEMA
 import json
-import sqlite3
+import psycopg
 import subprocess
 import tempfile
 import unittest
@@ -25,7 +23,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from engine_support import SEEDED_CRITERIA, DEV_REPORT, reviewed
-from foreman.store.migrations import MIGRATIONS
 from foreman.domain.models import (
     Event,
     NotificationDelivery,
@@ -233,42 +230,6 @@ class NotificationPolicyTests(unittest.TestCase):
 # ── schema and store ─────────────────────────────────────────────────────
 
 
-class NotificationMigrationTests(unittest.TestCase):
-    """Migration 18 must reach a database that stopped at version 17."""
-
-    @pytest.mark.sqlite_only(OLD_SCHEMA)
-    def test_applies_cleanly_to_a_version_17_database(self) -> None:
-        from foreman.store import _SCHEMA_MIGRATIONS_DDL
-
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "old.db"
-            connection = sqlite3.connect(db_path)
-            connection.executescript(_SCHEMA_MIGRATIONS_DDL)
-            for version, description, sql in MIGRATIONS:
-                if version > 17:
-                    continue
-                connection.executescript(sql)
-                connection.execute(
-                    "INSERT INTO schema_migrations (version, description, applied_at) "
-                    "VALUES (?, ?, datetime('now'))",
-                    (version, description),
-                )
-            connection.commit()
-            connection.close()
-
-            with ForemanStore(db_path) as store:
-                self.assertIn(18, store.migrate())
-                tables = {
-                    row["name"]
-                    for row in store._connection.execute(
-                        "SELECT name FROM sqlite_master WHERE type='table'"
-                    )
-                }
-                self.assertLessEqual(
-                    {"notification_destinations", "notification_deliveries"}, tables
-                )
-
-
 class NotificationStoreTests(unittest.TestCase):
     def setUp(self) -> None:
         self.store = ForemanStore(":memory:")
@@ -470,7 +431,7 @@ class DispatcherTests(unittest.TestCase):
     def test_dispatch_never_raises_into_the_engine(self) -> None:
         class _BrokenStore:
             def list_notification_destinations(self, *args, **kwargs):
-                raise sqlite3.OperationalError("database is locked")
+                raise psycopg.OperationalError("database is locked")
 
         dispatcher = NotificationDispatcher(_BrokenStore())
         with self.assertLogs("foreman.notifications", level="WARNING"):

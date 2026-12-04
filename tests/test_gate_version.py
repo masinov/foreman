@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-from sqlite_reasons import OLD_SCHEMA
 import asyncio
 import subprocess
 import tempfile
@@ -16,8 +14,7 @@ from foreman.api.app import create_dashboard_app
 from foreman.domain.gate_version import plan_fingerprint
 from foreman.domain.models import Project, Run, Sprint, Task
 from foreman.manager.proposals import Proposals
-from foreman.store import ForemanStore, _SCHEMA_MIGRATIONS_DDL
-from foreman.store.migrations import MIGRATIONS
+from foreman.store import ForemanStore
 
 from plan_workflow import install_plan_workflow
 from test_cli import cli_argv, cli_env
@@ -296,39 +293,6 @@ class GateVersionTests(unittest.TestCase):
         self.assertEqual((self.decision().branch_sha, self.decision().version_named), (after, True))
 
     # -- older decisions
-
-    @pytest.mark.sqlite_only(OLD_SCHEMA)
-    def test_the_migration_leaves_older_decisions_open(self) -> None:
-        # A database as it was before the versions were kept: every migration
-        # but the one that adds them, and a decision written then.
-        db = Path(self.temp.name) / "old.db"
-        old = ForemanStore(db)
-        self.addCleanup(old.close)
-        with old._connection:
-            old._connection.executescript(_SCHEMA_MIGRATIONS_DDL)
-        before = [m for m in MIGRATIONS if m[0] < 35]
-        old.migrate(before)
-        self.assertEqual(old.schema_version(), 34)
-        columns = {row[1] for row in old._connection.execute("PRAGMA table_info(human_gate_decisions)")}
-        self.assertNotIn("branch_sha", columns)
-        with old._connection:
-            old._connection.execute("PRAGMA foreign_keys = OFF")
-            old._connection.execute(
-                "INSERT INTO human_gate_decisions (id, task_id, project_id, workflow_step,"
-                " decision, decided_at) VALUES ('old','t','p','merge_approval','approve','2026-01-01T00:00:00Z')"
-            )
-
-        old._connection.execute("PRAGMA foreign_keys = ON")
-        old.upgrade()
-
-        self.assertGreaterEqual(old.schema_version(), 35)
-        decision = old.get_human_gate_decision("t", "merge_approval")
-        self.assertEqual(decision.id, "old")
-        self.assertEqual(
-            (decision.branch_sha, decision.base_sha, decision.plan_fingerprint,
-             decision.plan_run_id, decision.version_named),
-            (None, None, None, None, False),
-        )
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@ Usage, from a checkout with its own virtualenv (the sandbox has one):
     ./venv/bin/python scripts/review_screenshots.py /dashboard/projects/foreman [more paths]
 
 It builds the frontend, copies Foreman's database into a copy of its own
-(a SQLite file in ``.review/``, or on Postgres a database and a role made for
+(a database and a role made for
 the review in a Postgres container Foreman starts, removed when the script ends), serves this checkout's dashboard
 from that copy on a free port on localhost, and writes ``.review/<page>-1440.png`` and
 ``.review/<page>-390.png`` for each path. The live database and the live
@@ -28,9 +28,9 @@ import urllib.parse
 import urllib.request
 
 from foreman.store import ForemanStore
-from foreman.store.dialect import database_location, is_database_address
+from foreman.store.addresses import is_database_address
 from foreman.store.review_copy import (
-    POSTGRES_COPY_FILE, SQLITE_COPY_FILE, backup_database, copy_failure, make_review_copy,
+    POSTGRES_COPY_FILE, copy_failure, make_review_copy,
 )
 
 WIDTHS = ((1440, 900), (390, 844))
@@ -78,24 +78,31 @@ DATABASE_URL_ENV = "FOREMAN_DATABASE_URL"
 def preview_database(source: str, out: Path, *, given_by_review: bool):
     """The database the dashboard is served from: (location, drop), or an error message.
 
-    A SQLite file is copied to ``out/review.db``. A Postgres address a review
-    sandbox was given (``.review/live.url``) is already a database of its own,
-    made for the review: it is used as it is. Any other address is the
-    server's: its rows are copied into a database and role of their own in a
-    container Foreman starts, removed by ``drop`` when the script ends.
+    The address a review sandbox was given (``.review/live.url``) is already a
+    database of its own, made for the review: it is used as it is. Any other
+    address is the server's: its rows are copied into a database and role of
+    their own in a container Foreman starts, removed by ``drop`` when the
+    script ends.
     """
 
-    if is_database_address(source):
-        if given_by_review:
-            return source, lambda: None, None
-        with ForemanStore(source) as store:
-            copy = make_review_copy(store, None, out)
-        if copy is None:
-            return None, None, "Could not make a copy of the Postgres database: see .review/copy-failed.txt (it needs docker or podman, and the image postgres:17-alpine)."
-        return copy.location, copy.drop, None
-    target = out / "review.db"
-    backup_database(Path(source), target)
-    return str(target), lambda: None, None
+    if given_by_review:
+        return source, lambda: None, None
+    with ForemanStore(source) as store:
+        copy = make_review_copy(store, None, out)
+    if copy is None:
+        return None, None, "Could not make a copy of the database: see .review/copy-failed.txt (it needs docker or podman, and the image postgres:17-alpine)."
+    return copy.location, copy.drop, None
+
+
+def configured_address() -> str | None:
+    """The database `foreman db setup` configured for the person running this, if there is one."""
+
+    from foreman.cli.common import CliResolutionError, configured_database
+
+    try:
+        return configured_database()
+    except CliResolutionError:
+        return None
 
 
 def missing_database_message(source: str, out: Path) -> str:
@@ -108,7 +115,7 @@ def missing_database_message(source: str, out: Path) -> str:
             f"(.review/copy-failed.txt).\n{reason}\nSay in your review that no page could be looked at, "
             "or give a database with --db."
         )
-    return f"No database at {source}; give one with --db."
+    return "No database: give its postgresql:// address with --db or in $FOREMAN_DATABASE_URL."
 
 
 def wait_for(url: str, seconds: float = 30.0) -> None:
@@ -142,7 +149,7 @@ def main() -> int:
     parser.add_argument(
         "--db",
         default=None,
-        help="The database to copy: a SQLite path or a postgresql:// address (default: the database a review sandbox is given, .review/live.db or .review/live.url, else $FOREMAN_DATABASE_URL, else .foreman.db in the main checkout this worktree belongs to).",
+        help="The postgresql:// address of the database to copy (default: the database a review sandbox is given, .review/live.url, else $FOREMAN_DATABASE_URL, else the one `foreman db setup` configured).",
     )
     parser.add_argument("--no-build", action="store_true", help="Use the bundle already built.")
     args = parser.parse_args()
@@ -150,24 +157,19 @@ def main() -> int:
     root = Path.cwd()
     out = root / ".review"
     out.mkdir(exist_ok=True)
-    # A review sandbox is given a database of its own at .review/live.db (or
-    # its address at .review/live.url on Postgres): it cannot read the main
-    # checkout, where the live database is.
+    # A review sandbox is given a database of its own, its address at
+    # .review/live.url: it cannot reach the live database.
     given = out / POSTGRES_COPY_FILE
-    snapshot = out / SQLITE_COPY_FILE
     given_by_review = False
     if args.db:
         source = args.db
     elif given.is_file():
         source, given_by_review = given.read_text(encoding="utf-8").strip(), True
-    elif snapshot.is_file():
-        source = str(snapshot)
     elif (os.environ.get(DATABASE_URL_ENV) or "").strip():
         source = os.environ[DATABASE_URL_ENV].strip()
     else:
-        source = str(main_checkout(root) / ".foreman.db")
-    source = str(database_location(source))
-    if not is_database_address(source) and not Path(source).is_file():
+        source = configured_address() or ""
+    if not is_database_address(source):
         print(missing_database_message(source, out), file=sys.stderr)
         return 2
     if not args.no_build:

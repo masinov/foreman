@@ -124,7 +124,7 @@ class WorkspaceApiCase(unittest.TestCase):
     def set_column(self, table: str, column: str, value: str, row_id: str) -> None:
         with self.store._connection:
             self.store._connection.execute(
-                f"UPDATE {table} SET {column} = ? WHERE id = ?", (value, row_id)
+                f"UPDATE {table} SET {column} = %s WHERE id = %s", (value, row_id)
             )
 
 

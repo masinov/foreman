@@ -1,7 +1,11 @@
 # Moving the store to Postgres
 
-How the first item of ADR-0047's build order is carried out
+How the first item of ADR-0047's build order was carried out
 (`docs/adr/ADR-0047-central-server-and-workers.md`, §2 and "Build order").
+**The move is done (FOR-191, 2026-12-04): the store runs on Postgres only.**
+"The rules while the move runs" and the sections on tasks 3 to 5 below say how
+it was done and describe both engines; "How task 7 landed" says what is true
+now, and wins where they differ.
 The rules below are Claude's plan for the move (2026-12-03). The owner decided
 only what ADR-0047 quotes them on.
 
@@ -279,6 +283,53 @@ only what ADR-0047 quotes them on.
   removes it (`sweep_stale`). The server's
   login needs `CREATEDB` and `CREATEROLE`.
 
+## How task 7 landed (SQLite retired, FOR-191)
+
+- **A store opens a `postgresql://` address and nothing else.** A path is
+  refused (`NotADatabaseAddressError`) with what to run: `foreman db setup` for
+  a new install, `foreman db migrate-to-postgres` for one that has a
+  `.foreman.db`. A command with no database named and none set up says so; it
+  no longer looks for a repository's own file to create.
+- **Deleted:** the SQLite connection path and its `PRAGMA`s, the SQLite
+  migrations (`store/migrations.py`, versions 1 to 48), the `?` to `%s`
+  translation, `dialect.py`'s `Dialect` with its SQLite half, the SQLite change
+  watcher, the SQLite review copy (`.review/live.db`), and the tests of all of
+  them, with the comparison of the two schemas.
+- **The SQL is written for Postgres:** `%s` placeholders (a literal `%` is `%%`
+  in a statement that has parameters), `clock_timestamp()` and `FOR SHARE`
+  written where they are used, and `RETURNING` where a counter is taken (a
+  project's next event number and next task key). The fragments several modules share are plain
+  functions in `store/fragments.py` (`json_text`, `json_pairs`,
+  `seconds_between`, `BEGIN_WRITE`); what reads an address is in
+  `store/addresses.py`.
+- **Kept, on purpose (Claude's decisions; the plan above said they would go):**
+  - `PostgresConnection` (`store/postgres.py`) stays the store's connection. It
+    is not an imitation of `sqlite3` any more than a pool wrapper is: it holds
+    the pool, the writers' lock, the doorbell, the cleaning of text Postgres
+    cannot hold and the failure handling of the sections above.
+  - Its loaders still hand times back as ISO 8601 text in UTC and JSON as text,
+    because that is how Foreman's models hold them (`Event.timestamp` is a
+    string): converting in one place, the connection, is simpler than in every
+    row reader.
+- **`foreman db migrate-to-postgres` still reads SQLite,** with `sqlite3`
+  directly and no store (`store/move_to_postgres.py`, the one module that
+  imports it): a file at schema version 48, the last one SQLite had. An older
+  file is migrated first by the last Foreman that ran on SQLite (commit
+  `bef1cb91`). Its test loads such a file from `tests/fixtures/sqlite_store_v48.sql`,
+  written once by that Foreman.
+- **The suite runs on Postgres only** and needs a server
+  (`FOREMAN_TEST_POSTGRES_URL`, `docs/TESTING.md`): without one, every test that
+  opens a store is skipped, and with `FOREMAN_REQUIRE_POSTGRES=1` (CI, a step
+  of a project with `agent_test_postgres`) it fails instead. Tests still name
+  their databases by a path in a temporary folder: a store opened on a path, in
+  the test and in the commands it starts, opens a Postgres database of its own
+  (`tests/postgres_support.py`). CI runs the suite once.
+- *Left for a later task:* the CLI and the helpers outside the store still
+  pass a path along where a test gives one (`--db PATH`, `database_location`,
+  `database_handoff`), so the suite's paths keep working. Tests naming their
+  databases by address, and those helpers taking an address only, is filed in
+  the backlog as FOR-192.
+
 ## The order of the tasks
 
 1. The store opens a Postgres database: the seam, `dialect.py`, the loaders,
@@ -300,4 +351,4 @@ only what ADR-0047 quotes them on.
    folder (FOR-88). (Done: `foreman db setup`, `docs/guide/setting-up-the-database.md`.)
 7. `foreman db migrate-to-postgres`, the move of a live install, and SQLite
    retired. (The command and the move: FOR-172, `docs/guide/setting-up-the-database.md`.
-   SQLite retired: FOR-191.)
+   SQLite retired: FOR-191, done.)

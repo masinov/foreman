@@ -640,7 +640,7 @@ class RecoveryAndLeaseTests(OrchestratorTestCase):
             )
             assert lease is not None
             store._connection.execute(
-                "UPDATE leases SET heartbeat_at = ?, acquired_at = ? WHERE id = ?",
+                "UPDATE leases SET heartbeat_at = %s, acquired_at = %s WHERE id = %s",
                 (
                     crash_clock.isoformat(timespec="microseconds").replace("+00:00", "Z"),
                     crash_clock.isoformat(timespec="microseconds").replace("+00:00", "Z"),
@@ -725,7 +725,7 @@ class RecoveryAndLeaseTests(OrchestratorTestCase):
             )
             assert lease is not None
             store._connection.execute(
-                "UPDATE leases SET heartbeat_at = ?, acquired_at = ? WHERE id = ?",
+                "UPDATE leases SET heartbeat_at = %s, acquired_at = %s WHERE id = %s",
                 (
                     crash_clock.isoformat(timespec="microseconds").replace("+00:00", "Z"),
                     crash_clock.isoformat(timespec="microseconds").replace("+00:00", "Z"),
@@ -793,7 +793,7 @@ class RecoveryAndLeaseTests(OrchestratorTestCase):
             assert live_lease is not None
             recent_heartbeat = "2026-03-30T12:29:30.000000Z"
             store._connection.execute(
-                "UPDATE leases SET heartbeat_at = ?, acquired_at = ? WHERE id = ?",
+                "UPDATE leases SET heartbeat_at = %s, acquired_at = %s WHERE id = %s",
                 (recent_heartbeat, recent_heartbeat, live_lease.id),
             )
             stale_run = Run(

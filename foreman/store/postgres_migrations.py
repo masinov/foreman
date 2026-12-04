@@ -1,23 +1,22 @@
 """The Postgres schema, by migration number.
 
-While the store runs on both engines (``docs/guide/moving-the-store-to-postgres.md``)
-SQLite's ``MIGRATIONS`` are the history and this list is Postgres's. It starts
-from one baseline that builds the schema SQLite has at ``POSTGRES_BASELINE_VERSION``,
-under that same number. Every migration after it is written twice: in
-``MIGRATIONS`` for SQLite and here for Postgres, under the same number.
-``tests/test_postgres_schema.py`` fails when one is missing and compares what
-both engines build.
+The list starts from one baseline, which builds the schema the SQLite store
+had at ``POSTGRES_BASELINE_VERSION`` under that same number
+(``docs/guide/moving-the-store-to-postgres.md``); the SQLite history before it
+is gone with SQLite (FOR-191). Every later migration is appended here. A
+migration's description is kept as it was first written: it is in the ledger
+of every database that applied it.
 
 Types: times are ``timestamptz``, JSON is ``json`` (the text as written, key order and spacing kept) and flags are ``boolean``;
 the connection's loaders (``postgres.py``) return the first two as text, as
-SQLite holds them. Two columns that SQLite fills with text that is not JSON
+the models hold them. Two columns that hold text that is not JSON
 (``tasks.completion_evidence_json`` holds ``''`` until a task has evidence,
 ``tasks.step_start_dirty`` a text the history module reads) stay ``text``.
 """
 
 from __future__ import annotations
 
-#: The SQLite schema version the baseline reproduces.
+#: The schema version the baseline builds: the SQLite store's at that number.
 POSTGRES_BASELINE_VERSION = 46
 
 _BASELINE = """

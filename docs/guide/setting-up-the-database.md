@@ -9,17 +9,24 @@ foreman db setup --container     # Foreman's own Postgres, in a container it sta
 foreman db setup --existing      # a Postgres a person runs; the address on standard input
 ```
 
-An install that still runs on SQLite (a `.foreman.db` in the repository) is
-not set up this way: setup refuses there, because Foreman would then open an
-empty database. `foreman db migrate-to-postgres` moves it (below).
+Postgres is the only database Foreman opens (FOR-191). A command that finds no
+database set up says so, with these two commands. An install from before, whose
+database is a SQLite file (a `.foreman.db` in the repository), is not set up
+this way: setup refuses there, because Foreman would then open an empty
+database, and every other command refuses the file. `foreman db
+migrate-to-postgres` moves it (below).
 
 ## Moving an install from SQLite
 
 ```bash
-foreman engine shutdown <project>        # every project's engine, and stop the dashboard
-foreman db migrate                       # the SQLite database at this Foreman's version
 foreman db migrate-to-postgres --container   # or --existing, the address on standard input
 ```
+
+The engines and the dashboard of the old install are stopped first, with the
+Foreman that ran them. The move reads a SQLite database at schema version 48,
+the last one SQLite had. An older file is migrated first by the last Foreman
+that ran on SQLite (commit `bef1cb91`, the merge of FOR-172: its `foreman db
+migrate`); this Foreman holds no SQLite migrations.
 
 It sets the database up as `foreman db setup` does, builds the schema with
 Foreman's migrations, and copies every table in one transaction, parents before
@@ -28,12 +35,11 @@ text `json`, and a NUL (which Postgres cannot hold) is replaced as every write
 replaces it. Each table's row count is compared before it commits; then the
 configuration is written and Foreman uses Postgres from the next command on.
 
-It refuses, and changes nothing, while an engine holds a project, when the
-SQLite database is at another schema version, and when the Postgres database
-already holds tables. A move that fails leaves the Postgres database empty
+It refuses, and changes nothing, while an engine holds a project (a lease
+that has not lapsed), when the SQLite database is at another schema version,
+and when the Postgres database already holds tables. A move that fails leaves the Postgres database empty
 again, so it can be run again. The SQLite file is only read and is kept where
-it was; Foreman no longer opens it (`--db` still can). `--from PATH` names
-another file.
+it was; nothing else in Foreman opens it. `--from PATH` names another file.
 
 An install of a few hundred thousand rows moves in about a minute.
 
@@ -48,7 +54,7 @@ repository it runs in. Nothing a repository tracks holds the address.
 
 Every command that is not told another database uses it: `--db` and
 `$FOREMAN_DATABASE_URL` still win, then `$FOREMAN_DB` (what a parent process
-hands down), then this file, then a repository's own `.foreman.db`. In a task
+hands down), then this file. Each is a `postgresql://` address. In a task
 worktree or sandbox under `.foreman/` the CLI refuses it, as it refuses the
 repository's own database there, and a step's sandbox cannot read the
 operator's home directory at all.
