@@ -309,6 +309,7 @@ foreman task accept <task-id>         # triage → todo
 foreman task block <task-id> --reason "..."  # only a task that has not started; a started one is stopped or closed
 foreman task unblock <task-id> [--reset-visits]
 foreman task done <task-id> --reason "..."   # finished outside the engine; nothing is checked
+foreman task done <task-id> --merged COMMIT --reason "..."  # merged by hand: checked, recorded as the task's merge
 foreman task reopen <task-id>         # done or cancelled → todo, workflow from the start
 foreman task edit <task-id> [--title T] [--type TYPE] [--priority N]
                             [--description TEXT | --description-file PATH|-]
@@ -398,6 +399,23 @@ nothing; the reason is recorded and shown on the task as "Marked done by
 hand". It refuses a task an engine is running, a task in the backlog and a
 task that is already closed, and leaves the worktree for `worktree prune`.
 `task reopen` refuses a task whose sprint is finished.
+
+`task done --merged COMMIT` is for a task a person merged into the default
+branch by hand. Foreman checks that the commit is on the default branch and
+holds the head of the task's branch (when the branch is gone, the last commit
+a step of the task recorded), and that it is the commit that brought the head
+in, not a later one; it refuses otherwise, changing nothing. It
+then records, with the close, the person's approval at the merge-approval
+gate and the merge itself, as a run of the merge step and an `engine.merge`
+event naming the person (`by`, `by_hand`): every count of merges (the
+findings a merge fixes, the review collecting, the outcome numbers) counts
+it, and a hand merge never counts as work that passed by itself. The task's
+Steps table reads Merge "Merged by hand as <commit>" and Merge approval
+"Approved", both by the person; the steps that ran keep their results. A task
+already marked done by hand can have its merge recorded the same way; its
+close stays as it was. A task's merge is recorded once: a second is refused.
+The person is the one running the command (the OS user), as on every CLI
+change. See `docs/guide/closing-a-task-by-hand.md`.
 
 ### Backlog
 

@@ -28,7 +28,7 @@ from ..branch_sync import context_mirror_dirs
 from ..errors import OrchestratorError, QuotaPauseError
 from ..model_selection import ModelSelection, resolve_step_model_selection
 from ..results import AgentExecutionResult
-from ..repo_facts import step_changes_payload
+from ...repo.facts import step_changes_payload
 from ...domain.step_reads import STEP_READS_EVENT, reads_before_first_change
 from ..output_contract import (
     UNREAD_APPROVAL_DETAIL,

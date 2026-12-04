@@ -16,6 +16,7 @@ from datetime import datetime
 from statistics import median
 from typing import Any
 
+from .hand_merge import is_hand_merge_payload
 from .models import Event, Run, Task
 
 #: The events the numbers are computed from. The store reads only these.
@@ -213,9 +214,11 @@ class _TaskStory:
         self.entry_step: str | None = (
             str(started[0].payload.get("step") or "") or None if started else None
         )
-        self.merged_at: str | None = next(
-            (e.timestamp for e in ordered if e.event_type == MERGED), None
-        )
+        merge = next((e for e in ordered if e.event_type == MERGED), None)
+        self.merged_at: str | None = merge.timestamp if merge is not None else None
+        # A merge a person made by hand counts as a merge, never as work
+        # that passed by itself (docs/adr/new-a-hand-merge-is-the-tasks-merge.md).
+        self.merged_by_hand = merge is not None and is_hand_merge_payload(merge.payload)
         self.closed_by_hand = any(e.event_type == CLOSED_BY_HAND for e in ordered)
         self.send_backs: list[Event] = [
             e
@@ -249,9 +252,9 @@ class _TaskStory:
         self.decision_waiting = pending is not None and task.status not in _SETTLED
 
     def passed_first_time(self, *, conflicts_aside: bool = False) -> bool:
-        """Merged with no send-back (leaving merge conflicts aside if asked)."""
+        """Merged by Foreman with no send-back (leaving merge conflicts aside if asked)."""
 
-        return self.merged and all(
+        return self.merged and not self.merged_by_hand and all(
             conflicts_aside and _send_back_cause(e) == "merge_conflict"
             for e in self.send_backs
         )

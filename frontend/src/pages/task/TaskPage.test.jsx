@@ -657,16 +657,110 @@ describe("a task closed by hand", () => {
   it("says so in Details, with the reason", async () => {
     const task = taskDetail({
       status: "done",
-      closed_by_hand: { reason: "Merged by hand in 96bee0d.", by: "alice", at: "2026-11-13T09:00:00Z" },
+      finished: { how: "closed_by_hand", reason: "Done elsewhere.", by: "alice", at: "2026-11-13T09:00:00Z", sha: null },
     });
     await renderTask(BASE, taskRoutes({ task }));
     const details = await screen.findByRole("region", { name: "Details" });
-    expect(details).toHaveTextContent(/Marked done\s*By hand by alice on 13 Nov, not checked by Foreman\. Merged by hand in 96bee0d\./);
+    expect(details).toHaveTextContent(/Marked done\s*By hand by alice on 13 Nov, not checked by Foreman\. Done elsewhere\./);
+    expect(details).toHaveTextContent(/Status\s*Done · closed by hand/);
   });
 
   it("says nothing for a task the engine finished", async () => {
-    await renderTask(BASE, taskRoutes({ task: taskDetail({ status: "done", closed_by_hand: null }) }));
-    expect(await screen.findByRole("region", { name: "Details" })).not.toHaveTextContent("Marked done");
+    const finished = { how: "merged", by: null, at: "2026-11-13T09:00:00Z", sha: COMMIT, reason: null };
+    await renderTask(BASE, taskRoutes({ task: taskDetail({ status: "done", finished }) }));
+    const details = await screen.findByRole("region", { name: "Details" });
+    expect(details).not.toHaveTextContent("Marked done");
+    expect(details).toHaveTextContent(/Status\s*Done\s*Sprint/);
+  });
+});
+
+describe("a task merged by hand", () => {
+  // FOR-178, 2026-12-03: Foreman's review failed, a person reviewed it, merged
+  // it into main by hand as b8c0097 and recorded that with `foreman task done
+  // --merged`. The merge and the approval are the person's; the review keeps
+  // its own result.
+  const MERGED = "b8c00978e2f86dec3013781017a508e1f0b907d4";
+  const HEAD = "522fb58" + "0".repeat(33);
+  const REASON = "Merged by hand after an independent review found it ready.";
+
+  function handMerged() {
+    const late = (minute) => on("11-12").replace(":00:00Z", `:${String(minute).padStart(2, "0")}:00Z`);
+    return taskDetail({
+      status: "done",
+      workflow_current_step: null,
+      awaiting_human_gate: false,
+      gate_policy: null,
+      blocked_kind: null,
+      blocked_reason: null,
+      runs: [
+        run("r1", "develop", { outcome: "done", duration_ms: 64000, started_at: late(1), commit_sha: HEAD }),
+        // The engine's record of the route it took after Develop: not Develop's result.
+        run("r2", "develop", {
+          role_id: "_builtin:orchestrator",
+          agent_backend: "orchestrator",
+          outcome: "success",
+          outcome_detail: "No route's facts held: the default, to test",
+          duration_ms: null,
+          model: null,
+          started_at: late(2),
+        }),
+        run("r3", "test", { outcome: "success", duration_ms: 114200, started_at: late(3) }),
+        run("r4", "review", {
+          role_id: "code_reviewer",
+          outcome: "error",
+          outcome_detail: "The reviewer approved a change it had not read.",
+          started_at: late(4),
+        }),
+        run("r5", "merge_approval", {
+          role_id: "_builtin:human_gate",
+          agent_backend: "human",
+          outcome: "approve",
+          outcome_detail: REASON,
+          duration_ms: null,
+          model: null,
+          commit_sha: HEAD,
+          actor: "masis",
+          started_at: late(30),
+        }),
+        run("r6", "merge", {
+          role_id: "_builtin:merge",
+          agent_backend: "human",
+          outcome: "success",
+          outcome_detail: "Merged by hand into main as b8c0097 by masis.",
+          duration_ms: null,
+          model: null,
+          actor: "masis",
+          record: { kind: "hand_merge", fields: { merged_by: "masis", sha: MERGED, branch_head: HEAD, target: "main" } },
+          started_at: late(30),
+        }),
+      ],
+      finished: { how: "merged_by_hand", by: "masis", at: late(30), sha: MERGED, reason: REASON },
+    });
+  }
+
+  it("shows the merge and its approval done by the person, and the review as it ended", async () => {
+    await renderTask(BASE, taskRoutes({ task: handMerged() }));
+    const table = await screen.findByRole("table", { name: "Steps" });
+    const rows = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ["Develop", "Committed 522fb58", "Developer", "1"],
+      ["Test", "Passed in 1 min 54 s", "Foreman", "1"],
+      ["Review", "Failed in 7 s", "Code reviewer", "1"],
+      ["Merge approval", "Approved", "masis", "1"],
+      ["Merge", "Merged by hand as b8c0097", "masis", "1"],
+    ]);
+    expect(within(table).queryByText("a user")).toBeNull();
+    expect(within(table).queryByText("Took a route")).toBeNull();
+  });
+
+  it("says who merged it and how in Details", async () => {
+    await renderTask(BASE, taskRoutes({ task: handMerged() }));
+    const details = await screen.findByRole("region", { name: "Details" });
+    expect(details).toHaveTextContent(/Status\s*Done · merged by hand/);
+    expect(details).toHaveTextContent(`MergedBy hand by masis on 12 Nov as b8c0097. ${REASON}`);
   });
 });
 

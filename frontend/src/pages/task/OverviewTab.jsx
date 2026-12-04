@@ -13,6 +13,7 @@ import { StatusDot } from "../../ui/StatusDot";
 import { Table } from "../../ui/Table";
 import { formatDay, formatTokens, humanize } from "../../ui/format";
 import { Spend } from "../../ui/Spend";
+import { finishedByHand } from "../shared/finishWords";
 import { useProjectEngine } from "../shared/useProjectEngine";
 import { stageOf } from "../sprint/taskStage";
 import { Overrides } from "./Overrides";
@@ -148,17 +149,18 @@ function Details({ task, workflow }) {
   const deciders = whoDecides(task, workflow.data);
   const who = filedBy(task);
   const when = formatDay(task.created_at);
+  // A person who finished it by hand: merged, or closed without a merge (`finished`).
+  const hand = finishedByHand(task);
   const rows = [
     { key: "stage", term: "Status", value: stage.title ? <span title={stage.title}><StatusDot tone={stage.tone}>{stage.word}</StatusDot></span> : <StatusDot tone={stage.tone}>{stage.word}</StatusDot> },
-    task.closed_by_hand
+    hand
       ? {
           key: "closed",
-          term: "Marked done",
+          term: hand.term,
           value: (
             <>
-              By hand{task.closed_by_hand.by ? ` by ${task.closed_by_hand.by}` : ""}
-              {formatDay(task.closed_by_hand.at) ? ` on ${formatDay(task.closed_by_hand.at)}` : ""}, not checked by
-              Foreman.{task.closed_by_hand.reason ? <span className="secondary"> {task.closed_by_hand.reason}</span> : null}
+              {hand.detail}
+              {task.finished.reason ? <span className="secondary"> {task.finished.reason}</span> : null}
             </>
           ),
         }

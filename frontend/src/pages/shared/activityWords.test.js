@@ -22,6 +22,20 @@ describe("who did a run", () => {
     expect(runBy(run({ ...gate, agent_backend: "human", outcome: "approve" }))).toBe("a user");
     expect(runBy(run({ ...gate, agent_backend: "builtin", outcome: "approve" }))).toBe(FOREMAN);
   });
+
+  it("names the person who decided at a gate and who merged by hand, where it was recorded", () => {
+    const gate = { role_id: "_builtin:human_gate", workflow_step: "merge_approval", model: null, agent_backend: "human" };
+    expect(runBy(run({ ...gate, outcome: "approve", actor: "masis" }))).toBe("masis");
+    // A decision from before people were named says only that a person made it.
+    expect(runBy(run({ ...gate, outcome: "approve", actor: "human" }))).toBe("a user");
+    const merge = { role_id: "_builtin:merge", workflow_step: "merge", model: null, outcome: "success" };
+    const byHand = run({ ...merge, agent_backend: "human", record: { kind: "hand_merge", fields: { merged_by: "masis", sha: "b8c0097aaa" } } });
+    expect(runBy(byHand)).toBe("masis");
+    expect(runResult(byHand)).toMatchObject({ tone: "passed", word: "Merged by hand" });
+    expect(stepEvent({ ...byHand, source: "run", actor: "masis" })).toMatchObject({ word: "Merged by hand" });
+    const byForeman = run({ ...merge, agent_backend: "builtin" });
+    expect([runBy(byForeman), runResult(byForeman).word]).toEqual([FOREMAN, "Merged"]);
+  });
 });
 
 describe("who did a run, by role", () => {
@@ -164,6 +178,46 @@ describe("a step on Overview", () => {
     const review = stepRows(task, workflow).find((row) => row.id === "review");
     expect(review.result).toEqual({ tone: "passed", word: "Approved after 1 send-back" });
     expect(review.runs).toBe(2);
+  });
+});
+
+describe("a step on Overview, after the engine took a route", () => {
+  it("says what the step did, not the route the engine took after it", () => {
+    const workflow = { steps: [{ id: "develop", role: "developer" }] };
+    const runs = [
+      run({ id: "d1", role_id: "developer", workflow_step: "develop", outcome: "done", started_at: "2026-12-03T10:00:00Z", duration_ms: 60000 }),
+      run({
+        id: "o1",
+        role_id: "_builtin:orchestrator",
+        agent_backend: "orchestrator",
+        workflow_step: "develop",
+        outcome: "success",
+        outcome_detail: "No route's facts held: the default, to test",
+        started_at: "2026-12-03T10:01:00Z",
+        model: null,
+      }),
+    ];
+    const [row] = stepRows({ status: "done", runs }, workflow);
+    expect([row.result.word, row.by, row.runs]).toEqual(["Done in 1 min", "Developer", 1]);
+  });
+
+  it("says a route step took a route, and counts its own runs as its attempts", () => {
+    const workflow = { steps: [{ id: "route", role: "_builtin:route" }] };
+    const runs = [
+      run({ id: "r1", role_id: "_builtin:route", agent_backend: "builtin", workflow_step: "route", outcome: "go", started_at: "2026-12-03T10:00:00Z", model: null }),
+      run({
+        id: "o1",
+        role_id: "_builtin:orchestrator",
+        agent_backend: "orchestrator",
+        workflow_step: "route",
+        outcome: "success",
+        outcome_detail: "No route's facts held: the default, to develop",
+        started_at: "2026-12-03T10:00:01Z",
+        model: null,
+      }),
+    ];
+    const [row] = stepRows({ status: "done", runs }, workflow);
+    expect([row.result.word, row.runs]).toEqual(["Took a route", 1]);
   });
 });
 

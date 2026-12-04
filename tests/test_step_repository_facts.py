@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from foreman.domain.models import Task
-from foreman.engine import repo_facts
+from foreman.repo import facts as repo_facts
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentExecutionResult
 from foreman.repo.git import commit_changes, commits_between

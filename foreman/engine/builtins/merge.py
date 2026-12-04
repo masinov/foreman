@@ -30,7 +30,7 @@ from ...repo.git import (
 )
 from ...repo.worktrees import WorktreeError, WorktreeManager
 from ...store import ForemanStore
-from ..repo_facts import merge_facts
+from ...repo.facts import merge_facts
 from .base import BuiltinEventRecord, BuiltinExecutorBase, BuiltinResult, _task_worktree
 from .completion import _completion_guard_payload, _frozen_payload, only_stale
 

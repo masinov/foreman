@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ..repo.git import FileChange, GitError, commit_changes, commits_between, is_ancestor
+from .git import FileChange, GitError, commit_changes, commits_between, is_ancestor
 
 #: Most files one ``engine.step_changes`` event lists; ``files_total`` says how many there were.
 STEP_FILES_CAP = 200

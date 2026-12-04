@@ -6,7 +6,7 @@
 // transcript a person can download keeps everything.
 
 import { formatDuration, humanize, plural, shortSha } from "../../ui/format";
-import { modelSourceWords, outcomeTone, outcomeWord, testRunSentence } from "../shared/activityWords";
+import { modelSourceWords, outcomeTone, outcomeWord, testRunSentence, userName } from "../shared/activityWords";
 
 /** Bookkeeping the engine records for itself; it tells a reader nothing. */
 const SILENT = new Set([
@@ -208,7 +208,15 @@ export function sayEntry(entry) {
     case "engine.review_recorded":
       return { says: join([`Review recorded: ${outcomeWord(d.outcome)}`, d.head_sha ? `at ${shortSha(d.head_sha)}` : ""], " "), tone: outcomeTone(d.outcome) };
     case "engine.merge":
-      return { says: join([`Merged into ${d.target}`, d.sha ? `at ${shortSha(d.sha)}` : ""], " "), mono: d.branch, tone: "passed" };
+      // A merge a person made outside the engine says so, and who (`foreman task done --merged`).
+      // Their reason is the close's line, and the task's Details.
+      return d.by_hand
+        ? {
+            says: join([`Merged by hand into ${d.target}`, d.sha ? `at ${shortSha(d.sha)}` : "", d.by ? `by ${userName(d.by)}` : ""], " "),
+            mono: d.branch,
+            tone: "passed",
+          }
+        : { says: join([`Merged into ${d.target}`, d.sha ? `at ${shortSha(d.sha)}` : ""], " "), mono: d.branch, tone: "passed" };
     case "engine.push":
       return { says: `Pushed ${d.tag ? `the tag ${d.tag}` : d.branch} to ${d.remote}` };
     case "engine.push_failed":

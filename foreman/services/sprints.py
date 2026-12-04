@@ -20,6 +20,7 @@ from ..mutations import MutationError
 from ..store.overview import SPRINT_LIST_ORDERS, SPRINT_LIST_STATUSES
 from .base import Service
 from .errors import InvalidRequestError, NotFoundError
+from .task_finish import task_finish
 from .views import HoldReader, serialize_level_block, task_source, waits_for
 from .work_status import sprint_work_status
 
@@ -289,6 +290,8 @@ class SprintService(Service):
                     "executor_overrides": task.executor_overrides,
                     "source": task_source(task),
                     "checks": _serialize_task_checks(task.completion_evidence),
+                    # How a done task finished, and who: the board and the list say it.
+                    "finished": task_finish(self.store, task),
                     "totals": {
                         "total_token_count": metrics.get("total_token_count", 0),
                         "token_usage": metrics.get("token_usage"),

@@ -246,6 +246,7 @@ def record_gate_decision(
     deferred: bool,
     save: Callable[[Task], None],
     seen_version: str | None = None,
+    decided_by: str | None = None,
 ) -> GateRecord:
     """Write a gate decision: its run, its events, its row, and the task after it.
 
@@ -254,6 +255,8 @@ def record_gate_decision(
     that step now. ``save`` writes the task the way the caller writes tasks.
     One task write: a crash between "decision recorded" and "next step
     recorded" must not leave a task that restarts from its entry step.
+    ``decided_by`` names the person who decided, when the surface knows
+    them; otherwise the decision is recorded as a person's (``human``).
     """
 
     task = stop.task
@@ -328,7 +331,7 @@ def record_gate_decision(
             workflow_step=stop.paused_step,
             decision=outcome,
             note=note,
-            decided_by="human",
+            decided_by=(decided_by or "").strip() or "human",
             decided_at=utc_now_text(),
             run_id=run.id,
             branch_sha=version.branch_sha,
@@ -378,6 +381,7 @@ class GateMutations(MutationBase):
             deferred=True,
             save=self._save_engine_state,
             seen_version=seen_version,
+            decided_by=self.actor,
         )
         decided = self.store.get_task(task.id) or task
         if self.proposal_id:

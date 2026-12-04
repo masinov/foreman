@@ -229,18 +229,29 @@ def handle_task_done(args: argparse.Namespace) -> int:
         task = resolve_task_or_print(store, args.task_id)
         if task is None:
             return 1
+        merged = (getattr(args, "merged", None) or "").strip() or None
+        was_done = task.status == "done"
         try:
-            cli_mutations(store).complete_task(task, reason)
+            task = cli_mutations(store).complete_task(task, reason, merged=merged)
         except MutationError as exc:
             print(str(exc), file=sys.stderr)
             return 1
+        merge = store.latest_task_event(task.id, "engine.merge") if merged else None
         db_path = store.db_path
 
     print_lines(
-        "Marked task done",
+        "Recorded the merge of a task done by hand" if was_done else "Marked task done",
         f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"Status: {task.status}",
+        *(
+            [
+                f"Merged by hand: {merge.payload.get('sha')} into {merge.payload.get('target')} "
+                f"by {merge.payload.get('by')}"
+            ]
+            if merge is not None
+            else []
+        ),
         f"Reason: {reason}",
     )
     return 0

@@ -6,6 +6,7 @@ import { Button } from "../../ui/Button";
 import { Caret } from "../../ui/Caret";
 import { Mono } from "../../ui/Mono";
 import { plural } from "../../ui/format";
+import { finishedByHand } from "../shared/finishWords";
 import { TaskChecks } from "./TaskChecks";
 import { boardColumns, waitsForMerge } from "./taskStage";
 
@@ -97,7 +98,11 @@ function useBoardFit(ref, contentKey) {
   return fit;
 }
 
+const upperFirst = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
 function Card({ task, busy, onApprove }) {
+  // A task a person finished by hand says so, and who: the column only says Done.
+  const hand = finishedByHand(task);
   return (
     <article className={task.status === "done" ? "board-card board-card--done" : "board-card"}>
       <div className="board-card__head">
@@ -109,6 +114,11 @@ function Card({ task, busy, onApprove }) {
       <Link className="row-link" href={paths.task(task.id)}>
         {task.title}
       </Link>
+      {hand ? (
+        <span className="board-card__finished" title={hand.sentence}>
+          {hand.who ? `${upperFirst(hand.how)} by ${hand.who}` : upperFirst(hand.how)}
+        </span>
+      ) : null}
       {waitsForMerge(task) ? (
         <Button
           variant="gold-outline"

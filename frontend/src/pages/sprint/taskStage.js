@@ -1,5 +1,6 @@
 import { ENGINE_STATES } from "../../api/workspace";
 import { humanize } from "../../ui/format";
+import { finishedByHand } from "../shared/finishWords";
 import { shownCommit } from "../shared/gateVersion";
 import { whenSet } from "../shared/workWords";
 
@@ -120,7 +121,15 @@ export function stageOf(task, engine = null) {
       group: GROUPS.running,
     };
   }
-  if (task.status === "done") return { tone: "passed", word: "Done", group: GROUPS.finished };
+  if (task.status === "done") {
+    // A person who finished it by hand is named, and how, on hover.
+    const hand = finishedByHand(task);
+    if (hand) {
+      const why = String(task.finished.reason || "").trim();
+      return { tone: "passed", word: `Done · ${hand.how}`, title: why ? `${hand.sentence} ${why}` : hand.sentence, group: GROUPS.finished };
+    }
+    return { tone: "passed", word: "Done", group: GROUPS.finished };
+  }
   if (task.status === "cancelled") return { tone: "idle", word: "Cancelled", group: GROUPS.finished };
   // In the backlog nothing is queued: it runs once it is in a sprint.
   if (task.in_backlog) return { tone: "idle", word: "In the backlog", group: GROUPS.queued };

@@ -17,7 +17,8 @@ when it was read would also make a read depend on a repository.
 - **Facts, recorded when the step ends (ADR-0018).** The engine reads git once,
   when the step ends, and stores the answer on the step's events. Nothing that
   shows it asks git. Git is read in `foreman/repo/git.py`, turned into
-  payloads in `foreman/engine/repo_facts.py`, read back in
+  payloads in `foreman/repo/facts.py` (`foreman/engine/repo_facts.py` until
+  FOR-185 moved it to the repo layer), read back in
   `foreman/services/task_reads.py` (the run output's `session`, `changes` and
   `merge`), and drawn by the Activity tab.
 - **Agent step:** the task branch's head is taken just after any branch sync
