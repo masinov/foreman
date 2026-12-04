@@ -172,6 +172,26 @@ rule on them):
   machine acts as before,** and the engine with it. The dashboard is behind
   sign-in from the first slice.
 
+Found building slice 4 (Claude's, 2026-12-04; the owner has not been asked to
+rule on them):
+
+- **A command with no sign-in, on the server's own machine, still acts as the
+  server.** It needs the database's address, and whoever can read that could
+  write to the database anyway; refusing would stop the engine and every
+  script an operator has. Signed in, a command is held to its person's role
+  and records name them.
+- **The command line still reads and writes the database itself.** ADR-0047
+  §2 wants a command line that needs no database: that is a command line
+  that speaks the API, and it is later work. The device code and the token
+  are what it will sign in with.
+- **The command line's sign-in is a person's own:** it may decide a gate. A
+  token a person makes for a script may not, makes no other token and
+  approves no device code.
+- **Lifetimes:** a device code 10 minutes; the command line's sign-in 30 days
+  from its last use, as a session; a script's token 90 days unless its person
+  says otherwise, a year at most. Setting a password again ends the command
+  line's sign-ins and leaves scripts' tokens; disabling a person ends both.
+
 ### 6. Decided on 2026-11-19 and built last
 
 These stay as the owner decided them, and are looked at again when real use

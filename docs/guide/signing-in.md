@@ -75,9 +75,67 @@ Three roles (ADR-0050 §2):
   its API paths answer "not found".
 - **What is refused says who may do it,** with HTTP 403 and the code
   `not_permitted`.
-- **Commands at the server's terminal are not checked** until the CLI signs
-  in (ADR-0050 §5): whoever can read the database's address acts as the
-  server.
+- **A command at a terminal that is signed in is held to its person's role.**
+  With no sign-in, a command on the server's machine is not checked: whoever
+  can read the database's address acts as the server ("The command line"
+  below).
+
+## The command line
+
+    foreman login [--server https://foreman.example] [--name "my laptop"]
+
+prints an address and a short code. Open the address in a browser where you
+are signed in, check the code is the one in your terminal, and approve. The
+command line then holds a token of yours and every command acts as you: what
+you may do is your role's, and records name you.
+
+| Command | What it does |
+|---|---|
+| `foreman login` | signs the command line in with a code you approve in the browser (valid 10 minutes) |
+| `foreman whoami` | who the command line is signed in as, and on which server |
+| `foreman logout` | ends the sign-in on the server and removes it from this machine |
+
+- **The server's address** is `--server`, else `$FOREMAN_DASHBOARD_URL`, else
+  `http://localhost:8080`.
+- **The sign-in is kept in** `~/.config/foreman/credentials.toml` (mode
+  `0600`; `$XDG_CONFIG_HOME/foreman/` when that is set). It lasts 30 days
+  from its last use, and ends at `foreman logout`, when you revoke it in the
+  dashboard (Workspace settings, Your tokens), when your password is set
+  again, and when you are disabled.
+- **With no sign-in, a command on the server's own machine acts as the
+  server,** as it always did: nothing is checked and records name the
+  operating system user. Whoever can read the database's address
+  (`~/.config/foreman/database.toml`) could write to the database anyway.
+  `foreman db ...`, `foreman user ...` and the engine (`foreman run`,
+  `foreman serve`) never need one.
+- **Commands still read and write the database directly,** so they run on the
+  server's machine. A command line that works from another machine through
+  the API is later work.
+- **An agent's or the manager's session never acts as you,** whatever it can
+  read on the machine.
+
+## Tokens for scripts
+
+A script calls the API as a person, with a token that person makes in the
+dashboard (Workspace settings, Your tokens):
+
+    curl -H "Authorization: Bearer fmp_..." https://foreman.example/api/v1/projects
+
+- **A token is shown once** and kept as a hash. It lasts 90 days unless you
+  say otherwise, a year at most, and you can revoke it at any time.
+- **It acts as you** in every project you are in, and records name you.
+- **It decides no gate:** approving or denying a plan or a merge, letting a
+  task merge past a check and settling a sprint's order are done by a person
+  who is signed in. It also makes no other token and approves no sign-in of
+  a command line.
+- **It is not a project's token:** intake still takes the project's own
+  (`foreman token create`), which opens nothing else.
+- Your tokens end when you are disabled.
+
+The API: `GET|POST /api/v1/session/tokens`,
+`POST /api/v1/session/tokens/{id}/revoke`; for the command line,
+`POST /api/v1/auth/device`, `POST /api/v1/auth/device/token`,
+`GET /api/v1/auth/device/codes/{code}` and `.../approve|deny`.
 
 ## Who a record names
 
@@ -90,7 +148,8 @@ the request says about itself (ADR-0050 §4):
 | an agent | `agent:<role>` | the same |
 | the engine | `engine` | the same |
 | another system, through a project's token | `token:<id>` | `api:<the token's name>` |
-| a command at the server's terminal | the operating system user | the same, until the CLI signs in |
+| a command at a terminal that is signed in (`foreman login`) | `person:<id>` | their login |
+| a command at the server's terminal with no sign-in | the operating system user | the same |
 
 - **A login can change and the record stays right:** it holds the id, and
   the dashboard and `foreman ... --json` show the login.
@@ -137,13 +196,12 @@ The browser holds one cookie, `__Host-foreman-session`: `HttpOnly`, `Secure`,
 
 - **Intake** (`POST /api/v1/projects/{id}/intake`) takes a project API token
   (`foreman token create`), as before. That token opens nothing else.
-- **The CLI on the server's machine** acts as before, and the engine with it,
-  until the CLI signs in (ADR-0050's build order, 4).
+- **A command on the server's machine with no sign-in** acts as the server,
+  and the engine with it (see "The command line" above).
 
 ## What went away
 
 The shared dashboard token: `foreman dashboard --token`, `--token-file`,
 `--allow-insecure-network`, `FOREMAN_DASHBOARD_TOKEN`, `X-Foreman-Token` on
 dashboard routes and `?token=` on the event stream. A script that called the
-API with it has no credential until personal tokens land with the CLI's
-sign-in.
+API with it uses a token of its person now ("Tokens for scripts" above).

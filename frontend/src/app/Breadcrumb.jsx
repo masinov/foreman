@@ -189,6 +189,9 @@ export function crumbsFor(route, params) {
       if (route.name === "workspace-settings") {
         return [{ key: "settings", href: paths.workspaceSettings(), label: "Workspace settings" }];
       }
+      if (route.name === "device") {
+        return [{ key: "device", href: null, label: "Sign in the command line" }];
+      }
       if (route.name === "not-found") {
         return [{ key: "not-found", href: null, label: "Not found" }];
       }

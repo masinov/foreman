@@ -355,6 +355,24 @@ def record_gate_decision(
 class GateMutations(MutationBase):
     """Gate decisions, and sending a waiting task back with guidance."""
 
+    def authorize_gate_decision(self, task: Task, outcome: str) -> GateStop:
+        """Find the gate a task waits at, and refuse a person who may not decide it.
+
+        ``decide_gate`` starts here, and so does a surface that records the
+        decision another way (the terminal, through the orchestrator).
+        """
+
+        self._require_signed_in_person()
+        stop = find_gate_stop(self.store, task.id, outcome, self._project_workflow)
+        gate_step = stop.workflow.get_step(stop.paused_step)
+        if outcome == "approve" and gate_step is not None and gate_step.policy == "merge_approval":
+            # A person approves the merge of a task they are responsible for,
+            # and an owner anyone's (ADR-0050 section 2). No task names its
+            # responsible person yet, and a task that names nobody is its
+            # owners' (section 3).
+            self._require(task.project_id, authority.OWNER, to="approve a task's merge")
+        return stop
+
     def decide_gate(
         self,
         task: Task,
@@ -372,14 +390,7 @@ class GateMutations(MutationBase):
         if outcome not in GATE_OUTCOMES:
             raise MutationError(f"Unknown gate decision: {outcome}.")
         clean_note = (note or "").strip() or None
-        stop = find_gate_stop(self.store, task.id, outcome, self._project_workflow)
-        gate_step = stop.workflow.get_step(stop.paused_step)
-        if outcome == "approve" and gate_step is not None and gate_step.policy == "merge_approval":
-            # A person approves the merge of a task they are responsible for,
-            # and an owner anyone's (ADR-0050 section 2). No task names its
-            # responsible person yet, and a task that names nobody is its
-            # owners' (section 3).
-            self._require(task.project_id, authority.OWNER, to="approve a task's merge")
+        stop = self.authorize_gate_decision(task, outcome)
         recorded = record_gate_decision(
             self.store,
             RunRecords(self.store, NotificationDispatcher(self.store)),
@@ -469,6 +480,7 @@ class GateMutations(MutationBase):
         later commit is not covered by it.
         """
 
+        self._require_signed_in_person()
         if waiver_type not in MERGE_WAIVER_TYPES:
             raise MutationError(
                 f"Invalid waiver type {waiver_type!r}. "

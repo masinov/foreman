@@ -5,12 +5,12 @@ from __future__ import annotations
 import argparse
 import sys
 
-from ..engine.control import default_command_requester
 from ..engine.errors import OrchestratorError
 from ..engine.orchestrator import ForemanOrchestrator
 from ..mutations import MutationError
 from ..mutations.gates import MERGE_WAIVER_TYPES
 from ..store import ForemanStore, redacted_address
+from .acting import acting_name, acting_person
 from .common import (
     DB_OPTION_NOTE,
     add_db_option,
@@ -129,6 +129,13 @@ def _handle_human_gate_decision(args: argparse.Namespace, *, outcome: str) -> in
         if task is None:
             return 1
         orchestrator = ForemanOrchestrator(store)
+        if acting_person(store) is not None:
+            # Signed in, the person is held to what they may decide (ADR-0050 section 2).
+            try:
+                cli_mutations(store).authorize_gate_decision(task, outcome)
+            except MutationError as exc:
+                print(f"Failed to {outcome} task: {exc}", file=sys.stderr)
+                return 1
         try:
             # A decision, not an execution: this process holds neither the
             # project's engine lock nor a task lease, so the step the decision
@@ -139,7 +146,7 @@ def _handle_human_gate_decision(args: argparse.Namespace, *, outcome: str) -> in
                 note=args.note,
                 defer=True,
                 seen_version=getattr(args, "version", None),
-                decided_by=default_command_requester(),
+                decided_by=acting_name(store),
             )
         except OrchestratorError as exc:
             print(f"Failed to {outcome} task: {exc}", file=sys.stderr)

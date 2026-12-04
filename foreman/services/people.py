@@ -7,10 +7,11 @@ carries a password hash or a secret's hash.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from ..domain.actors import person_actor
-from ..domain.people import Person
+from ..domain.people import DEVICE_POLL_SECONDS, Person, PersonalToken, instant_of
 from ..mutations import people as changes
 from ..mutations.base import MutationError
 from ..store import ForemanStore
@@ -150,3 +151,96 @@ def set_password_with_link(store: ForemanStore, secret: str, password: str) -> c
         raise NotFoundError(str(exc)) from exc
     except MutationError as exc:
         raise InvalidRequestError(str(exc), field="password") from exc
+
+
+# --- A person's tokens ---------------------------------------------------------
+
+#: Where a person approves the command line's sign-in, under the dashboard's address.
+DEVICE_PATH = "/dashboard/device"
+
+
+def token_payload(token: PersonalToken) -> dict[str, Any]:
+    return {
+        "id": token.id,
+        "name": token.name,
+        "kind": token.kind,
+        "created_at": token.created_at,
+        "expires_at": token.expires_at,
+        "last_used_at": token.last_used_at,
+        "revoked_at": token.revoked_at,
+        # By the server's clock, so a page does not work it out by its own.
+        "expired": instant_of(token.expires_at) <= datetime.now(timezone.utc),
+        "active": token.revoked_at is None
+        and instant_of(token.expires_at) > datetime.now(timezone.utc),
+    }
+
+
+def list_tokens(store: ForemanStore, person: Person) -> dict[str, Any]:
+    """A person's own tokens: a script's, and the command line's sign-ins."""
+
+    return {"tokens": [token_payload(token) for token in store.list_personal_tokens(person.id)]}
+
+
+def create_token(
+    store: ForemanStore, person: Person, *, name: str, expires_in_days: int | None
+) -> dict[str, Any]:
+    """Make a token. ``secret`` is in this answer and nowhere after it."""
+
+    try:
+        issued = changes.create_personal_token(
+            store, person, name=name, expires_in_days=expires_in_days
+        )
+    except changes.TokenRefused as exc:
+        raise InvalidRequestError(str(exc), field=exc.field) from exc
+    return {**token_payload(issued.token), "secret": issued.secret}
+
+
+def revoke_token(store: ForemanStore, person: Person, token_id: str) -> dict[str, Any]:
+    try:
+        return token_payload(changes.revoke_personal_token(store, person, token_id))
+    except MutationError as exc:
+        raise NotFoundError(str(exc)) from exc
+
+
+# --- The command line's sign-in --------------------------------------------------
+
+
+def start_device_sign_in(store: ForemanStore, *, client_name: str) -> dict[str, Any]:
+    try:
+        started = changes.start_device_sign_in(store, client_name=client_name)
+    except MutationError as exc:
+        raise InvalidRequestError(str(exc)) from exc
+    code = started.code
+    return {
+        "device_code": started.device_code,
+        "user_code": code.user_code,
+        "verification_path": DEVICE_PATH,
+        "verification_path_complete": f"{DEVICE_PATH}?code={code.user_code}",
+        "expires_in": int((instant_of(code.expires_at) - instant_of(code.created_at)).total_seconds()),
+        "interval": DEVICE_POLL_SECONDS,
+    }
+
+
+def describe_device(store: ForemanStore, user_code: str) -> dict[str, Any]:
+    """What a person is asked to approve."""
+
+    try:
+        code = changes.waiting_device(store, user_code)
+    except changes.DeviceRefused as exc:
+        raise NotFoundError(str(exc)) from exc
+    return {
+        "user_code": code.user_code,
+        "client_name": code.client_name,
+        "created_at": code.created_at,
+        "expires_at": code.expires_at,
+    }
+
+
+def answer_device(
+    store: ForemanStore, user_code: str, person: Person, *, approve: bool
+) -> dict[str, Any]:
+    try:
+        code = changes.answer_device(store, user_code, person, approve=approve)
+    except changes.DeviceRefused as exc:
+        raise NotFoundError(str(exc)) from exc
+    return {"user_code": code.user_code, "approved": approve}

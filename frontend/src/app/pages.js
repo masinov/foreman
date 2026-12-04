@@ -1,3 +1,4 @@
+import { DevicePage } from "../pages/account/DevicePage";
 import { SetPasswordPage } from "../pages/account/SetPasswordPage";
 import { ProjectBacklogPage, ProjectPage } from "../pages/project/ProjectPages";
 import { ProjectSettingsPage } from "../pages/settings/SettingsPages";
@@ -15,6 +16,7 @@ import { WorkspacePage } from "../pages/workspace/WorkspacePage";
 export const BUILT_PAGES = {
   workspace: WorkspacePage,
   "workspace-settings": WorkspaceSettingsPage,
+  device: DevicePage,
   project: ProjectPage,
   "project-backlog": ProjectBacklogPage,
   "project-findings": ProjectBacklogPage,

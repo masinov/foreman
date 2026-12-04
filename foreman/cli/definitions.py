@@ -17,9 +17,9 @@ from ..definitions.layers import (
 )
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
-from ..engine.control import default_command_requester
 from ..runner.model_check import check_model
 from ..store import ForemanStore
+from .acting import acting_name
 from .common import add_json_option, print_json, print_lines, resolve_db_path_or_print, set_handler
 
 WORKSPACE_NAME = "the workspace"
@@ -142,10 +142,10 @@ def handle_set(args: argparse.Namespace) -> int:
         try:
             if args.kind == ROLE:
                 saved = save_role(
-                    store, _scope(args), text, changed_by=default_command_requester(), check_model=check_model
+                    store, _scope(args), text, changed_by=acting_name(store), check_model=check_model
                 )
             else:
-                saved = save_workflow(store, _scope(args), text, changed_by=default_command_requester())
+                saved = save_workflow(store, _scope(args), text, changed_by=acting_name(store))
         except DefinitionError as exc:
             print(f"Not saved: {exc}", file=sys.stderr)
             return 1
@@ -167,7 +167,7 @@ def handle_reset(args: argparse.Namespace) -> int:
                 _scope(args),
                 args.kind,
                 args.definition_id,
-                changed_by=default_command_requester(),
+                changed_by=acting_name(store),
             )
         except DefinitionError as exc:
             print(f"Not changed: {exc}", file=sys.stderr)

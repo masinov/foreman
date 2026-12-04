@@ -703,10 +703,15 @@ foreman member list <project>                              # a project's owners 
 foreman member add <project> <login> [--owner]             # a member unless --owner
 foreman member role <project> <login> owner|member
 foreman member remove <project> <login>                    # the only owner stays
+foreman login [--server URL] [--name NAME]                 # sign the command line in: approve a code in the browser
+foreman whoami
+foreman logout
 ```
 
-These run on the server's machine and need no sign-in
-(`docs/guide/signing-in.md`).
+`foreman user` and `foreman member` run on the server's machine and need no
+sign-in. Signed in (`foreman login`), every command acts as that person and
+is held to their role; with no sign-in a command on the server's machine acts
+as the server (`docs/guide/signing-in.md`).
 
 ### API tokens
 

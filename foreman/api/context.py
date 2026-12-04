@@ -30,6 +30,8 @@ API_PREFIXES: tuple[str, ...] = ("/api/v1", "/api")
 #: check. A route's services are made for them, so what they may see and do
 #: is decided where the reading and the changing are (ADR-0050 section 2).
 ACTING_PERSON: ContextVar[Person | None] = ContextVar("foreman_acting_person", default=None)
+#: True when that person's request came with a script's token (ADR-0050 section 4).
+ACTING_BY_SCRIPT: ContextVar[bool] = ContextVar("foreman_acting_by_script", default=False)
 
 
 @contextmanager
@@ -142,7 +144,10 @@ class ApiContext:
         """
 
         with open_store(self.db_path) as store:
-            return show_actors(store, callback(Services(store, person=ACTING_PERSON.get())))
+            services = Services(
+                store, person=ACTING_PERSON.get(), by_script=ACTING_BY_SCRIPT.get()
+            )
+            return show_actors(store, callback(services))
 
     def with_store(self, callback: Callable[[ForemanStore], _T]) -> _T:
         """Run ``callback`` with a store opened for this request."""

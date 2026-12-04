@@ -323,3 +323,16 @@ class MemberAdd(_Body):
 
 class MemberRole(_Body):
     role: str
+
+
+class PersonalTokenCreate(_Body):
+    name: str = ""
+    expires_in_days: int | None = None
+
+
+class DeviceStart(_Body):
+    client_name: str = ""
+
+
+class DeviceExchange(_Body):
+    device_code: str = ""

@@ -7,11 +7,15 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
+from ...domain.people import looks_like_personal_token
 from ...mutations import people as changes
 from ...services import people
-from ..context import ApiContext
+from ..context import ApiContext, presented_token
 from ..schemas import (
     AdministratorSet,
+    DeviceExchange,
+    DeviceStart,
+    PersonalTokenCreate,
     MemberAdd,
     MemberRole,
     PasswordSet,
@@ -21,6 +25,7 @@ from ..schemas import (
 )
 from ..sessions import (
     clear_session_cookie,
+    person_in_a_browser,
     presented_session,
     set_session_cookie,
     signed_in_person,
@@ -49,6 +54,10 @@ def build_router(ctx: ApiContext) -> APIRouter:
         secret = presented_session(request)
         if secret:
             with_store(lambda store: changes.sign_out(store, secret))
+        token = presented_token(request)
+        if looks_like_personal_token(token):
+            # The command line signing out: its token ends.
+            with_store(lambda store: changes.revoke_presented_token(store, token))
         response = JSONResponse({"signed_out": True})
         clear_session_cookie(response, request)
         return response
@@ -65,6 +74,76 @@ def build_router(ctx: ApiContext) -> APIRouter:
             request,
             with_store(lambda store: people.set_password_with_link(store, secret, body.password)),
         )
+
+    @router.post("/auth/device")
+    def start_device(body: DeviceStart = Depends(body_as(DeviceStart))) -> dict[str, Any]:
+        """The command line starts a sign-in (RFC 8628): a code to show, one to ask with."""
+        return with_store(
+            lambda store: people.start_device_sign_in(store, client_name=body.client_name)
+        )
+
+    @router.post("/auth/device/token")
+    def exchange_device(body: DeviceExchange = Depends(body_as(DeviceExchange))) -> JSONResponse:
+        """The command line asks for its token; ``authorization_pending`` says to ask again."""
+
+        def exchange(store):
+            try:
+                issued = changes.exchange_device_code(store, body.device_code)
+            except changes.DevicePending as exc:
+                return 400, {"error": str(exc), "code": "authorization_pending"}
+            except changes.DeviceRefused as exc:
+                return 400, {"error": str(exc), "code": "access_denied"}
+            person = store.get_person(issued.token.person_id)
+            return 200, {
+                "access_token": issued.secret,
+                "token_type": "Bearer",
+                "expires_at": issued.token.expires_at,
+                "login": person.login,
+                "name": person.name,
+            }
+
+        status, payload = with_store(exchange)
+        return JSONResponse(payload, status_code=status)
+
+    @router.get("/auth/device/codes/{user_code}")
+    def describe_device(user_code: str, request: Request) -> dict[str, Any]:
+        person_in_a_browser(request)
+        return with_store(lambda store: people.describe_device(store, user_code))
+
+    @router.post("/auth/device/codes/{user_code}/approve")
+    def approve_device(user_code: str, request: Request) -> dict[str, Any]:
+        person = person_in_a_browser(request)
+        return with_store(
+            lambda store: people.answer_device(store, user_code, person, approve=True)
+        )
+
+    @router.post("/auth/device/codes/{user_code}/deny")
+    def deny_device(user_code: str, request: Request) -> dict[str, Any]:
+        person = person_in_a_browser(request)
+        return with_store(
+            lambda store: people.answer_device(store, user_code, person, approve=False)
+        )
+
+    @router.get("/session/tokens")
+    def list_personal_tokens(request: Request) -> dict[str, Any]:
+        person = signed_in_person(request)
+        return with_store(lambda store: people.list_tokens(store, person))
+
+    @router.post("/session/tokens")
+    def create_personal_token(
+        request: Request, body: PersonalTokenCreate = Depends(body_as(PersonalTokenCreate))
+    ) -> dict[str, Any]:
+        person = person_in_a_browser(request)
+        return with_store(
+            lambda store: people.create_token(
+                store, person, name=body.name, expires_in_days=body.expires_in_days
+            )
+        )
+
+    @router.post("/session/tokens/{personal_token_id}/revoke")
+    def revoke_personal_token(personal_token_id: str, request: Request) -> dict[str, Any]:
+        person = signed_in_person(request)
+        return with_store(lambda store: people.revoke_token(store, person, personal_token_id))
 
     @router.get("/session")
     def get_session(request: Request) -> dict[str, Any]:

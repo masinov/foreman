@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..domain.people import PasswordLink, Person, ProjectMember, Session
+from ..domain.people import (
+    DeviceCode,
+    PasswordLink,
+    Person,
+    PersonalToken,
+    ProjectMember,
+    Session,
+)
 from .base import StoreBase
 from .rows import Row
 
@@ -55,6 +62,35 @@ def _row_to_member(row: Row) -> ProjectMember:
         role=row["role"],
         added_by=row["added_by"],
         added_at=row["added_at"],
+    )
+
+
+def _row_to_token(row: Row) -> PersonalToken:
+    return PersonalToken(
+        id=row["id"],
+        person_id=row["person_id"],
+        name=row["name"],
+        kind=row["kind"],
+        token_hash=row["token_hash"],
+        created_at=row["created_at"],
+        expires_at=row["expires_at"],
+        last_used_at=row["last_used_at"],
+        revoked_at=row["revoked_at"],
+    )
+
+
+def _row_to_device_code(row: Row) -> DeviceCode:
+    return DeviceCode(
+        id=row["id"],
+        device_code_hash=row["device_code_hash"],
+        user_code=row["user_code"],
+        client_name=row["client_name"],
+        created_at=row["created_at"],
+        expires_at=row["expires_at"],
+        approved_by=row["approved_by"],
+        decided_at=row["decided_at"],
+        denied=bool(row["denied"]),
+        consumed_at=row["consumed_at"],
     )
 
 
@@ -420,3 +456,189 @@ class PeopleStore(StoreBase):
             (person_id,),
         ).fetchall()
         return [row["name"] for row in rows]
+
+    # A person's tokens --------------------------------------------------------
+
+    def save_personal_token(self, token: PersonalToken) -> PersonalToken:
+        def _write(connection: Any) -> None:
+            connection.execute(
+                """
+                INSERT INTO personal_tokens (
+                    id, person_id, name, kind, token_hash, created_at, expires_at,
+                    last_used_at, revoked_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    token.id,
+                    token.person_id,
+                    token.name,
+                    token.kind,
+                    token.token_hash,
+                    token.created_at,
+                    token.expires_at,
+                    token.last_used_at,
+                    token.revoked_at,
+                ),
+            )
+
+        self._write(_write)
+        return token
+
+    def get_personal_token(self, token_id: str) -> PersonalToken | None:
+        row = self._connection.execute(
+            "SELECT * FROM personal_tokens WHERE id = %s", (token_id,)
+        ).fetchone()
+        return _row_to_token(row) if row else None
+
+    def list_personal_tokens(self, person_id: str) -> list[PersonalToken]:
+        """A person's tokens, newest first, revoked and expired ones included."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM personal_tokens WHERE person_id = %s ORDER BY created_at DESC, id",
+            (person_id,),
+        ).fetchall()
+        return [_row_to_token(row) for row in rows]
+
+    def find_live_personal_token(
+        self, token_hash: str, now: str
+    ) -> tuple[PersonalToken, Person] | None:
+        """The token a secret's hash names and its person, while both are good."""
+
+        row = self._connection.execute(
+            """
+            SELECT t.* FROM personal_tokens t JOIN people p ON p.id = t.person_id
+            WHERE t.token_hash = %s AND t.revoked_at IS NULL AND t.expires_at > %s
+              AND p.disabled_at IS NULL
+            """,
+            (token_hash, now),
+        ).fetchone()
+        if row is None:
+            return None
+        token = _row_to_token(row)
+        person = self.get_person(token.person_id)
+        return (token, person) if person is not None else None
+
+    def touch_personal_token(
+        self, token_id: str, *, last_used_at: str, expires_at: str | None = None
+    ) -> None:
+        """Record a token's use; ``expires_at`` moves a sliding one forward."""
+
+        def _write(connection: Any) -> None:
+            connection.execute(
+                """
+                UPDATE personal_tokens SET last_used_at = %s,
+                    expires_at = COALESCE(%s, expires_at)
+                WHERE id = %s
+                """,
+                (last_used_at, expires_at, token_id),
+            )
+
+        self._write(_write)
+
+    def revoke_personal_token(self, token_id: str, revoked_at: str) -> None:
+        def _write(connection: Any) -> None:
+            connection.execute(
+                "UPDATE personal_tokens SET revoked_at = %s WHERE id = %s AND revoked_at IS NULL",
+                (revoked_at, token_id),
+            )
+
+        self._write(_write)
+
+    def revoke_personal_tokens_of(
+        self, person_id: str, revoked_at: str, *, kind: str | None = None
+    ) -> None:
+        """Revoke a person's tokens: all of them, or those of one kind."""
+
+        def _write(connection: Any) -> None:
+            connection.execute(
+                """
+                UPDATE personal_tokens SET revoked_at = %s
+                WHERE person_id = %s AND revoked_at IS NULL
+                  AND (%s::text IS NULL OR kind = %s)
+                """,
+                (revoked_at, person_id, kind, kind),
+            )
+
+        self._write(_write)
+
+    # Device codes -------------------------------------------------------------
+
+    def save_device_code(self, code: DeviceCode) -> DeviceCode:
+        """Insert a device code, and drop the ones that expired."""
+
+        def _write(connection: Any) -> None:
+            connection.execute("DELETE FROM device_codes WHERE expires_at <= %s", (code.created_at,))
+            connection.execute(
+                """
+                INSERT INTO device_codes (
+                    id, device_code_hash, user_code, client_name, created_at, expires_at,
+                    approved_by, decided_at, denied, consumed_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    code.id,
+                    code.device_code_hash,
+                    code.user_code,
+                    code.client_name,
+                    code.created_at,
+                    code.expires_at,
+                    code.approved_by,
+                    code.decided_at,
+                    code.denied,
+                    code.consumed_at,
+                ),
+            )
+
+        self._write(_write)
+        return code
+
+    def count_pending_device_codes(self, now: str) -> int:
+        row = self._connection.execute(
+            "SELECT COUNT(*) AS n FROM device_codes WHERE expires_at > %s AND decided_at IS NULL",
+            (now,),
+        ).fetchone()
+        return int(row["n"])
+
+    def find_device_code(
+        self, *, user_code: str | None = None, device_code_hash: str | None = None
+    ) -> DeviceCode | None:
+        """A device code by what the person types or by what the command line holds."""
+
+        if user_code is not None:
+            row = self._connection.execute(
+                "SELECT * FROM device_codes WHERE user_code = %s", (user_code,)
+            ).fetchone()
+        else:
+            row = self._connection.execute(
+                "SELECT * FROM device_codes WHERE device_code_hash = %s", (device_code_hash,)
+            ).fetchone()
+        return _row_to_device_code(row) if row else None
+
+    def decide_device_code(
+        self, code_id: str, *, approved_by: str | None, denied: bool, decided_at: str
+    ) -> bool:
+        """Record a person's answer. False when the code was already answered."""
+
+        def _write(connection: Any) -> bool:
+            cursor = connection.execute(
+                """
+                UPDATE device_codes SET approved_by = %s, denied = %s, decided_at = %s
+                WHERE id = %s AND decided_at IS NULL
+                """,
+                (approved_by, denied, decided_at, code_id),
+            )
+            return cursor.rowcount == 1
+
+        return self._write(_write)
+
+    def consume_device_code(self, code_id: str, consumed_at: str) -> bool:
+        """Mark an approved code exchanged. False when it already was: it gives one token."""
+
+        def _write(connection: Any) -> bool:
+            cursor = connection.execute(
+                "UPDATE device_codes SET consumed_at = %s WHERE id = %s AND consumed_at IS NULL",
+                (consumed_at, code_id),
+            )
+            return cursor.rowcount == 1
+
+        return self._write(_write)

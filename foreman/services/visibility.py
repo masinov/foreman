@@ -48,7 +48,15 @@ SCOPES: dict[str, tuple[Callable[[ForemanStore, str], str | None], str]] = {
 #: that name no project's record: a person, a one-time link's secret, a role
 #: or workflow of the workspace.
 UNSCOPED: frozenset[str] = frozenset(
-    {"finding", "task", "person_id", "secret", "definition_id"}
+    {
+        "finding",
+        "task",
+        "person_id",
+        "secret",
+        "definition_id",
+        "user_code",
+        "personal_token_id",
+    }
 )
 
 

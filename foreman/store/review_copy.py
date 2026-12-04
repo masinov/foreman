@@ -39,6 +39,8 @@ TABLES_EMPTIED_IN_A_COPY: tuple[str, ...] = (
     "people",
     "sessions",
     "password_links",
+    "personal_tokens",
+    "device_codes",
     "project_members",
     "notification_destinations",
     "notification_deliveries",

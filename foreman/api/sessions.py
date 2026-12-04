@@ -21,7 +21,7 @@ from fastapi import Request
 from starlette.responses import Response
 
 from ..domain.people import SESSION_LIFETIME, Person
-from ..services.errors import UnauthenticatedError
+from ..services.errors import ForbiddenError, UnauthenticatedError
 from .guard import LOOPBACK_HOSTNAMES, hostname_of
 
 SESSION_COOKIE = "__Host-foreman-session"
@@ -73,4 +73,17 @@ def signed_in_person(request: Request) -> Person:
     person = getattr(request.state, "person", None)
     if person is None:
         raise UnauthenticatedError(SIGN_IN_REQUIRED)
+    return person
+
+
+def person_in_a_browser(request: Request) -> Person:
+    """The signed-in person, when they came with a session and not a token.
+
+    Letting the command line sign in and making a token are done by the person
+    themselves: a token cannot make another.
+    """
+
+    person = signed_in_person(request)
+    if getattr(request.state, "credential", "session") != "session":
+        raise ForbiddenError("This is done in the dashboard, signed in: a token cannot do it.")
     return person

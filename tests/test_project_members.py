@@ -251,6 +251,9 @@ def test_every_route_names_the_project_it_is_about_or_is_listed_here(database: s
         "/workspace/unblock",
         "/machine", "/runners", "/roles", "/workflows", "/definitions",
         "/roles/{definition_id}", "/workflows/{definition_id}",
+        "/auth/device", "/auth/device/token", "/auth/device/codes/{user_code}",
+        "/auth/device/codes/{user_code}/approve", "/auth/device/codes/{user_code}/deny",
+        "/session/tokens", "/session/tokens/{personal_token_id}/revoke",
     }  # fmt: skip
     app = create_dashboard_app(database)
     # FastAPI keeps an included router as one entry; its routes are inside.

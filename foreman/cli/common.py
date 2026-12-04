@@ -14,9 +14,6 @@ from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.models import Event, Project, Sprint, Task
 from ..domain.settings import DATABASE_ENV, DATABASE_URL_ENV
-from ..engine.control import (
-    default_command_requester,
-)
 from ..manager.proposals import manager_session
 from ..mutations import Mutations
 from ..repo.scaffold import (
@@ -562,8 +559,12 @@ def cli_mutations(store: ForemanStore) -> Mutations:
     refused by the mutation layer too.
     """
 
+    from .acting import acting_name, acting_person
+
     role = "manager" if manager_session() is not None else "human"
-    return Mutations(store, via="cli", actor=default_command_requester(), role=role)
+    return Mutations(
+        store, via="cli", actor=acting_name(store), role=role, person=acting_person(store)
+    )
 
 
 def set_handler(

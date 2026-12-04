@@ -9,6 +9,9 @@ export const paths = {
   workspaceSettings: () => `${DASHBOARD}/settings`,
   // The link an administrator gives a person to set their password.
   setPassword: (secret) => `${DASHBOARD}/set-password/${enc(secret)}`,
+  // Where a person answers the command line's sign-in (`foreman login`); the
+  // code it shows is in the query, or typed on the page.
+  device: (code = "") => (code ? `${DASHBOARD}/device?code=${enc(code)}` : `${DASHBOARD}/device`),
   project: (projectId) => `${DASHBOARD}/projects/${enc(projectId)}`,
   projectBacklog: (projectId) => `${paths.project(projectId)}/backlog`,
   projectFindings: (projectId, filters = null) => {

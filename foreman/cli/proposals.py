@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 from ..domain.models import PROPOSAL_STATES
-from ..engine.control import default_command_requester
 from ..manager.proposals import (
     MANAGER,
     OPERATION_KINDS,
@@ -22,6 +21,7 @@ from ..manager.proposals import (
     serialize_proposal,
 )
 from ..store import ForemanStore
+from .acting import acting_name, acting_person
 from .common import (
     DB_OPTION_NOTE,
     add_db_option,
@@ -157,12 +157,14 @@ def handle_proposal_create(args: argparse.Namespace) -> int:
             return 1
         in_session = session_project is not None
         try:
-            proposal = Proposals(store, via="cli", actor=default_command_requester()).create(
+            proposal = Proposals(
+                store, via="cli", actor=acting_name(store), person=acting_person(store)
+            ).create(
                 project,
                 reason=document.get("reason"),
                 operations=document.get("operations"),
                 leaves=document.get("leaves"),
-                proposed_by=MANAGER if in_session else default_command_requester(),
+                proposed_by=MANAGER if in_session else acting_name(store),
                 session_id=store.get_meta_session(project.id) if in_session else None,
                 turn_id=manager_turn() if in_session else None,
             )
@@ -239,7 +241,9 @@ def _decide(args: argparse.Namespace, decision: str) -> int:
         return 1
     with ForemanStore(db_path) as store:
         store.initialize()
-        proposals = Proposals(store, via="cli", actor=default_command_requester())
+        proposals = Proposals(
+            store, via="cli", actor=acting_name(store), person=acting_person(store)
+        )
         try:
             proposal = (
                 proposals.confirm(args.proposal_id)

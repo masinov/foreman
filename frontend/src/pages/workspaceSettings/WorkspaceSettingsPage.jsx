@@ -6,6 +6,7 @@ import { AccessSection } from "./AccessSection";
 import { ChannelsSection } from "./ChannelsSection";
 import { DefinitionsSection } from "./DefinitionsSection";
 import { MachineSection } from "./MachineSection";
+import { OwnTokensSection } from "./OwnTokensSection";
 import { PeopleSection } from "./PeopleSection";
 import { RunnersSection } from "./RunnersSection";
 
@@ -17,7 +18,8 @@ import "../../styles/workspaceSettings.css";
  * what is shared by every project and by the people and systems around them.
  * Creating and editing workflows and roles is not here; their files are.
  * Accounts are an administrator's to manage (ADR-0050), so only one sees
- * People.
+ * People. Every person has their own tokens, for a script and for the
+ * command line.
  */
 export function WorkspaceSettingsPage() {
   const session = useResource(["session"], getSession);
@@ -27,6 +29,7 @@ export function WorkspaceSettingsPage() {
       <DefinitionsSection />
       <AccessSection />
       {session.data?.is_administrator ? <PeopleSection /> : null}
+      <OwnTokensSection />
       <ChannelsSection />
       <RunnersSection />
       <MachineSection />

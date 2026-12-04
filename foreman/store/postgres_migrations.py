@@ -605,4 +605,38 @@ ALTER TABLE meta_turns ADD COLUMN actor TEXT;
 ALTER TABLE proposals ADD COLUMN on_behalf_of TEXT;
 """,
     ),
+    (
+        52,
+        "a person's tokens and the command line's device codes (ADR-0047 section 3, ADR-0050 section 5)",
+        """
+CREATE TABLE personal_tokens (
+    id            TEXT PRIMARY KEY,
+    person_id     TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    name          TEXT NOT NULL,
+    kind          TEXT NOT NULL CHECK (kind IN ('personal', 'cli')),
+    token_hash    TEXT NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL,
+    expires_at    TIMESTAMPTZ NOT NULL,
+    last_used_at  TIMESTAMPTZ,
+    revoked_at    TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX idx_personal_tokens_hash ON personal_tokens (token_hash);
+CREATE INDEX idx_personal_tokens_person ON personal_tokens (person_id);
+
+CREATE TABLE device_codes (
+    id                TEXT PRIMARY KEY,
+    device_code_hash  TEXT NOT NULL,
+    user_code         TEXT NOT NULL,
+    client_name       TEXT NOT NULL DEFAULT '',
+    created_at        TIMESTAMPTZ NOT NULL,
+    expires_at        TIMESTAMPTZ NOT NULL,
+    approved_by       TEXT REFERENCES people(id) ON DELETE CASCADE,
+    decided_at        TIMESTAMPTZ,
+    denied            BOOLEAN NOT NULL DEFAULT FALSE,
+    consumed_at       TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX idx_device_codes_hash ON device_codes (device_code_hash);
+CREATE UNIQUE INDEX idx_device_codes_user_code ON device_codes (user_code);
+""",
+    ),
 ]

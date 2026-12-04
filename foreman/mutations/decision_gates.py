@@ -53,6 +53,7 @@ class DecisionGateMutations(MutationBase):
     ) -> DecisionGate:
         """Close a pending gate; ``accepted`` applies its suggested sprint order."""
 
+        self._require_signed_in_person()
         if gate.status != "pending":
             raise MutationError(f"Gate is already resolved (status: {gate.status}).")
         if resolution not in GATE_RESOLUTIONS:

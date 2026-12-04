@@ -8,9 +8,6 @@ from pathlib import Path
 
 from ..api.runtime import DEFAULT_FRONTEND_DEV_URL, run_dashboard_server
 from ..domain.errors import EngineCommandInterrupt
-from ..engine.control import (
-    default_command_requester,
-)
 from ..engine.errors import OrchestratorError
 from ..engine.lock import EngineBusyError, EngineLock
 from ..engine.orchestrator import ForemanOrchestrator
@@ -24,6 +21,7 @@ from ..notifications.delivery import (
 from ..runner.process import EngineShutdown, install_shutdown_handlers
 from ..services import Services
 from ..store import ForemanStore, SchemaVersionError, database_folder, redacted_address
+from .acting import acting_name, acting_person
 from .common import (
     read_or_print,
     DB_OPTION_NOTE,
@@ -351,9 +349,12 @@ def handle_engine_command(args: argparse.Namespace) -> int:
 
     task_id = getattr(args, "task_id", None)
     resolved_task_id: str | None = None
-    requested_by = args.by or default_command_requester()
     with ForemanStore(db_path) as store:
         store.initialize()
+        # Signed in, the command is the person's; --by names one only otherwise.
+        requested_by = (
+            acting_name(store) if acting_person(store) is not None else args.by or acting_name(store)
+        )
         project = resolve_project_or_print(store, args.project_id)
         if project is None:
             return 1

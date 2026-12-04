@@ -29,7 +29,8 @@ from .assets import (
 from ..domain.api_tokens import looks_like_api_token
 from .guard import SAFE_METHODS, browser_request_violation
 from ..mutations import NotAllowed
-from ..mutations.people import person_of_session
+from ..domain.people import TOKEN_KIND_PERSONAL, looks_like_personal_token
+from ..mutations.people import holder_of_token, person_of_session
 from ..services.errors import (
     ActionFailedError,
     UnauthenticatedError,
@@ -40,6 +41,7 @@ from ..services.errors import (
 )
 from ..store import ForemanStore
 from .context import (
+    ACTING_BY_SCRIPT,
     ACTING_PERSON,
     API_PREFIXES,
     TOKEN_HEADER,
@@ -119,7 +121,14 @@ def _is_intake_path(path: str) -> bool:
 
 #: Routes a person reaches before they are signed in: signing in and out, and
 #: the one-time link that sets a password.
-_OPEN_ROUTES = ("auth/sign-in", "auth/sign-out", "auth/password-links/")
+_OPEN_ROUTES = (
+    "auth/sign-in",
+    "auth/sign-out",
+    "auth/password-links/",
+    # The command line starts its sign-in and asks for its token before it has one.
+    "auth/device",
+    "auth/device/token",
+)
 
 
 def _needs_no_session(path: str) -> bool:
@@ -237,6 +246,10 @@ def _add_access_checks(app: FastAPI, db_path: str, guard_origins: tuple[str, ...
         with open_store(db_path) as store:
             return person_of_session(store, secret)
 
+    def _holder_for(secret: str):
+        with open_store(db_path) as store:
+            return holder_of_token(store, secret)
+
     @app.middleware("http")
     async def require_session(request: Request, call_next):
         """Separate the two credentials that can reach ``/api``.
@@ -275,6 +288,28 @@ def _add_access_checks(app: FastAPI, db_path: str, guard_origins: tuple[str, ...
                     ),
                     status_code=403,
                 )
+            elif looks_like_personal_token(presented):
+                # A person's token: a script's, or the command line's sign-in
+                # (ADR-0047 section 3). No browser sends one by itself, so no
+                # CSRF header is asked for.
+                holder = await run_in_threadpool(_holder_for, presented)
+                if holder is None:
+                    return JSONResponse(
+                        _error_body(
+                            "This token is not known, has expired or was revoked.", "unauthorized"
+                        ),
+                        status_code=401,
+                        headers={"WWW-Authenticate": "Bearer"},
+                    )
+                request.state.person = holder.person
+                request.state.credential = "token"
+                acting = ACTING_PERSON.set(holder.person)
+                script = ACTING_BY_SCRIPT.set(holder.token.kind == TOKEN_KIND_PERSONAL)
+                try:
+                    return await call_next(request)
+                finally:
+                    ACTING_BY_SCRIPT.reset(script)
+                    ACTING_PERSON.reset(acting)
             else:
                 if request.method not in SAFE_METHODS and not request.headers.get(CSRF_HEADER):
                     return JSONResponse(

@@ -65,6 +65,48 @@ export function deleteChannel(client, channelId, options) {
   return client.delete(`/notification-channels/${segment(channelId)}`, options);
 }
 
+/**
+ * The signed-in person's own tokens, newest first, revoked and expired ones
+ * included: `{ id, name, kind, created_at, expires_at, last_used_at,
+ * revoked_at }`. `kind` is "personal" (made here, for a script) or "cli" (a
+ * sign-in of the command line).
+ */
+export function listOwnTokens(client, options) {
+  return client.get("/session/tokens", options).then((payload) => payload?.tokens ?? []);
+}
+
+/** Make a token for a script. The answer carries `secret`, which the server never shows again. */
+export function createOwnToken(client, { name, expiresInDays }, options) {
+  const body = { name };
+  if (expiresInDays !== undefined && expiresInDays !== null) body.expires_in_days = expiresInDays;
+  return client.post("/session/tokens", body, options);
+}
+
+export function revokeOwnToken(client, tokenId, options) {
+  return client.post(`/session/tokens/${segment(tokenId)}/revoke`, undefined, options);
+}
+
+const deviceCode = (userCode) => `/auth/device/codes/${segment(userCode)}`;
+
+/**
+ * The sign-in of a command line that waits under a code: `{ user_code,
+ * client_name, created_at, expires_at }`. Rejects with status 404 when no
+ * sign-in waits with it (wrong, run out or already answered).
+ */
+export function getDeviceSignIn(client, userCode, options) {
+  return client.get(deviceCode(userCode), options);
+}
+
+/** Let the command line sign in as the signed-in person. */
+export function approveDeviceSignIn(client, userCode, options) {
+  return client.post(`${deviceCode(userCode)}/approve`, undefined, options);
+}
+
+/** Refuse it: the command line is not signed in. */
+export function refuseDeviceSignIn(client, userCode, options) {
+  return client.post(`${deviceCode(userCode)}/deny`, undefined, options);
+}
+
 // The requests below are made by someone who is not signed in yet, so a 401
 // among their answers is theirs to show, not a session that ended.
 const SIGNED_OUT = { ownRefusal: true };
