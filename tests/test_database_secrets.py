@@ -257,7 +257,7 @@ def _role_exists(address: str, role: str) -> bool:
         return store._connection.execute("SELECT 1 FROM pg_roles WHERE rolname = ?", (role,)).fetchone() is not None
 
 
-def test_a_session_role_that_planted_objects_is_still_dropped_and_cannot_create_in_public(served_address):
+def test_a_session_role_that_planted_objects_is_still_dropped_and_cannot_create_in_public(superuser_server, served_address):
     from foreman.store.dialect import address_for_database
 
     login = make_session_login(served_address)
@@ -301,21 +301,83 @@ def _connect(address: str):
     return closing(PostgresConnection(address))
 
 
-def test_an_expired_session_role_left_by_a_crash_is_swept_at_the_next_start(served_address):
+def test_an_expired_session_role_left_by_a_crash_is_swept_and_only_this_installs(createrole_server, served_address):
+    import uuid
+
+    from foreman.store.session_login import session_role_prefix
+
     with ForemanStore(served_address) as store:
-        role = "foreman_session_deadbeef0001"
+        database = store._connection.execute("SELECT current_database()").fetchone()[0]
+        unique = uuid.uuid4().hex[:12]
+        role = f"{session_role_prefix(database)}{unique}"
+        live = f"{session_role_prefix(database)}live{unique}"
+        # Another install's role (another database's name), long past its time.
+        other = f"{session_role_prefix(database + '_other')}{unique}"
         store._connection.execute(f"CREATE ROLE \"{role}\" LOGIN PASSWORD 'x' VALID UNTIL '2020-01-01 00:00:00+00'")
-        live = "foreman_session_deadbeef0002"
         store._connection.execute(f"CREATE ROLE \"{live}\" LOGIN PASSWORD 'x' VALID UNTIL '2999-01-01 00:00:00+00'")
+        store._connection.execute(f"CREATE ROLE \"{other}\" LOGIN PASSWORD 'x' VALID UNTIL '2020-01-01 00:00:00+00'")
     try:
-        assert sweep_session_roles(served_address) >= 1
+        # Exactly this database's own expired role: no other worker's or install's sweep shares its name.
+        assert sweep_session_roles(served_address) == 1
         assert not _role_exists(served_address, role)
-        # Another manager's live session is not touched.
+        # Another manager's live session is not touched, nor is another install's role.
         assert _role_exists(served_address, live)
+        assert _role_exists(served_address, other)
     finally:
         with ForemanStore(served_address) as store:
-            store._connection.execute(f'DROP ROLE IF EXISTS "{live}"')
-            store._connection.execute(f'DROP ROLE IF EXISTS "{role}"')
+            for name in (live, role, other):
+                store._connection.execute(f'DROP ROLE IF EXISTS "{name}"')
+
+
+def test_a_session_login_under_a_createrole_login_that_is_no_superuser_is_dropped_or_refused(createrole_server):
+    """The setup NO_SESSION_LOGIN tells people to make: CREATEROLE, no superuser, owns the database (FOR-F78)."""
+
+    postgres_server = createrole_server
+
+    import uuid
+
+    from foreman.store.postgres import PostgresConnection
+    from foreman.store.session_login import session_role_prefix
+
+    name, admin_address = postgres_server.new_database(migrated=True)
+    manager = f"mgr_{uuid.uuid4().hex[:10]}"
+    password = f"Pw{uuid.uuid4().hex}"
+    postgres_server._run(f"CREATE ROLE \"{manager}\" LOGIN CREATEROLE NOSUPERUSER PASSWORD '{password}'")
+    with ForemanStore(admin_address) as store:
+        # What a deploy as that login would have made: tables it owns.
+        store._connection.execute(
+            "DO $$ DECLARE r record; BEGIN "
+            "FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP "
+            f"EXECUTE format('ALTER TABLE public.%I OWNER TO \"{manager}\"', r.tablename); END LOOP; "
+            "FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' LOOP "
+            f"EXECUTE format('ALTER SEQUENCE public.%I OWNER TO \"{manager}\"', r.sequencename); END LOOP; END $$"
+        )
+    postgres_server._run(f'ALTER DATABASE "{name}" OWNER TO "{manager}"')
+    parts = urlsplit(admin_address)
+    host = f"[{parts.hostname}]" if ":" in (parts.hostname or "") else parts.hostname
+    address = admin_address.replace(parts.netloc, f"{manager}:{password}@{host}" + (f":{parts.port}" if parts.port else ""))
+    login = None
+    try:
+        login = make_session_login(address)
+        if login is not None:
+            # A server whose ``public`` the login owns (Postgres 15 and later).
+            with ForemanStore(login.location) as session:
+                with pytest.raises(Exception, match="(?i)permission denied"):
+                    session._connection.execute("CREATE TABLE public.planted (x int)")
+            assert login.drop() is True
+        # Never a role left behind, whichever way it went.
+        left = PostgresConnection(address)
+        try:
+            rows = left.execute(
+                "SELECT rolname FROM pg_roles WHERE rolname LIKE ?",
+                (session_role_prefix(name).replace("_", "\\_") + "%",),
+            ).fetchall()
+        finally:
+            left.close()
+        assert rows == []
+    finally:
+        postgres_server.drop(name)
+        postgres_server._run(f'DROP ROLE IF EXISTS "{manager}"')
 
 
 def test_the_session_login_is_not_overridden_by_the_live_addresss_options(served_login):
@@ -381,3 +443,79 @@ def test_a_manager_session_without_a_login_says_so_and_runs_nothing(monkeypatch,
     joined = "".join(lines)
     assert "CREATEROLE" in joined and '"type": "error"' in joined
     assert "must not run" not in joined
+
+
+# --- F79: other spellings of the same login ---
+
+
+def _registered(monkeypatch):
+    from foreman.domain import childenv
+
+    monkeypatch.setattr(childenv, "_OPENED_ADDRESSES", set())
+    monkeypatch.setattr(childenv, "_OPENED_SECRETS", set())
+    childenv.register_database_address(ADDRESS, [PW])
+
+
+def test_every_spelling_that_holds_the_password_is_dropped(monkeypatch):
+    _registered(monkeypatch)
+    environ = {
+        "URL": f"postgres://postgres:{PW}@127.0.0.1:5432/foreman",
+        "CONNINFO": f"host=127.0.0.1 user=postgres password={PW}",
+        "ANTHROPIC_NOTE": f"token then {PW} then more",
+        "PGPASSFILE": "/home/x/.pgpass",
+        "PGSERVICE": "prod",
+        "KEEP": "1",
+    }
+    assert without_database_env(environ) == {"KEEP": "1"}
+    assert agent_environment({k: v for k, v in environ.items() if k != "KEEP"}, host={"ANTHROPIC_NOTE": environ["ANTHROPIC_NOTE"]}) is not None
+    assert PW not in "".join(agent_environment({}, host={"ANTHROPIC_NOTE": environ["ANTHROPIC_NOTE"]}).values())
+
+
+def test_a_short_password_does_not_drop_an_unrelated_variable(monkeypatch):
+    from foreman.domain import childenv
+
+    monkeypatch.setattr(childenv, "_OPENED_ADDRESSES", set())
+    monkeypatch.setattr(childenv, "_OPENED_SECRETS", set())
+    childenv.register_database_address("postgresql://foreman:foreman@h/db", ["foreman"])
+    environ = {"USER": "foreman", "CONN": "host=h user=foreman password=foreman", "URL": "pg://foreman:foreman@h/x"}
+    assert without_database_env(environ) == {"USER": "foreman"}
+
+
+def test_a_session_login_refused_over_schema_public_says_how_to_fix_it(createrole_server, caplog):
+    """A refusal over ``public`` is logged with its fix, and the manager's message names both causes (FOR-F78)."""
+
+    postgres_server = createrole_server
+
+    import uuid
+
+    from foreman.manager.agent import NO_SESSION_LOGIN
+
+    assert "CREATEROLE" in NO_SESSION_LOGIN
+    assert "REVOKE CREATE ON SCHEMA public FROM PUBLIC" in NO_SESSION_LOGIN
+    name, admin_address = postgres_server.new_database(migrated=True)
+    manager = f"mgr_{uuid.uuid4().hex[:10]}"
+    password = f"Pw{uuid.uuid4().hex}"
+    postgres_server._run(f"CREATE ROLE \"{manager}\" LOGIN CREATEROLE NOSUPERUSER PASSWORD '{password}'")
+    with ForemanStore(admin_address) as store:
+        # A deploy as that login: it owns the tables. ``public`` stays the
+        # server's, with CREATE for everyone, which the login cannot revoke.
+        store._connection.execute(
+            "DO $$ DECLARE r record; BEGIN "
+            "FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP "
+            f"EXECUTE format('ALTER TABLE public.%I OWNER TO \"{manager}\"', r.tablename); END LOOP; "
+            "FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' LOOP "
+            f"EXECUTE format('ALTER SEQUENCE public.%I OWNER TO \"{manager}\"', r.sequencename); END LOOP; END $$"
+        )
+        store._connection.execute("GRANT CREATE ON SCHEMA public TO PUBLIC")
+    postgres_server._run(f'ALTER DATABASE "{name}" OWNER TO "{manager}"')
+    parts = urlsplit(admin_address)
+    host = f"[{parts.hostname}]" if ":" in (parts.hostname or "") else parts.hostname
+    address = admin_address.replace(parts.netloc, f"{manager}:{password}@{host}" + (f":{parts.port}" if parts.port else ""))
+    try:
+        with caplog.at_level("WARNING", logger="foreman.store.session_login"):
+            assert make_session_login(address) is None
+        assert "REVOKE CREATE ON SCHEMA public FROM PUBLIC" in caplog.text
+        assert password not in caplog.text
+    finally:
+        postgres_server.drop(name)
+        postgres_server._run(f'DROP ROLE IF EXISTS "{manager}"')

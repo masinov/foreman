@@ -16,6 +16,7 @@ session then has no database, and nothing falls back to the server's login.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -34,8 +35,23 @@ READ_ONLY_TABLES: tuple[str, ...] = ("leases", "notification_destinations", "not
 
 
 #: How long a session role may log in. A session ends long before; a role past
-#: this that is still there was left by a crash, and the next start sweeps it.
+#: this that is still there was left by a crash, and the next session login sweeps it.
 SESSION_ROLE_LIFETIME_HOURS = 12
+
+
+def session_role_prefix(database: str) -> str:
+    """The start of the names of the session roles made for ``database``.
+
+    A server may hold several installs' databases, and the sweep must drop
+    only what this install made: the database's name, hashed, is in each name.
+    """
+
+    tag = hashlib.sha256(database.encode("utf-8")).hexdigest()[:8]
+    return f"foreman_session_{tag}_"
+
+
+def _current_database(connection) -> str:
+    return connection.execute("SELECT current_database()").fetchone()[0]
 
 
 def _drop_role(admin_address: str, role: str) -> None:
@@ -53,6 +69,15 @@ def _drop_role(admin_address: str, role: str) -> None:
     try:
         if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = ?", (role,)).fetchone() is None:
             return
+        # A login that has CREATEROLE and is no superuser may drop a role only
+        # as a member of it (``DROP OWNED`` asks for it): it made the role, so
+        # it joins it. A superuser needs no membership, and a refusal here is
+        # not the end: the drop then says what it cannot do.
+        try:
+            admin.execute(f'GRANT "{quoted}" TO CURRENT_USER')
+            admin.commit()
+        except Exception:  # noqa: BLE001
+            admin.rollback()
         admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = ?", (role,))
         # The databases where the role owns something or was granted something:
         # the ones ``DROP ROLE`` would refuse over (``pg_shdepend``), and no others.
@@ -87,8 +112,9 @@ def _drop_role(admin_address: str, role: str) -> None:
 def sweep_session_roles(admin_address: str) -> int:
     """Drop the session roles whose time is past, left by a session that did not end cleanly.
 
-    Only roles past their ``VALID UNTIL``: another manager's live session is
-    never touched. Returns how many were removed; a failure is logged, not hidden.
+    Only roles of this database's install (``session_role_prefix``) and past
+    their ``VALID UNTIL``: another manager's live session, and another
+    install's roles, are never touched. Returns how many were removed; a failure is logged, not hidden.
     """
 
     from .postgres import PostgresConnection
@@ -96,11 +122,13 @@ def sweep_session_roles(admin_address: str) -> int:
     try:
         admin = PostgresConnection(admin_address)
         try:
+            prefix = session_role_prefix(_current_database(admin))
             roles = [
                 row[0]
                 for row in admin.execute(
-                    "SELECT rolname FROM pg_roles WHERE rolname LIKE 'foreman\\_session\\_%' "
-                    "AND rolvaliduntil IS NOT NULL AND rolvaliduntil < now()"
+                    "SELECT rolname FROM pg_roles WHERE rolname LIKE ? "
+                    "AND rolvaliduntil IS NOT NULL AND rolvaliduntil < now()",
+                    (prefix.replace("_", "\\_") + "%",),
                 ).fetchall()
             ]
         finally:
@@ -131,7 +159,7 @@ class SessionLogin:
         """Remove the role and everything it owns. Never raises: a session's end is not worth failing over.
 
         A role that cannot be dropped is logged as an error (it keeps a login
-        until its ``VALID UNTIL``, and the next start sweeps it) and ``False``
+        until its ``VALID UNTIL``, and the next session login sweeps it) and ``False``
         is returned.
         """
 
@@ -139,7 +167,7 @@ class SessionLogin:
             _drop_role(self._admin, self._role)
         except Exception as exc:  # noqa: BLE001
             logger.error(
-                "could not drop session role %s: %s; it expires within %s hours and the next start sweeps it",
+                "could not drop session role %s: %s; it expires within %s hours and the next session login sweeps it",
                 self._role,
                 type(exc).__name__,
                 SESSION_ROLE_LIFETIME_HOURS,
@@ -155,17 +183,19 @@ def make_session_login(address: str | None) -> SessionLogin | None:
         return None
     from .postgres import PostgresConnection
 
-    role = f"foreman_session_{secrets.token_hex(6)}"
     password = secrets.token_hex(24)
     expires = (datetime.now(timezone.utc) + timedelta(hours=SESSION_ROLE_LIFETIME_HOURS)).strftime(
         "%Y-%m-%d %H:%M:%S+00"
     )
-    login = SessionLogin(handed_out_address(address, role, password), address, role)
+    login = None
     admin = None
     try:
         sweep_session_roles(address)
         admin = PostgresConnection(address)
-        database = admin.execute("SELECT current_database()").fetchone()[0].replace('"', '""')
+        current = _current_database(admin)
+        database = current.replace('"', '""')
+        role = f"{session_role_prefix(current)}{secrets.token_hex(6)}"
+        login = SessionLogin(handed_out_address(address, role, password), address, role)
         # The role and its password are hex made here: safe to write into the statements.
         admin.execute(
             f"CREATE ROLE \"{role}\" LOGIN PASSWORD '{password}' "
@@ -187,9 +217,27 @@ def make_session_login(address: str | None) -> SessionLogin | None:
             admin.execute(f'REVOKE INSERT, UPDATE, DELETE ON TABLE "{table}" FROM "{role}"')
         # Sequences (event numbering) it may use.
         admin.execute(f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}"')
+        # The REVOKE above is a silent no-op for a login that does not own
+        # ``public`` (before Postgres 15 it belongs to ``postgres``): the role
+        # could then plant objects. Such a role is not given out.
+        can_create = admin.execute(
+            "SELECT has_schema_privilege(?, 'public', 'CREATE')", (role,)
+        ).fetchone()[0]
+        if can_create:
+            raise PermissionError(
+                "the session role could create objects in schema public: as its owner, "
+                "run REVOKE CREATE ON SCHEMA public FROM PUBLIC in this database"
+            )
+    except PermissionError as exc:
+        # Our own refusal: its words hold no secret, and they say what to change.
+        logger.warning("could not make a session login: %s", exc)
+        if login is not None:
+            login.drop()
+        return None
     except Exception as exc:  # noqa: BLE001 - no CREATEROLE, or no server: no login
         logger.warning("could not make a session login: %s", type(exc).__name__)
-        login.drop()
+        if login is not None:
+            login.drop()
         return None
     finally:
         if admin is not None:

@@ -108,7 +108,7 @@ only what ADR-0047 quotes them on.
   Postgres one direct connection that listens (a pool never would hold a
   `LISTEN`), `True` when it heard, when it had been away, or when the slow poll
   (5 s) is due; on SQLite `PRAGMA data_version` on a connection of its own.
-  `data_version()` on a Postgres store moves on a notice, when the listener has reconnected, and at the slow poll (5 s) otherwise. The store's own connection is a pooled one (checked when taken, so a killed backend is replaced); the options in the address are kept beside `timezone=UTC`. The first connection is opened directly, so a wrong password or a down server fails at once with its own message; every connection has a connect timeout and TCP keepalives unless the address sets them. The dashboard's requests share one pool per process (`PostgresConnection(..., shared=True)`, closed by `close_shared_pools`). A session setting that must hold (read only) goes in the connection's startup options (`read_only=True`), never in a `SET` on a pooled connection.
+  `data_version()` on a Postgres store moves on a notice, when the listener has reconnected, and at the slow poll (5 s) otherwise. The store's own connection is a pooled one (checked when taken, so a killed backend is replaced); the options in the address are kept beside `timezone=UTC`. The first connection is opened directly, so a wrong password or a down server fails at once with its own message; every connection has a connect timeout and TCP keepalives unless the address sets them. The dashboard's requests share one pool per process (`PostgresConnection(..., shared=True)`, closed by `close_shared_pools`). A statement that gets no pooled connection within 5 s has the server asked directly: a server that is down fails the statement at once and the pool is dropped (the next statement opens a fresh one); a server that answers while every connection of the pool is in use is busy, and the statement keeps waiting up to the busy timeout. The change listener reconnects on a thread of its own, backing off from 1 s to 30 s, so a server that is down never holds the engine's ticks. A session setting that must hold (read only) goes in the connection's startup options (`read_only=True`), never in a `SET` on a pooled connection.
 - **Leases.** The lease keeps one row for each holding (history stays), and its
   fencing number is one above the resource's highest, taken by the same
   `INSERT ... SELECT ... ON CONFLICT DO NOTHING` that takes the lease, so
@@ -186,9 +186,12 @@ only what ADR-0047 quotes them on.
   `VALID UNTIL` twelve hours on). Nobody but the owner creates in Foreman's own
   database's `public` schema (`REVOKE CREATE ... FROM PUBLIC`, there only: other
   databases' grants are not changed); ending the session runs `DROP OWNED` in
-  every database before `DROP ROLE`, logs an error if that fails, and the next
-  start sweeps roles past their time. If the server will not make a role (no
-  `CREATEROLE`), the manager's turn says so and runs nothing: it is never given
+  every database before `DROP ROLE`, logs an error if that fails, and the
+  next session login sweeps this install's roles past their time. If the server
+  will not make a role (no `CREATEROLE`), or the role could create in `public`
+  (Postgres before 15 lets everyone, and only the schema's owner can revoke it:
+  `REVOKE CREATE ON SCHEMA public FROM PUBLIC`), the manager's turn says so, with
+  both fixes, and runs nothing: it is never given
   the server's login and never falls back to a local `.foreman.db`. The address
   handed out (a session's, a review copy's) is built from the parsed live one
   without its user, password, passfile, service or database, so none of them

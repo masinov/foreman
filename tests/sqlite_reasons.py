@@ -19,6 +19,10 @@ CATALOG = (
     "EXPLAIN QUERY PLAN); tests/test_postgres_schema.py compares the two engines' schemas"
 )
 REVIEW_COPY = "SQLite review copy: works on the copy file with sqlite3"
+SQLITE_STORE = (
+    "a store on a file path: the test is about a SQLite store never starting a container, "
+    "and under FOREMAN_TEST_ENGINE=postgresql every path store is Postgres"
+)
 DROPS_A_GUARD = "drops a SQLite trigger (the vocabulary guard); a Postgres CHECK is not dropped that way"
 MIGRATION_HISTORY = (
     "SQLite's migration numbers and a failed migration of its history; "

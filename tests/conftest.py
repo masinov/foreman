@@ -11,8 +11,12 @@ by name, instead of a bystander.
 from __future__ import annotations
 
 import asyncio
+import atexit
 import os
+import shutil
+import tempfile
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -105,6 +109,84 @@ def no_asyncio_loop_is_left_running(request: pytest.FixtureRequest):
     pytest.fail(f"this test left an asyncio loop running on its worker: {loop!r}", pytrace=False)
 
 
+# --- The ``foreman`` logger as each test found it ---
+#
+# A test that runs the CLI sets up its JSON logging, which sets ``propagate =
+# False`` on the ``foreman`` logger and adds a handler. Left so, every later
+# test on that worker gets nothing in ``caplog``: an assertion on a warning
+# fails by the order the tests ran in, not by the code.
+
+
+@pytest.fixture(autouse=True)
+def foreman_loggers_are_left_as_found():
+    import logging
+
+    def foreman_loggers() -> list[logging.Logger]:
+        names = [name for name in logging.Logger.manager.loggerDict if name == "foreman" or name.startswith("foreman.")]
+        return [logging.getLogger(name) for name in ("foreman", *names)]
+
+    found = {
+        logger.name: (logger, logger.propagate, logger.level, list(logger.handlers))
+        for logger in foreman_loggers()
+    }
+    yield
+    for logger in foreman_loggers():
+        _, propagate, level, handlers = found.get(logger.name, (logger, True, logging.NOTSET, []))
+        for handler in list(logger.handlers):
+            if handler not in handlers:
+                logger.removeHandler(handler)
+                handler.close()
+        for handler in handlers:
+            if handler not in logger.handlers:
+                logger.addHandler(handler)
+        logger.propagate, logger.level = propagate, level
+
+
+# --- Nothing under the real state directory (FOR-F90) ---
+#
+# A test that started a Postgres container once created
+# ``~/.local/state/foreman/postgres`` in the real home. The suite points
+# ``XDG_STATE_HOME`` at a short directory of its own (a socket's path is limited
+# to 107 bytes), inherited by every process a test starts. And the one place
+# that picks the directory, ``postgres_container.default_state_dir``, fails the
+# test at once, by name, when it would give one under the real
+# ``~/.local/state``: a test that unsets the variable, even for a moment inside
+# ``monkeypatch``, cannot make anything there.
+
+REAL_STATE_HOME = Path.home() / ".local" / "state"
+_SUITE_STATE_HOME = tempfile.mkdtemp(prefix="fst")
+os.environ["XDG_STATE_HOME"] = _SUITE_STATE_HOME
+# A container's files may belong to the server's user: what cannot be removed stays.
+atexit.register(shutil.rmtree, _SUITE_STATE_HOME, True)
+
+
+def _under_the_real_state_home(path: Path) -> bool:
+    real = REAL_STATE_HOME.resolve()
+    resolved = path.resolve()
+    return resolved == real or real in resolved.parents
+
+
+@pytest.fixture(autouse=True, scope="session")
+def real_state_directory_is_never_chosen():
+    from foreman.store import postgres_container
+
+    original = postgres_container.default_state_dir
+
+    def guarded() -> Path:
+        chosen = original()
+        if _under_the_real_state_home(chosen):
+            pytest.fail(
+                f"this test would make a Postgres container's state under the real {REAL_STATE_HOME} "
+                f"({chosen}): XDG_STATE_HOME was unset or pointed there",
+                pytrace=False,
+            )
+        return chosen
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(postgres_container, "default_state_dir", guarded)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def shared_postgres_pools_are_closed():
     """A dashboard's shared pool is a process's: a test that made one closes it, or its connections pile up."""
@@ -140,6 +222,24 @@ def postgres_server():
 
 
 @pytest.fixture
+def superuser_server(postgres_server):
+    """The server, skipping where its login is not a superuser: roles and sessions of others are not its to make or end."""
+
+    if not postgres_server.is_superuser():
+        pytest.skip("the test server's login is not a superuser (it cannot make or end roles)")
+    return postgres_server
+
+
+@pytest.fixture
+def createrole_server(postgres_server):
+    """The server, skipping where its login may not make roles (a review step's own login may not)."""
+
+    if not postgres_server.can_create_roles():
+        pytest.skip("the test server's login cannot make roles (no CREATEROLE)")
+    return postgres_server
+
+
+@pytest.fixture
 def served_address(postgres_server):
     name, address = postgres_server.new_database(migrated=True)
     yield address
@@ -147,9 +247,10 @@ def served_address(postgres_server):
 
 
 @pytest.fixture
-def served_login(postgres_server):
+def served_login(superuser_server):
     """(address, password): a login of its own, with a password found nowhere else in any output."""
 
+    postgres_server = superuser_server
     name, _address = postgres_server.new_database(migrated=True)
     address, password = postgres_server.new_login(name)
     yield address, password

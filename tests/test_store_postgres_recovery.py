@@ -106,7 +106,7 @@ def test_a_lost_listener_comes_back_and_then_hears_a_commit_by_notice(address: s
         assert watcher._slow_poll >= 5.0
         before = store.data_version()
         if how == "closed here":
-            watcher._listener.close()
+            watcher._listener.close_connection()
         else:
             _kill_listener(address)
         # The reconnect moves the version once ...
@@ -420,3 +420,109 @@ def test_a_store_of_each_kind_works_again_after_an_outage_longer_than_the_acquir
     finally:
         store.close()
         close_shared_pools()
+
+
+def test_dashboard_reads_wait_behind_a_long_write_and_none_fails_while_the_server_is_up(
+    address: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Writers queued behind the engine's write hold every shared connection: readers wait, as for the lock."""
+
+    from foreman.store.postgres import PostgresConnection, close_shared_pools
+
+    monkeypatch.setattr(PostgresConnection, "ACQUIRE_TIMEOUT_SECONDS", 0.5)
+    close_shared_pools()
+    errors: list[BaseException] = []
+    waited: list[float] = []
+    engine = ForemanStore(address)
+    try:
+        engine.get_task("none")
+
+        def write() -> None:
+            try:
+                with ForemanStore(address, shared_pool=True) as store, store.atomic():
+                    store.get_task("none")
+            except BaseException as exc:  # noqa: BLE001 - every failure is the finding
+                errors.append(exc)
+
+        def read() -> None:
+            started = time.monotonic()
+            try:
+                with ForemanStore(address, shared_pool=True) as store:
+                    store.get_task("none")
+            except BaseException as exc:  # noqa: BLE001 - every failure is the finding
+                errors.append(exc)
+            waited.append(time.monotonic() - started)
+
+        with engine.atomic():
+            writers = [threading.Thread(target=write) for _ in range(PostgresConnection.SHARED_POOL_SIZE)]
+            for thread in writers:
+                thread.start()
+            time.sleep(0.5)
+            readers = [threading.Thread(target=read) for _ in range(3)]
+            for thread in readers:
+                thread.start()
+            # Four acquire timeouts: each reader's wait times out on a pool
+            # that is busy, not on a server that is down.
+            time.sleep(2.0)
+        for thread in writers + readers:
+            thread.join(30)
+    finally:
+        engine.close()
+        close_shared_pools()
+    assert errors == []
+    assert len(waited) == 3 and min(waited) > 1.0, waited
+
+
+def test_a_listener_that_cannot_connect_backs_off_and_never_blocks_a_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from foreman.store.postgres import ChangeListener
+
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    refused = f"postgresql://u:p@127.0.0.1:{probe.getsockname()[1]}/db"
+    probe.close()
+    attempts: list[float] = []
+    original = ChangeListener._connect
+
+    def counted(self) -> bool:
+        attempts.append(time.monotonic())
+        return original(self)
+
+    monkeypatch.setattr(ChangeListener, "_connect", counted)
+    monkeypatch.setattr(ChangeListener, "RECONNECT_SECONDS", 0.2)
+    listener = ChangeListener(refused)
+    try:
+        deadline = time.monotonic() + 3.2
+        slowest = 0.0
+        while time.monotonic() < deadline:
+            started = time.monotonic()
+            assert listener.wait(0.0) is None
+            slowest = max(slowest, time.monotonic() - started)
+            time.sleep(0.02)
+        # 0.2, 0.4, 0.8, 1.6 s apart: five attempts in 3.2 s, not sixteen.
+        assert 3 <= len(attempts) <= 6, attempts
+        gaps = [b - a for a, b in zip(attempts, attempts[1:])]
+        assert all(later > earlier for earlier, later in zip(gaps, gaps[1:])), gaps
+        assert slowest < 0.1
+    finally:
+        listener.close()
+
+
+def test_a_listener_reconnecting_to_a_host_that_drops_packets_never_blocks_a_wait(
+    blackhole: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from foreman.store.postgres import ChangeListener
+
+    monkeypatch.setattr(ChangeListener, "CONNECT_TIMEOUT_SECONDS", 1)
+    monkeypatch.setattr(ChangeListener, "RECONNECT_SECONDS", 0.0)
+    listener = ChangeListener(blackhole)
+    try:
+        listener._next_attempt = 0.0
+        started = time.monotonic()
+        for _ in range(20):
+            assert listener.wait(0.05) is None
+        # Twenty waits of 0.05 s while an attempt hangs for 1 s on its own thread.
+        assert time.monotonic() - started < 1.6
+    finally:
+        listener.close()

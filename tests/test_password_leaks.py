@@ -206,7 +206,7 @@ def test_the_query_password_of_a_live_address_is_hidden_in_every_line(served_log
         assert secret not in captured.out + captured.err
 
 
-def test_a_session_login_is_not_the_servers(served_address):
+def test_a_session_login_is_not_the_servers(superuser_server, served_address):
     login = make_session_login(served_address)
     assert login is not None
     try:
@@ -238,7 +238,7 @@ def test_a_session_login_is_not_the_servers(served_address):
 
 
 def test_a_manager_session_is_given_its_own_login_and_it_ends_with_the_session(
-    served_address, monkeypatch, tmp_path
+    superuser_server, served_address, monkeypatch, tmp_path
 ):
     from foreman.domain.models import Project
     from foreman.manager import agent as meta_agent

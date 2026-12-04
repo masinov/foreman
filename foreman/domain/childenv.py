@@ -29,6 +29,12 @@ DATABASE_ENV_NAMES: tuple[str, ...] = (DATABASE_ENV, DATABASE_URL_ENV, DASHBOARD
 _OPENED_ADDRESSES: set[str] = set()
 #: The passwords of those addresses (given by the store, which reads addresses).
 _OPENED_SECRETS: set[str] = set()
+#: A password shorter than this is not looked for inside any value (``USER=foreman``
+#: with the password ``foreman`` would drop the user's name); it is looked for
+#: only in a value that is written like an address or a connection string.
+_SUBSTRING_MIN_LENGTH = 8
+#: libpq's own variables that name a password, or the file or service that holds one.
+LIBPQ_SECRET_ENV_NAMES: tuple[str, ...] = ("PGPASSWORD", "PGPASSFILE", "PGSERVICE", "PGSERVICEFILE")
 
 
 def register_database_address(address: str, secrets: "Iterable[str]" = ()) -> None:
@@ -50,16 +56,28 @@ def _known_addresses(*environments: Mapping[str, str]) -> set[str]:
     return known
 
 
+def _looks_like_a_connection(value: str) -> bool:
+    lowered = value.lower()
+    return "://" in value or "password" in lowered or "@" in value
+
+
 def _holds(value: str, known: set[str]) -> bool:
+    """Whether ``value`` has an opened address or a password in it, in any spelling."""
+
     if any(address in value for address in known):
         return True
-    return value.strip() in _OPENED_SECRETS
+    for secret in _OPENED_SECRETS:
+        if secret not in value:
+            continue
+        if len(secret) >= _SUBSTRING_MIN_LENGTH or _looks_like_a_connection(value):
+            return True
+    return False
 
 
 def refuses_database_variable(name: str) -> bool:
     """Whether ``name`` is one of the variables that holds the database's location."""
 
-    return name in DATABASE_ENV_NAMES
+    return name in DATABASE_ENV_NAMES or name.upper() in LIBPQ_SECRET_ENV_NAMES
 
 
 def holds_database_address(value: str, environ: Mapping[str, str] | None = None) -> bool:
@@ -81,7 +99,9 @@ def without_database_env(environ: Mapping[str, str]) -> dict[str, str]:
     return {
         name: value
         for name, value in environ.items()
-        if not refuses_database_variable(name) and not _holds(value, known)
+        if not refuses_database_variable(name)
+        and name.upper() not in LIBPQ_SECRET_ENV_NAMES
+        and not _holds(value, known)
     }
 
 
