@@ -7,6 +7,146 @@ memory changes rather than versioned product releases.
 
 <!-- foreman:changelog - sprints below, newest first; earlier history follows -->
 
+## Sprint 75: the Postgres store made sound (2026-12-04)
+
+### fix-findings-tab-test-waits-for-the-title: Two dashboard tests wait for the page title
+
+- The Findings tab's and the project page's tests read the page's title at once, though it takes the project's name only once that has loaded; on CI's slower runner the Findings test lost the race and failed the frontend job. Both now wait for the title.
+
+### fix-session-login-refusal-said: A refused session login says how to fix it
+
+- When Foreman refuses the manager's session a login because everyone may create objects in schema `public` (Postgres before 15, FOR-183), the log says so with the fix (`REVOKE CREATE ON SCHEMA public FROM PUBLIC`, as the schema's owner), and the manager's message names both causes, instead of only "grant CREATEROLE", which the person had already done.
+
+### fix-tests-a-time-ending-in-z-on-python-3-10: CI is green again: tests read Postgres times on Python 3.10, and engine tests wait for the doorbell
+
+- Two tests (`tests/test_store_engines.py`, `tests/test_findings.py`) read a time Postgres returned (`…Z`) with `datetime.fromisoformat`, which Python 3.10 cannot read. They now turn `Z` into `+00:00` first, as Foreman's own readers do. The `python (3.10, sqlite)` job, which also runs the Postgres cases, had failed on every run since FOR-170.
+- Four engine tests in `tests/test_serve.py` failed now and then on Postgres. They write from another connection during a fake clock's tick, and on Postgres the engine hears of a write only when its `NOTIFY` arrives, a moment later. They now wait for the notice (`_heard`) before the engine's next check.
+
+### FOR-173: Postgres writers take turns as on SQLite
+
+- Every Postgres write transaction takes one transaction-level advisory lock first, as SQLite's BEGIN IMMEDIATE does: double confirms, lost updates, the frozen-record race and lock-order deadlocks cannot happen.
+- A write's wait is bounded (lock_timeout from the busy timeout), and lock timeouts, deadlocks and serialization failures are retried like "database is locked".
+- The freeze-race test runs on both engines, and a double-confirm test, an opposite-order test and a timeout test are added.
+
+### FOR-174: The lease's fencing token guards merges, events and runs, and a lapsed holder stops writing
+
+- An engine's events, runs and task saves for a task it holds are written only under a live lease: refused once another engine took the task, or once its own lease lapsed, even before anyone took over (FOR-F17, FOR-F27).
+- The merge step checks the lease before it starts and again before git lands the merge; the engine that lost its lease stops without merging or recording the merge.
+
+### FOR-175: A review's Postgres copy is in Foreman's own container, one snapshot, always dropped, and its failures are said
+
+- The copy is made in a Postgres container Foreman starts for the step, reached by a unix socket, never on the server the live database is on; its role reaches nothing else, and nothing of the live address's options reaches its address (FOR-F29, FOR-178's container service).
+- The copy reads every table in one repeatable-read transaction and inserts self-referencing rows (duplicate findings) parents first (FOR-F30).
+- A failed copy is logged and written to `.review/copy-failed.txt`; a failed drop is logged (FOR-F23).
+- A shutdown mid-copy drops the half-made database, role and container (FOR-F31).
+- The Postgres cases run in the container where a runtime exists (FOR-F22).
+- CI pulls the Postgres image and runs the copy tests, which fail rather than skip without a runtime; one snapshot and a duplicate stored before its original are tested.
+
+### FOR-176: Postgres connections recover: a pool, a listener that reconnects, a slow poll for the engine, the address's options kept
+
+- A Postgres store takes its connections from psycopg's pool, checked when taken: a killed or restarted backend is replaced on the next call instead of failing every later one.
+- The engine's change watcher reconnects a dropped listener (at most once a second) and moves at the slow poll's pace, so an idle engine hears a write whose notice was lost within five seconds.
+- `options` in a Postgres address (`statement_timeout`, `search_path`) are kept; Foreman adds `timezone=UTC`, and `lock_timeout` unless the address sets one.
+
+### FOR-177: The Postgres password never leaks: printed addresses, errors, argv, paths and agent sessions
+
+- A Postgres address's password is hidden wherever it is shown: in the login (also with an unencoded `#`, `/`, `?` or `@`) and in `?password=`; every printed line is redacted, and a driver error that quotes the address is scrubbed.
+- A resident `foreman serve` is given a Postgres address by environment (`FOREMAN_DATABASE_URL`), no longer as an argument that shows in `ps`.
+- A refused schema's log is no longer written under a folder made from the address (`postgresql:/user:PASSWORD@host/`).
+- A manager session on Postgres gets a role of its own (no `CREATEDB`/`CREATEROLE`, owns nothing, dropped when the session ends) instead of the server's login, and no database where none can be made.
+
+### FOR-178: Postgres checks and tests: the full schema comparison, the C collation, marked tests justified, and a Postgres container for the agents' steps
+
+- The schema test compares exact column types (a `timestamptz` turned into `text` or a `varchar` is a difference), defaults, CHECKs as Postgres deparses them, foreign key actions, `MATCH` and deferral (also unique keys), each index as Postgres writes it (method, order, nulls, operator class, collation, predicate), column collations, each merge trigger's level, `WHEN`, enabled state, function and body, and that there is no row-level security, rule or security-definer function; every kind of drift has a test that fails.
+- Postgres whole numbers are `bigint` (migration 48, both engines): a priority of 3000000000 fits on both. A Postgres database that does not sort text by bytes is refused by `initialize`, `upgrade` and `check_schema`, with the statement that makes one that does.
+- A project's `agent_test_postgres` (host-level) gives every agent step a Postgres of its own to test against (the owner's decision of 2026-12-03: Docker, for the time being): a container Foreman starts with Docker or Podman for the step and removes with it, with no network, a unix socket a review's sandbox can reach, and no trusted role; the step's login is not the superuser and reaches no other database, and the superuser's password is Foreman's alone. `FOREMAN_TEST_POSTGRES_URL` and `FOREMAN_REQUIRE_POSTGRES=1` make the Postgres cases fail rather than skip; a step that cannot be given one is refused, and a Codex step, whose sandbox refuses the socket, is told its Postgres cases are skipped. The service (`foreman/store/postgres_container.py`) starts or finds a container, makes logins and databases, drops them, sweeps what a dead engine left and removes the container.
+- Each `sqlite_only` mark carries a reason and is listed in `tests/test_sqlite_only_marks.py`; the merge-trigger, vocabulary, schema-refusal, CLI board/status/projects, filed-from and step-record tests now run on Postgres.
+- Tests for the checkpoint match, the merge order of a pruned event and the review copy keeping only its project's events, which no test failed for before.
+- The placeholder translation reads code only, JSON escapes are cleaned only in JSON columns (and the check that asks the server leaves an open transaction as it was), and `json_text` gives text on both engines.
+- An event stream goes by number: the first page and "load more" both, and `save_event` checks existence inside its write transaction.
+- The two committed wheels are removed; `rows.py` no longer imports `sqlite3`; the NOTIFY waits and the resident-engine test wait on conditions.
+
+### FOR-179: A taken-over engine writes nothing
+
+- The lease check for events, runs, task saves, requested blocks, gate decisions and an agent's findings and filings runs inside a transaction that already holds the writer lock, so a takeover cannot commit between the check and the write (both engines).
+- A refused write after a takeover is a lost lease everywhere: also from the error path that settles open runs, and from the resident engine's block for an engine error, which no longer unfences the task or blocks one another engine holds.
+- Postgres: a busy timeout under 1 ms is 1 ms, not "wait forever", and a failed notice or COMMIT rolls back so the writer lock is released.
+- Tests: `tests/test_taken_over_engine_writes_nothing.py`, including the merge's late lease check; the guide states what is and is not covered.
+
+### FOR-180: Postgres connections fail fast and say why
+
+- A wrong password, a missing database or a server that is down fails at once with the server's own message (the first connection is made directly, before the pool), not after 30 s with "pool initialization incomplete".
+- Every Postgres connection has a connect timeout (10 s, the listener's 3 s) and TCP keepalives, unless the address sets them, so a host that drops packets no longer holds the engine's tick for minutes.
+- The dashboard's requests share one pool per process (closed when the dashboard stops) instead of opening a pool and a worker thread each.
+- A review copy's source connection starts read only on every connection its pool makes, as well as in its `READ ONLY` transaction.
+- Tests: the listener and slow-poll tests now fail without the slow poll or the committed write, and drive the engine's wait.
+
+### FOR-181: The Postgres password really never leaks: the API, agents' environments, the session role, every spelling of an address, and the suite green
+
+- An address is read by libpq's rules before it is shown: a `?password=` followed by an `@`, an encoded key, `sslpassword` and a quote in the password are hidden; every `Database:` line redacts its own value.
+- `GET /api/machine` and the Machine settings show the redacted address, not the password.
+- No child of the engine that is not Foreman (git hooks, `npm`, the model check, tests, agents) gets the store's address under any name; a role's `env:` reference to the database variables and a project's passthrough of them are refused.
+- The manager's session role cannot create in `public`, is dropped from every database (`DROP OWNED`) with a loud error if it cannot be, expires after twelve hours, and leftovers are swept at the next start.
+- A session or review copy's address carries only its own login (a `?user=`/`?password=` of the live address no longer overrides it); `.review/live.url` is created `0600`.
+- A manager on a Postgres server that will not make it a role says so and runs nothing, instead of falling back to a stale local SQLite file.
+- The live-server leak tests use a random password and the two outdated tests expect the new behaviour.
+
+### FOR-182: Agents' Postgres ready to turn on: review steps pass with it, a failed copy is told to the reviewer, and the container's and copy's leftovers
+
+- With `agent_test_postgres` on, the review-copy tests skip where a step has a Postgres but no container runtime; only `CI` or `FOREMAN_REQUIRE_CONTAINER_RUNTIME` make a missing runtime fail them (FOR-F75).
+- A reviewer whose database copy could not be made is told so in its prompt, with the reason, and `scripts/review_screenshots.py` prints it instead of "No database at ..." (FOR-F76).
+- A review copy reads the schema the store's search path finds, not always `public`; `live.url` is `0600` from its creation; a SQLite review never sweeps Postgres containers or needs Docker (FOR-F77).
+- A step with no Docker is a preflight failure, not infrastructure; a failed `create_login` removes the container and its role; a sweep cannot remove a container's directory as it starts; a private container's socket is apart from its state, so another step's password file is never beside what a sandbox may read (FOR-F66).
+- The schema comparison now sees a deferrable constraint trigger, a `NOT VALID` foreign key, a function with its own settings, an invalid index, an unlogged table, an extra view or sequence, and a policy on a table without row-level security (FOR-F66).
+
+### FOR-183: The manager's session login is dropped under a normal production login, the environment filter catches every form of the password, and the sweep is scoped to this install
+
+- A session role is dropped under a CREATEROLE login that is no superuser (the login joins the role first, as `DROP OWNED` needs); where `public` is not the login's own and the role could plant objects there, no session login is made.
+- The sweep of left-over session roles drops only this install's (role names carry a hash of the database's name), and the messages say the next session login sweeps.
+- The environment filter drops any variable with the password anywhere in it (a URL, a connection string, a longer value), `PGPASSWORD`/`PGPASSFILE`/`PGSERVICE*` by name, and no longer drops `USER=foreman` for a short password.
+- The sweep test uses names of its own, so parallel workers and other users of a server no longer race.
+
+### FOR-184: The dashboard's Postgres pool stays small and lets go
+
+- The pool a dashboard shares is 3 connections at most and closes idle ones after 10 s, so the suite and a production dashboard no longer exhaust the server's connections.
+- A dashboard request while Postgres is down fails within the connect timeout and says why; the pool is dropped, so the first request after recovery is not held by the pool's backoff, and a burst opens one pool, not one waiting on another.
+- The change listener's once-a-second retry counts from the end of the attempt.
+- A test names that a review's copy opens its source read only.
+
+### FOR-185: A task merged by hand shows its merge, and who merged and approved it
+
+- `foreman task done KEY --merged <commit> --reason ...` records a merge a person made by hand: Foreman checks the commit is on the default branch, holds the task branch's head and is the commit that brought it in (and refuses otherwise), then records it as the task's merge, by that person, with their approval at the merge gate. It also works for a task already marked done by hand.
+- Every count of merges counts it (`task_merges`, the review collecting, the findings a merge fixes, the outcome numbers); it never counts as work that passed by itself. The decision is `docs/adr/new-a-hand-merge-is-the-tasks-merge.md`.
+- The task's Steps table reads Merge "Merged by hand as <commit>" and Merge approval "Approved", by the person, not "a user"; the steps that ran keep their results. Develop says what it did, not "Took a route".
+- The sprint's list reads "Done · merged by hand" (or "Done · closed by hand"), with who, when, the commit and the reason on hover; the board's card names the person; the task's Details say it in a sentence.
+- A gate decision made from the CLI names the person who made it.
+
+### FOR-186: The suite passes in a review step with Postgres on, and on CI's Postgres leg
+
+- Tests that make or end roles (a session login, a login with its own password) skip when the test server's login is not a superuser, instead of failing.
+- `test_a_sqlite_review_never_touches_docker` is marked `sqlite_only`, so it no longer reaches for Docker or the real state directory on the Postgres engine.
+- The container tests run in CI (the workflow pulls the image) and fail there without a runtime, rather than skipping.
+- The suite points `XDG_STATE_HOME` at a directory of its own, and a test that would put a Postgres container's state under the real `~/.local/state` fails by name, at the moment the directory is chosen.
+- Every `foreman` logger is put back as it was after each test: a test that ran the CLI turned on its JSON logging (`propagate = False`), and a later test on the same worker saw no warning in `caplog`. With the container tests running in CI, `test_a_drop_that_fails_is_logged` failed that way, by the order the tests ran in.
+- `test_a_directory_swept_between_opening_and_locking_is_held_again` removes the directory as `release` does (`ignore_errors`): under load the holder made `alive` again mid-removal and the test failed on "directory not empty".
+
+### FOR-187: A Postgres store tells a busy pool from a dead server, and the listener reconnects off the engine's tick
+
+- When no pooled connection comes within 5 s, the store asks the server directly. A server that is down still fails the statement at once and drops the pool. A server that answers while all the pool's connections are in use is busy: the statement keeps waiting, up to the busy timeout (30 s), as it would for the writers' lock. Dashboard reads no longer fail behind a long write, and the shared pool is no longer dropped under load. A server that answers while the pool has lost its connections gets a fresh pool at once.
+- A dropped pool's threads are stopped in the background, without the "couldn't stop thread" warning.
+- The change listener reconnects on a thread of its own, so a host that drops packets never holds the engine's ticks. Its attempts back off from 1 s, doubling to 30 s.
+
+### FOR-188: A Postgres store recovers from any outage: a dropped pool is replaced, never left closed
+
+- After a Postgres outage longer than the 5 s acquire timeout, a store's pool is replaced on its next statement instead of staying closed ("the pool is already closed"): the resident engine, the lease heartbeat, the CLI and the manager work again as soon as the server does, as the dashboard's shared pool does.
+- Every Postgres store, not only the dashboard's, now fails a statement that gets no pooled connection in 5 s with an OperationalError that says why; it was the pool's 30 s timeout before.
+
+### FOR-189: Foreman supports Python 3.12 only
+
+- `requires-python` is `>=3.12`; the `tomli` dependency, the import-linter marker and the 3.10 CI job are gone, and the layers check runs on every Python job.
+- The 3.10 shims are removed: `foreman/definitions/_toml.py` (`tomllib` is used directly), the `Z` workarounds, and the `contextlib.chdir` substitute. Times ending in `Z` and in `+00:00` are still both read, with tests.
+- ADR on supporting Python 3.12 only, the owner's direction, and the docs say 3.12 is required.
+
 ## Sprint 74: the store on Postgres (2026-12-03)
 
 ### docs-adr-central-server-and-workers: ADR accepted: one Foreman server per company, Postgres, its own sign-in, and workers that connect out
