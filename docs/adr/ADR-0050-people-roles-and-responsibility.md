@@ -137,6 +137,20 @@ ADR-0047 §3 decided the two fields. Their form:
   `paused_by`, `decided_by`, `approved_by`, `requested_by`) and hold the actor
   in the form above. What shows a name resolves a person's id to their login.
 
+Found building slice 3 (Claude's, 2026-12-04; the owner has not been asked to
+rule on them):
+
+- **What a request says about who sent it is not recorded** when a person is
+  signed in: the session names them. `requested_by` in a request's body is
+  read only where nobody is signed in.
+- **A token is shown as `api:<its name>`,** as it was before; the record
+  holds `token:<id>`.
+- **An audit event carries `on_behalf_of` in its payload,** beside `by`, and
+  a proposal in a column. No agent's step names one yet: that needs the
+  task's responsible person (build order, 5). The manager's proposals do.
+- **Records written at the server's terminal hold the operating system
+  user,** as before, until the CLI signs in (build order, 4).
+
 ### 5. The command line and the server's own machine
 
 - **The CLI signs in** (the device code of ADR-0047 §3) and every command acts

@@ -204,7 +204,7 @@ class BacklogService(Service):
                 rests_on=rests_on,
                 labels=labels,
                 priority=priority,
-                created_by=(requested_by or "").strip() or "human",
+                created_by=self._actor(requested_by) or "human",
                 accept=accept,
             )
         except MutationError as exc:

@@ -60,7 +60,7 @@ class ProposalService(Service):
         proposals = Proposals(
             self.store,
             via="dashboard",
-            actor=(requested_by or "").strip() or None,
+            actor=self._actor(requested_by),
             now=self._now,
             person=self.person,
         )

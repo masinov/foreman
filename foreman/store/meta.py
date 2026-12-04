@@ -66,16 +66,20 @@ class MetaSessionStore(StoreBase):
         tool_uses: list[dict[str, Any]] | None = None,
         origin: str = "chat",
         created_at: str | None = None,
+        actor: str | None = None,
     ) -> str:
-        """Append one conversation turn and return its generated id."""
+        """Append one conversation turn and return its generated id.
+
+        ``actor`` names who wrote a person's turn (ADR-0050 section 4).
+        """
         turn_id = uuid4().hex
         now = created_at or utc_now_text()
         with self._connection:
             self._connection.execute(
                 """
                 INSERT INTO meta_turns (
-                    id, project_id, role, text, tool_uses_json, origin, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    id, project_id, role, text, tool_uses_json, origin, created_at, actor
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     turn_id,
@@ -85,6 +89,7 @@ class MetaSessionStore(StoreBase):
                     _json.dumps(tool_uses or []),
                     origin,
                     now,
+                    actor,
                 ),
             )
         return turn_id
@@ -96,6 +101,7 @@ class MetaSessionStore(StoreBase):
         text: str,
         tool_uses: list[dict[str, Any]] | None = None,
         origin: str = "chat",
+        actor: str | None = None,
     ) -> tuple[str, str] | None:
         """Store a person's message and an empty reply marked in progress.
 
@@ -111,13 +117,21 @@ class MetaSessionStore(StoreBase):
                 return None
             message_id = self.append_meta_turn(
                 project_id, role="user", text=text, tool_uses=tool_uses, origin=origin,
-                created_at=_stamp(moment),
+                created_at=_stamp(moment), actor=actor,
             )
             reply_id = self.append_meta_turn(
                 project_id, role="assistant", text="", tool_uses=[REPLY_IN_PROGRESS], origin=origin,
                 created_at=_stamp(moment + timedelta(microseconds=1)),
             )
         return message_id, reply_id
+
+    def meta_turn_actor(self, turn_id: str) -> str | None:
+        """Who wrote a turn of a conversation, when a signed-in person did."""
+
+        row = self._connection.execute(
+            "SELECT actor FROM meta_turns WHERE id = %s", (turn_id,)
+        ).fetchone()
+        return row["actor"] if row else None
 
     @retried_on_lock
     def update_meta_turn(
@@ -199,7 +213,7 @@ class MetaSessionStore(StoreBase):
         params.append(limit + 1)
         rows = self._connection.execute(
             f"""
-            SELECT id, role, text, tool_uses_json, origin, created_at
+            SELECT id, role, text, tool_uses_json, origin, created_at, actor
             FROM meta_turns
             WHERE project_id = %s{cursor_clause}
             ORDER BY created_at DESC, id DESC
@@ -218,6 +232,7 @@ class MetaSessionStore(StoreBase):
                 "tool_uses": _json.loads(row["tool_uses_json"] or "[]"),
                 "origin": row["origin"],
                 "created_at": row["created_at"],
+                "by": row["actor"],
             }
             for row in reversed(rows)
         ]

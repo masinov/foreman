@@ -7,6 +7,7 @@ neither made a member nor removed.
 
 from __future__ import annotations
 
+from ..domain.actors import person_actor
 from ..domain.models import Project
 from ..domain.people import PeopleError, Person, ProjectMember, clean_project_role
 from .base import MutationBase, MutationError
@@ -16,7 +17,7 @@ class MemberMutations(MutationBase):
     """Adding a person to a project, changing their role, removing them."""
 
     def _added_by(self) -> str:
-        return f"person:{self.person.id}" if self.person is not None else (self.actor or "")
+        return person_actor(self.person.id) if self.person is not None else (self.actor or "")
 
     def _person_by_login(self, login: str) -> Person:
         person = self.store.get_person_by_login((login or "").strip())

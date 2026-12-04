@@ -79,6 +79,27 @@ Three roles (ADR-0050 §2):
   in (ADR-0050 §5): whoever can read the database's address acts as the
   server.
 
+## Who a record names
+
+What a person does in the dashboard is recorded under their account, whatever
+the request says about itself (ADR-0050 §4):
+
+| Who acted | What the record holds | What is shown |
+|---|---|---|
+| a signed-in person | `person:<id>` | their login |
+| an agent | `agent:<role>` | the same |
+| the engine | `engine` | the same |
+| another system, through a project's token | `token:<id>` | `api:<the token's name>` |
+| a command at the server's terminal | the operating system user | the same, until the CLI signs in |
+
+- **A login can change and the record stays right:** it holds the id, and
+  the dashboard and `foreman ... --json` show the login.
+- **The manager proposes on behalf of the person whose message it answers.**
+  The proposal holds that person's id (`on_behalf_of`), and confirming it is
+  the act of whoever confirms.
+- **Records from before people signed in keep their text** (`human`, an
+  operating system user).
+
 ## What the server keeps
 
 - **A password** as an Argon2id hash.

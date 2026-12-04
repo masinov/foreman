@@ -66,7 +66,7 @@ class DecisionGateService(Service):
         if gate is None:
             raise NotFoundError(f"Decision gate not found: {gate_id}")
         try:
-            gate = self._mutations().resolve_decision_gate(gate, resolution, resolved_by=resolved_by)
+            gate = self._mutations().resolve_decision_gate(gate, resolution, resolved_by=self._actor(resolved_by) or "human")
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
         return self._serialize_gate(gate)

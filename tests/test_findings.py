@@ -43,7 +43,7 @@ from foreman.services.backlog import read_backlog
 from foreman.services.findings import read_finding, read_findings
 from foreman.services.tasks import TaskService
 from foreman.store import ForemanStore
-from sign_in_support import signed_in_dashboard_app
+from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
 
 
 def _now() -> str:
@@ -723,7 +723,8 @@ class ApiTests(ApiCase):
         body = response.json()
         self.assertFalse(body["sighting"])
         self.assertEqual(body["finding"]["finding_key"], "FOR-F1")
-        self.assertEqual(body["finding"]["reported_by"], "mario")
+        # The signed-in person reported it, whatever the body says.
+        self.assertEqual(body["finding"]["reported_by"], TEST_LOGIN)
         again = self.call("POST", "/projects/p1/findings", json={"title": "crash", "severity": "S3", "path": "a.py"}).json()
         self.assertTrue(again["sighting"])
         self.call("POST", "/projects/p1/findings", json={"title": "Two", "severity": "S4"})

@@ -23,6 +23,7 @@ from ..repo.scaffold import (
     DEFAULT_CONTEXT_DIR,
     DEFAULT_DB_FILENAME,
 )
+from ..services.actors import show_actors
 from ..services.errors import InvalidRequestError, NotFoundError
 from ..store import ForemanStore, database_location, redact_text
 
@@ -596,7 +597,8 @@ def read_or_print(
     with ForemanStore(db_path) as store:
         store.initialize()
         try:
-            return read(store)
+            # A person is shown by login, as in the dashboard (ADR-0050 section 4).
+            return show_actors(store, read(store))
         except (NotFoundError, InvalidRequestError) as exc:
             print(str(exc), file=sys.stderr)
             return None

@@ -20,6 +20,7 @@ import httpx
 
 from foreman.cli import main
 from foreman.cli.parser import MANAGER_SESSION_COMMANDS
+from foreman.domain.actors import person_actor
 from foreman.domain.models import Project, Sprint, Task
 from foreman.mutations import Mutations
 from foreman.manager.proposals import (
@@ -30,7 +31,7 @@ from foreman.manager.proposals import (
     normalize_operations,
 )
 from foreman.store import ForemanStore
-from sign_in_support import signed_in_dashboard_app
+from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
 
 
 class ProposalCase(unittest.TestCase):
@@ -554,11 +555,15 @@ class ProposalApiTests(ProposalCase):
         )
         self.assertEqual(confirmed.status_code, 200, confirmed.text)
         self.assertEqual(confirmed.json()["state"], "confirmed")
-        self.assertEqual(confirmed.json()["decided_by"], "ada")
+        # The signed-in person decided, whatever the body says: the response
+        # shows the login and the records name the person by id.
+        self.assertEqual(confirmed.json()["decided_by"], TEST_LOGIN)
+        actor = person_actor(self.store.get_person_by_login(TEST_LOGIN).id)
+        self.assertEqual(self.store.get_proposal(proposal.id).decided_by, actor)
         self.assertEqual(self.store.get_task(filed.id).status, "todo")
         event = [e for e in self.store.list_events(task_id=filed.id) if e.event_type == "human.task_accepted"][0]
         self.assertEqual((event.payload["proposal_id"], event.payload["by"], event.payload["via"]),
-                         (proposal.id, "ada", "dashboard"))
+                         (proposal.id, actor, "dashboard"))
 
         again = self.request("POST", f"/api/v1/proposals/{proposal.id}/decline", json={})
         self.assertEqual(again.status_code, 400)
@@ -567,7 +572,8 @@ class ProposalApiTests(ProposalCase):
         other = self.propose({"kind": "create_sprint", "title": "Later"})
         declined = self.request("POST", f"/api/v1/proposals/{other.id}/decline", json={"requested_by": "grace"})
         self.assertEqual(declined.json()["state"], "declined")
-        self.assertEqual(declined.json()["decided_by"], "grace")
+        self.assertEqual(declined.json()["decided_by"], TEST_LOGIN)
+        self.assertEqual(self.store.get_proposal(other.id).decided_by, actor)
         self.assertEqual(self.request("POST", "/api/v1/proposals/nope/confirm", json={}).status_code, 404)
 
     def test_a_refused_operation_answers_with_the_failed_proposal(self) -> None:

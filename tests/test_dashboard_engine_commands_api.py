@@ -9,9 +9,10 @@ import unittest
 
 import httpx
 
+from foreman.domain.actors import person_actor
 from foreman.domain.models import Project
 from foreman.store import ForemanStore
-from sign_in_support import signed_in_dashboard_app
+from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
 
 
 class EngineCommandApiTests(unittest.TestCase):
@@ -51,8 +52,14 @@ class EngineCommandApiTests(unittest.TestCase):
         body = response.json()
         self.assertEqual(body["command"]["command"], "shutdown")
         self.assertEqual(body["command"]["status"], "pending")
-        self.assertEqual(body["requested_by"], "ana")
+        # The signed-in person asked, whatever the body says; the row names them by id.
+        self.assertEqual(body["requested_by"], TEST_LOGIN)
         self.assertEqual(self.queued(), ["shutdown"])
+        person = self.store.get_person_by_login(TEST_LOGIN)
+        self.assertEqual(
+            [c.requested_by for c in self.store.list_engine_commands("p1", limit=10)],
+            [person_actor(person.id)],
+        )
 
     def test_pause_and_resume_are_holds_on_the_work_now(self) -> None:
         """ADR-0043: pausing is not an engine command; the refusal says where it went."""

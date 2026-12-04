@@ -11,6 +11,7 @@ import unittest
 import httpx
 
 from foreman import __version__
+from foreman.domain.actors import person_actor
 from foreman.domain.api_tokens import hash_token_secret
 from foreman.api.app import create_dashboard_app
 from foreman.api.sessions import CSRF_HEADER
@@ -169,7 +170,8 @@ class TokenTests(AccessApiCase):
         self.assertEqual(body["project_name"], "Alpha")
         stored = self.store.get_api_token(body["id"])
         self.assertEqual(stored.token_hash, hash_token_secret(secret))
-        self.assertEqual(stored.created_by, "dashboard")
+        person = self.store.get_person_by_login(TEST_LOGIN)
+        self.assertEqual(stored.created_by, person_actor(person.id))
 
         listed = self.call("GET", "/tokens")
         self.assertNotIn(secret, listed.text)

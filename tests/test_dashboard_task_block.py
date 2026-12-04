@@ -11,7 +11,7 @@ import httpx
 
 from foreman.domain.models import Project, Sprint, Task
 from foreman.store import ForemanStore
-from sign_in_support import signed_in_dashboard_app
+from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
 
 
 class TaskBlockApiTests(unittest.TestCase):
@@ -134,7 +134,8 @@ class TaskBlockApiTests(unittest.TestCase):
         self.assertEqual(response.json()["status"], "done")
         self.assertIsNone(response.json()["workflow_current_step"])
         closed = response.json()["closed_by_hand"]
-        self.assertEqual((closed["reason"], closed["by"]), ("Merged by hand.", "alice"))
+        # The signed-in person closed it, whatever the body says.
+        self.assertEqual((closed["reason"], closed["by"]), ("Merged by hand.", TEST_LOGIN))
         self.assertIn("human.task_completed", self._event_types("t1"))
 
     def test_complete_needs_a_reason_and_unfinished_work(self) -> None:

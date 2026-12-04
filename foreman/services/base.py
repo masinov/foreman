@@ -22,6 +22,7 @@ from ..domain.models import (
     Sprint,
     Task,
 )
+from ..domain.actors import person_actor
 from ..domain.people import Person
 from ..mutations import Mutations
 from ..mutations import authority
@@ -30,9 +31,8 @@ from ..mutations.questions import pending_question
 from ..store import ForemanStore
 from .errors import NotFoundError
 
-#: Recorded as the requester on commands the dashboard queues when the caller
-#: did not name themselves. A shared token is not identity yet (MANUAL §17), so
-#: the surface is the best attribution available.
+#: Recorded as the requester on commands queued with nobody signed in and no
+#: name given: the surface is the best attribution there is.
 DASHBOARD_REQUESTER = "dashboard"
 
 
@@ -102,22 +102,35 @@ class Service:
             raise NotFoundError(f"Task not found: {task_id}")
         return task
 
+    def _actor(self, requested_by: str | None = None) -> str | None:
+        """Who a record names for this request (ADR-0050 section 4).
+
+        The signed-in person, whatever the request says about itself. With
+        nobody signed in (the server's terminal, a test), what the caller says.
+        """
+
+        if self.person is not None:
+            return person_actor(self.person.id)
+        return (requested_by or "").strip() or None
+
     def _requester(self, requested_by: str | None) -> str:
         """Name recorded on a queued command; never blank."""
 
-        value = (requested_by or "").strip()
-        return value or DASHBOARD_REQUESTER
+        return self._actor(requested_by) or DASHBOARD_REQUESTER
 
     def _mutations(self, requested_by: str | None = None) -> Mutations:
         """Return the shared mutation service, stamped as the dashboard.
 
-        ``requested_by`` is who the caller says they are. A shared token is
-        not identity yet, so it is recorded as given and nothing more.
+        The signed-in person is the actor of what it writes; ``requested_by``
+        names one only where nobody is signed in.
         """
 
-        actor = (requested_by or "").strip() or None
         return Mutations(
-            self.store, via="dashboard", actor=actor, now=self._now, person=self.person
+            self.store,
+            via="dashboard",
+            actor=self._actor(requested_by),
+            now=self._now,
+            person=self.person,
         )
 
     def _gate_steps(self, project: Project | None) -> WorkflowGateSteps:
