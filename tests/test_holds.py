@@ -14,6 +14,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+from foreman.domain.actors import person_actor
 from foreman.domain.holds import task_hold
 from foreman.domain.models import Project, Run, Sprint, Task
 from foreman.engine.builtins import BuiltinExecutor
@@ -23,7 +24,7 @@ from foreman.runner.base import AgentEvent, AgentRunConfig
 from foreman.store import ForemanStore
 
 from engine_support import DEV_REPORT, OrchestratorTestCase, ScriptedNativeRunner
-from sign_in_support import signed_in_dashboard_app
+from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
 
 
 class _Store(unittest.TestCase):
@@ -507,7 +508,9 @@ class HoldsApiTests(_Store):
     def test_the_routes_pause_resume_block_and_unblock(self) -> None:
         response = self.post("/api/v1/tasks/t1/pause", {"requested_by": "ana"})
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(self.fresh("t1").paused_by, "ana")
+        # The signed-in person paused it, whatever the body says.
+        person = self.store.get_person_by_login(TEST_LOGIN)
+        self.assertEqual(self.fresh("t1").paused_by, person_actor(person.id))
 
         response = self.post("/api/v1/sprints/s1/pause")
         self.assertEqual(response.json()["task_ids"], ["t2"])

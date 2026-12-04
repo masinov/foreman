@@ -13,10 +13,11 @@ from pathlib import Path
 import httpx
 
 from foreman.cli import main
+from foreman.domain.actors import person_actor
 from foreman.domain.models import Project, Sprint, Task
 from foreman.mutations import Mutations
 from foreman.store import ForemanStore, StoreBase
-from sign_in_support import signed_in_dashboard_app
+from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
 
 
 class BacklogCase(unittest.TestCase):
@@ -112,7 +113,12 @@ class BacklogApiTests(BacklogCase):
             e for e in self.store.list_events(task_id=body["id"])
             if e.event_type == "backlog.task_filed"
         ]
-        self.assertEqual((filed[0].payload["via"], filed[0].payload["by"]), ("dashboard", "ana"))
+        # The event names the signed-in person by id, whatever the body says.
+        person = self.store.get_person_by_login(TEST_LOGIN)
+        self.assertEqual(
+            (filed[0].payload["via"], filed[0].payload["by"]),
+            ("dashboard", person_actor(person.id)),
+        )
 
         bad = self.request("POST", "/api/v1/projects/p1/backlog", json={"title": " "})
         self.assertEqual(bad.status_code, 400)

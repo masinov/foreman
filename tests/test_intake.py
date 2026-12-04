@@ -17,6 +17,7 @@ from pathlib import Path
 
 import httpx
 
+from foreman.domain.actors import token_actor
 from foreman.domain.api_tokens import (
     INTAKE_SCOPE,
     TOKEN_PREFIX,
@@ -28,6 +29,7 @@ from foreman.domain.api_tokens import (
 )
 from foreman.api.app import create_dashboard_app
 from foreman.api.sessions import CSRF_HEADER, SESSION_COOKIE
+from foreman.services.actors import show_actors
 from foreman.services.errors import (
     UnauthenticatedError,
     ForbiddenError,
@@ -234,7 +236,9 @@ class IntakeServiceTests(unittest.TestCase):
         self.assertEqual(task.source_ref, "INC-42")
         self.assertEqual(task.source_url, "https://pd.example.com/INC-42")
         self.assertEqual(task.reporter, "ana")
-        self.assertEqual(task.created_by, "api:pagerduty")
+        # The record names the token by id; a surface shows its name.
+        self.assertEqual(task.created_by, token_actor(self.token.id))
+        self.assertEqual(show_actors(self.store, task.created_by), "api:pagerduty")
         # `triage` is the default policy: filed work waits for a person.
         self.assertEqual(task.status, "triage")
         self.assertEqual(task.task_type, "fix")
@@ -347,7 +351,8 @@ class IntakeServiceTests(unittest.TestCase):
         self.assertEqual(payload["source"]["external_ref"], "INC-42")
         self.assertEqual(payload["token_name"], "pagerduty")
         self.assertEqual(payload["token_id"], self.token.id)
-        self.assertEqual(payload["created_by"], "api:pagerduty")
+        self.assertEqual(payload["created_by"], token_actor(self.token.id))
+        self.assertEqual(show_actors(self.store, payload)["created_by"], "api:pagerduty")
         self.assertNotIn(self.secret, json.dumps(payload))
 
         run = self.store.get_run(events[0].run_id)

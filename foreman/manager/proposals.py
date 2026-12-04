@@ -32,6 +32,7 @@ from uuid import uuid4
 from ..history.routes import resolve_route
 from ..definitions.gate_steps import HUMAN_GATE_ROLE
 from ..definitions.layers import project_definitions
+from ..domain.actors import person_actor, person_id_of
 from ..domain.errors import ForemanError
 from ..domain.models import PROPOSAL_STATES, Project, Proposal
 from ..domain.people import Person
@@ -717,6 +718,8 @@ class Proposals:
             session_id=session_id,
             turn_id=turn_id,
             created_at=now.isoformat(),
+            # The manager proposes for the person whose message it answers.
+            on_behalf_of=person_id_of(self.store.meta_turn_actor(turn_id)) if turn_id else None,
         )
         dry_run = self._mutations(proposal)
         with self.store.atomic(commit=False):
@@ -852,6 +855,7 @@ def serialize_proposal(proposal: Proposal) -> dict[str, Any]:
         "project_id": proposal.project_id,
         "state": proposal.state,
         "proposed_by": proposal.proposed_by,
+        "on_behalf_of": person_actor(proposal.on_behalf_of) if proposal.on_behalf_of else None,
         "session_id": proposal.session_id,
         "turn_id": proposal.turn_id,
         "reason": proposal.reason,

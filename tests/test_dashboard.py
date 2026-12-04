@@ -20,13 +20,14 @@ from foreman.services.errors import (
     InvalidRequestError,
 )
 from foreman.engine.control import ServeSpawn
+from foreman.domain.actors import person_actor
 from foreman.domain.leases import generate_lease_token
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.store import is_database_address
 from foreman.store import ENGINE_RESOURCE_TYPE, ForemanStore
 
 from plan_workflow import install_plan_workflow
-from sign_in_support import signed_in_dashboard_app
+from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
 
 
 class RecordingSpawner:
@@ -1427,8 +1428,8 @@ class DashboardSprintLifecycleTests(unittest.TestCase):
         self.assertEqual(store.list_engine_commands(project.id), [])
         store.close()
 
-    def test_a_pause_records_the_requester(self):
-        """The pause carries whoever asked for it."""
+    def test_a_pause_records_the_signed_in_person(self):
+        """The pause carries the person who is signed in, not the name in the body."""
         _, sprint, task = self._seed_active_project()
         response = self._request(
             "POST", f"/api/sprints/{sprint.id}/pause", json={"requested_by": "ana"}
@@ -1436,7 +1437,8 @@ class DashboardSprintLifecycleTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         store = ForemanStore(self.db_path)
         store.initialize()
-        self.assertEqual(store.get_task(task.id).paused_by, "ana")
+        person = store.get_person_by_login(TEST_LOGIN)
+        self.assertEqual(store.get_task(task.id).paused_by, person_actor(person.id))
         store.close()
 
     def test_pausing_an_unknown_sprint_is_404(self):

@@ -134,7 +134,7 @@ class DefinitionService(Service):
         if project_id is not None:
             self._require_project(project_id)
         self._require_may_define(project_id)
-        changed_by = str(body.get("requested_by") or "").strip() or "dashboard"
+        changed_by = self._actor(str(body.get("requested_by") or "")) or "dashboard"
         try:
             save_from_dashboard(
                 self.store, project_id, kind, definition_id, body, changed_by=changed_by
@@ -153,7 +153,7 @@ class DefinitionService(Service):
         self._require_may_define(project_id)
         try:
             reset_from_dashboard(
-                self.store, project_id, kind, definition_id, changed_by=requested_by or "dashboard"
+                self.store, project_id, kind, definition_id, changed_by=self._actor(requested_by) or "dashboard"
             )
         except DefinitionError as exc:
             raise InvalidRequestError(str(exc)) from exc

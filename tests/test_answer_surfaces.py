@@ -15,7 +15,7 @@ from foreman.definitions.question import QUESTION_BLOCKED_REASON
 from foreman.store import ForemanStore
 
 from test_cli import cli_argv, cli_env
-from sign_in_support import signed_in_dashboard_app
+from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
 
 QUESTION = {
     "question": "Which store holds it?",
@@ -91,7 +91,8 @@ class AnswerSurfaceTests(unittest.TestCase):
         body = response.json()
         self.assertEqual(body["status"], "answered")
         self.assertEqual(body["answer"]["option_text"], "A file")
-        self.assertEqual(body["answer"]["answered_by"], "ada")
+        # The signed-in person answered, whatever the body says.
+        self.assertEqual(body["answer"]["answered_by"], TEST_LOGIN)
         self.assertIn("Develop", body["message"])
         task = self.store.get_task("t")
         self.assertEqual((task.status, task.workflow_current_step, task.blocked_reason), ("in_progress", "develop", None))

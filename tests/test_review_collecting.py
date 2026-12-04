@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+from foreman.domain.actors import person_actor
 from foreman.domain.findings import (
     FALLBACK_REVIEW_TITLE,
     review_items,
@@ -38,7 +39,7 @@ from foreman.runner.signals import extract_signal_events
 from foreman.store import ForemanStore
 
 from engine_support import DEV_REPORT, SEEDED_CRITERIA, OrchestratorTestCase, ScriptedNativeRunner
-from sign_in_support import signed_in_dashboard_app
+from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
 
 
 def verdict(decision: str, findings) -> str:
@@ -761,12 +762,14 @@ class RetryingThroughTheCliAndTheApi(StoreCase):
         response = call({"task": task.task_key, "requested_by": "ada"})
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
-        self.assertEqual((body["reported"], body["retried_by"]), (1, "ada"))
+        # The signed-in person retried it, whatever the body says.
+        self.assertEqual((body["reported"], body["retried_by"]), (1, TEST_LOGIN))
         self.assertEqual(call({"task": task.task_key}).status_code, 400)
         self.assertEqual(call({"task": "P-999"}).status_code, 404)
         self.assertEqual(call({"task": task.task_key, "into": "x"}).status_code, 400)
         self.assertEqual(self.titles(), ["Kept"])
-        self.assertEqual(self.row(task).collected_by, "ada")
+        person = self.store.get_person_by_login(TEST_LOGIN)
+        self.assertEqual(self.row(task).collected_by, person_actor(person.id))
 
     def test_a_failed_retry_gives_its_reason_through_the_api(self) -> None:
         import asyncio

@@ -23,6 +23,7 @@ from ..services.sprints import (
 from ..services import (
     Services,
 )
+from ..services.actors import show_actors
 from .context import ApiContext, encode_sse_message, open_store
 
 #: Given the service and the last event id the client has, return the next
@@ -68,7 +69,9 @@ def event_stream_response(
                     if messages:
                         for message in messages:
                             last_event_id = str(message["event_id"])
-                            yield encode_sse_message(message["payload"], event_id=last_event_id)
+                            yield encode_sse_message(
+                                show_actors(store, message["payload"]), event_id=last_event_id
+                            )
                         last_heartbeat_at = time.monotonic()
                     elif time.monotonic() - last_heartbeat_at >= STREAM_HEARTBEAT_SECONDS:
                         yield b": keepalive\n\n"

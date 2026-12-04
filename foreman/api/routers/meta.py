@@ -18,7 +18,10 @@ from ...manager.agent import (
 )
 from ...manager.digest import build_attention_digest
 from ...manager.planning import PlanningError, planning_request, settle_plan
+from ...domain.actors import person_actor
+from ...services.actors import show_actors
 from ..context import (
+    ACTING_PERSON,
     ApiContext,
     open_store,
     read_json_body,
@@ -67,6 +70,9 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 except PlanningError as exc:
                     raise InvalidRequestError(str(exc)) from exc
 
+        person = ACTING_PERSON.get()
+        actor = person_actor(person.id) if person is not None else None
+
         async def _stream():
             with open_store(ctx.db_path) as store:
                 project = store.get_project(project_id)
@@ -88,6 +94,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
                     after_turn=(
                         (lambda turn_id: settle_plan(store, project, planned, turn_id)) if planned else None
                     ),
+                    actor=actor,
                 ):
                     yield chunk.encode("utf-8")
 
@@ -111,6 +118,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 store, project_id, limit=limit, before_id=before
             )
             # Clearing the conversation declines these; the dialog says how many.
+            turns = show_actors(store, turns)
             _, waiting = store.page_proposals(project_id, states=["proposed"], limit=0)
         return {
             "project_id": project_id,
@@ -127,8 +135,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
             if store.get_project(project_id) is None:
                 raise NotFoundError(f"Project not found: {project_id}")
             _refuse_while_answering(store, project_id)
+            person = ACTING_PERSON.get()
             declined = meta_clear_session(
-                store, project_id, via="dashboard", actor=(requested_by or "").strip() or None
+                store,
+                project_id,
+                via="dashboard",
+                actor=person_actor(person.id) if person else (requested_by or "").strip() or None,
             )
         return {"project_id": project_id, "cleared": True, "declined_proposals": declined}
 

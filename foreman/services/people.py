@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..domain.actors import person_actor
 from ..domain.people import Person
 from ..mutations import people as changes
 from ..mutations.base import MutationError
@@ -50,7 +51,7 @@ def describe_session(person: Person) -> dict[str, Any]:
 def actor_of(person: Person) -> str:
     """How a record names a person who acted (ADR-0050 section 4)."""
 
-    return f"person:{person.id}"
+    return person_actor(person.id)
 
 
 def link_path(secret: str) -> str:

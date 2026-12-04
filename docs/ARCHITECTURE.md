@@ -762,8 +762,25 @@ their session. `docs/guide/signing-in.md` is the operator's page.
 - `foreman/cli/users.py`: `foreman user add|list|reset|disable|enable|administrator`,
   on the server's machine, with no sign-in.
 
-Records do not name the signed-in person yet (`requested_by` still comes
-from the request): that is ADR-0050's build order, 3.
+### Who a record names (ADR-0050 section 4)
+
+- `foreman/domain/actors.py`: the forms (`person:<id>`, `agent:<role>`,
+  `engine`, `token:<id>`).
+- **One source for the dashboard:** `Service._actor` (`services/base.py`) is
+  the signed-in person, and only without one what the request says.
+  `_mutations`, `_requester` and every service that names who acted use it,
+  so `Mutations.actor` is the person for every audit event and every
+  `created_by`, `decided_by`, `paused_by` a mutation writes. Intake writes
+  `token:<id>`.
+- **One place that shows names:** `services/actors.py`'s `show_actors`
+  rewrites `person:<id>` to the login and `token:<id>` to `api:<name>` in a
+  payload on its way out: `ApiContext.with_api` and `with_store`, the event
+  streams, and the CLI's `read_or_print`. Nothing else resolves a name.
+- `Mutations(on_behalf_of=...)` puts the person an agent or the manager acts
+  for in an audit event's payload. The manager's proposals carry it in
+  `proposals.on_behalf_of`, read from who wrote the turn they answer
+  (`meta_turns.actor`, schema version 51). An agent's step names nobody until
+  tasks have a responsible person (build order, 5).
 
 ### Owners and members (ADR-0050 section 2)
 

@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
+from ..domain.actors import token_actor
 from ..domain.api_tokens import INTAKE_SCOPE
 from ..domain.models import (
     TASK_TYPES,
@@ -133,7 +134,7 @@ class IntakeService(Service):
         # Without a sprint the work is filed into the backlog (ADR-0021); the
         # triage policy decides whether it arrives filed or accepted.
         mutations = Mutations(
-            self.store, via="api", actor=f"api:{token.name}", role="api", now=self._now
+            self.store, via="api", actor=token_actor(token.id), role="api", now=self._now
         )
         try:
             filed = mutations.file_task(
@@ -145,7 +146,7 @@ class IntakeService(Service):
                 rests_on=rests_on,
                 priority=priority_value,
                 # The audit trail names the token, never the secret.
-                created_by=f"api:{token.name}",
+                created_by=token_actor(token.id),
                 source=source_fields,
                 into=sprint,
                 event_type="intake.task_created",

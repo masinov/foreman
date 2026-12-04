@@ -87,11 +87,15 @@ class MutationBase:
         proposal_id: str | None = None,
         defer_side_effects: bool = False,
         person: Person | None = None,
+        on_behalf_of: str | None = None,
     ) -> None:
         self.store = store
         self.via = via
         self.actor = actor
         self.person = person
+        #: The id of the person an agent or the manager acts for, or nothing
+        #: (ADR-0050 section 4). A person acts for themselves.
+        self.on_behalf_of = on_behalf_of
         self._project_roles: dict[str, str | None] = {}
         self.role = role
         self.proposal_id = proposal_id
@@ -340,6 +344,7 @@ class MutationBase:
                 "task_key": task.task_key,
                 "via": self.via,
                 "by": self.actor,
+                **({"on_behalf_of": self.on_behalf_of} if self.on_behalf_of else {}),
                 **({"proposal_id": self.proposal_id} if self.proposal_id else {}),
                 **{key: value for key, value in payload.items() if value is not None},
                 **(extra or {}),

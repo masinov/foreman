@@ -618,8 +618,12 @@ async def process_message(
     page_context: str | None = None,
     instructions: str | None = None,
     after_turn: Callable[[str], list[str]] | None = None,
+    actor: str | None = None,
 ) -> AsyncIterator[str]:
     """Stream NDJSON events for one user message turn, persisting both turns.
+
+    ``actor`` names the signed-in person whose message this is: what the
+    manager proposes in answer is proposed on their behalf (ADR-0050 section 4).
 
     The user turn is persisted before the model is invoked. The assistant turn
     is persisted in the ``finally`` path with whatever text accumulated, flagged
@@ -670,7 +674,7 @@ async def process_message(
     if consumed_event_id:
         user_tool_uses.append({"consumed_event_id": consumed_event_id})
     started = store.start_meta_reply(
-        project_id, text=message, tool_uses=user_tool_uses, origin=origin
+        project_id, text=message, tool_uses=user_tool_uses, origin=origin, actor=actor
     )
     if started is None:
         yield json.dumps({"type": "error", "message": MANAGER_BUSY}) + "\n"

@@ -18,6 +18,7 @@ from typing import Any
 from ..definitions.layers import project_definitions
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
+from ..domain.actors import person_actor
 from ..domain.models import AUTONOMY_LEVELS, Project
 from ..domain.people import ProjectMember
 from ..domain.settings import (
@@ -125,7 +126,7 @@ class ProjectMutations(MutationBase):
                         project_id=project.id,
                         person_id=owner.id,
                         role="owner",
-                        added_by=f"person:{self.person.id}" if self.person else (self.actor or ""),
+                        added_by=person_actor(self.person.id) if self.person else (self.actor or ""),
                         added_at=now,
                     )
                 )

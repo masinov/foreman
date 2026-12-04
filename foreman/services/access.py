@@ -26,13 +26,14 @@ from ..notifications.destinations import (
 )
 from ..notifications.policy import resolve_notification_policy
 from ..runner.discovery import describe_runners
+from ..domain.actors import person_actor
 from ..domain.people import Person
 from ..mutations import authority
 from ..store import ForemanStore, database_display
 from .base import visible_projects
 from .errors import InvalidRequestError, NotFoundError
 
-#: Recorded as the creator of tokens made from the dashboard.
+#: Recorded as the creator of a token made with nobody signed in.
 CREATED_BY = "dashboard"
 
 
@@ -117,7 +118,10 @@ def create_token(
         raise InvalidRequestError("Choose at least one scope for the token.", field="scopes")
     try:
         token, secret = store.create_api_token(
-            project_id=project.id, name=name, scopes=scopes, created_by=CREATED_BY
+            project_id=project.id,
+            name=name,
+            scopes=scopes,
+            created_by=person_actor(person.id) if person is not None else CREATED_BY,
         )
     except (ApiTokenError, ValueError) as exc:
         raise InvalidRequestError(str(exc), field="name" if "name" in str(exc) else "scopes") from exc

@@ -11,6 +11,7 @@ from foreman.api.app import create_dashboard_app
 from foreman.api.sessions import CSRF_HEADER, LOCAL_SESSION_COOKIE, SESSION_COOKIE
 from foreman.cli import main
 from foreman.domain import people as rules
+from foreman.domain.actors import person_actor
 from foreman.domain.models import Project
 from foreman.mutations import people
 from foreman.mutations.base import MutationError
@@ -323,12 +324,18 @@ def test_only_an_administrator_manages_accounts(signed_out: TestClient) -> None:
     assert (refused.status_code, refused.json()["code"]) == (403, "not_permitted")
 
 
-def test_an_administrator_adds_disables_and_resets_through_the_api(signed_out: TestClient) -> None:
+def test_an_administrator_adds_disables_and_resets_through_the_api(
+    signed_out: TestClient, database: str
+) -> None:
     _sign_in(signed_out, "root")
 
     added = signed_out.post(f"{BASE}/people", json={"login": "eve", "name": "Eve"}, headers=CSRF).json()
     assert added["link_path"].startswith("/dashboard/set-password/")
-    assert added["person"]["created_by"].startswith("person:")
+    # The response shows who added them by login; the record names them by id.
+    assert added["person"]["created_by"] == "root"
+    with ForemanStore(database) as store:
+        root = store.get_person_by_login("root")
+        assert store.get_person_by_login("eve").created_by == person_actor(root.id)
     listed = signed_out.get(f"{BASE}/people").json()["people"]
     assert [person["login"] for person in listed] == ["ada", "eve", "root"]
     assert all("password_hash" not in person for person in listed)

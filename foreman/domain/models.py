@@ -709,6 +709,9 @@ class Proposal:
     decided_by: str | None = None
     decided_at: str | None = None
     outcome: dict[str, Any] = field(default_factory=dict)
+    #: The id of the person the manager proposed this for: whose message it
+    #: answered (ADR-0050 section 4). Nothing for a proposal a person wrote.
+    on_behalf_of: str | None = None
 
 
 @dataclass(slots=True)

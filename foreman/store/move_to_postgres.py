@@ -199,12 +199,15 @@ def _column_types(target, table: str) -> dict[str, str]:
 def _copy_table(source: sqlite3.Connection, target, table: str) -> int:
     types = _column_types(target, table)
     present = [row[1] for row in source.execute(f'PRAGMA table_info("{table}")').fetchall()]
-    if set(present) != set(types):
+    unknown = sorted(set(present) - set(types))
+    if unknown:
         raise MoveRefused(
-            f"The table {table} has other columns in SQLite ({', '.join(sorted(set(present) ^ set(types)))} "
+            f"The table {table} has other columns in SQLite ({', '.join(unknown)} "
             "differ): the two schemas are not the same version."
         )
-    columns = list(types)
+    # A column Postgres has gained since SQLite's last schema keeps its
+    # default: SQLite has nothing to put in it.
+    columns = [name for name in types if name in set(present)]
     booleans = [i for i, name in enumerate(columns) if types[name] == "boolean"]
     listed = ", ".join(f'"{name}"' for name in columns)
     insert = f'INSERT INTO "{table}" ({listed}) VALUES ({", ".join("%s" for _ in columns)})'

@@ -597,4 +597,12 @@ CREATE TABLE project_members (
 CREATE INDEX idx_project_members_person ON project_members (person_id);
 """,
     ),
+    (
+        51,
+        "who wrote a turn of the manager's conversation, and for whom the manager proposed (ADR-0050 section 4)",
+        """
+ALTER TABLE meta_turns ADD COLUMN actor TEXT;
+ALTER TABLE proposals ADD COLUMN on_behalf_of TEXT;
+""",
+    ),
 ]
