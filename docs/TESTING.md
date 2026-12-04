@@ -227,6 +227,18 @@ service is `foreman/store/postgres_container.py` (`PostgresContainer`: `private`
 `sweep_stale`); a review's copy of the database goes in the step's container
 (FOR-175).
 
+## A dashboard test is a signed-in person's
+
+Every dashboard route needs a session, and a request that changes something
+needs the CSRF header (ADR-0050). A test about something else builds its app
+with `signed_in_dashboard_app(database, ...)` from `tests/sign_in_support.py`:
+`create_dashboard_app`, wrapped so each request carries the cookie of an
+administrator made for the test and the header. `add_signed_in_person` gives a
+session of another person (a member, say). Sign-in itself is tested in
+`tests/test_sign_in.py`, which builds the plain app and sends its own cookie;
+a client there uses an `https://` base address, or a loopback one, as a
+browser must.
+
 ## Slice coverage that exists today
 
 The current suite covers:

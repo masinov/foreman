@@ -9,9 +9,9 @@ import unittest
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.domain.models import Project, Sprint
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 class SprintQueueOrderTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class SprintQueueOrderTests(unittest.TestCase):
         self.store = ForemanStore(self.db_path)
         self.store.initialize()
         self.addCleanup(self.store.close)
-        self.app = create_dashboard_app(self.db_path, auth_token=None)
+        self.app = signed_in_dashboard_app(self.db_path)
         self.store.save_project(
             Project(id="p", name="P", repo_path=self._temp.name, workflow_id="development")
         )

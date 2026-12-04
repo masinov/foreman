@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import { accessRoutes, CHANNEL, MACHINE, RUNNERS, TOKEN } from "../../testing/accessFixture";
+import { SESSION } from "../../testing/workspaceFixture";
 import { definitionsPayload, editableRole } from "../../testing/settingsFixture";
 
 function section(name) {
@@ -113,6 +114,28 @@ describe("Workspace settings", () => {
       expect(within(revoked).getByText("Revoked 5 Nov")).toBeInTheDocument();
       expect(within(revoked).queryByRole("button", { name: /Revoke/ })).toBeNull();
       expect(within(access).queryByText(/Identity provider/)).toBeNull();
+    });
+
+    it("says who is signed in and that accounts are Foreman's own", async () => {
+      await openPage();
+      const access = section("Access");
+      expect(within(access).getByText(/You are signed in as Ada Lovelace/)).toHaveTextContent(
+        "You are signed in as Ada Lovelace (ada) · Administrator",
+      );
+      expect(
+        within(access).getByText(
+          "Accounts are Foreman's own. An administrator makes one and gives the person a link to set their password.",
+        ),
+      ).toBeInTheDocument();
+      expect(access).not.toHaveTextContent(/dashboard token|no authentication/i);
+    });
+
+    it("does not call a member an administrator", async () => {
+      const session = { ...SESSION, person_id: "person-grace", login: "grace", name: "Grace Hopper", is_administrator: false };
+      renderApp("/dashboard/settings", createFakeFetch(accessRoutes({ session })));
+      const line = await screen.findByText(/You are signed in as Grace Hopper/);
+      expect(line).toHaveTextContent("You are signed in as Grace Hopper (grace)");
+      expect(line).not.toHaveTextContent("Administrator");
     });
 
     it("says so when there are no tokens", async () => {

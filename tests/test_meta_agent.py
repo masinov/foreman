@@ -699,7 +699,7 @@ class ManagerProposalStreamTests(ProcessMessagePersistenceTests):
             ):
                 pass
 
-        secrets = {"FOREMAN_DASHBOARD_TOKEN": "dashboard-secret", "GITHUB_TOKEN": "forge-secret"}
+        secrets = {"AWS_SECRET_ACCESS_KEY": "cloud-secret", "GITHUB_TOKEN": "forge-secret"}
         with patch.dict(os.environ, secrets):
             asyncio.run(run())
 
@@ -720,7 +720,7 @@ class ManagerProposalStreamTests(ProcessMessagePersistenceTests):
         self.assertIn("--strict-mcp-config", argv)
         self.assertEqual(value("--model"), "some-model")
         self.assertEqual(value("--resume"), "earlier-session")
-        # It is told who it is, and not given the dashboard's secrets.
+        # It is told who it is, and not given the server's secrets.
         self.assertEqual(seen["env"]["FOREMAN_MANAGER_SESSION"], "proj-1")
         for name in secrets:
             self.assertNotIn(name, seen["env"])

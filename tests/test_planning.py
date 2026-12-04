@@ -8,7 +8,6 @@ import json
 import httpx
 
 from foreman.manager import agent as meta_agent
-from foreman.api.app import create_dashboard_app
 from foreman.domain.models import Sprint
 from foreman.manager.planning import (
     PlanningError,
@@ -19,6 +18,7 @@ from foreman.manager.planning import (
 from foreman.manager.proposals import MANAGER_TURN_ENV, ProposalError, Proposals
 
 from test_proposals import ProposalCase
+from sign_in_support import signed_in_dashboard_app
 
 
 def add(title: str, *, sprint: str = "s2", **fields: object) -> dict:
@@ -233,7 +233,7 @@ class TurnTests(ProposalCase):
 
     def post(self, body: dict):
         async def send():
-            app = create_dashboard_app(self.db_path)
+            app = signed_in_dashboard_app(self.db_path)
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://testserver"
             ) as client:

@@ -1,8 +1,8 @@
 """Regression coverage for the sprint-53 dashboard minimum safety slice.
 
-The dashboard binds to loopback by default, refuses a non-loopback bind
-without a shared token, requires that token on every ``/api`` route once
-configured, sends no cross-origin headers unless origins are allowlisted,
+The dashboard binds to loopback by default, requires a signed-in person's
+session on every ``/api`` route on any bind (ADR-0050), sends no cross-origin
+headers unless origins are allowlisted,
 keeps the manager chat (an agent session that runs foreman commands) loopback-only unless explicitly allowed,
 validates repository paths on project creation, and bounds the events page.
 """
@@ -10,6 +10,8 @@ validates repository paths on project creation, and bounds the events page.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,11 +20,13 @@ import httpx
 
 from foreman.cli import build_parser
 from foreman.api.app import create_dashboard_app
+from foreman.api.sessions import CSRF_HEADER, SESSION_COOKIE
 from foreman.api.runtime import dashboard_security_policy, is_loopback_host
 from foreman.services import Services
 from foreman.services.errors import InvalidRequestError
 from foreman.domain.models import Project, Sprint
 from foreman.store import ForemanStore
+from sign_in_support import add_signed_in_person, signed_in_dashboard_app
 
 
 def _seed(db_path: Path, repo_path: str) -> None:
@@ -41,45 +45,50 @@ def _request(app, method: str, url: str, **kwargs) -> httpx.Response:
     return asyncio.run(send())
 
 
-class TokenAuthTests(unittest.TestCase):
+class SessionAuthTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.db_path = Path(self.temp.name) / "foreman.db"
         _seed(self.db_path, self.temp.name)
 
-    def test_api_requires_the_token_when_configured(self) -> None:
-        app = create_dashboard_app(str(self.db_path), auth_token="s3cret")
+    def test_api_requires_a_session(self) -> None:
+        app = create_dashboard_app(str(self.db_path))
+        secret = add_signed_in_person(str(self.db_path))
         anonymous = _request(app, "GET", "/api/projects")
         self.assertEqual(anonymous.status_code, 401)
-        self.assertEqual(anonymous.headers.get("www-authenticate"), "Bearer")
-        self.assertIn("token", anonymous.json()["error"].lower())
+        self.assertIsNone(anonymous.headers.get("www-authenticate"))
+        self.assertIn("sign in", anonymous.json()["error"].lower())
 
-        wrong = _request(app, "GET", "/api/projects", headers={"Authorization": "Bearer nope"})
-        self.assertEqual(wrong.status_code, 401)
+        # What the shared token once travelled in opens nothing, a session's secret included.
+        for attempt in (
+            {"headers": {"Authorization": f"Bearer {secret}"}},
+            {"headers": {"X-Foreman-Token": secret}},
+            {"params": {"token": secret}},
+            {"headers": {"Cookie": f"{SESSION_COOKIE}=nope"}},
+        ):
+            with self.subTest(attempt=attempt):
+                self.assertEqual(_request(app, "GET", "/api/projects", **attempt).status_code, 401)
 
-        bearer = _request(app, "GET", "/api/projects", headers={"Authorization": "Bearer s3cret"})
-        self.assertEqual(bearer.status_code, 200)
-        header = _request(app, "GET", "/api/projects", headers={"X-Foreman-Token": "s3cret"})
-        self.assertEqual(header.status_code, 200)
-        query = _request(app, "GET", "/api/projects?token=s3cret")
-        self.assertEqual(query.status_code, 200)
+        signed_in = _request(app, "GET", "/api/projects", headers={"Cookie": f"{SESSION_COOKIE}={secret}"})
+        self.assertEqual(signed_in.status_code, 200)
 
-    def test_shell_and_assets_load_without_a_token(self) -> None:
+    def test_shell_and_assets_load_without_a_session(self) -> None:
         from foreman.api.assets import dashboard_assets_present
 
         if not dashboard_assets_present():
             self.skipTest("the dashboard frontend is not built (npm --prefix frontend run build)")
-        app = create_dashboard_app(str(self.db_path), auth_token="s3cret")
+        app = create_dashboard_app(str(self.db_path))
         shell = _request(app, "GET", "/dashboard")
         self.assertEqual(shell.status_code, 200)
         self.assertIn("<div id=\"root\">", shell.text)
         missing_asset = _request(app, "GET", "/assets/nope.js")
         self.assertEqual(missing_asset.status_code, 404)
 
-    def test_no_token_means_open_api_for_loopback_use(self) -> None:
-        app = create_dashboard_app(str(self.db_path))
-        self.assertEqual(_request(app, "GET", "/api/projects").status_code, 200)
+    def test_a_loopback_bind_is_no_way_in_without_a_session(self) -> None:
+        app = create_dashboard_app(str(self.db_path), trusted_hosts=("localhost", "127.0.0.1", "::1"))
+        response = _request(app, "GET", "/api/projects", headers={"Host": "localhost:8080"})
+        self.assertEqual(response.status_code, 401)
 
 
 class CorsTests(unittest.TestCase):
@@ -90,13 +99,13 @@ class CorsTests(unittest.TestCase):
         _seed(self.db_path, self.temp.name)
 
     def test_no_cross_origin_headers_by_default(self) -> None:
-        app = create_dashboard_app(str(self.db_path))
+        app = signed_in_dashboard_app(str(self.db_path))
         response = _request(app, "GET", "/api/projects", headers={"Origin": "http://evil.example"})
         self.assertEqual(response.status_code, 403)
         self.assertIsNone(response.headers.get("access-control-allow-origin"))
 
     def test_allowlisted_origin_gets_cors_headers(self) -> None:
-        app = create_dashboard_app(str(self.db_path), allowed_origins=("http://localhost:5173",))
+        app = signed_in_dashboard_app(str(self.db_path), allowed_origins=("http://localhost:5173",))
         allowed = _request(app, "GET", "/api/projects", headers={"Origin": "http://localhost:5173"})
         self.assertEqual(allowed.headers.get("access-control-allow-origin"), "http://localhost:5173")
         other = _request(app, "GET", "/api/projects", headers={"Origin": "http://evil.example"})
@@ -111,7 +120,7 @@ class ManagerGuardTests(unittest.TestCase):
         _seed(self.db_path, self.temp.name)
 
     def test_manager_routes_are_forbidden_when_disabled(self) -> None:
-        app = create_dashboard_app(str(self.db_path), manager_enabled=False)
+        app = signed_in_dashboard_app(str(self.db_path), manager_enabled=False)
         message = _request(app, "POST", "/api/projects/p1/meta/message", json={"message": "hi"})
         self.assertEqual(message.status_code, 403)
         self.assertIn("loopback", message.json()["error"])
@@ -128,7 +137,7 @@ class EventsLimitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "foreman.db"
             _seed(db_path, tmp)
-            app = create_dashboard_app(str(db_path))
+            app = signed_in_dashboard_app(str(db_path))
             self.assertEqual(_request(app, "GET", "/api/sprints/s1/events?limit=0").status_code, 400)
             self.assertEqual(_request(app, "GET", "/api/sprints/s1/events?limit=999999").status_code, 200)
 
@@ -140,32 +149,35 @@ class SecurityPolicyTests(unittest.TestCase):
         for host in ("0.0.0.0", "192.168.1.10", "example.internal", "::"):
             self.assertFalse(is_loopback_host(host), host)
 
-    def test_non_loopback_bind_requires_a_token(self) -> None:
-        with self.assertRaises(RuntimeError) as raised:
-            dashboard_security_policy("0.0.0.0", auth_token=None)
-        self.assertIn("without a token", str(raised.exception))
-        policy = dashboard_security_policy("0.0.0.0", auth_token="t")
+    def test_a_non_loopback_bind_is_allowed_and_says_to_use_https(self) -> None:
+        policy = dashboard_security_policy("0.0.0.0")
+        self.assertEqual(policy.host, "0.0.0.0")
+        self.assertTrue(any("HTTPS" in n for n in policy.notices))
         self.assertFalse(policy.manager_enabled)
         self.assertTrue(any("Manager chat disabled" in n for n in policy.notices))
 
     def test_explicit_opt_ins(self) -> None:
-        insecure = dashboard_security_policy("0.0.0.0", auth_token=None, allow_insecure_network=True)
-        self.assertIsNone(insecure.auth_token)
-        self.assertTrue(any("WARNING" in n for n in insecure.notices))
-        remote_manager = dashboard_security_policy("0.0.0.0", auth_token="t", allow_remote_manager=True)
+        remote_manager = dashboard_security_policy("0.0.0.0", allow_remote_manager=True)
         self.assertTrue(remote_manager.manager_enabled)
-        local = dashboard_security_policy("localhost", auth_token=None)
+        self.assertTrue(any("WARNING" in n for n in remote_manager.notices))
+        local = dashboard_security_policy("localhost")
         self.assertTrue(local.manager_enabled)
         self.assertEqual(local.notices, ())
 
     def test_cli_exposes_the_security_flags(self) -> None:
-        args = build_parser().parse_args(
-            ["dashboard", "--host", "0.0.0.0", "--token", "abc", "--allow-remote-manager", "--allowed-origin", "http://x"]
+        parser = build_parser()
+        args = parser.parse_args(
+            ["dashboard", "--host", "0.0.0.0", "--allow-remote-manager", "--allowed-origin", "http://x"]
         )
-        self.assertEqual(args.token, "abc")
         self.assertTrue(args.allow_remote_manager)
-        self.assertFalse(args.allow_insecure_network)
         self.assertEqual(args.allowed_origins, ["http://x"])
+        self.assertFalse(parser.parse_args(["dashboard"]).allow_remote_manager)
+
+    def test_the_cli_no_longer_takes_a_shared_token(self) -> None:
+        for retired in (["--token", "abc"], ["--token-file", "/tmp/t"], ["--allow-insecure-network"]):
+            with self.subTest(flag=retired[0]):
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    build_parser().parse_args(["dashboard", *retired])
 
 
 class RepoPathValidationTests(unittest.TestCase):
@@ -202,7 +214,7 @@ class BrowserOriginDefenceTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.db_path = Path(self.temp.name) / "foreman.db"
         _seed(self.db_path, self.temp.name)
-        self.app = create_dashboard_app(
+        self.app = signed_in_dashboard_app(
             str(self.db_path),
             trusted_hosts=("localhost", "127.0.0.1", "::1"),
         )
@@ -273,7 +285,7 @@ class BrowserOriginDefenceTests(unittest.TestCase):
             self.assertNotIn("test_command", store.get_project("p1").settings or {})
 
     def test_an_allowlisted_origin_may_call_the_api(self) -> None:
-        app = create_dashboard_app(
+        app = signed_in_dashboard_app(
             str(self.db_path),
             allowed_origins=("https://ops.example.com",),
             trusted_hosts=("localhost",),
@@ -287,7 +299,7 @@ class BrowserOriginDefenceTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
 
     def test_the_vite_dev_server_origin_is_accepted_in_dev_mode(self) -> None:
-        app = create_dashboard_app(
+        app = signed_in_dashboard_app(
             str(self.db_path),
             frontend_mode="dev",
             frontend_dev_url="http://127.0.0.1:5173",
@@ -306,15 +318,28 @@ class BrowserOriginDefenceTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self._local("GET", path).status_code, 404)
 
-    def test_a_token_in_the_query_string_only_opens_get_requests(self) -> None:
-        app = create_dashboard_app(str(self.db_path), auth_token="s3cret")
-        self.assertEqual(_request(app, "GET", "/api/projects?token=s3cret").status_code, 200)
+    def test_a_session_cookie_alone_only_opens_requests_that_change_nothing(self) -> None:
+        # A browser sends the cookie by itself; only the dashboard's own page adds the header.
+        app = create_dashboard_app(str(self.db_path))
+        cookie = {"Cookie": f"{SESSION_COOKIE}={add_signed_in_person(str(self.db_path))}"}
+        self.assertEqual(_request(app, "GET", "/api/projects", headers=cookie).status_code, 200)
         write = _request(
-            app, "PATCH", "/api/projects/p1/settings?token=s3cret", json={"settings": {"max_step_visits": 4}}
+            app, "PATCH", "/api/projects/p1/settings", headers=cookie, json={"settings": {"max_step_visits": 4}}
         )
-        self.assertEqual(write.status_code, 401)
+        self.assertEqual(write.status_code, 403)
+        self.assertEqual(write.json()["code"], "forbidden")
+        with ForemanStore(self.db_path) as store:
+            self.assertNotIn("max_step_visits", store.get_project("p1").settings)
+        with_header = _request(
+            app,
+            "PATCH",
+            "/api/projects/p1/settings",
+            headers={**cookie, CSRF_HEADER: "1"},
+            json={"settings": {"max_step_visits": 4}},
+        )
+        self.assertEqual(with_header.status_code, 200, with_header.text)
 
-    def test_the_runtime_trusts_only_loopback_names_without_a_token(self) -> None:
+    def test_the_runtime_trusts_only_loopback_names_on_a_loopback_bind(self) -> None:
         from foreman.api.guard import trusted_hosts_for_bind
 
         self.assertEqual(trusted_hosts_for_bind("localhost"), ("localhost", "127.0.0.1", "::1"))
@@ -335,7 +360,7 @@ class HostLevelSettingsTests(unittest.TestCase):
             project = store.get_project("p1")
             project.settings = {"worktree_setup_command": "make deps", "max_step_visits": 5}
             store.save_project(project)
-        self.app = create_dashboard_app(str(self.db_path))
+        self.app = signed_in_dashboard_app(str(self.db_path))
 
     def _settings(self) -> dict:
         with ForemanStore(self.db_path) as store:

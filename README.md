@@ -339,14 +339,16 @@ Use the shipped runtime when you want the packaged product surface:
 ./venv/bin/foreman dashboard
 ```
 
-That binds to `localhost` with no token. To expose the dashboard on a
-network, set `FOREMAN_DASHBOARD_TOKEN` (or pass `--token` / `--token-file`)
-and bind with `--host`; every `/api` request must then carry the token, and
-the manager chat stays loopback-only unless `--allow-remote-manager`. See
-the manual's "Access and exposure" section.
+That binds to `localhost`. People sign in with a login and a password; the
+first is added on the server with `foreman user add <login> --name "<name>"
+--administrator`, which prints a one-time link that sets the password
+(`docs/guide/signing-in.md`). On a network, bind with `--host` behind a TLS
+proxy: a browser keeps the session cookie only over HTTPS (or, on this
+machine, at `http://localhost`).
+The manager chat stays loopback-only unless `--allow-remote-manager`.
 
 The intake endpoint takes a different credential: a named per-project API
-token, not the shared dashboard token. Mint one with `foreman token create
+token, not a person's session. Mint one with `foreman token create
 <project> --name NAME` — the secret is printed once and only its SHA-256 is
 stored — then file work with it:
 

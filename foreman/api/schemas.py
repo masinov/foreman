@@ -295,3 +295,22 @@ class ChannelCreate(_Body):
     url: str = ""
     kind: str | None = None
     secret_env: str | None = None
+
+
+class SignIn(_Body):
+    login: str = ""
+    password: str = ""
+
+
+class PasswordSet(_Body):
+    password: str = ""
+
+
+class PersonCreate(_Body):
+    login: str = ""
+    name: str = ""
+    is_administrator: bool = False
+
+
+class AdministratorSet(_Body):
+    is_administrator: bool = False

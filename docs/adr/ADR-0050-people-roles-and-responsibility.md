@@ -126,6 +126,12 @@ ADR-0047 §3 decided the two fields. Their form:
   every administrator is locked out. They need the database's address, which
   only someone on the server's machine can read
   (`~/.config/foreman/database.toml`).
+- **Over plain http on the server's own machine the cookie has no `__Host-`
+  prefix (Claude's, 2026-12-04, found building slice 1).** A browser refuses
+  the cookie of ADR-0047 §3 over http, and a dashboard opened as
+  `http://localhost` (on the server, or through a port forward) has no HTTPS.
+  There, and for no other host name, the same cookie is set as
+  `foreman-session` without `Secure`.
 - **A single machine signs in the same way (Claude's, 2026-12-04).** There is
   no "single user" mode: it would be a second path through every check.
 - **Until the CLI signs in (build order, 4), a command run on the server's

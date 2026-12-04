@@ -31,11 +31,14 @@ logger = logging.getLogger(__name__)
 #: Written beside a copy that could not be made, so the review is told and does not run silently without one.
 COPY_FAILED_FILE = "copy-failed.txt"
 
-#: Tables a review's copy never carries, whatever the project: credentials,
+#: Tables a review's copy never carries, whatever the project: credentials, people,
 #: where notifications go and what they said, the manager's conversations
 #: (which can hold anything the operator typed), engine leases.
 TABLES_EMPTIED_IN_A_COPY: tuple[str, ...] = (
     "api_tokens",
+    "people",
+    "sessions",
+    "password_links",
     "notification_destinations",
     "notification_deliveries",
     "meta_sessions",

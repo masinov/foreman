@@ -7,7 +7,7 @@ import { useResource } from "../api/useResource";
 import { WorkMenu } from "../pages/shared/WorkMenu";
 import { NotFoundPage } from "../pages/status/NotFoundPage";
 import { RebuildingPage } from "../pages/status/RebuildingPage";
-import { BUILT_PAGES, pageKey } from "./pages";
+import { BUILT_PAGES, SIGNED_OUT_PAGES, pageKey } from "./pages";
 import { ManagerPanel } from "../pages/manager/ManagerPanel";
 import { AgentPanel } from "../pages/task/AgentPanel";
 import { useAgentOpen, useManagerOpen, useManagerTarget } from "./manager";
@@ -71,13 +71,23 @@ function useProjectName(projectId) {
   return { loaded, display: loaded || projectId };
 }
 
-/** The application behind its sign-in: see SignInGate. */
+/**
+ * The application behind its sign-in: see SignInGate. A page for someone who
+ * is not signed in (setting a password from a link) is drawn in its place,
+ * outside the sign-in and the shell, so nothing of the workspace is asked for.
+ */
 export function App() {
+  const { route, params } = useRoute();
+  const SignedOutPage = route.signedOut ? SIGNED_OUT_PAGES[route.name] : null;
   return (
     <ToastProvider>
-      <SignInGate>
-        <SignedInApp />
-      </SignInGate>
+      {SignedOutPage ? (
+        <SignedOutPage key={pageKey(route.name, params)} params={params} />
+      ) : (
+        <SignInGate>
+          <SignedInApp />
+        </SignInGate>
+      )}
     </ToastProvider>
   );
 }

@@ -187,10 +187,14 @@ def test_every_row_of_every_table_is_in_postgres_after_the_move(tmp_path, empty_
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('sqlite_sequence')"
         )
     ]
-    assert set(report.rows) == set(tables) - {"schema_migrations"}
+    moved = set(tables) - {"schema_migrations"}
+    # Tables Postgres has gained since SQLite's last schema are there, empty.
+    assert moved <= set(report.rows)
+    assert {report.rows[table] for table in set(report.rows) - moved} <= {0}
     with ForemanStore(empty_target) as after:
         before_version = sqlite.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
-        assert after.schema_version() == before_version == report.schema_version
+        assert before_version == 48
+        assert after.schema_version() == after.latest_schema_version() == report.schema_version
         # The migration ledger is each engine's own (Postgres's starts at its baseline): the versions are compared.
         for table in [t for t in tables if t != "schema_migrations"]:
             columns = [r[1] for r in sqlite.execute(f'PRAGMA table_info("{table}")').fetchall()]

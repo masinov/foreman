@@ -9,9 +9,9 @@ from pathlib import Path
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.domain.models import Project
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 class WorkflowApiCase(unittest.TestCase):
@@ -22,7 +22,7 @@ class WorkflowApiCase(unittest.TestCase):
         self.store = ForemanStore(self.db_path)
         self.store.initialize()
         self.addCleanup(self.store.close)
-        self.app = create_dashboard_app(self.db_path, auth_token=None)
+        self.app = signed_in_dashboard_app(self.db_path)
 
     def call(self, method: str, path: str, **kwargs) -> httpx.Response:
         async def run():

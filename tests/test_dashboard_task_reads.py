@@ -10,10 +10,10 @@ import unittest
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.services.task_models import DIFF_CAP_CHARS, OUTPUT_CAP_CHARS
 from foreman.domain.models import CompletionEvidence, Event, Project, Run, Sprint, Task
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 class TaskReadsCase(unittest.TestCase):
@@ -39,7 +39,7 @@ class TaskReadsCase(unittest.TestCase):
             Project(id="p", name="P", repo_path=str(self.repo), workflow_id="development")
         )
         self.store.save_sprint(Sprint(id="s", project_id="p", title="S", status="active"))
-        self.app = create_dashboard_app(self.db_path, auth_token=None)
+        self.app = signed_in_dashboard_app(self.db_path)
 
     def git(self, *args: str) -> str:
         return subprocess.run(

@@ -38,6 +38,7 @@ from foreman.runner.signals import extract_signal_events
 from foreman.store import ForemanStore
 
 from engine_support import DEV_REPORT, SEEDED_CRITERIA, OrchestratorTestCase, ScriptedNativeRunner
+from sign_in_support import signed_in_dashboard_app
 
 
 def verdict(decision: str, findings) -> str:
@@ -745,9 +746,8 @@ class RetryingThroughTheCliAndTheApi(StoreCase):
 
         import httpx
 
-        from foreman.api.app import create_dashboard_app
 
-        app = create_dashboard_app(str(self.db_path))
+        app = signed_in_dashboard_app(str(self.db_path))
 
         def call(body):
             async def go():
@@ -773,9 +773,8 @@ class RetryingThroughTheCliAndTheApi(StoreCase):
 
         import httpx
 
-        from foreman.api.app import create_dashboard_app
 
-        app = create_dashboard_app(str(self.db_path))
+        app = signed_in_dashboard_app(str(self.db_path))
         task = self.merged(1, [("S3", "Kept")])
         self.mark_failed(task)
 

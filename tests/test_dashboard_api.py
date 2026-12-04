@@ -16,6 +16,7 @@ from foreman.api.streaming import event_stream_response
 from foreman.services import Services
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 class DashboardApiShapeTests(unittest.TestCase):
@@ -30,7 +31,7 @@ class DashboardApiShapeTests(unittest.TestCase):
             )
             store.save_sprint(Sprint(id="s1", project_id="p1", title="First", status="active"))
             store.save_task(Task(id="t1", sprint_id="s1", project_id="p1", title="Do it"))
-        self.app = create_dashboard_app(self.db_path, auth_token=None)
+        self.app = signed_in_dashboard_app(self.db_path)
 
     def request(self, method: str, path: str, *, token: str | None = None, app=None, **kwargs):
         async def call():
@@ -64,7 +65,7 @@ class DashboardApiShapeTests(unittest.TestCase):
         ]
 
         self.assertEqual(API_PREFIXES, ("/api/v1", "/api"))
-        self.assertEqual(len(ROUTERS), 14)
+        self.assertEqual(len(ROUTERS), 15)
         self.assertEqual(len(routes), len(set(routes)), "a route is defined twice")
         self.assertGreater(len(routes), 35)
         # No route carries a prefix of its own; the application adds it.
@@ -125,10 +126,10 @@ class DashboardApiShapeTests(unittest.TestCase):
         self.assertNotIn("secret-internal-detail", message)
 
     def test_authentication_failures_use_the_envelope(self) -> None:
-        app = create_dashboard_app(self.db_path, auth_token="dashboard-secret")
+        app = create_dashboard_app(self.db_path)
 
         self.assert_envelope(self.request("GET", "/api/v1/projects", app=app), 401, "unauthorized")
-        ok = self.request("GET", "/api/v1/projects", app=app, token="dashboard-secret")
+        ok = self.request("GET", "/api/v1/projects")
         self.assertEqual(ok.status_code, 200)
 
     # ── typed request bodies ─────────────────────────────────────────────
@@ -205,7 +206,8 @@ class DashboardApiShapeTests(unittest.TestCase):
     def test_a_project_api_token_reaches_intake_and_nothing_else_under_v1(self) -> None:
         with ForemanStore(self.db_path) as store:
             _, secret = store.create_api_token(project_id="p1", name="alerts", scopes=("intake",))
-        app = create_dashboard_app(self.db_path, auth_token="dashboard-secret")
+        # No session and no CSRF header: the project's token is all intake asks for.
+        app = create_dashboard_app(self.db_path)
 
         filed = self.request(
             "POST",
@@ -218,6 +220,9 @@ class DashboardApiShapeTests(unittest.TestCase):
 
         refused = self.request("GET", "/api/v1/projects", app=app, token=secret)
         self.assert_envelope(refused, 403, "forbidden")
+        # A person's session does not make the token one of theirs.
+        signed_in = self.request("GET", "/api/v1/projects", token=secret)
+        self.assert_envelope(signed_in, 403, "forbidden")
 
 
 class ProjectEventStreamTests(unittest.TestCase):
@@ -284,7 +289,7 @@ class ProjectEventStreamTests(unittest.TestCase):
         )
 
     def test_an_unknown_project_is_a_404_before_any_stream_starts(self) -> None:
-        app = create_dashboard_app(self.db_path)
+        app = signed_in_dashboard_app(self.db_path)
 
         async def call():
             transport = httpx.ASGITransport(app=app)

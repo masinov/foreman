@@ -74,7 +74,7 @@ export function reply(status, body) {
 }
 
 export function testClient(fetchImpl) {
-  return createApiClient({ fetchImpl, eventSourceImpl: fetchImpl?.EventSource, tokenProvider: () => "" });
+  return createApiClient({ fetchImpl, eventSourceImpl: fetchImpl?.EventSource });
 }
 
 export function renderWithApi(ui, fetchImpl) {

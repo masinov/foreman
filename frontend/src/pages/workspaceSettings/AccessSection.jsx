@@ -166,6 +166,21 @@ function SecretDialog({ token, onClose }) {
   );
 }
 
+/** Who is signed in on this browser, and where accounts come from. */
+function SignedInAs({ session }) {
+  return (
+    <>
+      <p className="settings-block__line">
+        You are signed in as {session.name} (<Mono>{session.login}</Mono>)
+        {session.is_administrator ? <span className="settings-block__aside"> · Administrator</span> : null}
+      </p>
+      <p className="settings-block__line">
+        Accounts are Foreman's own. An administrator makes one and gives the person a link to set their password.
+      </p>
+    </>
+  );
+}
+
 /** Access: who can open this dashboard and act in it. */
 export function AccessSection() {
   const client = useApiClient();
@@ -241,6 +256,7 @@ export function AccessSection() {
           ]}
         />
       )}
+      {session.data ? <SignedInAs session={session.data} /> : null}
       {session.data?.identity_provider ? (
         <p className="settings-block__line">Identity provider: {session.data.identity_provider.name}</p>
       ) : null}

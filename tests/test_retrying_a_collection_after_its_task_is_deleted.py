@@ -17,12 +17,12 @@ from pathlib import Path
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.cli import main
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.services import Services
 from foreman.services.errors import NotFoundError
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 class DeletedTaskCase(unittest.TestCase):
@@ -102,7 +102,7 @@ class ThroughTheCli(DeletedTaskCase):
 
 class ThroughTheApi(DeletedTaskCase):
     def post(self, body: dict) -> httpx.Response:
-        app = create_dashboard_app(self.db_path)
+        app = signed_in_dashboard_app(self.db_path)
 
         async def go():
             transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)

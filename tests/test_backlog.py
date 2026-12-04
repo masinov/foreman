@@ -13,10 +13,10 @@ from pathlib import Path
 import httpx
 
 from foreman.cli import main
-from foreman.api.app import create_dashboard_app
 from foreman.domain.models import Project, Sprint, Task
 from foreman.mutations import Mutations
 from foreman.store import ForemanStore, StoreBase
+from sign_in_support import signed_in_dashboard_app
 
 
 class BacklogCase(unittest.TestCase):
@@ -45,7 +45,7 @@ class BacklogCase(unittest.TestCase):
 class BacklogApiTests(BacklogCase):
     def setUp(self) -> None:
         super().setUp()
-        self.app = create_dashboard_app(self.db_path, auth_token=None)
+        self.app = signed_in_dashboard_app(self.db_path)
 
     def request(self, method: str, path: str, **kwargs) -> httpx.Response:
         async def call():

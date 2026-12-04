@@ -103,12 +103,9 @@ TOKEN_HEADER = "X-Foreman-Token"
 
 
 def presented_token(request: Request) -> str | None:
-    """Return the token a request presents, from header or query string.
+    """Return the project API token a request presents in a header.
 
-    The header forms serve fetch calls; the ``token`` query parameter exists
-    for ``EventSource``, which cannot set headers, so it is honoured on GET
-    requests only. A token in a URL reaches logs and history, and no
-    state-changing route needs one there.
+    A token is never read from the URL: it would reach logs and history.
     """
 
     authorization = request.headers.get("Authorization", "")
@@ -117,9 +114,6 @@ def presented_token(request: Request) -> str | None:
     header_token = request.headers.get(TOKEN_HEADER)
     if header_token:
         return header_token.strip()
-    query_token = request.query_params.get("token") if request.method == "GET" else None
-    if query_token:
-        return query_token.strip()
     return None
 
 
@@ -129,8 +123,6 @@ class ApiContext:
 
     db_path: str
     manager_enabled: bool
-    #: True when a dashboard token protects the API, so a session is a token holder.
-    auth_required: bool = False
 
     def with_api(self, callback: Callable[[Services], _T]) -> _T:
         """Run ``callback`` with a service over a store opened for this request."""

@@ -26,8 +26,9 @@ from .addresses import address_for_database, handed_out_address, is_database_add
 
 logger = logging.getLogger(__name__)
 
-#: Tables a session login does not read: the dashboard's API tokens.
-UNREADABLE_TABLES: tuple[str, ...] = ("api_tokens",)
+#: Tables a session login does not read: the API tokens, and people with their
+#: password hashes, sessions and one-time links.
+UNREADABLE_TABLES: tuple[str, ...] = ("api_tokens", "people", "sessions", "password_links")
 #: Tables it reads and never changes: the engine's leases (and so its fencing)
 #: and where notifications go. ``foreman engine status`` and ``foreman notify``
 #: show them to a manager.

@@ -7,6 +7,9 @@ import { DASHBOARD, normalizePath } from "./paths";
  * same job in a terminal, for the "being rebuilt" page to name until the page
  * is built.
  *
+ * `signedOut` marks a page for someone who is not signed in: it is drawn
+ * outside the sign-in and the shell, and loads nothing of the workspace.
+ *
  * Which routes have a page is decided in pages.js, not here.
  */
 export const ROUTES = [
@@ -22,6 +25,13 @@ export const ROUTES = [
     pattern: "/settings",
     level: "workspace",
     title: "Workspace settings",
+  },
+  {
+    name: "set-password",
+    pattern: "/set-password/:secret",
+    level: "workspace",
+    title: "Set your password",
+    signedOut: true,
   },
   {
     name: "project",

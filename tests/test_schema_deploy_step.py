@@ -9,12 +9,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from foreman.api.app import create_dashboard_app
 from foreman.cli.common import EXIT_SCHEMA_REFUSED
 from foreman.cli.engine import handle_dashboard, handle_serve
 from foreman.store import ForemanStore, SchemaVersionError
 from foreman.store.base import _LEDGER_DDL
 from foreman.store.postgres_migrations import POSTGRES_BASELINE_VERSION, POSTGRES_MIGRATIONS
+from sign_in_support import signed_in_dashboard_app
 
 LATEST = max(m[0] for m in POSTGRES_MIGRATIONS)
 #: What a database made by an earlier release holds: the baseline, and nothing after it.
@@ -69,7 +69,7 @@ class SchemaCheckTests(unittest.TestCase):
                 self.assertEqual(serve, EXIT_SCHEMA_REFUSED)
                 self.assertIn("foreman db migrate", err.getvalue())
                 with self.assertRaises(SchemaVersionError):
-                    create_dashboard_app(path)
+                    signed_in_dashboard_app(path)
                 self.assertEqual(
                     ForemanStore(path).schema_version(),
                     LATEST + 1 if kind.get("newer") else POSTGRES_BASELINE_VERSION,
@@ -79,9 +79,9 @@ class SchemaCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._db(tmp, older=True)
             args = argparse.Namespace(
-                db=path, token=None, token_file=None, host="127.0.0.1", port=0,
+                db=path, host="127.0.0.1", port=0,
                 frontend_mode="dist", frontend_dev_url=None, reload=False,
-                allowed_origins=[], allow_insecure_network=False, allow_remote_manager=False,
+                allowed_origins=[], allow_remote_manager=False,
             )
             err = io.StringIO()
             with contextlib.redirect_stderr(err):

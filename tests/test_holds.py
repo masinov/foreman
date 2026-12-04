@@ -23,6 +23,7 @@ from foreman.runner.base import AgentEvent, AgentRunConfig
 from foreman.store import ForemanStore
 
 from engine_support import DEV_REPORT, OrchestratorTestCase, ScriptedNativeRunner
+from sign_in_support import signed_in_dashboard_app
 
 
 class _Store(unittest.TestCase):
@@ -485,9 +486,8 @@ class HoldsApiTests(_Store):
 
     def setUp(self) -> None:
         super().setUp()
-        from foreman.api.app import create_dashboard_app
 
-        self.app = create_dashboard_app(self.store.location, auth_token=None)
+        self.app = signed_in_dashboard_app(self.store.location)
         self.sprint("s1")
         self.task("t1", "s1")
         self.task("t2", "s1")

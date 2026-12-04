@@ -32,6 +32,7 @@ except ImportError as exc:  # pragma: no cover - exercised in minimal envs.
 
 from foreman.domain.models import Project, Sprint, Task
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 # ---------------------------------------------------------------------------
 # Skip the entire module if Playwright or Chromium is unavailable.
@@ -123,7 +124,6 @@ def live_dashboard_url(tmp_path_factory):
     """Start a real uvicorn dashboard server with seeded test data."""
     try:
         import uvicorn
-        from foreman.api.app import create_dashboard_app
         from foreman.api.assets import DASHBOARD_INDEX_PATH
     except ImportError as exc:
         pytest.skip(f"Dashboard backend dependencies not available: {exc}")
@@ -137,7 +137,7 @@ def live_dashboard_url(tmp_path_factory):
     _seed_database(db_path)
 
     port = _free_port()
-    app = create_dashboard_app(db_path, frontend_mode="dist")
+    app = signed_in_dashboard_app(db_path, frontend_mode="dist")
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
     server = uvicorn.Server(config)
 

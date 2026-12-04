@@ -29,32 +29,8 @@ from ..runner.discovery import describe_runners
 from ..store import ForemanStore, database_display
 from .errors import InvalidRequestError, NotFoundError
 
-#: Who acts when nothing authenticates the dashboard.
-LOCAL_OPERATOR = "Local operator"
-
-#: A shared dashboard token is one actor, not a person (MANUAL, security
-#: section), so it is named for what it is.
-DASHBOARD_TOKEN_NAME = "Dashboard token"
-
 #: Recorded as the creator of tokens made from the dashboard.
 CREATED_BY = "dashboard"
-
-
-def describe_session(*, auth_required: bool) -> dict[str, Any]:
-    """Who the server says is acting in this session.
-
-    ``can_sign_out`` is true only where it means something: with a dashboard
-    token, signing out forgets that token in the browser. With no
-    authentication there is nothing to sign out of. No identity provider
-    exists in Foreman yet, so ``identity_provider`` is ``None``.
-    """
-
-    return {
-        "authentication": "token" if auth_required else "none",
-        "name": DASHBOARD_TOKEN_NAME if auth_required else LOCAL_OPERATOR,
-        "can_sign_out": auth_required,
-        "identity_provider": None,
-    }
 
 
 def describe_machine(*, db_path: str, address: str) -> dict[str, Any]:

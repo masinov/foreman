@@ -20,13 +20,13 @@ from unittest import mock
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.cli import main
 from foreman.domain.hand_merge import not_before
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.domain.outcome_numbers import outcome_numbers
 from foreman.mutations import MutationError, Mutations
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 BRANCH = "feat/report"
 
@@ -244,7 +244,7 @@ class TheChecksRefuse(HandMergeCase):
 class ThePagesSayIt(HandMergeCase):
     def get(self, url: str) -> httpx.Response:
         async def send() -> httpx.Response:
-            app = create_dashboard_app(self.store.location)
+            app = signed_in_dashboard_app(self.store.location)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
                 return await client.get(url)

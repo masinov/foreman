@@ -9,9 +9,9 @@ import unittest
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.domain.models import Project, Sprint, Task
 from foreman.store import ForemanStore
+from sign_in_support import signed_in_dashboard_app
 
 
 class TaskBlockApiTests(unittest.TestCase):
@@ -72,7 +72,7 @@ class TaskBlockApiTests(unittest.TestCase):
 
     def _post(self, url: str, body: dict | None = None) -> httpx.Response:
         async def send() -> httpx.Response:
-            app = create_dashboard_app(str(self.db_path))
+            app = signed_in_dashboard_app(str(self.db_path))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
                 return await client.post(url, json=body if body is not None else {})

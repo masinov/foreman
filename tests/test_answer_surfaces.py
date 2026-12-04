@@ -10,12 +10,12 @@ from pathlib import Path
 
 import httpx
 
-from foreman.api.app import create_dashboard_app
 from foreman.domain.models import Project, Run, Sprint, Task
 from foreman.definitions.question import QUESTION_BLOCKED_REASON
 from foreman.store import ForemanStore
 
 from test_cli import cli_argv, cli_env
+from sign_in_support import signed_in_dashboard_app
 
 QUESTION = {
     "question": "Which store holds it?",
@@ -55,7 +55,7 @@ class AnswerSurfaceTests(unittest.TestCase):
 
     def api(self, method: str, url: str, **kwargs) -> httpx.Response:
         async def send():
-            transport = httpx.ASGITransport(app=create_dashboard_app(str(self.db)))
+            transport = httpx.ASGITransport(app=signed_in_dashboard_app(str(self.db)))
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
                 return await client.request(method, url, **kwargs)
 
