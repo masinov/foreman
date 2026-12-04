@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 
+import { getSession } from "../../api/access";
 import { getProjectDefinitions } from "../../api/definitions";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
@@ -8,6 +9,7 @@ import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
 import { DEFAULT_ORIGIN } from "../settings/definitionWords";
 import { BLANK, StartFrom } from "../settings/StartFrom";
+import { ADMINISTRATORS_ONLY } from "../settings/useCanChangeProject";
 import { WorkflowEditor } from "../settings/WorkflowEditor";
 
 /** The workspace's workflows: the ones every project can use, each editable. */
@@ -17,6 +19,9 @@ export function WorkflowsList() {
   );
   const [editing, setEditing] = useState(null);
   const [starting, setStarting] = useState(false);
+  // The workspace's workflows and roles are an administrator's to change (ADR-0050).
+  const session = useResource(["session"], getSession);
+  const canEdit = Boolean(session.data?.is_administrator);
 
   if (definitions.error && !definitions.data) {
     return (
@@ -39,8 +44,9 @@ export function WorkflowsList() {
       <SectionHeading
         id="workspace-workflows"
         title="Workflows"
-        actions={<Button onClick={() => setStarting(true)}>New workflow</Button>}
+        actions={canEdit ? <Button onClick={() => setStarting(true)}>New workflow</Button> : null}
       />
+      {session.data && !canEdit ? <p className="notice">{ADMINISTRATORS_ONLY}</p> : null}
       <Table
         caption="Workflows"
         rows={workflows}
@@ -69,21 +75,25 @@ export function WorkflowsList() {
             render: (workflow) =>
               workflow.used_by.length ? workflow.used_by.join(", ") : <span className="setting-row__none">No project</span>,
           },
-          {
-            key: "open",
-            header: <span className="visually-hidden">Actions</span>,
-            className: "settings-block__action",
-            render: (workflow) => (
-              <Button
-                inRow
-                variant="quiet"
-                aria-label={`Edit workflow ${workflow.name}`}
-                onClick={() => setEditing({ id: workflow.id })}
-              >
-                Edit
-              </Button>
-            ),
-          },
+          ...(canEdit
+            ? [
+                {
+                  key: "open",
+                  header: <span className="visually-hidden">Actions</span>,
+                  className: "settings-block__action",
+                  render: (workflow) => (
+                    <Button
+                      inRow
+                      variant="quiet"
+                      aria-label={`Edit workflow ${workflow.name}`}
+                      onClick={() => setEditing({ id: workflow.id })}
+                    >
+                      Edit
+                    </Button>
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
       <StartFrom

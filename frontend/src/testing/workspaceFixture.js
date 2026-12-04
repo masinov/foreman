@@ -107,6 +107,7 @@ export function workspacePayload({ withGateTask = true } = {}) {
         repo_path: "/srv/foreman",
         default_branch: "main",
         workflow_id: "development",
+        your_role: "administrator",
         engine: engine("running", { id: "task-x", task_key: "FOR-13", title: "x", step: "develop" }),
         active_sprint: {
           id: "sprint-56",
@@ -130,6 +131,7 @@ export function workspacePayload({ withGateTask = true } = {}) {
         repo_path: "/srv/other",
         default_branch: "trunk",
         workflow_id: "development",
+        your_role: "administrator",
         engine: engine("not_running"),
         active_sprint: null,
         work: work("not_started"),
@@ -140,6 +142,7 @@ export function workspacePayload({ withGateTask = true } = {}) {
       },
     ],
     block: null,
+    can_hold_all: true,
   };
 }
 
@@ -163,6 +166,25 @@ export const SESSION = {
   can_sign_out: true,
   identity_provider: null,
 };
+
+/** The session of someone who is not an administrator. */
+export const MEMBER_SESSION = {
+  ...SESSION,
+  person_id: "person-ana",
+  login: "ana",
+  name: "Ana Example",
+  is_administrator: false,
+};
+
+/** The workspace as someone who is `role` ("owner" or "member") in each of its projects sees it. */
+export function workspacePayloadAs(role, options) {
+  const payload = workspacePayload(options);
+  return {
+    ...payload,
+    can_hold_all: false,
+    projects: payload.projects.map((project) => ({ ...project, your_role: role })),
+  };
+}
 
 export function workspaceRoutes({ withGateTask = true } = {}) {
   const items = withGateTask ? [MERGE_ITEM, UNBLOCK_ITEM] : [];

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..domain.people import PasswordLink, Person, Session
+from ..domain.people import PasswordLink, Person, ProjectMember, Session
 from .base import StoreBase
 from .rows import Row
 
@@ -45,6 +45,16 @@ def _row_to_password_link(row: Row) -> PasswordLink:
         created_at=row["created_at"],
         expires_at=row["expires_at"],
         used_at=row["used_at"],
+    )
+
+
+def _row_to_member(row: Row) -> ProjectMember:
+    return ProjectMember(
+        project_id=row["project_id"],
+        person_id=row["person_id"],
+        role=row["role"],
+        added_by=row["added_by"],
+        added_at=row["added_at"],
     )
 
 
@@ -294,3 +304,119 @@ class PeopleStore(StoreBase):
             return cursor.rowcount == 1
 
         return self._write(_write)
+
+    # A project's owners and members ---------------------------------------
+
+    def set_project_member(self, member: ProjectMember) -> ProjectMember:
+        """Put a person in a project, or change the role they have in it."""
+
+        def _write(connection: Any) -> None:
+            connection.execute(
+                """
+                INSERT INTO project_members (project_id, person_id, role, added_by, added_at)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (project_id, person_id) DO UPDATE SET role = EXCLUDED.role
+                """,
+                (member.project_id, member.person_id, member.role, member.added_by, member.added_at),
+            )
+
+        self._write(_write)
+        return member
+
+    def remove_project_member(self, project_id: str, person_id: str) -> bool:
+        """Take a person out of a project. False when they were not in it."""
+
+        def _write(connection: Any) -> bool:
+            cursor = connection.execute(
+                "DELETE FROM project_members WHERE project_id = %s AND person_id = %s",
+                (project_id, person_id),
+            )
+            return cursor.rowcount == 1
+
+        return self._write(_write)
+
+    def get_project_member(self, project_id: str, person_id: str) -> ProjectMember | None:
+        row = self._connection.execute(
+            "SELECT * FROM project_members WHERE project_id = %s AND person_id = %s",
+            (project_id, person_id),
+        ).fetchone()
+        return _row_to_member(row) if row else None
+
+    def list_project_members(self, project_id: str) -> list[tuple[ProjectMember, Person]]:
+        """A project's people: owners first, then by login."""
+
+        rows = self._connection.execute(
+            """
+            SELECT m.* FROM project_members m JOIN people p ON p.id = m.person_id
+            WHERE m.project_id = %s
+            ORDER BY (m.role <> 'owner'), lower(p.login)
+            """,
+            (project_id,),
+        ).fetchall()
+        members = [_row_to_member(row) for row in rows]
+        people = {person.id: person for person in self.list_people()}
+        return [(member, people[member.person_id]) for member in members]
+
+    def project_roles_of(self, person_id: str) -> dict[str, str]:
+        """The role a person has in each project they are in, by project id."""
+
+        rows = self._connection.execute(
+            "SELECT project_id, role FROM project_members WHERE person_id = %s", (person_id,)
+        ).fetchall()
+        return {row["project_id"]: row["role"] for row in rows}
+
+    def count_project_owners(self, project_id: str) -> int:
+        """How many owners of a project can sign in: a project always has one."""
+
+        row = self._connection.execute(
+            """
+            SELECT COUNT(*) AS n FROM project_members m JOIN people p ON p.id = m.person_id
+            WHERE m.project_id = %s AND m.role = 'owner' AND p.disabled_at IS NULL
+            """,
+            (project_id,),
+        ).fetchone()
+        return int(row["n"])
+
+    def list_projects_without_owner(self) -> list[str]:
+        """The ids of the projects nobody owns."""
+
+        rows = self._connection.execute(
+            """
+            SELECT id FROM projects
+            WHERE NOT EXISTS (
+                SELECT 1 FROM project_members m
+                WHERE m.project_id = projects.id AND m.role = 'owner'
+            )
+            ORDER BY id
+            """
+        ).fetchall()
+        return [row["id"] for row in rows]
+
+    def first_active_administrator(self) -> Person | None:
+        """The administrator who can sign in and was added first."""
+
+        row = self._connection.execute(
+            """
+            SELECT * FROM people WHERE is_administrator AND disabled_at IS NULL
+            ORDER BY created_at, id LIMIT 1
+            """
+        ).fetchone()
+        return _row_to_person(row) if row else None
+
+    def projects_only_owned_by(self, person_id: str) -> list[str]:
+        """The names of the projects whose one owner who can sign in is this person."""
+
+        rows = self._connection.execute(
+            """
+            SELECT pr.name FROM project_members m JOIN projects pr ON pr.id = m.project_id
+            WHERE m.person_id = %s AND m.role = 'owner'
+              AND NOT EXISTS (
+                SELECT 1 FROM project_members o JOIN people p ON p.id = o.person_id
+                WHERE o.project_id = m.project_id AND o.role = 'owner'
+                  AND o.person_id <> m.person_id AND p.disabled_at IS NULL
+              )
+            ORDER BY pr.name
+            """,
+            (person_id,),
+        ).fetchall()
+        return [row["name"] for row in rows]

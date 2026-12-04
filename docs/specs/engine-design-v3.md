@@ -1696,3 +1696,29 @@ lets the agent decide how much of the spec to consume.
 - **Architect → sprint automation**: architect proposes JSON tasks;
   human approves via `_builtin:human_gate`. Defensive parsing with
   fallback to blocked on failure.
+
+---
+
+## 14. People and Roles
+
+Added 2026-12-04 (owner; `docs/adr/ADR-0050-people-roles-and-responsibility.md`
+decides the detail). The sections above were written for one operator at one
+machine. A Foreman server has people:
+
+- A person signs in with a login and a password. A person is disabled, never
+  deleted.
+- **Administrator**: the whole server. Does in every project what an owner
+  does, and alone manages accounts.
+- **Owner**: one project. Whoever creates a project owns it; anyone signed in
+  can create one.
+- **Member**: one project. Does everything an owner does except approving the
+  merge of someone else's task, adding or removing people, changing settings
+  (repository, workflows, policy, tokens) and deleting the project.
+- Only a project's owners and members, and administrators, see it.
+- A project always has an owner, and the server an administrator.
+- A human gate (section 6.7) is decided by a signed-in person, never by an
+  agent.
+- A client who asks for work is a task's reporter, not a person of the server.
+
+Where a section above says "human" or "operator", it means a signed-in person
+with the role this section gives them.

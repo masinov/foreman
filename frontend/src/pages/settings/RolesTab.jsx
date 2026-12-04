@@ -9,6 +9,7 @@ import { Table } from "../../ui/Table";
 import { endsWords, originWords, toolsWords } from "./definitionWords";
 import { RoleEditor } from "./RoleEditor";
 import { BLANK, StartFrom } from "./StartFrom";
+import { OWNERS_ONLY, useCanEditDefinitions } from "./useCanChangeProject";
 
 /**
  * /dashboard/projects/{id}/settings/roles: the roles this project runs with.
@@ -21,6 +22,7 @@ export function RolesTab({ projectId = null }) {
   );
   const [editing, setEditing] = useState(null);
   const [starting, setStarting] = useState(false);
+  const canEdit = useCanEditDefinitions(projectId);
 
   if (definitions.error && !definitions.data) {
     return (
@@ -39,8 +41,9 @@ export function RolesTab({ projectId = null }) {
       <SectionHeading
         id="project-roles"
         title="Roles"
-        actions={<Button onClick={() => setStarting(true)}>New role</Button>}
+        actions={canEdit ? <Button onClick={() => setStarting(true)}>New role</Button> : null}
       />
+      {canEdit || !projectId ? null : <p className="notice">{OWNERS_ONLY}</p>}
       <Table
         caption="Roles"
         rows={roles}
@@ -79,16 +82,20 @@ export function RolesTab({ projectId = null }) {
             render: (role) =>
               role.used_by.length ? role.used_by.join(", ") : <span className="setting-row__none">No workflow</span>,
           },
-          {
-            key: "open",
-            header: <span className="visually-hidden">Actions</span>,
-            className: "settings-block__action",
-            render: (role) => (
-              <Button inRow variant="quiet" aria-label={`Edit role ${role.name}`} onClick={() => setEditing({ id: role.id })}>
-                Edit
-              </Button>
-            ),
-          },
+          ...(canEdit
+            ? [
+                {
+                  key: "open",
+                  header: <span className="visually-hidden">Actions</span>,
+                  className: "settings-block__action",
+                  render: (role) => (
+                    <Button inRow variant="quiet" aria-label={`Edit role ${role.name}`} onClick={() => setEditing({ id: role.id })}>
+                      Edit
+                    </Button>
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
       <StartFrom

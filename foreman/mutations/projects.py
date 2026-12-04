@@ -19,6 +19,7 @@ from ..definitions.layers import project_definitions
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.models import AUTONOMY_LEVELS, Project
+from ..domain.people import ProjectMember
 from ..domain.settings import (
     HOST_LEVEL_SETTINGS,
     ProjectSettings,
@@ -112,7 +113,22 @@ class ProjectMutations(MutationBase):
             updated_at=now,
             **optional,
         )
-        self.store.save_project(project)
+        with self._one_transaction():
+            self.store.save_project(project)
+            # Whoever creates a project owns it (ADR-0050 section 2). Made at
+            # the server's terminal, where nobody is signed in yet (section
+            # 5), it is the first administrator's.
+            owner = self.person or self.store.first_active_administrator()
+            if owner is not None:
+                self.store.set_project_member(
+                    ProjectMember(
+                        project_id=project.id,
+                        person_id=owner.id,
+                        role="owner",
+                        added_by=f"person:{self.person.id}" if self.person else (self.actor or ""),
+                        added_at=now,
+                    )
+                )
         return project
 
     def reregister_project(

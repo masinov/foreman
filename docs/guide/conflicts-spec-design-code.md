@@ -165,5 +165,11 @@ were then.
   in use" (`docs/design/dashboard-v7/README.md`, and the token page in
   `legacy-capabilities.md`). The code has people who sign in with a login and
   a password, a sign-in page and a set-password page the design does not
-  draw, and no shared access token. The spec is revised when owners and
-  members land (ADR-0050's build order, 2).
+  draw, and no shared access token. The spec names people and their roles
+  since owners and members landed (its section 14, 2026-12-04).
+- People pages (2026-12-04, Claude, ADR-0050): the design draws no page for
+  accounts or for a project's people. The code has a People section in the
+  workspace settings (an administrator's) and one in a project's settings,
+  built from the design's existing settings sections. The design is not
+  revised: the views are drawn anew
+  (`docs/directions/the-views-as-one-system.md`).

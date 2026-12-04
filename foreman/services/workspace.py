@@ -34,7 +34,9 @@ from ..store import ForemanStore
 from ..store.overview import MILESTONE_KINDS, MilestoneRow
 from .views import serialize_level_block
 from .work_status import sprint_work_status
-from .base import Service
+from ..domain.people import Person
+from ..mutations import authority
+from .base import Service, visible_projects
 from .errors import InvalidRequestError
 
 __all__ = [
@@ -88,10 +90,19 @@ class _Attention:
 class WorkspaceReader:
     """Read-side views across projects, over one store."""
 
-    def __init__(self, store: ForemanStore, *, now: datetime) -> None:
+    def __init__(
+        self, store: ForemanStore, *, now: datetime, person: Person | None = None
+    ) -> None:
         self.store = store
         self._now = now
+        #: Whose view this is: only their projects are read (ADR-0050 section 2).
+        self._person = person
         self._gates: dict[str, WorkflowGateSteps] = {}
+
+    def _role_of(self, project_id: str) -> str | None:
+        if self._person is None:
+            return None
+        return authority.role_in(self.store, self._person, project_id)
 
     # ── needs you ─────────────────────────────────────────────────────────
 
@@ -100,7 +111,7 @@ class WorkspaceReader:
     ) -> dict[str, Any]:
         """Return one page of what is waiting for a person, newest first."""
 
-        projects = {p.id: p for p in self.store.list_projects()}
+        projects = {p.id: p for p in visible_projects(self.store, self._person)}
         items = self._attention(projects, project_id)
         items.sort(key=lambda item: (item.since, item.key), reverse=True)
         page = items[offset : offset + limit]
@@ -324,8 +335,15 @@ class WorkspaceReader:
     ) -> dict[str, Any]:
         """Return one page of milestones, newest first."""
 
+        everything = self._person is None or self._person.is_administrator
         rows, total = self.store.page_milestones(
-            project_id=project_id, kinds=kinds, limit=limit, offset=offset
+            project_id=project_id,
+            kinds=kinds,
+            limit=limit,
+            offset=offset,
+            among=None
+            if everything
+            else [p.id for p in visible_projects(self.store, self._person)],
         )
         return {
             "milestones": [_serialize_milestone(row) for row in rows],
@@ -339,7 +357,7 @@ class WorkspaceReader:
     def workspace(self) -> dict[str, Any]:
         """Return everything the workspace page shows, for every project."""
 
-        projects = self.store.list_projects()
+        projects = visible_projects(self.store, self._person)
         by_id = {p.id: p for p in projects}
         active = self.store.list_active_sprints()
         sprint_ids = [sprint.id for sprint in active.values()]
@@ -368,6 +386,7 @@ class WorkspaceReader:
                 {
                     "id": project.id,
                     "name": project.name,
+                    "your_role": self._role_of(project.id),
                     "repo_path": project.repo_path,
                     "default_branch": project.default_branch,
                     "workflow_id": project.workflow_id,
@@ -419,6 +438,8 @@ class WorkspaceReader:
         return {
             "projects": entries,
             "block": serialize_level_block(workspace_block),
+            # Whether the reader may pause or block every project at once.
+            "can_hold_all": self._person is None or self._person.is_administrator,
         }
 
     # ── helpers ───────────────────────────────────────────────────────────
@@ -496,7 +517,7 @@ class WorkspaceService(Service):
     def get_workspace(self) -> dict[str, Any]:
         """Return every project's card for the workspace page."""
 
-        return WorkspaceReader(self.store, now=self._now()).workspace()
+        return WorkspaceReader(self.store, now=self._now(), person=self.person).workspace()
 
     def list_needs_you(
         self, *, project_id: str | None = None, limit: int = 50, offset: int = 0
@@ -505,7 +526,7 @@ class WorkspaceService(Service):
 
         if project_id is not None:
             self._require_project(project_id)
-        return WorkspaceReader(self.store, now=self._now()).needs_you(
+        return WorkspaceReader(self.store, now=self._now(), person=self.person).needs_you(
             project_id=project_id, limit=limit, offset=offset
         )
 
@@ -526,7 +547,7 @@ class WorkspaceService(Service):
             raise InvalidRequestError(
                 f"kind: unknown {', '.join(unknown)}; expected {', '.join(MILESTONE_KINDS)}."
             )
-        return WorkspaceReader(self.store, now=self._now()).milestones(
+        return WorkspaceReader(self.store, now=self._now(), person=self.person).milestones(
             project_id=project_id,
             kinds=list(kinds) if kinds else None,
             limit=limit,

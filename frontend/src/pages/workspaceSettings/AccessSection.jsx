@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import { createToken, getSession, listTokens, revokeToken } from "../../api/access";
 import { useApiClient } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
+import { canChangeProject } from "../../api/people";
 import { useDelayedFlag, useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { Button } from "../../ui/Button";
@@ -191,15 +192,30 @@ export function AccessSection() {
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState(null);
   const [revoking, setRevoking] = useState(null);
-  const projects = workspace.data?.projects ?? [];
+  const seen = workspace.data?.projects ?? [];
+  // A token is its project's owners' and administrators' to make and revoke
+  // (ADR-0050): a member sees it and is offered neither.
+  const projects = seen.filter(canChangeProject);
+  const readOnly = new Set(seen.filter((project) => !canChangeProject(project)).map((project) => project.id));
+  const canCreate = !workspace.data || seen.length === 0 || projects.length > 0;
 
   return (
     <section className="settings-block" aria-labelledby="access-title">
       <SectionHeading
         id="access-title"
         title="Access"
-        actions={<Button onClick={() => setCreating(true)}>New token</Button>}
+        actions={canCreate ? <Button onClick={() => setCreating(true)}>New token</Button> : null}
       />
+      {readOnly.size > 0 ? (
+        <p className="notice">
+          Only an owner of a project or an administrator makes or revokes its tokens. You are a member of{" "}
+          {seen
+            .filter((project) => readOnly.has(project.id))
+            .map((project) => project.name)
+            .join(", ")}
+          .
+        </p>
+      ) : null}
       {tokens.error ? (
         <p className="notice notice--error" role="alert">
           {tokens.error}
@@ -245,12 +261,12 @@ export function AccessSection() {
               header: <span className="visually-hidden">Actions</span>,
               className: "settings-block__action",
               render: (token) =>
-                token.active ? (
+                !token.active ? (
+                  <span className="settings-block__revoked">Revoked {formatDay(token.revoked_at)}</span>
+                ) : readOnly.has(token.project_id) ? null : (
                   <Button inRow aria-label={`Revoke ${token.name}`} onClick={() => setRevoking(token)}>
                     Revoke
                   </Button>
-                ) : (
-                  <span className="settings-block__revoked">Revoked {formatDay(token.revoked_at)}</span>
                 ),
             },
           ]}

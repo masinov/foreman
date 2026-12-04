@@ -83,8 +83,81 @@ export const MACHINE = {
   address: "http://localhost:8080",
 };
 
+/** The accounts of the server, as GET /api/v1/people lists them for an administrator. */
+export const PEOPLE = [
+  {
+    id: "person-ada",
+    login: "ada",
+    name: "Ada Lovelace",
+    is_administrator: true,
+    disabled: false,
+    disabled_at: null,
+    has_password: true,
+    created_at: "2026-11-01T09:00:00Z",
+    created_by: "setup",
+  },
+  {
+    id: "person-ana",
+    login: "ana",
+    name: "Ana Example",
+    is_administrator: false,
+    disabled: false,
+    disabled_at: null,
+    has_password: false,
+    created_at: "2026-11-03T09:00:00Z",
+    created_by: "person:person-ada",
+  },
+  {
+    id: "person-ben",
+    login: "ben",
+    name: "Ben Example",
+    is_administrator: false,
+    disabled: true,
+    disabled_at: "2026-11-08T09:00:00Z",
+    has_password: true,
+    created_at: "2026-11-02T09:00:00Z",
+    created_by: "person:person-ada",
+  },
+];
+
+/** What adding a person or resetting a password answers: the link, shown once. */
+export function issuedLink(person, secret = "one-time-secret") {
+  return { person, link_path: `/dashboard/set-password/${secret}`, expires_at: "2026-11-12T09:00:00Z" };
+}
+
+export const MEMBERS_URL = "/api/v1/projects/foreman/members";
+
+/** A project's people as GET /api/v1/projects/{id}/members lists them, to the reader with `yourRole`. */
+export function membersPayload({ yourRole = "owner", members } = {}) {
+  return {
+    members: members ?? [
+      {
+        person_id: "person-ada",
+        login: "ada",
+        name: "Ada Lovelace",
+        role: "owner",
+        disabled: false,
+        added_at: "2026-11-01T09:00:00Z",
+        added_by: "person:person-ada",
+      },
+      {
+        person_id: "person-ana",
+        login: "ana",
+        name: "Ana Example",
+        role: "member",
+        disabled: false,
+        added_at: "2026-11-03T09:00:00Z",
+        added_by: "person:person-ada",
+      },
+    ],
+    roles: ["owner", "member"],
+    your_role: yourRole,
+    can_manage: yourRole === "owner" || yourRole === "administrator",
+  };
+}
+
 /** Workspace settings with everything configured; pass overrides to change a part. */
-export function accessRoutes({ tokens = [TOKEN, REVOKED_TOKEN], channels = [CHANNEL], session } = {}) {
+export function accessRoutes({ tokens = [TOKEN, REVOKED_TOKEN], channels = [CHANNEL], session, people = PEOPLE } = {}) {
   const routes = {
     ...workspaceRoutes(),
     "GET /api/v1/workflows": { workflows: [DEVELOPMENT, LIGHT] },
@@ -94,6 +167,7 @@ export function accessRoutes({ tokens = [TOKEN, REVOKED_TOKEN], channels = [CHAN
     "GET /api/v1/notification-channels": { channels, kinds: ["webhook"] },
     "GET /api/v1/runners": { runners: RUNNERS },
     "GET /api/v1/machine": MACHINE,
+    "GET /api/v1/people": { people },
   };
   if (session) routes["GET /api/v1/session"] = session;
   return routes;

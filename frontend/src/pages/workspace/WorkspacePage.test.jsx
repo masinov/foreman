@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
-import { UNBLOCK_ITEM, workspaceRoutes } from "../../testing/workspaceFixture";
+import { UNBLOCK_ITEM, workspacePayloadAs, workspaceRoutes } from "../../testing/workspaceFixture";
 
 // A milestone says the day and the clock time; the clock depends on the
 // machine's time zone, so rows are compared without it.
@@ -309,6 +309,21 @@ describe("WorkspacePage", () => {
     expect(await screen.findByText("FOR-106")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
     expect(screen.queryByText("FOR-106")).toBeNull();
+  });
+});
+
+describe("someone who may not hold every project", () => {
+  it("is not offered Pause all, Stop all or Block all when the server says so, and can still add a project", async () => {
+    const routes = workspaceRoutes();
+    routes["GET /api/v1/workspace"] = workspacePayloadAs("owner");
+    renderApp("/dashboard", createFakeFetch(routes));
+    const projects = await waitFor(() => {
+      const section = projectsSection();
+      within(section).getByRole("link", { name: "Foreman" });
+      return section;
+    });
+    const heading = projects.querySelector(".section-heading");
+    expect(within(heading).getAllByRole("button").map((button) => button.textContent)).toEqual(["Add project"]);
   });
 });
 

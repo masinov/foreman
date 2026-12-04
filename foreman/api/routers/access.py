@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 
 from ...services import access
-from ..context import ApiContext
+from ..context import ACTING_PERSON, ApiContext
 from ..schemas import ChannelCreate, TokenCreate, body_as
 
 
@@ -31,21 +31,23 @@ def build_router(ctx: ApiContext) -> APIRouter:
 
     @router.get("/tokens")
     def list_tokens() -> dict[str, Any]:
-        return with_store(access.list_tokens)
+        return with_store(lambda store: access.list_tokens(store, ACTING_PERSON.get()))
 
     @router.post("/projects/{project_id}/tokens")
     def create_token(project_id: str, body: TokenCreate = Depends(body_as(TokenCreate))) -> dict[str, Any]:
         return with_store(
-            lambda store: access.create_token(store, project_id, name=body.name, scopes=body.scopes)
+            lambda store: access.create_token(
+                store, project_id, name=body.name, scopes=body.scopes, person=ACTING_PERSON.get()
+            )
         )
 
     @router.post("/tokens/{token_id}/revoke")
     def revoke_token(token_id: str) -> dict[str, Any]:
-        return with_store(lambda store: access.revoke_token(store, token_id))
+        return with_store(lambda store: access.revoke_token(store, token_id, ACTING_PERSON.get()))
 
     @router.get("/notification-channels")
     def list_channels() -> dict[str, Any]:
-        return with_store(access.list_channels)
+        return with_store(lambda store: access.list_channels(store, ACTING_PERSON.get()))
 
     @router.post("/projects/{project_id}/notification-channels")
     def create_channel(
@@ -59,11 +61,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 url=body.url,
                 kind=body.kind,
                 secret_env=body.secret_env,
+                person=ACTING_PERSON.get(),
             )
         )
 
     @router.delete("/notification-channels/{channel_id}")
     def delete_channel(channel_id: str) -> dict[str, Any]:
-        return with_store(lambda store: access.delete_channel(store, channel_id))
+        return with_store(lambda store: access.delete_channel(store, channel_id, ACTING_PERSON.get()))
 
     return router

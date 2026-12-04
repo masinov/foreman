@@ -15,6 +15,7 @@ from ..definitions.workflows import WorkflowLoadError
 from ..domain.settings import (
     settings_of,
 )
+from ..mutations import authority
 from .base import Service
 from .definition_forms import (
     describe_project_definitions,
@@ -109,6 +110,18 @@ class DefinitionService(Service):
         except (RoleLoadError, WorkflowLoadError) as exc:
             raise InvalidRequestError(f"The definitions do not load: {exc}") from exc
 
+    def _require_may_define(self, project_id: str | None) -> None:
+        """Roles and workflows are settings (ADR-0050 section 2): a project's
+        are an owner's to change, the workspace's an administrator's."""
+
+        authority.require(
+            self.store,
+            self.person,
+            project_id,
+            authority.OWNER if project_id is not None else authority.ADMINISTRATOR,
+            to="change roles and workflows",
+        )
+
     def save_project_definition(
         self,
         project_id: str | None,
@@ -120,6 +133,7 @@ class DefinitionService(Service):
 
         if project_id is not None:
             self._require_project(project_id)
+        self._require_may_define(project_id)
         changed_by = str(body.get("requested_by") or "").strip() or "dashboard"
         try:
             save_from_dashboard(
@@ -136,6 +150,7 @@ class DefinitionService(Service):
 
         if project_id is not None:
             self._require_project(project_id)
+        self._require_may_define(project_id)
         try:
             reset_from_dashboard(
                 self.store, project_id, kind, definition_id, changed_by=requested_by or "dashboard"

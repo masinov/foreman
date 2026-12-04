@@ -748,9 +748,7 @@ their session. `docs/guide/signing-in.md` is the operator's page.
   always has an administrator who can sign in; a disabled person's sessions
   end; sign-in refuses with one sentence and waits after ten wrong passwords.
 - `foreman/services/people.py`: payloads (never a hash) and the services'
-  errors. `require_administrator` is the one permission there is so far;
-  owners and members come with `project_members` (ADR-0050's build order, 2),
-  and the checks then move to the mutations layer.
+  errors. `require_administrator` guards the accounts.
 - `foreman/api/sessions.py`: the cookie (`__Host-foreman-session`, `HttpOnly`,
   `Secure`; over plain http to a loopback host name, and only there,
   `foreman-session` without the prefix, which a browser refuses over http)
@@ -766,6 +764,40 @@ their session. `docs/guide/signing-in.md` is the operator's page.
 
 Records do not name the signed-in person yet (`requested_by` still comes
 from the request): that is ADR-0050's build order, 3.
+
+### Owners and members (ADR-0050 section 2)
+
+Who may see and change a project is decided in two places, and nowhere else:
+
+- **`foreman/mutations/authority.py`: who may make a change.** `REQUIRED`
+  names, for every operation of `Mutations`, what its person must be
+  (`anyone`, `member`, `owner`, `administrator`). `guarded` wraps each
+  operation with the check, reading the project from the operation's first
+  argument (a project, or a task, sprint or finding of one). A test holds
+  that no operation is missing from the table. `Mutations(person=...)` is the
+  signed-in person; without one the change is the server's own (the engine, a
+  policy, intake, the terminal until the CLI signs in) and nothing is checked.
+  A refusal is `NotAllowed`, which is not a `MutationError`: it passes through
+  the services unchanged and the API answers 403 `not_permitted`. What the
+  table cannot say is checked inside the operation (`decide_gate`: approving
+  a merge is an owner's) or with `authority.require` (tokens and channels in
+  `services/access.py`, roles and workflows in `services/definitions.py`).
+- **`foreman/services/visibility.py`: who may see a project.** Every router
+  is mounted with `ApiContext.require_visible`, which finds the project a
+  path names (`SCOPES`: a project, task, sprint, run, proposal, gate, token
+  or channel id) and answers "not found" when the reader is not one of its
+  people. A test holds that every route's path is known there, or is listed
+  as about no one project. Those list only the reader's projects
+  (`services/base.py`'s `visible_projects`: the project list, the workspace,
+  what waits for a person, milestones, tokens, channels).
+
+The rest: `project_members` (schema version 50, `store/people.py`);
+`mutations/members.py` (adding, changing, removing; the last owner stays);
+`services/members.py` and `/projects/{id}/members`; `foreman member`
+(`cli/members.py`). The request's person reaches the services through
+`api/context.py`'s `ACTING_PERSON`, set by `require_session`, so
+`ctx.with_api` builds `Services(store, person=...)`. Project payloads carry
+`your_role`.
 
 ### The backlog (ADR-0021)
 

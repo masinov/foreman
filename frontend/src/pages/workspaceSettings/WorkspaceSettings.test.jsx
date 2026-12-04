@@ -23,7 +23,7 @@ describe("Workspace settings", () => {
     expect(screen.getByRole("heading", { name: "Workspace settings", level: 1 })).toBeInTheDocument();
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
-    ).toEqual(["Workflows", "Roles", "Access", "Notification channels", "Runners", "This machine"]);
+    ).toEqual(["Workflows", "Roles", "Access", "People", "Notification channels", "Runners", "This machine"]);
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     // The wordmark is the way to the workspace; the breadcrumb names this page.
     expect(within(crumbs).getByText("Workspace settings")).toHaveAttribute("aria-current", "page");

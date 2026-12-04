@@ -25,6 +25,7 @@ from ..domain.models import (
     Run,
     Task,
 )
+from ..domain.people import Person
 from ..domain.policy import PolicyMatrix
 from ..domain.rests_on import DocumentRef, RestsOnError
 from ..domain.settings import SettingsError, settings_of
@@ -34,6 +35,7 @@ from ..repo.git import run_git
 from ..repo.rests_on import name_documents
 from ..repo.worktrees import WorktreeError, WorktreeManager
 from ..store import ForemanStore
+from . import authority
 
 
 def _join_warnings(*warnings: str | None) -> str | None:
@@ -84,15 +86,44 @@ class MutationBase:
         now: Callable[[], datetime] | None = None,
         proposal_id: str | None = None,
         defer_side_effects: bool = False,
+        person: Person | None = None,
     ) -> None:
         self.store = store
         self.via = via
         self.actor = actor
+        self.person = person
+        self._project_roles: dict[str, str | None] = {}
         self.role = role
         self.proposal_id = proposal_id
         self.defer_side_effects = defer_side_effects
         self.deferred: list[Callable[[], str | None]] = []
         self._now = now or (lambda: datetime.now(timezone.utc))
+
+    def _project_role(self, project_id: str) -> str | None:
+        """What the acting person is in a project, read once per project."""
+
+        if self.person is None:
+            return None
+        if project_id not in self._project_roles:
+            self._project_roles[project_id] = authority.role_in(
+                self.store, self.person, project_id
+            )
+        return self._project_roles[project_id]
+
+    def _require(self, project_id: str, need: str, *, to: str = "do this") -> None:
+        """Refuse unless the acting person is at least ``need`` in the project.
+
+        Nothing is checked when no person acts: the change is the server's
+        own (ADR-0050 section 5).
+        """
+
+        if self.person is None:
+            return
+        role = self._project_role(project_id)
+        if authority.allows(role, need):
+            return
+        self._project_roles.pop(project_id, None)
+        authority.require(self.store, self.person, project_id, need, to=to)
 
     def _name_documents(
         self, project: Project | None, wanted: object, already: list[DocumentRef] | None = None

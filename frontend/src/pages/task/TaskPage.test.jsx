@@ -212,6 +212,20 @@ describe("the decision", () => {
     expect(await within(region).findByRole("alert")).toHaveTextContent("Failed to approve: the task is not at a gate.");
   });
 
+  it("tells a member that only an owner approves someone else's merge, in the API's sentence", async () => {
+    const routes = taskRoutes();
+    routes[post("approve")] = reply(403, {
+      error: "Only an owner of the project or an administrator can approve a task's merge.",
+      code: "not_permitted",
+    });
+    await renderTask(BASE, routes);
+    const region = await screen.findByRole("region", { name: "Approve the merge into main?" });
+    fireEvent.click(within(region).getByRole("button", { name: "Approve merge" }));
+    expect(await within(region).findByRole("alert")).toHaveTextContent(
+      "Only an owner of the project or an administrator can approve a task's merge.",
+    );
+  });
+
   const SEEN = "a11ce00000000000000000000000000000000001";
   const MOVED = "d00d000000000000000000000000000000000002";
   const mergeVersion = (sha) => ({ kind: "merge_approval", branch_sha: sha, base_sha: "aaaaaaa0000", fingerprint: null, plan_run_id: null, token: sha });

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 import json
 from typing import Any, TypeVar
@@ -11,8 +12,10 @@ from typing import Any, TypeVar
 from fastapi import Request
 
 from .guard import is_json_content_type
+from ..domain.people import Person
 from ..services import Services
 from ..services.errors import InvalidRequestError
+from ..services.visibility import SCOPES, require_visible
 from ..store import ForemanStore
 
 _T = TypeVar("_T")
@@ -20,6 +23,12 @@ _T = TypeVar("_T")
 #: Where the API is served. The first is current; the rest are older paths
 #: that still answer.
 API_PREFIXES: tuple[str, ...] = ("/api/v1", "/api")
+
+
+#: The signed-in person of the request being answered, set by the access
+#: check. A route's services are made for them, so what they may see and do
+#: is decided where the reading and the changing are (ADR-0050 section 2).
+ACTING_PERSON: ContextVar[Person | None] = ContextVar("foreman_acting_person", default=None)
 
 
 @contextmanager
@@ -128,13 +137,24 @@ class ApiContext:
         """Run ``callback`` with a service over a store opened for this request."""
 
         with open_store(self.db_path) as store:
-            return callback(Services(store))
+            return callback(Services(store, person=ACTING_PERSON.get()))
 
     def with_store(self, callback: Callable[[ForemanStore], _T]) -> _T:
         """Run ``callback`` with a store opened for this request."""
 
         with open_store(self.db_path) as store:
             return callback(store)
+
+    def require_visible(self, request: Request) -> None:
+        """Answer "not found" for a path that names a project its reader is not in."""
+
+        person = ACTING_PERSON.get()
+        if person is None or person.is_administrator:
+            return
+        if not SCOPES.keys() & request.path_params.keys():
+            return
+        with open_store(self.db_path) as store:
+            require_visible(store, person, request.path_params)
 
     def require_manager(self) -> None:
         """Refuse a manager-chat route when the manager is disabled."""

@@ -36,6 +36,10 @@ export function WorkspacePage() {
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
   const block = workspace.data?.block ?? null;
+  // Pause, Stop, Resume and Block of every project are an administrator's
+  // (ADR-0050): the server says whether the reader may, and the controls it
+  // would refuse are not offered.
+  const holdsAll = Boolean(workspace.data?.canHoldAll);
 
   return (
     <div className="workspace">
@@ -51,11 +55,9 @@ export function WorkspacePage() {
           title="Projects"
           actions={
             <>
-              <WorkspaceHoldControls
-                projects={workspace.data?.projects}
-                block={block}
-                onChanged={refresh}
-              />
+              {holdsAll ? (
+                <WorkspaceHoldControls projects={workspace.data?.projects} block={block} onChanged={refresh} />
+              ) : null}
               <Button icon="plus" onClick={() => setAdding(true)}>
                 Add project
               </Button>

@@ -26,7 +26,10 @@ from ..notifications.destinations import (
 )
 from ..notifications.policy import resolve_notification_policy
 from ..runner.discovery import describe_runners
+from ..domain.people import Person
+from ..mutations import authority
 from ..store import ForemanStore, database_display
+from .base import visible_projects
 from .errors import InvalidRequestError, NotFoundError
 
 #: Recorded as the creator of tokens made from the dashboard.
@@ -78,10 +81,10 @@ def _token_payload(token: ApiToken, project_names: dict[str, str]) -> dict[str, 
     }
 
 
-def list_tokens(store: ForemanStore) -> dict[str, Any]:
-    """Every project's API tokens, newest first, secrets never included."""
+def list_tokens(store: ForemanStore, person: Person | None = None) -> dict[str, Any]:
+    """The API tokens of the projects the person sees, newest first, secrets never included."""
 
-    projects = store.list_projects()
+    projects = visible_projects(store, person)
     names = {project.id: project.name for project in projects}
     tokens = [token for project in projects for token in store.list_api_tokens(project.id)]
     tokens.sort(key=lambda token: (token.created_at, token.id), reverse=True)
@@ -92,13 +95,22 @@ def list_tokens(store: ForemanStore) -> dict[str, Any]:
 
 
 def create_token(
-    store: ForemanStore, project_id: str, *, name: str, scopes: list[str] | None
+    store: ForemanStore,
+    project_id: str,
+    *,
+    name: str,
+    scopes: list[str] | None,
+    person: Person | None = None,
 ) -> dict[str, Any]:
-    """Mint a token. The payload's ``secret`` is the only time it is ever shown."""
+    """Mint a token. The payload's ``secret`` is the only time it is ever shown.
+
+    Tokens are a project's settings: an owner's to change (ADR-0050 section 2).
+    """
 
     project = store.get_project(project_id)
     if project is None:
         raise NotFoundError(f"Project not found: {project_id}")
+    authority.require(store, person, project.id, authority.OWNER, to="make an API token")
     if not str(name or "").strip():
         raise InvalidRequestError("A token needs a name.", field="name")
     if scopes is not None and len(scopes) == 0:
@@ -112,12 +124,17 @@ def create_token(
     return {**_token_payload(token, {project.id: project.name}), "secret": secret}
 
 
-def revoke_token(store: ForemanStore, token_id: str) -> dict[str, Any]:
+def revoke_token(
+    store: ForemanStore, token_id: str, person: Person | None = None
+) -> dict[str, Any]:
     """Revoke a token (a timestamp, not a delete); revoking twice is harmless."""
 
     existing = store.get_api_token(token_id)
     if existing is None:
         raise NotFoundError(f"API token not found: {token_id}")
+    authority.require(
+        store, person, existing.project_id, authority.OWNER, to="revoke an API token"
+    )
     token = store.revoke_api_token(existing.id)
     project = store.get_project(existing.project_id)
     names = {existing.project_id: project.name} if project else {}
@@ -141,10 +158,10 @@ def _channel_payload(destination: NotificationDestination, project_names: dict[s
     }
 
 
-def list_channels(store: ForemanStore) -> dict[str, Any]:
-    """Every project's notification destinations, oldest first."""
+def list_channels(store: ForemanStore, person: Person | None = None) -> dict[str, Any]:
+    """The notification destinations of the projects the person sees, oldest first."""
 
-    projects = store.list_projects()
+    projects = visible_projects(store, person)
     names = {project.id: project.name for project in projects}
     channels = [
         destination
@@ -166,12 +183,16 @@ def create_channel(
     url: str,
     kind: str | None = None,
     secret_env: str | None = None,
+    person: Person | None = None,
 ) -> dict[str, Any]:
     """Add a destination to a project, on the validation ``foreman notify add`` uses."""
 
     project = store.get_project(project_id)
     if project is None:
         raise NotFoundError(f"Project not found: {project_id}")
+    authority.require(
+        store, person, project.id, authority.OWNER, to="add a notification channel"
+    )
     try:
         destination = add_destination(
             store, project.id, name=name, url=url, kind=kind, secret_env=secret_env
@@ -183,12 +204,17 @@ def create_channel(
     return _channel_payload(destination, {project.id: project.name})
 
 
-def delete_channel(store: ForemanStore, channel_id: str) -> dict[str, Any]:
+def delete_channel(
+    store: ForemanStore, channel_id: str, person: Person | None = None
+) -> dict[str, Any]:
     """Remove a destination and what was queued for it."""
 
     destination = store.get_notification_destination(channel_id)
     if destination is None:
         raise NotFoundError(f"Notification channel not found: {channel_id}")
+    authority.require(
+        store, person, destination.project_id, authority.OWNER, to="remove a notification channel"
+    )
     store.delete_notification_destination(destination.id)
     return {"id": destination.id, "removed": True}
 
