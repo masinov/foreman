@@ -31,6 +31,9 @@ class WorkerState:
     #: The worker runs on the server's own machine and works in the server's
     #: checkouts. Without it the worker keeps its own (ADR-0047 section 6).
     shared_disk: bool = False
+    #: Variables of this machine given to every step's harness
+    #: (``Worker.pass_env``).
+    pass_env: tuple[str, ...] = ()
 
 
 def worker_state_path() -> Path:
@@ -70,6 +73,7 @@ def read_worker_state(path: Path | None = None) -> WorkerState | None:
         name=str(data.get("name", "")),
         worker_id=str(data.get("worker_id", "")),
         shared_disk=bool(data.get("shared_disk", False)),
+        pass_env=tuple(str(name) for name in data.get("pass_env", []) if str(name).strip()),
     )
 
 
@@ -83,6 +87,7 @@ def write_worker_state(state: WorkerState, *, path: Path | None = None) -> Path:
     document["name"] = state.name
     document["worker_id"] = state.worker_id
     document["shared_disk"] = state.shared_disk
+    document["pass_env"] = list(state.pass_env)
     document["credential"] = state.credential
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = path.with_name(f".{path.name}.{os.getpid()}")

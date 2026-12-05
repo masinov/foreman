@@ -713,6 +713,7 @@ foreman worker revoke <name>
 foreman worker enrol --server URL --token TOKEN [--shared-disk]  # on the worker's machine
 foreman worker run [--once]                                # on the worker's machine: take steps and run them
 foreman worker setup [--check] [--yes]                     # on the worker: install git and the sandbox's programs
+foreman worker pass-env [NAME...] [--remove NAME]         # on the worker: variables of the machine given to every step
 foreman worker forget
 foreman gateway status                                     # on the server: which model keys it holds
 foreman gateway set-key anthropic [--url URL]              # keep a model key on the server (read from standard input)
@@ -2278,6 +2279,7 @@ not name, is refused.
 | `sandbox_database_copy` | `false` | gives a review sandbox a copy of this project's records (a database of its own whose address is in `.review/live.url`, dropped when the step ends), without other projects, tokens, notification destinations or the manager's conversations (host-level; §24) |
 | `agent_test_postgres` | `false` | gives every agent step of this project a Postgres to test against: a container of the step's own that Foreman starts with Docker or Podman (no network, a unix socket, no trusted role) and removes when the step ends, and a login in it that is not the superuser, as `FOREMAN_TEST_POSTGRES_URL` with `FOREMAN_REQUIRE_POSTGRES=1`, so the Postgres cases fail instead of skipping. A review sandbox reaches it through the socket and no host is opened; a step that cannot be given one is refused; a Codex step is not given one and is told so. Host-level (docs/TESTING.md, "A Postgres for an agent's steps") |
 | `steps_run_on` | `engine` | where an agent's step runs: `engine` (the engine starts the harness itself) or `worker` (the step is sent to a worker, `foreman worker run`; with none running the step waits). Host-level (`docs/guide/workers.md`) |
+| `tests_run_on` | `engine` | where the test step runs `test_command`: `engine` (on the server, in the task's worktree) or `worker` (on a worker with the project's labels, in a throwaway copy of the task's commit; its output and JUnit reports come back). Host-level |
 | `sandboxed_steps_run_on` | `worker` | with `steps_run_on=worker`, where a step that must be sandboxed runs: `worker` (where the others go) or `engine` (the server runs it), for a project whose workers have no sandbox (Windows). Host-level |
 | `worker_labels` | none | the labels a worker must have to take this project's steps, as a list or comma-separated (`windows,cad`). Host-level |
 | `write_checkpoint_notes` | `false` | when a sprint is finished, commit a note of its goal, tasks and follow-ups to `docs/checkpoints/<tag>.md` on the default branch before the sprint is tagged (ADR-0036). The tag is made either way |

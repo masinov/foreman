@@ -895,6 +895,12 @@ server's API, takes the step and starts the harness on its own machine
   credential and names the host variables to withhold
   (`AgentRunConfig.withheld_host_env`); `WorkerStepRunner` takes model keys
   out of what it queues.
+- **Tests on a worker.** `foreman/runner/command.py` (`CommandRunner`) is the
+  `command` backend: an `AgentRunner` whose "prompt" is a command line, so a
+  command travels the worker protocol as a harness does. The test step
+  (`engine/builtins/run_tests.py`, `_run_on_a_worker`) queues one with
+  `WorkerStepRunner` for a project whose `tests_run_on` is `worker`, in copy
+  mode, and counts the JUnit reports the worker sends back.
 - **A worker on Windows (ADR-0047 section 5).** `foreman/runner/process.py`
   keeps one `ManagedProcess` for both systems. On Windows it puts the child
   in a job object (`foreman/runner/process_windows.py`, `ctypes` only): the

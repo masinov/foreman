@@ -10,8 +10,8 @@ what the harness does.
 steps to a worker on another machine: the repository travels as git bundles
 (FOR-202) and the model's key stays on the server (FOR-201). It has run on
 Linux (WSL included, 2026-12-05). On Windows the worker's own parts are tested
-in CI on a Windows machine (FOR-205); a whole step with Claude Code on Windows
-has not been run yet. What a worker does not do yet is listed at the end.
+in CI on a Windows machine (FOR-205), and a whole task was developed by Claude
+Code under a Windows worker on 2026-12-05. What a worker does not do yet is listed at the end.
 
 ## Setting one up
 
@@ -61,6 +61,7 @@ machine.
 | `foreman worker enrol --server URL --token T [--shared-disk]` | worker | exchanges the token for the credential |
 | `foreman worker run [--once]` | worker | takes steps and runs them |
 | `foreman worker setup [--check] [--yes]` | worker | installs the programs a worker needs |
+| `foreman worker pass-env [NAME...]` | worker | names variables of the machine given to every step |
 | `foreman worker forget` | worker | removes the credential from this machine |
 
 ## A worker on Windows
@@ -110,12 +111,54 @@ Host-level settings, set at the server's terminal:
   itself) or `worker`.
 - **`worker_labels`** are the labels a worker must have to take this
   project's steps. Empty: any worker that serves the project.
+- **`tests_run_on`** is `engine` (the default: the test step runs the
+  project's `test_command` on the server, in the task's worktree) or `worker`
+  (below).
 - **`sandboxed_steps_run_on`** is `worker` (the default: a sandboxed step
   goes where the others go) or `engine` (the server runs it), for a project
   whose workers have no sandbox.
 
 With `steps_run_on=worker` and no worker running, a step waits. The task's
 activity says so after 15 seconds, and a person's Stop still ends it.
+
+## Tests on a worker
+
+A project whose tests need what only the worker's machine has (Windows, an
+installed program, a licence) runs them there:
+
+    foreman config <project> --set tests_run_on=worker
+
+- **The test step sends the project's `test_command` to a worker** with the
+  project's labels, and to the worker that ran the task's last step when it
+  can. It is run with the machine's own shell: a login `bash`, or Windows'
+  command interpreter on Windows, so the command is written for that.
+- **It runs in a throwaway copy of the commit the server holds,** not in the
+  agent's checkout: what is tested is what was committed, and nothing the
+  tests leave behind stays. A build starts clean each time.
+- **Output comes back as it is written,** and the JUnit reports the command
+  wrote to `FOREMAN_TEST_REPORT_DIR` are sent to the server and counted there
+  as a local run's are (4 MB of reports at most).
+- **The command has the worker's own environment,** so a variable set on
+  that machine reaches the tests.
+- **A worker that is lost, or a command that cannot be started, blocks the
+  task.** That is not the tests failing, and the developer is not sent back.
+- The time limit (`test_timeout_seconds`) is kept by the worker, and a
+  person's Stop ends the command and what it started.
+
+## Variables of the worker's machine
+
+An agent's harness is started with a short list of the machine's variables
+(`foreman/runner/env.py`), so a token in the worker's shell does not reach an
+agent. The machine's owner names the others an agent needs, such as where a
+program is installed:
+
+    foreman worker pass-env BRICSCAD_DIR DOTNET_ROOT
+    foreman worker pass-env                   # lists them
+    foreman worker pass-env --remove DOTNET_ROOT
+
+The names are kept in the worker's file; the values are read from the
+worker's environment when a step starts. What the server sets for a step
+wins. `foreman worker run` reads the list when it starts.
 
 ## How a step travels
 
@@ -243,9 +286,7 @@ worker protocol's own connection, under the step's credential.
 
 ## What is not built yet
 
-- **A whole step on Windows has not been run** with Claude Code itself; the
-  shell prefix Foreman gives it (`CLAUDE_CODE_SHELL_PREFIX`) is tested under
-  Git Bash, not under Claude Code on Windows. Codex on Windows is untried.
+- **Codex on Windows is untried.**
 - **A sandboxed step cannot run on a Windows worker** (above).
 - **A project's `worktree_setup_command` and `worktree_link_paths` do not
   run on a worker:** its checkout is the repository's files and nothing else.
@@ -257,8 +298,9 @@ worker protocol's own connection, under the step's credential.
   fetched on demand: a worker's clone holds the whole history.
 - **Uncommitted work on the server's checkout does not travel** to a worker
   (a task moved to a worker mid-step), and a worker's does not travel back.
-- **Only agents' steps go to a worker.** Tests, builds and the merge run on
-  the server.
+- **The merge runs on the server,** and so do a project's tests unless it
+  sets `tests_run_on=worker`. A step's `worktree_setup_command` does not run
+  before tests on a worker.
 - **A worker's events are held in memory,** not on disk: a worker that is
   killed loses what it had not sent, and its step is lost with it.
 - **There is no short-lived session token:** a worker polls with its

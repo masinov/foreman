@@ -155,3 +155,11 @@ and review on the worker, tests on the server. The owner (2026-12-05):
 > Go on with the Windows worker
 
 It is FOR-205 (`docs/guide/workers.md`, "A worker on Windows").
+
+A whole task then ran with the worker on the owner's Windows computer
+(develop on the worker, tests and review on the server). Claude named the
+next task, a project's tests on a worker, and the owner (2026-12-05):
+
+> Task cancelled. Go.
+
+It is FOR-206 (`docs/guide/workers.md`, "Tests on a worker").

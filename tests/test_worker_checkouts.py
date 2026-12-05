@@ -450,6 +450,128 @@ def test_a_worker_keeps_its_own_checkouts_unless_it_is_enrolled_on_the_servers_d
     assert "the server's own" in capsys.readouterr().out
 
 
+_PROJECTS_TESTS = """
+import os, pathlib, sys
+print("in " + os.getcwd())
+report = pathlib.Path(os.environ["FOREMAN_TEST_REPORT_DIR"]) / "report.xml"
+report.write_text('<testsuite tests="2" failures="%s"><testcase name="a"/><testcase name="b">%s</testcase></testsuite>'
+                  % (("1", '<failure message="no"/>') if pathlib.Path("broken").exists() else ("0", "")))
+sys.exit(1 if pathlib.Path("broken").exists() else 0)
+"""
+
+
+def _tests_on_the_worker(site: _Site, checkout: Path):
+    """Run the project's test step with a real worker and a real command; its result and events."""
+
+    import sys
+
+    from foreman.engine.builtins import BuiltinExecutor
+    from foreman.runner.command import CommandRunner
+
+    recorded = []
+    stop = threading.Event()
+    worker = Worker(
+        "https://testserver",
+        site.credential,
+        runners={"command": CommandRunner(tick_seconds=0.2)},
+        checkouts=site.checkouts,
+        call=_call_through(site.app),
+        poll_seconds=0.2,
+        flush_seconds=0.05,
+    )
+    thread = threading.Thread(target=worker.run, args=(stop,), daemon=True)
+    thread.start()
+    try:
+        with ForemanStore(site.database) as store:
+            project = store.get_project(site.project.id)
+            project.settings.update(
+                {"tests_run_on": "worker", "test_command": f'"{sys.executable}" run_tests.py'}
+            )
+            result = BuiltinExecutor()._run_tests(
+                project=project,
+                task=site.task,
+                store=store,
+                working_dir=checkout,
+                event_recorder=recorded.append,
+            )
+    finally:
+        stop.set()
+        thread.join(timeout=10)
+    return result, recorded
+
+
+def test_the_test_step_runs_its_command_on_a_worker_in_a_copy_of_the_tasks_commit(
+    database: str, server_repo, tmp_path
+) -> None:
+    _, checkout = server_repo
+    _commit(checkout, "run_tests.py", _PROJECTS_TESTS, "The project's tests")
+    # Not committed: the worker tests what the server holds as commits.
+    (checkout / "broken").write_text("x", encoding="utf-8")
+    site = _Site(database, checkout, tmp_path / "worker")
+
+    result, recorded = _tests_on_the_worker(site, checkout)
+
+    assert result.outcome == "success", result.detail
+    assert "on the worker box" in result.detail
+    ran = [record for record in recorded if record.event_type == "engine.test_run"][0].payload
+    assert (ran["on"], ran["worker"], ran["exit_code"], ran["passed"]) == ("worker", "box", 0, True)
+    assert ran["head_sha"] == head_sha(checkout)
+    assert (ran["report"]["tests"], ran["report"]["failed"]) == (2, 0)
+    said = [r.payload["text"] for r in recorded if r.event_type == "engine.test_output"]
+    where = Path(next(line for line in said if line.startswith("in "))[3:])
+    assert tmp_path / "worker" in where.parents
+    # The copy went with the step.
+    assert not where.exists()
+
+
+def test_tests_that_fail_on_a_worker_fail_the_step_with_their_count(
+    database: str, server_repo, tmp_path
+) -> None:
+    _, checkout = server_repo
+    _commit(checkout, "run_tests.py", _PROJECTS_TESTS, "The project's tests")
+    _commit(checkout, "broken", "x", "Break them")
+    site = _Site(database, checkout, tmp_path / "worker")
+
+    result, recorded = _tests_on_the_worker(site, checkout)
+
+    assert result.outcome == "failure"
+    ran = [record for record in recorded if record.event_type == "engine.test_run"][0].payload
+    assert (ran["exit_code"], ran["passed"], ran["report"]["failed"]) == (1, False, 1)
+
+
+def test_tests_no_worker_could_run_block_the_task_and_are_not_a_failure(
+    database: str, server_repo, tmp_path
+) -> None:
+    from foreman.engine.builtins import BuiltinExecutor
+
+    _, checkout = server_repo
+    site = _Site(database, checkout, tmp_path / "worker")
+    recorded = []
+
+    with ForemanStore(site.database) as store:
+        project = store.get_project(site.project.id)
+        project.settings.update({"tests_run_on": "worker", "test_command": "anything"})
+        # No worker runs: the step is closed from outside, as a revoked worker's is.
+        closer = threading.Timer(
+            0.5, lambda: _close_the_queued_step(site.database, site.project.id)
+        )
+        closer.start()
+        result = BuiltinExecutor()._run_tests(
+            project=project, task=site.task, store=store, working_dir=checkout,
+            event_recorder=recorded.append,
+        )  # fmt: skip
+        closer.join()
+
+    assert result.outcome == "blocked"
+    assert "could not be run on a worker" in result.detail
+
+
+def _close_the_queued_step(database: str, project_id: str) -> None:
+    with ForemanStore(database) as store:
+        for step in store.queued_worker_steps("any"):
+            store.close_worker_step(step.id, "2026-12-05T00:00:00+00:00")
+
+
 def test_a_bundle_is_only_what_the_other_side_lacks(server_repo, tmp_path) -> None:
     repo, checkout = server_repo
     first = head_sha(checkout)
