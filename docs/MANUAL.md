@@ -712,6 +712,7 @@ foreman worker list
 foreman worker revoke <name>
 foreman worker enrol --server URL --token TOKEN [--shared-disk]  # on the worker's machine
 foreman worker run [--once]                                # on the worker's machine: take steps and run them
+foreman worker setup [--check] [--yes]                     # on the worker: install git and the sandbox's programs
 foreman worker forget
 foreman gateway status                                     # on the server: which model keys it holds
 foreman gateway set-key anthropic [--url URL]              # keep a model key on the server (read from standard input)

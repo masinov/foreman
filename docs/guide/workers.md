@@ -32,6 +32,15 @@ On the worker's machine:
 that user alone. The machine needs `git`, the harness (Claude Code), and
 this package; it needs no database and no forge credential.
 
+`enrol` also checks the machine: `git`, the harness, and on Linux the
+sandbox's `bubblewrap` and `socat`, which a review step needs. They are system
+packages, so installing Foreman does not bring them. What is missing is
+listed, and `enrol` offers to install it with the machine's package manager
+(apt, dnf, pacman, zypper or apk, through `sudo`): it shows the command and
+asks first, and `--yes` skips the question. `foreman worker setup` does the
+same at any time, and `setup --check` only reports. The harness is not a
+package: it is named with where to get it.
+
 A worker keeps its own clones and checkouts, in
 `~/.local/share/foreman/worker/` (or `$XDG_DATA_HOME/foreman/worker/`). A
 worker on the server's own machine can work in the server's checkouts
@@ -46,6 +55,7 @@ machine.
 | `foreman worker revoke <name>` | server | ends it: no more steps, and the step it runs is lost |
 | `foreman worker enrol --server URL --token T [--shared-disk]` | worker | exchanges the token for the credential |
 | `foreman worker run [--once]` | worker | takes steps and runs them |
+| `foreman worker setup [--check] [--yes]` | worker | installs the programs a worker needs |
 | `foreman worker forget` | worker | removes the credential from this machine |
 
 ## Sending a project's steps to a worker

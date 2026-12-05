@@ -79,7 +79,8 @@ def check_machine(which: Any = shutil.which) -> None:
             "The sandbox cannot start on this machine: "
             f"{' and '.join(missing)} {'is' if len(missing) == 1 else 'are'} not installed. "
             "A step that must be sandboxed is never run without it. "
-            "Install them (Ubuntu: sudo apt install bubblewrap socat) and run the step again."
+            "Install them (`foreman worker setup` on a worker's machine; Ubuntu: sudo apt install "
+            "bubblewrap socat) and run the step again."
         )
 
 

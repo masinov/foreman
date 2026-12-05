@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import shlex
 import socket
 import sys
 
@@ -28,6 +29,7 @@ from ..worker import (
     remove_worker_state,
     write_worker_state,
 )
+from ..worker import machine
 from ..worker.checkouts import Checkouts, ServerTransport
 from ..worker.state import worker_data_dir, worker_state_path
 from .acting import acting_name
@@ -128,6 +130,48 @@ def _default_server() -> str:
     return f"http://{DEFAULT_DASHBOARD_HOST}:{DEFAULT_DASHBOARD_PORT}"
 
 
+def _machine_lines(missing: tuple[machine.Prerequisite, ...]) -> list[str]:
+    return [f"- {item.program}: {item.purpose}" for item in missing]
+
+
+def _set_up_machine(*, install: bool, ask: bool) -> bool:
+    """Say what this machine lacks, and install what its package manager offers.
+
+    ``install`` false only reports. ``ask`` asks before the command is run,
+    when a person is at the terminal; with nobody there it is not run. True
+    when nothing is missing at the end.
+    """
+
+    missing = machine.missing_prerequisites()
+    if not missing:
+        print_lines("This machine has what a worker needs: git, the harness and the sandbox.")
+        return True
+    print_lines("This machine lacks:", *_machine_lines(missing))
+    command = machine.install_command(missing)
+    if command is not None and install:
+        shown = shlex.join(command)
+        if ask and not sys.stdin.isatty():
+            print_lines(f"Install with: {shown}")
+        elif not ask or input(f"Install with `{shown}`? [Y/n] ").strip().lower() in ("", "y", "yes"):
+            if not machine.install(command):
+                print(f"foreman: `{shown}` did not succeed.", file=sys.stderr)
+            missing = machine.missing_prerequisites()
+    elif command is not None:
+        print_lines(f"Install with: {shlex.join(command)} (or `foreman worker setup`)")
+    elif any(item.package for item in missing):
+        names = " ".join(dict.fromkeys(item.package for item in missing if item.package))
+        print_lines(f"Install these packages with this machine's package manager: {names}")
+    for item in machine.by_hand(missing):
+        print_lines(f"{item.program}: {item.by_hand}.")
+    if missing and install:
+        print_lines("Still missing: " + ", ".join(item.program for item in missing) + ".")
+    return not missing
+
+
+def handle_worker_setup(args: argparse.Namespace) -> int:
+    return 0 if _set_up_machine(install=not args.check, ask=not args.yes) else 1
+
+
 def handle_worker_enrol(args: argparse.Namespace) -> int:
     server = (args.server or _default_server()).rstrip("/")
     try:
@@ -152,8 +196,10 @@ def handle_worker_enrol(args: argparse.Namespace) -> int:
         "Checkouts: the server's own (this machine is the server's)"
         if args.shared_disk
         else f"Checkouts: its own, in {worker_data_dir()}",
-        "Start it: `foreman worker run`",
     )
+    if not args.no_setup:
+        _set_up_machine(install=True, ask=not args.yes)
+    print_lines("Start it: `foreman worker run`")
     return 0
 
 
@@ -168,6 +214,12 @@ def handle_worker_run(args: argparse.Namespace) -> int:
         return 1
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     install_shutdown_handlers()
+    lacking = machine.missing_prerequisites()
+    if lacking:
+        print_lines(
+            "This machine lacks " + ", ".join(item.program for item in lacking) + ": a step that "
+            "needs one fails. `foreman worker setup` installs what it can."
+        )
     print_lines(f"Worker {state.name} is waiting for steps from {state.server}. Ctrl-C stops it.")
     try:
         checkouts = (
@@ -242,7 +294,22 @@ def register_worker(subparsers: argparse._SubParsersAction) -> None:
         help="This machine is the server's own: work in the server's checkouts. Without it "
         "the worker keeps its own clones and checkouts, and commits travel as git bundles.",
     )
+    enrol.add_argument(
+        "--yes", action="store_true", help="Install what the machine lacks without asking first."
+    )
+    enrol.add_argument(
+        "--no-setup", action="store_true", help="Do not check what the machine has installed."
+    )
     set_handler(enrol, handle_worker_enrol, "worker enrol")
+
+    setup = commands.add_parser(
+        "setup",
+        help="On the worker's machine: install the programs a worker needs (git, and the "
+        "sandbox's bubblewrap and socat) with the machine's package manager.",
+    )
+    setup.add_argument("--check", action="store_true", help="Only say what is missing.")
+    setup.add_argument("--yes", action="store_true", help="Install without asking first.")
+    set_handler(setup, handle_worker_setup, "worker setup")
 
     run = commands.add_parser("run", help="On the worker's machine: take steps and run them.")
     run.add_argument("--once", action="store_true", help="Run one step, then stop.")
