@@ -123,10 +123,16 @@ def _processes() -> str:
 
     if not WINDOWS:
         return ""
-    listed = subprocess.run(
-        ["wmic", "process", "where", "name like '%python%'", "get", "ProcessId,ParentProcessId,ExecutablePath"],
-        capture_output=True, text=True, timeout=60,
-    )  # fmt: skip
+    script = (
+        "Get-CimInstance Win32_Process -Filter \"name like '%python%'\" | "
+        "ForEach-Object { \"$($_.ProcessId) parent=$($_.ParentProcessId) $($_.ExecutablePath)\" }"
+    )
+    try:
+        listed = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=120
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"\n(no process list: {exc})"
     return "\n".join(line.strip() for line in (listed.stdout + listed.stderr).splitlines() if line.strip())
 
 
