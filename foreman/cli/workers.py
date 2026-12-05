@@ -32,7 +32,7 @@ from ..worker import (
     remove_worker_state,
     write_worker_state,
 )
-from ..worker import machine
+from ..worker import autostart, control, machine
 from ..worker.checkouts import Checkouts, ServerTransport
 from ..worker.state import worker_data_dir, worker_state_path
 from .acting import acting_name
@@ -194,13 +194,99 @@ def handle_worker_run(args: argparse.Namespace) -> int:
             else Checkouts(worker_data_dir(), ServerTransport(state.server))
         )
         Worker(
-            state.server, state.credential, checkouts=checkouts, pass_env=state.pass_env
+            state.server,
+            state.credential,
+            checkouts=checkouts,
+            pass_env=state.pass_env,
+            stopped=control.is_stopped,
         ).run(once=args.once)
     except WorkerStopped as exc:
         print(f"foreman: {exc}", file=sys.stderr)
         return 1
     except (EngineShutdown, KeyboardInterrupt):
         print_lines("Worker stopped.")
+    return 0
+
+
+def handle_worker_stop(args: argparse.Namespace) -> int:
+    was = control.is_stopped()
+    control.stop()
+    print_lines(
+        "This machine's worker is stopped." if not was else "This machine's worker was stopped already.",
+        "A running worker ends its step, and everything that step started, within a second, "
+        "and takes no more.",
+        "It stays stopped after a restart. `foreman worker resume` lifts it.",
+    )
+    return 0
+
+
+def handle_worker_resume(args: argparse.Namespace) -> int:
+    lifted = control.resume()
+    print_lines(
+        "This machine's worker takes steps again."
+        if lifted
+        else "This machine's worker was not stopped.",
+        "It must be running to take any: `foreman worker run`.",
+    )
+    return 0
+
+
+def handle_worker_status(args: argparse.Namespace) -> int:
+    state = read_worker_state()
+    start_file = autostart.autostart_path()
+    print_lines(
+        "This machine's worker",
+        f"Enrolled: {state.name} at {state.server}" if state else "Enrolled: no",
+        "Stopped here: yes (`foreman worker resume` lifts it)"
+        if control.is_stopped()
+        else "Stopped here: no",
+        f"Starts at login: yes ({start_file})"
+        if start_file.is_file()
+        else "Starts at login: no (`foreman worker install` sets it up)",
+    )
+    return 0
+
+
+def handle_worker_install(args: argparse.Namespace) -> int:
+    if read_worker_state() is None:
+        print(
+            "foreman: this machine is not enrolled as a worker; enrol it first.", file=sys.stderr
+        )
+        return 1
+    path = autostart.install()
+    lines = ["The worker starts when you log in.", f"Written: {path}"]
+    if os.name == "nt":
+        key = None if args.no_stop_key else autostart.install_stop_key()
+        if key is not None:
+            lines.append(
+                f"{autostart.STOP_KEY.replace('+', ' + ').title()} stops it from anywhere "
+                f"(a Start Menu shortcut: {key})."
+            )
+        elif not args.no_stop_key:
+            lines.append("The stop key could not be set up; `foreman worker stop` still works.")
+    else:
+        lines.append(
+            "Enable it: `systemctl --user daemon-reload && systemctl --user enable --now "
+            "foreman-worker`"
+        )
+    lines.append(
+        "A worker you stopped (`foreman worker stop`) starts stopped. "
+        "`foreman worker uninstall` removes this."
+    )
+    print_lines(*lines)
+    return 0
+
+
+def handle_worker_uninstall(args: argparse.Namespace) -> int:
+    removed = autostart.uninstall()
+    key = autostart.remove_stop_key() if os.name == "nt" else False
+    print_lines(
+        "The worker no longer starts at login."
+        if removed
+        else "The worker was not set to start at login.",
+        "The stop key was removed." if key else "",
+        "" if os.name == "nt" or not removed else "Disable it: `systemctl --user disable --now foreman-worker`",
+    )
     return 0
 
 
@@ -312,6 +398,37 @@ def register_worker(subparsers: argparse._SubParsersAction) -> None:
     run = commands.add_parser("run", help="On the worker's machine: take steps and run them.")
     run.add_argument("--once", action="store_true", help="Run one step, then stop.")
     set_handler(run, handle_worker_run, "worker run")
+
+    stop = commands.add_parser(
+        "stop",
+        help="On the worker's machine: end the running step now and take no more, also after "
+        "a restart, until `foreman worker resume`.",
+    )
+    set_handler(stop, handle_worker_stop, "worker stop")
+    resume = commands.add_parser(
+        "resume", help="On the worker's machine: let a stopped worker take steps again."
+    )
+    set_handler(resume, handle_worker_resume, "worker resume")
+    status = commands.add_parser(
+        "status",
+        help="On the worker's machine: whether it is enrolled, stopped, and starts at login.",
+    )
+    set_handler(status, handle_worker_status, "worker status")
+    install = commands.add_parser(
+        "install",
+        help="On the worker's machine: start the worker when you log in. Never set up unless "
+        "you run this; for a machine kept for Foreman.",
+    )
+    install.add_argument(
+        "--no-stop-key",
+        action="store_true",
+        help="Windows: do not add the keyboard shortcut that stops the worker.",
+    )
+    set_handler(install, handle_worker_install, "worker install")
+    uninstall = commands.add_parser(
+        "uninstall", help="On the worker's machine: stop starting the worker at login."
+    )
+    set_handler(uninstall, handle_worker_uninstall, "worker uninstall")
 
     pass_env = commands.add_parser(
         "pass-env",

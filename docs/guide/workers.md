@@ -62,6 +62,11 @@ machine.
 | `foreman worker run [--once]` | worker | takes steps and runs them |
 | `foreman worker setup [--check] [--yes]` | worker | installs the programs a worker needs |
 | `foreman worker pass-env [NAME...]` | worker | names variables of the machine given to every step |
+| `foreman worker stop` | worker | ends the running step now and takes no more, also after a restart |
+| `foreman worker resume` | worker | lets a stopped worker take steps again |
+| `foreman worker status` | worker | whether it is enrolled, stopped, and starts at login |
+| `foreman worker install [--no-stop-key]` | worker | starts the worker at login (never set up unless asked for) |
+| `foreman worker uninstall` | worker | stops starting it at login |
 | `foreman worker forget` | worker | removes the credential from this machine |
 
 ## A worker on Windows
@@ -159,6 +164,47 @@ program is installed:
 The names are kept in the worker's file; the values are read from the
 worker's environment when a step starts. What the server sets for a step
 wins. `foreman worker run` reads the list when it starts.
+
+## Stopping a worker at its machine
+
+A worker runs agents on somebody's computer, and that person must be able to
+stop it there, without the server and without the dashboard:
+
+    foreman worker stop       # from any terminal on the machine
+    foreman worker resume
+    foreman worker status
+
+`stop` writes a file beside the worker's credential (`worker.stopped`). The
+running worker looks for it every second: it ends the step it runs and
+everything the step started, tells the server the step was stopped at the
+machine (the server treats it as a step whose worker was lost, not as a
+failure of the agent's work), and takes no more steps. While stopped it does
+not ask the server for anything: `foreman worker list` on the server shows
+when it was last seen.
+
+The stop is a file, so it holds across a restart of the program and of the
+computer: a worker started while stopped, by hand or at login, waits and
+takes nothing until `foreman worker resume`. Closing the worker's terminal
+also ends its step, but does not stop the next start from taking one.
+
+## Starting a worker at login
+
+Off unless asked for. On a computer a person also works on, a worker that
+comes back by itself after every restart is not theirs to control; on a
+machine kept for Foreman it is what is wanted.
+
+    foreman worker install      # start `foreman worker run` when you log in
+    foreman worker uninstall
+
+On Windows it writes `foreman-worker.cmd` in the user's Startup folder (no
+administrator rights, no service). On Linux it writes a systemd user unit,
+`~/.config/systemd/user/foreman-worker.service`, and says the `systemctl
+--user enable --now` line to run. Both start this checkout's own `foreman`.
+
+On Windows, `install` also adds a Start Menu shortcut, "Stop Foreman worker",
+with the key **Ctrl+Alt+F12**: pressing it runs `foreman worker stop`.
+`--no-stop-key` leaves it out. A started worker honours the stop file first,
+so stop, restart and it stays stopped.
 
 ## How a step travels
 
@@ -305,5 +351,9 @@ worker protocol's own connection, under the step's credential.
   killed loses what it had not sent, and its step is lost with it.
 - **There is no short-lived session token:** a worker polls with its
   credential.
+- **The stop key and the Startup file are untried on a person's Windows
+  desktop:** CI makes the shortcut and reads its key back, and nothing more.
+  Windows gives a shortcut's key to the foreground program first, so a
+  program that uses Ctrl+Alt+F12 itself keeps it.
 - **The dashboard has no page for workers.** `GET /api/v1/workers` lists them
   for an administrator.

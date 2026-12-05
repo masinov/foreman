@@ -113,8 +113,10 @@ def completed() -> dict[str, Any]:
     return {"outcome": COMPLETED}
 
 
-def cancelled() -> dict[str, Any]:
-    return {"outcome": CANCELLED}
+def cancelled(detail: str = "") -> dict[str, Any]:
+    """The step was stopped; ``detail`` says by whom when it was not the server."""
+
+    return {"outcome": CANCELLED, "detail": detail} if detail else {"outcome": CANCELLED}
 
 
 def failure_to_wire(exc: BaseException) -> dict[str, Any]:

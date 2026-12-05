@@ -714,6 +714,11 @@ foreman worker enrol --server URL --token TOKEN [--shared-disk]  # on the worker
 foreman worker run [--once]                                # on the worker's machine: take steps and run them
 foreman worker setup [--check] [--yes]                     # on the worker: install git and the sandbox's programs
 foreman worker pass-env [NAME...] [--remove NAME]         # on the worker: variables of the machine given to every step
+foreman worker stop                                        # on the worker: end the running step and take no more, also after a restart
+foreman worker resume                                      # on the worker: take steps again
+foreman worker status                                      # on the worker: enrolled, stopped, starts at login
+foreman worker install [--no-stop-key]                     # on the worker: start it at login (opt-in); Windows adds a stop key
+foreman worker uninstall
 foreman worker forget
 foreman gateway status                                     # on the server: which model keys it holds
 foreman gateway set-key anthropic [--url URL]              # keep a model key on the server (read from standard input)

@@ -29,10 +29,14 @@ from ..domain.workers import MAX_EVENTS_PER_BATCH, POLL_SECONDS, STEP_RENEW_SECO
 from ..runner import AgentEvent, AgentRunConfig, AgentRunner, ClaudeCodeRunner, CodexRunner
 from ..runner import wire
 from ..runner.command import COMMAND_BACKEND, CommandRunner
+from ..runner.process import terminate_all
 from .checkouts import CheckoutError, Checkouts, StepKey
 from .http import ServerRefused, call_server
 
 logger = logging.getLogger("foreman.worker")
+
+#: How often a worker looks whether it was stopped at its machine.
+STOPPED_LOOK_SECONDS = 1.0
 
 #: How often gathered events are sent.
 FLUSH_SECONDS = 0.3
@@ -185,6 +189,7 @@ class Worker:
         runners: Mapping[str, AgentRunner] | None = None,
         checkouts: Checkouts | None = None,
         pass_env: Sequence[str] = (),
+        stopped: Callable[[], bool] | None = None,
         call: Call = call_server,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
@@ -210,6 +215,12 @@ class Worker:
         #: licence server. The short list a harness is started with
         #: (``runner.env``) leaves them out otherwise.
         self.pass_env = tuple(pass_env)
+        #: Whether the person at this machine has stopped the worker
+        #: (``worker.control``): it ends the step it runs and takes no more.
+        self._stopped = stopped or (lambda: False)
+        self._in_a_step = threading.Event()
+        self._stopped_here = threading.Event()
+        self._said_stopped = False
         self._call = call
         self._sleep = sleep
         self._monotonic = monotonic
@@ -220,16 +231,56 @@ class Worker:
         """Take steps until ``stop`` is set (or one was run, with ``once``); how many ran."""
 
         stop = stop or threading.Event()
+        done = threading.Event()
+        watcher = threading.Thread(
+            target=self._watch_for_a_stop, args=(stop, done), name="foreman-worker-stop", daemon=True
+        )
+        watcher.start()
         ran = 0
-        while not stop.is_set():
-            offered = self._poll()
-            if offered is None:
-                continue
-            if self.run_step(str(offered["id"])):
-                ran += 1
-                if once:
-                    break
+        try:
+            while not stop.is_set():
+                if self._held():
+                    stop.wait(STOPPED_LOOK_SECONDS)
+                    continue
+                offered = self._poll()
+                if offered is None or self._held():
+                    continue
+                if self.run_step(str(offered["id"])):
+                    ran += 1
+                    if once:
+                        break
+        finally:
+            done.set()
         return ran
+
+    def _held(self) -> bool:
+        """Whether the worker is stopped at its machine; says so once each time it is."""
+
+        stopped = self._stopped()
+        if stopped and not self._said_stopped:
+            logger.info(
+                "Stopped at this machine: no step is taken. `foreman worker resume` lifts it."
+            )
+        elif self._said_stopped and not stopped:
+            logger.info("Resumed: waiting for steps.")
+        self._said_stopped = stopped
+        return stopped
+
+    def _watch_for_a_stop(self, stop: threading.Event, done: threading.Event) -> None:
+        """End the running step, and everything it started, when the worker is stopped here.
+
+        The harness's processes are ended directly, so a silent harness does
+        not delay it; that is repeated while the step is still there, for a
+        harness that was only starting.
+        """
+
+        while not stop.is_set() and not done.is_set():
+            if self._in_a_step.is_set() and self._stopped():
+                if not self._stopped_here.is_set():
+                    logger.info("Stopped at this machine: ending the running step.")
+                self._stopped_here.set()
+                terminate_all(grace_seconds=2.0)
+            done.wait(STOPPED_LOOK_SECONDS)
 
     def _poll(self) -> dict[str, Any] | None:
         try:
@@ -274,6 +325,8 @@ class Worker:
             monotonic=self._monotonic,
         )
         channel.start()
+        self._stopped_here.clear()
+        self._in_a_step.set()
         logger.info("Running step %s (task %s).", step_id, acquired.get("task_id"))
         config_data = acquired.get("config") or {}
         checkout = None
@@ -295,8 +348,11 @@ class Worker:
             result = self._run_harness(
                 config_data, channel, acquired.get("gateway") or {}, checkout
             )
+        self._in_a_step.clear()
         if channel.cancel.is_set():
             result = wire.cancelled()
+        elif self._stopped_here.is_set():
+            result = wire.cancelled("it was stopped at the worker's machine (`foreman worker stop`)")
         if checkout is not None:
             try:
                 if not channel.interrupted:
@@ -369,7 +425,7 @@ class Worker:
         events = runner.run(config)
         try:
             for event in events:
-                if channel.interrupted:
+                if channel.interrupted or self._stopped_here.is_set():
                     break
                 if event.event_type == "agent.tick":
                     # The harness's sign of life; the server makes its own.

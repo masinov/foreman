@@ -901,6 +901,13 @@ server's API, takes the step and starts the harness on its own machine
   (`engine/builtins/run_tests.py`, `_run_on_a_worker`) queues one with
   `WorkerStepRunner` for a project whose `tests_run_on` is `worker`, in copy
   mode, and counts the JUnit reports the worker sends back.
+- **A stop at the worker's machine.** `foreman/worker/control.py` is a file
+  beside the credential: `foreman worker stop` writes it, `resume` removes
+  it. `Worker` (`worker/program.py`) is given `stopped`, looks every second
+  from a thread of its own, ends the running step's processes and reports it
+  cancelled with the reason, and leases nothing while the file is there.
+  `foreman/worker/autostart.py` writes and removes the file that starts the
+  worker at login, only for `foreman worker install`.
 - **A worker on Windows (ADR-0047 section 5).** `foreman/runner/process.py`
   keeps one `ManagedProcess` for both systems. On Windows it puts the child
   in a job object (`foreman/runner/process_windows.py`, `ctypes` only): the

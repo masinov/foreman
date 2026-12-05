@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -570,6 +571,78 @@ def _close_the_queued_step(database: str, project_id: str) -> None:
     with ForemanStore(database) as store:
         for step in store.queued_worker_steps("any"):
             store.close_worker_step(step.id, "2026-12-05T00:00:00+00:00")
+
+
+def test_a_worker_stopped_at_its_machine_ends_its_step_and_takes_no_more_until_resumed(
+    database: str, server_repo, tmp_path
+) -> None:
+    import sys
+
+    from foreman.runner.command import CommandRunner
+
+    _, checkout = server_repo
+    _commit(checkout, "wait.py", "import time\nprint('waiting', flush=True)\ntime.sleep(120)\n", "A long command")
+    site = _Site(database, checkout, tmp_path / "worker")
+    stopped_here = threading.Event()
+    stop = threading.Event()
+    worker = Worker(
+        "https://testserver",
+        site.credential,
+        runners={"command": CommandRunner(tick_seconds=0.2)},
+        checkouts=site.checkouts,
+        stopped=stopped_here.is_set,
+        call=_call_through(site.app),
+        poll_seconds=0.2,
+        flush_seconds=0.05,
+    )
+    thread = threading.Thread(target=worker.run, args=(stop,), daemon=True)
+    thread.start()
+
+    def step(store):
+        return WorkerStepRunner(
+            store,
+            project_id=site.project.id,
+            task_id=site.task.id,
+            repository=repository_of(checkout, accepts_commits=False),
+            poll_seconds=0.02,
+        ).run(_config(backend="command", prompt=f'"{sys.executable}" wait.py', working_dir=checkout))
+
+    try:
+        with ForemanStore(site.database) as store:
+            started = time.monotonic()
+            said = []
+            for event in step(store):
+                said.append(event)
+                if event.event_type == "command.output":
+                    # The person at the machine stops it while the command runs.
+                    stopped_here.set()
+            assert time.monotonic() - started < 60
+            assert said[-1].event_type == "agent.error"
+            assert "stopped at the worker's machine" in said[-1].payload["error"]
+            assert said[-1].payload["worker_lost"] is True
+
+            # Stopped, it takes nothing: the next step waits.
+            waiting = step(store)
+            seen = []
+            for event in waiting:
+                seen.append(event.event_type)
+                if event.event_type == "agent.tick" or len(seen) > 400:
+                    break
+                if event.event_type == "agent.worker_acquired":
+                    break
+            assert "agent.worker_acquired" not in seen
+            waiting.close()
+
+            # Resumed, it takes the next one.
+            stopped_here.clear()
+            for event in step(store):
+                if event.event_type == "command.output":
+                    stopped_here.set()
+                    taken = True
+            assert taken
+    finally:
+        stop.set()
+        thread.join(timeout=10)
 
 
 def test_a_bundle_is_only_what_the_other_side_lacks(server_repo, tmp_path) -> None:

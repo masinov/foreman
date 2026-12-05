@@ -163,3 +163,21 @@ next task, a project's tests on a worker, and the owner (2026-12-05):
 > Task cancelled. Go.
 
 It is FOR-206 (`docs/guide/workers.md`, "Tests on a worker").
+
+After a restart of the owner's computer the worker had to be started by hand
+again, and the owner (2026-12-05):
+
+> I restarted my PC for unrelated reasons. How do I get it working on our project again? Would there be any possible way to run the workers without having to open powershell every time and subscribe and launch, perhaps directly through the app, or is that impossible given that foreman lives on a repo and not systemwide?
+
+Claude proposed a command that starts the worker at login, and the owner
+(2026-12-05):
+
+> I see that command being useful for machines dedicated exclusively to run foreman. For machines shared with devs it may be problematic. Imagine the agent is executing commands on windows and i want to stop it, and i only have this machine and don't have direct access to the server. Every time i restarted the computer the worker would resume and it's activity could even make it harder for me to access the foreman server through the app and stop it. Don't you think? I do like the idea though, but not by default.
+
+Claude proposed a stop at the machine that holds across restarts, with
+starting at login opt-in, and the owner (2026-12-05):
+
+> Go ahead, implement it.
+
+It is FOR-207 (`docs/guide/workers.md`, "Stopping a worker at its machine"
+and "Starting a worker at login").
