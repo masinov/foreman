@@ -89,6 +89,9 @@ Git Bash. What is different there:
   window is closed. The harness is created suspended, put in the job, then
   let run, so nothing it starts is outside the job
   (`foreman/runner/process_windows.py`).
+- **Ctrl-C is answered at once.** Windows does not cut a wait short for a
+  signal, so the worker runs on a thread of its own and the main thread waits
+  in half-second turns (`run_until_interrupted`, FOR-211).
 - **Claude Code is found as `claude.exe` or as npm's `claude.cmd`.**
 - **The worker's clone keeps the server's line ends** (`core.autocrlf=false`)
   and allows long paths (`core.longpaths=true`), whatever the machine's git

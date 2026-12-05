@@ -6,7 +6,7 @@ it enrolled with: no database, no forge credential.
 """
 
 from .http import ServerRefused, call_server
-from .program import Worker, WorkerStopped
+from .program import Worker, WorkerStopped, run_until_interrupted
 from .state import WorkerState, read_worker_state, remove_worker_state, write_worker_state
 
 __all__ = [
@@ -17,5 +17,6 @@ __all__ = [
     "call_server",
     "read_worker_state",
     "remove_worker_state",
+    "run_until_interrupted",
     "write_worker_state",
 ]

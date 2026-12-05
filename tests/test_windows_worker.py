@@ -154,6 +154,52 @@ def test_a_worker_that_dies_takes_its_child_and_what_that_started_with_it(tmp_pa
     assert not _still_beating(beats), worker.stdout + _processes()
 
 
+#: A worker whose server never answers a poll before a minute has passed, started as
+#: `foreman worker run` starts one.
+_WAITING_WORKER = """
+import sys, time
+from foreman.runner.process import EngineShutdown, install_shutdown_handlers
+from foreman.worker.program import Worker, run_until_interrupted
+
+def never_answers(*args, **kwargs):
+    time.sleep(60)
+    return {}
+
+install_shutdown_handlers()
+worker = Worker("https://testserver", "fmw_x", runners={}, call=never_answers)
+sys.stdout.write("waiting\\n")
+sys.stdout.flush()
+try:
+    run_until_interrupted(worker)
+except (EngineShutdown, KeyboardInterrupt):
+    sys.stdout.write("stopped\\n")
+    sys.stdout.flush()
+"""
+
+
+def test_a_worker_waiting_on_its_server_stops_at_once_when_told_to(tmp_path: Path) -> None:
+    import signal
+
+    # Its own group, so that the signal reaches it and not this test run.
+    flags = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
+    worker = subprocess.Popen(
+        [sys.executable, "-c", _WAITING_WORKER],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **flags,
+    )  # fmt: skip
+    try:
+        assert worker.stdout.readline().strip() == "waiting"
+        time.sleep(1.0)
+        started = time.monotonic()
+        # Ctrl-Break is the one console signal a process in its own group takes on
+        # Windows; Ctrl-C has the same handler.
+        worker.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.SIGINT)
+        out, err = worker.communicate(timeout=30)
+    finally:
+        worker.kill()
+    assert "stopped" in out, err[-2000:]
+    assert time.monotonic() - started < 10
+
+
 @pytest.mark.skipif(not WINDOWS, reason="a job object is Windows' own")
 def test_on_windows_a_child_is_put_in_a_job(tmp_path: Path) -> None:
     proc = subprocess.Popen(

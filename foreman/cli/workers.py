@@ -25,6 +25,7 @@ from ..store import ForemanStore
 from ..worker import (
     ServerRefused,
     Worker,
+    run_until_interrupted,
     WorkerState,
     WorkerStopped,
     call_server,
@@ -193,14 +194,15 @@ def handle_worker_run(args: argparse.Namespace) -> int:
             if state.shared_disk
             else Checkouts(worker_data_dir(), ServerTransport(state.server))
         )
-        Worker(
+        worker = Worker(
             state.server,
             state.credential,
             checkouts=checkouts,
             pass_env=state.pass_env,
             allow_unsandboxed=state.allow_unsandboxed,
             stopped=control.is_stopped,
-        ).run(once=args.once)
+        )
+        run_until_interrupted(worker, once=args.once)
     except WorkerStopped as exc:
         print(f"foreman: {exc}", file=sys.stderr)
         return 1
