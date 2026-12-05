@@ -140,3 +140,11 @@ They are system packages, which installing a Python package cannot bring.
 `foreman worker enrol` now checks the machine and installs them with its
 package manager after asking, and `foreman worker setup` does it at any time
 (FOR-203).
+
+Claude reported that the server's own machine had no such command, and the
+owner (2026-12-05):
+
+> "The server's own machine need sthe same two programs when a review runs there" i dont get what you mean. Did we not agree to have the programs install with foreman?
+
+`foreman db setup`, the command that sets a server up, now ends with the same
+check and install (FOR-204).

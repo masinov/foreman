@@ -128,7 +128,7 @@ class WorkerSetupCommandTests(unittest.TestCase):
     def test_a_machine_with_everything_says_so(self) -> None:
         code, said, commands = self.run_setup(installed=("bwrap", "socat"))
         self.assertEqual((code, commands), (0, []))
-        self.assertIn("has what a worker needs", said)
+        self.assertIn("has what running an agent's step needs", said)
 
 
 if __name__ == "__main__":

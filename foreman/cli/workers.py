@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import shlex
 import socket
 import sys
 
@@ -33,6 +32,7 @@ from ..worker import machine
 from ..worker.checkouts import Checkouts, ServerTransport
 from ..worker.state import worker_data_dir, worker_state_path
 from .acting import acting_name
+from .machine import set_up_machine
 from .common import (
     DB_OPTION_NOTE,
     add_db_option,
@@ -130,46 +130,8 @@ def _default_server() -> str:
     return f"http://{DEFAULT_DASHBOARD_HOST}:{DEFAULT_DASHBOARD_PORT}"
 
 
-def _machine_lines(missing: tuple[machine.Prerequisite, ...]) -> list[str]:
-    return [f"- {item.program}: {item.purpose}" for item in missing]
-
-
-def _set_up_machine(*, install: bool, ask: bool) -> bool:
-    """Say what this machine lacks, and install what its package manager offers.
-
-    ``install`` false only reports. ``ask`` asks before the command is run,
-    when a person is at the terminal; with nobody there it is not run. True
-    when nothing is missing at the end.
-    """
-
-    missing = machine.missing_prerequisites()
-    if not missing:
-        print_lines("This machine has what a worker needs: git, the harness and the sandbox.")
-        return True
-    print_lines("This machine lacks:", *_machine_lines(missing))
-    command = machine.install_command(missing)
-    if command is not None and install:
-        shown = shlex.join(command)
-        if ask and not sys.stdin.isatty():
-            print_lines(f"Install with: {shown}")
-        elif not ask or input(f"Install with `{shown}`? [Y/n] ").strip().lower() in ("", "y", "yes"):
-            if not machine.install(command):
-                print(f"foreman: `{shown}` did not succeed.", file=sys.stderr)
-            missing = machine.missing_prerequisites()
-    elif command is not None:
-        print_lines(f"Install with: {shlex.join(command)} (or `foreman worker setup`)")
-    elif any(item.package for item in missing):
-        names = " ".join(dict.fromkeys(item.package for item in missing if item.package))
-        print_lines(f"Install these packages with this machine's package manager: {names}")
-    for item in machine.by_hand(missing):
-        print_lines(f"{item.program}: {item.by_hand}.")
-    if missing and install:
-        print_lines("Still missing: " + ", ".join(item.program for item in missing) + ".")
-    return not missing
-
-
 def handle_worker_setup(args: argparse.Namespace) -> int:
-    return 0 if _set_up_machine(install=not args.check, ask=not args.yes) else 1
+    return 0 if set_up_machine(install=not args.check, ask=not args.yes) else 1
 
 
 def handle_worker_enrol(args: argparse.Namespace) -> int:
@@ -198,7 +160,7 @@ def handle_worker_enrol(args: argparse.Namespace) -> int:
         else f"Checkouts: its own, in {worker_data_dir()}",
     )
     if not args.no_setup:
-        _set_up_machine(install=True, ask=not args.yes)
+        set_up_machine(install=True, ask=not args.yes)
     print_lines("Start it: `foreman worker run`")
     return 0
 
