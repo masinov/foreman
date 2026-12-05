@@ -895,6 +895,19 @@ server's API, takes the step and starts the harness on its own machine
   credential and names the host variables to withhold
   (`AgentRunConfig.withheld_host_env`); `WorkerStepRunner` takes model keys
   out of what it queues.
+- **Repositories to a worker and back (ADR-0047 section 6).**
+  `foreman/repo/transport.py` writes and reads git bundles and holds the
+  server's rule for a worker's commits (`apply_commits`: the checkout is on
+  the step's branch and the commits continue it; a fast-forward in the task's
+  own checkout). The engine describes the step's commit in what it queues
+  (`_repository_for_a_worker` in `engine/agent_step.py`: `branch` mode for a
+  step in the task's checkout, `copy` otherwise, with the context files).
+  `POST /worker/steps/{id}/repository` answers a bundle of what the worker
+  lacks and `POST /worker/steps/{id}/commits` takes one, both under the step
+  credential and its fencing number. `foreman/worker/checkouts.py` is the
+  worker's side: a bare clone for each project, a worktree for each task, a
+  throwaway clone for a copy, and the sandbox policy redrawn around the
+  worker's paths.
 - **`foreman/worker/`** is the program (`foreman worker run`): its own layer
   under `cli`, importing only `runner` and `domain`, so it needs no database.
   One step at a time; a second thread sends events and renews the lease.

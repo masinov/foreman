@@ -310,6 +310,12 @@ class WorkerRenew(_Body):
     fencing: int = 0
 
 
+class WorkerRepository(_Body):
+    fencing: int = 0
+    #: Commits the worker already holds; the bundle leaves their history out.
+    have: list[str] = []
+
+
 class WorkerEvents(_Body):
     fencing: int = 0
     events: list[dict[str, Any]] = []

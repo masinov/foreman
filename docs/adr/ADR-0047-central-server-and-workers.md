@@ -214,9 +214,9 @@ has not been asked to rule on them):
   memory); revoking at two levels (there is one: everything ends); steps
   that are not an agent's (tests and builds run on the server); a page for
   workers.
-- **The worker still needs the server's disk.** That ends with build order 5
-  (§6). Until then a worker runs on the server's machine. Model keys are kept
-  from it since FOR-201 (§7).
+- **The worker needed the server's disk and was sent the harness's
+  environment** when the protocol was built. Model keys are kept from it since
+  FOR-201 (§7), and it has a disk of its own since FOR-202 (§6).
 
 ### 5. Workers on Windows, and workers that drive a desktop application
 
@@ -248,6 +248,29 @@ has not been asked to rule on them):
 - **The merge stays on the server,** in its integration worktree, with the
   currency check (ADR-0026). The server's clones ignore hooks and local config
   that a task branch brings. Forge merge queues are not used.
+
+Found building the transport (FOR-202, 2026-12-05; `docs/guide/workers.md`).
+These are Claude's, for the owner to rule on:
+
+- **Bundles travel over the worker protocol,** in both directions: the
+  worker asks for the step's commit and names what it holds, and sends its
+  commits as the body of one request. No git server and no second port.
+- **The server's task checkout stays the task's truth.** A worker's commits
+  are fast-forwarded into it, so everything after an agent's step (the tests,
+  the write scope and frozen files of ADR-0041, the merge, the push) is the
+  code it was. The bundle itself is checked for one thing: that it continues
+  the branch. The files it touches are judged by the engine after the step,
+  as for a step on the server.
+- **Two ways of working, decided by the server:** on the task's branch
+  (commits come back) only for a step in the task's own checkout; on a copy
+  (nothing comes back) for a sandboxed step and any other.
+- **A worker keeps its own disk unless enrolled with `--shared-disk`.** A
+  worker on the server's machine may use either.
+- **The whole history is cloned,** not a partial clone, and the worker's
+  clone is bare with a worktree for each task.
+- **Not built yet:** the secrets scan of a bundle; the project's worktree
+  setup command and linked paths on a worker; removing a task's checkout when
+  the task ends; a step's test database on a worker; Windows.
 
 ### 7. Secrets: model keys stay on the server
 

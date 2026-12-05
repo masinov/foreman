@@ -1,0 +1,533 @@
+"""Repositories travel to a worker and back as git bundles (ADR-0047 section 6)."""
+
+from __future__ import annotations
+
+import subprocess
+import threading
+from pathlib import Path
+
+import pytest
+from starlette.testclient import TestClient
+
+from foreman.api.app import create_dashboard_app
+from foreman.cli import main
+from foreman.domain.sandbox import SandboxPolicy
+from foreman.repo.git import head_sha, run_git
+from foreman.repo.transport import (
+    MODE_BRANCH,
+    MODE_COPY,
+    TransportError,
+    apply_commits,
+    context_files,
+    repository_of,
+    take_bundle,
+    write_bundle,
+)
+from foreman.runner.base import AgentEvent, InfrastructureError
+from foreman.runner.worker_steps import WorkerStepRunner
+from foreman.store import ForemanStore
+from foreman.worker import ServerRefused, Worker, read_worker_state
+from foreman.worker.checkouts import CheckoutError, Checkouts, StepKey
+
+from test_workers import BASE, _Runner, _call_through, _config, _enrolled, _project_and_task
+
+BRANCH = "feat/the-task"
+
+
+def _git(path: Path, *args: str) -> str:
+    return run_git(path, *args).stdout
+
+
+def _commit(path: Path, name: str, text: str, message: str) -> str:
+    target = path / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    _git(path, "add", "-A")
+    _git(path, "commit", "--quiet", "-m", message)
+    return _git(path, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def server_repo(tmp_path: Path) -> tuple[Path, Path]:
+    """The server's repository and the task's own checkout of it, on the task's branch."""
+
+    repo = tmp_path / "server" / "repo"
+    repo.mkdir(parents=True)
+    _git(repo, "init", "--quiet")
+    _git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
+    _git(repo, "config", "user.name", "The Server")
+    _git(repo, "config", "user.email", "server@example.invalid")
+    (repo / ".gitignore").write_text(".foreman/\n", encoding="utf-8")
+    _commit(repo, "README.md", "One.\n", "Start")
+    checkout = tmp_path / "server" / "task"
+    _git(repo, "worktree", "add", "--quiet", "-b", BRANCH, str(checkout), "main")
+    (checkout / ".foreman").mkdir()
+    (checkout / ".foreman" / "status.md").write_text("The task so far.\n", encoding="utf-8")
+    return repo, checkout
+
+
+class _Through:
+    """Bundles carried by the app in this process, as the worker's HTTP calls would."""
+
+    def __init__(self, app) -> None:
+        self.client = TestClient(app, base_url="https://testserver")
+        self.fail_sends = 0
+        self.fetched: list[list[str]] = []
+
+    def _refuse(self, response) -> None:
+        if response.status_code >= 400:
+            raise ServerRefused(str(response.json().get("error")), status=response.status_code)
+
+    def fetch(self, step: StepKey, have: list[str], dest: Path) -> bool:
+        self.fetched.append(list(have))
+        response = self.client.post(
+            f"{BASE}/worker/steps/{step.step_id}/repository",
+            json={"fencing": step.fencing, "have": have},
+            headers={"Authorization": f"Bearer {step.token}"},
+        )
+        self._refuse(response)
+        if response.status_code == 204:
+            return False
+        dest.write_bytes(response.content)
+        return True
+
+    def send(self, step: StepKey, source: Path) -> dict:
+        if self.fail_sends:
+            self.fail_sends -= 1
+            raise ServerRefused("The server could not be reached.")
+        response = self.client.post(
+            f"{BASE}/worker/steps/{step.step_id}/commits?fencing={step.fencing}",
+            content=source.read_bytes(),
+            headers={"Authorization": f"Bearer {step.token}"},
+        )
+        self._refuse(response)
+        return response.json()
+
+
+class _Site:
+    """A server with one task, and a worker with a disk of its own."""
+
+    def __init__(self, database: str, checkout: Path, worker_root: Path) -> None:
+        self.database = database
+        self.checkout = checkout
+        with ForemanStore(database) as store:
+            store.initialize()
+            self.project, self.task = _project_and_task(store)
+            _, self.credential = _enrolled(store)
+        self.app = create_dashboard_app(database)
+        self.transport = _Through(self.app)
+        self.checkouts = Checkouts(worker_root, self.transport)
+
+    def run_step(self, behave, *, accepts_commits: bool = True, **config):
+        """Run one step on the worker; the events the engine read, and the harness."""
+
+        harness = _Runner(behave)
+        stop = threading.Event()
+        worker = Worker(
+            "https://testserver",
+            self.credential,
+            runners={"claude_code": harness},
+            checkouts=self.checkouts,
+            call=_call_through(self.app),
+            poll_seconds=0.2,
+            flush_seconds=0.05,
+        )
+        thread = threading.Thread(target=worker.run, args=(stop,), daemon=True)
+        thread.start()
+        try:
+            with ForemanStore(self.database) as store:
+                repository = repository_of(self.checkout, accepts_commits=accepts_commits)
+                repository["context_dir"] = ".foreman"
+                repository["context_files"] = context_files(self.checkout / ".foreman")
+                runner = WorkerStepRunner(
+                    store,
+                    project_id=self.project.id,
+                    task_id=self.task.id,
+                    repository=repository,
+                    poll_seconds=0.02,
+                )
+                events = list(runner.run(_config(working_dir=self.checkout, **config)))
+        finally:
+            stop.set()
+            thread.join(timeout=10)
+        return events, harness
+
+
+def _commits_a_file(name: str, text: str = "Made on the worker.\n"):
+    def behave(config):
+        _commit(config.working_dir, name, text, f"Add {name}")
+        yield AgentEvent("agent.message", {"text": f"In {config.working_dir}"})
+        yield AgentEvent("agent.completed", {"cost_usd": 0.0})
+
+    return behave
+
+
+# --- A task's branch, there and back ------------------------------------------------
+
+
+def test_a_worker_works_in_its_own_checkout_and_its_commits_reach_the_servers_branch(
+    database: str, server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    site = _Site(database, checkout, tmp_path / "worker")
+
+    events, harness = site.run_step(_commits_a_file("made.txt"))
+
+    assert events[-1].event_type == "agent.completed"
+    worked_in = harness.configs[0].working_dir
+    assert worked_in == site.checkouts.task_path(site.project.id, site.task.id)
+    assert tmp_path / "server" not in worked_in.parents
+    # The engine's context files went with the step; they are not committed.
+    assert (worked_in / ".foreman" / "status.md").read_text() == "The task so far.\n"
+    # The commit is on the server's branch and in the server's checkout; the worker commits
+    # under the server's git identity.
+    assert head_sha(repo, f"refs/heads/{BRANCH}") == head_sha(worked_in)
+    assert (checkout / "made.txt").read_text() == "Made on the worker.\n"
+    clone = site.checkouts.clone_path(site.project.id)
+    assert _git(clone, "config", "user.name") == "The Server"
+    assert _git(clone, "config", "user.email") == "server@example.invalid"
+    assert _git(checkout, "status", "--porcelain") == ""
+    assert _git(repo, "for-each-ref", "refs/foreman/") == ""
+
+
+def test_the_next_step_starts_from_what_the_server_has_and_fetches_only_what_is_new(
+    database: str, server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    site = _Site(database, checkout, tmp_path / "worker")
+    site.run_step(_commits_a_file("first.txt"))
+    # The server moves the branch between two steps (it merges the default branch in).
+    on_server = _commit(checkout, "from-server.txt", "Added on the server.\n", "Server's own")
+
+    seen: dict[str, object] = {}
+
+    def behave(config):
+        seen["head"] = head_sha(config.working_dir)
+        seen["files"] = sorted(p.name for p in config.working_dir.iterdir() if p.is_file())
+        yield from _commits_a_file("second.txt")(config)
+
+    events, _ = site.run_step(behave)
+
+    assert events[-1].event_type == "agent.completed"
+    assert seen["head"] == on_server
+    assert {"first.txt", "from-server.txt"} <= set(seen["files"])
+    assert (checkout / "second.txt").is_file()
+    # The second fetch named what the worker held, and the first named nothing.
+    assert site.transport.fetched[0] == [] and site.transport.fetched[1]
+
+
+def test_commits_the_server_did_not_take_go_with_the_tasks_next_step(
+    database: str, server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    site = _Site(database, checkout, tmp_path / "worker")
+    before = head_sha(checkout)
+    site.transport.fail_sends = 1
+
+    with pytest.raises(InfrastructureError, match="did not take the step's commits"):
+        site.run_step(_commits_a_file("kept.txt"))
+    assert head_sha(checkout) == before
+
+    def nothing_new(config):
+        assert (config.working_dir / "kept.txt").is_file()
+        yield AgentEvent("agent.completed", {"cost_usd": 0.0})
+
+    events, _ = site.run_step(nothing_new)
+
+    assert events[-1].event_type == "agent.completed"
+    assert (checkout / "kept.txt").is_file()
+
+
+def test_a_step_that_commits_nothing_sends_nothing(database: str, server_repo, tmp_path) -> None:
+    repo, checkout = server_repo
+    site = _Site(database, checkout, tmp_path / "worker")
+    before = head_sha(checkout)
+
+    def behave(config):
+        (config.working_dir / "uncommitted.txt").write_text("Not yet.\n")
+        yield AgentEvent("agent.completed", {"cost_usd": 0.0})
+
+    events, harness = site.run_step(behave)
+
+    assert events[-1].event_type == "agent.completed"
+    assert head_sha(checkout) == before
+    # Uncommitted work stays in the task's checkout on the worker, for its next step.
+    assert (harness.configs[0].working_dir / "uncommitted.txt").is_file()
+
+
+# --- A copy of a commit: nothing comes back --------------------------------------------
+
+
+def test_a_sandboxed_step_works_on_a_copy_that_goes_with_it_and_sends_nothing_back(
+    database: str, server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    site = _Site(database, checkout, tmp_path / "worker")
+    before = head_sha(checkout)
+    seen: dict[str, object] = {}
+
+    def behave(config):
+        seen["sandbox"] = config.sandbox
+        seen["head"] = head_sha(config.working_dir)
+        seen["branch"] = _git(config.working_dir, "branch", "--show-current")
+        seen["temp"] = config.sandbox.temp_dir.is_dir()
+        yield from _commits_a_file("smuggled.txt")(config)
+
+    policy = SandboxPolicy(
+        allowed_hosts=("example.com",),
+        deny_roots=(Path("/home/the-server"),),
+        read_paths=(checkout, repo / ".git" / "objects"),
+        temp_dir=Path("/tmp/on-the-server"),
+    )
+    events, harness = site.run_step(behave, accepts_commits=False, sandbox=policy)
+
+    assert events[-1].event_type == "agent.completed"
+    worked_in = harness.configs[0].working_dir
+    assert worked_in == site.checkouts.copy_path(site.project.id, site.task.id)
+    assert (seen["head"], seen["branch"]) == (before, "")
+    # The policy is drawn around this machine's paths, not the server's.
+    sandbox = seen["sandbox"]
+    assert sandbox.allowed_hosts == ("example.com",)
+    assert sandbox.deny_roots == (Path.home().resolve(),)
+    assert sandbox.read_paths == (worked_in.resolve(),)
+    assert seen["temp"] and not sandbox.temp_dir.exists()
+    # Nothing came back, and the copy is gone.
+    assert head_sha(repo, f"refs/heads/{BRANCH}") == before
+    assert not (checkout / "smuggled.txt").exists()
+    assert not worked_in.exists()
+
+
+# --- What the server takes ---------------------------------------------------------------
+
+
+def test_the_server_takes_only_commits_that_continue_the_tasks_branch(
+    server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    before = head_sha(checkout)
+    elsewhere = tmp_path / "elsewhere"
+    _git(tmp_path, "clone", "--quiet", "--branch", BRANCH, str(repo), str(elsewhere))
+    _git(elsewhere, "config", "user.name", "W")
+    _git(elsewhere, "config", "user.email", "w@example.invalid")
+    bundle = tmp_path / "b.bundle"
+
+    # History rewritten: a commit that does not have the branch's head behind it.
+    _git(elsewhere, "checkout", "--quiet", "--orphan", "other")
+    rewritten = _commit(elsewhere, "x.txt", "x\n", "Another history")
+    assert write_bundle(elsewhere, rewritten, bundle, name="t")
+    with pytest.raises(TransportError, match="do not continue the task's branch"):
+        apply_commits(checkout, BRANCH, bundle, name="step")
+    assert head_sha(checkout) == before
+    assert _git(repo, "for-each-ref", "refs/foreman/") == ""
+
+    # The checkout is on another branch than the step's.
+    with pytest.raises(TransportError, match="not other-branch"):
+        apply_commits(checkout, "other-branch", bundle, name="step")
+
+    # Not a bundle at all.
+    bundle.write_bytes(b"not a bundle")
+    with pytest.raises(TransportError, match="not a git bundle"):
+        take_bundle(checkout, bundle, name="step")
+
+    # A bundle that rests on commits this side does not have.
+    _git(elsewhere, "checkout", "--quiet", BRANCH)
+    first = _commit(elsewhere, "a.txt", "a\n", "A")
+    second = _commit(elsewhere, "b.txt", "b\n", "B")
+    assert write_bundle(elsewhere, second, bundle, name="t", have=[first])
+    with pytest.raises(TransportError, match="could not be read"):
+        apply_commits(checkout, BRANCH, bundle, name="step")
+    assert head_sha(checkout) == before
+
+    # What continues the branch is taken, once; again changes nothing.
+    assert write_bundle(elsewhere, second, bundle, name="t", have=[before])
+    applied = apply_commits(checkout, BRANCH, bundle, name="step")
+    assert (applied.before, applied.after, applied.moved) == (before, second, True)
+    assert (checkout / "b.txt").is_file()
+    assert apply_commits(checkout, BRANCH, bundle, name="step").moved is False
+    assert write_bundle(elsewhere, second, bundle, name="t", have=[second]) is False
+
+
+def test_only_the_step_that_holds_a_branch_sends_commits_to_it(
+    database: str, server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    site = _Site(database, checkout, tmp_path / "worker")
+    client = TestClient(site.app, base_url="https://testserver")
+
+    store = ForemanStore(database)
+    runner = WorkerStepRunner(
+        store,
+        project_id=site.project.id,
+        task_id=site.task.id,
+        repository=repository_of(checkout, accepts_commits=False),
+        tick_seconds=0.0,
+        poll_seconds=0.01,
+    )
+    following = runner.run(_config(working_dir=checkout))
+    next(following)
+    step_id = store.queued_worker_steps("any")[0].id
+    acquired = client.post(
+        f"{BASE}/worker/steps/{step_id}/acquire",
+        headers={"Authorization": f"Bearer {site.credential}"},
+    ).json()
+
+    assert acquired["config"]["repository"]["mode"] == MODE_COPY
+    bearer = {"Authorization": f"Bearer {acquired['step_token']}"}
+    commits = f"{BASE}/worker/steps/{acquired['id']}/commits?fencing={acquired['fencing']}"
+    refused = client.post(commits, content=b"anything", headers=bearer)
+    assert refused.status_code == 409 and "copy" in refused.json()["error"]
+    # A copy is still fetched.
+    fetch = f"{BASE}/worker/steps/{acquired['id']}/repository"
+    fetched = client.post(fetch, json={"fencing": acquired["fencing"], "have": []}, headers=bearer)
+    assert fetched.status_code == 200 and fetched.content.startswith(b"# v")
+    held = client.post(
+        fetch, json={"fencing": acquired["fencing"], "have": [head_sha(checkout)]}, headers=bearer
+    )
+    assert held.status_code == 204
+    # An older fencing number, the worker's own credential, a person: none opens them.
+    stale = client.post(fetch, json={"fencing": acquired["fencing"] - 1}, headers=bearer)
+    assert stale.status_code == 409
+    worker_bearer = {"Authorization": f"Bearer {site.credential}"}
+    assert client.post(fetch, json={"fencing": 1}, headers=worker_bearer).status_code == 409
+    assert client.post(fetch, json={"fencing": 1}).status_code == 401
+    assert acquired["config"]["repository"]["branch"] is None
+    # Once the server is done with the step, its credential fetches nothing.
+    following.close()
+    store.close()
+    ended = client.post(fetch, json={"fencing": acquired["fencing"], "have": []}, headers=bearer)
+    assert ended.status_code == 409
+
+
+def test_a_checkout_that_cannot_be_made_fails_the_step_before_any_agent_runs(
+    database: str, server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    site = _Site(database, checkout, tmp_path / "worker")
+    in_the_way = site.checkouts.task_path(site.project.id, site.task.id)
+    in_the_way.mkdir(parents=True)
+    (in_the_way / "someone-elses.txt").write_text("mine\n")
+
+    def never(config):
+        raise AssertionError("no agent runs without its checkout")
+        yield  # pragma: no cover
+
+    with pytest.raises(Exception, match="is not a checkout of Foreman's"):
+        site.run_step(never)
+    assert (in_the_way / "someone-elses.txt").is_file()
+
+    with pytest.raises(CheckoutError, match="named no commit"):
+        site.checkouts.open(
+            step=StepKey("s", "t", 1), project_id="p", task_id="t", repository={"mode": MODE_BRANCH}
+        )
+
+
+# --- Which disk a worker works on ----------------------------------------------------------
+
+
+def test_a_worker_keeps_its_own_checkouts_unless_it_is_enrolled_on_the_servers_disk(
+    database: str, tmp_path, monkeypatch, capsys
+) -> None:
+    from foreman.mutations import workers
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    with ForemanStore(database) as store:
+        store.initialize()
+        one = workers.add_worker(store, name="far", actor="tests")
+        two = workers.add_worker(store, name="near", actor="tests")
+    monkeypatch.setattr(
+        "foreman.cli.workers.call_server", _call_through(create_dashboard_app(database))
+    )
+
+    assert main(["worker", "enrol", "--server", "https://testserver", "--token", one.enrol_token]) == 0
+    assert read_worker_state().shared_disk is False
+    assert str(tmp_path / "data" / "foreman" / "worker") in capsys.readouterr().out
+
+    assert main(
+        ["worker", "enrol", "--server", "https://testserver", "--token", two.enrol_token, "--shared-disk"]
+    ) == 0
+    assert read_worker_state().shared_disk is True
+    assert "the server's own" in capsys.readouterr().out
+
+
+def test_a_bundle_is_only_what_the_other_side_lacks(server_repo, tmp_path) -> None:
+    repo, checkout = server_repo
+    first = head_sha(checkout)
+    second = _commit(checkout, "big.txt", "x" * 50_000, "Big")
+    whole, part = tmp_path / "whole.bundle", tmp_path / "part.bundle"
+
+    assert write_bundle(checkout, second, whole, name="s")
+    assert write_bundle(checkout, second, part, name="s", have=[first, "not-a-sha", "f" * 40])
+
+    listed = subprocess.run(
+        ["git", "bundle", "verify", str(part)], cwd=checkout, capture_output=True, text=True
+    )
+    assert first in listed.stdout + listed.stderr
+    assert _git(repo, "for-each-ref", "refs/foreman/") == ""
+    assert repository_of(tmp_path / "nowhere", accepts_commits=True) is None
+    described = repository_of(checkout, accepts_commits=True)
+    assert (described["mode"], described["branch"], described["head"]) == (MODE_BRANCH, BRANCH, second)
+
+
+# --- The engine, its steps on a worker with a disk of its own ------------------------------
+
+from engine_support import OrchestratorTestCase, ScriptedNativeRunner  # noqa: E402
+from foreman.engine.orchestrator import ForemanOrchestrator  # noqa: E402
+
+
+class EngineOnAWorkerWithItsOwnDiskTests(OrchestratorTestCase):
+    def test_a_task_is_developed_on_the_worker_and_merged_on_the_server(self) -> None:
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        worker_root = Path(repo_path).parent / "the-workers-disk"
+        worked_in: list[Path] = []
+
+        def develop(config):
+            worked_in.append(Path(config.working_dir))
+            return self._native_developer_success(config)
+
+        def review(config):
+            worked_in.append(Path(config.working_dir))
+            return self._native_reviewer_approve(config)
+
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            project.settings["default_model"] = "claude-sonnet-4-6"
+            project.settings["steps_run_on"] = "worker"
+            store.save_project(project)
+            _, credential = _enrolled(store)
+            app = create_dashboard_app(str(db_path))
+            stop = threading.Event()
+            worker = Worker(
+                "https://testserver",
+                credential,
+                runners={"claude_code": ScriptedNativeRunner({1: develop, 2: review})},
+                checkouts=Checkouts(worker_root, _Through(app)),
+                call=_call_through(app),
+                poll_seconds=0.2,
+                flush_seconds=0.05,
+            )
+            thread = threading.Thread(target=worker.run, args=(stop,), daemon=True)
+            thread.start()
+            try:
+                result = ForemanOrchestrator(
+                    store,
+                    roles=self.roles,
+                    workflows=self.workflows,
+                    agent_runners={"claude_code": ScriptedNativeRunner({})},
+                    runner_sleep=lambda _seconds: None,
+                ).run_project(project.id)
+            finally:
+                stop.set()
+                thread.join(timeout=15)
+
+            self.assertEqual(result.stop_reason, "sprint_resolved")
+            self.assertEqual(store.get_task(task.id).status, "done")
+        # Every step ran on the worker's own disk, never in the server's checkouts.
+        self.assertEqual(len(worked_in), 2)
+        for path in worked_in:
+            self.assertIn(worker_root, path.parents)
+        # What the developer committed there was merged here.
+        merged = run_git(repo_path, "show", f"{project.default_branch}:feature.txt").stdout
+        self.assertEqual(merged, "implemented")

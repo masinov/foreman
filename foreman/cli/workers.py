@@ -28,7 +28,8 @@ from ..worker import (
     remove_worker_state,
     write_worker_state,
 )
-from ..worker.state import worker_state_path
+from ..worker.checkouts import Checkouts, ServerTransport
+from ..worker.state import worker_data_dir, worker_state_path
 from .acting import acting_name
 from .common import (
     DB_OPTION_NOTE,
@@ -140,6 +141,7 @@ def handle_worker_enrol(args: argparse.Namespace) -> int:
             credential=str(answer["credential"]),
             name=str(answer.get("name") or ""),
             worker_id=str(answer.get("worker_id") or ""),
+            shared_disk=bool(args.shared_disk),
         )
     )
     print_lines(
@@ -147,6 +149,9 @@ def handle_worker_enrol(args: argparse.Namespace) -> int:
         f"Worker: {answer.get('name')} on {socket.gethostname()}",
         f"Server: {server}",
         f"Kept in: {path}",
+        "Checkouts: the server's own (this machine is the server's)"
+        if args.shared_disk
+        else f"Checkouts: its own, in {worker_data_dir()}",
         "Start it: `foreman worker run`",
     )
     return 0
@@ -165,7 +170,12 @@ def handle_worker_run(args: argparse.Namespace) -> int:
     install_shutdown_handlers()
     print_lines(f"Worker {state.name} is waiting for steps from {state.server}. Ctrl-C stops it.")
     try:
-        Worker(state.server, state.credential).run(once=args.once)
+        checkouts = (
+            None
+            if state.shared_disk
+            else Checkouts(worker_data_dir(), ServerTransport(state.server))
+        )
+        Worker(state.server, state.credential, checkouts=checkouts).run(once=args.once)
     except WorkerStopped as exc:
         print(f"foreman: {exc}", file=sys.stderr)
         return 1
@@ -226,6 +236,12 @@ def register_worker(subparsers: argparse._SubParsersAction) -> None:
     )
     enrol.add_argument("--server", help="The server's address (http://127.0.0.1:8080 by default).")
     enrol.add_argument("--token", required=True, help="The token `foreman worker add` printed.")
+    enrol.add_argument(
+        "--shared-disk",
+        action="store_true",
+        help="This machine is the server's own: work in the server's checkouts. Without it "
+        "the worker keeps its own clones and checkouts, and commits travel as git bundles.",
+    )
     set_handler(enrol, handle_worker_enrol, "worker enrol")
 
     run = commands.add_parser("run", help="On the worker's machine: take steps and run them.")

@@ -13,8 +13,9 @@ silence.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import datetime, timezone
+from typing import Any
 from uuid import uuid4
 
 from ..domain.gateway import without_model_keys
@@ -42,6 +43,7 @@ class WorkerStepRunner:
         project_id: str,
         task_id: str,
         labels: Sequence[str] = (),
+        repository: Mapping[str, Any] | None = None,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] | None = None,
@@ -52,6 +54,9 @@ class WorkerStepRunner:
         self.project_id = project_id
         self.task_id = task_id
         self.labels = list(labels)
+        #: The commit the step works on, for a worker with a disk of its own
+        #: (``repo.transport.repository_of``; ADR-0047 section 6).
+        self.repository = dict(repository) if repository is not None else None
         self._sleep = sleep
         self._monotonic = monotonic
         self._now = now or (lambda: datetime.now(timezone.utc))
@@ -65,7 +70,7 @@ class WorkerStepRunner:
                 project_id=self.project_id,
                 task_id=self.task_id,
                 backend=config.backend,
-                config=_for_a_worker(config),
+                config=_for_a_worker(config, self.repository),
                 labels=self.labels,
                 # A task stays on its worker: its session and its worktree
                 # are there.
@@ -152,16 +157,23 @@ class WorkerStepRunner:
         return worker.name if worker is not None else None
 
 
-def _for_a_worker(config: AgentRunConfig) -> dict[str, object]:
+def _for_a_worker(
+    config: AgentRunConfig, repository: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """What a worker is sent: the step as the harness takes it, with no model key.
 
     A role's ``[agent.env]`` may name the server's key for a model. It stays
     here (ADR-0047 section 7): the worker's harness reaches the model through
     the server's gateway, or with the machine's own sign-in.
+
+    ``repository`` goes with it: what a worker with a disk of its own needs
+    to work on the same commit (section 6).
     """
 
     data = wire.config_to_wire(config)
     data["env"] = without_model_keys(data["env"])
+    if repository is not None:
+        data["repository"] = dict(repository)
     return data
 
 
