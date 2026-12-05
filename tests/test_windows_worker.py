@@ -355,6 +355,14 @@ def test_a_project_can_keep_its_sandboxed_steps_on_the_server() -> None:
     with pytest.raises(SettingsError, match="sandboxed_steps_run_on"):
         ProjectSettings.from_raw({"sandboxed_steps_run_on": "elsewhere"})
 
+    from foreman.engine.agent_step import goes_to_a_worker
+
+    assert goes_to_a_worker(kept, sandboxed=False) is True
+    assert goes_to_a_worker(kept, sandboxed=True) is False
+    everything = ProjectSettings.from_raw({"steps_run_on": "worker"})
+    assert goes_to_a_worker(everything, sandboxed=True) is True
+    assert goes_to_a_worker(ProjectSettings.from_raw({}), sandboxed=False) is False
+
 
 # --- What the machine needs -------------------------------------------------------------
 

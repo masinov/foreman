@@ -232,6 +232,30 @@ has not been asked to rule on them):
   checkpoint) depends on the application and its licence, and is settled when
   the first such worker is built (§9).
 
+Found building the worker for Windows (FOR-205, 2026-12-05;
+`docs/guide/workers.md`; Claude's, the owner has not ruled on them):
+
+- **A step's processes are a Windows job object,** where POSIX has a process
+  group. The harness is created suspended, put in a job that ends when its
+  last handle closes, and then let run: stopping a step ends everything it
+  started, and so does the worker's own death. Putting a running child in
+  the job loses what it started first (a launcher starts its program within
+  milliseconds; seen in CI).
+- **A sandboxed step does not run on a Windows worker.** The sandbox Foreman
+  uses is Claude Code's on Linux; "the machine is the boundary" above is not
+  taken as leave to run a step that must be sandboxed without one. The
+  host-level setting `sandboxed_steps_run_on` (`worker`, the default, or
+  `engine`) lets a project keep those steps on the server, which has the
+  branch and a sandbox.
+- **The worker's clone is the server's bytes:** `core.autocrlf=false`, so a
+  commit made on Windows changes no line end the agent did not change.
+- **Only the worker runs on Windows.** The server's own code (its Postgres
+  container's lock, the engine's process handling for tests) stays POSIX.
+- **CI runs the worker's system tests on Windows** (`windows-worker` in
+  `.github/workflows/ci.yml`): real children and their children stopped and
+  orphaned, a stand-in harness started as npm installs Claude Code, the shell
+  prefix under Git Bash, a checkout made and its commits returned.
+
 ### 6. Repositories: only the server talks to the forge
 
 - **Workers fetch from the server and send to the server.** The server keeps

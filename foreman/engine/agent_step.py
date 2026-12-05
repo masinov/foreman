@@ -548,11 +548,7 @@ class AgentStepRunner:
                 f"No native runner is configured for backend {role.agent.backend!r}."
             )
         settings = resolve_project_settings(project)
-        if settings.steps_run_on == "worker" and not (
-            # A project whose workers have no sandbox keeps its sandboxed
-            # steps here, where there is one (ADR-0047 section 5).
-            sandbox is not None and settings.sandboxed_steps_run_on == "engine"
-        ):
+        if goes_to_a_worker(settings, sandboxed=sandbox is not None):
             # The step is sent to a worker, which starts the harness where it
             # runs (ADR-0047 section 4); the events come back the same way.
             step_dir = working_dir or task_working_dir(project, task)
@@ -743,6 +739,18 @@ class AgentStepRunner:
             sandbox=_with_test_postgres(sandbox),
             fallback_prompt=fallback_prompt,
         )
+
+
+def goes_to_a_worker(settings: Any, *, sandboxed: bool) -> bool:
+    """Whether a step of a project with these settings is sent to a worker.
+
+    A project whose workers have no sandbox (Windows) keeps its sandboxed
+    steps on the server, where there is one (ADR-0047 section 5).
+    """
+
+    if settings.steps_run_on != "worker":
+        return False
+    return not (sandboxed and settings.sandboxed_steps_run_on == "engine")
 
 
 def _repository_for_a_worker(

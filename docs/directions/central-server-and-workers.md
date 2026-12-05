@@ -148,3 +148,10 @@ owner (2026-12-05):
 
 `foreman db setup`, the command that sets a server up, now ends with the same
 check and install (FOR-204).
+
+The worker ran in WSL on the owner's computer against a demo project: develop
+and review on the worker, tests on the server. The owner (2026-12-05):
+
+> Go on with the Windows worker
+
+It is FOR-205 (`docs/guide/workers.md`, "A worker on Windows").

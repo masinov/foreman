@@ -9,8 +9,9 @@ what the harness does.
 **What works today, and what does not.** A project can send its agents'
 steps to a worker on another machine: the repository travels as git bundles
 (FOR-202) and the model's key stays on the server (FOR-201). It has run on
-Linux. A worker on Windows is the next step of ADR-0047's build order and has
-not been run yet. What a worker does not do yet is listed at the end.
+Linux (WSL included, 2026-12-05). On Windows the worker's own parts are tested
+in CI on a Windows machine (FOR-205); a whole step with Claude Code on Windows
+has not been run yet. What a worker does not do yet is listed at the end.
 
 ## Setting one up
 
@@ -62,9 +63,45 @@ machine.
 | `foreman worker setup [--check] [--yes]` | worker | installs the programs a worker needs |
 | `foreman worker forget` | worker | removes the credential from this machine |
 
+## A worker on Windows
+
+The same two commands, in PowerShell or `cmd`, from a checkout with its own
+virtual environment:
+
+    python -m venv venv
+    venv\Scripts\pip install -e .
+    venv\Scripts\foreman worker enrol --server <the server's address> --token <the token>
+    venv\Scripts\foreman worker run
+
+The machine needs Python 3.12 or newer, Git for Windows (`foreman worker
+setup` installs it with `winget`) and Claude Code, which runs its commands in
+Git Bash. What is different there:
+
+- **The harness and everything it starts are in a Windows job object.**
+  Stopping a step ends all of it, and it all ends if the worker dies or its
+  window is closed. The harness is created suspended, put in the job, then
+  let run, so nothing it starts is outside the job
+  (`foreman/runner/process_windows.py`).
+- **Claude Code is found as `claude.exe` or as npm's `claude.cmd`.**
+- **The worker's clone keeps the server's line ends** (`core.autocrlf=false`)
+  and allows long paths (`core.longpaths=true`), whatever the machine's git
+  is set to.
+- **There is no sandbox.** Foreman's sandbox is Claude Code's on Linux
+  (bubblewrap). A step that must be sandboxed (a review) fails on a Windows
+  worker before any agent runs. Keep such steps on the server:
+
+      foreman config <project> --set sandboxed_steps_run_on=engine
+
+  The server then runs the project's sandboxed steps itself, on its own copy
+  of the branch, and sends the others to the worker.
+- **The worker's files** are in `%USERPROFILE%\.config\foreman\` and
+  `%USERPROFILE%\.local\share\foreman\worker\`.
+
+The server itself runs on Linux only.
+
 ## Sending a project's steps to a worker
 
-Two host-level settings, set at the server's terminal:
+Host-level settings, set at the server's terminal:
 
     foreman config <project> --set steps_run_on=worker
     foreman config <project> --set worker_labels=windows,cad
@@ -73,6 +110,9 @@ Two host-level settings, set at the server's terminal:
   itself) or `worker`.
 - **`worker_labels`** are the labels a worker must have to take this
   project's steps. Empty: any worker that serves the project.
+- **`sandboxed_steps_run_on`** is `worker` (the default: a sandboxed step
+  goes where the others go) or `engine` (the server runs it), for a project
+  whose workers have no sandbox.
 
 With `steps_run_on=worker` and no worker running, a step waits. The task's
 activity says so after 15 seconds, and a person's Stop still ends it.
@@ -203,7 +243,10 @@ worker protocol's own connection, under the step's credential.
 
 ## What is not built yet
 
-- **A worker on Windows has not been run.**
+- **A whole step on Windows has not been run** with Claude Code itself; the
+  shell prefix Foreman gives it (`CLAUDE_CODE_SHELL_PREFIX`) is tested under
+  Git Bash, not under Claude Code on Windows. Codex on Windows is untried.
+- **A sandboxed step cannot run on a Windows worker** (above).
 - **A project's `worktree_setup_command` and `worktree_link_paths` do not
   run on a worker:** its checkout is the repository's files and nothing else.
 - **A step's test database is on the server.** A project whose agents test
