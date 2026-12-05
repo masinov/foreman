@@ -710,7 +710,7 @@ foreman logout
 foreman worker add <name> [--label L]... [--project P]...  # on the server: print the worker's one-time token
 foreman worker list
 foreman worker revoke <name>
-foreman worker enrol --server URL --token TOKEN            # on the worker's machine
+foreman worker enrol --server URL --token TOKEN [--shared-disk]  # on the worker's machine
 foreman worker run [--once]                                # on the worker's machine: take steps and run them
 foreman worker forget
 foreman gateway status                                     # on the server: which model keys it holds
@@ -720,8 +720,10 @@ foreman gateway usage [<project>]                          # tokens the gateway 
 ```
 
 A worker runs agents' steps for the server on its own machine
-(`docs/guide/workers.md`). Today it must still see the server's disk, so it
-runs on the server's machine. With a model key kept on the server
+(`docs/guide/workers.md`). It keeps its own clones and checkouts: the
+repository travels to it and back as git bundles, and only the server talks
+to the forge. A worker on the server's own machine can be enrolled with
+`--shared-disk` to work in the server's checkouts. With a model key kept on the server
 (`foreman gateway set-key`), a worker's agent reaches its model through the
 server and the worker's machine holds no key.
 

@@ -8,10 +8,16 @@ exception: it is an administrator's list of them.
 
 from __future__ import annotations
 
+import os
+import tempfile
 import time
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import FileResponse, Response
+from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 
 from ...domain.gateway import configured_providers
 from ...domain.workers import POLL_SECONDS, STEP_LEASE_SECONDS, STEP_RENEW_SECONDS, Worker, WorkerStep
@@ -21,7 +27,17 @@ from ...services import workers as worker_reads
 from ...services.errors import InvalidRequestError, UnauthenticatedError
 from ...store import ForemanStore
 from ..context import ACTING_PERSON, ApiContext, open_store, presented_token
-from ..schemas import WorkerEnrol, WorkerEvents, WorkerFinish, WorkerPoll, WorkerRenew, body_as
+from ...repo.git import GitError
+from ...repo.transport import MAX_BUNDLE_BYTES, MODE_BRANCH, apply_commits, write_bundle
+from ..schemas import (
+    WorkerEnrol,
+    WorkerEvents,
+    WorkerFinish,
+    WorkerPoll,
+    WorkerRenew,
+    WorkerRepository,
+    body_as,
+)
 
 #: How often a held poll looks for a step.
 _POLL_EVERY_SECONDS = 1.0
@@ -47,6 +63,22 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 "This step is not this worker's any more: it was cancelled, declared lost, or ended."
             )
         return step
+
+    def the_running_step(request: Request, step_id: str, fencing: int) -> WorkerStep:
+        """The step, when it is still this caller's to work on."""
+
+        with open_store(ctx.db_path) as store:
+            step = the_step(store, request, step_id)
+        if step.state != "running" or step.fencing != fencing:
+            raise workers.WorkerRefused(
+                "This step is not this worker's any more: it was cancelled, declared lost, or ended."
+            )
+        return step
+
+    def _temporary_bundle() -> Path:
+        descriptor, name = tempfile.mkstemp(prefix="foreman-bundle-", suffix=".bundle")
+        os.close(descriptor)
+        return Path(name)
 
     @router.get("/workers")
     def list_workers() -> dict[str, Any]:
@@ -138,6 +170,80 @@ def build_router(ctx: ApiContext) -> APIRouter:
             except MutationError as exc:
                 raise InvalidRequestError(str(exc), field="events") from exc
         return {"acknowledged": acknowledged, "cancel": False}
+
+    @router.post("/worker/steps/{step_id}/repository")
+    def repository(
+        step_id: str, request: Request, body: WorkerRepository = Depends(body_as(WorkerRepository))
+    ) -> Response:
+        """The commit the step works on, as a git bundle (ADR-0047 section 6).
+
+        The worker says which commits it holds, and the bundle leaves their
+        history out. No content when it already holds the step's commit.
+        """
+
+        step = the_running_step(request, step_id, body.fencing)
+        described = step.config.get("repository")
+        if not isinstance(described, dict) or not described.get("head"):
+            raise workers.WorkerRefused("This step works on no repository.")
+        bundle = _temporary_bundle()
+        try:
+            packed = write_bundle(
+                str(step.config.get("working_dir") or ""),
+                str(described["head"]),
+                bundle,
+                name=step.id,
+                have=[str(sha) for sha in body.have],
+            )
+        except GitError as exc:
+            bundle.unlink(missing_ok=True)
+            raise workers.WorkerRefused(str(exc)) from exc
+        if not packed:
+            bundle.unlink(missing_ok=True)
+            return Response(status_code=204)
+        return FileResponse(
+            bundle,
+            media_type="application/octet-stream",
+            background=BackgroundTask(bundle.unlink, missing_ok=True),
+        )
+
+    @router.post("/worker/steps/{step_id}/commits")
+    async def commits(step_id: str, request: Request, fencing: int = 0) -> dict[str, Any]:
+        """Take a worker's commits, as a git bundle, onto the task's branch.
+
+        Only a step that works on its task's own branch sends any, and only
+        commits that continue the branch from where the server has it are
+        taken (``repo.transport.apply_commits``). The forge hears of them
+        from the server alone.
+        """
+
+        step = await run_in_threadpool(the_running_step, request, step_id, fencing)
+        described = step.config.get("repository")
+        if not isinstance(described, dict) or described.get("mode") != MODE_BRANCH:
+            raise workers.WorkerRefused(
+                "This step works on a copy of its commit: nothing it commits is taken."
+            )
+        bundle = _temporary_bundle()
+        try:
+            size = 0
+            with bundle.open("wb") as handle:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_BUNDLE_BYTES:
+                        raise workers.WorkerRefused("The bundle is too large.")
+                    handle.write(chunk)
+            try:
+                applied = await run_in_threadpool(
+                    apply_commits,
+                    str(step.config.get("working_dir") or ""),
+                    str(described.get("branch") or ""),
+                    bundle,
+                    name=step.id,
+                )
+            except GitError as exc:
+                raise workers.WorkerRefused(str(exc)) from exc
+        finally:
+            bundle.unlink(missing_ok=True)
+        return {"applied": applied.moved, "before": applied.before, "after": applied.after}
 
     @router.post("/worker/steps/{step_id}/finish")
     def finish(

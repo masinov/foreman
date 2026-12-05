@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import shutil
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 from ..domain.errors import ForemanError
@@ -51,9 +55,17 @@ def call_server(
     request = urllib.request.Request(  # noqa: S310 - the address is the operator's own server
         f"{server}{_API}{path}", data=data, headers=headers, method=method
     )
+    with _answered(server, request, timeout) as response:
+        return json.loads(response.read().decode("utf-8") or "{}")
+
+
+@contextmanager
+def _answered(server: str, request: urllib.request.Request, timeout: float) -> Iterator[Any]:
+    """The server's answer to one request, or ``ServerRefused``."""
+
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
-            return json.loads(response.read().decode("utf-8") or "{}")
+            yield response
     except urllib.error.HTTPError as exc:
         try:
             answer = json.loads(exc.read().decode("utf-8") or "{}")
@@ -66,3 +78,54 @@ def call_server(
         ) from exc
     except (urllib.error.URLError, OSError, ValueError) as exc:
         raise ServerRefused(f"The server at {server} could not be reached: {exc}") from exc
+
+
+def download(
+    server: str,
+    path: str,
+    body: dict[str, Any],
+    token: str,
+    dest: Path,
+    *,
+    timeout: float = 600.0,
+) -> bool:
+    """Ask for a file and write it to ``dest``. False when the server had nothing to send."""
+
+    request = urllib.request.Request(  # noqa: S310 - the address is the operator's own server
+        f"{server}{_API}{path}",
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "X-Foreman-Csrf": "1",
+            "Authorization": f"Bearer {token}",
+        },
+        method="POST",
+    )
+    with _answered(server, request, timeout) as response:
+        if response.status == 204:
+            return False
+        with dest.open("wb") as handle:
+            shutil.copyfileobj(response, handle)
+    return True
+
+
+def upload(
+    server: str, path: str, source: Path, token: str, *, timeout: float = 600.0
+) -> dict[str, Any]:
+    """Send a file as the body of one request; the server's JSON answer."""
+
+    with source.open("rb") as handle:
+        request = urllib.request.Request(  # noqa: S310 - the address is the operator's own server
+            f"{server}{_API}{path}",
+            data=handle,
+            headers={
+                "Content-Type": "application/octet-stream",
+                "Content-Length": str(source.stat().st_size),
+                "Accept": "application/json",
+                "X-Foreman-Csrf": "1",
+                "Authorization": f"Bearer {token}",
+            },
+            method="POST",
+        )
+        with _answered(server, request, timeout) as response:
+            return json.loads(response.read().decode("utf-8") or "{}")

@@ -27,6 +27,7 @@ from ..domain.gateway import (
 from ..domain.workers import MAX_EVENTS_PER_BATCH, POLL_SECONDS, STEP_RENEW_SECONDS
 from ..runner import AgentEvent, AgentRunConfig, AgentRunner, ClaudeCodeRunner, CodexRunner
 from ..runner import wire
+from .checkouts import CheckoutError, Checkouts, StepKey
 from .http import ServerRefused, call_server
 
 logger = logging.getLogger("foreman.worker")
@@ -180,6 +181,7 @@ class Worker:
         credential: str,
         *,
         runners: Mapping[str, AgentRunner] | None = None,
+        checkouts: Checkouts | None = None,
         call: Call = call_server,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
@@ -193,6 +195,9 @@ class Worker:
             if runners is not None
             else {"claude_code": ClaudeCodeRunner(), "codex": CodexRunner()}
         )
+        #: This worker's own clones and checkouts (ADR-0047 section 6). Without
+        #: them it works in the server's checkouts, on the server's machine.
+        self.checkouts = checkouts
         self._call = call
         self._sleep = sleep
         self._monotonic = monotonic
@@ -258,11 +263,40 @@ class Worker:
         )
         channel.start()
         logger.info("Running step %s (task %s).", step_id, acquired.get("task_id"))
-        result = self._run_harness(
-            acquired.get("config") or {}, channel, acquired.get("gateway") or {}
-        )
+        config_data = acquired.get("config") or {}
+        checkout = None
+        result: dict[str, Any] | None = None
+        repository = config_data.get("repository")
+        if self.checkouts is not None and isinstance(repository, dict):
+            try:
+                checkout = self.checkouts.open(
+                    step=StepKey(step_id, str(acquired["step_token"]), int(acquired["fencing"])),
+                    project_id=str(acquired.get("project_id") or ""),
+                    task_id=str(acquired.get("task_id") or ""),
+                    repository=repository,
+                )
+            except CheckoutError as exc:
+                from ..runner import PreflightError
+
+                result = wire.failure_to_wire(PreflightError(str(exc)))
+        if result is None:
+            result = self._run_harness(
+                config_data, channel, acquired.get("gateway") or {}, checkout
+            )
         if channel.cancel.is_set():
             result = wire.cancelled()
+        if checkout is not None:
+            try:
+                if not channel.interrupted:
+                    # Also after a failure: what the agent committed before
+                    # it is the task's work, as it is on the server's disk.
+                    checkout.send_commits()
+            except CheckoutError as exc:
+                logger.error("%s", exc)
+                if result.get("outcome") == wire.COMPLETED:
+                    result = wire.failure_to_wire(RuntimeError(str(exc)))
+            finally:
+                checkout.close()
         channel.finish(result, sleep=self._sleep)
         logger.info("Step %s ended: %s.", step_id, "lost" if channel.lost.is_set() else result["outcome"])
         return True
@@ -295,9 +329,12 @@ class Worker:
         config_data: dict[str, Any],
         channel: _StepChannel,
         gateway: Mapping[str, Any] | None = None,
+        checkout: Any = None,
     ) -> dict[str, Any]:
         try:
             config = self.through_gateway(wire.config_from_wire(config_data), gateway or {})
+            if checkout is not None:
+                config = checkout.configure(config)
         except (KeyError, TypeError, ValueError) as exc:
             return wire.failure_to_wire(RuntimeError(f"The worker could not read the step: {exc}"))
         runner = self.runners.get(config.backend)

@@ -6,13 +6,11 @@ the server. The worker connects out to the server over HTTP, takes a step,
 starts the harness (Claude Code or Codex) on its own machine, and sends back
 what the harness does.
 
-**What works today, and what does not.** The protocol is built and a project
-can send its agents' steps through it. The worker still has to see the
-server's disk: the step names the task's worktree by its path on the server,
-and nothing yet carries the repository to another machine. So today a worker
-runs on the server's own machine. A worker on another machine (Linux, then
-Windows) needs the next step of ADR-0047's build order: the repository sent
-as a bundle and model keys kept on the server.
+**What works today, and what does not.** A project can send its agents'
+steps to a worker on another machine: the repository travels as git bundles
+(FOR-202) and the model's key stays on the server (FOR-201). It has run on
+Linux. A worker on Windows is the next step of ADR-0047's build order and has
+not been run yet. What a worker does not do yet is listed at the end.
 
 ## Setting one up
 
@@ -31,7 +29,13 @@ On the worker's machine:
 
 `enrol` exchanges the token for the worker's own credential and keeps it in
 `~/.config/foreman/worker.toml` (or `$XDG_CONFIG_HOME/foreman/`), readable by
-that user alone. `run` waits for steps until it is stopped; `run --once` runs
+that user alone. The machine needs `git`, the harness (Claude Code), and
+this package; it needs no database and no forge credential.
+
+A worker keeps its own clones and checkouts, in
+`~/.local/share/foreman/worker/` (or `$XDG_DATA_HOME/foreman/worker/`). A
+worker on the server's own machine can work in the server's checkouts
+instead: enrol it with `--shared-disk`. `run` waits for steps until it is stopped; `run --once` runs
 one step and ends. `foreman worker forget` removes the credential from the
 machine.
 
@@ -40,7 +44,7 @@ machine.
 | `foreman worker add <name>` | server | makes the worker, prints its one-time token |
 | `foreman worker list [--json]` | server | the workers, their labels and when each was last seen |
 | `foreman worker revoke <name>` | server | ends it: no more steps, and the step it runs is lost |
-| `foreman worker enrol --server URL --token T` | worker | exchanges the token for the credential |
+| `foreman worker enrol --server URL --token T [--shared-disk]` | worker | exchanges the token for the credential |
 | `foreman worker run [--once]` | worker | takes steps and runs them |
 | `foreman worker forget` | worker | removes the credential from this machine |
 
@@ -143,9 +147,59 @@ An agent on a worker reaches its model through the server (ADR-0047 section
 - **Codex is not relayed yet.** A Codex step on a worker uses the machine's
   own sign-in.
 
+## The repository travels as git bundles
+
+Only the server talks to the forge (ADR-0047 section 6, FOR-202). A worker
+holds no forge credential and runs no git server: what it needs comes from
+the server, and what it commits goes to the server, as git bundles over the
+worker protocol's own connection, under the step's credential.
+
+- **The step names its commit.** With the step the server sends the commit
+  it works on, the task's branch when its commits come back, the git identity
+  commits are made with, and the context files the engine wrote into the
+  checkout (`.foreman/`), which are not committed.
+- **The worker fetches what it lacks.** It keeps one clone for each project
+  (`repos/<project>.git`). It tells the server which commits it holds and
+  gets a bundle of the rest: the whole history the first time, the new
+  commits after.
+- **A step on the task's branch** works in a checkout that stays between the
+  task's steps (`work/<project>/<task>`), as the agent's session does. When
+  the step ends, also when it failed, the worker sends the commits made on
+  the branch. Uncommitted work stays in that checkout for the task's next
+  step.
+- **The server takes only commits that continue the branch** from where it
+  has it, from the step that holds the branch, every object checked as it is
+  read. It moves the task's own checkout forward to them, so the tests, the
+  checks of what a step may touch, the merge and the push work on the
+  server as they always did. A rewritten history is refused.
+- **Commits the server did not take** (the step was stopped, the connection
+  failed) stay on the worker and go with the task's next step. A completed
+  step whose commits were not taken fails, and the server decides to run it
+  again.
+- **A sandboxed review, and a step outside the task's checkout,** work on a
+  copy of the commit (`copies/<project>/<task>`), made for the step and
+  removed with it. Nothing comes back from it, and the server refuses commits
+  from such a step. The sandbox's policy is drawn around the worker's own
+  paths: the step reads its copy and nothing else of that user's home.
+- **When the server's branch moved** between two steps, the worker's checkout
+  is moved forward to it. If the worker has commits on another history than
+  the server's, the server's is taken and the worker's is kept under
+  `refs/foreman/kept/`; with uncommitted changes as well, the step fails and
+  says so.
+
 ## What is not built yet
 
-- **The repository does not travel:** the worker needs the server's disk.
+- **A worker on Windows has not been run.**
+- **A project's `worktree_setup_command` and `worktree_link_paths` do not
+  run on a worker:** its checkout is the repository's files and nothing else.
+- **A step's test database is on the server.** A project whose agents test
+  against the Postgres Foreman starts for a step cannot reach it from
+  another machine.
+- **A task's checkout on the worker is not removed** when the task ends.
+- **The server does not scan a bundle for secrets,** and blobs are not
+  fetched on demand: a worker's clone holds the whole history.
+- **Uncommitted work on the server's checkout does not travel** to a worker
+  (a task moved to a worker mid-step), and a worker's does not travel back.
 - **Only agents' steps go to a worker.** Tests, builds and the merge run on
   the server.
 - **A worker's events are held in memory,** not on disk: a worker that is

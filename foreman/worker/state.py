@@ -28,10 +28,21 @@ class WorkerState:
     credential: str
     name: str = ""
     worker_id: str = ""
+    #: The worker runs on the server's own machine and works in the server's
+    #: checkouts. Without it the worker keeps its own (ADR-0047 section 6).
+    shared_disk: bool = False
 
 
 def worker_state_path() -> Path:
     return config_dir() / WORKER_FILENAME
+
+
+def worker_data_dir() -> Path:
+    """Where a worker keeps its clones and checkouts: ``$XDG_DATA_HOME/foreman/worker``,
+    else ``~/.local/share/foreman/worker``."""
+
+    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base) / "foreman" / "worker"
 
 
 def read_worker_state(path: Path | None = None) -> WorkerState | None:
@@ -58,6 +69,7 @@ def read_worker_state(path: Path | None = None) -> WorkerState | None:
         credential=credential,
         name=str(data.get("name", "")),
         worker_id=str(data.get("worker_id", "")),
+        shared_disk=bool(data.get("shared_disk", False)),
     )
 
 
@@ -70,6 +82,7 @@ def write_worker_state(state: WorkerState, *, path: Path | None = None) -> Path:
     document["server"] = state.server
     document["name"] = state.name
     document["worker_id"] = state.worker_id
+    document["shared_disk"] = state.shared_disk
     document["credential"] = state.credential
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = path.with_name(f".{path.name}.{os.getpid()}")

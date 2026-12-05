@@ -121,3 +121,11 @@ The owner:
 and, after the explanation:
 
 > Build the gateway.
+
+The gateway is FOR-201. Claude named the repository's transport as the next
+task (ADR-0047 section 6), and the owner (2026-12-05):
+
+> Go with the next task.
+
+It is FOR-202 (`docs/guide/workers.md`, "The repository travels as git
+bundles").

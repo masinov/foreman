@@ -34,6 +34,9 @@ from ..runner.base import AgentRunner as NativeAgentRunner
 from ..runner.env import passthrough_env, resolve_env
 from ..runner.process import EngineShutdown
 from ..runner.worker_steps import WorkerStepRunner
+from ..repo.git import GitError
+from ..repo.scaffold import DEFAULT_CONTEXT_DIR
+from ..repo.transport import context_files, repository_of
 from ..repo.worktrees import WorktreeError, WorktreeManager
 from .branch_sync import task_working_dir
 from .coerce import coerce_float_value, coerce_int_value, optional_string
@@ -548,11 +551,15 @@ class AgentStepRunner:
         if settings.steps_run_on == "worker":
             # The step is sent to a worker, which starts the harness where it
             # runs (ADR-0047 section 4); the events come back the same way.
+            step_dir = working_dir or task_working_dir(project, task)
             runner = WorkerStepRunner(
                 self.records.store,
                 project_id=project.id,
                 task_id=task.id,
                 labels=settings.worker_labels,
+                repository=_repository_for_a_worker(
+                    project, task, step_dir, sandboxed=sandbox is not None
+                ),
                 now=self.utc_now,
             )
 
@@ -732,6 +739,36 @@ class AgentStepRunner:
             sandbox=_with_test_postgres(sandbox),
             fallback_prompt=fallback_prompt,
         )
+
+
+def _repository_for_a_worker(
+    project: Project, task: Task, step_dir: Path, *, sandboxed: bool
+) -> dict[str, Any] | None:
+    """The commit a step works on, for a worker with a disk of its own (ADR-0047 section 6).
+
+    Only a step in the task's own checkout adds to its branch: a sandboxed
+    review, or a step in the project's checkout, works on a copy and sends
+    nothing back. The context files the engine wrote into the checkout are
+    not committed, so they go beside it.
+    """
+
+    accepts_commits = bool(
+        not sandboxed
+        and task.branch_name
+        and task.worktree_path
+        and Path(task.worktree_path) == step_dir
+    )
+    try:
+        repository = repository_of(step_dir, accepts_commits=accepts_commits)
+    except GitError:
+        return None
+    if repository is None:
+        return None
+    context_dir = resolve_project_settings(project).context_dir.strip() or DEFAULT_CONTEXT_DIR
+    if not Path(context_dir).expanduser().is_absolute():
+        repository["context_dir"] = Path(context_dir).as_posix()
+        repository["context_files"] = context_files(step_dir / context_dir)
+    return repository
 
 
 def _test_postgres_env() -> dict[str, str]:
