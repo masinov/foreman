@@ -11,9 +11,10 @@ acknowledged number.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -27,6 +28,7 @@ from ..domain.gateway import (
 from ..domain.workers import MAX_EVENTS_PER_BATCH, POLL_SECONDS, STEP_RENEW_SECONDS
 from ..runner import AgentEvent, AgentRunConfig, AgentRunner, ClaudeCodeRunner, CodexRunner
 from ..runner import wire
+from ..runner.command import COMMAND_BACKEND, CommandRunner
 from .checkouts import CheckoutError, Checkouts, StepKey
 from .http import ServerRefused, call_server
 
@@ -182,6 +184,7 @@ class Worker:
         *,
         runners: Mapping[str, AgentRunner] | None = None,
         checkouts: Checkouts | None = None,
+        pass_env: Sequence[str] = (),
         call: Call = call_server,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
@@ -193,11 +196,20 @@ class Worker:
         self.runners: dict[str, AgentRunner] = (
             dict(runners)
             if runners is not None
-            else {"claude_code": ClaudeCodeRunner(), "codex": CodexRunner()}
+            else {
+                "claude_code": ClaudeCodeRunner(),
+                "codex": CodexRunner(),
+                COMMAND_BACKEND: CommandRunner(),
+            }
         )
         #: This worker's own clones and checkouts (ADR-0047 section 6). Without
         #: them it works in the server's checkouts, on the server's machine.
         self.checkouts = checkouts
+        #: Variables of this machine its owner gives to every step's harness
+        #: (`foreman worker pass-env`): where a program is installed, a
+        #: licence server. The short list a harness is started with
+        #: (``runner.env``) leaves them out otherwise.
+        self.pass_env = tuple(pass_env)
         self._call = call
         self._sleep = sleep
         self._monotonic = monotonic
@@ -324,6 +336,15 @@ class Worker:
             withheld_host_env=WITHHELD_HOST_PREFIXES.get(provider.name, ()),
         )
 
+    def with_machine_env(
+        self, config: AgentRunConfig, host: Mapping[str, str] | None = None
+    ) -> AgentRunConfig:
+        """The step with this machine's passed variables; what the server set wins."""
+
+        source = os.environ if host is None else host
+        passed = {name: source[name] for name in self.pass_env if name in source}
+        return replace(config, env={**passed, **config.env}) if passed else config
+
     def _run_harness(
         self,
         config_data: dict[str, Any],
@@ -333,6 +354,7 @@ class Worker:
     ) -> dict[str, Any]:
         try:
             config = self.through_gateway(wire.config_from_wire(config_data), gateway or {})
+            config = self.with_machine_env(config)
             if checkout is not None:
                 config = checkout.configure(config)
         except (KeyError, TypeError, ValueError) as exc:

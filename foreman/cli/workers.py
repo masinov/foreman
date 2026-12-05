@@ -10,9 +10,13 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import socket
 import sys
 
+from dataclasses import replace
+
+from ..domain.childenv import refuses_database_variable
 from ..api.runtime import DEFAULT_DASHBOARD_HOST, DEFAULT_DASHBOARD_PORT
 from ..mutations import MutationError, workers
 from ..runner import install_shutdown_handlers, EngineShutdown
@@ -189,12 +193,44 @@ def handle_worker_run(args: argparse.Namespace) -> int:
             if state.shared_disk
             else Checkouts(worker_data_dir(), ServerTransport(state.server))
         )
-        Worker(state.server, state.credential, checkouts=checkouts).run(once=args.once)
+        Worker(
+            state.server, state.credential, checkouts=checkouts, pass_env=state.pass_env
+        ).run(once=args.once)
     except WorkerStopped as exc:
         print(f"foreman: {exc}", file=sys.stderr)
         return 1
     except (EngineShutdown, KeyboardInterrupt):
         print_lines("Worker stopped.")
+    return 0
+
+
+def handle_worker_pass_env(args: argparse.Namespace) -> int:
+    state = read_worker_state()
+    if state is None:
+        print("foreman: this machine is not enrolled as a worker.", file=sys.stderr)
+        return 1
+    refused = [name for name in args.names if refuses_database_variable(name)]
+    if refused:
+        print(
+            f"foreman: {', '.join(refused)} holds a database's location and is never given to a step.",
+            file=sys.stderr,
+        )
+        return 1
+    names = [name for name in state.pass_env if name not in set(args.remove or [])]
+    names += [name for name in args.names if name not in names]
+    if tuple(names) != state.pass_env:
+        write_worker_state(replace(state, pass_env=tuple(names)))
+    print_lines(
+        "Variables of this machine given to every step:",
+        *(
+            f"- {name}" + ("" if name in os.environ else " (not set in this shell)")
+            for name in names
+        ),
+        *([] if names else ["- none"]),
+        "A running worker reads the list when it starts: restart `foreman worker run`."
+        if tuple(names) != state.pass_env
+        else "",
+    )
     return 0
 
 
@@ -276,6 +312,15 @@ def register_worker(subparsers: argparse._SubParsersAction) -> None:
     run = commands.add_parser("run", help="On the worker's machine: take steps and run them.")
     run.add_argument("--once", action="store_true", help="Run one step, then stop.")
     set_handler(run, handle_worker_run, "worker run")
+
+    pass_env = commands.add_parser(
+        "pass-env",
+        help="On the worker's machine: name variables of this machine that every step's "
+        "harness is started with (where a program is installed). Without a name, lists them.",
+    )
+    pass_env.add_argument("names", nargs="*", help="Variables to add, by name.")
+    pass_env.add_argument("--remove", action="append", help="A variable to stop passing; repeatable.")
+    set_handler(pass_env, handle_worker_pass_env, "worker pass-env")
 
     forget = commands.add_parser(
         "forget", help="On the worker's machine: remove its credential from this machine."

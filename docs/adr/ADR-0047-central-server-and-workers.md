@@ -232,6 +232,21 @@ has not been asked to rule on them):
   checkpoint) depends on the application and its licence, and is settled when
   the first such worker is built (§9).
 
+Found building tests on a worker (FOR-206, 2026-12-05; Claude's, the owner
+has not ruled on them):
+
+- **A command is a step like a harness's.** The `command` backend travels the
+  same protocol (lease, fencing, events, cancel), so nothing new is trusted:
+  a worker already runs what the server's project tells an agent to run.
+- **Tests run in a copy of the commit,** not in the task's checkout on the
+  worker, so they see what the server holds and leave nothing behind. The
+  cost is a clean build each time.
+- **A worker that cannot run the tests blocks the task;** only a command that
+  ran and failed sends the developer back.
+- **What a worker's machine gives its agents is its owner's to say**
+  (`foreman worker pass-env`), not the server's: the names are kept on the
+  worker.
+
 Found building the worker for Windows (FOR-205, 2026-12-05;
 `docs/guide/workers.md`; Claude's, the owner has not ruled on them):
 

@@ -20,8 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.parsers import expat
 
-#: The variable that names the directory the test command writes reports into.
-REPORT_DIR_ENV = "FOREMAN_TEST_REPORT_DIR"
+from ...runner.command import REPORT_DIR_ENV  # noqa: F401 - the name the test step reads it by
 
 #: At most this many failed tests are named; the count says how many failed.
 MAX_FAILED_NAMED = 50

@@ -37,6 +37,7 @@ HOST_LEVEL_SETTINGS: frozenset[str] = frozenset(
         "agent_test_postgres",
         "steps_run_on",
         "sandboxed_steps_run_on",
+        "tests_run_on",
         "worker_labels",
     }
 )
@@ -128,6 +129,10 @@ class ProjectSettings:
     # ``worker``: on a worker too, or kept on the server (``engine``), for a
     # project whose workers have no sandbox (Windows). ADR-0047 section 5.
     sandboxed_steps_run_on: str = "worker"
+    # Where the test step's command runs: on the server, in the task's
+    # worktree, or on a worker, in a copy of the task's commit, for a project
+    # whose tests need what only the worker's machine has.
+    tests_run_on: str = "engine"
     worker_labels: tuple[str, ...] = ()
     active_run_recovery_timeout_minutes: int = 0
     context_dir: str = ""
@@ -263,6 +268,7 @@ class ProjectSettings:
             sandboxed_steps_run_on=_validate_steps_run_on(
                 raw.get("sandboxed_steps_run_on"), "sandboxed_steps_run_on", default="worker"
             ),
+            tests_run_on=_validate_steps_run_on(raw.get("tests_run_on"), "tests_run_on"),
             worker_labels=_validate_worker_labels(raw.get("worker_labels")),
             active_run_recovery_timeout_minutes=_validate_non_negative_int(
                 raw.get("active_run_recovery_timeout_minutes"), default=0

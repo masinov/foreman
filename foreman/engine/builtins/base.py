@@ -124,6 +124,8 @@ class BuiltinExecutorBase:
         if role_id == "_builtin:run_tests":
             return self._run_tests(
                 project=project,
+                task=task,
+                store=store,
                 working_dir=task_dir,
                 event_recorder=event_recorder,
                 interrupt_poll=interrupt_poll,

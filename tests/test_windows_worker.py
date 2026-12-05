@@ -364,6 +364,103 @@ def test_a_project_can_keep_its_sandboxed_steps_on_the_server() -> None:
     assert goes_to_a_worker(ProjectSettings.from_raw({}), sandboxed=False) is False
 
 
+# --- A command ---------------------------------------------------------------------------
+
+#: Stands in for a project's tests: says where it runs, writes a JUnit report, ends as told.
+_TESTS = """
+import os, pathlib, sys, time
+print("in " + os.getcwd())
+print("passed to it: " + os.environ.get("CAD_DIR", "nothing"))
+report = pathlib.Path(os.environ["FOREMAN_TEST_REPORT_DIR"]) / "unit" / "report.xml"
+report.parent.mkdir(parents=True, exist_ok=True)
+report.write_text('<testsuite tests="3" failures="1"><testcase name="a"/><testcase name="b"/>'
+                  '<testcase name="c"><failure message="no"/></testcase></testsuite>')
+sys.stderr.write("a warning\\n")
+if sys.argv[1] == "hang":
+    time.sleep(120)
+sys.exit(int(sys.argv[1]))
+"""
+
+
+def _run_command(tmp_path: Path, argument: str, *, timeout_seconds: int = 60, env=None):
+    from foreman.runner.command import CommandRunner
+
+    script = tmp_path / "tests.py"
+    script.write_text(_TESTS, encoding="utf-8")
+    config = AgentRunConfig(
+        backend="command",
+        model=None,
+        prompt=f'"{sys.executable}" "{script}" {argument}',
+        working_dir=tmp_path,
+        session_id=None,
+        permission_mode="",
+        env=dict(env or {}),
+        timeout_seconds=timeout_seconds,
+    )
+    return [event for event in CommandRunner(tick_seconds=0.2).run(config) if event.event_type != "agent.tick"]
+
+
+def test_a_command_runs_with_this_systems_shell_and_its_output_and_reports_come_back(tmp_path: Path) -> None:
+    events = _run_command(tmp_path, "3", env={"CAD_DIR": "C:/cad"})
+
+    assert events[0].event_type == "command.started"
+    said = [event.payload["text"] for event in events if event.event_type == "command.output"]
+    where = next(line for line in said if line.startswith("in "))
+    assert Path(where[3:]).resolve() == tmp_path.resolve()
+    assert "passed to it: C:/cad" in said
+    assert "a warning" in said
+    finished = events[-1]
+    assert finished.event_type == "command.finished"
+    assert (finished.payload["exit_code"], finished.payload["timed_out"]) == (3, False)
+    assert list(finished.payload["reports"]) == ["unit/report.xml"]
+    assert 'tests="3"' in finished.payload["reports"]["unit/report.xml"]
+
+
+def test_a_command_that_passes_its_time_is_killed_and_said_to_have_timed_out(tmp_path: Path) -> None:
+    started = time.monotonic()
+
+    events = _run_command(tmp_path, "hang", timeout_seconds=2)
+
+    assert time.monotonic() - started < 60
+    finished = events[-1].payload
+    assert (finished["exit_code"], finished["timed_out"]) == (None, True)
+    # What it wrote before it was killed still counts.
+    assert list(finished["reports"]) == ["unit/report.xml"]
+
+
+def test_reports_a_worker_sent_are_written_inside_their_directory_only(tmp_path: Path) -> None:
+    from foreman.runner.command import restore_reports
+
+    inside = tmp_path / "reports"
+    inside.mkdir()
+
+    restore_reports({"unit/a.xml": "<a/>", "../escaped.xml": "<b/>", "run.sh": "x"}, inside)
+
+    assert (inside / "unit" / "a.xml").read_text() == "<a/>"
+    assert not (tmp_path / "escaped.xml").exists()
+    assert not (inside / "run.sh").exists()
+
+
+def test_a_worker_gives_its_steps_the_machines_variables_its_owner_named(tmp_path: Path, monkeypatch) -> None:
+    from foreman.worker import Worker
+    from foreman.worker.state import WorkerState, read_worker_state, write_worker_state
+
+    worker = Worker("https://server", "fmw_x", pass_env=("CAD_DIR", "ABSENT", "SET_BY_SERVER"))
+    config = AgentRunConfig(
+        backend="claude_code", model=None, prompt="p", working_dir=tmp_path, session_id=None,
+        permission_mode="default", env={"SET_BY_SERVER": "server"},
+    )  # fmt: skip
+
+    given = worker.with_machine_env(
+        config, {"CAD_DIR": "C:/cad", "SET_BY_SERVER": "machine", "SECRET": "s"}
+    )
+
+    assert given.env == {"CAD_DIR": "C:/cad", "SET_BY_SERVER": "server"}
+    path = tmp_path / "worker.toml"
+    write_worker_state(WorkerState(server="s", credential="c", pass_env=("CAD_DIR",)), path=path)
+    assert read_worker_state(path).pass_env == ("CAD_DIR",)
+
+
 # --- What the machine needs -------------------------------------------------------------
 
 
