@@ -112,8 +112,22 @@ child = managed.ManagedProcess(proc, name="test")
 while not os.path.exists(sys.argv[2]):
     time.sleep(0.05)
 time.sleep(0.5)
+sys.stdout.write("job=%r pid=%d child=%d exe=%s\\n" % (child._job is not None, os.getpid(), proc.pid, sys.executable))
+sys.stdout.flush()
 os._exit(3)
 """
+
+
+def _processes() -> str:
+    """The Python processes of this machine, for a failure's message."""
+
+    if not WINDOWS:
+        return ""
+    listed = subprocess.run(
+        ["wmic", "process", "where", "name like '%python%'", "get", "ProcessId,ParentProcessId,ExecutablePath"],
+        capture_output=True, text=True, timeout=60,
+    )  # fmt: skip
+    return "\n".join(line.strip() for line in (listed.stdout + listed.stderr).splitlines() if line.strip())
 
 
 def test_a_worker_that_dies_takes_its_child_and_what_that_started_with_it(tmp_path: Path) -> None:
@@ -131,7 +145,7 @@ def test_a_worker_that_dies_takes_its_child_and_what_that_started_with_it(tmp_pa
     assert beats.exists()
     # The guard on Linux looks every two seconds; a job on Windows ends at once.
     time.sleep(4.0)
-    assert not _still_beating(beats)
+    assert not _still_beating(beats), worker.stdout + _processes()
 
 
 @pytest.mark.skipif(not WINDOWS, reason="a job object is Windows' own")
