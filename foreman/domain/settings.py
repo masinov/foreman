@@ -36,6 +36,7 @@ HOST_LEVEL_SETTINGS: frozenset[str] = frozenset(
         "sandbox_database_copy",
         "agent_test_postgres",
         "steps_run_on",
+        "sandboxed_steps_run_on",
         "worker_labels",
     }
 )
@@ -123,6 +124,10 @@ class ProjectSettings:
     # Where an agent's step runs (ADR-0047 section 4): started by the engine
     # itself, or sent to a worker that has every label in ``worker_labels``.
     steps_run_on: str = "engine"
+    # Where a step that must be sandboxed runs when ``steps_run_on`` is
+    # ``worker``: on a worker too, or kept on the server (``engine``), for a
+    # project whose workers have no sandbox (Windows). ADR-0047 section 5.
+    sandboxed_steps_run_on: str = "worker"
     worker_labels: tuple[str, ...] = ()
     active_run_recovery_timeout_minutes: int = 0
     context_dir: str = ""
@@ -255,6 +260,9 @@ class ProjectSettings:
             ),
             max_infra_retries=_validate_non_negative_int(raw.get("max_infra_retries"), default=3),
             steps_run_on=_validate_steps_run_on(raw.get("steps_run_on")),
+            sandboxed_steps_run_on=_validate_steps_run_on(
+                raw.get("sandboxed_steps_run_on"), "sandboxed_steps_run_on", default="worker"
+            ),
             worker_labels=_validate_worker_labels(raw.get("worker_labels")),
             active_run_recovery_timeout_minutes=_validate_non_negative_int(
                 raw.get("active_run_recovery_timeout_minutes"), default=0
@@ -554,11 +562,13 @@ def _validate_policy_rules(value: Any) -> dict[str, dict[str, str]]:
 STEPS_RUN_ON: tuple[str, ...] = ("engine", "worker")
 
 
-def _validate_steps_run_on(value: Any) -> str:
+def _validate_steps_run_on(
+    value: Any, name: str = "steps_run_on", *, default: str = "engine"
+) -> str:
     if value in (None, ""):
-        return "engine"
+        return default
     if value not in STEPS_RUN_ON:
-        raise SettingsError(f"steps_run_on must be 'engine' or 'worker', got {value!r}")
+        raise SettingsError(f"{name} must be 'engine' or 'worker', got {value!r}")
     return str(value)
 
 

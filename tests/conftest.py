@@ -373,3 +373,21 @@ def _stores_on_postgres(_test_server):
     yield
     undo()
     redirect.drop_all()
+
+
+def pytest_terminal_summary(terminalreporter) -> None:
+    """On GitHub, say each failure as an annotation of the job: it is read there without the log."""
+
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return
+    counts = {kind: len(terminalreporter.stats.get(kind, [])) for kind in ("passed", "failed", "error", "skipped")}
+    skipped = ", ".join(str(report.nodeid).split("::")[-1] for report in terminalreporter.stats.get("skipped", [])[:20])
+    terminalreporter.write_line(f"::notice title=pytest::{counts}" + (f" skipped: {skipped}" if skipped else ""))
+    for kind in ("failed", "error"):
+        for report in terminalreporter.stats.get(kind, [])[:10]:
+            text = getattr(report, "longreprtext", "") or str(getattr(report, "longrepr", ""))
+            message = "\n".join(text.splitlines()[-40:])
+            for raw, coded in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
+                message = message.replace(raw, coded)
+            title = str(getattr(report, "nodeid", kind)).replace(",", " ").replace("::", " ")
+            terminalreporter.write_line(f"::error title={title}::{message}")

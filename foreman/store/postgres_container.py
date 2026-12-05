@@ -47,7 +47,6 @@ container, gone with it.
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import logging
 import os
@@ -59,6 +58,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote
+
+try:
+    import fcntl
+except ImportError:  # Windows: a worker's machine, which never starts this container.
+    fcntl = None  # type: ignore[assignment]
 
 from ..domain.errors import ForemanError
 

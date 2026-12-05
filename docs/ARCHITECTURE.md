@@ -895,6 +895,14 @@ server's API, takes the step and starts the harness on its own machine
   credential and names the host variables to withhold
   (`AgentRunConfig.withheld_host_env`); `WorkerStepRunner` takes model keys
   out of what it queues.
+- **A worker on Windows (ADR-0047 section 5).** `foreman/runner/process.py`
+  keeps one `ManagedProcess` for both systems. On Windows it puts the child
+  in a job object (`foreman/runner/process_windows.py`, `ctypes` only): the
+  child is created suspended, joined to the job and resumed, a stop is a
+  Ctrl-Break and then the end of the job, and the job ends with the worker.
+  `runner/env.py` passes the names a Windows program needs, and
+  `claude_code.launchable` starts the harness by the file `which` finds.
+  The server's own modules are not ported.
 - **Repositories to a worker and back (ADR-0047 section 6).**
   `foreman/repo/transport.py` writes and reads git bundles and holds the
   server's rule for a worker's commits (`apply_commits`: the checkout is on

@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # `ci/...` is a branch pushed to run this before its merge.
+    branches: [main, "ci/**"]
   pull_request:
 
 jobs:
@@ -66,6 +67,27 @@ jobs:
           git config --global user.email "ci@example.invalid"
           git config --global init.defaultBranch main
           ./venv/bin/python -m pytest tests -n auto -q
+
+  windows-worker:
+    # A worker runs on Windows (ADR-0047 section 5); the server does not. These
+    # are the tests of what a worker needs of its system, which open no database.
+    runs-on: windows-latest
+    name: worker on Windows (3.12)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m venv venv
+          venv\Scripts\python -m pip install -e ".[dev]"
+      - name: Tests
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+          venv\Scripts\python -m pytest tests/test_windows_worker.py tests/test_worker_machine.py -q -p no:cacheprovider
 
   frontend:
     runs-on: ubuntu-latest

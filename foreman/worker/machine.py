@@ -28,9 +28,11 @@ class Prerequisite:
     program: str
     #: What it is for, as a person is told.
     purpose: str
-    #: Its package's name, the same in every package manager here; empty when
-    #: no package manager installs it.
+    #: Its package's name, the same in every Linux package manager here; empty
+    #: when no package manager installs it.
     package: str = ""
+    #: Its name for Windows' package manager (winget), when it has one.
+    winget: str = ""
     #: How a person installs it when no package manager does.
     by_hand: str = ""
     #: Only Linux needs it (Claude Code's sandbox there).
@@ -38,12 +40,14 @@ class Prerequisite:
 
 
 PREREQUISITES: tuple[Prerequisite, ...] = (
-    Prerequisite("git", "the repository travels as git commits", package="git"),
+    Prerequisite(
+        "git", "the repository travels as git commits", package="git", winget="Git.Git"
+    ),
     Prerequisite(
         "claude",
         "the harness that runs an agent's step",
-        by_hand="install Claude Code (https://claude.com/claude-code) and sign in, "
-        "or set a model key on the server",
+        by_hand="install Claude Code (https://claude.com/claude-code; on Windows it also "
+        "needs Git for Windows) and sign in, or set a model key on the server",
     ),
     Prerequisite(
         "bwrap", "the sandbox of a review step", package="bubblewrap", linux_only=True
@@ -81,6 +85,7 @@ def install_command(
     which: Which = shutil.which,
     *,
     is_root: bool | None = None,
+    windows: bool | None = None,
 ) -> tuple[str, ...] | None:
     """The command that installs what a package manager offers of ``missing``.
 
@@ -89,6 +94,14 @@ def install_command(
     root already.
     """
 
+    if windows is None:
+        windows = os.name == "nt"
+    if windows:
+        if which("winget") is None:
+            return None
+        names = tuple(dict.fromkeys(item.winget for item in missing if item.winget))
+        # winget asks for its own permission (a Windows prompt) when it needs it.
+        return ("winget", "install", "--exact", "--id", *names) if names else None
     packages = tuple(dict.fromkeys(item.package for item in missing if item.package))
     if not packages:
         return None
@@ -105,10 +118,14 @@ def install_command(
     return None
 
 
-def by_hand(missing: Sequence[Prerequisite]) -> tuple[Prerequisite, ...]:
+def by_hand(
+    missing: Sequence[Prerequisite], *, windows: bool | None = None
+) -> tuple[Prerequisite, ...]:
     """What of ``missing`` no package manager installs."""
 
-    return tuple(item for item in missing if not item.package)
+    if windows is None:
+        windows = os.name == "nt"
+    return tuple(item for item in missing if not (item.winget if windows else item.package))
 
 
 def install(command: Sequence[str], run: Callable[..., Any] = subprocess.run) -> bool:

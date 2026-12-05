@@ -217,6 +217,11 @@ class Checkouts:
         if not (clone / "HEAD").is_file():
             clone.mkdir(parents=True, exist_ok=True)
             run_git(clone, "init", "--bare", "--quiet")
+            # The files here are the server's, byte for byte: Git for Windows
+            # would otherwise rewrite line ends on the way out and in. Its
+            # paths also pass the 260 characters Windows once stopped at.
+            run_git(clone, "config", "core.autocrlf", "false")
+            run_git(clone, "config", "core.longpaths", "true")
         self._identify(clone, identity)
         return clone
 
