@@ -167,6 +167,13 @@ were then.
   a password, a sign-in page and a set-password page the design does not
   draw, and no shared access token. The spec names people and their roles
   since owners and members landed (its section 14, 2026-12-04).
+- Sign-in page's look (2026-12-05, owner asked, shape Claude's, FOR-208,
+  `docs/directions/sign-in-page.md`): the design draws no sign-in or
+  set-password page. The code's are a frame of their own (no bar, the
+  wordmark above one panel, a filled gold button), built from the design's
+  tokens; three sizes were added to `tokens.css` for it. Gold is the
+  design's colour for the one decision that needs the person, which is what
+  the button is here.
 - People pages (2026-12-04, Claude, ADR-0050): the design draws no page for
   accounts or for a project's people. The code has a People section in the
   workspace settings (an administrator's) and one in a project's settings,

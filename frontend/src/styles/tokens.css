@@ -146,6 +146,11 @@
   /* The serif sits a little lower in its box than the sans beside it; this
      lifts it onto the same baseline as the breadcrumb. */
   --logo-lift: -1px;
+  /* The pages of someone who is not signed in: the wordmark stands alone
+     above one panel, with controls a size up from the dashboard's. */
+  --logo-size-large: 30px;
+  --sign-in-width: 380px;
+  --control-height-large: 34px;
 
   /* Icons: one grid, one stroke */
   --icon-size: 14px;
