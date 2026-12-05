@@ -516,6 +516,28 @@ def test_on_windows_the_stop_key_is_a_start_menu_shortcut(tmp_path: Path, monkey
     assert autostart.remove_stop_key() is True
 
 
+def test_a_checkout_is_removed_with_its_read_only_files(tmp_path: Path) -> None:
+    # Git writes its objects read-only, and Windows refuses to delete such a
+    # file: a project's second test run on a worker could not replace its copy.
+    import stat
+
+    from foreman.worker.checkouts import remove_tree
+
+    copy = tmp_path / "copy"
+    subprocess.run(["git", "init", "--quiet", str(copy)], check=True)
+    (copy / "a.txt").write_text("a\n")
+    subprocess.run(["git", "-C", str(copy), "add", "a.txt"], check=True)
+    objects = [path for path in (copy / ".git" / "objects").rglob("*") if path.is_file()]
+    assert objects
+    for path in objects:
+        path.chmod(stat.S_IREAD)
+
+    remove_tree(copy)
+
+    assert not copy.exists()
+    remove_tree(copy, missing_ok=True)
+
+
 # --- What the machine needs -------------------------------------------------------------
 
 

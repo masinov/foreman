@@ -150,6 +150,10 @@ installed program, a licence) runs them there:
 - The time limit (`test_timeout_seconds`) is kept by the worker, and a
   person's Stop ends the command and what it started.
 
+A copy is removed when its step ends and before the next one is made. Git
+writes its objects read-only and Windows will not delete a read-only file, so
+the worker makes them writable first (`remove_tree`, FOR-209).
+
 ## Variables of the worker's machine
 
 An agent's harness is started with a short list of the machine's variables
