@@ -41,6 +41,10 @@ asks first, and `--yes` skips the question. `foreman worker setup` does the
 same at any time, and `setup --check` only reports. The harness is not a
 package: it is named with where to get it.
 
+The server's own machine needs the same programs for the steps it runs
+itself: `foreman db setup` ends with the same check, and `foreman worker
+setup` works there too.
+
 A worker keeps its own clones and checkouts, in
 `~/.local/share/foreman/worker/` (or `$XDG_DATA_HOME/foreman/worker/`). A
 worker on the server's own machine can work in the server's checkouts

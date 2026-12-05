@@ -14,6 +14,7 @@ from ..store import ForemanStore, redacted_address, scrub_secrets
 from ..store.postgres_container import PostgresContainerError
 from ..store.move_to_postgres import MoveRefused, move
 from ..store.server_database import ServerContainer, check_existing, server_state_dir
+from .machine import set_up_machine
 from .common import (
     RUNTIME_DIR_REFUSAL,
     _inside_runtime_dir,
@@ -160,6 +161,8 @@ def handle_db_setup(args: argparse.Namespace) -> int:
     print(f"Foreman's database: {where}.")
     print(f"Schema version: {version}" + (f" ({len(applied)} migration(s) applied)" if applied else " (up to date)"))
     print(f"The address and its password are in {path} (yours alone); no repository holds them.")
+    # The server runs agents' steps too, unless a project sends them to a worker.
+    set_up_machine(install=True, ask=True)
     return 0
 
 

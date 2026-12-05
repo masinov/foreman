@@ -3006,8 +3006,12 @@ Codex (`run_scope` on `backend = "codex"`):
   (`thread/start`); its enforcement of a command was not run live, as the
   engine's Codex login was refused (401) when this was written.
 
-What the machine needs: Linux with `bubblewrap` (`bwrap`) and `socat` (Ubuntu:
-`sudo apt install bubblewrap socat`), and Claude Code with sandbox support.
+What the machine needs: Linux with `bubblewrap` (`bwrap`) and `socat`, and
+Claude Code with sandbox support. Foreman installs the two programs with the
+machine's package manager, after showing the command and asking: `foreman db
+setup` ends with that check on the server, `foreman worker enrol` on a
+worker's machine, and `foreman worker setup` runs it at any time on either
+(FOR-203, FOR-204).
 
 What a project sets, all host-level (`foreman config <project> --set`):
 
