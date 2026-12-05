@@ -63,6 +63,7 @@ const MACHINE_ROWS = {
   sandbox_database_copy: { label: "A review sandbox gets a copy of this project's records", empty: "No" },
   agent_test_postgres: { label: "Agents' steps get a Postgres container to test against", empty: "No" },
   steps_run_on: { label: "Where agents' steps run", empty: "On the server, started by the engine" },
+  sandboxed_steps_run_on: { label: "Where sandboxed steps run", empty: "Where the other steps run" },
   worker_labels: { label: "Labels a worker needs to take this project's steps", empty: "None" },
 };
 

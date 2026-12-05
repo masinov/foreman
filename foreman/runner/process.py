@@ -8,6 +8,8 @@ Every agent or test process Foreman launches goes through ``ManagedProcess``:
   never deadlock on a full pipe;
 - the child runs in its own session, so ``terminate`` and ``kill`` reach the
   whole process group (test runners, dev servers, subagents the child spawned);
+  on Windows, which has no process group to signal, the child is put in a job
+  object that does the same (``process_windows``);
 - live processes sit in a registry that ``install_shutdown_handlers`` drains
   on SIGTERM, SIGINT, and interpreter exit.
 
@@ -30,6 +32,10 @@ from collections import deque
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+from . import process_windows
+
+_WINDOWS = sys.platform == "win32"
 
 
 class EngineShutdown(BaseException):
@@ -80,8 +86,11 @@ def popen_kwargs(
         "encoding": "utf-8",
         "errors": "replace",
         "bufsize": 1,
-        "start_new_session": True,
     }
+    if _WINDOWS:
+        kwargs["creationflags"] = process_windows.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
     if not inherit_env:
         kwargs["env"] = dict(env or {})
     elif env:
@@ -167,6 +176,12 @@ class ManagedProcess:
         guard = _start_group_guard(proc)
         self._guard_release: int | None = guard[0] if guard else None
         self._guard: subprocess.Popen[bytes] | None = guard[1] if guard else None
+        #: Windows: the job the child and everything it starts are in.
+        self._job: process_windows.Job | None = (
+            process_windows.job_for(proc)
+            if _WINDOWS and isinstance(proc, subprocess.Popen)
+            else None
+        )
 
         with _registry_lock:
             _registry.add(self)
@@ -261,12 +276,19 @@ class ManagedProcess:
             return self.poll()
 
     def terminate(self, *, grace_seconds: float = DEFAULT_GRACE_SECONDS) -> None:
-        """SIGTERM the process group, escalating to SIGKILL after the grace period."""
+        """SIGTERM the process group, escalating to SIGKILL after the grace period.
+
+        On Windows: Ctrl-Break to the child, then the end of its job.
+        """
 
         if not self.is_running():
             self._unregister()
             return
-        if not _signal_group(self.proc, signal.SIGTERM):
+        if _WINDOWS and isinstance(self.proc, subprocess.Popen):
+            if not process_windows.interrupt(self.proc):
+                self.kill()
+                return
+        elif not _signal_group(self.proc, signal.SIGTERM):
             _call_quietly(self.proc, "terminate")
         deadline = time.monotonic() + max(0.0, grace_seconds)
         while self.is_running() and time.monotonic() < deadline:
@@ -279,10 +301,19 @@ class ManagedProcess:
     def kill(self) -> None:
         """SIGKILL the process group immediately and reap the child."""
 
-        if not _signal_group(self.proc, signal.SIGKILL):
+        if not self._kill_group():
             _call_quietly(self.proc, "kill")
         self.wait(timeout=DEFAULT_GRACE_SECONDS)
         self._unregister()
+
+    def _kill_group(self) -> bool:
+        """End the child and everything it started, now. False when only the child can be reached."""
+
+        if not _WINDOWS:
+            return _signal_group(self.proc, signal.SIGKILL)
+        if self._job is not None:
+            return self._job.terminate()
+        return isinstance(self.proc, subprocess.Popen) and process_windows.kill_tree(self.proc)
 
     def close(self) -> None:
         """Stop the child if it is still running and leave the registry."""
@@ -302,6 +333,11 @@ class ManagedProcess:
                 _registry.discard(self)
             self._registered = False
         self._release_group_guard()
+        job, self._job = self._job, None
+        if job is not None:
+            # What the child left running goes with it, as a process group's
+            # leftovers do (``_kill_leftover_group``).
+            job.close()
         self._release_streams()
 
     def _release_group_guard(self) -> None:
@@ -382,8 +418,10 @@ def install_shutdown_handlers() -> bool:
         return False
     # SIGHUP is what a closed terminal or a dropped SSH session sends.
     shutdown_signals = [signal.SIGTERM, signal.SIGINT]
-    if hasattr(signal, "SIGHUP"):
-        shutdown_signals.append(signal.SIGHUP)
+    # SIGBREAK is Windows' Ctrl-Break, and what closing the console sends.
+    for name in ("SIGHUP", "SIGBREAK"):
+        if hasattr(signal, name):
+            shutdown_signals.append(getattr(signal, name))
     for signum in shutdown_signals:
         _previous_handlers[signum] = signal.signal(signum, _handle_shutdown_signal)
     atexit.register(terminate_all)
@@ -543,7 +581,7 @@ def _kill_leftover_group(proc: Any) -> None:
     reserved while any member of the group is alive.
     """
 
-    if not isinstance(proc, subprocess.Popen):
+    if not isinstance(proc, subprocess.Popen) or _WINDOWS:
         return
     pid = proc.pid
     if not isinstance(pid, int) or pid <= 1 or pid == os.getpgrp():
@@ -558,7 +596,7 @@ def _signal_group(proc: Any, sig: signal.Signals) -> bool:
     """Signal the child's process group. Returns False when that is not possible."""
 
     pid = getattr(proc, "pid", None)
-    if not isinstance(pid, int) or pid <= 0:
+    if _WINDOWS or not isinstance(pid, int) or pid <= 0:
         return False
     try:
         pgid = os.getpgid(pid)

@@ -26,6 +26,20 @@ AGENT_ENV_NAMES: frozenset[str] = frozenset(
 #: per-user directories, and the two backends' own configuration and keys.
 AGENT_ENV_PREFIXES: tuple[str, ...] = ("LC_", "XDG_", "ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_")
 
+#: What a Windows program cannot start without, or finds its user's
+#: directories and other programs with. Python gives a Windows environment's
+#: names in capitals. They name the machine and its user and hold no secret.
+WINDOWS_ENV_NAMES: frozenset[str] = frozenset(
+    {
+        "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "OS",
+        "USERPROFILE", "USERNAME", "USERDOMAIN", "HOMEDRIVE", "HOMEPATH", "PUBLIC",
+        "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "ALLUSERSPROFILE",
+        "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+        "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432",
+        "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PSMODULEPATH",
+    }
+)
+
 #: Variables of a Claude Code session the engine was itself started from (an
 #: operator who starts ``foreman serve`` from Claude Code's shell). They name
 #: that session and reach it: ``CLAUDE_CODE_MESSAGING_SOCKET`` and its token
@@ -66,21 +80,26 @@ def agent_environment(
     *,
     host: Mapping[str, str] | None = None,
     withheld: tuple[str, ...] = (),
+    windows: bool | None = None,
 ) -> dict[str, str]:
     """The whole environment for one agent process.
 
     The host variables on the list above, then ``extra`` (the engine's own
     additions and the role's ``[agent.env]``) over them. Host variables whose
     name starts with one of ``withheld`` are left out; ``extra`` is not
-    touched.
+    touched. On Windows (``windows``, by default this machine's own system)
+    the names every Windows program needs are passed too.
     """
 
     source = os.environ if host is None else host
     known = _known_addresses(source)
+    names = AGENT_ENV_NAMES
+    if os.name == "nt" if windows is None else windows:
+        names = names | WINDOWS_ENV_NAMES
     environment = {
         name: value
         for name, value in source.items()
-        if (name in AGENT_ENV_NAMES or name.startswith(AGENT_ENV_PREFIXES))
+        if (name in names or name.startswith(AGENT_ENV_PREFIXES))
         and not is_session_variable(name)
         and not (withheld and name.startswith(withheld))
         # Whatever it is called, a host variable that holds the database's

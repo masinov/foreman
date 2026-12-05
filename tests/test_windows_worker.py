@@ -1,0 +1,364 @@
+"""What a worker needs of the system it runs on, tested on that system.
+
+These tests open no database and run on Linux and on Windows (CI runs them on
+both): a real child and what it starts are stopped together, a real stand-in
+for the harness is started the way Claude Code is, and a checkout is made and
+its commits sent back with the machine's own git.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from foreman.domain.settings import ProjectSettings, SettingsError
+from foreman.repo.git import run_git
+from foreman.repo.transport import apply_commits, repository_of, write_bundle
+from foreman.runner import process as managed
+from foreman.runner.base import AgentRunConfig, PreflightError
+from foreman.runner.claude_code import HEADLESS_STEP_ENV, ClaudeCodeRunner, launchable
+from foreman.runner.env import agent_environment
+from foreman.runner.sandbox import check_machine
+from foreman.worker import machine
+from foreman.worker.checkouts import Checkouts, StepKey
+
+WINDOWS = os.name == "nt"
+
+def test_the_command_line_starts_on_this_system() -> None:
+    for arguments in (["--version"], ["worker", "--help"], ["worker", "setup", "--help"]):
+        done = subprocess.run(
+            [sys.executable, "-m", "foreman", *arguments], capture_output=True, text=True, timeout=120
+        )
+        assert done.returncode == 0, done.stderr[-3000:]
+
+
+# --- A child and what it starts ---------------------------------------------------------
+
+#: Starts a second process that writes a line to a file ten times a second,
+#: then waits (or ends at once, with "leave").
+_PARENT = """
+import subprocess, sys, time
+beat = "import sys, time\\nwhile True:\\n    open(sys.argv[1], 'a').write('x\\\\n'); time.sleep(0.1)"
+subprocess.Popen([sys.executable, "-c", beat, sys.argv[1]])
+if sys.argv[2] == "stay":
+    time.sleep(120)
+"""
+
+
+def _started(tmp_path: Path, mode: str) -> tuple[managed.ManagedProcess, Path]:
+    beats = tmp_path / "beats.txt"
+    proc = subprocess.Popen(
+        [sys.executable, "-c", _PARENT, str(beats), mode],
+        **managed.popen_kwargs(cwd=tmp_path),
+    )
+    child = managed.ManagedProcess(proc, name="test")
+    deadline = time.monotonic() + 20
+    while not beats.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert beats.exists(), "the second process never started"
+    return child, beats
+
+
+def _still_beating(beats: Path) -> bool:
+    time.sleep(0.5)
+    before = beats.stat().st_size
+    time.sleep(0.6)
+    return beats.stat().st_size != before
+
+
+def test_killing_a_child_ends_what_it_started(tmp_path: Path) -> None:
+    child, beats = _started(tmp_path, "stay")
+    assert _still_beating(beats)
+
+    child.kill()
+
+    assert not child.is_running()
+    assert not _still_beating(beats)
+
+
+def test_terminating_a_child_ends_what_it_started(tmp_path: Path) -> None:
+    child, beats = _started(tmp_path, "stay")
+
+    child.terminate(grace_seconds=2.0)
+
+    assert not child.is_running()
+    assert not _still_beating(beats)
+
+
+def test_closing_a_child_that_ended_ends_what_it_left_running(tmp_path: Path) -> None:
+    child, beats = _started(tmp_path, "leave")
+    child.wait(timeout=20)
+
+    child.close()
+
+    assert not _still_beating(beats)
+
+
+def test_a_child_gets_an_agents_environment_and_starts(tmp_path: Path) -> None:
+    """The short list of host variables is enough to start a program on this system."""
+
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import os; print(sorted(os.environ))"],
+        **managed.popen_kwargs(cwd=tmp_path, env=agent_environment({}), inherit_env=False),
+    )
+    child = managed.ManagedProcess(proc, name="test")
+    try:
+        proc.stdin.close()
+        assert child.wait(timeout=30) == 0, child.stderr_text()
+        names = child.readline(timeout=5) or ""
+    finally:
+        child.close()
+    assert "PATH" in names
+    assert "GITHUB_TOKEN" not in names
+
+
+def test_windows_own_variables_are_passed_on_windows_only() -> None:
+    host = {"PATH": "p", "SYSTEMROOT": "C:\\\\Windows", "USERPROFILE": "u", "AWS_SECRET_ACCESS_KEY": "s"}
+
+    on_windows = agent_environment({}, host=host, windows=True)
+    elsewhere = agent_environment({}, host=host, windows=False)
+
+    assert (on_windows["SYSTEMROOT"], on_windows["USERPROFILE"]) == ("C:\\\\Windows", "u")
+    assert "SYSTEMROOT" not in elsewhere
+    assert "AWS_SECRET_ACCESS_KEY" not in on_windows
+
+
+def test_on_windows_a_child_is_stopped_through_its_job(tmp_path: Path, monkeypatch) -> None:
+    """The Windows path, on any system: stand-ins for the job and the Ctrl-Break."""
+
+    calls: list[str] = []
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"], **managed.popen_kwargs(cwd=tmp_path)
+    )
+
+    class Job:
+        def terminate(self) -> bool:
+            calls.append("terminate")
+            proc.kill()
+            return True
+
+        def close(self) -> None:
+            calls.append("close")
+
+    monkeypatch.setattr(managed, "_WINDOWS", True)
+    monkeypatch.setattr(managed.process_windows, "job_for", lambda _proc: Job())
+    monkeypatch.setattr(
+        managed.process_windows, "interrupt", lambda _proc: calls.append("interrupt") or True
+    )
+    child = managed.ManagedProcess(proc, name="test")
+
+    child.terminate(grace_seconds=0.2)
+
+    assert calls == ["interrupt", "terminate", "close"]
+    assert not child.is_running()
+
+
+# --- The harness ------------------------------------------------------------------------
+
+#: Stands in for Claude Code: writes down what it was started with and reports a result.
+_HARNESS = """
+import json, os, sys
+with open(os.environ["FOREMAN_TEST_SEEN"], "w", encoding="utf-8") as seen:
+    json.dump({"args": sys.argv[1:], "prompt": sys.stdin.read(), "env": dict(os.environ)}, seen)
+print(json.dumps({"type": "result", "is_error": False, "session_id": "s-1", "result": "TASK_COMPLETE"}))
+"""
+
+
+def _harness_on_path(directory: Path) -> str:
+    """A `claude` this system can start, as an install from npm leaves one. Returns its name for the runner."""
+
+    stub = directory / "stub.py"
+    stub.write_text(_HARNESS, encoding="utf-8")
+    if WINDOWS:
+        (directory / "claude.cmd").write_text(
+            f'@echo off\r\n"{sys.executable}" "{stub}" %*\r\n', encoding="utf-8"
+        )
+        return "claude"
+    shim = directory / "claude"
+    shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{stub}" "$@"\n', encoding="utf-8")
+    shim.chmod(0o755)
+    return str(shim)
+
+
+def test_the_harness_is_started_with_its_prompt_its_flags_and_its_environment(
+    tmp_path: Path, monkeypatch
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    seen = tmp_path / "seen.json"
+    runner = ClaudeCodeRunner(
+        executable=_harness_on_path(bin_dir),
+        which=lambda name: shutil.which(name, path=str(bin_dir)),
+    )
+    config = AgentRunConfig(
+        backend="claude_code",
+        model="claude-sonnet-5-5",
+        prompt="Add farewell().\nIt says \"Goodbye\" & 100% of it.\n",
+        working_dir=work,
+        session_id=None,
+        permission_mode="bypassPermissions",
+        disallowed_tools=("Bash(git push:*)", "Write"),
+        no_tools=True,
+        env={"FOREMAN_TEST_SEEN": str(seen)},
+        timeout_seconds=60,
+    )
+
+    events = list(runner.run(config))
+
+    assert any(event.event_type == "agent.completed" for event in events), events
+    started = json.loads(seen.read_text(encoding="utf-8"))
+    assert started["prompt"] == config.prompt
+    args = started["args"]
+    assert args[args.index("--model") + 1] == "claude-sonnet-5-5"
+    assert args[args.index("--tools") + 1] == ""
+    assert args[args.index("--disallowed-tools") + 1] == "Bash(git push:*),Write"
+    assert started["env"]["CLAUDE_CODE_SHELL_PREFIX"] == HEADLESS_STEP_ENV["CLAUDE_CODE_SHELL_PREFIX"]
+    assert started["env"]["GIT_TERMINAL_PROMPT"] == "0"
+
+
+def test_on_windows_the_harness_is_started_by_its_file() -> None:
+    where = {"claude": "C:\\\\npm\\\\claude.CMD"}.get
+
+    assert launchable(["claude", "--print"], where, windows=True) == ["C:\\\\npm\\\\claude.CMD", "--print"]
+    assert launchable(["claude", "--print"], where, windows=False) == ["claude", "--print"]
+    assert launchable(["absent", "--print"], where, windows=True) == ["absent", "--print"]
+
+
+def _bash() -> str | None:
+    """The bash Claude Code uses: Git's own on Windows."""
+
+    if not WINDOWS:
+        return shutil.which("bash")
+    git = shutil.which("git")
+    if git is None:
+        return None
+    for root in Path(git).resolve().parents:
+        candidate = root / "bin" / "bash.exe"
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def test_the_shell_prefix_runs_a_command_under_the_systems_bash(tmp_path: Path) -> None:
+    """Claude Code runs `<prefix> <the command, quoted>` in its shell; on Windows that is Git Bash."""
+
+    bash = _bash()
+    if bash is None:
+        pytest.skip("no bash on this machine")
+    prefix = HEADLESS_STEP_ENV["CLAUDE_CODE_SHELL_PREFIX"]
+    assert "\\" not in prefix or not WINDOWS
+
+    done = subprocess.run(
+        [bash, "-c", f"'{prefix}' 'echo it ran; cat'"],
+        cwd=tmp_path,
+        input="never read\n",
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert done.stdout.strip() == "it ran", done.stderr
+
+
+def test_a_sandboxed_step_is_refused_where_there_is_no_sandbox() -> None:
+    with pytest.raises(PreflightError, match="sandboxed_steps_run_on=engine"):
+        check_machine(lambda name: f"/usr/bin/{name}", platform="win32")
+    check_machine(lambda name: f"/usr/bin/{name}", platform="linux")
+
+
+def test_a_project_can_keep_its_sandboxed_steps_on_the_server() -> None:
+    assert ProjectSettings.from_raw({}).sandboxed_steps_run_on == "worker"
+    kept = ProjectSettings.from_raw({"steps_run_on": "worker", "sandboxed_steps_run_on": "engine"})
+    assert (kept.steps_run_on, kept.sandboxed_steps_run_on) == ("worker", "engine")
+    with pytest.raises(SettingsError, match="sandboxed_steps_run_on"):
+        ProjectSettings.from_raw({"sandboxed_steps_run_on": "elsewhere"})
+
+
+# --- What the machine needs -------------------------------------------------------------
+
+
+def test_on_windows_git_is_installed_with_winget_and_no_sandbox_is_asked_for() -> None:
+    def having(*programs: str):
+        return lambda name: name if name in programs else None
+
+    missing = machine.missing_prerequisites(having("claude"), "win32")
+    assert [item.program for item in missing] == ["git"]
+    assert machine.install_command(missing, having("winget"), windows=True) == (
+        "winget", "install", "--exact", "--id", "Git.Git",
+    )  # fmt: skip
+    assert machine.install_command(missing, having(), windows=True) is None
+    lacking_harness = machine.missing_prerequisites(having("git"), "win32")
+    assert machine.by_hand(lacking_harness, windows=True) == lacking_harness
+
+
+# --- The repository ---------------------------------------------------------------------
+
+
+def _git(path: Path, *args: str) -> str:
+    return run_git(path, *args).stdout
+
+
+class _ServerBesideIt:
+    """The server's side of the transport, without the network: the same git on the same machine."""
+
+    def __init__(self, checkout: Path, branch: str) -> None:
+        self.checkout = checkout
+        self.branch = branch
+
+    def fetch(self, step: StepKey, have: list[str], dest: Path) -> bool:
+        head = _git(self.checkout, "rev-parse", "HEAD").strip()
+        return write_bundle(self.checkout, head, dest, name=step.step_id, have=have)
+
+    def send(self, step: StepKey, source: Path) -> dict:
+        applied = apply_commits(self.checkout, self.branch, source, name=step.step_id)
+        return {"applied": applied.moved}
+
+
+def test_a_checkout_is_made_and_its_commits_go_back_with_this_machines_git(tmp_path: Path) -> None:
+    repo = tmp_path / "server" / "repo"
+    repo.mkdir(parents=True)
+    _git(repo, "init", "--quiet")
+    _git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
+    _git(repo, "config", "user.name", "The Server")
+    _git(repo, "config", "user.email", "server@example.invalid")
+    _git(repo, "config", "core.autocrlf", "false")
+    (repo / "README.md").write_bytes(b"One.\nTwo.\n")
+    (repo / "run.sh").write_bytes(b"#!/bin/sh\necho hi\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "Start")
+    task = tmp_path / "server" / "task"
+    _git(repo, "worktree", "add", "--quiet", "-b", "feat/the-task", str(task), "main")
+    described = repository_of(task, accepts_commits=True)
+    assert described is not None
+    checkouts = Checkouts(tmp_path / "worker", _ServerBesideIt(task, "feat/the-task"))
+    step = SimpleNamespace(step_id="step-1", token="t", fencing=1)
+
+    checkout = checkouts.open(
+        step=StepKey(step.step_id, step.token, step.fencing),
+        project_id="demo",
+        task_id="task-1",
+        repository=described,
+    )
+    try:
+        # The files are the server's, byte for byte, whatever this machine's git would do.
+        assert (checkout.path / "README.md").read_bytes() == b"One.\nTwo.\n"
+        assert (checkout.path / "run.sh").read_bytes() == b"#!/bin/sh\necho hi\n"
+        (checkout.path / "made.txt").write_bytes(b"Made on the worker.\n")
+        _git(checkout.path, "add", "-A")
+        _git(checkout.path, "commit", "--quiet", "-m", "Made on the worker")
+        assert checkout.send_commits() is True
+    finally:
+        checkout.close()
+
+    assert (task / "made.txt").read_bytes() == b"Made on the worker.\n"
+    assert _git(task, "log", "-1", "--format=%s").strip() == "Made on the worker"

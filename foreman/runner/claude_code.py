@@ -60,7 +60,9 @@ HEADLESS_STEP_ENV: dict[str, str] = {
     "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
     "BASH_DEFAULT_TIMEOUT_MS": "1200000",
     "BASH_MAX_TIMEOUT_MS": "1800000",
-    "CLAUDE_CODE_SHELL_PREFIX": str(NO_STDIN_PREFIX),
+    # Claude Code's shell on Windows is Git Bash, which reads a path's
+    # backslashes as escapes: there the path is written with slashes.
+    "CLAUDE_CODE_SHELL_PREFIX": NO_STDIN_PREFIX.as_posix() if os.name == "nt" else str(NO_STDIN_PREFIX),
 }
 
 # Raw stream lines are persisted for the transcript, capped so one tool result
@@ -90,6 +92,20 @@ _QUOTA_ERROR_PATTERN = re.compile(
 )
 #: Rate-limit statuses under which the backend still serves requests.
 _RATE_LIMIT_OK_STATUSES = frozenset({"", "allowed", "allowed_warning"})
+
+
+def launchable(command: list[str], which: Any, *, windows: bool | None = None) -> list[str]:
+    """The command as the system can start it.
+
+    Windows starts a program by its file, and adds only ``.exe`` to a bare
+    name: ``claude`` is not found when the install is ``claude.cmd``. There
+    the name is replaced by the file ``which`` finds for it.
+    """
+
+    if not (os.name == "nt" if windows is None else windows):
+        return command
+    found = which(command[0])
+    return [str(found), *command[1:]] if found else command
 
 
 def _check_shell_prefix(prefix: str) -> None:
@@ -231,6 +247,7 @@ class ClaudeCodeRunner(AgentRunner):
             config,
             credential_names=credential_env_names(process_env) if config.sandbox else (),
         )
+        command = launchable(command, self._which)
         try:
             proc = self._popen_factory(
                 command,

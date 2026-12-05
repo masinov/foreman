@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from dataclasses import replace
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -66,13 +67,21 @@ def missing_programs(which: Any = shutil.which) -> tuple[str, ...]:
     return tuple(program for program in SANDBOX_PROGRAMS if which(program) is None)
 
 
-def check_machine(which: Any = shutil.which) -> None:
+def check_machine(which: Any = shutil.which, platform: str | None = None) -> None:
     """Raise ``PreflightError`` naming what the sandbox needs when it is not installed.
 
     A sandboxed step never runs without its sandbox: Claude Code is also told
-    to fail when it cannot start one (``failIfUnavailable``).
+    to fail when it cannot start one (``failIfUnavailable``). The sandbox
+    Foreman uses is Linux's; on another system there is none to install.
     """
 
+    if not (platform or sys.platform).startswith("linux"):
+        raise PreflightError(
+            "The sandbox cannot start on this machine: Foreman's sandbox is Linux's "
+            "(bubblewrap), and this is not Linux. A step that must be sandboxed is never run "
+            "without it. Keep the project's sandboxed steps on the server: "
+            "`foreman config <project> --set sandboxed_steps_run_on=engine`."
+        )
     missing = missing_programs(which)
     if missing:
         raise PreflightError(
