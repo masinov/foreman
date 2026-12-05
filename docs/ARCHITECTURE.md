@@ -881,6 +881,20 @@ server's API, takes the step and starts the harness on its own machine
 - **`foreman/api/routers/workers.py`** is the protocol over HTTP. The
   middleware lets a worker's secrets (`fme_`, `fmw_`, `fms_`) reach
   `/worker/...` and nothing else, and no session reach those routes.
+- **The model gateway (ADR-0047 section 7).** `foreman/domain/gateway.py`
+  names the providers and the routes of each that are relayed, where the
+  server's key is read from (`gateway.toml` or the environment, at each
+  request), what a harness is started with to use the gateway, and
+  `UsageMeter`, which reads an answer's tokens while it passes.
+  `foreman/api/routers/gateway.py` is the relay: it takes the gateway
+  credential (`fmg_`) of a running step, sends the request on with the
+  server's key through one shared `httpx` client, streams the answer back
+  unchanged and adds its tokens to `gateway_usage` (schema version 55). The
+  middleware lets that credential reach `/gateway/<provider>/...` and nothing
+  else. The worker (`Worker.through_gateway`) sets the harness's base URL and
+  credential and names the host variables to withhold
+  (`AgentRunConfig.withheld_host_env`); `WorkerStepRunner` takes model keys
+  out of what it queues.
 - **`foreman/worker/`** is the program (`foreman worker run`): its own layer
   under `cli`, importing only `runner` and `domain`, so it needs no database.
   One step at a time; a second thread sends events and renews the lease.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -519,6 +520,8 @@ def test_the_terminal_adds_lists_and_revokes_a_worker(database: str, capsys) -> 
     assert "shown once" in out
     assert main(["worker", "list", "--db", database]) == 0
     assert "box | labels: windows | projects: every project | not enrolled yet" in capsys.readouterr().out
+    assert main(["worker", "list", "--db", database, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["workers"][0]["name"] == "box"
     with ForemanStore(database) as store:
         workers.enrol_worker(store, token)
     assert main(["worker", "revoke", "box", "--db", database]) == 0

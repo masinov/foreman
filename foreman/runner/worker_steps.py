@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from ..domain.gateway import without_model_keys
 from ..domain.people import instant_of, instant_text
 from ..domain.workers import WorkerStep
 from ..store import ForemanStore
@@ -64,7 +65,7 @@ class WorkerStepRunner:
                 project_id=self.project_id,
                 task_id=self.task_id,
                 backend=config.backend,
-                config=wire.config_to_wire(config),
+                config=_for_a_worker(config),
                 labels=self.labels,
                 # A task stays on its worker: its session and its worktree
                 # are there.
@@ -149,6 +150,19 @@ class WorkerStepRunner:
         worker_id = step.pinned_worker_id if pinned else step.worker_id
         worker = self.store.get_worker(worker_id) if worker_id else None
         return worker.name if worker is not None else None
+
+
+def _for_a_worker(config: AgentRunConfig) -> dict[str, object]:
+    """What a worker is sent: the step as the harness takes it, with no model key.
+
+    A role's ``[agent.env]`` may name the server's key for a model. It stays
+    here (ADR-0047 section 7): the worker's harness reaches the model through
+    the server's gateway, or with the machine's own sign-in.
+    """
+
+    data = wire.config_to_wire(config)
+    data["env"] = without_model_keys(data["env"])
+    return data
 
 
 def _error(message: str, **flags: bool) -> AgentEvent:

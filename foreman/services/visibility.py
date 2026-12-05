@@ -58,6 +58,9 @@ UNSCOPED: frozenset[str] = frozenset(
         "personal_token_id",
         # A step sent to a worker: the worker's own credential opens it.
         "step_id",
+        # The model gateway's relay: the gateway credential of a step opens it.
+        "provider",
+        "upstream_path",
     }
 )
 

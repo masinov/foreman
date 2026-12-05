@@ -258,6 +258,9 @@ def test_every_route_names_the_project_it_is_about_or_is_listed_here(database: s
         "/workers", "/worker/enrol", "/worker/poll", "/worker/steps/{step_id}/acquire",
         "/worker/steps/{step_id}/renew", "/worker/steps/{step_id}/events",
         "/worker/steps/{step_id}/finish",
+        # The model gateway: an administrator's page, and the relay a step's
+        # gateway credential opens.
+        "/gateway", "/gateway/{provider}/{upstream_path:path}",
     }  # fmt: skip
     app = create_dashboard_app(database)
     # FastAPI keeps an included router as one entry; its routes are inside.

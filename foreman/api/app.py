@@ -27,6 +27,7 @@ from .assets import (
     normalize_frontend_dev_url,
 )
 from ..domain.api_tokens import looks_like_api_token
+from ..domain.gateway import looks_like_gateway_token
 from .guard import SAFE_METHODS, browser_request_violation
 from ..mutations import NotAllowed
 from ..domain.people import TOKEN_KIND_PERSONAL, looks_like_personal_token
@@ -60,6 +61,7 @@ from .routers import (
     engine,
     findings,
     gates,
+    gateway,
     holds,
     intake,
     meta,
@@ -90,6 +92,7 @@ ROUTERS = (
     access,
     auth,
     workers,
+    gateway,
 )
 
 _LOGGER = logging.getLogger("foreman.dashboard")
@@ -141,6 +144,18 @@ def _is_worker_path(path: str) -> bool:
     for prefix in sorted(API_PREFIXES, key=len, reverse=True):
         if path.startswith(prefix + "/"):
             return path[len(prefix) :].startswith("/worker/")
+    return False
+
+
+def _is_gateway_path(path: str) -> bool:
+    """True for the model gateway's relay, ``<api prefix>/gateway/<provider>/...``.
+
+    ``<api prefix>/gateway`` itself is an administrator's page and is not one.
+    """
+
+    for prefix in sorted(API_PREFIXES, key=len, reverse=True):
+        if path.startswith(prefix + "/"):
+            return path[len(prefix) :].startswith("/gateway/")
     return False
 
 
@@ -278,7 +293,25 @@ def _add_access_checks(app: FastAPI, db_path: str, guard_origins: tuple[str, ...
         path = request.url.path
         if path.startswith("/api/") and request.method != "OPTIONS":
             presented = presented_token(request)
-            if _is_worker_path(path):
+            if _is_gateway_path(path):
+                # The relay takes the gateway credential of a running step
+                # (ADR-0047 section 7), which the route checks against the
+                # database, and answers in the model API's own shape.
+                if not looks_like_gateway_token(gateway.gateway_token_of(request)):
+                    return gateway.gateway_error(
+                        401,
+                        "authentication_error",
+                        "Foreman's gateway takes the credential a worker gives its step's agent.",
+                    )
+            elif looks_like_gateway_token(presented):
+                return JSONResponse(
+                    _error_body(
+                        "Forbidden: a gateway credential is only valid on the model gateway.",
+                        "forbidden",
+                    ),
+                    status_code=403,
+                )
+            elif _is_worker_path(path):
                 # The worker protocol takes a worker's own secrets and never a
                 # person's session (ADR-0047 section 4); each route checks
                 # the one it needs against the database.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
+from ..domain.gateway import USAGE_FIELDS, ModelUsage
 from ..domain.workers import Worker, WorkerStep, WorkerStepEvent
 from .base import StoreBase
 from .rows import _json_dumps, _load_json_dict, _load_json_list
@@ -39,6 +40,7 @@ def _row_to_worker_step(row: Any) -> WorkerStep:
         worker_id=row["worker_id"],
         fencing=int(row["fencing"]),
         step_token_hash=row["step_token_hash"],
+        gateway_token_hash=row["gateway_token_hash"],
         lease_expires_at=row["lease_expires_at"],
         last_event_seq=int(row["last_event_seq"]),
         result=_load_json_dict(row["result_json"]),
@@ -135,7 +137,7 @@ class WorkerStore(StoreBase):
             )
             connection.execute(
                 "UPDATE worker_steps SET state = 'lost', fencing = fencing + 1, "
-                "step_token_hash = NULL, finished_at = %s "
+                "step_token_hash = NULL, gateway_token_hash = NULL, finished_at = %s "
                 "WHERE worker_id = %s AND state = 'running'",
                 (at, worker_id),
             )
@@ -180,6 +182,15 @@ class WorkerStore(StoreBase):
         ).fetchone()
         return _row_to_worker_step(row) if row else None
 
+    def worker_step_by_gateway_hash(self, token_hash: str) -> WorkerStep | None:
+        """The running step a gateway credential is for."""
+
+        row = self._connection.execute(
+            "SELECT * FROM worker_steps WHERE gateway_token_hash = %s AND state = 'running'",
+            (token_hash,),
+        ).fetchone()
+        return _row_to_worker_step(row) if row else None
+
     def queued_worker_steps(self, worker_id: str) -> list[WorkerStep]:
         """The steps waiting that this worker is not kept from, oldest first."""
 
@@ -202,17 +213,24 @@ class WorkerStore(StoreBase):
         return row[0] if row else None
 
     def acquire_worker_step(
-        self, step_id: str, *, worker_id: str, token_hash: str, lease_expires_at: str, at: str
+        self,
+        step_id: str,
+        *,
+        worker_id: str,
+        token_hash: str,
+        lease_expires_at: str,
+        at: str,
+        gateway_token_hash: str | None = None,
     ) -> WorkerStep | None:
         """Give a waiting step to one worker; ``None`` when another took it first."""
 
         def _acquire(connection: Any) -> Any:
             return connection.execute(
                 "UPDATE worker_steps SET state = 'running', worker_id = %s, fencing = fencing + 1, "
-                "step_token_hash = %s, lease_expires_at = %s, acquired_at = %s "
-                "WHERE id = %s AND state = 'queued' "
+                "step_token_hash = %s, gateway_token_hash = %s, lease_expires_at = %s, "
+                "acquired_at = %s WHERE id = %s AND state = 'queued' "
                 "AND (pinned_worker_id IS NULL OR pinned_worker_id = %s) RETURNING *",
-                (worker_id, token_hash, lease_expires_at, at, step_id, worker_id),
+                (worker_id, token_hash, gateway_token_hash, lease_expires_at, at, step_id, worker_id),
             ).fetchone()
 
         row = self._write(_acquire)
@@ -289,7 +307,7 @@ class WorkerStore(StoreBase):
         def _finish(connection: Any) -> int:
             return connection.execute(
                 "UPDATE worker_steps SET state = 'finished', result_json = %s, finished_at = %s, "
-                "step_token_hash = NULL WHERE id = %s AND state = 'running' AND fencing = %s",
+                "step_token_hash = NULL, gateway_token_hash = NULL WHERE id = %s AND state = 'running' AND fencing = %s",
                 (_json_dumps(result), at, step_id, fencing),
             ).rowcount
 
@@ -301,7 +319,7 @@ class WorkerStore(StoreBase):
         def _lose(connection: Any) -> int:
             return connection.execute(
                 "UPDATE worker_steps SET state = 'lost', fencing = fencing + 1, finished_at = %s, "
-                "step_token_hash = NULL WHERE id = %s AND state = 'running' AND fencing = %s",
+                "step_token_hash = NULL, gateway_token_hash = NULL WHERE id = %s AND state = 'running' AND fencing = %s",
                 (at, step_id, fencing),
             ).rowcount
 
@@ -323,8 +341,78 @@ class WorkerStore(StoreBase):
                 (at, step_id),
             )
             connection.execute(
-                "UPDATE worker_steps SET config_json = '{}' WHERE id = %s", (step_id,)
+                "UPDATE worker_steps SET config_json = '{}', gateway_token_hash = NULL "
+                "WHERE id = %s",
+                (step_id,),
             )
             connection.execute("DELETE FROM worker_step_events WHERE step_id = %s", (step_id,))
 
         self._write(_close)
+
+    # The gateway's counts ---------------------------------------------------
+
+    def add_gateway_usage(
+        self,
+        *,
+        step_id: str,
+        project_id: str,
+        task_id: str,
+        provider: str,
+        usage: ModelUsage,
+        at: str,
+    ) -> None:
+        """Add one answer's tokens to its step's count for that model."""
+
+        def _add(connection: Any) -> None:
+            connection.execute(
+                "INSERT INTO gateway_usage (step_id, provider, model, project_id, task_id, requests, "
+                "input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens, "
+                "first_at, last_at) VALUES (%s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (step_id, provider, model) DO UPDATE SET "
+                "requests = gateway_usage.requests + 1, "
+                + ", ".join(
+                    f"{name} = gateway_usage.{name} + EXCLUDED.{name}" for name in USAGE_FIELDS
+                )
+                + ", last_at = EXCLUDED.last_at",
+                (
+                    step_id,
+                    provider,
+                    usage.model,
+                    project_id,
+                    task_id,
+                    *(getattr(usage, name) for name in USAGE_FIELDS),
+                    at,
+                    at,
+                ),
+            )
+
+        self._write(_add)
+
+    def gateway_usage_by_task(self, project_id: str | None = None) -> list[dict[str, Any]]:
+        """The gateway's counts for each task and model, the latest first."""
+
+        sums = ", ".join(f"SUM(u.{name}) AS {name}" for name in USAGE_FIELDS)
+        rows = self._connection.execute(
+            "SELECT u.project_id, u.task_id, t.task_key, t.title, u.provider, u.model, "
+            f"SUM(u.requests) AS requests, {sums}, COUNT(DISTINCT u.step_id) AS steps, "
+            "MAX(u.last_at) AS last_at FROM gateway_usage u JOIN tasks t ON t.id = u.task_id "
+            + ("WHERE u.project_id = %s " if project_id else "")
+            + "GROUP BY u.project_id, u.task_id, t.task_key, t.title, u.provider, u.model "
+            "ORDER BY MAX(u.last_at) DESC, u.task_id, u.model",
+            (project_id,) if project_id else (),
+        ).fetchall()
+        return [
+            {
+                "project_id": row["project_id"],
+                "task_id": row["task_id"],
+                "task_key": row["task_key"],
+                "title": row["title"],
+                "provider": row["provider"],
+                "model": row["model"],
+                "requests": int(row["requests"]),
+                "steps": int(row["steps"]),
+                **{name: int(row[name]) for name in USAGE_FIELDS},
+                "last_at": row["last_at"],
+            }
+            for row in rows
+        ]

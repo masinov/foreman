@@ -45,6 +45,11 @@ class AgentRunConfig:
     #: resumed (a person's answer). A session the backend refuses starts fresh
     #: with this instead, so the step is not left with the message alone.
     fallback_prompt: str | None = None
+    #: Prefixes of host variables the harness is not started with, though
+    #: ``runner.env`` passes them otherwise. A worker sets it for a step that
+    #: reaches its model through the server's gateway: the machine's own
+    #: keys and addresses for that model stay out (ADR-0047 section 7).
+    withheld_host_env: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)

@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
+from ...domain.gateway import configured_providers
 from ...domain.workers import POLL_SECONDS, STEP_LEASE_SECONDS, STEP_RENEW_SECONDS, Worker, WorkerStep
 from ...mutations import MutationError, workers
 from ...mutations.authority import NotAllowed
@@ -93,6 +94,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
         with open_store(ctx.db_path) as store:
             acquired = workers.acquire_step(store, the_worker(store, request), step_id)
         step = acquired.step
+        providers = configured_providers()
         return {
             "id": step.id,
             "project_id": step.project_id,
@@ -101,6 +103,13 @@ def build_router(ctx: ApiContext) -> APIRouter:
             "config": step.config,
             "fencing": step.fencing,
             "step_token": acquired.step_token,
+            # Where the step's agent reaches its model (ADR-0047 section 7):
+            # the providers this server holds a key for, and the credential
+            # that opens its relay to them.
+            "gateway": {
+                "providers": providers,
+                "token": acquired.gateway_token if providers else None,
+            },
             "lease_seconds": STEP_LEASE_SECONDS,
             "renew_seconds": STEP_RENEW_SECONDS,
         }
