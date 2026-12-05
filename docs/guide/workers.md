@@ -62,6 +62,7 @@ machine.
 | `foreman worker run [--once]` | worker | takes steps and runs them |
 | `foreman worker setup [--check] [--yes]` | worker | installs the programs a worker needs |
 | `foreman worker pass-env [NAME...]` | worker | names variables of the machine given to every step |
+| `foreman worker allow-unsandboxed [--off]` | worker | lets a step that should be sandboxed run without one here, where the machine has none and the project allows it |
 | `foreman worker stop` | worker | ends the running step now and takes no more, also after a restart |
 | `foreman worker resume` | worker | lets a stopped worker take steps again |
 | `foreman worker status` | worker | whether it is enrolled, stopped, and starts at login |
@@ -100,6 +101,21 @@ Git Bash. What is different there:
 
   The server then runs the project's sandboxed steps itself, on its own copy
   of the branch, and sends the others to the worker.
+
+  A review on the server cannot build or run what only the worker's machine
+  has (a Windows toolchain, a program it tests against). Where that matters
+  more than the sandbox, the step can run on the worker without one. Two
+  people must say so, each on their own side:
+
+      foreman config <project> --set sandboxed_steps_run_on=worker_unsandboxed   # the project
+      foreman worker allow-unsandboxed                                           # on the worker's machine
+
+  The step then runs on that worker in its own copy of the branch, with no
+  sandbox, and its record carries an `agent.unsandboxed` event saying so. It
+  reaches what the worker's user reaches on that machine. A machine that has
+  the sandbox always uses it, and without both permissions the step fails as
+  before. `foreman worker allow-unsandboxed --off` takes the permission back;
+  `foreman worker status` shows it.
 - **The worker's files** are in `%USERPROFILE%\.config\foreman\` and
   `%USERPROFILE%\.local\share\foreman\worker\`.
 
@@ -120,8 +136,10 @@ Host-level settings, set at the server's terminal:
   project's `test_command` on the server, in the task's worktree) or `worker`
   (below).
 - **`sandboxed_steps_run_on`** is `worker` (the default: a sandboxed step
-  goes where the others go) or `engine` (the server runs it), for a project
-  whose workers have no sandbox.
+  goes where the others go), `engine` (the server runs it), for a project
+  whose workers have no sandbox, or `worker_unsandboxed` (it goes to a worker
+  and runs without the sandbox where the machine has none and its owner
+  allows it; "A worker on Windows" above).
 
 With `steps_run_on=worker` and no worker running, a step waits. The task's
 activity says so after 15 seconds, and a person's Stop still ends it.

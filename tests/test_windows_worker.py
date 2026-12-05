@@ -538,6 +538,81 @@ def test_a_checkout_is_removed_with_its_read_only_files(tmp_path: Path) -> None:
     remove_tree(copy, missing_ok=True)
 
 
+# --- A sandboxed step on a machine with no sandbox -------------------------------------------
+
+
+def _sandboxed_config(tmp_path: Path, *, optional: bool):
+    from foreman.domain.sandbox import SandboxPolicy
+    from foreman.runner import AgentRunConfig
+
+    return AgentRunConfig(
+        backend="claude_code",
+        model="",
+        prompt="review",
+        working_dir=tmp_path,
+        session_id=None,
+        permission_mode="",
+        sandbox=SandboxPolicy(read_paths=(tmp_path,)),
+        sandbox_optional=optional,
+    )
+
+
+def _worker(*, allow: bool, has_sandbox: bool):
+    from foreman.worker.program import Worker
+
+    return Worker(
+        "https://testserver", "fmw_x", runners={}, allow_unsandboxed=allow,
+        sandbox_available=lambda: has_sandbox,
+    )  # fmt: skip
+
+
+def test_a_sandboxed_step_runs_without_its_sandbox_only_when_project_owner_and_machine_all_say_so(
+    tmp_path: Path,
+) -> None:
+    asked = _sandboxed_config(tmp_path, optional=True)
+    not_asked = _sandboxed_config(tmp_path, optional=False)
+
+    taken_off = _worker(allow=True, has_sandbox=False).without_sandbox(asked)
+
+    assert taken_off is not None and taken_off.sandbox is None
+    # The project did not say so; the machine's owner did not; the machine has a sandbox.
+    assert _worker(allow=True, has_sandbox=False).without_sandbox(not_asked) is None
+    assert _worker(allow=False, has_sandbox=False).without_sandbox(asked) is None
+    assert _worker(allow=True, has_sandbox=True).without_sandbox(asked) is None
+
+
+def test_the_projects_leave_travels_to_the_worker_and_the_owners_is_kept_in_its_file(
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+
+    from foreman.domain.settings import ProjectSettings, SettingsError
+    from foreman.engine.agent_step import goes_to_a_worker
+    from foreman.runner import wire
+    from foreman.runner.sandbox import available
+    from foreman.worker.state import WorkerState, read_worker_state, write_worker_state
+
+    sent = wire.config_from_wire(wire.config_to_wire(_sandboxed_config(tmp_path, optional=True)))
+    assert sent.sandbox_optional is True and sent.sandbox is not None
+    assert wire.config_from_wire({"backend": "claude_code", "working_dir": "."}).sandbox_optional is False
+
+    settings = ProjectSettings.from_raw(
+        {"steps_run_on": "worker", "sandboxed_steps_run_on": "worker_unsandboxed"}
+    )
+    assert goes_to_a_worker(settings, sandboxed=True) is True
+    with pytest.raises(SettingsError, match="worker_unsandboxed"):
+        ProjectSettings.from_raw({"sandboxed_steps_run_on": "anywhere"})
+
+    assert available(lambda name: "/usr/bin/" + name, "win32") is False
+    assert available(lambda name: "/usr/bin/" + name, "linux") is True
+
+    path = tmp_path / "worker.toml"
+    state = WorkerState(server="https://testserver", credential="fmw_x")
+    assert state.allow_unsandboxed is False
+    write_worker_state(replace(state, allow_unsandboxed=True), path=path)
+    assert read_worker_state(path).allow_unsandboxed is True
+
+
 # --- What the machine needs -------------------------------------------------------------
 
 

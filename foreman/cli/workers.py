@@ -198,6 +198,7 @@ def handle_worker_run(args: argparse.Namespace) -> int:
             state.credential,
             checkouts=checkouts,
             pass_env=state.pass_env,
+            allow_unsandboxed=state.allow_unsandboxed,
             stopped=control.is_stopped,
         ).run(once=args.once)
     except WorkerStopped as exc:
@@ -243,6 +244,8 @@ def handle_worker_status(args: argparse.Namespace) -> int:
         f"Starts at login: yes ({start_file})"
         if start_file.is_file()
         else "Starts at login: no (`foreman worker install` sets it up)",
+        "Runs sandboxed steps without a sandbox where it has none: "
+        + ("yes" if state and state.allow_unsandboxed else "no"),
     )
     return 0
 
@@ -287,6 +290,27 @@ def handle_worker_uninstall(args: argparse.Namespace) -> int:
         "The stop key was removed." if key else "",
         "" if os.name == "nt" or not removed else "Disable it: `systemctl --user disable --now foreman-worker`",
     )
+    return 0
+
+
+def handle_worker_allow_unsandboxed(args: argparse.Namespace) -> int:
+    state = read_worker_state()
+    if state is None:
+        print("foreman: this machine is not enrolled as a worker.", file=sys.stderr)
+        return 1
+    allow = not args.off
+    if allow != state.allow_unsandboxed:
+        write_worker_state(replace(state, allow_unsandboxed=allow))
+    if allow:
+        print(
+            "This worker runs a step that should be sandboxed without the sandbox, when this "
+            "machine has none and the step's project allows it "
+            "(sandboxed_steps_run_on=worker_unsandboxed). Such a step, a code review for one, "
+            "then reaches what you reach on this machine."
+        )
+    else:
+        print("This worker never runs a step that should be sandboxed without its sandbox.")
+    print("`foreman worker run` reads this when it starts: restart it.")
     return 0
 
 
@@ -438,6 +462,13 @@ def register_worker(subparsers: argparse._SubParsersAction) -> None:
     pass_env.add_argument("names", nargs="*", help="Variables to add, by name.")
     pass_env.add_argument("--remove", action="append", help="A variable to stop passing; repeatable.")
     set_handler(pass_env, handle_worker_pass_env, "worker pass-env")
+    unsandboxed = commands.add_parser(
+        "allow-unsandboxed",
+        help="On the worker's machine: let a step that should be sandboxed run without the "
+        "sandbox, where this machine has none and the project allows it. Off unless set.",
+    )
+    unsandboxed.add_argument("--off", action="store_true", help="Take the permission back.")
+    set_handler(unsandboxed, handle_worker_allow_unsandboxed, "worker allow-unsandboxed")
 
     forget = commands.add_parser(
         "forget", help="On the worker's machine: remove its credential from this machine."

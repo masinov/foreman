@@ -901,6 +901,12 @@ server's API, takes the step and starts the harness on its own machine
   (`engine/builtins/run_tests.py`, `_run_on_a_worker`) queues one with
   `WorkerStepRunner` for a project whose `tests_run_on` is `worker`, in copy
   mode, and counts the JUnit reports the worker sends back.
+- **A sandboxed step without its sandbox, by two permissions.** The engine
+  marks the step's config `sandbox_optional` for a project whose
+  `sandboxed_steps_run_on` is `worker_unsandboxed` (`engine/agent_step.py`);
+  `Worker.without_sandbox` takes the sandbox off only when that is set, the
+  worker's file says `allow_unsandboxed`, and `runner.sandbox.available()`
+  is false, and adds an `agent.unsandboxed` event.
 - **A stop at the worker's machine.** `foreman/worker/control.py` is a file
   beside the credential: `foreman worker stop` writes it, `resume` removes
   it. `Worker` (`worker/program.py`) is given `stopped`, looks every second

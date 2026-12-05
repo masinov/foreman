@@ -93,6 +93,16 @@ def check_machine(which: Any = shutil.which, platform: str | None = None) -> Non
         )
 
 
+def available(which: Any = shutil.which, platform: str | None = None) -> bool:
+    """Whether this machine can start the sandbox."""
+
+    try:
+        check_machine(which, platform)
+    except PreflightError:
+        return False
+    return True
+
+
 def _resolved(path: Path) -> Path:
     try:
         return path.resolve()

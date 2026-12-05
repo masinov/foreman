@@ -68,6 +68,8 @@ AGENT_LIFECYCLE_EVENT_TYPES = frozenset(
         # A step sent to a worker: it waits for one, and one took it.
         "agent.worker_waiting",
         "agent.worker_acquired",
+        # A step that should be sandboxed ran on a worker without a sandbox.
+        "agent.unsandboxed",
     }
 )
 

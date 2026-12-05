@@ -265,8 +265,8 @@ class ProjectSettings:
             ),
             max_infra_retries=_validate_non_negative_int(raw.get("max_infra_retries"), default=3),
             steps_run_on=_validate_steps_run_on(raw.get("steps_run_on")),
-            sandboxed_steps_run_on=_validate_steps_run_on(
-                raw.get("sandboxed_steps_run_on"), "sandboxed_steps_run_on", default="worker"
+            sandboxed_steps_run_on=_validate_sandboxed_steps_run_on(
+                raw.get("sandboxed_steps_run_on")
             ),
             tests_run_on=_validate_steps_run_on(raw.get("tests_run_on"), "tests_run_on"),
             worker_labels=_validate_worker_labels(raw.get("worker_labels")),
@@ -566,6 +566,10 @@ def _validate_policy_rules(value: Any) -> dict[str, dict[str, str]]:
 
 
 STEPS_RUN_ON: tuple[str, ...] = ("engine", "worker")
+#: Where a step that must be sandboxed runs. ``worker_unsandboxed`` sends it to
+#: a worker and lets it run without the sandbox on a machine that has none
+#: (Windows), when that worker's owner has allowed it too.
+SANDBOXED_STEPS_RUN_ON: tuple[str, ...] = ("worker", "engine", "worker_unsandboxed")
 
 
 def _validate_steps_run_on(
@@ -575,6 +579,17 @@ def _validate_steps_run_on(
         return default
     if value not in STEPS_RUN_ON:
         raise SettingsError(f"{name} must be 'engine' or 'worker', got {value!r}")
+    return str(value)
+
+
+def _validate_sandboxed_steps_run_on(value: Any) -> str:
+    if value in (None, ""):
+        return "worker"
+    if value not in SANDBOXED_STEPS_RUN_ON:
+        raise SettingsError(
+            "sandboxed_steps_run_on must be 'worker', 'engine' or 'worker_unsandboxed', "
+            f"got {value!r}"
+        )
     return str(value)
 
 
