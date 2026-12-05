@@ -471,3 +471,37 @@ class Worker:
             if close is not None:
                 # Stops the harness's process when the step was interrupted.
                 close()
+
+
+def run_until_interrupted(worker: Worker, *, once: bool = False, wake_seconds: float = 0.5) -> int:
+    """Run ``worker`` until it ends or the program is told to stop; how many steps ran.
+
+    The worker runs on a thread of its own and the main thread only waits in
+    short turns. A signal's handler runs between two of the main thread's
+    instructions, and on Windows a wait is not cut short for it: a main
+    thread inside a 50-second poll answered Ctrl-C when the poll came back.
+    What the handler raises (``EngineShutdown``, ``KeyboardInterrupt``) is
+    raised here, after the worker has been given a moment to end its step.
+    """
+
+    stop = threading.Event()
+    ended: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            ended["ran"] = worker.run(stop, once=once)
+        except BaseException as exc:  # noqa: BLE001 - raised again on the main thread
+            ended["error"] = exc
+
+    thread = threading.Thread(target=work, name="foreman-worker", daemon=True)
+    thread.start()
+    try:
+        while thread.is_alive():
+            thread.join(wake_seconds)
+    except BaseException:
+        stop.set()
+        thread.join(5.0)
+        raise
+    if "error" in ended:
+        raise ended["error"]
+    return int(ended.get("ran", 0))
