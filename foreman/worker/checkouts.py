@@ -16,7 +16,9 @@ A step works in one of two ways (``repo.transport``):
 
 from __future__ import annotations
 
+import os
 import shutil
+import stat
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -156,9 +158,30 @@ class Checkout:
         """A copy goes with its step; a task's checkout stays for the next one."""
 
         if self._temp_dir is not None:
-            shutil.rmtree(self._temp_dir, ignore_errors=True)
+            remove_tree(self._temp_dir, missing_ok=True)
         if self.branch is None:
-            shutil.rmtree(self.path, ignore_errors=True)
+            remove_tree(self.path, missing_ok=True)
+
+
+def remove_tree(path: Path, *, missing_ok: bool = False) -> None:
+    """Remove a directory and what is in it, read-only files too.
+
+    Git writes its objects read-only, and Windows refuses to delete a
+    read-only file: the file is made writable and tried again. With
+    ``missing_ok`` (a clean-up) what still cannot be removed is left.
+    """
+
+    def writable_then_again(function, name, error) -> None:
+        try:
+            os.chmod(name, stat.S_IWRITE | stat.S_IREAD)
+            function(name)
+        except OSError:
+            if not missing_ok:
+                raise error from None
+
+    if missing_ok and not Path(path).exists():
+        return
+    shutil.rmtree(path, onexc=writable_then_again)
 
 
 class Checkouts:
@@ -303,7 +326,7 @@ class Checkouts:
     ) -> Path:
         path = self.copy_path(project_id, task_id)
         if path.exists():
-            shutil.rmtree(path)
+            remove_tree(path)
         path.mkdir(parents=True)
         try:
             run_git(path, "init", "--quiet")
@@ -314,7 +337,7 @@ class Checkouts:
             self._identify(path, identity)
             run_git(path, "checkout", "--quiet", "--detach", head)
         except GitError:
-            shutil.rmtree(path, ignore_errors=True)
+            remove_tree(path, missing_ok=True)
             raise
         return path
 
