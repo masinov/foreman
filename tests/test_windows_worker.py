@@ -484,12 +484,13 @@ def test_starting_at_login_is_a_file_that_is_written_only_when_asked_for(tmp_pat
     program = Path("C:/Users/someone/foreman/venv/Scripts/foreman.exe")
 
     on_windows = autostart.install(program, windows=True, environ=environ)
-    on_linux = autostart.install(Path("/opt/foreman/venv/bin/foreman"), windows=False, environ=environ)
+    served = Path("/opt/foreman/venv/bin/foreman")
+    on_linux = autostart.install(served, windows=False, environ=environ)
 
     assert on_windows.parent.name == "Startup" and on_windows.suffix == ".cmd"
     assert f'"{program}" worker run' in on_windows.read_text()
     assert on_linux == tmp_path / "xdg" / "systemd" / "user" / "foreman-worker.service"
-    assert "ExecStart=/opt/foreman/venv/bin/foreman worker run" in on_linux.read_text()
+    assert f"ExecStart={served} worker run" in on_linux.read_text()
     assert autostart.uninstall(windows=True, environ=environ) is True
     assert autostart.uninstall(windows=True, environ=environ) is False
     assert not on_windows.exists()
@@ -509,7 +510,9 @@ def test_on_windows_the_stop_key_is_a_start_menu_shortcut(tmp_path: Path, monkey
          f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{made}'); $s.Hotkey + '|' + $s.Arguments"],
         capture_output=True, text=True, timeout=60,
     )  # fmt: skip
-    assert read_back.stdout.strip().lower() == "ctrl+alt+f12|worker stop", read_back.stderr
+    key, _, arguments = read_back.stdout.strip().lower().partition("|")
+    # Windows names the keys in its own order.
+    assert (sorted(key.split("+")), arguments) == (["alt", "ctrl", "f12"], "worker stop"), read_back.stderr
     assert autostart.remove_stop_key() is True
 
 
