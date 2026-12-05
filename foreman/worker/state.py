@@ -34,6 +34,9 @@ class WorkerState:
     #: Variables of this machine given to every step's harness
     #: (``Worker.pass_env``).
     pass_env: tuple[str, ...] = ()
+    #: This machine's owner lets a step that should be sandboxed run without
+    #: the sandbox here, where the machine has none and the project allows it.
+    allow_unsandboxed: bool = False
 
 
 def worker_state_path() -> Path:
@@ -74,6 +77,7 @@ def read_worker_state(path: Path | None = None) -> WorkerState | None:
         worker_id=str(data.get("worker_id", "")),
         shared_disk=bool(data.get("shared_disk", False)),
         pass_env=tuple(str(name) for name in data.get("pass_env", []) if str(name).strip()),
+        allow_unsandboxed=bool(data.get("allow_unsandboxed", False)),
     )
 
 
@@ -88,6 +92,7 @@ def write_worker_state(state: WorkerState, *, path: Path | None = None) -> Path:
     document["worker_id"] = state.worker_id
     document["shared_disk"] = state.shared_disk
     document["pass_env"] = list(state.pass_env)
+    document["allow_unsandboxed"] = state.allow_unsandboxed
     document["credential"] = state.credential
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = path.with_name(f".{path.name}.{os.getpid()}")

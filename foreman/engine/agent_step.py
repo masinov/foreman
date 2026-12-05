@@ -584,6 +584,14 @@ class AgentStepRunner:
         )
         if isinstance(config, AgentExecutionResult):
             return config
+        if (
+            sandbox is not None
+            and settings.sandboxed_steps_run_on == "worker_unsandboxed"
+            and goes_to_a_worker(settings, sandboxed=True)
+        ):
+            # The worker takes the sandbox off only where its machine has none
+            # and its owner allows it (``Worker.without_sandbox``).
+            config = replace(config, sandbox_optional=True)
 
         retry_kwargs: dict[str, Any] = {
             "max_retries": resolve_project_settings(project).max_infra_retries
@@ -745,7 +753,8 @@ def goes_to_a_worker(settings: Any, *, sandboxed: bool) -> bool:
     """Whether a step of a project with these settings is sent to a worker.
 
     A project whose workers have no sandbox (Windows) keeps its sandboxed
-    steps on the server, where there is one (ADR-0047 section 5).
+    steps on the server, where there is one (ADR-0047 section 5), unless it
+    chose ``worker_unsandboxed``.
     """
 
     if settings.steps_run_on != "worker":

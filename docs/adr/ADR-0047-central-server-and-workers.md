@@ -274,6 +274,13 @@ Found building the worker for Windows (FOR-205, 2026-12-05;
   host-level setting `sandboxed_steps_run_on` (`worker`, the default, or
   `engine`) lets a project keep those steps on the server, which has the
   branch and a sandbox.
+- **Unless the project and the machine's owner both say otherwise** (FOR-210,
+  2026-12-05; the owner's ruling, `docs/directions/central-server-and-workers.md`).
+  A review on the server cannot build or run what only the worker's machine
+  has. `sandboxed_steps_run_on=worker_unsandboxed` on the project and
+  `foreman worker allow-unsandboxed` on the worker let such a step run there
+  without a sandbox. Neither side can decide it for the other; a machine with
+  the sandbox still uses it; the step's record says it ran without one.
 - **The worker's clone is the server's bytes:** `core.autocrlf=false`, so a
   commit made on Windows changes no line end the agent did not change.
 - **Only the worker runs on Windows.** The server's own code (its Postgres

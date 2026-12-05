@@ -77,6 +77,7 @@ def config_to_wire(config: AgentRunConfig) -> dict[str, Any]:
         "max_cost_usd": config.max_cost_usd,
         "session_cost_baseline_usd": config.session_cost_baseline_usd,
         "sandbox": _sandbox_to_wire(config.sandbox),
+        "sandbox_optional": config.sandbox_optional,
         "fallback_prompt": config.fallback_prompt,
     }
 
@@ -100,6 +101,7 @@ def config_from_wire(data: dict[str, Any]) -> AgentRunConfig:
         max_cost_usd=float(data.get("max_cost_usd") or 0.0),
         session_cost_baseline_usd=float(data.get("session_cost_baseline_usd") or 0.0),
         sandbox=_sandbox_from_wire(data.get("sandbox")),
+        sandbox_optional=bool(data.get("sandbox_optional")),
         fallback_prompt=data.get("fallback_prompt"),
     )
 

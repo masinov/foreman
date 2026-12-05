@@ -29,6 +29,7 @@ from ..domain.workers import MAX_EVENTS_PER_BATCH, POLL_SECONDS, STEP_RENEW_SECO
 from ..runner import AgentEvent, AgentRunConfig, AgentRunner, ClaudeCodeRunner, CodexRunner
 from ..runner import wire
 from ..runner.command import COMMAND_BACKEND, CommandRunner
+from ..runner import sandbox
 from ..runner.process import terminate_all
 from .checkouts import CheckoutError, Checkouts, StepKey
 from .http import ServerRefused, call_server
@@ -189,6 +190,8 @@ class Worker:
         runners: Mapping[str, AgentRunner] | None = None,
         checkouts: Checkouts | None = None,
         pass_env: Sequence[str] = (),
+        allow_unsandboxed: bool = False,
+        sandbox_available: Callable[[], bool] | None = None,
         stopped: Callable[[], bool] | None = None,
         call: Call = call_server,
         sleep: Callable[[float], None] = time.sleep,
@@ -215,6 +218,8 @@ class Worker:
         #: licence server. The short list a harness is started with
         #: (``runner.env``) leaves them out otherwise.
         self.pass_env = tuple(pass_env)
+        self.allow_unsandboxed = allow_unsandboxed
+        self._sandbox_available = sandbox_available or sandbox.available
         #: Whether the person at this machine has stopped the worker
         #: (``worker.control``): it ends the step it runs and takes no more.
         self._stopped = stopped or (lambda: False)
@@ -401,6 +406,20 @@ class Worker:
         passed = {name: source[name] for name in self.pass_env if name in source}
         return replace(config, env={**passed, **config.env}) if passed else config
 
+    def without_sandbox(self, config: AgentRunConfig) -> AgentRunConfig | None:
+        """The step with its sandbox taken off, when that is allowed here; else ``None``.
+
+        Three things must hold: the project said the step may run so, this
+        machine's owner said so too, and the machine cannot start the sandbox.
+        A machine that has the sandbox always uses it.
+        """
+
+        if config.sandbox is None or not config.sandbox_optional or not self.allow_unsandboxed:
+            return None
+        if self._sandbox_available():
+            return None
+        return replace(config, sandbox=None)
+
     def _run_harness(
         self,
         config_data: dict[str, Any],
@@ -413,6 +432,19 @@ class Worker:
             config = self.with_machine_env(config)
             if checkout is not None:
                 config = checkout.configure(config)
+            unsandboxed = self.without_sandbox(config)
+            if unsandboxed is not None:
+                config = unsandboxed
+                channel.add(
+                    AgentEvent(
+                        "agent.unsandboxed",
+                        {
+                            "message": "This step ran without a sandbox: the worker's machine has "
+                            "none, and both the project (sandboxed_steps_run_on=worker_unsandboxed) "
+                            "and the worker's owner (foreman worker allow-unsandboxed) allow it."
+                        },
+                    )
+                )
         except (KeyError, TypeError, ValueError) as exc:
             return wire.failure_to_wire(RuntimeError(f"The worker could not read the step: {exc}"))
         runner = self.runners.get(config.backend)

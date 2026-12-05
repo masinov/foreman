@@ -181,3 +181,14 @@ starting at login opt-in, and the owner (2026-12-05):
 
 It is FOR-207 (`docs/guide/workers.md`, "Stopping a worker at its machine"
 and "Starting a worker at login").
+
+On a project whose worker is a Windows machine, reviews ran on the server,
+which has none of the project's toolchain: each approved in seconds without
+building or running anything. Claude proposed running the review on the
+worker's machine, saying "It does mean the review runs without a sandbox,
+since Windows has none", and the owner (2026-12-05):
+
+> Go
+
+It is FOR-210 (`docs/guide/workers.md`, "A worker on Windows"): the project
+and the worker's owner each have to allow it.

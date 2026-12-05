@@ -41,6 +41,10 @@ class AgentRunConfig:
     #: Set for a ``run_scope = "sandbox"`` step: what it may reach, enforced
     #: by the backend's own sandbox (see ``runner.sandbox``).
     sandbox: SandboxPolicy | None = None
+    #: The project lets this step run without its sandbox on a worker whose
+    #: machine has none (``sandboxed_steps_run_on = worker_unsandboxed``). The
+    #: worker's owner must allow it as well; nothing else reads it.
+    sandbox_optional: bool = False
     #: The whole prompt, when ``prompt`` is only a message into a session being
     #: resumed (a person's answer). A session the backend refuses starts fresh
     #: with this instead, so the step is not left with the message alone.
