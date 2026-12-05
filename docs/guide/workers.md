@@ -96,11 +96,56 @@ activity says so after 15 seconds, and a person's Stop still ends it.
   events they are its own records, and the step's row keeps only who ran it
   and how it ended.
 
+## The model gateway: model keys stay on the server
+
+An agent on a worker reaches its model through the server (ADR-0047 section
+7, FOR-201). The worker's machine holds no model key.
+
+- **Give the server the key,** on the server's machine:
+
+      foreman gateway set-key anthropic      # the key is typed unseen, or piped in
+      foreman gateway status
+
+  It is kept in `gateway.toml` in Foreman's configuration directory
+  (`~/.config/foreman/`), readable by that user alone. The server reads it at
+  each request, so nothing is restarted. The server's environment variable
+  `FOREMAN_GATEWAY_ANTHROPIC_API_KEY` wins over the file. `--url` (or
+  `FOREMAN_GATEWAY_ANTHROPIC_URL`) sends the requests to another address, such
+  as a company's own proxy.
+- **Each step gets a gateway credential** (`fmg_...`) when a worker takes it.
+  The worker starts Claude Code with `ANTHROPIC_BASE_URL` set to the server's
+  relay (`<server>/api/v1/gateway/anthropic`) and that credential as
+  `ANTHROPIC_AUTH_TOKEN`. The machine's own `ANTHROPIC_*` variables, sign-in
+  token and provider switches are kept from the harness, and a sign-in saved
+  on the machine is not used: the credential comes first.
+- **The relay puts the server's key on the request** in place of the
+  credential, sends it to the model's API and passes the answer back as it
+  arrives. It lets through messages, token counting and the list of models,
+  and nothing else of the API.
+- **The credential opens the relay and nothing else,** and only while its
+  step runs: when the step ends, is stopped, or its worker stops renewing, the
+  agent reaches no model. The agent can read its own environment, so this is
+  not the step's own credential: it cannot send events or end the step.
+- **Tokens are counted on the way through,** for each step, task and model,
+  from what the model's API reports:
+
+      foreman gateway usage [<project>]
+
+  The count is the server's own; it does not rest on what the worker says.
+  Cost is still the harness's own figure in the run's record.
+- **The server never sends a model key to a worker.** Variables that hold one
+  (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`,
+  `OPENAI_API_KEY`, `CODEX_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`) are taken out
+  of a step's environment before it is queued, whatever a role's
+  `[agent.env]` names.
+- **Without a key on the server there is no gateway,** and a worker's harness
+  runs with whatever sign-in its own machine has, as before.
+- **Codex is not relayed yet.** A Codex step on a worker uses the machine's
+  own sign-in.
+
 ## What is not built yet
 
 - **The repository does not travel:** the worker needs the server's disk.
-- **Model keys are not kept from the worker:** the step carries the
-  environment the server would have given the harness.
 - **Only agents' steps go to a worker.** Tests, builds and the merge run on
   the server.
 - **A worker's events are held in memory,** not on disk: a worker that is

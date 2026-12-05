@@ -65,11 +65,14 @@ def agent_environment(
     extra: Mapping[str, str] | None = None,
     *,
     host: Mapping[str, str] | None = None,
+    withheld: tuple[str, ...] = (),
 ) -> dict[str, str]:
     """The whole environment for one agent process.
 
     The host variables on the list above, then ``extra`` (the engine's own
-    additions and the role's ``[agent.env]``) over them.
+    additions and the role's ``[agent.env]``) over them. Host variables whose
+    name starts with one of ``withheld`` are left out; ``extra`` is not
+    touched.
     """
 
     source = os.environ if host is None else host
@@ -79,6 +82,7 @@ def agent_environment(
         for name, value in source.items()
         if (name in AGENT_ENV_NAMES or name.startswith(AGENT_ENV_PREFIXES))
         and not is_session_variable(name)
+        and not (withheld and name.startswith(withheld))
         # Whatever it is called, a host variable that holds the database's
         # address (or is one of its names) holds the server's password.
         and not refuses_database_variable(name)

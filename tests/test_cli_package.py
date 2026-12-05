@@ -17,7 +17,7 @@ from foreman.domain.models import Project, Sprint, Task
 from foreman.store import ForemanStore
 
 COMMANDS_IN_HELP_ORDER = [
-    "init", "projects", "project", "sprint", "task", "backlog", "finding", "proposal", "worktree", "token", "user", "member", "login", "logout", "whoami", "worker", "notify",
+    "init", "projects", "project", "sprint", "task", "backlog", "finding", "proposal", "worktree", "token", "user", "member", "login", "logout", "whoami", "worker", "gateway", "notify",
     "run", "serve", "engine", "pause", "resume", "block", "unblock", "changelog", "copies", "status", "board", "watch", "cost", "outcomes", "history",
     "transcript", "approve", "deny", "waive-merge", "revoke-waiver", "roles",
     "workflows", "role", "workflow", "config", "db", "dashboard",

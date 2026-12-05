@@ -87,7 +87,7 @@ def handle_worker_list(args: argparse.Namespace) -> int:
     listing = read_or_print(args, list_workers)
     if listing is None:
         return 1
-    if getattr(args, "json", False):
+    if getattr(args, "as_json", False):
         print_json(listing)
         return 0
     if not listing["workers"]:

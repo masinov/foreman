@@ -22,6 +22,7 @@ from . import (
     engine,
     findings,
     gates,
+    gateway,
     holds,
     members,
     monitor,
@@ -115,6 +116,7 @@ def build_parser() -> argparse.ArgumentParser:
     members.register_member(subparsers)
     session.register_session(subparsers)
     workers.register_worker(subparsers)
+    gateway.register_gateway(subparsers)
     notify.register_notify(subparsers)
     engine.register_run(subparsers)
     engine.register_serve(subparsers)

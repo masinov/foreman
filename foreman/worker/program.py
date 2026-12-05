@@ -14,11 +14,18 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from ..domain.errors import ForemanError
+from ..domain.gateway import (
+    WITHHELD_HOST_PREFIXES,
+    gateway_path,
+    harness_environment,
+    provider_of_backend,
+)
 from ..domain.workers import MAX_EVENTS_PER_BATCH, POLL_SECONDS, STEP_RENEW_SECONDS
-from ..runner import AgentEvent, AgentRunner, ClaudeCodeRunner, CodexRunner
+from ..runner import AgentEvent, AgentRunConfig, AgentRunner, ClaudeCodeRunner, CodexRunner
 from ..runner import wire
 from .http import ServerRefused, call_server
 
@@ -251,16 +258,46 @@ class Worker:
         )
         channel.start()
         logger.info("Running step %s (task %s).", step_id, acquired.get("task_id"))
-        result = self._run_harness(acquired.get("config") or {}, channel)
+        result = self._run_harness(
+            acquired.get("config") or {}, channel, acquired.get("gateway") or {}
+        )
         if channel.cancel.is_set():
             result = wire.cancelled()
         channel.finish(result, sleep=self._sleep)
         logger.info("Step %s ended: %s.", step_id, "lost" if channel.lost.is_set() else result["outcome"])
         return True
 
-    def _run_harness(self, config_data: dict[str, Any], channel: _StepChannel) -> dict[str, Any]:
+    def through_gateway(self, config: AgentRunConfig, gateway: Mapping[str, Any]) -> AgentRunConfig:
+        """The step as its harness is started: pointed at the server's gateway when it has one.
+
+        The server says which providers it holds a key for. For a harness
+        that speaks one of them, the model's address becomes the server's
+        relay and its key the step's gateway credential, and this machine's
+        own keys for that model are kept from the harness. Without one the
+        harness runs with whatever sign-in this machine has.
+        """
+
+        provider = provider_of_backend(config.backend)
+        token = gateway.get("token")
+        if provider is None or not token or provider.name not in (gateway.get("providers") or ()):
+            return config
+        environment = harness_environment(
+            provider, base_url=f"{self.server}/api/v1{gateway_path(provider)}", token=str(token)
+        )
+        return replace(
+            config,
+            env={**config.env, **environment},
+            withheld_host_env=WITHHELD_HOST_PREFIXES.get(provider.name, ()),
+        )
+
+    def _run_harness(
+        self,
+        config_data: dict[str, Any],
+        channel: _StepChannel,
+        gateway: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
         try:
-            config = wire.config_from_wire(config_data)
+            config = self.through_gateway(wire.config_from_wire(config_data), gateway or {})
         except (KeyError, TypeError, ValueError) as exc:
             return wire.failure_to_wire(RuntimeError(f"The worker could not read the step: {exc}"))
         runner = self.runners.get(config.backend)

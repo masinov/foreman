@@ -110,3 +110,14 @@ The owner:
 The protocol, with the worker on the server's own machine, is FOR-200
 (`docs/guide/workers.md`). The owner's own computer is reached after the
 repository travels to the worker and model keys stay on the server.
+
+Claude then said (2026-12-05) that a worker on another machine could reach its
+models in one of two ways: through a gateway on the server that holds the key
+(ADR-0047 section 7), or with a Claude Code login on the worker's own machine.
+The owner:
+
+> I don't get the gateway "login there" split. Can you explain?
+
+and, after the explanation:
+
+> Build the gateway.

@@ -704,4 +704,30 @@ CREATE TABLE worker_step_events (
 );
 """,
     ),
+    (
+        55,
+        "the model gateway: a step's gateway credential and the tokens counted for it (ADR-0047 section 7)",
+        """
+ALTER TABLE worker_steps ADD COLUMN gateway_token_hash TEXT;
+CREATE UNIQUE INDEX idx_worker_steps_gateway ON worker_steps (gateway_token_hash)
+    WHERE gateway_token_hash IS NOT NULL;
+
+CREATE TABLE gateway_usage (
+    step_id                      TEXT NOT NULL,
+    provider                     TEXT NOT NULL,
+    model                        TEXT NOT NULL,
+    project_id                   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    task_id                      TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    requests                     BIGINT NOT NULL DEFAULT 0,
+    input_tokens                 BIGINT NOT NULL DEFAULT 0,
+    output_tokens                BIGINT NOT NULL DEFAULT 0,
+    cache_creation_input_tokens  BIGINT NOT NULL DEFAULT 0,
+    cache_read_input_tokens      BIGINT NOT NULL DEFAULT 0,
+    first_at                     TIMESTAMPTZ NOT NULL,
+    last_at                      TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (step_id, provider, model)
+);
+CREATE INDEX idx_gateway_usage_task ON gateway_usage (task_id);
+""",
+    ),
 ]

@@ -226,7 +226,7 @@ class ClaudeCodeRunner(AgentRunner):
         _check_shell_prefix(env["CLAUDE_CODE_SHELL_PREFIX"])
         if config.sandbox is not None:
             env.update(sandboxed_process_env(config.sandbox))
-        process_env = agent_environment(env)
+        process_env = agent_environment(env, withheld=config.withheld_host_env)
         command = self.build_command(
             config,
             credential_names=credential_env_names(process_env) if config.sandbox else (),

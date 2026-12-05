@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
+from ..domain.gateway import GATEWAY_TOKEN_PREFIX, ModelUsage, mint_gateway_token
 from ..domain.people import hash_secret, instant_of, instant_text
 from ..domain.workers import (
     ENROL_LIFETIME,
@@ -67,6 +68,10 @@ class AcquiredStep:
     step: WorkerStep
     #: The credential of this step alone.
     step_token: str
+    #: What the step's agent reaches the model gateway with (ADR-0047
+    #: section 7). It opens the gateway and nothing else: the agent can read
+    #: its own environment, and must not find there what ends its step.
+    gateway_token: str = ""
 
 
 def add_worker(
@@ -186,16 +191,18 @@ def acquire_step(
         raise WorkerRefused("There is no such step for this worker.")
     moment = now()
     token = mint_step_token()
+    gateway_token = mint_gateway_token()
     taken = store.acquire_worker_step(
         step_id,
         worker_id=worker.id,
         token_hash=hash_secret(token),
+        gateway_token_hash=hash_secret(gateway_token),
         lease_expires_at=instant_text(moment + timedelta(seconds=lease_seconds)),
         at=instant_text(moment),
     )
     if taken is None:
         raise WorkerRefused("This step was taken by another worker, or is no longer waiting.")
-    return AcquiredStep(step=taken, step_token=token)
+    return AcquiredStep(step=taken, step_token=token, gateway_token=gateway_token)
 
 
 def step_of_token(store: ForemanStore, presented: str | None) -> WorkerStep | None:
@@ -205,6 +212,46 @@ def step_of_token(store: ForemanStore, presented: str | None) -> WorkerStep | No
     if not text.startswith(STEP_TOKEN_PREFIX):
         return None
     return store.worker_step_by_token_hash(hash_secret(text))
+
+
+def step_of_gateway_token(
+    store: ForemanStore, presented: str | None, *, now: Clock = _utc_now
+) -> WorkerStep | None:
+    """The running step a gateway credential is for; ``None`` once it is not running.
+
+    A step whose lease ran out is not running, though nothing has said so
+    yet: its agent reaches no model from then on.
+    """
+
+    text = (presented or "").strip()
+    if not text.startswith(GATEWAY_TOKEN_PREFIX):
+        return None
+    step = store.worker_step_by_gateway_hash(hash_secret(text))
+    if step is None:
+        return None
+    if step.lease_expires_at and instant_of(step.lease_expires_at) < now():
+        return None
+    return step
+
+
+def record_gateway_usage(
+    store: ForemanStore,
+    step: WorkerStep,
+    provider: str,
+    usage: ModelUsage,
+    *,
+    now: Clock = _utc_now,
+) -> None:
+    """Count one answer's tokens for the step, its task and the model."""
+
+    store.add_gateway_usage(
+        step_id=step.id,
+        project_id=step.project_id,
+        task_id=step.task_id,
+        provider=provider,
+        usage=usage,
+        at=instant_text(now()),
+    )
 
 
 _NOT_YOURS = "This step is not this worker's any more: it was cancelled, declared lost, or ended."

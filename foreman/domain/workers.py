@@ -104,6 +104,9 @@ class WorkerStep:
     #: carries an older number is refused.
     fencing: int = 0
     step_token_hash: str | None = None
+    #: The hash of the credential its agent reaches the model gateway with
+    #: (ADR-0047 section 7), while it runs.
+    gateway_token_hash: str | None = None
     lease_expires_at: str | None = None
     last_event_seq: int = 0
     result: dict[str, Any] = field(default_factory=dict)

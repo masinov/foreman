@@ -713,11 +713,17 @@ foreman worker revoke <name>
 foreman worker enrol --server URL --token TOKEN            # on the worker's machine
 foreman worker run [--once]                                # on the worker's machine: take steps and run them
 foreman worker forget
+foreman gateway status                                     # on the server: which model keys it holds
+foreman gateway set-key anthropic [--url URL]              # keep a model key on the server (read from standard input)
+foreman gateway remove-key anthropic
+foreman gateway usage [<project>]                          # tokens the gateway counted, by task and model
 ```
 
 A worker runs agents' steps for the server on its own machine
 (`docs/guide/workers.md`). Today it must still see the server's disk, so it
-runs on the server's machine.
+runs on the server's machine. With a model key kept on the server
+(`foreman gateway set-key`), a worker's agent reaches its model through the
+server and the worker's machine holds no key.
 
 `foreman user` and `foreman member` run on the server's machine and need no
 sign-in. Signed in (`foreman login`), every command acts as that person and

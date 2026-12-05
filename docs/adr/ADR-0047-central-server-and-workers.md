@@ -214,9 +214,9 @@ has not been asked to rule on them):
   memory); revoking at two levels (there is one: everything ends); steps
   that are not an agent's (tests and builds run on the server); a page for
   workers.
-- **The worker still needs the server's disk and is sent the harness's
-  environment.** Both end with build order 5 (§6, §7). Until then a worker
-  runs on the server's machine.
+- **The worker still needs the server's disk.** That ends with build order 5
+  (§6). Until then a worker runs on the server's machine. Model keys are kept
+  from it since FOR-201 (§7).
 
 ### 5. Workers on Windows, and workers that drive a desktop application
 
@@ -260,6 +260,35 @@ has not been asked to rule on them):
   that need them run apart from the agent step where the workflow allows.
 - **Transcripts are redacted on the worker** before they are sent, and
   scanned on the server. Masking is not relied on.
+
+Found building the gateway (FOR-201, 2026-12-05; `docs/guide/workers.md`).
+These are Claude's, for the owner to rule on:
+
+- **The gateway is a route of the server's own API,**
+  `/api/v1/gateway/<provider>/...`, not a second program: a worker already
+  reaches the server there, and one address is all a worker's machine needs
+  to be allowed.
+- **A step has a gateway credential apart from its step credential.** The
+  agent can read its harness's environment, so what is there must not be
+  able to send the step's events or end it. The gateway credential opens the
+  relay alone, while the step runs and its lease holds.
+- **The server's key is in a file of its own** (`gateway.toml`, `0600`) or in
+  `FOREMAN_GATEWAY_ANTHROPIC_API_KEY`. The variable's name does not start with
+  `ANTHROPIC_`, so it is never among the variables an agent on the server is
+  started with.
+- **The server never sends a model key to a worker,** with or without a
+  gateway: the variables that hold one are taken out of a step's environment.
+  A role whose `[agent.env]` passes a key gets it on the server only.
+- **The relay lets through a list:** messages, token counting, the list of
+  models. Batches, files and the administration API are refused.
+- **Tokens are counted per step, task and model,** from the answers
+  themselves. Cost is not computed by the gateway: it has no price list, and
+  the harness's figure is in the run's record.
+- **Not built yet:** Codex and the OpenAI API (a Codex step on a worker uses
+  the machine's sign-in); a limit on what one step may spend through the
+  gateway, or on which models it may ask for; the other secrets a step needs
+  and redacting transcripts on the worker (the two other points above); a
+  place for the counts in the dashboard.
 
 ### 8. What ADR-0046 asked of the schema
 
