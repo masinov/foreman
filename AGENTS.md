@@ -312,7 +312,9 @@ virtualenv (a review sandbox has one; it needs the `e2e` extra):
 It builds the frontend, serves this checkout's dashboard on a free localhost
 port from a read-only copy of the database, and writes
 `.review/<page>-1440.png` and `.review/<page>-390.png`. Compare them with
-`docs/design/dashboard-v7/`. Never point a browser at the live dashboard.
+`docs/design/dashboard-v7/`. With `--signed-out` it opens the pages as somebody
+who is not signed in (the sign-in page). Never point a browser at the live
+dashboard.
 
 ## Validation
 

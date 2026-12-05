@@ -178,6 +178,12 @@ describe("signing in", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
+    // A page of its own: the wordmark above one panel, no bar, and the one
+    // thing to do as the page's filled button.
+    expect(screen.queryByRole("banner")).toBeNull();
+    expect(document.querySelector(".signed-out__brand")).toHaveTextContent("Foreman");
+    expect(screen.getByRole("button", { name: "Sign in" })).toHaveClass("button--gold", "sign-in__submit");
+    expect(screen.getByText(/^An administrator makes your account/)).toHaveClass("signed-out__foot");
     expect(screen.getByLabelText(/^Login/)).toHaveAttribute("autocomplete", "username");
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute("autocomplete", "current-password");
     expect(

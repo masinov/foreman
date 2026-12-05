@@ -152,6 +152,11 @@ def main() -> int:
         help="The postgresql:// address of the database to copy (default: the database a review sandbox is given, .review/live.url, else $FOREMAN_DATABASE_URL, else the one `foreman db setup` configured).",
     )
     parser.add_argument("--no-build", action="store_true", help="Use the bundle already built.")
+    parser.add_argument(
+        "--signed-out",
+        action="store_true",
+        help="Open the pages as somebody who is not signed in (the sign-in page); the files are named signed-out-<page>.",
+    )
     args = parser.parse_args()
 
     root = Path.cwd()
@@ -181,7 +186,7 @@ def main() -> int:
         print(problem, file=sys.stderr)
         return 2
     try:
-        return serve_and_shoot(root, out, location, args.paths)
+        return serve_and_shoot(root, out, location, args.paths, signed_out=args.signed_out)
     finally:
         drop()
 
@@ -207,7 +212,7 @@ def preview_session(location: str) -> str:
     return f"{SESSION_COOKIE}={signed.secret}"
 
 
-def serve_and_shoot(root: Path, out: Path, location: str, paths: list[str]) -> int:
+def serve_and_shoot(root: Path, out: Path, location: str, paths: list[str], *, signed_out: bool = False) -> int:
     # The address (with its password) goes by environment, not by argument,
     # which ``ps`` would show.
     env = {k: v for k, v in os.environ.items() if k not in ("FOREMAN_DB", DATABASE_URL_ENV)}
@@ -251,14 +256,16 @@ def serve_and_shoot(root: Path, out: Path, location: str, paths: list[str]) -> i
                 options["proxy"] = proxy
             browser = playwright.chromium.launch(**options)
             # Sent as a header: the cookie is Secure, and this page is plain http.
-            signed_in = browser.new_context(extra_http_headers={"Cookie": cookie})
+            headers = {} if signed_out else {"Cookie": cookie}
+            signed_in = browser.new_context(extra_http_headers=headers)
             for path in paths:
                 for width, height in WIDTHS:
                     page = signed_in.new_page()
                     page.set_viewport_size({"width": width, "height": height})
                     page.goto(f"http://127.0.0.1:{port}{path}")
                     page.wait_for_load_state("networkidle")
-                    target = out / f"{page_name(path)}-{width}.png"
+                    name = ("signed-out-" if signed_out else "") + page_name(path)
+                    target = out / f"{name}-{width}.png"
                     page.screenshot(path=str(target), full_page=True)
                     page.close()
                     print(target)

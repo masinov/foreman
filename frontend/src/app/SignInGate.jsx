@@ -41,7 +41,10 @@ function SignInPage({ onSignedIn }) {
   }
 
   return (
-    <SignedOutFrame title="Sign in">
+    <SignedOutFrame
+      title="Sign in"
+      foot="An administrator makes your account and gives you a link to set your password."
+    >
       <form className="sign-in__form" onSubmit={submit} noValidate>
         <Field
           label="Login"
@@ -76,15 +79,10 @@ function SignInPage({ onSignedIn }) {
             {error}
           </p>
         ) : null}
-        <div>
-          <Button type="submit" disabled={checking}>
-            {checking ? "Signing in…" : "Sign in"}
-          </Button>
-        </div>
+        <Button type="submit" variant="gold" className="sign-in__submit" disabled={checking}>
+          {checking ? "Signing in…" : "Sign in"}
+        </Button>
       </form>
-      <p className="sign-in__text">
-        An administrator makes your account and gives you a link to set your password.
-      </p>
     </SignedOutFrame>
   );
 }

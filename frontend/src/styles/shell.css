@@ -281,13 +281,59 @@
   right: 0;
 }
 
-/* Sign in: one short column */
+/* Signed out (sign in, set a password): no bar; the wordmark above one
+   panel, in the middle of the page and a third of the way down. */
+.signed-out {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  padding: var(--space-5) var(--page-gutter-narrow);
+}
+
+.signed-out::before {
+  content: "";
+  flex: 1 1 0;
+}
+
+.signed-out::after {
+  content: "";
+  flex: 2 1 0;
+}
+
+.signed-out__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: var(--sign-in-width);
+}
+
+.signed-out__main:focus {
+  outline: none;
+}
+
+.signed-out__brand {
+  text-align: center;
+}
+
+.signed-out__brand .logo {
+  font-size: var(--logo-size-large);
+}
+
+.signed-out__foot {
+  color: var(--color-text-quiet);
+  text-align: center;
+}
+
 .sign-in {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-width: var(--dialog-width);
-  padding-top: var(--space-5);
+  padding: var(--space-5);
+  background: var(--color-bar);
+  border: var(--line-width) solid var(--color-line-structural);
+  border-radius: var(--radius);
 }
 
 .sign-in__text {
@@ -297,8 +343,23 @@
 .sign-in__form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   padding-top: var(--space-2);
+}
+
+.sign-in__form .field__input,
+.sign-in__form .button {
+  height: var(--control-height-large);
+}
+
+.sign-in__form .notice {
+  padding-block: 0;
+}
+
+/* The one thing to do on the page: as wide as the fields above it. */
+.sign-in__submit {
+  width: 100%;
+  font-weight: var(--font-weight-strong);
 }
 
 .sign-in__actions {
