@@ -220,13 +220,16 @@ def test_on_windows_a_child_is_stopped_through_its_job(tmp_path: Path, monkeypat
     monkeypatch.setattr(managed, "_WINDOWS", True)
     monkeypatch.setattr(managed.process_windows, "job_for", lambda _proc: Job())
     monkeypatch.setattr(
+        managed.process_windows, "resume", lambda _proc: calls.append("resume") or True
+    )
+    monkeypatch.setattr(
         managed.process_windows, "interrupt", lambda _proc: calls.append("interrupt") or True
     )
     child = managed.ManagedProcess(proc, name="test")
 
     child.terminate(grace_seconds=0.2)
 
-    assert calls == ["interrupt", "terminate", "close"]
+    assert calls == ["resume", "interrupt", "terminate", "close"]
     assert not child.is_running()
 
 

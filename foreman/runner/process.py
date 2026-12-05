@@ -88,7 +88,10 @@ def popen_kwargs(
         "bufsize": 1,
     }
     if _WINDOWS:
-        kwargs["creationflags"] = process_windows.CREATE_NEW_PROCESS_GROUP
+        # Created suspended: ``ManagedProcess`` puts it in its job, then
+        # lets it run. A child started with these and never handed to a
+        # ``ManagedProcess`` does not run.
+        kwargs["creationflags"] = process_windows.CREATION_FLAGS
     else:
         kwargs["start_new_session"] = True
     if not inherit_env:
@@ -177,11 +180,12 @@ class ManagedProcess:
         self._guard_release: int | None = guard[0] if guard else None
         self._guard: subprocess.Popen[bytes] | None = guard[1] if guard else None
         #: Windows: the job the child and everything it starts are in.
-        self._job: process_windows.Job | None = (
-            process_windows.job_for(proc)
-            if _WINDOWS and isinstance(proc, subprocess.Popen)
-            else None
-        )
+        self._job: process_windows.Job | None = None
+        if _WINDOWS and isinstance(proc, subprocess.Popen):
+            self._job = process_windows.job_for(proc)
+            if not process_windows.resume(proc):
+                # It would wait for ever, and so would its step.
+                _call_quietly(proc, "kill")
 
         with _registry_lock:
             _registry.add(self)

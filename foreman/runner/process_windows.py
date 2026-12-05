@@ -7,9 +7,11 @@ The job is made with ``KILL_ON_JOB_CLOSE``, so the tree also ends when this
 process dies without warning, because its handle to the job closes with it.
 That is what the group guard does on Linux (``process._start_group_guard``).
 
-What this cannot do: a process the child starts in the moment between its own
-start and its joining the job stays outside it. The harness starts nothing
-that quickly.
+A child must be in its job before it runs: a program's launcher starts the
+real program within milliseconds, and what is started before the job is joined
+stays outside it (seen on 2026-12-05 with a virtual environment's Python). So
+the child is created suspended (``CREATION_FLAGS``), put in the job, and only
+then let run (``resume``).
 
 ``ctypes.WinDLL`` exists on Windows alone; nothing here is touched at import.
 """
@@ -30,6 +32,12 @@ _PROCESS_SET_QUOTA = 0x0100
 #: ``interrupt`` and not the Ctrl-C a person presses at the worker's console,
 #: which is the worker's to handle.
 CREATE_NEW_PROCESS_GROUP = 0x00000200
+#: The child's first thread does not run until ``resume``.
+CREATE_SUSPENDED = 0x00000004
+CREATION_FLAGS = CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED
+
+_TH32CS_SNAPTHREAD = 0x00000004
+_THREAD_SUSPEND_RESUME = 0x0002
 
 
 def _kernel32() -> Any:
@@ -150,6 +158,79 @@ def job_for(proc: Any) -> Job | None:
         return Job(kernel32, job)
     except (OSError, AttributeError):
         return None
+
+
+def resume(proc: Any) -> bool:
+    """Let a child that was created suspended run. False when no thread of it could be resumed.
+
+    A new process has one thread. It is found in a snapshot of the system's
+    threads; should that fail, the whole process is resumed through the
+    system's own call for it.
+    """
+
+    import ctypes
+    from ctypes import wintypes
+
+    pid = getattr(proc, "pid", None)
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+
+    class ThreadEntry(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ThreadID", wintypes.DWORD),
+            ("th32OwnerProcessID", wintypes.DWORD),
+            ("tpBasePri", wintypes.LONG),
+            ("tpDeltaPri", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+        ]
+
+    try:
+        kernel32 = _kernel32()
+        kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+        kernel32.Thread32First.restype = wintypes.BOOL
+        kernel32.Thread32First.argtypes = (wintypes.HANDLE, ctypes.c_void_p)
+        kernel32.Thread32Next.restype = wintypes.BOOL
+        kernel32.Thread32Next.argtypes = (wintypes.HANDLE, ctypes.c_void_p)
+        kernel32.OpenThread.restype = wintypes.HANDLE
+        kernel32.OpenThread.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel32.ResumeThread.restype = wintypes.DWORD
+        kernel32.ResumeThread.argtypes = (wintypes.HANDLE,)
+
+        resumed = False
+        snapshot = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPTHREAD, 0)
+        if snapshot and snapshot != ctypes.c_void_p(-1).value:
+            try:
+                entry = ThreadEntry()
+                entry.dwSize = ctypes.sizeof(ThreadEntry)
+                more = kernel32.Thread32First(snapshot, ctypes.byref(entry))
+                while more:
+                    if entry.th32OwnerProcessID == pid:
+                        thread = kernel32.OpenThread(
+                            _THREAD_SUSPEND_RESUME, False, entry.th32ThreadID
+                        )
+                        if thread:
+                            try:
+                                if kernel32.ResumeThread(thread) != 0xFFFFFFFF:
+                                    resumed = True
+                            finally:
+                                kernel32.CloseHandle(thread)
+                    more = kernel32.Thread32Next(snapshot, ctypes.byref(entry))
+            finally:
+                kernel32.CloseHandle(snapshot)
+        if resumed:
+            return True
+        handle = getattr(proc, "_handle", None)
+        if handle is None:
+            return False
+        ntdll = ctypes.WinDLL("ntdll")  # type: ignore[attr-defined]
+        ntdll.NtResumeProcess.restype = ctypes.c_long
+        ntdll.NtResumeProcess.argtypes = (wintypes.HANDLE,)
+        return ntdll.NtResumeProcess(int(handle)) >= 0
+    except (OSError, AttributeError, ValueError):
+        return False
 
 
 def interrupt(proc: Any) -> bool:
