@@ -106,7 +106,11 @@ class WorkerStepRunner:
                     continue
                 wire.raise_failure(current.result)
                 if current.result.get("outcome") == wire.CANCELLED:
-                    yield _error("The worker stopped the step.", worker_lost=True)
+                    detail = str(current.result.get("detail") or "").strip()
+                    yield _error(
+                        "The worker stopped the step" + (f": {detail}" if detail else "."),
+                        worker_lost=True,
+                    )
                 return
             if current.state in ("lost", "cancelled"):
                 yield _error(

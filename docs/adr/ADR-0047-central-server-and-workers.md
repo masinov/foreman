@@ -232,6 +232,18 @@ has not been asked to rule on them):
   checkpoint) depends on the application and its licence, and is settled when
   the first such worker is built (§9).
 
+Found building the stop at a worker's machine (FOR-207, 2026-12-05; the
+owner's direction, `docs/directions/central-server-and-workers.md`; the shape
+is Claude's):
+
+- **The person at a worker's machine can stop it without the server.** The
+  stop is a file on that machine, so it holds across restarts of the program
+  and the computer, and needs no network. The server learns of it as a step
+  its worker gave up, never as the agent's failure.
+- **A worker never starts by itself unless its machine's owner asked.**
+  `foreman worker install` is the only thing that sets it up, and it is a
+  per-user file, not a service.
+
 Found building tests on a worker (FOR-206, 2026-12-05; Claude's, the owner
 has not ruled on them):
 
