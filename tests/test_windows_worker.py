@@ -102,6 +102,55 @@ def test_closing_a_child_that_ended_ends_what_it_left_running(tmp_path: Path) ->
     assert not _still_beating(beats)
 
 
+#: A stand-in for the worker: starts the child above as the worker does, says so, and dies
+#: without stopping anything, as a killed or crashed worker does.
+_WORKER = """
+import os, subprocess, sys, time
+from foreman.runner import process as managed
+proc = subprocess.Popen([sys.executable, "-c", sys.argv[1], sys.argv[2], "stay"], **managed.popen_kwargs(cwd=sys.argv[3]))
+child = managed.ManagedProcess(proc, name="test")
+while not os.path.exists(sys.argv[2]):
+    time.sleep(0.05)
+time.sleep(0.5)
+os._exit(3)
+"""
+
+
+def test_a_worker_that_dies_takes_its_child_and_what_that_started_with_it(tmp_path: Path) -> None:
+    beats = tmp_path / "beats.txt"
+
+    worker = subprocess.run(
+        [sys.executable, "-c", _WORKER, _PARENT, str(beats), str(tmp_path)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert worker.returncode == 3, worker.stderr[-3000:]
+    assert beats.exists()
+    # The guard on Linux looks every two seconds; a job on Windows ends at once.
+    time.sleep(4.0)
+    assert not _still_beating(beats)
+
+
+@pytest.mark.skipif(not WINDOWS, reason="a job object is Windows' own")
+def test_on_windows_a_child_is_put_in_a_job(tmp_path: Path) -> None:
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"], **managed.popen_kwargs(cwd=tmp_path)
+    )
+    try:
+        job = managed.process_windows.job_for(proc)
+        assert job is not None
+        assert job.terminate() is True
+        assert proc.wait(timeout=20) is not None
+        job.close()
+    finally:
+        proc.kill()
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            stream.close()
+
+
 def test_a_child_gets_an_agents_environment_and_starts(tmp_path: Path) -> None:
     """The short list of host variables is enough to start a program on this system."""
 

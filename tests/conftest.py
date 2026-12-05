@@ -380,6 +380,9 @@ def pytest_terminal_summary(terminalreporter) -> None:
 
     if not os.environ.get("GITHUB_ACTIONS"):
         return
+    counts = {kind: len(terminalreporter.stats.get(kind, [])) for kind in ("passed", "failed", "error", "skipped")}
+    skipped = ", ".join(str(report.nodeid).split("::")[-1] for report in terminalreporter.stats.get("skipped", [])[:20])
+    terminalreporter.write_line(f"::notice title=pytest::{counts}" + (f" skipped: {skipped}" if skipped else ""))
     for kind in ("failed", "error"):
         for report in terminalreporter.stats.get(kind, [])[:10]:
             text = getattr(report, "longreprtext", "") or str(getattr(report, "longrepr", ""))

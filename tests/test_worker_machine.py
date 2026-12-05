@@ -15,6 +15,7 @@ from foreman.worker import machine
 
 REAL_MISSING = machine.missing_prerequisites
 REAL_COMMAND = machine.install_command
+REAL_BY_HAND = machine.by_hand
 
 
 def having(*programs: str):
@@ -37,24 +38,24 @@ class InstallCommandTests(unittest.TestCase):
     def test_it_names_the_packages_for_the_machine_s_package_manager(self) -> None:
         missing = machine.missing_prerequisites(having("claude"), "linux")
         self.assertEqual(
-            machine.install_command(missing, having("apt-get", "sudo"), is_root=False),
+            machine.install_command(missing, having("apt-get", "sudo"), is_root=False, windows=False),
             ("sudo", "apt-get", "install", "-y", "git", "bubblewrap", "socat"),
         )
         self.assertEqual(
-            machine.install_command(missing, having("dnf"), is_root=True),
+            machine.install_command(missing, having("dnf"), is_root=True, windows=False),
             ("dnf", "install", "-y", "git", "bubblewrap", "socat"),
         )
 
     def test_there_is_none_without_a_package_manager_or_without_sudo(self) -> None:
         missing = machine.missing_prerequisites(having("claude"), "linux")
-        self.assertIsNone(machine.install_command(missing, having(), is_root=False))
-        self.assertIsNone(machine.install_command(missing, having("apt-get"), is_root=False))
+        self.assertIsNone(machine.install_command(missing, having(), is_root=False, windows=False))
+        self.assertIsNone(machine.install_command(missing, having("apt-get"), is_root=False, windows=False))
 
     def test_the_harness_is_no_package(self) -> None:
         missing = machine.missing_prerequisites(having("git", "bwrap", "socat"), "linux")
         self.assertEqual([item.program for item in missing], ["claude"])
-        self.assertIsNone(machine.install_command(missing, having("apt-get", "sudo")))
-        self.assertEqual(machine.by_hand(missing), missing)
+        self.assertIsNone(machine.install_command(missing, having("apt-get", "sudo"), windows=False))
+        self.assertEqual(machine.by_hand(missing, windows=False), missing)
 
     def test_install_says_whether_the_command_succeeded(self) -> None:
         ran = []
@@ -98,9 +99,10 @@ class WorkerSetupCommandTests(unittest.TestCase):
             mock.patch.object(
                 machine,
                 "install_command",
-                lambda missing: REAL_COMMAND(missing, which, is_root=False),
+                lambda missing: REAL_COMMAND(missing, which, is_root=False, windows=False),
             ),
             mock.patch.object(machine, "install", install),
+            mock.patch.object(machine, "by_hand", lambda missing: REAL_BY_HAND(missing, windows=False)),
             contextlib.redirect_stdout(out),
         ):
             code = worker_cli.handle_worker_setup(argparse.Namespace(check=check, yes=yes))
