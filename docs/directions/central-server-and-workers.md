@@ -129,3 +129,14 @@ task (ADR-0047 section 6), and the owner (2026-12-05):
 
 It is FOR-202 (`docs/guide/workers.md`, "The repository travels as git
 bundles").
+
+The owner ran a worker in WSL against a demo project (2026-12-05). Its review
+step stopped because the sandbox's programs were not installed there, and the
+owner:
+
+> If those two packages, bubblewrap and socat, are necessary for foreman, they should be installed with it without me having to do it specifically manually if possible.
+
+They are system packages, which installing a Python package cannot bring.
+`foreman worker enrol` now checks the machine and installs them with its
+package manager after asking, and `foreman worker setup` does it at any time
+(FOR-203).
