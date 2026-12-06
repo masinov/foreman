@@ -239,6 +239,71 @@ def test_commits_the_server_did_not_take_go_with_the_tasks_next_step(
     assert (checkout / "kept.txt").is_file()
 
 
+def test_uncommitted_work_of_a_stopped_step_is_carried_when_the_branch_moves(
+    database: str, server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    _commit(checkout, "shared.txt", "one\ntwo\nthree\n", "A file two steps will change")
+    _commit(checkout, "other.txt", "as it was\n", "A file only the step changes")
+    site = _Site(database, checkout, tmp_path / "worker")
+
+    def stopped_midway(config):
+        (config.working_dir / "shared.txt").write_text("one\nthe step's two\nthree\n")
+        (config.working_dir / "other.txt").write_text("the step's\n")
+        yield AgentEvent("agent.completed", {"cost_usd": 0.0})
+
+    site.run_step(stopped_midway)
+    # The branch moves on the server before the next step, in the same lines.
+    _commit(checkout, "shared.txt", "one\nthe server's two\nthree\n", "The branch moves")
+    _commit(checkout, "new.txt", "new\n", "And gains a file")
+
+    def looks(config):
+        yield AgentEvent("agent.completed", {"cost_usd": 0.0})
+
+    events, harness = site.run_step(looks)
+
+    assert events[-1].event_type == "agent.completed"
+    config = harness.configs[0]
+    work = config.working_dir
+    assert head_sha(work) == head_sha(checkout)
+    assert (work / "new.txt").is_file()
+    # What did not collide is there as it was left; what did carries both sides.
+    assert (work / "other.txt").read_text() == "the step's\n"
+    shared = (work / "shared.txt").read_text()
+    assert "<<<<<<<" in shared and "the step's two" in shared and "the server's two" in shared
+    assert "conflict markers" in config.prompt and "shared.txt" in config.prompt
+    assert "other.txt" not in config.prompt.split("Note from the worker's machine")[1]
+    # No merge is in progress, and the changes as they were are kept.
+    assert run_git(work, "diff", "--name-only", "--diff-filter=U").stdout == ""
+    assert "uncommitted work of an earlier step" in run_git(work, "stash", "list").stdout
+
+
+def test_uncommitted_work_that_does_not_collide_is_carried_without_a_word(
+    database: str, server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    _commit(checkout, "shared.txt", "one\ntwo\nthree\n", "A file two steps will change")
+    site = _Site(database, checkout, tmp_path / "worker")
+
+    def stopped_midway(config):
+        (config.working_dir / "shared.txt").write_text("the step's one\ntwo\nthree\n")
+        yield AgentEvent("agent.completed", {"cost_usd": 0.0})
+
+    site.run_step(stopped_midway)
+    _commit(checkout, "shared.txt", "one\ntwo\nthe server's three\n", "The branch moves")
+
+    def looks(config):
+        yield AgentEvent("agent.completed", {"cost_usd": 0.0})
+
+    events, harness = site.run_step(looks)
+
+    config = harness.configs[0]
+    assert events[-1].event_type == "agent.completed"
+    assert (config.working_dir / "shared.txt").read_text() == "the step's one\ntwo\nthe server's three\n"
+    assert "Note from the worker" not in config.prompt
+    assert run_git(config.working_dir, "stash", "list").stdout == ""
+
+
 def test_a_step_that_commits_nothing_sends_nothing(database: str, server_repo, tmp_path) -> None:
     repo, checkout = server_repo
     site = _Site(database, checkout, tmp_path / "worker")

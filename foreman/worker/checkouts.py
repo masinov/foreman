@@ -95,6 +95,7 @@ class Checkout:
         branch: str | None,
         base: str,
         temp_dir: Path | None = None,
+        conflicted: tuple[str, ...] = (),
     ) -> None:
         self.path = path
         self._clone = clone
@@ -105,6 +106,9 @@ class Checkout:
         #: Where the server has the branch.
         self.base = base
         self._temp_dir = temp_dir
+        #: Files that carry conflict markers: uncommitted changes of an earlier
+        #: step, put back on a branch that had moved under them.
+        self.conflicted = conflicted
 
     def configure(self, config: AgentRunConfig) -> AgentRunConfig:
         """The step as it runs here: in this checkout, its sandbox drawn around this machine's paths."""
@@ -120,7 +124,17 @@ class Checkout:
                 read_paths=(self.path.resolve(),),
                 temp_dir=self._temp_dir,
             )
-        return replace(config, working_dir=self.path, sandbox=sandbox)
+        prompt = config.prompt
+        if self.conflicted:
+            prompt = (
+                f"{prompt}\n\nNote from the worker's machine: this checkout held uncommitted "
+                "changes of an earlier step that was stopped, and the task's branch has moved "
+                "since. The changes were put back on the branch's new commit, and these files "
+                "now carry conflict markers (<<<<<<<) to resolve before anything else: "
+                f"{', '.join(self.conflicted)}. The changes as they were are the latest entry "
+                "of `git stash list`."
+            )
+        return replace(config, working_dir=self.path, sandbox=sandbox, prompt=prompt)
 
     def send_commits(self) -> bool:
         """Send what the step committed on the task's branch. False when there was nothing."""
@@ -218,9 +232,9 @@ class Checkouts:
             self._hold(clone, step, head, task_id)
             if repository.get("mode") == MODE_BRANCH and repository.get("branch"):
                 branch = str(repository["branch"])
-                path = self._task_checkout(clone, project_id, task_id, branch, head)
+                path, conflicted = self._task_checkout(clone, project_id, task_id, branch, head)
             else:
-                branch = None
+                branch, conflicted = None, ()
                 path = self._copy(clone, project_id, task_id, head, repository.get("identity") or {})
             self._write_context(path, repository)
         except GitError as exc:
@@ -230,7 +244,13 @@ class Checkouts:
         except OSError as exc:
             raise CheckoutError(f"The step's checkout could not be written: {exc}") from exc
         return Checkout(
-            path=path, clone=clone, step=step, transport=self.transport, branch=branch, base=head
+            path=path,
+            clone=clone,
+            step=step,
+            transport=self.transport,
+            branch=branch,
+            base=head,
+            conflicted=conflicted,
         )
 
     # The clone ---------------------------------------------------------------
@@ -283,7 +303,9 @@ class Checkouts:
 
     def _task_checkout(
         self, clone: Path, project_id: str, task_id: str, branch: str, head: str
-    ) -> Path:
+    ) -> tuple[Path, tuple[str, ...]]:
+        """The task's checkout at the server's commit, and the files left in conflict."""
+
         path = self.task_path(project_id, task_id)
         if not (path / ".git").exists():
             if path.exists():
@@ -291,14 +313,14 @@ class Checkouts:
             path.parent.mkdir(parents=True, exist_ok=True)
             run_git(clone, "worktree", "prune")
             run_git(clone, "worktree", "add", "--quiet", "-B", branch, str(path), head)
-            return path
+            return path, ()
         local = head_sha(path)
         if local == head:
-            return path
+            return path, ()
         if local and is_ancestor(path, head, local):
             # Commits of an earlier step that the server did not take (it
             # was stopped, or the connection failed): they go with this one.
-            return path
+            return path, ()
         clean = run_git(path, "status", "--porcelain").stdout == ""
         if local and not is_ancestor(path, local, head):
             if not clean:
@@ -310,14 +332,64 @@ class Checkouts:
             # The server's branch is the task's. What was here is kept under a ref.
             run_git(clone, "update-ref", f"refs/foreman/kept/{_slug(task_id)}-{local[:12]}", local)
             run_git(path, "checkout", "--quiet", "-B", branch, head)
-            return path
+            return path, ()
+        moved = run_git(path, "merge", "--ff-only", "--quiet", head, check=False)
+        if moved.returncode == 0:
+            return path, ()
+        problem = (
+            f"The task's checkout {path} could not be moved to the server's commit "
+            f"{head[:12]}: {moved.stderr or moved.stdout}"
+        )
+        if clean:
+            raise CheckoutError(problem)
+        return path, self._move_with_changes(path, head, problem)
+
+    @staticmethod
+    def _move_with_changes(path: Path, head: str, problem: str) -> tuple[str, ...]:
+        """Move a checkout that holds uncommitted changes forward, and put them back.
+
+        A step that was stopped (a time limit, a person's Stop, a lost
+        worker) leaves its uncommitted work here, and the branch may move on
+        the server before the task's next step: the project's main branch was
+        merged into it. The work is the task's, so it is carried: set aside,
+        the checkout moved, and put back. Where the two changed the same
+        lines the files are left with conflict markers, named in the answer,
+        and the changes as they were stay in the stash.
+        """
+
+        def stash_tip() -> str:
+            return run_git(path, "rev-parse", "--quiet", "--verify", "refs/stash", check=False).stdout
+
+        before = stash_tip()
+        run_git(
+            path,
+            *("-c", "user.name=Foreman", "-c", "user.email=foreman@localhost"),
+            *("stash", "push", "--quiet", "-m", "foreman: uncommitted work of an earlier step"),
+            check=False,
+        )
+        if stash_tip() == before:
+            # Nothing git could set aside (files it does not track are in the way).
+            raise CheckoutError(problem)
         moved = run_git(path, "merge", "--ff-only", "--quiet", head, check=False)
         if moved.returncode != 0:
+            run_git(path, "stash", "pop", "--quiet", check=False)
+            raise CheckoutError(problem)
+        if run_git(path, "stash", "pop", "--quiet", check=False).returncode == 0:
+            return ()
+        conflicted = tuple(
+            run_git(path, "diff", "--name-only", "--diff-filter=U", check=False).stdout.split("\n")
+        )
+        conflicted = tuple(name for name in conflicted if name)
+        if not conflicted:
             raise CheckoutError(
-                f"The task's checkout {path} could not be moved to the server's commit "
-                f"{head[:12]}: {moved.stderr or moved.stdout}"
+                f"The task's checkout {path} was moved to the server's commit {head[:12]}, but "
+                "the uncommitted changes of an earlier step could not be put back. They are "
+                "the latest entry of `git stash list` there."
             )
-        return path
+        # The files keep their markers; the index is as the commit has it, so
+        # the step sees changed files and not a merge in progress.
+        run_git(path, "reset", "--quiet")
+        return conflicted
 
     # A copy --------------------------------------------------------------------
 
