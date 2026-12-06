@@ -77,6 +77,9 @@ def handle_task_unblock(args: argparse.Namespace) -> int:
         f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"Status: {task.status}",
+        # Where the workflow carries on: the step the task was blocked at, or
+        # its first step when the block started it over.
+        f"Resumes at: {task.workflow_current_step or 'the first step of the workflow'}",
         (
             "Step visits reset: yes"
             if not task.step_visit_counts

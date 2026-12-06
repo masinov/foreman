@@ -608,7 +608,10 @@ unblock` refuses a task parked at a human gate (use `foreman approve` or
 counts and starts the workflow over, except for a task a step's own cap
 blocked ([Capping a step](#capping-a-step-max_visits)): that one resumes at the
 capped step, its counts kept, and `--reset-visits` (or `reset_visits` in the
-API) starts every count over.
+API) starts every count over. A step that ended for a reason that was not its
+work (a lost worker, tests that could not run, a merge refused by a dirty
+worktree) also resumes at that step, counts kept
+([Dead-letter kinds](#dead-letter-kinds)).
 
 `--depends-on` ids are validated to exist in the same project. Only a `done`
 dependency releases the task; if a dependency is **cancelled**, the engine blocks
@@ -2373,8 +2376,13 @@ is looked up in the project's workflow, and a step run by
 the engine also persists a resume point when it blocks a task after a failure.
 A step that ended for a reason that was not its work (its worker was lost
 after every retry, the backend failed after every retry, the tests could not
-be run on a worker) keeps its place: the block carries a `workflow.step_lost`
-event and Unblock runs that step again, not the workflow from its first step.
+be run on a worker), or a merge its trees refused (an `engine.merge_blocked`
+block: the task's worktree or the integration worktree has uncommitted changes,
+the task has no worktree to bring its branch up to date in, decision numbers
+clash), keeps its place: the block carries a `workflow.step_lost` event and
+Unblock runs that step again, not the workflow from its first step. A merge
+the completion guard refused (`engine.completion_guard`) still starts over.
+`foreman task unblock` prints the step the task resumes at.
 **A block by a limit is the engine's, wherever the task stands.** A task stopped
 by a project limit (the step's visits, the task's or the sprint's cost, the
 task's time) or for lack of a model, whose resume point is a human gate step

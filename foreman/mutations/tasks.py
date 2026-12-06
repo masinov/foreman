@@ -292,6 +292,11 @@ class TaskMutations(MutationBase):
         blocks again. ``reset_visits`` is a person saying the counts start
         over: all of them reset, and the task resumes at the step.
 
+        A step that ended for a reason that was not its work (a lost worker,
+        tests that could not be run, a merge its trees refused: the block's
+        ``workflow.step_lost`` event) resumes at that step, as one the time
+        limit stopped does; no earlier step is repeated (FOR-F3).
+
         Unblocking a write-scope block (a step committed, or left uncommitted,
         paths outside its role's scope) accepts those commits and files: the
         event records them in ``accepted_write_scope`` and the workflow starts
