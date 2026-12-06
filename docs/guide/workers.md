@@ -364,6 +364,13 @@ worker protocol's own connection, under the step's credential.
   the step ends, also when it failed, the worker sends the commits made on
   the branch. Uncommitted work stays in that checkout for the task's next
   step.
+- **Uncommitted work is carried when the branch moves.** A step that was
+  stopped (a time limit, a person's Stop) leaves its uncommitted work in the
+  checkout, and the server may merge the project's main branch into the
+  task's before the next step. The worker sets the work aside (`git stash`),
+  moves the checkout and puts the work back. Where both changed the same
+  lines, the files are left with conflict markers, the step's prompt names
+  them, and the work as it was stays in `git stash list` (FOR-213).
 - **The server takes only commits that continue the branch** from where it
   has it, from the step that holds the branch, every object checked as it is
   read. It moves the task's own checkout forward to them, so the tests, the
