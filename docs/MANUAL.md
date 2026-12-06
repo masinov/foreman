@@ -2271,7 +2271,8 @@ not name, is refused.
 | `event_retention_days` | unset (off) | prune events older than N days at engine start; a sprint's own events and a finding's events are kept |
 | `run_retention_days` | unset (off) | prune terminal runs older than N days; gate decisions keep their record with the run link nulled |
 | `prompt_retention_days` | unset (off) | null stored prompt text on terminal runs older than N days |
-| `max_infra_retries` | 3 | infrastructure retries per agent step |
+| `max_infra_retries` | 3 | infrastructure retries per agent step; also how many times a step whose worker stopped answering is sent to a worker again |
+| `worker_step_lease_seconds` | 180 | how long a worker may be silent before its step is lost and run again (60 to 86400); raise it for a worker on an unreliable link |
 | `active_run_recovery_timeout_minutes` | 0 (derived) | stale-run ownership window for crash recovery |
 | `context_dir` | `""` | override for `.foreman/` projection dir |
 | `worktree_root` | `""` | where per-task worktrees live; empty means `<repo>/.foreman/worktrees` (see §24) |
@@ -2370,6 +2371,10 @@ The kind is derived, not stored: the task's persisted `workflow_current_step`
 is looked up in the project's workflow, and a step run by
 `_builtin:human_gate` is a gate. A persisted step alone is not enough, because
 the engine also persists a resume point when it blocks a task after a failure.
+A step that ended for a reason that was not its work (its worker was lost
+after every retry, the backend failed after every retry, the tests could not
+be run on a worker) keeps its place: the block carries a `workflow.step_lost`
+event and Unblock runs that step again, not the workflow from its first step.
 **A block by a limit is the engine's, wherever the task stands.** A task stopped
 by a project limit (the step's visits, the task's or the sprint's cost, the
 task's time) or for lack of a model, whose resume point is a human gate step

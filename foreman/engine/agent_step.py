@@ -561,6 +561,9 @@ class AgentStepRunner:
                     project, task, step_dir, sandboxed=sandbox is not None
                 ),
                 now=self.utc_now,
+                # A worker that stops answering is not the step's failure: the
+                # step goes to a worker again (``run_with_retry``).
+                raise_when_lost=True,
             )
 
         if model is None:

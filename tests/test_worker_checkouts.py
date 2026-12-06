@@ -567,6 +567,64 @@ def test_tests_no_worker_could_run_block_the_task_and_are_not_a_failure(
     assert "could not be run on a worker" in result.detail
 
 
+def test_tests_whose_worker_stopped_answering_are_sent_to_a_worker_again(
+    database: str, server_repo, tmp_path, monkeypatch
+) -> None:
+    from foreman.engine.builtins import BuiltinExecutor, run_tests
+    from foreman.runner import command as command_step
+    from foreman.runner.base import AgentEvent
+
+    _, checkout = server_repo
+    site = _Site(database, checkout, tmp_path / "worker")
+    sent: list[str] = []
+
+    class _LosesItsFirstWorkers:
+        """Stands for the server's side of a worker: lost a number of times, then the tests pass."""
+
+        lost_times = 2
+
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def run(self, config):
+            sent.append(config.prompt)
+            if len(sent) <= self.lost_times:
+                yield AgentEvent(
+                    "agent.error",
+                    payload={"error": "The worker box stopped answering.", "worker_lost": True, "lease_expired": True},
+                )
+                return
+            yield AgentEvent(command_step.FINISHED, payload={"exit_code": 0, "timed_out": False})
+
+    monkeypatch.setattr(run_tests, "WorkerStepRunner", _LosesItsFirstWorkers)
+
+    def run(retries: int):
+        sent.clear()
+        recorded = []
+        with ForemanStore(site.database) as store:
+            project = store.get_project(site.project.id)
+            project.settings.update(
+                {"tests_run_on": "worker", "test_command": "anything", "max_infra_retries": retries}
+            )
+            result = BuiltinExecutor()._run_tests(
+                project=project, task=site.task, store=store, working_dir=checkout,
+                event_recorder=recorded.append,
+            )  # fmt: skip
+        said = [r.payload["text"] for r in recorded if r.event_type == "engine.test_output"]
+        return result, [line for line in said if "again" in line]
+
+    result, said = run(3)
+    assert result.outcome == "success", result.detail
+    assert len(sent) == 3
+    assert said[0].endswith("Sending the tests to a worker again (attempt 2 of 4).")
+
+    # A worker lost every time blocks the task; it is not a failure of the tests.
+    result, said = run(1)
+    assert result.outcome == "blocked"
+    assert "stopped answering" in result.detail
+    assert (len(sent), len(said)) == (2, 1)
+
+
 def _close_the_queued_step(database: str, project_id: str) -> None:
     with ForemanStore(database) as store:
         for step in store.queued_worker_steps("any"):

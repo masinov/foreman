@@ -259,6 +259,23 @@ has not ruled on them):
   (`foreman worker pass-env`), not the server's: the names are kept on the
   worker.
 
+Found using it over a link that dropped (FOR-212, 2026-12-06; the owner's
+decision, `docs/directions/central-server-and-workers.md`). It changes "a lost
+worker is a decision, not a silent retry" above:
+
+- **A lost step is sent to a worker again** before anybody is asked, as any
+  other infrastructure failure is retried (`max_infra_retries`). Nothing is
+  silent: each attempt is an event on the run. Two harnesses never work on
+  one task: the task's steps go to its own worker, which takes one step at a
+  time and is refused on the lost one (the fencing number) before it takes
+  the next.
+- **The lease's length is the project's** (`worker_step_lease_seconds`, 180
+  by default), because how long a link may be down is a fact of where the
+  worker is.
+- **A task blocked by a lost step stays at that step** (`workflow.step_lost`),
+  and Unblock runs it again. Moving the task to another worker is still a
+  person's decision, and still not built.
+
 Found building the worker for Windows (FOR-205, 2026-12-05;
 `docs/guide/workers.md`; Claude's, the owner has not ruled on them):
 

@@ -23,7 +23,7 @@ from ..domain.people import instant_of, instant_text
 from ..domain.workers import WorkerStep
 from ..store import ForemanStore
 from . import wire
-from .base import AgentEvent, AgentRunConfig
+from .base import AgentEvent, AgentRunConfig, InfrastructureError
 
 #: How often the database is read for the step's new events.
 POLL_SECONDS = 0.5
@@ -31,6 +31,14 @@ POLL_SECONDS = 0.5
 TICK_SECONDS = 10.0
 #: How long a step waits for a worker before the wait is said in the activity.
 SAY_WAITING_AFTER_SECONDS = 15.0
+
+
+class WorkerLostError(InfrastructureError):
+    """A worker stopped answering while it ran a step: its lease ran out.
+
+    The link dropped or the machine went away. Nothing says the step's work
+    was wrong, so the step is sent to a worker again.
+    """
 
 
 class WorkerStepRunner:
@@ -49,6 +57,7 @@ class WorkerStepRunner:
         now: Callable[[], datetime] | None = None,
         poll_seconds: float = POLL_SECONDS,
         tick_seconds: float = TICK_SECONDS,
+        raise_when_lost: bool = False,
     ) -> None:
         self.store = store
         self.project_id = project_id
@@ -62,6 +71,10 @@ class WorkerStepRunner:
         self._now = now or (lambda: datetime.now(timezone.utc))
         self.poll_seconds = poll_seconds
         self.tick_seconds = tick_seconds
+        #: A worker that stops answering raises ``WorkerLostError`` instead of
+        #: ending the step with an error, so ``run_with_retry`` sends the step
+        #: to a worker again and the agent carries on in its session.
+        self.raise_when_lost = raise_when_lost
 
     def run(self, config: AgentRunConfig) -> Iterator[AgentEvent]:
         step = self.store.queue_worker_step(
@@ -128,11 +141,13 @@ class WorkerStepRunner:
                 self.store.lose_worker_step(
                     step.id, fencing=current.fencing, at=instant_text(self._now())
                 )
-                yield _error(
+                lost = (
                     f"The worker {name} stopped answering while it ran this step. "
-                    "The step is lost; what it had committed is on the task's branch.",
-                    worker_lost=True,
+                    "The step is lost; what it had committed is on the task's branch."
                 )
+                if self.raise_when_lost:
+                    raise WorkerLostError(lost)
+                yield _error(lost, worker_lost=True, lease_expired=True)
                 return
             if events:
                 continue

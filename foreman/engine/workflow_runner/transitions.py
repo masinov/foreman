@@ -8,7 +8,7 @@ from ...definitions.workflows import WorkflowDefinition, WorkflowStep, WorkflowT
 from ...domain.models import Project, Run, Task
 from ...domain.outcomes import DENY, ERROR, FAILURE, KILLED, STEER
 from ...domain.settings import ProjectSettings
-from ...definitions.gate_steps import STEP_TIMED_OUT_EVENT
+from ...definitions.gate_steps import STEP_LOST_EVENT, STEP_TIMED_OUT_EVENT
 from ..gates import blocked_reason_for_unhandled_outcome
 from ..model_selection import resolve_step_model_selection
 from ..step_failures import (
@@ -115,6 +115,20 @@ class Transitions(WorkflowRunnerBase):
             return False
         role = self.roles.get(step_def.role)
         return role is not None and role.write_scope == "none"
+
+    @staticmethod
+    def _lost_to_infrastructure(run: Run) -> bool:
+        """Whether a step ended for a reason that was not its work.
+
+        An agent's run the infrastructure failed (its worker was lost, the
+        backend's process or transport failed after every retry), or a test
+        step that could not run the tests at all (its run's own outcome is
+        ``blocked``; the route sees it as an error).
+        """
+
+        if run.role_id == "_builtin:run_tests":
+            return run.outcome == "blocked"
+        return not run.role_id.startswith("_builtin:") and run.failure_type == "infrastructure"
 
     def _after_branch_update(self, run: Run) -> bool:
         """Whether this run came right after the merge step brought the branch up to date.
@@ -313,6 +327,19 @@ class Transitions(WorkflowRunnerBase):
                     self.records.emit_event(
                         run,
                         STEP_TIMED_OUT_EVENT,
+                        {"step": step, "reason": task.blocked_reason},
+                    )
+                    self.tasks.save(task)
+                    self.leases.release(task, project)
+                    return None, None
+                if self._lost_to_infrastructure(run):
+                    # The step did not fail at its work: its worker was lost,
+                    # or the tests could not be run. The task stays at the
+                    # step, and Unblock runs it again; nothing before it is
+                    # repeated.
+                    self.records.emit_event(
+                        run,
+                        STEP_LOST_EVENT,
                         {"step": step, "reason": task.blocked_reason},
                     )
                     self.tasks.save(task)

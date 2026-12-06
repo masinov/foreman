@@ -304,10 +304,81 @@ def test_a_worker_that_stops_renewing_loses_its_step(store: ForemanStore) -> Non
     ends = [event for event in following if event.event_type == "agent.error"]
 
     assert ends[0].payload["worker_lost"] is True
+    assert ends[0].payload["lease_expired"] is True
     assert "stopped answering" in ends[0].payload["error"]
     assert store.get_worker_step(acquired.step.id).state == "lost"
     with pytest.raises(workers.WorkerRefused):
         workers.finish_step(store, acquired.step, acquired.step.fencing, wire.completed())
+
+
+def test_a_lost_worker_is_an_infrastructure_failure_and_the_step_is_queued_again(
+    store: ForemanStore,
+) -> None:
+    project, task = _project_and_task(store)
+    worker, _ = _enrolled(store)
+    clock = {"now": datetime.now(timezone.utc)}
+    runner = WorkerStepRunner(
+        store,
+        project_id=project.id,
+        task_id=task.id,
+        now=lambda: clock["now"],
+        poll_seconds=0.01,
+        tick_seconds=0.0,
+        raise_when_lost=True,
+    )
+    following = run_with_retry(runner, _config(), max_retries=1, sleep=lambda _: None)
+
+    def lose_the_step() -> str:
+        """Take the queued step as the worker, then go silent past its lease."""
+
+        while (offered := workers.offered_step(store, worker)) is None:
+            next(following)
+        acquired = workers.acquire_step(store, worker, offered.id, now=lambda: clock["now"])
+        clock["now"] += timedelta(seconds=STEP_LEASE_SECONDS + 1)
+        return acquired.step.id
+
+    first = lose_the_step()
+    retried = next(event for event in following if event.event_type == "agent.infra_error")
+    assert "stopped answering" in retried.payload["error"]
+    assert (retried.payload["attempt"], retried.payload.get("retries_exhausted")) == (1, None)
+    assert store.get_worker_step(first).state == "lost"
+
+    # The step is queued a second time; a worker lost again ends the retries.
+    second = lose_the_step()
+    assert second != first
+    ended = [event for event in following if event.event_type == "agent.error"]
+    assert ended[-1].payload["retries_exhausted"] is True
+
+
+def test_a_project_says_how_long_its_workers_may_be_silent(store: ForemanStore) -> None:
+    project, task = _project_and_task(store)
+    worker, _ = _enrolled(store)
+    assert workers.step_lease_seconds(store, project.id) == STEP_LEASE_SECONDS
+
+    project.settings["worker_step_lease_seconds"] = 30
+    with pytest.raises(SettingsError, match="worker_step_lease_seconds"):
+        settings_of(project)
+    project.settings["worker_step_lease_seconds"] = 900
+    store.save_project(project)
+    assert workers.step_lease_seconds(store, project.id) == 900
+
+    clock = {"now": datetime.now(timezone.utc)}
+    runner = WorkerStepRunner(
+        store, project_id=project.id, task_id=task.id, now=lambda: clock["now"], poll_seconds=0.01, tick_seconds=0.0
+    )
+    following = runner.run(_config())
+    next(following)
+    acquired = workers.acquire_step(
+        store, worker, workers.offered_step(store, worker).id, now=lambda: clock["now"]
+    )
+    # Silent for longer than the usual lease and shorter than the project's: still its step.
+    clock["now"] += timedelta(seconds=STEP_LEASE_SECONDS + 60)
+    assert next(following).event_type != "agent.error"
+    assert workers.renew_step(store, acquired.step, acquired.step.fencing, now=lambda: clock["now"]) is False
+    clock["now"] += timedelta(seconds=901)
+    ends = [event for event in following if event.event_type == "agent.error"]
+    assert ends[0].payload["lease_expired"] is True
+    assert store.get_worker_step(acquired.step.id).state == "lost"
 
 
 def test_a_step_the_engine_stops_reading_is_cancelled_at_the_next_renewal(

@@ -88,19 +88,35 @@ class RunTestsStep(BuiltinExecutorBase):
         report_dir = Path(tempfile.mkdtemp(prefix="foreman-test-report-"))
         try:
             if settings.tests_run_on == "worker" and store is not None and task is not None:
-                return self._run_on_a_worker(
-                    store=store,
-                    project=project,
-                    task=task,
-                    labels=settings.worker_labels,
-                    command=command,
-                    timeout_seconds=timeout_seconds,
-                    working_dir=working_dir,
-                    report_dir=report_dir,
-                    emit=emit,
-                    emitted_events=emitted_events,
-                    interrupt_poll=interrupt_poll,
-                )
+                # A worker that stops answering has not failed the tests: they
+                # are sent to a worker again, as an agent's step is.
+                for attempt in range(settings.max_infra_retries + 1):
+                    lost: list[str] = []
+                    result = self._run_on_a_worker(
+                        store=store,
+                        project=project,
+                        task=task,
+                        labels=settings.worker_labels,
+                        command=command,
+                        timeout_seconds=timeout_seconds,
+                        working_dir=working_dir,
+                        report_dir=report_dir,
+                        emit=emit,
+                        emitted_events=emitted_events,
+                        interrupt_poll=interrupt_poll,
+                        lost=lost,
+                    )
+                    if not lost or attempt == settings.max_infra_retries:
+                        return result
+                    emit(
+                        "engine.test_output",
+                        {
+                            "command": command,
+                            "stream": "foreman",
+                            "text": f"{lost[0]} Sending the tests to a worker again "
+                            f"(attempt {attempt + 2} of {settings.max_infra_retries + 1}).",
+                        },
+                    )
             return self._run_command(
                 command=command,
                 timeout_seconds=timeout_seconds,
@@ -127,8 +143,12 @@ class RunTestsStep(BuiltinExecutorBase):
         emit: Callable[[str, dict[str, Any]], None],
         emitted_events: list[BuiltinEventRecord],
         interrupt_poll: Callable[[], None] | None = None,
+        lost: list[str] | None = None,
     ) -> BuiltinResult:
         """Run the test command on a worker, in a copy of the task's commit (ADR-0047 section 4).
+
+        ``lost`` is given what the server said when the worker stopped
+        answering mid-run, for the caller to run the tests again.
 
         The worker's machine has what the tests need and the server's has
         not. It runs the command in a throwaway clone of the commit the
@@ -202,6 +222,8 @@ class RunTestsStep(BuiltinExecutorBase):
                     )
                 elif kind == "agent.error":
                     problem = str(payload.get("error") or "The worker reported an error.")
+                    if payload.get("lease_expired") and lost is not None:
+                        lost.append(problem)
         except Exception as exc:  # noqa: BLE001 - what the worker reported, as the step's own failure
             problem = str(exc) or type(exc).__name__
         finally:
