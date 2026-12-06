@@ -24,6 +24,9 @@ from .base import WorkflowRunnerBase
 STEP_FAILED_EVENT = "workflow.step_failed"
 STEP_MOVES_UP_EVENT = "workflow.step_moves_up"
 
+#: The event the merge step blocks a task with when its trees refuse the merge.
+MERGE_BLOCKED_EVENT = "engine.merge_blocked"
+
 
 class Transitions(WorkflowRunnerBase):
     """Transitions between steps."""
@@ -116,18 +119,28 @@ class Transitions(WorkflowRunnerBase):
         role = self.roles.get(step_def.role)
         return role is not None and role.write_scope == "none"
 
-    @staticmethod
-    def _lost_to_infrastructure(run: Run) -> bool:
+    def _lost_to_infrastructure(self, run: Run) -> bool:
         """Whether a step ended for a reason that was not its work.
 
         An agent's run the infrastructure failed (its worker was lost, the
-        backend's process or transport failed after every retry), or a test
+        backend's process or transport failed after every retry), a test
         step that could not run the tests at all (its run's own outcome is
-        ``blocked``; the route sees it as an error).
+        ``blocked``; the route sees it as an error), or a merge its trees
+        refused (``engine.merge_blocked``: a task worktree with uncommitted
+        changes, an integration worktree that is not clean, no worktree to
+        update the branch in, or decision numbers that clash). The work was
+        tested, reviewed and approved, and none of that is done again
+        (FOR-F3). A merge the completion guard refused is a judgement of the
+        work, and still starts over.
         """
 
         if run.role_id == "_builtin:run_tests":
             return run.outcome == "blocked"
+        if run.role_id == "_builtin:merge":
+            return run.outcome == "blocked" and any(
+                event.event_type == MERGE_BLOCKED_EVENT
+                for event in self.store.list_events(run_id=run.id)
+            )
         return not run.role_id.startswith("_builtin:") and run.failure_type == "infrastructure"
 
     def _after_branch_update(self, run: Run) -> bool:
@@ -337,6 +350,9 @@ class Transitions(WorkflowRunnerBase):
                     # or the tests could not be run. The task stays at the
                     # step, and Unblock runs it again; nothing before it is
                     # repeated.
+                    # A built-in step that blocked the task itself (the
+                    # merge) cleared its step: the task is put back at it.
+                    task.workflow_current_step = step
                     self.records.emit_event(
                         run,
                         STEP_LOST_EVENT,
