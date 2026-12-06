@@ -271,6 +271,11 @@ def limit_block(store: ForemanStore, task: Task) -> bool:
 #: changed nothing on the branch (a review).
 STEP_TIMED_OUT_EVENT = "workflow.step_timed_out"
 
+#: The event a task's block carries when a step ended for a reason that was
+#: not its work: its worker was lost and the retries ran out, or the tests
+#: could not be run at all. The steps before it stand.
+STEP_LOST_EVENT = "workflow.step_lost"
+
 
 def timed_out_step_block(store: ForemanStore, task: Task) -> str | None:
     """The step the time limit stopped and that Unblock runs again, or None.
@@ -279,11 +284,15 @@ def timed_out_step_block(store: ForemanStore, task: Task) -> str | None:
     event names the step the task is parked at and the reason it is blocked
     with. The step changed nothing on the branch, so unblocking resumes at it
     and repeats no earlier step.
+
+    A step lost to the infrastructure (``step_lost``) is parked and resumed
+    the same way: nothing was wrong with the steps before it.
     """
 
     if task.status != "blocked" or not task.workflow_current_step:
         return None
-    events = [e for e in store.list_events(task_id=task.id) if e.event_type == STEP_TIMED_OUT_EVENT]
+    kinds = (STEP_TIMED_OUT_EVENT, STEP_LOST_EVENT)
+    events = [e for e in store.list_events(task_id=task.id) if e.event_type in kinds]
     if not events:
         return None
     latest = events[-1].payload

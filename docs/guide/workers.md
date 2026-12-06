@@ -166,8 +166,10 @@ installed program, a licence) runs them there:
   as a local run's are (4 MB of reports at most).
 - **The command has the worker's own environment,** so a variable set on
   that machine reaches the tests.
-- **A worker that is lost, or a command that cannot be started, blocks the
-  task.** That is not the tests failing, and the developer is not sent back.
+- **A worker that is lost is tried again; one that stays lost, or a command
+  that cannot be started, blocks the task.** That is not the tests failing,
+  and the developer is not sent back. Unblock runs the tests again, not
+  develop ("When the link to a worker drops").
 - The time limit (`test_timeout_seconds`) is kept by the worker, and a
   person's Stop ends the command and what it started.
 
@@ -267,6 +269,33 @@ so stop, restart and it stays stopped.
 - **What a step ran with is not kept.** When the server has read a step's
   events they are its own records, and the step's row keeps only who ran it
   and how it ended.
+
+## When the link to a worker drops
+
+A worker renews its step's lease every 15 seconds. When the server hears
+nothing for the length of the lease (the worker's link dropped, its machine
+slept or went away), the step is lost. What happens then (FOR-212):
+
+- **The step is sent to a worker again,** up to `max_infra_retries` times (3
+  by default), for an agent's step and for the test step alike. The task's
+  steps go to its own worker, which takes one step at a time: when it is back
+  it is refused on the lost step, ends that harness, and takes the step
+  again. An agent carries on in its session; what it had committed is on the
+  task's branch. The task page shows each attempt (`agent.infra_error`, or a
+  line in the test output).
+- **A step that stays lost blocks the task at that step.** The block carries
+  a `workflow.step_lost` event, and `foreman task unblock` runs that step
+  again: a lost review does not send the task back through develop and the
+  tests. The same holds for any agent's step the infrastructure failed after
+  its retries, and for tests no worker could run.
+- **A project on an unreliable link gives its workers longer:**
+
+      foreman config <project> --set worker_step_lease_seconds=900
+
+  The default is 180; it takes 60 to 86400. Until the lease runs out the
+  worker keeps working and holds what it has to send; once it is back, it
+  sends it and nothing is lost. The cost of a long lease is that a machine
+  that is really gone is noticed that much later.
 
 ## The model gateway: model keys stay on the server
 

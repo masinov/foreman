@@ -122,6 +122,10 @@ class ProjectSettings:
     prompt_retention_days: int | None = None
     # Engine resilience knobs read by the orchestrator.
     max_infra_retries: int = 3
+    #: How long a worker may be silent before the server takes its step as
+    #: lost. A worker renews every 15 seconds; a link that drops for longer
+    #: than this loses the step, which is then run again.
+    worker_step_lease_seconds: int = 180
     # Where an agent's step runs (ADR-0047 section 4): started by the engine
     # itself, or sent to a worker that has every label in ``worker_labels``.
     steps_run_on: str = "engine"
@@ -264,6 +268,9 @@ class ProjectSettings:
                 raw.get("prompt_retention_days")
             ),
             max_infra_retries=_validate_non_negative_int(raw.get("max_infra_retries"), default=3),
+            worker_step_lease_seconds=_validate_worker_step_lease(
+                raw.get("worker_step_lease_seconds")
+            ),
             steps_run_on=_validate_steps_run_on(raw.get("steps_run_on")),
             sandboxed_steps_run_on=_validate_sandboxed_steps_run_on(
                 raw.get("sandboxed_steps_run_on")
@@ -580,6 +587,22 @@ def _validate_steps_run_on(
     if value not in STEPS_RUN_ON:
         raise SettingsError(f"{name} must be 'engine' or 'worker', got {value!r}")
     return str(value)
+
+
+#: The shortest and longest lease a project may give a worker's step. Shorter
+#: than a few renewals loses steps to one slow answer; a day is long enough
+#: for any link, and a dead worker is not waited for longer.
+WORKER_STEP_LEASE_BOUNDS: tuple[int, int] = (60, 86400)
+
+
+def _validate_worker_step_lease(value: Any) -> int:
+    seconds = _validate_non_negative_int(value, default=180)
+    low, high = WORKER_STEP_LEASE_BOUNDS
+    if not low <= seconds <= high:
+        raise SettingsError(
+            f"worker_step_lease_seconds must be between {low} and {high}, got {seconds!r}"
+        )
+    return seconds
 
 
 def _validate_sandboxed_steps_run_on(value: Any) -> str:

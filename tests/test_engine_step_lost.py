@@ -1,0 +1,124 @@
+"""A step lost to the infrastructure keeps its place: Unblock runs it again, and no step before it."""
+
+from __future__ import annotations
+
+from unittest import mock
+
+from foreman.engine.builtins.base import BuiltinResult
+from foreman.engine.builtins.run_tests import RunTestsStep
+from foreman.engine.orchestrator import ForemanOrchestrator
+from foreman.engine.results import AgentExecutionResult
+from foreman.mutations.tasks import TaskMutations
+from foreman.store import ForemanStore
+
+from engine_support import OrchestratorTestCase, ScriptedAgentExecutor
+
+LOST = AgentExecutionResult(
+    outcome="error",
+    status="failed",
+    detail="The worker box stopped answering while it ran this step.",
+    failure_type="infrastructure",
+)
+WRONG = AgentExecutionResult(outcome="error", status="failed", detail="The agent gave no result.")
+
+
+class StepLostTests(OrchestratorTestCase):
+    def _start(self):
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        store = ForemanStore(db_path)
+        store.initialize()
+        self.addCleanup(store.close)
+        project, _, task = self.seed_project(store, repo_path=repo_path, test_command="test -f ready.txt")
+        project.settings["completion_guard_enabled"] = False
+        store.save_project(project)
+        self.repo_path = repo_path
+        return store, project, task
+
+    def _develop(self, *, task, prompt, carried_output):
+        tree = self.work_dir(task, self.repo_path)
+        self.write_text(tree / "ready.txt", "x\n")
+        self.commit_all(tree, "feat: work")
+        return AgentExecutionResult(outcome="done", detail="Done.")
+
+    def _run(self, store, project, handlers):
+        ForemanOrchestrator(
+            store,
+            roles=self.roles,
+            workflows=self.workflows,
+            agent_executor=ScriptedAgentExecutor(handlers),
+        ).run_project(project.id)
+
+    @staticmethod
+    def _steps(store, task, role_id):
+        return [r for r in store.list_runs(task_id=task.id) if r.role_id == role_id]
+
+    @staticmethod
+    def _kinds(store, task):
+        return [e.event_type for e in store.list_events(task_id=task.id)]
+
+    def test_unblocking_a_task_whose_review_was_lost_runs_the_review_and_nothing_before_it(self) -> None:
+        store, project, task = self._start()
+        self._run(
+            store, project, {("developer", 1): self._develop, ("code_reviewer", 1): lambda **_: LOST}
+        )
+        blocked = store.get_task(task.id)
+        self.assertEqual(blocked.status, "blocked")
+        self.assertEqual(blocked.workflow_current_step, "review")
+        self.assertIn("workflow.step_lost", self._kinds(store, task))
+
+        TaskMutations(store, via="cli").unblock_task(blocked)
+        resumed = store.get_task(task.id)
+        self.assertEqual((resumed.status, resumed.workflow_current_step), ("todo", "review"))
+
+        self._run(
+            store,
+            project,
+            {("code_reviewer", 1): lambda **_: AgentExecutionResult(outcome="approve", detail="ok")},
+        )
+        self.assertEqual(len(self._steps(store, task, "developer")), 1)
+        self.assertEqual(len(self._steps(store, task, "_builtin:run_tests")), 1)
+        self.assertEqual(len(self._steps(store, task, "code_reviewer")), 2)
+
+    def test_a_lost_first_step_is_parked_too(self) -> None:
+        store, project, task = self._start()
+        self._run(store, project, {("developer", 1): lambda **_: LOST})
+        blocked = store.get_task(task.id)
+        self.assertEqual((blocked.status, blocked.workflow_current_step), ("blocked", "develop"))
+        self.assertIn("workflow.step_lost", self._kinds(store, task))
+
+    def test_a_step_that_failed_at_its_own_work_still_starts_over(self) -> None:
+        store, project, task = self._start()
+        self._run(
+            store, project, {("developer", 1): self._develop, ("code_reviewer", 1): lambda **_: WRONG}
+        )
+        blocked = store.get_task(task.id)
+        self.assertEqual(blocked.status, "blocked")
+        self.assertIsNone(blocked.workflow_current_step)
+        self.assertNotIn("workflow.step_lost", self._kinds(store, task))
+
+    def test_tests_no_worker_could_run_are_run_again_on_unblock_without_developing_again(self) -> None:
+        store, project, task = self._start()
+        project.settings["tests_run_on"] = "worker"
+        store.save_project(project)
+        no_worker = BuiltinResult(
+            outcome="blocked", detail="The tests could not be run on a worker: it stopped answering."
+        )
+        with mock.patch.object(RunTestsStep, "_run_on_a_worker", return_value=no_worker):
+            self._run(store, project, {("developer", 1): self._develop})
+        blocked = store.get_task(task.id)
+        self.assertEqual((blocked.status, blocked.workflow_current_step), ("blocked", "test"))
+        self.assertIn("workflow.step_lost", self._kinds(store, task))
+
+        TaskMutations(store, via="cli").unblock_task(blocked)
+        project = store.get_project(project.id)
+        project.settings["tests_run_on"] = "engine"
+        store.save_project(project)
+        self._run(
+            store,
+            project,
+            {("code_reviewer", 1): lambda **_: AgentExecutionResult(outcome="approve", detail="ok")},
+        )
+        self.assertEqual(len(self._steps(store, task, "developer")), 1)
+        self.assertEqual(len(self._steps(store, task, "_builtin:run_tests")), 2)
+        self.assertEqual(store.get_task(task.id).status, "done")

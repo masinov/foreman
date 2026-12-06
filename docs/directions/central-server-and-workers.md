@@ -192,3 +192,18 @@ since Windows has none", and the owner (2026-12-05):
 
 It is FOR-210 (`docs/guide/workers.md`, "A worker on Windows"): the project
 and the worker's owner each have to allow it.
+
+The link between the owner's network and the server dropped while a step ran
+on the worker; the step was lost and the task blocked, and unblocking it
+started the task over from develop. The owner (2026-12-06):
+
+> I lost connection to the server because the vpn fell down. Can you check if something broke? Also, how do we handle these disconnections?
+
+Claude proposed three changes: run a lost step again a few times and block
+only if it keeps happening; a longer lease for unreliable links, as a project
+setting; and resuming a blocked task at the lost step instead of from develop.
+The owner (2026-12-06):
+
+> Go. Build them all-
+
+It is FOR-212 (`docs/guide/workers.md`, "When the link to a worker drops").

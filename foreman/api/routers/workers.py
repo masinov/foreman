@@ -20,7 +20,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from ...domain.gateway import configured_providers
-from ...domain.workers import POLL_SECONDS, STEP_LEASE_SECONDS, STEP_RENEW_SECONDS, Worker, WorkerStep
+from ...domain.workers import POLL_SECONDS, STEP_RENEW_SECONDS, Worker, WorkerStep
 from ...mutations import MutationError, workers
 from ...mutations.authority import NotAllowed
 from ...services import workers as worker_reads
@@ -125,6 +125,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def acquire(step_id: str, request: Request) -> dict[str, Any]:
         with open_store(ctx.db_path) as store:
             acquired = workers.acquire_step(store, the_worker(store, request), step_id)
+            lease_seconds = workers.step_lease_seconds(store, acquired.step.project_id)
         step = acquired.step
         providers = configured_providers()
         return {
@@ -142,7 +143,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 "providers": providers,
                 "token": acquired.gateway_token if providers else None,
             },
-            "lease_seconds": STEP_LEASE_SECONDS,
+            "lease_seconds": lease_seconds,
             "renew_seconds": STEP_RENEW_SECONDS,
         }
 
@@ -151,8 +152,10 @@ def build_router(ctx: ApiContext) -> APIRouter:
         step_id: str, request: Request, body: WorkerRenew = Depends(body_as(WorkerRenew))
     ) -> dict[str, Any]:
         with open_store(ctx.db_path) as store:
-            cancel = workers.renew_step(store, the_step(store, request, step_id), body.fencing)
-        return {"cancel": cancel, "lease_seconds": STEP_LEASE_SECONDS}
+            step = the_step(store, request, step_id)
+            cancel = workers.renew_step(store, step, body.fencing)
+            lease_seconds = workers.step_lease_seconds(store, step.project_id)
+        return {"cancel": cancel, "lease_seconds": lease_seconds}
 
     @router.post("/worker/steps/{step_id}/events")
     def events(

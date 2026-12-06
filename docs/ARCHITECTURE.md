@@ -870,7 +870,10 @@ server's API, takes the step and starts the harness on its own machine
   `steps_run_on` is `worker`. It queues a row of `worker_steps`, yields the
   rows of `worker_step_events` as they arrive, ticks while it waits, raises
   the failure the worker reported (`runner/wire.py`) so `run_with_retry`
-  decides, declares a step lost when its lease lapses, and on any exit
+  decides, declares a step lost when its lease lapses (raising
+  `WorkerLostError`, an infrastructure failure, for the engine's agent steps,
+  so the step is queued again; the lease's length is the project's
+  `worker_step_lease_seconds`), and on any exit
   (`finally`) cancels a step still open and empties what it ran with.
 - **`foreman/mutations/workers.py`** holds the protocol's rules as functions
   of the store: enrolling once, which step a worker is offered (labels,

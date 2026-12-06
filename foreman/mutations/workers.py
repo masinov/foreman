@@ -36,6 +36,7 @@ from ..domain.workers import (
     mint_worker_credential,
 )
 from ..store import INTEGRITY_ERRORS, ForemanStore
+from ..domain.settings import SettingsError, settings_of
 from .base import MutationError
 
 Clock = Callable[[], datetime]
@@ -176,12 +177,24 @@ def offered_step(store: ForemanStore, worker: Worker) -> WorkerStep | None:
     return None
 
 
+def step_lease_seconds(store: ForemanStore, project_id: str) -> float:
+    """How long a step of this project may go unrenewed: the project's setting."""
+
+    project = store.get_project(project_id)
+    if project is None:
+        return STEP_LEASE_SECONDS
+    try:
+        return float(settings_of(project).worker_step_lease_seconds)
+    except SettingsError:
+        return STEP_LEASE_SECONDS
+
+
 def acquire_step(
     store: ForemanStore,
     worker: Worker,
     step_id: str,
     *,
-    lease_seconds: float = STEP_LEASE_SECONDS,
+    lease_seconds: float | None = None,
     now: Clock = _utc_now,
 ) -> AcquiredStep:
     """Take a waiting step under a lease; the answer carries its own credential."""
@@ -189,6 +202,8 @@ def acquire_step(
     step = store.get_worker_step(step_id)
     if step is None or not worker.may_serve(step.project_id, step.labels):
         raise WorkerRefused("There is no such step for this worker.")
+    if lease_seconds is None:
+        lease_seconds = step_lease_seconds(store, step.project_id)
     moment = now()
     token = mint_step_token()
     gateway_token = mint_gateway_token()
@@ -262,7 +277,7 @@ def renew_step(
     step: WorkerStep,
     fencing: int,
     *,
-    lease_seconds: float = STEP_LEASE_SECONDS,
+    lease_seconds: float | None = None,
     now: Clock = _utc_now,
 ) -> bool:
     """Extend a step's lease. True when the server asks the worker to stop it.
@@ -276,6 +291,8 @@ def renew_step(
         raise WorkerRefused(_NOT_YOURS)
     if current.state == "cancelled":
         return True
+    if lease_seconds is None:
+        lease_seconds = step_lease_seconds(store, step.project_id)
     if not store.renew_worker_step(
         step.id,
         fencing=fencing,
