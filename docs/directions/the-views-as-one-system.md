@@ -87,3 +87,7 @@ is built, they are designed together: roadmap stage 5, the left bar.
   word alone, as in the product; the project's name heads its tree as a
   plain row that opens a list of projects.
 
+- **Owner, 2026-12-07**, on the tree's entry "Needs you and projects": "This
+  label sounds a bit weird doesn't it?" Renamed "Projects" in the draft
+  (Claude): the page is the workspace's list of projects, and the gold count
+  beside the entry already says how much waits for you.
