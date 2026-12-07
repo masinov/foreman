@@ -925,7 +925,27 @@ number of holders, a manager outside).
   list|show` and `GET /resources`, `GET /projects/{id}/resources[/{name}]`
   (`foreman/api/routers/resources.py`, reads only). Read for one project, it
   names no other project.
-- Nothing in the engine takes a resource yet (R2 and R3 of the proposal).
+- **A step's resources (FOR-249).** A workflow step's `needs` (and the
+  project's `label_needs`) are read by `foreman/definitions/needs.py`: the
+  names a project may use (its own, the server's it uses, its workers'),
+  checked where a workflow is loaded for a project (the engine's
+  `_load_workflow_for_project`, `save_workflow`, `change_project`, `foreman
+  init`, and a resource's removal or `use --off`), and turned into the sets
+  of resources that would do for a task's step (`plans_for_step`; one per
+  worker where a worker's resource is named). `foreman/engine/step_resources.py`
+  (`StepResources`) takes them before the step is counted
+  (`ForemanStore.take_resources`: one transaction that locks the resources'
+  rows in id order, counts the active leases and the waits asked before, and
+  inserts one lease per resource or keeps the step's wait), and the workflow
+  runner gives them back when the step ends and in a `finally` around the
+  task's steps. The task's heartbeat renews them (`TaskLeases.hold_resources`).
+  A step that cannot take them parks at its step; its open wait
+  (`resource_waits`, schema version 61) keeps its place in the task choice
+  (`waits_for_resources`), which asks again at every pass. A worker's step
+  is pinned to the worker whose resource the task holds
+  (`worker_held_by_task`). Leases of `resource_type = 'resource'` carry
+  `task_id` and `run_id`, and are the one kind with more than one active
+  lease a resource (the unique index excludes them).
 
 ### Workers (ADR-0047 section 4)
 
@@ -1688,6 +1708,8 @@ The following items were implemented as hardening before the 1.0 release:
 
 **Lease-based concurrency control (Items 1–3)**
 - `leases` table with one active lease per `(project_id, resource_type, resource_id)`
+  (a registry resource's, `resource_type = 'resource'`, may have as many as its
+  holders since schema version 61)
 - `holder_id` and `lease_token` provide ownership verification
 - `fencing_token` increments on reacquisition after expiry
 - Orchestrator acquires lease before executing a task and renews between steps

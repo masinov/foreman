@@ -87,8 +87,9 @@ that creates something outside the repository is recorded and gated by
 policy when it touches shared systems. The record is the registry of
 resources of ADR-0051 decision 9 (one registry, owner 2026-12-07): it exists
 since FOR-248, at the server, a project or a worker, with who decides its use
-(`docs/guide/resources.md`); which task created a resource and how to remove
-it are still to come.
+(`docs/guide/resources.md`), and a workflow step holds the resources it
+needs while it runs since FOR-249; which task created a resource and how to
+remove it are still to come.
 
 ### Stage 5 — navigation: a left bar
 
