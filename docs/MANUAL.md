@@ -279,6 +279,23 @@ and writes a `<!-- foreman:layout -->` section into a newly created `AGENTS.md`
 `docs/ARCHITECTURE.md` files only when absent. Existing `AGENTS.md` and project
 docs are never overwritten.
 
+With no `--test-command`, a new project's `test_command` is taken from what
+the repository shows, and only where the command can be stood behind:
+`npm test` only when `package.json` has a `test` script that is not npm's
+"no test specified" placeholder (with `-- --run` only when the script is
+vitest's), `dotnet test` only when one solution or project file is at the
+root (a single solution one folder down is named: `dotnet test src/App.sln`).
+Of two stacks, the certain one is written. When none is certain, the project
+gets no test command: `foreman init` prints `Test command: none.` with the
+command that sets one, lists what it detected as a suggestion, and the
+generated `AGENTS.md` says the same.
+
+A task of a project with no test command does not fail its tests: its test
+step blocks the task for a person, with the reason naming
+`foreman config <project-id> --set test_command=...`. Set the command, then
+`foreman task unblock <task>`: the task goes on from its test step, and the
+development step is not run again.
+
 Settings › Runners (`GET /api/v1/runners`) lists, for each agent program, the
 models roles use as each project resolves them: the shipped roles with the
 workspace's and then each project's own laid over them. A model that only an
@@ -2406,7 +2423,7 @@ not name, is refused.
 | `max_autonomous_tasks` | 5 | cap on autonomously selected tasks |
 | `max_step_visits` | 5 | loop-limit per workflow step |
 | `max_filings_per_task` | 10 | the most findings and tasks one task's agents may file by signal, over all its runs (0 to 1000; 0 lets them file none; see "What agents may file") |
-| `test_command` | `""` | command run by `_builtin:run_tests` |
+| `test_command` | `""` | command run by `_builtin:run_tests`; while it is empty, the test step blocks the task for a person |
 | `test_timeout_seconds` | 1800 | wall-clock cap for `_builtin:run_tests`; the process group is killed on expiry; 0 disables |
 | `time_limit_per_run_minutes` | 0 (each role's `timeout_minutes`) | an agent step's wall-clock cap, in minutes: above 0, for every step; 0, each role's own; `off`, no limit at all (see "A step that reaches its time limit") |
 | `time_limit_per_task_ms` | 0 (off) | per-task cumulative time cap |
@@ -2519,7 +2536,7 @@ is looked up in the project's workflow, and a step run by
 the engine also persists a resume point when it blocks a task after a failure.
 A step that ended for a reason that was not its work (its worker was lost
 after every retry, the backend failed after every retry, the tests could not
-be run on a worker), or a merge its trees refused (an `engine.merge_blocked`
+be run on a worker, the project has no `test_command`), or a merge its trees refused (an `engine.merge_blocked`
 block: the task's worktree or the integration worktree has uncommitted changes,
 the task has no worktree to bring its branch up to date in, decision numbers
 clash), keeps its place: the block carries a `workflow.step_lost` event and

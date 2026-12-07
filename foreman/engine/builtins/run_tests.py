@@ -69,7 +69,13 @@ class RunTestsStep(BuiltinExecutorBase):
                 emitted_events.append(record)
 
         if not command:
-            detail = "Project test_command is not configured."
+            # Nothing a developer's step can change: the task waits for a
+            # person, and Unblock runs this step again (FOR-236).
+            detail = (
+                "The project has no test command, so the tests could not be run. "
+                f"Set one (`foreman config {project.id} --set test_command=...`) "
+                "and unblock the task: it goes on from its test step."
+            )
             emit(
                 "engine.test_run",
                 {
@@ -80,7 +86,7 @@ class RunTestsStep(BuiltinExecutorBase):
                     "output_tail": detail,
                 },
             )
-            return BuiltinResult(outcome="failure", detail=detail, events=tuple(emitted_events))
+            return BuiltinResult(outcome="blocked", detail=detail, events=tuple(emitted_events))
 
         timeout_seconds = settings.test_timeout_seconds
         # A fresh directory outside the working copy, so a report left from

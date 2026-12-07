@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import json
 import os
 import re
+import shlex
 from typing import Any, Literal
 
 from ..domain.errors import ForemanError
@@ -212,17 +214,89 @@ LAYOUT_END = "<!-- /foreman:layout -->"
 
 @dataclass(frozen=True, slots=True)
 class DetectedStack:
-    """One language or build stack detected in a repository."""
+    """One language or build stack detected in a repository.
+
+    ``test_command`` is what the stack's tests are run with. ``unsure`` is
+    empty when Foreman stands behind that command, and otherwise says why it
+    does not: the command is then a suggestion for a person, never the
+    project's ``test_command`` (FOR-236).
+    """
 
     name: str
     source_hint: str
     test_hint: str
     test_command: str
+    unsure: str = ""
+
+    @property
+    def certain(self) -> bool:
+        return not self.unsure
+
+
+_DOTNET_SOLUTIONS = ("*.sln", "*.slnx")
+_DOTNET_PROJECTS = ("*.csproj", "*.fsproj", "*.vbproj")
+
+
+def _found(root: Path, patterns: tuple[str, ...], *, below: bool = False) -> list[Path]:
+    prefix = "*/" if below else ""
+    return sorted(
+        path for pattern in patterns for path in root.glob(prefix + pattern) if path.is_file()
+    )
 
 
 def _has_dotnet_files(root: Path) -> bool:
-    patterns = ("*.sln", "*.csproj", "*/*.sln", "*/*.csproj")
-    return any(next(root.glob(pattern), None) is not None for pattern in patterns)
+    patterns = (*_DOTNET_SOLUTIONS, *_DOTNET_PROJECTS)
+    return bool(_found(root, patterns) or _found(root, patterns, below=True))
+
+
+def _dotnet_test_command(root: Path) -> tuple[str, str]:
+    """The .NET test command for ``root`` and, when it is only a guess, why.
+
+    ``dotnet test`` needs one solution or project file where it runs. With
+    none at the root it fails, so a single solution one folder down is named
+    by its path, and anything less clear is left to a person.
+    """
+
+    solutions = _found(root, _DOTNET_SOLUTIONS)
+    if len(solutions) == 1:
+        return "dotnet test", ""
+    if len(solutions) > 1:
+        return "dotnet test <solution>", "there is more than one solution file at the root"
+    projects = _found(root, _DOTNET_PROJECTS)
+    if len(projects) == 1:
+        return "dotnet test", ""
+    if len(projects) > 1:
+        return "dotnet test <project>", "there is more than one project file at the root"
+    below = _found(root, _DOTNET_SOLUTIONS, below=True)
+    if len(below) == 1:
+        return f"dotnet test {shlex.quote(below[0].relative_to(root).as_posix())}", ""
+    return (
+        "dotnet test <path to the solution or test project>",
+        "there is no solution or project file at the root to run `dotnet test` on",
+    )
+
+
+def _npm_test_command(package_json: Path, npm: str, where: str) -> tuple[str, str]:
+    """The npm test command for one ``package.json`` and, when it is a guess, why.
+
+    A ``package.json`` is no proof of tests: one kept for tooling has no
+    ``test`` script, or the stub ``npm init`` writes, which exits 1. ``--run``
+    is vitest's flag (run once, do not watch) and is passed to vitest only.
+    """
+
+    try:
+        scripts = json.loads(package_json.read_text(encoding="utf-8")).get("scripts")
+    except (OSError, ValueError, AttributeError):
+        return f"{npm} test", f"`{where}` could not be read"
+    script = scripts.get("test") if isinstance(scripts, dict) else None
+    if not isinstance(script, str) or not script.strip():
+        return f"{npm} test", f"`{where}` has no `test` script"
+    if "no test specified" in script:
+        return f"{npm} test", f"the `test` script in `{where}` is npm's placeholder"
+    words = script.split()
+    if any(Path(word).name == "vitest" for word in words) and not {"run", "--run"} & set(words):
+        return f"{npm} test -- --run", ""
+    return f"{npm} test", ""
 
 
 def detect_repo_layouts(repo_path: str | Path) -> tuple[DetectedStack, ...]:
@@ -259,21 +333,33 @@ def detect_repo_layouts(repo_path: str | Path) -> tuple[DetectedStack, ...]:
         if has_frontend_js and not has_root_js:
             js_src = "frontend/src/"
             js_tests = "frontend/src/**/*.test.{js,jsx,ts,tsx} beside the components tested"
-            js_cmd = "npm --prefix frontend test -- --run"
         elif has_frontend_js and has_root_js:
             js_src = "src/ and frontend/src/"
             js_tests = "co-located *.test.{js,jsx,ts,tsx} and tests/"
-            js_cmd = "npm test -- --run && npm --prefix frontend test -- --run"
         else:
             js_src = "src/"
             js_tests = "co-located *.test.{js,jsx,ts,tsx} or tests/"
-            js_cmd = "npm test -- --run"
+        parts: list[tuple[str, str]] = []
+        if has_root_js:
+            parts.append(_npm_test_command(root / "package.json", "npm", "package.json"))
+        if has_frontend_js:
+            parts.append(
+                _npm_test_command(
+                    root / "frontend" / "package.json",
+                    "npm --prefix frontend",
+                    "frontend/package.json",
+                )
+            )
+        # Each package.json that has tests is run; one that has none is left
+        # out, and the stack is a suggestion only when none has.
+        sure = [command for command, unsure in parts if not unsure]
         stacks.append(
             DetectedStack(
                 name="JavaScript / TypeScript",
                 source_hint=js_src,
                 test_hint=js_tests,
-                test_command=js_cmd,
+                test_command=" && ".join(sure or [command for command, _ in parts]),
+                unsure="" if sure else "; ".join(unsure for _, unsure in parts),
             )
         )
 
@@ -298,12 +384,14 @@ def detect_repo_layouts(repo_path: str | Path) -> tuple[DetectedStack, ...]:
         )
 
     if _has_dotnet_files(root):
+        dotnet_cmd, dotnet_unsure = _dotnet_test_command(root)
         stacks.append(
             DetectedStack(
                 name="C# / .NET",
                 source_hint="<Project>/ project folders referenced by the solution (.sln/.csproj)",
                 test_hint="<Project>.Tests/ (*Tests.cs)",
-                test_command="dotnet test",
+                test_command=dotnet_cmd,
+                unsure=dotnet_unsure,
             )
         )
 
@@ -311,17 +399,34 @@ def detect_repo_layouts(repo_path: str | Path) -> tuple[DetectedStack, ...]:
 
 
 def detected_test_command(stacks: tuple[DetectedStack, ...]) -> str:
-    """The test command of the detected stacks, run one after the other; empty for none."""
+    """The test command of the stacks Foreman is sure of, one after the other.
 
-    return " && ".join(stack.test_command for stack in stacks)
+    A stack whose command is a guess from a marker file is left out: the
+    result becomes the project's enforced ``test_command``, and a command
+    that cannot pass fails every task (FOR-236). Empty for none.
+    """
+
+    return " && ".join(stack.test_command for stack in stacks if stack.certain)
+
+
+def suggested_test_commands(stacks: tuple[DetectedStack, ...]) -> tuple[str, ...]:
+    """What was detected and not written as the test command, one entry a stack."""
+
+    return tuple(
+        f"`{stack.test_command}` ({stack.name}: {stack.unsure})"
+        for stack in stacks
+        if not stack.certain
+    )
 
 
 def default_test_command(repo_path: str | Path) -> str:
     """The test command a new project at ``repo_path`` starts with.
 
-    Taken from the stacks found in the repository; a repository with none
-    (empty, documents only, or a stack Foreman does not know) gets none, so
-    no project is given a command written for another language (FOR-F1).
+    Taken from the stacks found in the repository that Foreman is sure how
+    to test; a repository with none (empty, documents only, a stack Foreman
+    does not know, or only marker files that do not say how its tests run)
+    gets none, so no project is given a command written for another language
+    (FOR-F1) or one that cannot pass (FOR-236).
     """
 
     return detected_test_command(detect_repo_layouts(repo_path)) or DEFAULT_TEST_COMMAND
@@ -349,13 +454,18 @@ def render_environment_block(
     return "\n".join(["## Environment", "", *rules, "", ""])
 
 
-def _render_testing_rule(test_command: str) -> str:
+def _render_testing_rule(test_command: str, stacks: tuple[DetectedStack, ...] = ()) -> str:
     if test_command.strip():
         return f"- Run `{test_command.strip()}` before marking work complete"
-    return (
-        "- No test command is set yet: the project's `test_command` setting is empty. "
+    rule = (
+        "- No test command is set yet: the project's `test_command` setting is empty, "
+        "and a task waits at its test step for a person until there is one. "
         "Add one (`foreman config <project> --set test_command=...`) once there are tests"
     )
+    suggested = suggested_test_commands(stacks)
+    if suggested:
+        rule += "\n- Detected, as a suggestion only: " + "; ".join(suggested)
+    return rule
 
 
 def render_layout_block(
@@ -374,9 +484,14 @@ def render_layout_block(
     lines = [LAYOUT_START, "## Code and Test Layout", ""]
     if detected:
         for stack in detected:
+            run = (
+                f"run `{stack.test_command}`"
+                if stack.certain
+                else f"suggested test command `{stack.test_command}`, not checked ({stack.unsure})"
+            )
             lines.append(
                 f"- **{stack.name}**: code in `{stack.source_hint}`; "
-                f"tests in `{stack.test_hint}`; run `{stack.test_command}`"
+                f"tests in `{stack.test_hint}`; {run}"
             )
     else:
         cmd_note = (
@@ -459,7 +574,12 @@ def render_agents_md(
             "project_name": project_name,
             "spec_path": spec_path,
             "default_branch": default_branch,
-            "testing_rule": _render_testing_rule(test_command),
+            "testing_rule": _render_testing_rule(
+                test_command,
+                stacks
+                if stacks is not None
+                else (detect_repo_layouts(repo_path) if repo_path is not None else ()),
+            ),
             "environment_block": render_environment_block(repo_path, stacks=stacks),
             "completion_marker": "TASK_COMPLETE",
             "context_dir": DEFAULT_CONTEXT_DIR,

@@ -249,5 +249,116 @@ class InitFitsTheRepositoryStackTests(unittest.TestCase):
         self.assertEqual(default_test_command(repo), "go test ./... && cargo test")
 
 
+class InitWritesOnlyACommandItCanStandBehindTests(unittest.TestCase):
+    """A marker file alone does not make the project's enforced test command (FOR-236)."""
+
+    STUB = '{"scripts": {"test": "echo \\"Error: no test specified\\" && exit 1"}}'
+
+    def repo(self, files: dict[str, str]) -> Path:
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        root = Path(temp_dir.name) / "repo"
+        root.mkdir(parents=True)
+        for name, content in files.items():
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        return root
+
+    def agents(self, root: Path) -> str:
+        scaffold_repository(
+            root,
+            project_name="Sample",
+            spec_path="docs/spec.md",
+            default_branch="main",
+            test_command=default_test_command(root),
+        )
+        return (root / "AGENTS.md").read_text(encoding="utf-8")
+
+    def test_a_python_repository_with_a_tooling_only_package_json_runs_pytest_alone(self) -> None:
+        for label, package in [
+            ("no scripts", '{"devDependencies": {"prettier": "3"}}'),
+            ("npm's placeholder", self.STUB),
+            ("not json", ""),
+        ]:
+            with self.subTest(label):
+                root = self.repo({"pyproject.toml": "", "package.json": package})
+                self.assertEqual(default_test_command(root), "pytest tests -q")
+                agents = self.agents(root)
+                self.assertIn("- Run `pytest tests -q` before marking work complete", agents)
+                self.assertIn("suggested test command `npm test`, not checked", agents)
+
+    def test_npm_test_is_written_for_a_real_test_script_and_run_is_passed_to_vitest_only(self) -> None:
+        cases = [
+            ('{"scripts": {"test": "jest"}}', "npm test"),
+            ('{"scripts": {"test": "node --test"}}', "npm test"),
+            ('{"scripts": {"test": "vitest"}}', "npm test -- --run"),
+            ('{"scripts": {"test": "NODE_ENV=test ./node_modules/.bin/vitest --coverage"}}', "npm test -- --run"),
+            ('{"scripts": {"test": "vitest run"}}', "npm test"),
+        ]
+        for package, expected in cases:
+            with self.subTest(package):
+                self.assertEqual(default_test_command(self.repo({"package.json": package})), expected)
+
+    def test_of_two_package_json_files_the_one_with_tests_is_run(self) -> None:
+        root = self.repo(
+            {"package.json": self.STUB, "frontend/package.json": '{"scripts": {"test": "vitest"}}'}
+        )
+        self.assertEqual(default_test_command(root), "npm --prefix frontend test -- --run")
+        both = self.repo(
+            {
+                "package.json": '{"scripts": {"test": "jest"}}',
+                "frontend/package.json": '{"scripts": {"test": "vitest"}}',
+            }
+        )
+        self.assertEqual(
+            default_test_command(both), "npm test && npm --prefix frontend test -- --run"
+        )
+
+    def test_dotnet_test_is_written_only_where_it_has_something_to_run(self) -> None:
+        cases = [
+            ({"App.sln": ""}, "dotnet test"),
+            ({"App.slnx": ""}, "dotnet test"),
+            ({"App.csproj": ""}, "dotnet test"),
+            ({"App.sln": "", "App.csproj": ""}, "dotnet test"),
+            ({"src/App.sln": ""}, "dotnet test src/App.sln"),
+            ({"my app/App.sln": ""}, "dotnet test 'my app/App.sln'"),
+            # No solution or project file at the root, and nothing that says
+            # which project below it holds the tests.
+            ({"Plugin/Plugin.csproj": ""}, ""),
+            ({"a/A.sln": "", "b/B.sln": ""}, ""),
+            ({"A.sln": "", "B.sln": ""}, ""),
+            ({"A.csproj": "", "B.csproj": ""}, ""),
+        ]
+        for files, expected in cases:
+            with self.subTest(sorted(files)):
+                self.assertEqual(default_test_command(self.repo(files)), expected)
+
+    def test_of_two_stacks_the_certain_one_is_written(self) -> None:
+        root = self.repo({"go.mod": "", "Plugin/Plugin.csproj": ""})
+        self.assertEqual(default_test_command(root), "go test ./...")
+        self.assertEqual(
+            [(stack.name, stack.certain) for stack in detect_repo_layouts(root)],
+            [("Go", True), ("C# / .NET", False)],
+        )
+
+    def test_with_nothing_certain_agents_md_says_so_and_lists_what_was_detected(self) -> None:
+        root = self.repo({"package.json": self.STUB, "Plugin/Plugin.csproj": ""})
+        self.assertEqual(default_test_command(root), "")
+        agents = self.agents(root)
+        self.assertIn("No test command is set yet", agents)
+        self.assertIn("foreman config <project> --set test_command=...", agents)
+        self.assertNotIn("before marking work complete", agents)
+        suggestion = next(
+            line for line in agents.splitlines() if line.startswith("- Detected, as a suggestion only:")
+        )
+        self.assertIn(
+            "`npm test` (JavaScript / TypeScript: the `test` script in `package.json` is npm's placeholder)",
+            suggestion,
+        )
+        self.assertIn("`dotnet test <path to the solution or test project>` (C# / .NET:", suggestion)
+        self.assertNotIn("--run", agents)
+
+
 if __name__ == "__main__":
     unittest.main()
