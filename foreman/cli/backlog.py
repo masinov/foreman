@@ -66,12 +66,6 @@ def handle_backlog_list(args: argparse.Namespace) -> int:
         except BacklogQueryError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-        backlog = store.get_backlog(project.id)
-        closed = (
-            [task.task_key or task.id for task in store.list_tasks(sprint_id=backlog.id, statuses=["done"])]
-            if backlog is not None
-            else []
-        )
 
     if args.as_json:
         print_json(page)
@@ -84,6 +78,7 @@ def handle_backlog_list(args: argparse.Namespace) -> int:
         f"Filed {page['counts']['filed']}, accepted {page['counts']['accepted']}, "
         f"declined {page['counts']['declined']}.",
     ]
+    closed = page["closed_by_hand"]
     if closed:
         # Work built by hand and closed with `task done --merged` was never
         # planned: it is in no sprint, and this is where a person finds it.

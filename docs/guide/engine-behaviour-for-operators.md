@@ -88,7 +88,7 @@ A task already in progress is not checked again: what it waits for cannot
 change once it has started.
 
 The cause of 2026-12-06, found on 2026-12-07: `--depends-on` took only a
-task's id, and the sprint was chained by keys (`--depends-on CA-39`). Each of
+task's id, and the sprint was chained by keys (`--depends-on FOR-12`). Each of
 those commands was refused ("Dependency task not found in this project") and
 left the task waiting for nothing, so the tasks ran in board order. A
 dependency is now named by id or by key, here and in `foreman task create`

@@ -112,7 +112,9 @@ def read_backlog(
 
     ``states`` picks among ``filed``, ``accepted`` and ``declined``; without
     it, declined work is left out. ``total`` counts every match before
-    paging, ``counts`` is the whole backlog by state, and ``triage`` says
+    paging, ``counts`` is the whole backlog by state, ``closed_by_hand`` is
+    the keys of the accepted work closed without being planned (built by
+    hand, ``task done --merged``), oldest first, and ``triage`` says
     who accepts filed work in this project (``human`` or ``auto``). Each task's
     ``carried_from`` is ``{"id", "title"}`` of the sprint it was moved back
     from, or null when it was never planned.
@@ -135,6 +137,9 @@ def read_backlog(
     origins = store.backlog_unplanned_origins(project.id) if tasks else {}
     found = findings_of_tasks(store, tasks) if tasks else {}
     people = PeopleShown(store)
+    closed = (
+        store.list_tasks(sprint_id=backlog.id, statuses=["done"]) if backlog is not None else []
+    )
     return {
         "project_id": project.id,
         "backlog_id": backlog.id if backlog is not None else None,
@@ -146,6 +151,7 @@ def read_backlog(
             for task in tasks
         ],
         "total": total,
+        "closed_by_hand": [task.task_key or task.id for task in closed],
     }
 
 
