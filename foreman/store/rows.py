@@ -306,6 +306,8 @@ def _row_to_lease(row: Row) -> Lease:
         released_at=row["released_at"],
         task_id=_optional(row, "task_id"),
         run_id=_optional(row, "run_id"),
+        hold_kind=_optional(row, "hold_kind") or "step",
+        limit_at=_optional(row, "limit_at"),
     )
 
 

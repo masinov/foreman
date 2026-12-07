@@ -12,8 +12,8 @@ registry of them.
 their number and who holds them, and removed (FOR-248). A workflow step
 declares what it needs, and the engine holds it for the step (FOR-249,
 below), and a project's merges are taken one at a time as its built-in
-`merge` resource (FOR-251, below). Not yet: an agent holding one for a single
-command (R3), a backend's steps and a worker's one step as resources (R4),
+`merge` resource (FOR-251, below), and an agent holds one for a single
+command (FOR-250, below). Not yet: a backend's steps and a worker's one step as resources (R4),
 the waits on the dashboard (R5), and a job submitted to a manager outside
 (R6).
 
@@ -190,6 +190,63 @@ server, a project or a worker can be added with that name.
   the task by its key and the engine that runs it:
   `- merge | project alpha | Foreman counts it: 1 holder at once, held by 1: FOR-40 (engine …)`.
 
+## A command's hold: `foreman resource hold`
+
+For a step that needs a resource only in short bursts, so that it is free
+in between: the agent runs the command that uses it as
+
+```bash
+foreman resource hold staging -- ./scripts/smoke-test.sh
+foreman resource hold screen --wait-seconds 1200 --limit-seconds 300 -- npm run e2e
+```
+
+- **In turn, first come first served.** The hold is a lease, taken as a
+  step's are: while the resource's holders and the steps and commands of any
+  project that asked before and still wait are fewer than its number. A
+  command that cannot take it waits (a command wait, apart from its step's,
+  so a waiting command never moves its step's place), asks again every two
+  seconds, and says once what it waits for and who holds it. Its turn not
+  come within `--wait-seconds` (600), it stops waiting and does not run the
+  command (exit 75).
+- **A time limit.** `--limit-seconds` (900; at most six hours, a longer use
+  is the step's `needs`): at the limit the command and every process it
+  started are ended (exit 124) and the hold is given back. The lease has the
+  limit too (`limit_at`), so the resource is free at the limit even if the
+  command did not end it; a command that stops renewing (killed) lets it
+  lapse within a minute. Otherwise the exit status is the command's.
+- **Refused, with the reason** (exit 3): when the task already holds another
+  resource, its step's `needs` or another command's hold, and this one is
+  not free now. Waiting while holding could make two tasks wait for each
+  other; the refusal waits for nothing and holds nothing. Name both in the
+  step's `needs` instead (taken together, in one order), or ask when the
+  step holds nothing else.
+- **Without a hold**: a resource the step holds already (its `needs`), or
+  one nobody counts, runs the command at once, saying so. The project's
+  `merge` is never held this way; a worker's resource only by a step that
+  runs on that worker.
+- **Where the command asks.** The agent has no database (FOR-101). The
+  process that runs it opens, for the step's length, an endpoint on the
+  loopback address with a secret of its own, given to the agent as
+  `FOREMAN_HOLD_URL` and `FOREMAN_HOLD_TOKEN`: the engine answers from the
+  database; a worker passes each ask to the server
+  (`POST /api/v1/worker/steps/{id}/holds/{ask|renew|give-back|leave}`, with
+  the step's credential, which the agent never sees). When the step ends,
+  whatever a command still holds is given back. Outside a step there is
+  nobody to ask (exit 2). `foreman` must be on the agent's `PATH` (the
+  service units put the program's directory first). A Codex step whose
+  sandbox allows no network cannot reach the endpoint.
+- **Recorded on the task**, as events of the step's run:
+  `engine.resource_hold_wait` (it started to wait, for what),
+  `engine.resource_hold_taken` (with the seconds waited and the limit),
+  `engine.resource_hold_refused` (the reason), `engine.resource_hold_left`
+  (it stopped waiting) and `engine.resource_hold_ended` (`done`, `limit`,
+  `lost`, `interrupted` or `step_ended`, the exit status and the seconds
+  held).
+- **The shipped roles say when.** The developer runs a command that uses a
+  shared resource through it, holding it for that command, never the whole
+  step; the code reviewer runs such a test the same way, and a refusal or a
+  turn that did not come is a test that could not run.
+
 ## Where it is kept
 
 The tables `resources` and `project_resources` (schema version 60), and
@@ -199,5 +256,8 @@ waited for each resource. A hold is a lease in `leases`, with
 `resource_type = 'resource'`, the resource's id, and the task and run that
 hold it (`task_id`, `run_id`), as the engine lock and the task leases are:
 active and not expired is a holder. A resource of N holders may have N
-active leases (the one-active-lease index leaves this kind out). An agent's
-session login reads the registry and never changes it.
+active leases (the one-active-lease index leaves this kind out). Since
+schema version 63 a lease says who holds it (`hold_kind`: `step` or
+`command`) and, for a command, the time it is given back by (`limit_at`);
+a wait says whose it is (`kind`), and a task has at most one open wait of
+each kind. An agent's session login reads the registry and never changes it.

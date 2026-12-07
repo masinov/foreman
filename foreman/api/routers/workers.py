@@ -20,6 +20,8 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from ...domain.gateway import configured_providers
+from ...engine.command_holds import ACTIONS as HOLD_ACTIONS
+from ...engine.command_holds import CommandHolds, HoldPlace, answer_action
 from ...domain.workers import POLL_SECONDS, STEP_RENEW_SECONDS, Worker, WorkerStep
 from ...mutations import MutationError, workers
 from ...mutations.authority import NotAllowed
@@ -34,6 +36,7 @@ from ..schemas import (
     WorkerEnrol,
     WorkerEvents,
     WorkerFinish,
+    WorkerHold,
     WorkerPoll,
     WorkerRenew,
     WorkerRepository,
@@ -267,6 +270,32 @@ def build_router(ctx: ApiContext) -> APIRouter:
         finally:
             bundle.unlink(missing_ok=True)
         return {"applied": applied.moved, "before": applied.before, "after": applied.after}
+
+    @router.post("/worker/steps/{step_id}/holds/{hold_action}")
+    def hold(
+        step_id: str,
+        hold_action: str,
+        request: Request,
+        body: WorkerHold = Depends(body_as(WorkerHold)),
+    ) -> dict[str, Any]:
+        """A command of the step's agent holds a resource (``foreman resource hold``, ADR-0051 R3).
+
+        The worker passes on what its agent asks, with the step's
+        credential; the hold is the step's task's, and its machine's
+        resources are the worker's own.
+        """
+
+        if hold_action not in HOLD_ACTIONS:
+            raise InvalidRequestError(f"No hold action {hold_action!r}.", field="hold_action")
+        step = the_running_step(request, step_id, body.fencing)
+        place = HoldPlace(
+            project_id=step.project_id,
+            task_id=step.task_id,
+            worker_id=step.worker_id,
+            holder_id=f"worker-step:{step.id}",
+        )
+        with open_store(ctx.db_path) as store:
+            return answer_action(CommandHolds(store), place, hold_action, body.model_dump())
 
     @router.post("/worker/steps/{step_id}/finish")
     def finish(

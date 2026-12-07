@@ -17,6 +17,7 @@ from ..mutations import resources as resource_changes
 from ..services.resources import list_resources, show_resource
 from ..store import ForemanStore
 from .acting import acting_name, acting_person
+from .resource_hold import add_hold_parser
 from .common import (
     DB_OPTION_NOTE,
     add_db_option,
@@ -314,3 +315,5 @@ def register_resource(subparsers: argparse._SubParsersAction) -> None:
     use.add_argument("--off", action="store_true", help="The project stops using it.")
     add_db_option(use, help_text=server_db)
     set_handler(use, handle_resource_use, "resource use")
+
+    add_hold_parser(commands, set_handler)

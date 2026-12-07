@@ -174,9 +174,19 @@ class StepResources:
         return wait_words(self.store, take, plans, project.id)
 
     def give_back(self, task_id: str) -> int:
-        """Give back what the task's step holds; the number of resources."""
+        """Give back what the task's step holds, and what its commands still hold.
 
-        return self.leases.give_back_resources(task_id)
+        A command's hold (``foreman resource hold``) is given back by the
+        command when it ends; one its agent left behind ends with the step.
+        Returns the number of the step's own resources given back.
+        """
+
+        given = self.leases.give_back_resources(task_id)
+        try:
+            self.store.release_command_holds(task_id)
+        except Exception:  # noqa: BLE001 - the step's own end must stand; the holds lapse
+            pass
+        return given
 
     def _names(self, plans: StepPlans, resource_ids: object) -> list[dict[str, object]]:
         return [

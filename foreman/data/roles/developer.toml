@@ -88,6 +88,17 @@ Read it if you need to understand the broader product direction.
 - Your step ends when your message ends. Run every command in the
   foreground and wait for its result; never end a message while something
   you started is still running.
+- A command that uses a resource the project shares between its tasks (a
+  device or screen, a test environment, a licence, a GPU, one fixed port;
+  the task or the repository's instructions name it) runs as
+  `foreman resource hold <name> -- <command>`, when your environment has
+  `FOREMAN_HOLD_URL`. It waits its turn, runs the command holding the
+  resource and gives it back when the command ends, so other tasks use it
+  in between: hold it for each command that needs it, never for your whole
+  step. It ends the command at `--limit-seconds` (900 by default) and stops
+  waiting after `--wait-seconds` (600; exit status 75). A refusal (exit
+  status 3) says why: do not ask again in a loop; report it. Without
+  `FOREMAN_HOLD_URL` nothing is held: run the command as it is.
 - When the task is fully complete, run the test suite yourself to confirm
   all tests pass. The engine may also run tests independently after review.
   Write a short completion summary, then your report as described below,

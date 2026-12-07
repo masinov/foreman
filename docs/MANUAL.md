@@ -764,6 +764,7 @@ foreman resource list [--server | --project P | --worker W] [--json]  # with the
 foreman resource show <name> [--project P | --worker W] [--json]
 foreman resource remove <name> [--project P | --worker W]  # a project cannot remove the server's
 foreman resource use <name> --project P [--off]            # a project names a server's resource it may use
+foreman resource hold <name> [--wait-seconds S] [--limit-seconds S] -- <command>  # inside a step: hold it for one command
 ```
 
 A resource is what tasks share and a project has a fixed amount of: a test
@@ -775,7 +776,9 @@ machine, and says who decides its use: nobody (recorded only), Foreman
 recorded only as a reference (`--secret-ref env:NAME`). A workflow step
 holds what it names in `needs` while it runs (section 8, [A step's
 resources](#a-steps-resources-needs)); `foreman board` and `foreman task show`
-say what a waiting step waits for and who holds it.
+say what a waiting step waits for and who holds it. An agent holds one for
+a single command with `foreman resource hold` ([A command's
+hold](#a-commands-hold-foreman-resource-hold)).
 
 A worker runs agents' steps for the server on its own machine
 (`docs/guide/workers.md`). It keeps its own clones and checkouts: the
@@ -1494,6 +1497,43 @@ step (with `tests_run_on = worker`) can need a worker's resource; the
 merge and the other built-in steps run on the server. A resource nobody
 decides, or a manager outside decides, is not counted: a step that names a
 project's or the server's such resource takes nothing for it.
+
+### A command's hold: `foreman resource hold`
+
+A step that needs a resource only in short bursts (a developer that tries
+its change on a shared device now and then) does not name it in `needs`,
+which would hold it for the whole step. Its agent runs the command that uses
+it as:
+
+```bash
+foreman resource hold staging -- ./scripts/smoke-test.sh
+foreman resource hold screen --wait-seconds 1200 --limit-seconds 300 -- npm run e2e
+```
+
+- **In turn.** It takes the resource as a step does, in the order of every
+  step and command of any project that asked for it first, and waits up to
+  `--wait-seconds` (600 by default), saying once what it waits for and who
+  holds it. A turn that does not come exits 75 without running the command.
+- **A time limit.** `--limit-seconds` (900 by default, at most 21600): the
+  command and what it started are ended there (exit 124) and the resource
+  is given back. The hold's lease never runs past it, whatever the command
+  does. Otherwise the exit status is the command's own.
+- **Refused, with the reason** (exit 3), when the step already holds another
+  resource (its `needs`, or another command's hold) and this one is not
+  free: waiting for one while holding another could make two tasks wait for
+  each other. A resource the step holds already, or one nobody counts,
+  runs the command without a hold, and says so.
+- **Where it works.** In any agent's step the engine runs, and on a worker
+  (the worker passes it to the server; a worker's own resource is held only
+  by a step on that worker). The agent is given `FOREMAN_HOLD_URL` and
+  `FOREMAN_HOLD_TOKEN`, for that step only; outside a step there is nothing
+  to ask (exit 2). The project's `merge` is not held this way. A Codex step
+  whose sandbox has no network cannot reach it.
+- **Recorded.** The step's run has `engine.resource_hold_wait`,
+  `engine.resource_hold_taken`, `engine.resource_hold_refused`,
+  `engine.resource_hold_left` (it stopped waiting) and
+  `engine.resource_hold_ended` (how: `done`, `limit`, `lost`,
+  `interrupted`, `step_ended`), on the task's Activity.
 
 ### Capping a step: `max_visits`
 
@@ -2844,7 +2884,9 @@ Events are the append-only truth of what happened. Families:
   `resource_wait` (a step started to wait for its resources: `needs`,
   `waits_for`), `resource_waited` (it took them: `waited`, the seconds for
   each resource), `resource_refused` (a resource it needs is gone; the task
-  blocks),
+  blocks), `resource_hold_wait`/`resource_hold_taken`/`resource_hold_refused`/
+  `resource_hold_left`/`resource_hold_ended` (an agent's hold of a resource
+  for one command, `foreman resource hold`),
   `sprint_started`/`sprint_ready` (a directed or supervised sprint is fully resolved and waits for a person)/`sprint_completed` (autonomous projects only), `attention_needed`,
   `crash_recovery`, `event_pruned`/`run_pruned`, `test_run`/`test_output`,
   `command_applied`/`command_rejected` (one per engine command, carrying
