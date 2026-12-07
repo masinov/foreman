@@ -14,6 +14,7 @@ from ...domain.models import CompletionEvidence, Project, Task
 from ...domain.settings import settings_of
 from ...repo.adrs import Settlement, settle, touches_adrs
 from ...repo.git import (
+    CarriedWork,
     CheckoutFollow,
     GitError,
     GitMergeResult,
@@ -25,6 +26,7 @@ from ...repo.git import (
     merge_preflight,
     push_branch,
     read_file_at,
+    carried_by_merge,
     run_git,
     sync_branch_with_base,
 )
@@ -189,6 +191,37 @@ def _landed(
     return BuiltinResult(outcome="success", detail=detail, events=tuple(events))
 
 
+def _carried(project: Project, task: Task, carried: CarriedWork) -> BuiltinResult:
+    """A branch whose work another merge already landed: the task's merge is that merge.
+
+    Recorded as the merge step records its own (an ``engine.merge`` event),
+    naming the commit that carried the work, so every reader of a task's
+    merges finds it; nothing is merged and nothing is pushed.
+    """
+
+    short = carried.merge_sha[:7]
+    detail = (
+        f"Nothing to merge: the work of branch {task.branch_name!r} is already on "
+        f"{project.default_branch!r}, carried by {short}"
+        f"{f' ({carried.subject})' if carried.subject else ''}."
+    )
+    events = [
+        BuiltinEventRecord(
+            event_type="engine.merge",
+            payload={
+                "branch": task.branch_name,
+                "target": project.default_branch,
+                "sha": carried.merge_sha,
+                "branch_head": carried.work_sha,
+                "carried_by": carried.merge_sha,
+                "carried_by_subject": carried.subject,
+                **merge_facts(project.repo_path, carried.target_before, carried.work_sha, carried.merge_sha),
+            },
+        )
+    ]
+    return BuiltinResult(outcome="success", detail=detail, events=tuple(events))
+
+
 def _not_landed(project: Project, task: Task, result: GitMergeResult) -> BuiltinResult:
     """A conflict goes back to develop; any other failure fails the step."""
 
@@ -270,6 +303,14 @@ class MergeStep(BuiltinExecutorBase):
                     "worktree": str(task_dir),
                 },
             )
+
+        # Work another branch's merge already brought in (a task that merged
+        # this branch into its own and was merged first) is delivered: the
+        # task finishes, recording the merge that carried it. Bringing the
+        # branch up to date would leave it with nothing to merge.
+        carried = carried_by_merge(project.repo_path, task.branch_name, project.default_branch)
+        if carried is not None:
+            return _carried(project, task, carried)
 
         # What lands must be what was tested and reviewed (ADR-0026). A branch
         # that lacks the default branch's head is brought up to date in the
@@ -614,6 +655,8 @@ class MergeStep(BuiltinExecutorBase):
     def _task_branch_is_absorbed(self, project: Project, task: Task) -> bool:
         if not task.branch_name:
             return False
+        if carried_by_merge(project.repo_path, task.branch_name, project.default_branch) is not None:
+            return True
         ancestor_check = run_git(
             project.repo_path,
             "merge-base",

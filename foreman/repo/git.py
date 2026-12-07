@@ -1880,3 +1880,85 @@ def merge_file_bytes(ours: bytes, base: bytes, theirs: bytes) -> bytes | None:
             ["git", "merge-file", "-p", *names], capture_output=True, check=False
         )
     return result.stdout if result.returncode == 0 else None
+
+
+@dataclass(frozen=True, slots=True)
+class CarriedWork:
+    """A branch whose work reached the default branch through another branch's merge."""
+
+    #: The commit on the default branch's first-parent line that brought the work in.
+    merge_sha: str
+    #: The default branch's commit before that merge (its first parent).
+    target_before: str
+    #: The branch's last commit of its own, which the merge holds.
+    work_sha: str
+    #: The merge commit's subject line.
+    subject: str
+
+
+def carried_by_merge(repo_path: str | Path, branch: str, default_branch: str) -> CarriedWork | None:
+    """The merge that carried ``branch``'s work into ``default_branch``, or None.
+
+    A branch is carried when nothing of it is left to merge and its work came
+    in through a merge on the default branch's first-parent line, as when
+    another task merged this branch into its own and was merged first:
+
+    - every commit of the branch that is not a merge is on the default branch,
+      and the branch's tree adds nothing to its merge base with it (merges of
+      the default branch into the branch, as bringing it up to date makes, are
+      allowed; one that changed a file is not);
+    - its work, the first commit that is not a merge along its first parents,
+      is not itself a commit of the default branch's first-parent line.
+
+    The second condition keeps a branch with no work of its own (its last
+    commit is where it was made from) out: such a branch is not delivered,
+    it is empty. A branch fast-forwarded onto the default branch by hand is
+    not recognised either; its merge is recorded by hand.
+
+    Returns None when git cannot say.
+    """
+
+    tip = f"refs/heads/{default_branch}"
+    try:
+        head = resolve_commit(repo_path, f"refs/heads/{branch}")
+        if head is None or resolve_commit(repo_path, tip) is None:
+            return None
+        own = run_git(repo_path, "rev-list", "--no-merges", "-n", "1", f"{tip}..{head}", check=False)
+        if own.returncode != 0 or own.stdout.strip():
+            return None
+        left = run_git(repo_path, "diff", "--quiet", f"{tip}...{head}", check=False)
+        if left.returncode != 0:
+            return None
+        work = head
+        parents = commit_parents(repo_path, work)
+        while len(parents) > 1:
+            work = parents[0]
+            parents = commit_parents(repo_path, work)
+        if not is_ancestor(repo_path, work, tip):
+            return None
+        # The default branch's first-parent line, newest first, back to the
+        # first commit that already held the work (excluded by ``^work``).
+        line = run_git(repo_path, "rev-list", "--first-parent", tip, f"^{work}").stdout.split()
+        if not line:
+            # The work is the default branch's tip: it is on the line itself.
+            return None
+        # Holding the work is true from some commit of the line onwards: find
+        # the oldest that does.
+        low, high = 0, len(line) - 1
+        if not is_ancestor(repo_path, work, line[low]):
+            return None
+        while low < high:
+            middle = (low + high + 1) // 2
+            if is_ancestor(repo_path, work, line[middle]):
+                low = middle
+            else:
+                high = middle - 1
+        merge_sha = line[low]
+        merge_parents = commit_parents(repo_path, merge_sha)
+        if not merge_parents or merge_parents[0] == work or is_ancestor(repo_path, work, merge_parents[0]):
+            # The work is a commit of the line: it was made there, not carried.
+            return None
+        subject = run_git(repo_path, "show", "-s", "--format=%s", merge_sha).stdout.strip()
+    except (GitError, OSError):
+        return None
+    return CarriedWork(merge_sha=merge_sha, target_before=merge_parents[0], work_sha=work, subject=subject)
