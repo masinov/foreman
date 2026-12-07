@@ -81,7 +81,7 @@ def browser_request_violation(
 
     ``headers`` is read case-insensitively by the caller's mapping (Starlette
     headers are). ``trusted_hosts`` of ``None`` disables the ``Host`` check;
-    the runtime passes a list whenever the API has no token.
+    the runtime passes a list on a loopback bind.
     """
 
     host_header = headers.get("host", "")

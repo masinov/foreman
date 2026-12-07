@@ -20,10 +20,10 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from ...domain.gateway import configured_providers
-from ...program_code import running_code
 from ...domain.workers import POLL_SECONDS, STEP_RENEW_SECONDS, Worker, WorkerStep
 from ...mutations import MutationError, workers
 from ...mutations.authority import NotAllowed
+from ...program_code import running_code
 from ...services import workers as worker_reads
 from ...services.errors import InvalidRequestError, UnauthenticatedError
 from ...store import ForemanStore

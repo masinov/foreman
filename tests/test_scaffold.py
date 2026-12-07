@@ -184,7 +184,6 @@ class NewProjectDefaultsTests(unittest.TestCase):
         self.assertNotIn("merge_approval", default_project_settings())
 
 
-
 class InitFitsTheRepositoryStackTests(unittest.TestCase):
     """What `foreman init` writes follows the stacks the repository shows (FOR-F1)."""
 

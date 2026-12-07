@@ -2623,9 +2623,12 @@ whole of it):
   frontend is same-origin (served by FastAPI, or proxied by Vite). Pass
   `--allowed-origin <origin>` (repeatable) if another web app must call the
   API from a browser.
-- Without a token the API answers only to `localhost`, `127.0.0.1`, `::1`
-  and the bind host. A proxy in front of a token-less dashboard must keep
-  the `Host` header, or you must configure a token.
+- On a loopback bind the dashboard answers only to `localhost`, `127.0.0.1`,
+  `::1` and the bind host: a request under another host name (a name
+  re-pointed at this machine) is refused with **403**. On any other bind the
+  `Host` header is not checked; the public name is the proxy's to check.
+  There is no shared dashboard token any more: every request is a signed-in
+  person's (ADR-0050).
 - Request bodies must be sent as `Content-Type: application/json`.
 - Settings that decide what runs on the host cannot be changed through the
   API or the Settings screen (they answer **403** and are shown read-only):
@@ -2642,10 +2645,10 @@ whole of it):
   to specific directories.
 - `GET /api/sprints/{id}/events` caps `limit` at 500.
 
-A shared token is not identity: every holder is the same actor. Per-user
-login and actor attribution arrive in Phase 1. The one exception is the intake
-endpoint (§25), which takes a named per-project API token instead and records
-which token filed each task.
+Every change is recorded with the signed-in person who made it
+(`docs/guide/signing-in.md`). The one exception is the intake endpoint (§25),
+which takes a named per-project API token instead and records which token
+filed each task.
 
 ### Endpoint map
 

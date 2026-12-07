@@ -35,7 +35,7 @@ collisions.
 | Worktrees | `foreman/repo/worktrees.py` (`WorktreeManager.ensure`, `DEFAULT_MAX_LIVE_WORKTREES = 4`, `enforce_worktree_limit`); `foreman/engine/task_worktrees.py` (`reclaim_for`) | one tree per task, made from the default branch; at most `max_live_worktrees` (`foreman/domain/settings.py`, default 4); clean idle trees are reclaimed, oldest first, before a task's tree is made |
 | The merge | `foreman/engine/builtins/merge.py` (`_merge`, `_update_behind_branch`); `WorktreeManager.ensure_integration` | merges land in one shared integration worktree; a branch behind the default branch is brought up to date in its own tree and goes back to `test` (outcome `updated`), and from there through review and the gate again (`foreman/data/workflows/development.toml`; ADR-0026); a conflict goes back to `develop` |
 | A branch that waited | `foreman/engine/branch_sync.py` (`prepare_task_branch_for_step`) | before a develop pass the branch is refreshed from the default branch; a conflict becomes the developer's instructions |
-| A spent usage window | `foreman/engine/resident/base.py` (`_models_back_at`), `foreman/engine/errors.py` (`QuotaPauseError`) | one wait for the whole engine; while it lasts, only steps that need no model run (FOR-219). The error does not say which backend was spent |
+| A spent usage window | `foreman/engine/resident/base.py` (the `_models_back_at` attribute, the time the one wait ends), `foreman/engine/errors.py` (`QuotaPauseError`) | one wait for the whole engine; while it lasts, only steps that need no model run (FOR-219). The error does not say which backend was spent |
 | A user's Stop, a steer, a shutdown | `foreman/engine/orchestrator/passes.py` (`_poll_commands`), `foreman/engine/resident/commands.py`, `foreman/runner/process.py` (`terminate_all`) | ends **every** agent process group the engine started, which is right only while one task runs |
 | The sprint's cost limit | `foreman/engine/workflow_runner/checks.py` | checked when a step starts, against the runs recorded so far |
 | Workers | `foreman/worker/program.py`, `foreman/runner/worker_steps.py` (`WorkerStepRunner`), `foreman/engine/agent_step.py` (`goes_to_a_worker`) | the engine queues an agent step and waits for it; a worker runs one step at a time; a task's later steps go to the worker of its first (`pinned_worker_id`) |
@@ -162,7 +162,7 @@ why on the board (section 7).
 
 - **A spent window holds only its backend.** `QuotaPauseError` carries the
   backend whose window is spent; the resident engine keeps one wait per
-  backend instead of `_models_back_at`; a task whose next step's role uses
+  backend instead of the single time in its `_models_back_at` attribute; a task whose next step's role uses
   that backend is passed over, and other tasks go on. Today a spent Codex
   window would stop Claude Code steps too. This is worth doing even at
   `parallel_tasks = 1`.
