@@ -91,3 +91,21 @@ is built, they are designed together: roadmap stage 5, the left bar.
   label sounds a bit weird doesn't it?" Renamed "Projects" in the draft
   (Claude): the page is the workspace's list of projects, and the gold count
   beside the entry already says how much waits for you.
+
+- **Owner, 2026-12-07**: "Where do Systems work?" and then "Any more gaps
+  other than systems?" Claude's answer the same day, not yet decided: a
+  system (ADR-0046) sits above the project in the tree, and the draft has no
+  place yet for usage and backends, jobs on an outside manager, finding a
+  task by its key, goals and milestones, the state of an engine, the starting
+  states, links across projects, and what a member with less access sees.
+- **Owner, 2026-12-07**, on those gaps: "What about sprint level workflows,
+  callbacks or hooks to bypass steps, etc? More complex graph engineering and
+  visualization is what I mean. Btw I want you to review some recent papers I
+  believe by Microsoft (freehand) and other works on loop, graph engineering
+  that may help us understand where complexity adds and when it takes away
+  from success. Also bear in mind that our goal is not just to succeed at a
+  task but have repeatable controlable and auditable workflows where we know
+  what has been done at every step and what has been passed as evidence."
+  The workflow's graph, at the task and at the sprint
+  ([workflows above the task](workflows-above-the-task.md)), is a view the
+  draft does not have; the review of the research is under way (Claude).
