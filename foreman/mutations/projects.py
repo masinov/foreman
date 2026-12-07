@@ -29,6 +29,7 @@ from ..domain.settings import (
 )
 from ..repo.scaffold import generate_project_id, new_project_settings
 from .base import MutationBase, MutationError
+from .gates import gate_waits
 
 #: A project's own fields a person may change, besides its settings.
 PROJECT_EDIT_FIELDS: tuple[str, ...] = ("workflow_id", "default_branch", "spec_path", "autonomy_level")
@@ -255,4 +256,51 @@ class ProjectMutations(MutationBase):
                 setattr(project, key, str(fields[key]))
         project.updated_at = self._now().isoformat()
         self.store.save_project(project)
+        self._release_gates_policy_decides(project)
         return project
+
+    def _release_gates_policy_decides(self, project: Project) -> list[str]:
+        """Let go the tasks waiting at a gate that the project's policy now decides (FOR-F6).
+
+        A task paused at a ``merge_approval`` gate under ``human`` stayed
+        paused after the setting became ``auto``: the policy is read only
+        when the engine enters the gate. Each such task goes back to the
+        engine at the same gate step, which it runs again and decides by the
+        policy, recording the decision against the version then at the gate
+        as any automatic approval is. The visit that paused gives its count
+        back, as a question's does: it decided nothing. A task whose own
+        override or type rule still says ``human`` keeps waiting.
+
+        Returns the ids of the tasks let go.
+        """
+
+        released: list[str] = []
+        for wait in gate_waits(self.store, project):
+            if not wait.policy_allows:
+                continue
+            task = wait.task
+            reason = task.blocked_reason
+            task.status = "in_progress"
+            task.blocked_reason = None
+            counts = dict(task.step_visit_counts)
+            if counts.get(wait.step, 0) > 0:
+                counts[wait.step] -= 1
+            task.step_visit_counts = counts
+            written = self.store.update_task_engine_state(task)
+            if written is None:
+                self.store.save_task(task)
+            elif written is False:
+                continue  # cancelled meanwhile: it stays as it is
+            fresh = self.store.get_task(task.id) or task
+            self._audit(
+                fresh,
+                "human.gate_released",
+                step="gate",
+                gate=wait.step,
+                policy=wait.policy,
+                value=wait.decision.value if wait.decision else None,
+                source=wait.decision.source if wait.decision else None,
+                reason=reason,
+            )
+            released.append(task.id)
+        return released

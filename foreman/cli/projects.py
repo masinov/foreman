@@ -13,6 +13,7 @@ from ..domain.models import Project
 from ..domain.policy import POLICY_DECISIONS, PolicyMatrix
 from ..domain.settings import ProjectSettings, settings_of
 from ..mutations import MutationError
+from ..mutations.gates import GateWait, gate_waits
 from ..mutations.projects import PROJECT_EDIT_FIELDS, SettingError
 from ..repo.scaffold import (
     DEFAULT_DB_FILENAME,
@@ -247,6 +248,7 @@ def handle_config(args: argparse.Namespace) -> int:
             return 1
 
         assignment_summary = None
+        waiting_before = {wait.task.id: wait for wait in gate_waits(store, project)}
         if args.config_set:
             try:
                 key, value = parse_config_assignment(args.config_set)
@@ -270,6 +272,11 @@ def handle_config(args: argparse.Namespace) -> int:
                 print(f"Invalid setting {key}: {exc}", file=sys.stderr)
                 return 1
             assignment_summary = f"{key}={format_setting_value(value)}"
+        waiting = gate_waits(store, project)
+        still = {wait.task.id for wait in waiting}
+        released = [
+            wait for task_id, wait in waiting_before.items() if task_id not in still
+        ]
         db_path = store.db_path
 
     lines = [
@@ -287,8 +294,31 @@ def handle_config(args: argparse.Namespace) -> int:
         for key in sorted(project.settings):
             lines.append(f"- {key}={format_setting_value(project.settings[key])}")
     lines.extend(_policy_matrix_lines(project))
+    lines.extend(_gate_wait_lines(released, waiting))
     print_lines(*lines)
     return 0
+
+
+def _task_label(wait: GateWait) -> str:
+    return wait.task.task_key or wait.task.id
+
+
+def _gate_wait_lines(released: list[GateWait], waiting: list[GateWait]) -> list[str]:
+    """Which tasks a change let go from their gate, and which still wait for a person (FOR-F6)."""
+
+    lines: list[str] = []
+    if released:
+        lines.append("Released from their gate, for the engine to decide by policy:")
+        lines.extend(f"- {_task_label(wait)} at {wait.step}" for wait in released)
+    if waiting:
+        lines.append("Waiting for a person at a gate:")
+        for wait in waiting:
+            if wait.decision is None:
+                why = "this gate always asks a person"
+            else:
+                why = f"{wait.policy}={wait.decision.value} ({wait.decision.source.replace('_', ' ')})"
+            lines.append(f"- {_task_label(wait)} at {wait.step}: {why}")
+    return lines
 
 
 def _policy_matrix_lines(project: Project) -> list[str]:

@@ -17,6 +17,8 @@ from pathlib import Path
 from engine_support import SEEDED_CRITERIA, DEV_REPORT, reviewed
 from foreman.domain.models import Project, Sprint, Task, validate_executor_overrides
 from foreman.engine.orchestrator import ForemanOrchestrator
+from foreman.mutations import Mutations
+from foreman.mutations.gates import gate_waits
 from foreman.definitions.roles import default_roles_dir, load_role, load_roles
 from foreman.runner import AgentRunConfig
 from foreman.runner.base import AgentEvent
@@ -389,6 +391,73 @@ class MergeGateFlowTests(unittest.TestCase):
             # The new head, tested and reviewed, is approved and merged.
             orchestrator.resume_human_gate(task.id, outcome="approve", seen_version=moved_to)
             self.assertEqual(store.get_task(task.id).status, "done")
+
+    def _paused_at_merge_gate(self, store: ForemanStore, repo: Path, *, overrides: dict | None = None):
+        project, task = self._seed(
+            store, repo, settings={"merge_approval": "human"}, overrides=overrides
+        )
+        orchestrator = ForemanOrchestrator(
+            store, agent_runners={"claude_code": _ScriptedRunner([self._developer(repo), _reviewer_sees_tests_then_approves])}
+        )
+        result = orchestrator.run_project(project.id)
+        self.assertEqual(result.stop_reason, "waiting_for_decision")
+        self.assertEqual(store.get_task(task.id).workflow_current_step, "merge_approval")
+        return project, task, orchestrator
+
+    def test_setting_merge_approval_auto_lets_a_task_waiting_at_the_gate_go(self) -> None:
+        # FOR-F6: the task stayed blocked at the gate after the change, until
+        # a person approved it by hand.
+        repo, db_path = self._workspace()
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, task, orchestrator = self._paused_at_merge_gate(store, repo)
+            visits = store.get_task(task.id).step_visit_counts["merge_approval"]
+
+            Mutations(store, via="cli", actor="t", role="human").change_project(
+                store.get_project(project.id), settings={"merge_approval": "auto"}, host_level=True
+            )
+
+            released = store.get_task(task.id)
+            self.assertEqual(
+                (released.status, released.workflow_current_step, released.blocked_reason),
+                ("in_progress", "merge_approval", None),
+            )
+            self.assertEqual(released.step_visit_counts["merge_approval"], visits - 1)
+            event = next(
+                e for e in store.list_events(task_id=task.id) if e.event_type == "human.gate_released"
+            )
+            self.assertEqual(
+                (event.payload["gate"], event.payload["policy"], event.payload["value"]),
+                ("merge_approval", "merge_approval", "auto"),
+            )
+
+            result = orchestrator.run_project(project.id)
+            self.assertEqual(result.stop_reason, "sprint_resolved", store.get_task(task.id).blocked_reason)
+            self.assertEqual(store.get_task(task.id).status, "done")
+            self.assertEqual(
+                self._steps(store, task.id),
+                ["develop", "test", "review", "merge_approval", "merge_approval", "merge", "done"],
+            )
+            decision = store.get_human_gate_decision(task.id, "merge_approval")
+            self.assertEqual((decision.decided_by, decision.decision), ("policy:merge_approval", "approve"))
+            self.assertIsNotNone(decision.branch_sha)
+
+    def test_a_task_whose_own_override_says_human_keeps_waiting_after_the_change(self) -> None:
+        repo, db_path = self._workspace()
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, task, _ = self._paused_at_merge_gate(
+                store, repo, overrides={"gates": {"merge_approval": "human"}}
+            )
+            Mutations(store, via="cli", actor="t", role="human").change_project(
+                store.get_project(project.id), settings={"merge_approval": "auto"}, host_level=True
+            )
+            waiting = store.get_task(task.id)
+            self.assertEqual((waiting.status, waiting.workflow_current_step), ("blocked", "merge_approval"))
+            [wait] = gate_waits(store, store.get_project(project.id))
+            self.assertEqual(wait.task.id, task.id)
+            self.assertFalse(wait.policy_allows)
+            self.assertEqual((wait.decision.value, wait.decision.source), ("human", "task_override"))
 
     def test_per_task_override_requires_a_human_even_when_the_project_is_auto(self) -> None:
         repo, db_path = self._workspace()

@@ -137,6 +137,11 @@ authorize every merge, and `policy_rules` to vary that by task type:
 ./venv/bin/foreman config <project-id> --set policy_rules='{"docs": {"merge_approval": "auto"}}'
 ```
 
+A change to `auto` also lets go the tasks already waiting at that gate: the
+engine decides them by the policy. `foreman config` names the tasks it let go
+and those that still wait for a person (a task override or a type rule that
+says `human`).
+
 Work filed through the intake API, by an agent, or with `foreman backlog add`
 lands in the project's backlog. It waits as filed (`triage`) until someone runs
 `foreman backlog accept <task-id>`, unless the `triage` policy says `auto`, and

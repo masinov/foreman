@@ -1643,6 +1643,54 @@ class ForemanCLISmokeTests(unittest.TestCase):
         assert project is not None
         self.assertTrue(project.settings["write_pr_summaries"])
 
+    def test_config_setting_merge_approval_auto_names_the_tasks_let_go_and_those_still_waiting(self) -> None:
+        # FOR-F6: the change printed itself and nothing about the task left at the gate.
+        store, db_path = self.create_store()
+        project = Project(
+            id="project-1",
+            name="Foreman Demo",
+            repo_path="/tmp/foreman-demo",
+            workflow_id="development",
+            settings={"merge_approval": "human"},
+        )
+        store.save_project(project)
+        store.save_sprint(Sprint(id="s1", project_id=project.id, title="S", status="active"))
+        for task_id, key, overrides in (
+            ("t-free", "DEMO-1", {}),
+            ("t-held", "DEMO-2", {"gates": {"merge_approval": "human"}}),
+        ):
+            store.save_task(
+                Task(
+                    id=task_id,
+                    sprint_id="s1",
+                    project_id=project.id,
+                    title=key,
+                    task_key=key,
+                    status="blocked",
+                    blocked_reason="Awaiting human approval",
+                    workflow_current_step="merge_approval",
+                    executor_overrides=overrides,
+                )
+            )
+
+        result = self.run_cli(
+            "config", project.id, "--set", "merge_approval=auto", "--db", str(db_path)
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            "Released from their gate, for the engine to decide by policy:\n"
+            "- DEMO-1 at merge_approval\n",
+            result.stdout,
+        )
+        self.assertIn(
+            "Waiting for a person at a gate:\n"
+            "- DEMO-2 at merge_approval: merge_approval=human (task override)",
+            result.stdout,
+        )
+        self.assertEqual(store.get_task("t-free").status, "in_progress")
+        self.assertEqual(store.get_task("t-held").status, "blocked")
+
     def test_dashboard_help_lists_frontend_dev_options(self) -> None:
         result = self.run_cli("dashboard", "--help")
 
