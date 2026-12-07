@@ -121,7 +121,8 @@ address (`--db`, `FOREMAN_DATABASE_URL`, or the one `foreman db setup` wrote to
 `~/.config/foreman/database.toml`) through psycopg 3 and refuses anything else.
 In `foreman/store/`, `base.py` holds the connection, the write helper, the
 writers' lock and the migrations; `postgres.py` is `PostgresConnection` (pooled
-psycopg 3, the `NOTIFY` doorbell on commit, cleaning of text Postgres cannot
+psycopg 3 preparing no statement on the server, so a migration run while an
+engine is up never leaves it a stale plan; the `NOTIFY` doorbell on commit, cleaning of text Postgres cannot
 hold; its loaders return times as UTC ISO 8601 text and JSON as text, which is
 how the models hold them); `fragments.py` holds the SQL fragments several
 modules share, as plain functions; and `addresses.py` reads and redacts a
