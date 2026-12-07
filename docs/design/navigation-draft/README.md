@@ -253,3 +253,19 @@ Each with Claude's recommendation. Answer by number; "as recommended" is fine.
 When the owner has answered, the agreed tree and frame go into
 `docs/design/dashboard-v7/README.md` (or a v8 reference, if the owner prefers),
 then one view at a time is built from its mockup, as the direction orders.
+
+## To click through it
+
+`prototype.html` joins the drawings into one thing to use (added by hand on
+2026-12-07, after the owner asked for it): the tree opens and closes, its
+entries and the links load the drawings, a view that is not drawn shows its
+place and its path, the project name opens the switcher, the menu button
+opens the drawer, and two switches above it change the width (desktop or a
+phone's 390) and turn the path line on and off. Files 02, 03 and 05 are the
+same pages as 01 and 04 here, since the switches decide. Serve the directory
+and open it (a file opened from disk cannot load the others):
+
+    python -m http.server 8765 --bind 127.0.0.1
+
+It changes no drawing: `prototype.js` loads each one and answers clicks.
+

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Navigation draft · a prototype to click through</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #0b0b0c; color: #d6d4cf; font: 13px/1.4 Inter, system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding: 8px 14px; border-bottom: 1px solid #2a2a2d; background: #141416; }
+  .bar strong { font-weight: 600; color: #c9a55a; }
+  .set { display: inline-flex; align-items: center; gap: 6px; }
+  .set span { color: #85837e; }
+  button { font: inherit; color: #d6d4cf; background: #1c1c1f; border: 1px solid #38383c; border-radius: 3px; padding: 3px 10px; cursor: pointer; }
+  button[aria-pressed="true"] { border-color: #c9a55a; color: #c9a55a; }
+  .note { color: #85837e; margin-left: auto; }
+  .stage { flex: 1; min-height: 0; display: flex; justify-content: center; background: #0b0b0c; }
+  iframe { border: 0; width: 100%; height: 100%; background: #111; }
+  .stage.phone { padding: 18px 0; }
+  .stage.phone iframe { width: 390px; height: min(844px, 100%); border: 1px solid #38383c; border-radius: 10px; }
+</style>
+</head>
+<body>
+<!-- Navigation draft (FOR-255), made clickable: the same drawings, joined by prototype.js. A drawing for the owner to correct, not the product. -->
+<div class="bar">
+  <strong>Navigation draft</strong>
+  <span class="set"><span>Width</span>
+    <button type="button" data-width="wide" aria-pressed="true">Desktop</button>
+    <button type="button" data-width="phone" aria-pressed="false">Phone, 390</button></span>
+  <span class="set"><span>Path line above the title</span>
+    <button type="button" data-path="on" aria-pressed="true">On</button>
+    <button type="button" data-path="off" aria-pressed="false">Off</button></span>
+  <span class="note">Click the tree, its arrows, the project name, the links and the buttons in the top strip. Views that are not drawn say so.</span>
+</div>
+<div class="stage" id="stage"><iframe id="view" title="The prototype" src="prototype-view.html"></iframe></div>
+<script>
+  const view = document.getElementById('view'), stage = document.getElementById('stage');
+  let path = true;
+  const tell = () => view.contentWindow.postMessage({ foremanDraft: true, path }, '*');
+  view.addEventListener('load', tell);
+  for (const b of document.querySelectorAll('button[data-width]')) b.addEventListener('click', () => {
+    stage.classList.toggle('phone', b.dataset.width === 'phone');
+    for (const o of document.querySelectorAll('button[data-width]')) o.setAttribute('aria-pressed', String(o === b));
+  });
+  for (const b of document.querySelectorAll('button[data-path]')) b.addEventListener('click', () => {
+    path = b.dataset.path === 'on';
+    for (const o of document.querySelectorAll('button[data-path]')) o.setAttribute('aria-pressed', String(o === b));
+    tell();
+  });
+</script>
+</body>
+</html>
