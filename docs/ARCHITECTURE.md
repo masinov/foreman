@@ -191,6 +191,15 @@ Primary persisted entities:
   `by_hand`), so the merge triggers and every reader of merges count it.
   `services/task_finish.py` says how a done task finished (`finished`) and who
   did a run a person did (`actor`).
+- a task whose work another task's merge already carried (that task merged
+  this task's branch into its own and was merged first) finishes at its merge
+  step without merging (FOR-F2): `repo/git.py` `carried_by_merge` finds the
+  merge on the default branch's first-parent line that brought the branch's
+  last commit of its own in, when nothing of the branch is left to merge, and
+  `engine/builtins/merge.py` records it as the task's `engine.merge` event
+  (`sha` and `carried_by` that commit, `carried_by_subject` its subject). A
+  branch with no work of its own, or one fast-forwarded onto the default
+  branch, is not carried; the second is recorded by hand.
 
 `docs/STATUS.md`, `docs/sprints/current.md`, `docs/sprints/backlog.md` (the
 filed and accepted work, by priority, with keys) and a finished sprint's
