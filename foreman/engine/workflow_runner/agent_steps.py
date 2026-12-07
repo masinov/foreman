@@ -26,6 +26,7 @@ from ...domain.outcomes import (
 from ...repo.context import build_project_context
 from ..branch_sync import context_mirror_dirs
 from ..errors import OrchestratorError, QuotaPauseError
+from ..limits import step_time_limit
 from ..model_selection import ModelSelection, resolve_step_model_selection
 from ..results import AgentExecutionResult
 from ...repo.facts import step_changes_payload
@@ -390,7 +391,14 @@ class AgentSteps(WorkflowRunnerBase):
         self.records.emit_event(
             run,
             "workflow.step_started",
-            {"step": step, "visit_count": visit_count},
+            {
+                "step": step,
+                "visit_count": visit_count,
+                # The limit the step runs with and where it came from (FOR-223).
+                **step_time_limit(
+                    project, role_timeout_minutes=role.completion.timeout_minutes
+                ).event_payload(),
+            },
         )
         self._emit_policy_resolved(run, project, task)
         if branch_sync_event is not None:
@@ -588,6 +596,9 @@ class AgentSteps(WorkflowRunnerBase):
                 "step": attempt.step,
                 "visit_count": visit_count,
                 "retry_attempt": 1,
+                **step_time_limit(
+                    attempt.project, role_timeout_minutes=role.completion.timeout_minutes
+                ).event_payload(),
             },
         )
         retry_result = self._execute_and_record(

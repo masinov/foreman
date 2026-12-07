@@ -110,7 +110,13 @@ class ProjectSettings:
     test_command: str = ""
     # Wall-clock cap for _builtin:run_tests; 0 disables the timeout.
     test_timeout_seconds: int = 1800
+    # A step's time limit (FOR-223): above zero, the project's, in minutes,
+    # for every step; 0, each role's own ``timeout_minutes``. The setting's
+    # value ``"off"`` sets no limit at all: then ``time_limit_per_run_off``
+    # is true and the minutes are 0. ``foreman.engine.limits.step_time_limit``
+    # applies the rule.
     time_limit_per_run_minutes: int = 0
+    time_limit_per_run_off: bool = False
     cost_limit_per_task_usd: float = 0.0
     cost_limit_per_sprint_usd: float = 0.0
     time_limit_per_task_ms: int = 0
@@ -250,9 +256,10 @@ class ProjectSettings:
             test_timeout_seconds=_validate_non_negative_int(
                 raw.get("test_timeout_seconds"), default=1800
             ),
-            time_limit_per_run_minutes=_validate_non_negative_int(
-                raw.get("time_limit_per_run_minutes"), default=0
+            time_limit_per_run_minutes=_validate_run_time_limit(
+                raw.get("time_limit_per_run_minutes")
             ),
+            time_limit_per_run_off=_run_time_limit_is_off(raw.get("time_limit_per_run_minutes")),
             cost_limit_per_task_usd=_validate_non_negative_float(
                 raw.get("cost_limit_per_task_usd"), default=0.0
             ),
@@ -677,6 +684,35 @@ def _validate_optional_positive_int(value: Any) -> int | None:
     if value is None:
         return None
     return _validate_positive_int(value, default=1)
+
+
+#: The value of ``time_limit_per_run_minutes`` that sets no limit at all.
+RUN_TIME_LIMIT_OFF = "off"
+
+
+def _run_time_limit_is_off(value: Any) -> bool:
+    return isinstance(value, str) and value.strip().lower() == RUN_TIME_LIMIT_OFF
+
+
+def _validate_run_time_limit(value: Any) -> int:
+    """``time_limit_per_run_minutes``: minutes (0 for each role's own), or ``off``.
+
+    Returns the minutes; ``off`` is 0 here and read by ``_run_time_limit_is_off``.
+    """
+
+    if _run_time_limit_is_off(value):
+        return 0
+    if value is None:
+        return 0
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or (
+        isinstance(value, float) and not value.is_integer()
+    ) or value < 0:
+        raise SettingsError(
+            "time_limit_per_run_minutes must be a whole number of minutes, 0 for each "
+            f"role's own timeout_minutes, or {RUN_TIME_LIMIT_OFF!r} for no limit at all; "
+            f"got {value!r}"
+        )
+    return int(value)
 
 
 def _validate_non_negative_int(value: Any, *, default: int) -> int:
