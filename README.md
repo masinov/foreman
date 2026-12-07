@@ -421,6 +421,10 @@ foreman block <project> --sprint <id> --reason "waiting for the design"   # or -
 foreman unblock <project> --sprint <id>         # or --all
 ```
 
+Resume, and Unblock on a sprint, only let the work run; they start no engine. Each names
+the engine on the project, or says that none is running and that
+`foreman serve <project>` starts one.
+
 ## Talking to the worker
 
 The program that runs a project's work is its worker (`foreman serve`). A
