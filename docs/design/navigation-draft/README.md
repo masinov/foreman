@@ -67,12 +67,24 @@ product. Each drawing is the same file at both widths: the layout changes at
   workspace page the Work menu is the workspace's ("Working · 2 projects · 4
   tasks") and there is no side-bar toggle (v7: no manager at workspace
   level).
-- **What leaves the v7 top bar:** the breadcrumb (it becomes the path line),
+- **What leaves the v7 top bar:** the breadcrumb's first steps (the path stays in the strip),
   the project switcher (to the top of the Project group), you (to the bar's
   foot), the link to workspace settings (a node of the Workspace group), and
   the project page's Backlog and Project settings buttons (nodes of the tree).
-- **The path line** is a 12px quiet line above the page's title: every step a
-  link, the last one the page itself. On a phone it is always there.
+- **The path** is in the strip, at its left, in the same place on every
+  page: every step a link, the last one the page itself. On a phone it takes
+  a row of its own under the strip's controls and is always there. (Revised
+  2026-12-07 after the owner's review: the first draft put it above the
+  page's title and left the strip's left side empty; nothing else was meant
+  to go there.)
+- **The wordmark** is the word alone, as the product has it
+  (`frontend/src/ui/Logo.jsx`: the owner found the drawn F unclear). The
+  first draft drew the F of `dashboard-v7/16-identity-and-motion.html`, which
+  the product never took.
+- **The project's name heads its tree** as a plain row, not a boxed control;
+  it opens a list of the workspace's projects, each with what it is doing
+  and what waits for you, a field to find one, and All projects. (Revised
+  2026-12-07: the owner found the first draft's boxed dropdown awkward.)
 - **The side bar** stays on the right (v7, ADR-0029): the manager on a
   project's pages and its sprints, the agents on a task. It is toggled from
   the strip, in the same place on every page, and stays as you move. On a
