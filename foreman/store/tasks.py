@@ -526,9 +526,46 @@ class TaskStore(StoreBase):
         """Delete a task and everything that hangs off it, in one transaction."""
 
         with self._connection:
+            self._forget_as_dependency(self._connection, "SELECT %s AS id", (task_id,))
             self._delete_task_dependents(self._connection, "SELECT %s AS id", (task_id,))
             self._connection.execute("DELETE FROM tasks WHERE id = %s", (task_id,))
         return {"ok": "deleted"}
+
+    def tasks_waiting_for(self, task_id: str) -> list[Task]:
+        """The tasks that name ``task_id`` among the tasks they wait for."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM tasks WHERE EXISTS ("
+            "SELECT 1 FROM json_array_elements_text(depends_on_task_ids) AS waited(id) "
+            "WHERE waited.id = %s) ORDER BY priority ASC, order_index ASC, created_at ASC, id ASC",
+            (task_id,),
+        ).fetchall()
+        return [_row_to_task(row) for row in rows]
+
+    @staticmethod
+    def _forget_as_dependency(
+        connection: Any,
+        task_ids_sql: str,
+        params: tuple[Any, ...],
+    ) -> None:
+        """Take the tasks selected by ``task_ids_sql`` out of what the other tasks wait for.
+
+        A task that waits for one that no longer exists can never start
+        (selection reads a missing dependency as unmet), and nothing shows a
+        person why (FOR-F24). The deleted task is no longer a condition.
+        """
+
+        connection.execute(
+            "UPDATE tasks SET depends_on_task_ids = ("
+            "SELECT COALESCE(json_agg(waited.id ORDER BY waited.position), '[]'::json) "
+            "FROM json_array_elements_text(tasks.depends_on_task_ids) "
+            "WITH ORDINALITY AS waited(id, position) "
+            f"WHERE waited.id NOT IN ({task_ids_sql})) "
+            f"WHERE tasks.id NOT IN ({task_ids_sql}) AND EXISTS ("
+            "SELECT 1 FROM json_array_elements_text(tasks.depends_on_task_ids) AS waited(id) "
+            f"WHERE waited.id IN ({task_ids_sql}))",
+            (*params, *params, *params),
+        )
 
     @staticmethod
     def _delete_task_dependents(

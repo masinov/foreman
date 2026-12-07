@@ -186,12 +186,54 @@ class ShownDependencyTests(unittest.TestCase):
         self.assertIn("Waits for: ORD-2 (todo)", self.run_cli("task", "show", "c"))
         self.assertIn("Waits for: nothing", self.run_cli("task", "show", "d"))
 
-    def test_task_show_names_a_dependency_that_was_deleted(self) -> None:
+    def test_deleting_a_task_releases_the_tasks_that_waited_for_it(self) -> None:
         store = ForemanStore(str(self.db_path))
         self.addCleanup(store.close)
+        waiting = store.get_task("c")
+        waiting.depends_on_task_ids = ["b", "d"]
+        store.save_task(waiting)
+        self.assertEqual([task.id for task in store.tasks_waiting_for("b")], ["c"])
+
         store.delete_task("b")
 
-        self.assertIn("Waits for: b (deleted)", self.run_cli("task", "show", "c"))
+        # Left waiting for a task that is gone, it could never start (FOR-F24).
+        self.assertEqual(store.get_task("c").depends_on_task_ids, ["d"])
+        self.assertEqual(store.tasks_waiting_for("b"), [])
+        self.assertIn("Waits for: ORD-4 (todo)", self.run_cli("task", "show", "c"))
+
+    def test_deleting_says_which_tasks_no_longer_wait(self) -> None:
+        from foreman.mutations import Mutations
+
+        store = ForemanStore(str(self.db_path))
+        self.addCleanup(store.close)
+        removal = Mutations(store, via="cli", actor="ada").delete_task(store.get_task("b"))
+
+        self.assertEqual(
+            removal.warning, "No longer waited for: ORD-3 waited for this task and does not now."
+        )
+
+    def test_task_show_names_a_dependency_that_no_longer_exists(self) -> None:
+        store = ForemanStore(str(self.db_path))
+        self.addCleanup(store.close)
+        waiting = store.get_task("d")
+        waiting.depends_on_task_ids = ["gone"]  # as a database written before FOR-F24 may hold
+        store.save_task(waiting)
+
+        self.assertIn("Waits for: gone (deleted)", self.run_cli("task", "show", "d"))
+
+    def test_a_dependency_is_named_by_its_key_as_a_person_types_it(self) -> None:
+        self.run_cli("task", "edit", "d", "--depends-on", "ORD-3", "--depends-on", "c")
+
+        store = ForemanStore(str(self.db_path))
+        self.addCleanup(store.close)
+        self.assertEqual(store.get_task("d").depends_on_task_ids, ["c"])
+
+    def test_a_dependency_that_names_no_task_is_refused(self) -> None:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(["task", "edit", "d", "--depends-on", "ORD-99", "--db", str(self.db_path)])
+        self.assertNotEqual(code, 0)
+        self.assertIn("Dependency task not found in this project: ORD-99", out.getvalue() + err.getvalue())
 
     def test_the_board_states_the_order_rule_and_what_each_task_waits_for(self) -> None:
         out = self.run_cli("board", "proj")

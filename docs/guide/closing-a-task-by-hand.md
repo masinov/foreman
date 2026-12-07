@@ -40,11 +40,16 @@ the work onto the default branch (FOR-222):
 
 Foreman checks that the commit is on the default branch and refuses
 otherwise. A task with a branch is checked as above: the commit must hold the
-head of its branch and be the one that brought it in. The close and the merge
-are recorded as for a sprint task, named for the person running the command,
-with the commit; the close's event also says the task was closed from the
-backlog. The task stays in the backlog, done, and no longer shows in
-`foreman backlog list`.
+head of its branch and be the one that brought it in. A task that never had a
+branch gives git nothing to check the commit against, so two more things are
+asked of it: the commit is named by its id (seven characters or more), never
+by a name that moves (`main`, `HEAD`), and it is not a commit another task
+already has as its recorded merge. The close and the merge are recorded as for
+a sprint task, named for the person running the command, with the commit; the
+close's event also says the task was closed from the backlog. The task stays
+in the backlog, done. `foreman backlog list` no longer lists it as work to do
+and says so under the list: "Closed by hand, never planned: 2 (FOR-195,
+FOR-201; `foreman task show <key>`)."
 
 Without `--merged` a backlog task is refused: Foreman never ran it, so only
 the commit says its work is done. Plan it into a sprint, or decline it if it

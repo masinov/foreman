@@ -12,6 +12,7 @@ task's merges counts it; the steps that ran keep their own results.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -60,6 +61,10 @@ class HandMerge:
     at: str
 
 
+#: A commit named by its id, whole or shortened.
+_COMMIT_ID = re.compile(r"[0-9a-fA-F]{7,64}")
+
+
 def _stamp(moment: datetime) -> str:
     return moment.isoformat(timespec="microseconds").replace("+00:00", "Z")
 
@@ -74,11 +79,21 @@ class MergeMutations(MutationBase):
         not hold the head of the task's branch, or is a later commit than the
         one that brought the head in (its first parent already held it). A
         branch that is gone is
-        judged by the last commit a step of the task recorded.
+        judged by the last commit a step of the task recorded. A task that
+        never had a branch (backlog work built by hand) gives git nothing to
+        check against, so its commit is named by id, and is not one another
+        task already has as its merge.
         """
 
         repo = Path(project.repo_path)
         branch = project.default_branch
+        if not task.branch_name and not _COMMIT_ID.fullmatch(commit.strip()):
+            # Nothing of the task is in git to check the commit against: a name
+            # that moves (`main`, `HEAD`) would close it with whatever is there.
+            raise MutationError(
+                f"Name the commit by its id (at least seven characters of it), not {commit!r}: "
+                f"task {task.id} has no branch to check a moving name against."
+            )
         try:
             sha = resolve_commit(repo, commit)
             if sha is None:
@@ -89,6 +104,17 @@ class MergeMutations(MutationBase):
                     "then record the merge."
                 )
             head: str | None = None
+            if not task.branch_name:
+                others = [
+                    key
+                    for key in self.store.task_keys_merged_as(task.project_id, sha)
+                    if key != task.task_key
+                ]
+                if others:
+                    raise MutationError(
+                        f"Commit {sha[:10]} is already the recorded merge of {', '.join(others)}. "
+                        "Name the commit that carried this task's work."
+                    )
             if task.branch_name:
                 head = head_sha(repo, f"refs/heads/{task.branch_name}")
                 if head is None:

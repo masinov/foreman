@@ -70,9 +70,9 @@ follows (`foreman/engine/selection.py`, `tests/test_task_dependency_order.py`):
    for is not **done**: the engine takes the next one that waits for nothing
    unfinished. A task it waits for that is blocked, paused or in another
    sprint holds it just the same; one that was cancelled blocks it for a
-   person to re-plan; one that was deleted holds it for good (`task show`
-   names it as deleted; remove it with `--no-dependencies` or a new
-   `--depends-on`).
+   person to re-plan. Deleting a task (or a sprint with its tasks) releases
+   the tasks that waited for it: it is taken out of what they wait for, and
+   the deletion says which tasks no longer wait.
 4. In autonomous mode, with nothing planned to run, the next accepted
    backlog task is taken by the same dependency rule (ADR-0028 orders the
    backlog higher priority first).
@@ -84,6 +84,13 @@ for one is refused with what it waits for ("FOR-3 waits for FOR-2 (todo)"),
 and `foreman run --task` stops with `Stop reason: waiting` and the same words.
 A task already in progress is not checked again: what it waits for cannot
 change once it has started.
+
+The cause of 2026-12-06, found on 2026-12-07: `--depends-on` took only a
+task's id, and the sprint was chained by keys (`--depends-on CA-39`). Each of
+those commands was refused ("Dependency task not found in this project") and
+left the task waiting for nothing, so the tasks ran in board order. A
+dependency is now named by id or by key, here and in `foreman task create`
+and the API.
 
 Two things to check when the order looks wrong:
 

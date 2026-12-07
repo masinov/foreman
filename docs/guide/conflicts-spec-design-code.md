@@ -187,3 +187,10 @@ were then.
   where it finds none: a Python command in an empty or a .NET repository made
   agents stop or follow rules that did not fit. The generated `AGENTS.md`
   states Python's virtualenv rules only for a Python repository.
+- Priority means opposite things in two places. A sprint's tasks run lower
+  priority number first (`foreman/engine/selection.py`, the board's order);
+  the backlog's autonomous pull takes higher priority first (ADR-0028). The
+  spec gives a task one `priority` and does not say which way it sorts. Found
+  on 2026-12-07 (Claude, reviewing finding FOR-F24); not decided: the help
+  texts of `task create`, `task edit` and `backlog add` now state both
+  directions as they are, and the owner decides whether to make them one.

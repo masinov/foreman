@@ -289,6 +289,24 @@ class ClosingBacklogWorkBuiltByHand(HandMergeCase):
         self.assertEqual(self.item_events("human.task_completed"), [])
         self.assertEqual(self.item_events("engine.merge"), [])
 
+    def test_a_name_that_moves_is_refused_for_work_with_no_branch(self) -> None:
+        for name in ("main", "HEAD"):
+            with self.assertRaisesRegex(MutationError, "Name the commit by its id"):
+                self.person.complete_task(self.item, "Merged.", merged=name)
+        self.assertEqual(self.store.get_task("b1").status, "todo")
+        self.assertEqual(self.item_events("engine.merge"), [])
+
+    def test_a_commit_that_is_another_tasks_merge_is_refused(self) -> None:
+        other = self.store.save_task(
+            Task(id="b2", sprint_id=self.backlog.id, project_id="p1", title="Also built by hand",
+                 status="todo", created_at="2026-12-01T09:30:00Z")
+        )
+        self.person.complete_task(self.item, "Built and merged by hand.", merged=self.carried)
+
+        with self.assertRaisesRegex(MutationError, "is already the recorded merge of"):
+            self.person.complete_task(other, "Merged.", merged=self.carried)
+        self.assertEqual(self.store.get_task("b2").status, "todo")
+
     def test_without_a_commit_it_is_refused(self) -> None:
         with self.assertRaisesRegex(MutationError, "is in the backlog. Name the commit"):
             self.person.complete_task(self.item, "Done elsewhere.")
@@ -335,6 +353,12 @@ class ClosingBacklogWorkBuiltByHand(HandMergeCase):
         self.assertEqual(closed, 0, err.getvalue())
         self.assertIn(f"Merged by hand: {self.carried} into main by ada", out.getvalue())
         self.assertEqual(self.store.get_task("b1").status, "done")
+
+        # Never planned, it is in no sprint: the backlog's list is where it is found.
+        listed = io.StringIO()
+        with redirect_stdout(listed):
+            self.assertEqual(main(["backlog", "list", "p1", "--db", self.store.location]), 0)
+        self.assertIn("Closed by hand, never planned: 1 (P-2; `foreman task show <key>`).", listed.getvalue())
 
 
 class ThePagesSayIt(HandMergeCase):
