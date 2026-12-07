@@ -320,6 +320,20 @@ class WorkerRenew(_Body):
     fencing: int = 0
 
 
+class WorkerHold(_Body):
+    """A step's command asks for, renews, gives back or stops waiting for a resource (ADR-0051 R3)."""
+
+    fencing: int = 0
+    name: str = ""
+    hold_id: str = ""
+    limit_seconds: float | None = None
+    command: str = ""
+    ended: str = "done"
+    exit_code: int | None = None
+    held_seconds: float | None = None
+    waited_seconds: float | None = None
+
+
 class WorkerRepository(_Body):
     fencing: int = 0
     #: Commits the worker already holds; the bundle leaves their history out.

@@ -32,7 +32,10 @@ from ..store.postgres_container import ContainerLogin, PostgresContainer, Postgr
 from ..store.review_copy import ReviewCopy, copy_failure, make_review_copy
 from ..runner.base import AgentRunner as NativeAgentRunner
 from ..runner.env import passthrough_env, resolve_env
+from ..runner.hold_broker import HoldBroker
 from ..runner.process import EngineShutdown
+from ..store import ForemanStore
+from .command_holds import EngineHoldBackend, HoldPlace
 from ..runner.worker_steps import WorkerStepRunner
 from ..repo.git import GitError
 from ..repo.scaffold import DEFAULT_CONTEXT_DIR
@@ -548,7 +551,8 @@ class AgentStepRunner:
                 f"No native runner is configured for backend {role.agent.backend!r}."
             )
         settings = resolve_project_settings(project)
-        if goes_to_a_worker(settings, sandboxed=sandbox is not None):
+        on_a_worker = goes_to_a_worker(settings, sandboxed=sandbox is not None)
+        if on_a_worker:
             # The step is sent to a worker, which starts the harness where it
             # runs (ADR-0047 section 4); the events come back the same way.
             step_dir = working_dir or task_working_dir(project, task)
@@ -601,6 +605,50 @@ class AgentStepRunner:
         }
         if self.runner_sleep is not None:
             retry_kwargs["sleep"] = self.runner_sleep
+
+        # Where the agent's `foreman resource hold` asks for a resource: this
+        # engine, for the step's length. A worker opens its own (ADR-0051 R3).
+        broker: HoldBroker | None = None
+        hold_backend: EngineHoldBackend | None = None
+        if not on_a_worker:
+            hold_backend = EngineHoldBackend(
+                lambda: ForemanStore(self.records.store.location),
+                HoldPlace(
+                    project_id=project.id,
+                    task_id=task.id,
+                    worker_id=None,
+                    holder_id=self.leases.holder_id,
+                ),
+            )
+            broker = HoldBroker(hold_backend).start()
+            config = replace(config, env={**config.env, **broker.env()})
+        try:
+            return self._stream_native(
+                runner, config, retry_kwargs, role=role, project=project, task=task,
+                workflow_step=workflow_step, session_id=session_id, model=model,
+                event_recorder=event_recorder,
+            )
+        finally:
+            if broker is not None:
+                broker.close()
+            if hold_backend is not None:
+                hold_backend.close()
+
+    def _stream_native(
+        self,
+        runner: Any,
+        config: AgentRunConfig,
+        retry_kwargs: dict[str, Any],
+        *,
+        role: RoleDefinition,
+        project: Project,
+        task: Task,
+        workflow_step: str,
+        session_id: str | None,
+        model: str,
+        event_recorder: Callable[[AgentEventRecord], None] | None,
+    ) -> AgentExecutionResult:
+        """Run the agent and take in what it streams, renewing the task's lease as it goes."""
 
         tally = _NativeRunTally(
             role=role,

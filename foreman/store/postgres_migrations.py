@@ -874,4 +874,20 @@ FROM projects p
 ON CONFLICT DO NOTHING;
 """,
     ),
+    (
+        63,
+        "an agent holds a resource for one command (ADR-0051 decision 9): a resource's lease "
+        "says whether a step or a command holds it and, for a command, the time it must be "
+        "given back by; a task may wait for its step's resources and for a command's apart",
+        """
+ALTER TABLE leases ADD COLUMN hold_kind TEXT NOT NULL DEFAULT 'step'
+    CHECK (hold_kind IN ('step', 'command'));
+ALTER TABLE leases ADD COLUMN limit_at TIMESTAMPTZ;
+ALTER TABLE resource_waits ADD COLUMN kind TEXT NOT NULL DEFAULT 'step'
+    CHECK (kind IN ('step', 'command'));
+DROP INDEX idx_resource_waits_open_task;
+CREATE UNIQUE INDEX idx_resource_waits_open_task ON resource_waits (task_id, kind)
+    WHERE ended_at IS NULL;
+""",
+    ),
 ]

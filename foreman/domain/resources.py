@@ -60,6 +60,19 @@ RESOURCE_LEASE_SECONDS = 300.0
 #: and the steps behind it no longer wait for it.
 RESOURCE_WAIT_LAPSE_SECONDS = 60.0
 
+#: A step's hold of the resources it declared, and an agent's of one for a command.
+HOLD_KIND_STEP = "step"
+HOLD_KIND_COMMAND = "command"
+#: How long a command's hold lasts without a renewal: the command's ``foreman
+#: resource hold`` renews it every ``COMMAND_HOLD_RENEW_SECONDS``.
+COMMAND_HOLD_LEASE_SECONDS = 60.0
+COMMAND_HOLD_RENEW_SECONDS = 10.0
+#: A command's time limit when none is given, and the longest one may ask.
+COMMAND_HOLD_DEFAULT_LIMIT_SECONDS = 900.0
+COMMAND_HOLD_MAX_LIMIT_SECONDS = 6 * 3600.0
+#: How long a command waits for its turn when it does not say.
+COMMAND_HOLD_DEFAULT_WAIT_SECONDS = 600.0
+
 #: The name of every project's built-in resource: its merge, one at a time.
 MERGE_RESOURCE = "merge"
 #: The workflow role that holds it.
@@ -258,6 +271,8 @@ class ResourceWait:
     seen_at: str
     ended_at: str | None = None
     outcome: str | None = None
+    #: ``step`` for a step's resources, ``command`` for one command's hold.
+    kind: str = "step"
 
 
 @dataclass(slots=True)
@@ -284,6 +299,9 @@ class ResourceTake:
     missing: tuple[str, ...] = ()
     #: Whether this ask started the wait.
     started_waiting: bool = False
+    #: For a command's hold refused: the resources its task holds already,
+    #: which it would keep while it waited (two tasks could wait for each other).
+    refused_holding: tuple[str, ...] = ()
 
     @property
     def ready(self) -> bool:

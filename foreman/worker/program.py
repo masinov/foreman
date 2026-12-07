@@ -30,6 +30,7 @@ from ..runner import AgentEvent, AgentRunConfig, AgentRunner, ClaudeCodeRunner, 
 from ..runner import wire
 from ..runner.command import COMMAND_BACKEND, CommandRunner
 from ..runner import sandbox
+from ..runner.hold_broker import HoldBroker
 from ..runner.process import terminate_all
 from .checkouts import CheckoutError, Checkouts, StepKey
 from .http import ServerRefused, call_server
@@ -89,6 +90,17 @@ class _StepChannel:
 
     def start(self) -> None:
         self._thread.start()
+
+    def hold(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Pass on a command's ask for a resource (``foreman resource hold``), with the step's credential."""
+
+        return self._call(
+            self._server,
+            "POST",
+            f"{self._path}/holds/{action}",
+            {**body, "fencing": self._fencing},
+            self._token,
+        )
 
     def add(self, event: AgentEvent) -> None:
         with self._lock:
@@ -499,6 +511,16 @@ class Worker:
             return wire.failure_to_wire(
                 PreflightError(f"This worker has no harness for the backend {config.backend!r}.")
             )
+        # Where the agent's `foreman resource hold` asks: this worker, which
+        # passes it to the server with the step's credential (ADR-0051 R3).
+        broker = HoldBroker(channel.hold).start()
+        config = replace(config, env={**config.env, **broker.env()})
+        try:
+            return self._stream_harness(runner, config, channel)
+        finally:
+            broker.close()
+
+    def _stream_harness(self, runner: Any, config: AgentRunConfig, channel: _StepChannel) -> dict[str, Any]:
         events = runner.run(config)
         try:
             for event in events:

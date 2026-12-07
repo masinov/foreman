@@ -829,6 +829,11 @@ class Lease:
     #: it, and that step's run once it has one.
     task_id: str | None = None
     run_id: str | None = None
+    #: For a resource's lease: ``step`` when a step holds it, ``command``
+    #: when an agent holds it for one command (``foreman resource hold``), and
+    #: then the time by which it is given back, whatever its renewals.
+    hold_kind: str = "step"
+    limit_at: str | None = None
 
 
 #: ``pause``, ``resume`` and ``stop_task`` were retired by ADR-0043: a user's
