@@ -4,12 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..domain.resources import PLACE_WORKER
 from ..domain.workers import Worker, WorkerStep
 from ..store import ForemanStore
 
 
-def worker_payload(worker: Worker, step: dict[str, Any] | None = None) -> dict[str, Any]:
-    """A worker without its secrets, and the step it runs now (``None`` when idle)."""
+def worker_payload(
+    worker: Worker,
+    step: dict[str, Any] | None = None,
+    resources: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """A worker without its secrets, the step it runs now (``None`` when idle) and its resources."""
 
     return {
         "id": worker.id,
@@ -24,6 +29,7 @@ def worker_payload(worker: Worker, step: dict[str, Any] | None = None) -> dict[s
         "revoked_at": worker.revoked_at,
         "self_update": dict(worker.self_update) or None,
         "step": step,
+        "resources": list(resources or []),
     }
 
 
@@ -50,11 +56,17 @@ def list_workers(store: ForemanStore) -> dict[str, Any]:
     for step in store.running_worker_steps():
         if step.worker_id and step.worker_id not in running:
             running[step.worker_id] = step
+    resources: dict[str, list[dict[str, Any]]] = {}
+    for resource in store.list_resources(place=PLACE_WORKER):
+        resources.setdefault(resource.worker_id or "", []).append(
+            {"name": resource.name, "decided_by": resource.decided_by, "holders": resource.holders}
+        )
     return {
         "workers": [
             worker_payload(
                 worker,
                 _step_payload(store, running[worker.id]) if worker.id in running else None,
+                resources.get(worker.id, []),
             )
             for worker in store.list_workers()
         ]

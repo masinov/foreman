@@ -124,7 +124,7 @@ class TheMigrationKeepsEverySprintsOrderTests(unittest.TestCase):
         _file(self.store, "s", status="blocked", rows=(("blocked", 3),))
         _file(self.store, "s", status="in_progress", rows=(("started", -1),))
 
-        self.assertEqual(self.store.migrate(), [59])
+        self.assertEqual(self.store.migrate([m for m in POSTGRES_MIGRATIONS if m[0] <= 59]), [59])
 
         unfinished = [n for n in _names(self.store.list_tasks(sprint_id="s"), "s") if n in before]
         self.assertEqual(unfinished, before)

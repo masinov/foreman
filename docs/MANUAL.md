@@ -740,9 +740,10 @@ foreman task responsible <task> <login>|--nobody           # who is responsible;
 foreman login [--server URL] [--name NAME]                 # sign the command line in: approve a code in the browser
 foreman whoami
 foreman logout
-foreman worker add <name> [--label L]... [--project P]...  # on the server: print the worker's one-time token
+foreman worker add <name> [--label L]... [--project P]... [--resource NAME=N]...  # on the server: print the worker's one-time token
 foreman worker list
-foreman worker revoke <name>
+foreman worker change <name> [--resource NAME=N]... [--drop-resource NAME]...  # on the server: a worker's resources
+foreman worker revoke <name>                               # its step is lost and its resources removed
 foreman worker enrol --server URL --token TOKEN [--shared-disk]  # on the worker's machine
 foreman worker run [--once]                                # on the worker's machine: take steps and run them
 foreman worker setup [--check] [--yes]                     # on the worker: install git and the sandbox's programs
@@ -758,7 +759,21 @@ foreman gateway status                                     # on the server: whic
 foreman gateway set-key anthropic [--url URL]              # keep a model key on the server (read from standard input)
 foreman gateway remove-key anthropic
 foreman gateway usage [<project>]                          # tokens the gateway counted, by task and model
+foreman resource add <name> [--project P | --worker W] [--holders N | --manager NAME] [--description D] [--where W] [--secret-ref env:NAME]
+foreman resource list [--server | --project P | --worker W] [--json]  # with their number and who holds them
+foreman resource show <name> [--project P | --worker W] [--json]
+foreman resource remove <name> [--project P | --worker W]  # a project cannot remove the server's
+foreman resource use <name> --project P [--off]            # a project names a server's resource it may use
 ```
+
+A resource is what tasks share and a project has a fixed amount of: a test
+environment, a device, a licence, a GPU, a cluster
+(`docs/guide/resources.md`). It lives at the server (the default; host-level,
+changed only at the server's terminal), at a project, or at a worker's
+machine, and says who decides its use: nobody (recorded only), Foreman
+(`--holders N` at once) or a manager outside (`--manager`). A secret is
+recorded only as a reference (`--secret-ref env:NAME`). Nothing holds a
+resource yet: steps that wait for one come next.
 
 A worker runs agents' steps for the server on its own machine
 (`docs/guide/workers.md`). It keeps its own clones and checkouts: the

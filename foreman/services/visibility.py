@@ -61,6 +61,8 @@ UNSCOPED: frozenset[str] = frozenset(
         # The model gateway's relay: the gateway credential of a step opens it.
         "provider",
         "upstream_path",
+        # A resource's name, read inside the project the path also names.
+        "resource_name",
     }
 )
 

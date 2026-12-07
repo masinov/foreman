@@ -29,10 +29,17 @@ logger = logging.getLogger(__name__)
 #: Tables a session login does not read: the API tokens, and people with their
 #: password hashes, sessions and one-time links.
 UNREADABLE_TABLES: tuple[str, ...] = ("api_tokens", "people", "sessions", "password_links", "personal_tokens", "device_codes", "workers", "worker_steps", "worker_step_events")
-#: Tables it reads and never changes: the engine's leases (and so its fencing)
-#: and where notifications go. ``foreman engine status`` and ``foreman notify``
+#: Tables it reads and never changes: the engine's leases (and so its fencing),
+#: where notifications go, and the registry of resources (ADR-0051 decision 9),
+#: changed only by a person. ``foreman engine status`` and ``foreman notify``
 #: show them to a manager.
-READ_ONLY_TABLES: tuple[str, ...] = ("leases", "notification_destinations", "notification_deliveries")
+READ_ONLY_TABLES: tuple[str, ...] = (
+    "leases",
+    "notification_destinations",
+    "notification_deliveries",
+    "resources",
+    "project_resources",
+)
 
 
 #: How long a session role may log in. A session ends long before; a role past

@@ -1,0 +1,327 @@
+"""Changes to the registry of resources (ADR-0051 decision 9).
+
+A resource lives at the server, at a project or at a worker's machine, and
+who may change it follows from where it lives:
+
+- the server's and a worker's are host-level (ADR-0017): changed at the
+  server's terminal (``host_level=True``), by an administrator when a person
+  is signed in, and refused on any other surface;
+- a project's are changed by an owner of the project, as its settings are.
+
+A project names the server's resources it may use; an owner of the project
+names them, and a project cannot remove a server's resource. A resource is
+the server's, not a project's operation, so these are functions of the store
+like ``mutations.workers``, not operations of ``Mutations``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from ..domain.people import Person, instant_text
+from ..domain.resources import (
+    DECIDED_BY_FOREMAN,
+    PLACE_PROJECT,
+    PLACE_SERVER,
+    PLACE_WORKER,
+    Resource,
+    ResourceError,
+    clean_holders,
+    clean_resource_name,
+    new_resource_fields,
+)
+from ..domain.workers import Worker
+from ..store import INTEGRITY_ERRORS, ForemanStore
+from . import authority
+from .authority import NotAllowed
+from .base import MutationError
+
+Clock = Callable[[], datetime]
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+@dataclass(frozen=True)
+class Place:
+    """Where a resource lives: the server, one project, or one worker."""
+
+    place: str
+    project_id: str | None = None
+    worker: Worker | None = None
+
+    @property
+    def worker_id(self) -> str | None:
+        return self.worker.id if self.worker is not None else None
+
+    @property
+    def words(self) -> str:
+        if self.place == PLACE_PROJECT:
+            return f"project {self.project_id}"
+        if self.place == PLACE_WORKER and self.worker is not None:
+            return f"worker {self.worker.name}"
+        return "the server"
+
+
+def place_of(
+    store: ForemanStore, *, project_id: str | None = None, worker_name: str | None = None
+) -> Place:
+    """The place a command names: a project, a worker, or (neither) the server."""
+
+    if project_id and worker_name:
+        raise MutationError("A resource is a project's or a worker's, not both: name one.")
+    if project_id:
+        if store.get_project(project_id) is None:
+            raise MutationError(f"There is no project {project_id!r}.")
+        return Place(PLACE_PROJECT, project_id=project_id)
+    if worker_name:
+        worker = store.get_worker_by_name(worker_name.strip().lower())
+        if worker is None or worker.is_revoked:
+            raise MutationError(f"There is no worker named {worker_name}.")
+        return Place(PLACE_WORKER, worker=worker)
+    return Place(PLACE_SERVER)
+
+
+def _require(
+    store: ForemanStore, person: Person | None, place: Place, *, host_level: bool, to: str
+) -> None:
+    """Refuse unless the caller may change resources at ``place``."""
+
+    if place.place == PLACE_PROJECT:
+        authority.require(store, person, place.project_id, authority.OWNER, to=to)
+        return
+    if not host_level:
+        raise NotAllowed(
+            f"The resources of {place.words} are host-level (ADR-0017): they are changed "
+            "at the server's terminal, with `foreman resource`."
+        )
+    authority.require(store, person, None, authority.ADMINISTRATOR, to=to)
+
+
+def _name(name: str) -> str:
+    try:
+        return clean_resource_name(name)
+    except ResourceError as exc:
+        raise MutationError(str(exc)) from exc
+
+
+def _refuse_a_clash(store: ForemanStore, name: str, place: Place) -> None:
+    """A server's resource's name means it alone: no project or worker has one so named."""
+
+    others = store.resources_named(name)
+    if place.place == PLACE_SERVER:
+        elsewhere = [item for item in others if item.place != PLACE_SERVER]
+        if elsewhere:
+            where = ", ".join(_owner_words(store, item) for item in elsewhere)
+            raise MutationError(
+                f"{name} is already the name of a resource of {where}. A server's resource "
+                "has a name no project or worker uses: choose another."
+            )
+    elif any(item.place == PLACE_SERVER for item in others):
+        raise MutationError(
+            f"{name} is the name of a server's resource. A project or a worker names it to "
+            "use it, and a resource of its own has another name."
+        )
+
+
+def _owner_words(store: ForemanStore, resource: Resource) -> str:
+    if resource.place == PLACE_PROJECT:
+        return f"project {resource.project_id}"
+    if resource.place == PLACE_WORKER:
+        worker = store.get_worker(resource.worker_id or "")
+        return f"worker {worker.name if worker else resource.worker_id}"
+    return "the server"
+
+
+def add_resource(
+    store: ForemanStore,
+    name: str,
+    *,
+    project_id: str | None = None,
+    worker_name: str | None = None,
+    holders: object = None,
+    manager: str | None = None,
+    description: str | None = None,
+    location: str | None = None,
+    secret_ref: str | None = None,
+    person: Person | None = None,
+    host_level: bool = False,
+    actor: str = "",
+    now: Clock = _utc_now,
+) -> Resource:
+    """Record a resource at the server, a project or a worker.
+
+    A number of ``holders`` makes it Foreman's to count; a ``manager``'s name
+    makes it decided outside Foreman; neither records it only.
+    """
+
+    place = place_of(store, project_id=project_id, worker_name=worker_name)
+    _require(store, person, place, host_level=host_level, to="add a resource there")
+    cleaned = _name(name)
+    try:
+        fields = new_resource_fields(
+            holders=holders,
+            manager=manager,
+            description=description,
+            location=location,
+            secret_ref=secret_ref,
+        )
+    except ResourceError as exc:
+        raise MutationError(str(exc)) from exc
+    _refuse_a_clash(store, cleaned, place)
+    resource = Resource(
+        id=f"resource-{uuid4().hex[:12]}",
+        name=cleaned,
+        place=place.place,
+        project_id=place.project_id,
+        worker_id=place.worker_id,
+        created_by=actor,
+        created_at=instant_text(now()),
+        **fields,  # type: ignore[arg-type]
+    )
+    try:
+        store.save_resource(resource)
+    except INTEGRITY_ERRORS as exc:
+        raise MutationError(f"{place.words.capitalize()} already has a resource named {cleaned}.") from exc
+    return resource
+
+
+def remove_resource(
+    store: ForemanStore,
+    name: str,
+    *,
+    project_id: str | None = None,
+    worker_name: str | None = None,
+    person: Person | None = None,
+    host_level: bool = False,
+) -> Resource:
+    """Remove a resource. One something holds now is kept until it is given back."""
+
+    place = place_of(store, project_id=project_id, worker_name=worker_name)
+    cleaned = _name(name)
+    resource = store.find_resource(
+        cleaned, project_id=place.project_id, worker_id=place.worker_id
+    )
+    if resource is None:
+        if place.place == PLACE_PROJECT and store.find_resource(cleaned) is not None:
+            raise NotAllowed(
+                f"{cleaned} is a resource of the server: a project cannot remove it. To stop "
+                f"the project using it: `foreman resource use {cleaned} --project "
+                f"{place.project_id} --off`."
+            )
+        raise MutationError(f"{place.words.capitalize()} has no resource named {cleaned}.")
+    _require(store, person, place, host_level=host_level, to="remove a resource there")
+    held = store.resource_holders([resource.id]).get(resource.id, [])
+    if held:
+        raise MutationError(
+            f"{cleaned} is held now ({len(held)} holder{'s' if len(held) != 1 else ''}): "
+            "remove it once it is given back."
+        )
+    store.delete_resource(resource.id)
+    return resource
+
+
+def use_server_resource(
+    store: ForemanStore,
+    name: str,
+    project_id: str,
+    *,
+    use: bool = True,
+    person: Person | None = None,
+    actor: str = "",
+    now: Clock = _utc_now,
+) -> tuple[Resource, bool]:
+    """A project names (or, with ``use=False``, stops naming) a server's resource it may use.
+
+    Returns the resource and whether anything changed.
+    """
+
+    place = place_of(store, project_id=project_id)
+    authority.require(
+        store, person, project_id, authority.OWNER, to="choose the server's resources it uses"
+    )
+    cleaned = _name(name)
+    resource = store.find_resource(cleaned)
+    if resource is None:
+        raise MutationError(
+            f"The server has no resource named {cleaned}. An administrator adds one at the "
+            "server's terminal: `foreman resource add`."
+        )
+    if use:
+        changed = store.name_server_resource(
+            place.project_id or project_id, resource.id, added_by=actor, at=instant_text(now())
+        )
+    else:
+        changed = store.unname_server_resource(place.project_id or project_id, resource.id)
+    return resource, changed
+
+
+def check_worker_resources(
+    store: ForemanStore, holders: Sequence[tuple[str, int]]
+) -> list[tuple[str, int]]:
+    """A new worker's resources, checked before the worker is made: names and numbers."""
+
+    checked: dict[str, int] = {}
+    for raw, number in holders:
+        cleaned = _name(raw)
+        try:
+            checked[cleaned] = clean_holders(number)
+        except ResourceError as exc:
+            raise MutationError(str(exc)) from exc
+        _refuse_a_clash(store, cleaned, Place(PLACE_WORKER))
+    return list(checked.items())
+
+
+def set_worker_resources(
+    store: ForemanStore,
+    worker_name: str,
+    *,
+    holders: Sequence[tuple[str, int]] = (),
+    drop: Sequence[str] = (),
+    person: Person | None = None,
+    host_level: bool = False,
+    actor: str = "",
+    now: Clock = _utc_now,
+) -> list[Resource]:
+    """Give a worker's machine resources Foreman counts (``name=N``), or take them away.
+
+    A name the worker has already gets the new number. Returns the
+    worker's resources after the change.
+    """
+
+    place = place_of(store, worker_name=worker_name)
+    _require(store, person, place, host_level=host_level, to="change a worker's resources")
+    for raw, number in holders:
+        cleaned = _name(raw)
+        try:
+            count = clean_holders(number)
+        except ResourceError as exc:
+            raise MutationError(str(exc)) from exc
+        existing = store.find_resource(cleaned, worker_id=place.worker_id)
+        if existing is None:
+            add_resource(
+                store,
+                cleaned,
+                worker_name=worker_name,
+                holders=count,
+                person=person,
+                host_level=host_level,
+                actor=actor,
+                now=now,
+            )
+        elif existing.decided_by != DECIDED_BY_FOREMAN:
+            raise MutationError(
+                f"{place.words.capitalize()} has {cleaned} recorded, not counted: remove it first "
+                "to have Foreman count it."
+            )
+        elif existing.holders != count:
+            store.set_resource_holders(existing.id, count)
+    for raw in drop:
+        remove_resource(
+            store, raw, worker_name=worker_name, person=person, host_level=host_level
+        )
+    return store.list_resources(worker_id=place.worker_id)

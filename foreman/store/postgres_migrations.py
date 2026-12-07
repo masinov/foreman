@@ -776,4 +776,50 @@ WHERE priority <> 0
   AND sprint_id IN (SELECT id FROM sprints WHERE kind = 'sprint');
 """,
     ),
+    (
+        60,
+        "a registry of resources: at the server, a project or a worker, with who decides its use, "
+        "and the server's resources a project names (ADR-0051 decision 9)",
+        """
+CREATE TABLE resources (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    place        TEXT NOT NULL CHECK (place IN ('server', 'project', 'worker')),
+    project_id   TEXT REFERENCES projects(id) ON DELETE CASCADE,
+    worker_id    TEXT REFERENCES workers(id) ON DELETE CASCADE,
+    decided_by   TEXT NOT NULL CHECK (decided_by IN ('nobody', 'foreman', 'manager')),
+    holders      BIGINT,
+    manager      TEXT NOT NULL DEFAULT '',
+    description  TEXT NOT NULL DEFAULT '',
+    location     TEXT NOT NULL DEFAULT '',
+    secret_ref   TEXT NOT NULL DEFAULT '',
+    created_by   TEXT NOT NULL DEFAULT '',
+    created_at   TIMESTAMPTZ NOT NULL,
+    CONSTRAINT resources_owner CHECK (
+        (place = 'server' AND project_id IS NULL AND worker_id IS NULL)
+        OR (place = 'project' AND project_id IS NOT NULL AND worker_id IS NULL)
+        OR (place = 'worker' AND worker_id IS NOT NULL AND project_id IS NULL)
+    ),
+    CONSTRAINT resources_holders CHECK (
+        (decided_by = 'foreman' AND holders IS NOT NULL AND holders >= 1)
+        OR (decided_by <> 'foreman' AND holders IS NULL)
+    ),
+    CONSTRAINT resources_manager CHECK ((decided_by = 'manager') = (manager <> ''))
+);
+CREATE UNIQUE INDEX idx_resources_name ON resources
+    (place, COALESCE(project_id, ''), COALESCE(worker_id, ''), name);
+CREATE INDEX idx_resources_project ON resources (project_id) WHERE project_id IS NOT NULL;
+CREATE INDEX idx_resources_worker ON resources (worker_id) WHERE worker_id IS NOT NULL;
+
+CREATE TABLE project_resources (
+    project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    resource_id  TEXT NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
+    added_by     TEXT NOT NULL DEFAULT '',
+    added_at     TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (project_id, resource_id)
+);
+CREATE INDEX idx_project_resources_resource ON project_resources (resource_id);
+CREATE INDEX idx_leases_resource ON leases (resource_type, resource_id) WHERE status = 'active';
+""",
+    ),
 ]
