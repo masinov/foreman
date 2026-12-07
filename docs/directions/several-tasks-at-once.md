@@ -47,3 +47,21 @@
   - The scheduler starts first the task whose next step needs nothing that
     is taken, and Foreman records how long each task waited for each
     resource, so a person sees which one bounds the project.
+- **Owner, 2026-12-07**, on the sketch above. Whether the single resource is
+  held for most of a develop step: "in this case in short bursts usually.
+  Theres is plenty of room for parallel development on the CAD project in
+  particular. But this repo is larger than that, do not hyperfocus on our use
+  case. May be training AI models using a Ray cluster or distributed
+  independent workers or many other things." Where a resource is declared (at
+  a worker's enrolment, or in the project's settings): "That is a very good
+  question. I would say that both, but we must think of how to handle
+  resources in general. If you recall correctly this is a point of future
+  expansion we already discussed." Whether it goes into the proposal: "You
+  mange the documentation. I would say that yes, you should add it into 51 as
+  a proposal."
+- **2026-12-07 (Claude):** added as section 9 of the proposal and item 9 of
+  the draft ADR-0051, as one model with the roadmap's stage 4 (resources
+  recorded) and `shared-compute-through-a-cluster-manager.md`: a resource is
+  recorded once, and what differs is who decides its use (nobody, Foreman, or
+  a manager outside Foreman such as a cluster's). Still proposed.
+
