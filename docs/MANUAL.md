@@ -662,6 +662,7 @@ foreman engine pause <project-id> [--by WHO]        # stop taking new work
 foreman engine resume <project-id> [--by WHO]       # start again
 foreman engine shutdown <project-id> [--by WHO]     # stop and release the lock
 foreman engine run-task <project-id> <task-id>      # run this task next
+foreman engine retry <project-id> [--by WHO]        # try agent steps again now, after a spent usage window
 foreman engine stop-task <project-id> <task-id>     # stop it and block it
 ```
 
@@ -842,6 +843,7 @@ event the engine persists, so the process log alone tells the story of a run:
 
 Lifecycle events: `serve.started`, `serve.lock_acquired`, `serve.lock_busy`,
 `serve.pass_completed`, `serve.idle`, `serve.paused`, `serve.quota_exhausted`,
+`serve.quota_wait_over`, `serve.quota_wait_lifted`,
 `serve.task_failed`, `serve.task_lease_lost`, `serve.lock_lost`,
 `serve.stopping`, `serve.stopped`, `serve.lock_released`, and the command
 lifecycle (`serve.command_acknowledged`, `serve.command_completed`,
@@ -2237,9 +2239,27 @@ orchestrator **pauses** the task instead of blocking it:
   (this engine or another) resumes the task at the same step.
 
 `foreman run` prints the reset time and exits **75** (`EX_TEMPFAIL`).
-`foreman serve` logs `serve.quota_exhausted` and waits for the reset (the
-reported time plus a few seconds, clamped to one minute to six hours, or
-fifteen minutes when the backend did not say) before running the next pass.
+`foreman serve` logs `serve.quota_exhausted` and holds the steps that need a
+model until the reset (the reported time plus a few seconds, clamped to one
+minute to six hours, or fifteen minutes when the backend did not say). Only
+those steps wait, not the project (FOR-F4):
+
+- a pass goes on with the steps that need no model: a task at its tests, its
+  merge or its done step runs them, so an approved merge does not wait for the
+  reset;
+- a task that reaches an agent step waits there, resumable, no visit counted,
+  as the task that hit the quota does;
+- no task is started, since a new task's work begins with an agent (one task
+  at a time, ADR-0039);
+- a change to the project (an approval, a command) wakes the engine during
+  the wait for another such pass;
+- `foreman engine retry <project>` says "try again now": it lifts the wait,
+  for a person who has fixed the account or raised the limit, and the next
+  pass runs the agent steps again (`serve.quota_wait_lifted`). A
+  `foreman engine run-task` runs its task's agent steps whatever the wait.
+
+The wait is kept by the running engine, not in the database: an engine
+restarted during it tries the agent step again, which costs one refused call.
 
 ---
 
@@ -2714,7 +2734,8 @@ taken the lease meanwhile, the run is recorded as `killed`
 A third exit code, **75**, means `foreman run` stopped because the agent
 backend's usage quota ran out; the task is paused at its step, not blocked
 (see §15, "Backend quota exhaustion"). `foreman serve` does not exit in that
-case: it waits for the reset and resumes.
+case: it runs the steps that need no model, waits for the reset (or a
+`foreman engine retry`) for the rest, and resumes.
 
 ---
 

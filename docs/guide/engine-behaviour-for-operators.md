@@ -26,3 +26,12 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   slice 4). Only steps run after this change have Changed, Main before and
   Brought in; Session works for every run. A path in Changed is text: the
   Changes tab cannot be opened at a file.
+
+## A spent usage window holds only the agent steps (FOR-F4, 2026-12-07)
+
+- When a backend's usage window runs out, the resident engine no longer waits
+  for the reset for the whole project. It goes on with the steps that need no
+  model (tests, merge, done), starts no task, and a task at an agent step
+  waits there for the reset.
+- `foreman engine retry <project>` lifts the wait once the account serves
+  again (MANUAL §15, "Backend quota exhaustion").
