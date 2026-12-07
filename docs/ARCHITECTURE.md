@@ -95,7 +95,7 @@ these parts of `foreman/engine/`, each taking only what it uses:
 | `leasing` (`TaskLeases`) | lease tokens, fencing numbers and heartbeats for the tasks in hand; every task write carries the fencing number, and a write under a replaced lease is refused (ADR-0011 amendment) |
 | `history.records` (`RunRecords`) | the writer of runs, events and attention turns (below the engine, so `mutations` writes gate decisions through it too) |
 | `task_writes` (`TaskWrites`) | writing a task without overwriting an operator |
-| `selection` (`TaskSelector`, `choose_tasks`) | directed and autonomous task selection; `choose_tasks` is the pure choice of the tasks that may start in the free places and, for each other, why not (`places_taken`, `depends_on`, `overlaps`, `alone`; ADR-0051, FOR-247), `select_next_task` uses it with one place |
+| `selection` (`TaskSelector`, `choose_tasks`) | directed and autonomous task selection; `choose_tasks` is the pure choice of the tasks that may start in the free places and, for each other, why not (`places_taken`, `depends_on`, `overlaps`, `alone`; ADR-0051, FOR-247), `select_next_task` uses it with one place, `select_for_places` with several (FOR-253) |
 | `recovery` (`Recovery`) | orphaned tasks and stale runs after a crash |
 | `task_worktrees` (`TaskWorktrees`) | a worktree per task, reclaimed under a cap |
 | `branch_sync` | refreshing a task branch and turning conflicts into guidance |
@@ -530,6 +530,35 @@ repositories (Claude Code 2.1.331):
 Codex reads `AGENTS.md` natively (its documented behaviour; not re-checked
 here, see above). When not pasted, the prompt says the agent program loads it.
 `environment_rules` is still derived from the file's text.
+
+### Several tasks at once: the places of a pass (ADR-0051, FOR-253)
+
+A project whose `parallel_tasks` (cut to the host-level `max_parallel_tasks`)
+is above 1 runs its pass in `foreman/engine/orchestrator/places.py`
+(`PlacesPass`, a part of `ProjectPass`); with one place the pass is the loop
+of `passes.py`, unchanged. The pass is a scheduler in the engine's main
+thread: each round it settles the places that ended, reads the engine's
+commands for the tasks running (`place_commands`, set by the resident
+engine), and fills free places with what `TaskSelector.select_for_places`
+returns, leased. A task at a gate, a task whose step waits for a resource or
+a spent backend, and one marked under way with no step hold their place; a
+paused task and one blocked by a failure do not. A place is a thread running
+`run_task` for one task on an orchestrator of its own (`open_place`): its own
+`ForemanStore`, `TaskLeases`, records and writers; the definitions, the
+runners, the built-in executor and the holder id are the engine's. The
+task's lease is handed to the place (`TaskLeases.hand_over`, with the store's
+fence) and back when it ends, so the resident engine settles a Stop, a steer
+or a failure (`settle_place_interrupt`, `isolate_place_failure`) under it.
+A steer or a shutdown is posted in the place's mailbox, which its step's
+command poll raises in the place's thread after ending that task's
+processes. A shutdown signal or a lost lock is noted first
+(`process.note_shutdown`), so a step whose process it ended raises
+`EngineShutdown` instead of failing. Worktree registration and the reclaim
+take the repository's lock (`repo/worktrees.py`, `repository_lock`). "Run
+next" requests read during the pass (`take_run_request`) take the next free
+place. `foreman board` lists every running task (`ReportService.board`,
+`running`, `places`). The operator's guide is
+`docs/guide/several-tasks-at-once.md`.
 
 ### Resident engine and the project engine lock
 
