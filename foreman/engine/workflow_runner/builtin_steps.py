@@ -25,6 +25,7 @@ from ..builtins.base import BuiltinEventRecord
 from ..document_changes import note_document_changes
 from ..gates import gate_policy_decision
 from ...history.logs import get_logger
+from ...runner import process
 from .base import WorkflowRunnerBase
 
 _LOGGER = get_logger("orchestrator")
@@ -171,6 +172,10 @@ class BuiltinSteps(WorkflowRunnerBase):
             )
             self.leases.release(task, project)
             raise
+        # In a place, a shutdown signal ends the step's command from another
+        # thread: a test run it killed did not fail (ADR-0051). The run is
+        # left for recovery, as a shutdown in the main thread leaves it.
+        process.raise_if_shutting_down()
         self.tasks.save(task)
         self.records.complete_run(
             run,

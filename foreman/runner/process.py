@@ -499,6 +499,7 @@ def reset_shutdown_handlers() -> None:
     """Restore the handlers that were in place before ``install_shutdown_handlers``."""
 
     global _handlers_installed
+    _shutting_down.clear()
     if not _handlers_installed:
         return
     for signum, previous in _previous_handlers.items():
@@ -510,11 +511,53 @@ def reset_shutdown_handlers() -> None:
     _handlers_installed = False
 
 
+#: Set when a shutdown signal arrives: the signal reaches the main thread
+#: only, and a task running in another thread (a place, ADR-0051) learns from
+#: this that its agent was ended by a shutdown, not that it failed.
+_shutting_down = threading.Event()
+
+
+def shutting_down() -> bool:
+    """Whether a shutdown signal has been handled in this process."""
+
+    return _shutting_down.is_set()
+
+
+def note_shutdown() -> None:
+    """Say the engine is stopping, before its processes are ended from another thread.
+
+    For an engine that stops on something other than a signal (a lost lock):
+    its tasks running outside the main thread then settle as stopped.
+    """
+
+    _shutting_down.set()
+
+
+def clear_shutdown_note() -> None:
+    """Forget a noted shutdown: an engine that goes on starts a new pass."""
+
+    _shutting_down.clear()
+
+
+def raise_if_shutting_down() -> None:
+    """Raise ``EngineShutdown`` when a shutdown signal has been handled.
+
+    A step running outside the main thread asks this when its process ends,
+    so a process the shutdown killed is not taken for a failed step.
+    """
+
+    # The main thread was told by the signal itself, where it was.
+    if _shutting_down.is_set() and threading.current_thread() is not threading.main_thread():
+        raise EngineShutdown("shutdown")
+
+
 def _handle_shutdown_signal(signum: int, _frame: Any) -> None:
     try:
         name = signal.Signals(signum).name
     except ValueError:
         name = str(signum)
+    # Said before the processes are ended, so no thread sees one end first.
+    _shutting_down.set()
     terminate_all(grace_seconds=2.0)
     raise EngineShutdown(name)
 

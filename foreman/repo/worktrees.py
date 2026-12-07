@@ -30,6 +30,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -40,6 +41,25 @@ from ..domain.models import Project, Task
 from ..domain.settings import ProjectSettings, SettingsError, settings_of, without_database_env
 from ..domain.sandbox import SandboxPolicy
 from ..store import ForemanStore
+#: One lock per repository for what changes its list of worktrees: adding a
+#: tree and reclaiming trees. Two tasks of a project run at once in one
+#: engine's threads (ADR-0051), and git refuses, or loses, a registration
+#: made while another is being written. A tree's setup command runs outside it.
+_REPOSITORY_LOCKS: dict[str, threading.Lock] = {}
+_REPOSITORY_LOCKS_GUARD = threading.Lock()
+
+
+def repository_lock(repo_path: str | Path) -> threading.Lock:
+    """The lock for changes to one repository's list of worktrees, in this process."""
+
+    key = str(Path(repo_path).resolve())
+    with _REPOSITORY_LOCKS_GUARD:
+        lock = _REPOSITORY_LOCKS.get(key)
+        if lock is None:
+            lock = _REPOSITORY_LOCKS[key] = threading.Lock()
+        return lock
+
+
 from .git import (
     GitError,
     branch_exists,
@@ -419,6 +439,15 @@ class WorktreeManager:
                 self._run_setup_command(path)
             return path
 
+        with repository_lock(self.repo_path):
+            self._add_tree(path, branch)
+        if setup:
+            self._run_setup_command(path)
+        return path
+
+    def _add_tree(self, path: Path, branch: str) -> None:
+        """Register the tree at ``path`` on ``branch``, under the repository's lock."""
+
         # A registered worktree whose directory an operator deleted, or a
         # leftover empty directory, must not block the new one.
         self.prune_registrations()
@@ -450,9 +479,6 @@ class WorktreeManager:
         except GitError as exc:
             raise WorktreeError(f"Could not create worktree at {path}: {exc}") from exc
         self._link_shared_paths(path)
-        if setup:
-            self._run_setup_command(path)
-        return path
 
     @contextmanager
     def sandbox(self, task: Task) -> Iterator[Sandbox]:

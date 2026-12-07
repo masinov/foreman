@@ -31,7 +31,7 @@ from ..domain.errors import ForemanError
 from ..domain.leases import generate_lease_token
 from ..domain.models import Lease
 from ..history.logs import get_logger, log_event
-from ..runner.process import terminate_all
+from ..runner.process import note_shutdown, terminate_all
 from ..store import ENGINE_RESOURCE_TYPE, ForemanStore
 
 __all__ = [
@@ -96,7 +96,8 @@ def stop_engine_on_lock_loss(lock: "EngineLock") -> None:
     persisted step, exactly as it does for a shutdown signal.
     """
 
-
+    # The tasks running in places (ADR-0051) settle as stopped, not failed.
+    note_shutdown()
     try:
         terminate_all(grace_seconds=2.0)
     except Exception:  # noqa: BLE001 - abandoning must not raise from a thread

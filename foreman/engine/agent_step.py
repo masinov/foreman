@@ -33,6 +33,7 @@ from ..store.review_copy import ReviewCopy, copy_failure, make_review_copy
 from ..runner.base import AgentRunner as NativeAgentRunner
 from ..runner.env import passthrough_env, resolve_env
 from ..runner.hold_broker import HoldBroker
+from ..runner import process
 from ..runner.process import EngineShutdown
 from ..store import ForemanStore
 from .command_holds import EngineHoldBackend, HoldPlace
@@ -715,6 +716,9 @@ class AgentStepRunner:
                 event_recorder(event_record)
             tally.absorb(event.event_type, clean_payload)
 
+        # In a place (a task run beside others, ADR-0051) a shutdown signal
+        # ends the agent from another thread: its end is not the step's.
+        process.raise_if_shutting_down()
         return tally.result(model=model or None, events_streamed=event_recorder is not None)
 
     def _session_commands(self, task: Task, step: str, session_id: str | None) -> list[str]:

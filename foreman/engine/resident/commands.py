@@ -9,6 +9,7 @@ every worker, and a command naming one is rejected with where it went.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 
 from ...domain.errors import EngineCommandInterrupt, TaskStoppedInterrupt
 from ...domain.models import (
@@ -132,6 +133,90 @@ class CommandHandling(ResidentEngineBase):
                 raise EngineCommandInterrupt(command, task_id=running_task_id)
 
             self._apply_idle_command(command, running_task_id=running_task_id)
+
+    def _poll_commands_of_places(
+        self, running_task_ids: Sequence[str]
+    ) -> list[EngineCommandInterrupt]:
+        """Read the commands while tasks run in places (ADR-0051); the interrupts to post.
+
+        The pass with several places calls this from the engine's thread
+        while its places run. A `steer_task` of a running task returns an
+        interrupt for that task; a `shutdown` returns one for every running
+        task, and is read last. Each place ends its own task's processes when
+        its step reads the interrupt. Every other command is applied as
+        between passes.
+        """
+
+        for task_id in running_task_ids:
+            self._complete_started_run_request(task_id)
+        interrupts: list[EngineCommandInterrupt] = []
+        while True:
+            command = self.store.next_pending_engine_command(self.project_id)
+            if command is None:
+                return interrupts
+            self._acknowledge(command)
+            stops = (
+                list(running_task_ids)
+                if command.command == "shutdown"
+                else [command.task_id]
+                if command.command == "steer_task" and command.task_id in running_task_ids
+                else []
+            )
+            if not stops:
+                self._apply_idle_command(command)
+                continue
+            for task_id in stops:
+                self._log(
+                    "serve.command_interrupting",
+                    command_id=command.id,
+                    command=command.command,
+                    task_id=task_id,
+                    requested_by=command.requested_by,
+                )
+                interrupts.append(EngineCommandInterrupt(command, task_id=task_id))
+            if command.command == "shutdown":
+                return interrupts
+
+    def _take_place_run_request(self) -> str | None:
+        """The next task a person asked to run, for a pass with places; None when none.
+
+        It takes the next free place, and waits for one (ADR-0051). The
+        command is closed when its task starts (``_complete_started_run_request``)
+        or, not started, when the pass ends.
+        """
+
+        while self._run_requests:
+            request = self._take_run_request()
+            assert request is not None
+            target = self.store.get_task(request[0])
+            if target is None or not _runnable_on_request(target):
+                self._finish_command(
+                    request[1],
+                    "completed",
+                    f"Task {request[0]!r} was not run on request: it is "
+                    f"{target.status if target else 'gone'!r} now.",
+                )
+                continue
+            if hold_of(self.store, target) is not None:
+                self._finish_command(
+                    request[1],
+                    "rejected",
+                    f"Task {request[0]!r} was not run on request: it is held "
+                    "(paused or blocked) now.",
+                )
+                continue
+            self._place_requests[request[0]] = request
+            return request[0]
+        return None
+
+    def _finish_place_requests(self, detail: str) -> None:
+        """Close the requests a pass with places took and did not start."""
+
+        for task_id, request in list(self._place_requests.items()):
+            del self._place_requests[task_id]
+            self._finish_command(
+                request[1], "completed", f"Task {task_id!r} was not run; {detail}"
+            )
 
     def _apply_idle_command(
         self,
@@ -421,6 +506,9 @@ class CommandHandling(ResidentEngineBase):
         would tell the page the request is still waiting.
         """
 
+        placed = self._place_requests.pop(running_task_id, None)
+        if placed is not None:
+            self._finish_command(placed[1], "completed", f"Task {running_task_id!r} was started.")
         request = self._active_run_request
         if request is None or request[0] != running_task_id:
             return

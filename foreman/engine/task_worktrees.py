@@ -10,7 +10,7 @@ from pathlib import Path
 
 from ..domain.models import Project, Task
 from ..store import ForemanStore
-from ..repo.worktrees import WorktreeError, WorktreeManager, enforce_worktree_limit, task_slug
+from ..repo.worktrees import WorktreeError, WorktreeManager, enforce_worktree_limit, repository_lock, task_slug
 from .errors import OrchestratorError
 from ..history.records import RunRecords
 from .task_writes import TaskWrites
@@ -83,13 +83,16 @@ class TaskWorktrees:
         """
 
         try:
-            outcome = enforce_worktree_limit(
-                self.store,
-                project,
-                keep_slug=task_slug(task),
-                in_use=self.store.task_ids_in_use(project.id),
-                manager=manager,
-            )
+            # Under the repository's lock: another task of the project may be
+            # adding its tree at this moment (ADR-0051).
+            with repository_lock(manager.repo_path):
+                outcome = enforce_worktree_limit(
+                    self.store,
+                    project,
+                    keep_slug=task_slug(task),
+                    in_use=self.store.task_ids_in_use(project.id),
+                    manager=manager,
+                )
         except WorktreeError as exc:
             # Reclaiming is an optimisation; failing it must not stop the task
             # that was about to run from getting its worktree.

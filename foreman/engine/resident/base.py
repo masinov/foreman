@@ -224,6 +224,9 @@ class ResidentEngineBase:
         #: The request whose pass is running and whose task has not started
         #: yet, and the ids of requests closed because their task started.
         self._active_run_request: tuple[str, EngineCommand] | None = None
+        #: The requests a pass with several places took while it ran, by
+        #: task: each is closed when its task starts, or when the pass ends.
+        self._place_requests: dict[str, tuple[str, EngineCommand]] = {}
         self._started_run_requests: set[str] = set()
         #: The backends whose usage window ran out, each with the monotonic
         #: time it is expected back and the reset time it gave (ADR-0051).
@@ -355,7 +358,9 @@ class ResidentEngineBase:
 
         target_task_id = run_request[0] if run_request else None
         self._active_run_request = run_request
-        self._running_on_request = run_request is not None
+        # A person's request runs its task's agent steps whatever the wait;
+        # with several places, other tasks run in that pass too, and they wait.
+        self._running_on_request = run_request is not None and not self._runs_in_places()
         try:
             try:
                 result = self.orchestrator.run_project(
@@ -365,6 +370,8 @@ class ResidentEngineBase:
                 )
             finally:
                 self._running_on_request = False
+                if self._place_requests:
+                    self._finish_place_requests("the pass ended before a place was free for it.")
         except EngineCommandInterrupt as exc:
             self._finish_run_request(
                 run_request,
@@ -632,6 +639,13 @@ class ResidentEngineBase:
         # This engine is the one that just took the lock, so it owns the
         # decision about commands addressed to the engine that was not there.
         self.orchestrator.command_poll = self._poll_commands
+        # A pass with several places (ADR-0051) reads the commands in this
+        # thread for every task it runs, and hands back what it cannot settle.
+        self.orchestrator.place_commands = self._poll_commands_of_places
+        self.orchestrator.settle_place_interrupt = self._settle_interrupt
+        self.orchestrator.isolate_place_failure = self._isolate_place_failure
+        if self._accepts_run_requests:
+            self.orchestrator.take_run_request = self._take_place_run_request
         self._reject_stale_commands()
         # The waits an engine before this one published are not this one's:
         # it tries every backend again (one refused call where a window is
@@ -667,6 +681,17 @@ class ResidentEngineBase:
             backoff_seconds=delay,
         )
         return delay
+
+    def _runs_in_places(self) -> bool:
+        """Whether the project's pass runs several tasks at once (ADR-0051)."""
+
+        project = self.store.get_project(self.project_id)
+        return project is not None and self.orchestrator.places_for(project) > 1
+
+    def _isolate_place_failure(self, exc: TaskExecutionError) -> None:
+        """Block a task whose place failed; the other places go on, so no backoff is waited."""
+
+        self._isolate_task_failure(exc)
 
     def _lock_is_lost(self) -> bool:
         return self.lock is not None and self.lock.lost
