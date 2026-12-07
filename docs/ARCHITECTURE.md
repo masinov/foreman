@@ -1501,7 +1501,15 @@ The current CLI watch baseline now includes:
   Per-user identity replaces the shared token in Phase 1.
 - every shipped workflow tests before it reviews and ends in a
   `merge_approval` human gate; an `auto` gate policy produces a run row, an
-  event, and a `policy:<name>` decision record.
+  event, and a `policy:<name>` decision record. The policy is read when the
+  engine enters the gate, so a change of the project's settings
+  (`ProjectMutations.change_project`, from `foreman config` or the dashboard)
+  lets go each task already waiting at a gate the policy now decides: it goes
+  back to the engine at the same gate step (its paused visit given back, a
+  `human.gate_released` event), which decides it by policy as on a first
+  entry. `gate_waits` (`foreman/mutations/gates.py`) lists the tasks waiting
+  and how their policy resolves; `foreman config` prints the tasks let go and
+  those that still wait, with the layer that keeps them (FOR-F6).
 - where a person is required is one policy matrix (`foreman/domain/policy.py`,
   ADR-0014): `triage`, `plan_approval`, `merge_approval`, and `notification`,
   each resolved as task override, then a rule for the task's type
