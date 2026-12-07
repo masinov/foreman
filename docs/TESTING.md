@@ -121,8 +121,10 @@ runs the suite once, on Python 3.12, with a Postgres 13 service and
   a Postgres database of its own instead, one for each distinct path (two stores
   on one path share it), empty until `initialize()`, in the test and in each
   `foreman` command it starts (`tests/pg_redirect/` is put on `PYTHONPATH` for
-  them; a test that builds a child's environment keeps `PYTHONPATH`). They are
-  dropped when the worker ends. Outside the suite a path is refused. A new test
+  them; a test that builds a child's environment keeps `PYTHONPATH`). Each is
+  dropped when the test that made it ends (one made by a class's or a module's
+  set-up, when the worker ends), so a full run holds about 1 GB at a time and
+  not the whole suite's 20 GB. Outside the suite a path is refused. A new test
   takes the fixtures.
 
 The test databases are made `LC_COLLATE 'C'`, as the store requires (it refuses

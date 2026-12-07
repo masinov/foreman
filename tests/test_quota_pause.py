@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 
 from engine_support import SEEDED_CRITERIA, DEV_REPORT, ran_tests, reviewed
@@ -331,6 +332,11 @@ class SpentWindowHoldsOnlyAgentStepsTests(_QuotaWorkspace):
                     writer.enqueue_engine_command(
                         project_id=project.id, command="shutdown", requested_by="ops"
                     )
+                if clock["ticks"] >= 2:
+                    # The command reaches the engine through Postgres's notice, which a
+                    # listener thread delivers in real time: a sleep that returns at once
+                    # would count fake seconds for as long as a loaded machine takes.
+                    time.sleep(0.02)
 
             engine = ResidentEngine(
                 store=store,
@@ -354,4 +360,5 @@ class SpentWindowHoldsOnlyAgentStepsTests(_QuotaWorkspace):
             )
             self.assertEqual(store.get_task("t1").workflow_current_step, "develop")
             self.assertEqual(store.get_task("t3").status, "todo")
-            self.assertLess(clock["now"], 60.0)
+            # Stopped by the command, hours before the reset (14400 fake seconds on).
+            self.assertLess(clock["now"], 3600.0)
