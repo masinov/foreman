@@ -56,7 +56,7 @@ machine.
 | Command | Where | What it does |
 |---|---|---|
 | `foreman worker add <name>` | server | makes the worker, prints its one-time token |
-| `foreman worker list [--json]` | server | the workers, their labels and when each was last seen |
+| `foreman worker list [--json]` | server | the workers, their labels, when each was last seen and the step each runs (its task, project and since when) |
 | `foreman worker revoke <name>` | server | ends it: no more steps, and the step it runs is lost |
 | `foreman worker enrol --server URL --token T [--shared-disk]` | worker | exchanges the token for the credential |
 | `foreman worker run [--once]` | worker | takes steps and runs them |
@@ -208,6 +208,12 @@ machine (the server treats it as a step whose worker was lost, not as a
 failure of the agent's work), and takes no more steps. While stopped it does
 not ask the server for anything: `foreman worker list` on the server shows
 when it was last seen.
+
+A worker is seen at every call it makes: its polls, and, while it runs a
+step, the step's renewals, events and finish, which carry the step's
+credential rather than its own. The time is written at most every ten
+seconds (`WORKER_SEEN_EVERY`), so a worker in a step never looks older
+than its last renewal (every 15 seconds) and a few seconds more.
 
 The stop is a file, so it holds across a restart of the program and of the
 computer: a worker started while stopped, by hand or at login, waits and

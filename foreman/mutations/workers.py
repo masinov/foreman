@@ -25,6 +25,7 @@ from ..domain.workers import (
     STEP_LEASE_SECONDS,
     STEP_TOKEN_PREFIX,
     WORKER_CREDENTIAL_PREFIX,
+    WORKER_SEEN_EVERY,
     Worker,
     WorkerError,
     WorkerStep,
@@ -164,8 +165,18 @@ def worker_of_credential(
     worker = store.worker_by_credential_hash(hash_secret(text))
     if worker is None or worker.is_revoked:
         return None
-    store.touch_worker(worker.id, instant_text(now()))
+    _seen(store, worker.id, now())
     return worker
+
+
+def _seen(store: ForemanStore, worker_id: str, moment: datetime) -> None:
+    """Note a worker's call; one within ``WORKER_SEEN_EVERY`` of the last noted changes nothing."""
+
+    store.touch_worker(
+        worker_id,
+        instant_text(moment),
+        unless_seen_since=instant_text(moment - WORKER_SEEN_EVERY),
+    )
 
 
 def offered_step(store: ForemanStore, worker: Worker) -> WorkerStep | None:
@@ -220,13 +231,22 @@ def acquire_step(
     return AcquiredStep(step=taken, step_token=token, gateway_token=gateway_token)
 
 
-def step_of_token(store: ForemanStore, presented: str | None) -> WorkerStep | None:
-    """The step a step credential is for; ``None`` once the step ended or was lost."""
+def step_of_token(
+    store: ForemanStore, presented: str | None, *, now: Clock = _utc_now
+) -> WorkerStep | None:
+    """The step a step credential is for; ``None`` once the step ended or was lost.
+
+    A worker running a step calls with the step's credential, not its own
+    (renewals, events, the finish), so its worker is noted as seen here.
+    """
 
     text = (presented or "").strip()
     if not text.startswith(STEP_TOKEN_PREFIX):
         return None
-    return store.worker_step_by_token_hash(hash_secret(text))
+    step = store.worker_step_by_token_hash(hash_secret(text))
+    if step is not None and step.worker_id:
+        _seen(store, step.worker_id, now())
+    return step
 
 
 def step_of_gateway_token(

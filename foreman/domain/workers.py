@@ -34,6 +34,9 @@ STEP_LEASE_SECONDS = 180.0
 STEP_RENEW_SECONDS = 15.0
 #: The longest the server holds a worker's poll open.
 POLL_SECONDS = 50.0
+#: How often a worker's last-seen time is written while it calls: a call
+#: within this long of the last one written changes nothing.
+WORKER_SEEN_EVERY = timedelta(seconds=10)
 #: The most events one batch carries.
 MAX_EVENTS_PER_BATCH = 500
 

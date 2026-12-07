@@ -55,7 +55,12 @@ def _state_word(worker: dict) -> str:
         return "revoked"
     if not worker["enrolled"]:
         return "not enrolled yet"
-    return f"last seen {worker['last_seen_at']}" if worker["last_seen_at"] else "enrolled, never seen"
+    seen = f"last seen {worker['last_seen_at']}" if worker["last_seen_at"] else "enrolled, never seen"
+    step = worker.get("step")
+    if not step:
+        return f"{seen} | idle"
+    task = " ".join(part for part in (step["task_key"], step["task_title"]) if part) or step["task_id"]
+    return f"{seen} | running a step of {task} ({step['project_id']}) since {step['acquired_at']}"
 
 
 def handle_worker_add(args: argparse.Namespace) -> int:

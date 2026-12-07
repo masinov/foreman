@@ -676,3 +676,68 @@ class EngineOnAWorkerTests(OrchestratorTestCase):
             self.assertEqual(
                 store._connection.execute("SELECT count(*) FROM worker_step_events").fetchone()[0], 0
             )
+
+
+# --- Last seen and the step a worker runs ------------------------------------------------
+
+
+def test_a_worker_running_a_step_is_seen_at_each_call_of_the_step(store: ForemanStore) -> None:
+    project, task = _project_and_task(store)
+    worker, credential = _enrolled(store)
+    start = datetime.now(timezone.utc).replace(microsecond=0)
+    clock = {"now": start}
+    following = _queue(store, project, task)
+    workers.worker_of_credential(store, credential, now=lambda: clock["now"])
+    acquired = workers.acquire_step(
+        store, worker, workers.offered_step(store, worker).id, now=lambda: clock["now"]
+    )
+
+    def last_seen() -> datetime:
+        return datetime.fromisoformat(str(store.get_worker(worker.id).last_seen_at).replace("Z", "+00:00"))
+
+    assert last_seen() == start
+    # An hour of renewals and events on the step's own credential, and no poll.
+    clock["now"] = start + timedelta(hours=1)
+    step = workers.step_of_token(store, acquired.step_token, now=lambda: clock["now"])
+    assert step is not None and step.id == acquired.step.id
+    assert last_seen() == start + timedelta(hours=1)
+    # A call within a few seconds of the last one written writes nothing.
+    clock["now"] = start + timedelta(hours=1, seconds=3)
+    workers.step_of_token(store, acquired.step_token, now=lambda: clock["now"])
+    assert last_seen() == start + timedelta(hours=1)
+    clock["now"] = start + timedelta(hours=1, seconds=11)
+    workers.worker_of_credential(store, credential, now=lambda: clock["now"])
+    assert last_seen() == start + timedelta(hours=1, seconds=11)
+    following.close()
+
+
+def test_the_worker_list_shows_the_step_a_worker_runs(database: str, capsys) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        project, task = _project_and_task(store)
+        busy, _ = _enrolled(store, "busy")
+        _enrolled(store, "idle")
+        following = _queue(store, project, task)
+        acquired = workers.acquire_step(store, busy, workers.offered_step(store, busy).id)
+        later = datetime.now(timezone.utc) + timedelta(minutes=5)
+        workers.step_of_token(store, acquired.step_token, now=lambda: later)
+
+        assert main(["worker", "list", "--db", database]) == 0
+        lines = capsys.readouterr().out.splitlines()
+        busy_line = next(line for line in lines if line.startswith("- busy"))
+        idle_line = next(line for line in lines if line.startswith("- idle"))
+        assert f"running a step of {task.task_key} {task.title} ({project.id})" in busy_line
+        assert later.strftime("%Y-%m-%d") in busy_line and "last seen" in busy_line
+        assert idle_line.endswith("| idle")
+
+        assert main(["worker", "list", "--db", database, "--json"]) == 0
+        listed = {w["name"]: w for w in json.loads(capsys.readouterr().out)["workers"]}
+        assert listed["busy"]["step"]["id"] == acquired.step.id
+        assert listed["busy"]["step"]["task_key"] == task.task_key
+        assert listed["idle"]["step"] is None
+
+        workers.finish_step(store, acquired.step, acquired.step.fencing, wire.completed())
+        list(following)
+        assert main(["worker", "list", "--db", database, "--json"]) == 0
+        listed = {w["name"]: w for w in json.loads(capsys.readouterr().out)["workers"]}
+        assert listed["busy"]["step"] is None

@@ -119,10 +119,26 @@ class WorkerStore(StoreBase):
 
         return self._write(_enrol) > 0
 
-    def touch_worker(self, worker_id: str, at: str) -> None:
+    def touch_worker(self, worker_id: str, at: str, *, unless_seen_since: str | None = None) -> None:
+        """Note that the worker was seen ``at``.
+
+        With ``unless_seen_since``, a worker already seen since then is left
+        as it is, so a worker that calls every second is not a write every
+        second.
+        """
+
+        if unless_seen_since is None:
+            self._write(
+                lambda connection: connection.execute(
+                    "UPDATE workers SET last_seen_at = %s WHERE id = %s", (at, worker_id)
+                )
+            )
+            return
         self._write(
             lambda connection: connection.execute(
-                "UPDATE workers SET last_seen_at = %s WHERE id = %s", (at, worker_id)
+                "UPDATE workers SET last_seen_at = %s WHERE id = %s "
+                "AND (last_seen_at IS NULL OR last_seen_at < %s)",
+                (at, worker_id, unless_seen_since),
             )
         )
 
@@ -198,6 +214,15 @@ class WorkerStore(StoreBase):
             "SELECT * FROM worker_steps WHERE state = 'queued' "
             "AND (pinned_worker_id IS NULL OR pinned_worker_id = %s) ORDER BY created_at, id",
             (worker_id,),
+        ).fetchall()
+        return [_row_to_worker_step(row) for row in rows]
+
+    def running_worker_steps(self) -> list[WorkerStep]:
+        """The steps a worker holds now, the latest taken first."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM worker_steps WHERE state = 'running' "
+            "ORDER BY acquired_at DESC NULLS LAST, id"
         ).fetchall()
         return [_row_to_worker_step(row) for row in rows]
 
