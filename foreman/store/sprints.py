@@ -234,6 +234,11 @@ class SprintStore(StoreBase):
         """Delete a sprint and everything that hangs off it, in one transaction."""
 
         with self._connection:
+            self._forget_as_dependency(
+                self._connection,
+                "SELECT id FROM tasks WHERE sprint_id = %s",
+                (sprint_id,),
+            )
             self._delete_task_dependents(
                 self._connection,
                 "SELECT id FROM tasks WHERE sprint_id = %s",

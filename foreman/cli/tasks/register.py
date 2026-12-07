@@ -90,7 +90,7 @@ def _register_add(task_commands: argparse._SubParsersAction) -> None:
         "--depends-on",
         dest="depends_on",
         metavar="TASK_IDS",
-        help="Comma-separated task ids this task depends on (must exist in the same project).",
+        help="Comma-separated ids or keys (FOR-56) of the tasks this one waits for, of the same project.",
     )
     add_responsible_options(task_add)
     add_db_option(
@@ -450,13 +450,16 @@ def _register_edit(task_commands: argparse._SubParsersAction) -> None:
         "terminal. Closing without a change, or with the text emptied, changes nothing.",
     )
     task_edit.add_argument(
-        "--priority", type=int, help="Lower runs first; 0 is the default."
+        "--priority",
+        type=int,
+        help="In a sprint a lower number runs first; 0 is the default. Backlog work Foreman "
+        "takes on its own goes the other way: a higher number first (ADR-0028).",
     )
     task_edit.add_argument(
         "--depends-on",
         action="append",
-        metavar="TASK_ID",
-        help="A task this one waits for. Repeat for several; the list replaces "
+        metavar="TASK",
+        help="A task this one waits for, by id or key (FOR-56). Repeat for several; the list replaces "
         "what it waited for. Only before the task starts.",
     )
     task_edit.add_argument(

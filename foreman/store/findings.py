@@ -334,6 +334,16 @@ class FindingStore(StoreBase):
             for row in rows
         ]
 
+    def task_keys_merged_as(self, project_id: str, sha: str) -> list[str]:
+        """The keys of the project's tasks that have ``sha`` on record as their merge."""
+
+        rows = self._connection.execute(
+            "SELECT DISTINCT task_key FROM task_merges WHERE project_id = %s AND sha = %s "
+            "ORDER BY task_key",
+            (project_id, sha),
+        ).fetchall()
+        return [row["task_key"] for row in rows]
+
     # ── the escape log (ADR-0045 section 5) ──────────────────────────────
 
     def list_escape_findings(self, project_id: str) -> list[Finding]:

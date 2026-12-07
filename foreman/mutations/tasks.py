@@ -736,11 +736,19 @@ class TaskMutations(MutationBase):
         self._refuse_if_running(task, "delete")
         removed, warning = self._discard_worktree(task)
         frozen_warning = self._forget_frozen(task)
+        waiting = self.store.tasks_waiting_for(task.id)
         self.store.delete_task(task.id)
+        released = None
+        if waiting:
+            names = ", ".join(each.task_key or each.id for each in waiting)
+            released = (
+                f"No longer waited for: {names} waited for this task and "
+                f"{'does' if len(waiting) == 1 else 'do'} not now."
+            )
         return TaskRemoval(
             task=task,
             removed_worktree=removed,
-            warning=_join_warnings(warning, frozen_warning),
+            warning=_join_warnings(warning, frozen_warning, released),
         )
 
     def edit_task(
@@ -884,9 +892,14 @@ class TaskMutations(MutationBase):
                 continue
             if dep_id == task.id:
                 raise MutationError("A task cannot wait for itself.")
-            dependency = self.store.get_task(dep_id)
-            if dependency is None or dependency.project_id != task.project_id:
+            dependency = self._task_named(task.project_id, dep_id)
+            if dependency is None:
                 raise MutationError(f"Dependency task not found in this project: {dep_id}")
+            dep_id = dependency.id
+            if dep_id in wanted:
+                continue
+            if dep_id == task.id:
+                raise MutationError("A task cannot wait for itself.")
             if self._waits_for(dependency, task.id):
                 raise MutationError(
                     f"Task {dep_id!r} already waits for {task.id!r}, directly or through "
@@ -894,6 +907,14 @@ class TaskMutations(MutationBase):
                 )
             wanted.append(dep_id)
         return wanted
+
+    def _task_named(self, project_id: str, name: str) -> Task | None:
+        """The project's task with this id, or with this key (``FOR-56``): a person types the key."""
+
+        found = self.store.get_task(name)
+        if found is None:
+            found = self.store.task_by_key(project_id, name)
+        return found if found is not None and found.project_id == project_id else None
 
     def _waits_for(self, task: Task, target_id: str) -> bool:
         """Whether ``task`` waits for ``target_id``, directly or through others."""
@@ -993,13 +1014,13 @@ class TaskMutations(MutationBase):
             dep_id = str(raw).strip()
             if not dep_id:
                 continue
-            dependency = self.store.get_task(dep_id)
-            if dependency is None or dependency.project_id != sprint.project_id:
+            dependency = self._task_named(sprint.project_id, dep_id)
+            if dependency is None:
                 raise MutationError(
                     f"Dependency task {dep_id} not found in project {sprint.project_id}."
                 )
-            if dep_id not in depends_on_ids:
-                depends_on_ids.append(dep_id)
+            if dependency.id not in depends_on_ids:
+                depends_on_ids.append(dependency.id)
         if order_index is None:
             existing = self.store.list_tasks(sprint_id=sprint.id)
             order_index = max((item.order_index for item in existing), default=-1) + 1

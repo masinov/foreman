@@ -35,6 +35,10 @@ _SECTIONS: tuple[tuple[str, str], ...] = (
 )
 
 
+#: How many of the keys of work closed by hand the list names.
+_CLOSED_SHOWN = 10
+
+
 def _split_states(values: list[str]) -> list[str]:
     return [piece for value in values for piece in (p.strip() for p in value.split(",")) if piece]
 
@@ -62,6 +66,12 @@ def handle_backlog_list(args: argparse.Namespace) -> int:
         except BacklogQueryError as exc:
             print(str(exc), file=sys.stderr)
             return 1
+        backlog = store.get_backlog(project.id)
+        closed = (
+            [task.task_key or task.id for task in store.list_tasks(sprint_id=backlog.id, statuses=["done"])]
+            if backlog is not None
+            else []
+        )
 
     if args.as_json:
         print_json(page)
@@ -74,6 +84,15 @@ def handle_backlog_list(args: argparse.Namespace) -> int:
         f"Filed {page['counts']['filed']}, accepted {page['counts']['accepted']}, "
         f"declined {page['counts']['declined']}.",
     ]
+    if closed:
+        # Work built by hand and closed with `task done --merged` was never
+        # planned: it is in no sprint, and this is where a person finds it.
+        shown = ", ".join(closed[-_CLOSED_SHOWN:])
+        lines.append(
+            f"Closed by hand, never planned: {len(closed)} "
+            f"({'the last ' + str(_CLOSED_SHOWN) + ': ' if len(closed) > _CLOSED_SHOWN else ''}{shown}; "
+            "`foreman task show <key>`)."
+        )
     if not page["tasks"]:
         lines.append("Nothing matches." if page["total"] else "The backlog is empty.")
     for state, heading in _SECTIONS:
@@ -313,7 +332,13 @@ def register_backlog(subparsers: argparse._SubParsersAction) -> None:
         help="A label the project names (its `labels` setting) for the task to carry. "
         "Repeat for several.",
     )
-    backlog_add.add_argument("--priority", type=int, default=0, help="Priority (0 first).")
+    backlog_add.add_argument(
+        "--priority",
+        type=int,
+        default=0,
+        help="Priority; 0 is the default. When Foreman takes backlog work on its own a higher "
+        "number goes first (ADR-0028); once planned into a sprint a lower number runs first.",
+    )
     backlog_add.add_argument(
         "--accept",
         action="store_true",
