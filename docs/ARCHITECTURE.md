@@ -951,8 +951,14 @@ server's API, takes the step and starts the harness on its own machine
   The poll's answer carries the server's (`server_code`). With the flag,
   `Worker` hands it to `SelfUpdate` (`worker/selfupdate.py`) after a poll
   that offered no step and while no step runs; that refuses a checkout with
-  tracked changes, runs `git pull --ff-only`, runs `pip install -e` only when
-  `pyproject.toml` changed (and puts the checkout back when it fails), and
+  tracked changes, runs `git pull --ff-only` (with no input and an
+  environment in which git can ask nothing, through `run_bounded`, which
+  ends the command's whole tree at its timeout and reads no pipe), checks
+  that the server's commit is then in the checkout's history (else puts the
+  checkout back), runs `pip install -e` only when
+  `pyproject.toml` changed (and puts the checkout back when it fails,
+  checking that it is back), starts again onto a checkout that was moved
+  under it and holds the server's commit (FOR-237), and
   says what it did in the log and at `POST /worker/self-update`, which keeps
   the last report on the worker's row (`self_update_json`, schema version
   57). An update ends `Worker.run`; `foreman worker run` then starts the

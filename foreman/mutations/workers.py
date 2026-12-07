@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
+from ..domain.findings import one_line
 from ..domain.gateway import GATEWAY_TOKEN_PREFIX, ModelUsage, mint_gateway_token
 from ..domain.people import hash_secret, instant_of, instant_text
 from ..domain.workers import (
@@ -185,7 +186,9 @@ SELF_UPDATE_OUTCOMES: tuple[str, ...] = (
     "dirty",
     "pull_failed",
     "nothing_newer",
+    "server_commit_missing",
     "install_failed",
+    "rollback_failed",
 )
 _SELF_UPDATE_MESSAGE_LIMIT = 2000
 _COMMIT_LIMIT = 64
@@ -197,6 +200,9 @@ def record_self_update(
     """Keep what a worker says it did when it looked at the server's commit.
 
     Only the last report is kept; the worker's own log holds the others.
+    What it says is a worker's text, kept and later printed on a terminal
+    (``foreman worker list``): each part is made one line with no control
+    character in it, so none can carry a terminal's escape sequences.
     """
 
     outcome = str(report.get("outcome") or "")
@@ -207,11 +213,11 @@ def record_self_update(
 
     def commit(name: str) -> str | None:
         value = report.get(name)
-        return str(value)[:_COMMIT_LIMIT] if value else None
+        return (one_line(str(value))[:_COMMIT_LIMIT] or None) if value else None
 
     kept = {
         "outcome": outcome,
-        "message": str(report.get("message") or "")[:_SELF_UPDATE_MESSAGE_LIMIT],
+        "message": one_line(str(report.get("message") or ""))[:_SELF_UPDATE_MESSAGE_LIMIT],
         "server_commit": commit("server_commit"),
         "from_commit": commit("from_commit"),
         "to_commit": commit("to_commit"),
