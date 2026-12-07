@@ -262,6 +262,27 @@ def unconfirmed_commands(
     ]
 
 
+def listed_tests(fields: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The entries of a verdict's ``tests``: each a test command the review ran and its result."""
+
+    tests = fields.get("tests")
+    return [
+        entry
+        for entry in (tests if isinstance(tests, list) else [])
+        if isinstance(entry, Mapping) and str(entry.get("command") or "").strip()
+    ]
+
+
+def unconfirmed_tests(fields: Mapping[str, Any], commands: Sequence[str]) -> list[str]:
+    """The test commands a verdict lists under ``tests`` that the review did not run."""
+
+    return [
+        str(entry.get("command")).strip()
+        for entry in listed_tests(fields)
+        if not command_was_run(str(entry.get("command")), commands)
+    ]
+
+
 def _without_basis(entry: Mapping[str, Any], approve_needs: str) -> bool:
     """Whether a criterion lacks what ``approve_needs`` asks.
 
@@ -287,6 +308,7 @@ def check_verdict(
     task_criteria: int | Sequence[str] = 0,
     approve_needs: str = "checked",
     commands: Sequence[str] | None = None,
+    needs_tests: bool = False,
 ) -> str | None:
     """Why the verdict and the outcome disagree, or None when they agree.
 
@@ -299,8 +321,12 @@ def check_verdict(
       ``ran`` a command it ran, ``stated`` nothing; a criterion resting only on
       the developer's report is not verified. A criterion marked judgement
       says why in its evidence;
-    - every command a criterion cites under ``ran`` is among ``commands``, the
-      commands the review ran (None when they are not known: not checked);
+    - every command a criterion cites under ``ran``, and every test command
+      listed under ``tests``, is among ``commands``, the commands the review
+      ran (None when they are not known: not checked);
+    - with ``needs_tests`` (the role's ``approve_needs_tests``), approve also
+      lists at least one test command the review ran, with its result: a
+      review that ran no test of the change does not approve it;
     - any other outcome (escalate) hands the decision on and is not checked.
     """
 
@@ -337,6 +363,14 @@ def check_verdict(
             return (
                 f"{VERDICT_PROBLEM_PREFIX}: {cited}. List under `ran` only the commands "
                 "you ran, exactly as you ran them."
+            )
+        not_run = unconfirmed_tests(fields, commands)
+        if not_run:
+            cited = "; ".join(f"`{command}`" for command in not_run)
+            return (
+                f"{VERDICT_PROBLEM_PREFIX}: `tests` lists {cited}, which the review did not "
+                "run. Run the tests that cover the change and list under `tests` only the "
+                "commands you ran, exactly as you ran them, with what each showed."
             )
     if outcome == "approve":
         if blocking:
@@ -393,6 +427,13 @@ def check_verdict(
                 f"{VERDICT_PROBLEM_PREFIX}: the reviewer returned APPROVE with criteria "
                 f"without what this role's approvals need ({needs}, or judgement with "
                 f"its reason): {'; '.join(bare)}. {how}"
+            )
+        if needs_tests and not listed_tests(fields):
+            return (
+                f"{VERDICT_PROBLEM_PREFIX}: the reviewer returned APPROVE without running the "
+                "tests that cover the change. Run them (the project's test command when you "
+                "cannot tell which tests cover it) and list each command under `tests`, exactly "
+                "as you ran it, with its result."
             )
     return None
 

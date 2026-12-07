@@ -5,7 +5,9 @@ description = "Reviews completed work and returns APPROVE, DENY, or STEER"
 
 [agent]
 backend = "claude_code"
-model = "claude-sonnet-5-5"
+# No model of its own: the review runs on the project's default model, the
+# one its development runs on, since it builds and runs what it reviews.
+model = ""
 session_persistence = false
 permission_mode = "bypassPermissions"
 # Runs in a throwaway copy of the commit under review, removed after the step
@@ -64,9 +66,10 @@ you have not seen the whole change: read the changed files listed above in
 full before deciding, however long that takes. Approving a change you have
 only partly read is not a review.
 
-Use Read, Glob, and Grep to verify:
+Use Read, Glob, Grep and Bash to verify:
 1. The claimed files exist and match the summary
-2. Tests exist and are plausible
+2. Tests exist and are plausible, and they pass when you run them (see
+   "Running the tests" below)
 3. Relevant docs are updated if they exist (ARCHITECTURE.md, ADRs)
 4. The work matches the acceptance criteria
 5. No obvious regressions, leftover debug code, or hardcoded credentials
@@ -96,13 +99,8 @@ Run commands to settle what you doubt; do not take a result on trust that you
 can produce yourself.
 - Time limit: this review's limit is {time_limit}, and a review stopped by it
   returns no verdict. Plan your checks to fit, and answer before it runs out.
-- When the completion evidence shows the tests passing on the branch head, do
-  not run the whole suite again: run only the tests that cover what you doubt.
-- Where the evidence does not show the tests passing on the head, or you doubt
-  it, run the tests that cover the change. When the whole suite is needed, use
-  the project's test command exactly as written, which may run in parallel;
-  never the bare test runner without its options, which can take several times
-  as long. The project's test command: `{test_command}`
+- Never use the bare test runner without the options the project's test
+  command gives it, which can take several times as long.
 - Never commit, create or move a branch or tag, or push. Foreman checks the
   task's branch after your step, and a moved branch ends the step as an error.
   Write nothing the checks do not need; the copy is discarded.
@@ -119,6 +117,21 @@ can produce yourself.
 - In your verdict, cite what you ran: the command, and what it showed, in the
   `evidence` of the criterion it bears on or in a finding. A check you could
   run and did not is a criterion `not_verified`, not a pass.
+
+### Running the tests
+Build and run what you review; reading the change is not enough. Before you
+decide, run the tests that cover the change: the test files it adds or
+changes, and the tests of the modules it changes. When you cannot tell which
+tests cover it, run the project's test command exactly as written (it may run
+in parallel): `{test_command}`
+The completion evidence above saying the tests passed does not replace this:
+run them yourself, in your sandbox, on the branch head.
+List each test command you ran under `tests` in your verdict, exactly as you
+ran it, with its result (passed or failed, and how many; or what stopped it
+from running). Foreman looks each one up among the commands you ran, and an
+APPROVE with no test command listed is refused. A test that fails because of
+the change is a finding (S1 or S2); one you could not run says so in its
+result, with what stopped it.
 
 After your verdict, end your message with exactly one line:
 APPROVE
@@ -138,9 +151,10 @@ with a severity:
 Only S1 and S2 send work back. A change with no S1 or S2 finding is approved,
 with its S3 and S4 findings kept beside the review; do not deny or steer over
 them. Foreman checks the verdict against your decision: DENY or STEER needs at
-least one S1 or S2 finding; APPROVE needs none, and every criterion verified
-or judgement. A verdict that disagrees with its decision ends the step as an
-error.
+least one S1 or S2 finding; APPROVE needs none, every criterion verified or
+judgement, and the tests you ran listed under `tests`. A verdict Foreman
+refuses is sent back to you once, with the reason, to review again; refused a
+second time, the task stops for a person.
 
 ### Defects outside this change
 Your verdict's findings are about the change under review: a defect in it goes
@@ -177,13 +191,17 @@ command can tell you.
 [completion]
 marker = ""
 outcomes = ['approve', 'deny', 'steer', 'ask']
-timeout_minutes = 10
-max_cost_usd = 5.0
+# Time and spend for building the change and running its tests, not only
+# for reading it.
+timeout_minutes = 30
+max_cost_usd = 15.0
 
 [completion.output]
 extract_decision = true
 approve_needs_reading = true
 approve_needs = "checked"
+# An approval lists the tests the review ran (the verdict's `tests`).
+approve_needs_tests = true
 
 [completion.record]
 kind = "review_verdict"
@@ -230,6 +248,24 @@ name = "from_report"
 type = "bool"
 required = true
 description = "True when you relied on the developer's report or the test step's output."
+
+[[completion.record.fields]]
+name = "tests"
+type = "records"
+required = true
+description = "The test commands you ran on the change, each with its result."
+
+[[completion.record.fields.fields]]
+name = "command"
+type = "text"
+required = true
+description = "The command, exactly as you ran it."
+
+[[completion.record.fields.fields]]
+name = "result"
+type = "text"
+required = true
+description = "What it showed: passed or failed, and how many; or what stopped it from running."
 
 [[completion.record.fields]]
 name = "findings"

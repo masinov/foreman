@@ -164,7 +164,7 @@ class ReviewerPromptHardeningTests(RepoTestCase):
             self.assertIn("Completion Evidence", prompt)
             self.assertIn("engine-produced", prompt)
 
-    def test_the_code_reviewer_prompt_has_the_suite_rule_the_test_command_and_the_time_limit(self) -> None:
+    def test_the_code_reviewer_prompt_has_the_tests_rule_the_test_command_and_the_time_limit(self) -> None:
         repo_path, db_path = self.create_workspace()
         self.initialize_repo(repo_path)
         with ForemanStore(db_path) as store:
@@ -175,10 +175,16 @@ class ReviewerPromptHardeningTests(RepoTestCase):
                 "test_command": "./venv/bin/python -m pytest tests -n auto -q",
             }
             prompt = self._render_reviewer_prompt(store, project, task)
-        self.assertIn("do\n  not run the whole suite again", prompt)
+        # It runs the change's tests itself, whatever the evidence says, or the
+        # project's test command when it cannot tell which (FOR-221).
+        self.assertIn("Build and run what you review", prompt)
+        self.assertIn("run the tests that cover the change", prompt)
+        self.assertIn("does not replace this", prompt)
+        self.assertNotIn("not run the whole suite again", prompt)
         self.assertIn("`./venv/bin/python -m pytest tests -n auto -q`", prompt)
         self.assertIn("exactly as written", prompt)
-        self.assertIn("limit is 10 minutes", prompt)
+        self.assertIn("under `tests`", prompt)
+        self.assertIn("limit is 30 minutes", prompt)
         self.assertNotIn("{test_command}", prompt)
         self.assertNotIn("{time_limit}", prompt)
 
@@ -202,7 +208,7 @@ class ReviewerPromptHardeningTests(RepoTestCase):
 
             orchestrator = ForemanOrchestrator(store, roles=self.roles, workflows=self.workflows)
             for role_id, minutes in (
-                ("code_reviewer", 10),
+                ("code_reviewer", 30),
                 ("frontier_reviewer", 15),
                 ("security_reviewer", 10),
                 ("triage_reviewer", 5),

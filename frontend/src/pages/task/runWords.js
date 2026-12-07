@@ -49,6 +49,7 @@ const ASKED_AGAIN = {
   missing_completion_marker: "The answer did not end with the completion marker. Asked again.",
   decision_format: "The decision was not in the required form. Asked again.",
   approved_unread: "It approved a change it was shown only part of, without opening a file. Asked to read it.",
+  verdict_agreement: "The review was refused: its verdict did not agree with its decision. Asked to review again.",
 };
 
 const NEXT_ATTEMPT = {
@@ -284,7 +285,7 @@ export function sayEntry(entry) {
     case "workflow.step_visit_reset":
       return { says: `Attempts at ${humanize(d.to_step)} are counted from the start again` };
     case "engine.output_contract_retry":
-      return { says: ASKED_AGAIN[d.reason] ?? `Asked again: ${humanize(d.reason).toLowerCase()}` };
+      return { says: ASKED_AGAIN[d.reason] ?? `Asked again: ${humanize(d.reason).toLowerCase()}`, body: d.refusal || "", prose: Boolean(d.refusal) };
     case "engine.quota_exhausted":
       return { says: "Stopped by the account's usage limit. The task keeps its place.", body: d.error || "", tone: "failed" };
     case "engine.worktree_removed":

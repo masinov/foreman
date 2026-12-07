@@ -156,6 +156,10 @@ class CompletionOutputConfig:
     #: For a role that returns a ``review_verdict``: what an approval needs
     #: of each criterion (``APPROVE_NEEDS``).
     approve_needs: str = DEFAULT_APPROVE_NEEDS
+    #: For a role that returns a ``review_verdict`` with a ``tests`` field: an
+    #: approval lists at least one test command the review ran, with its
+    #: result. A review that built and ran nothing is not accepted.
+    approve_needs_tests: bool = False
 
 
 @dataclass(slots=True)
@@ -404,6 +408,9 @@ def parse_role(data: Mapping[str, Any], role_path: Path) -> RoleDefinition:
                     output_data, "approve_needs_reading", role_path, default=False
                 ),
                 approve_needs=_approve_needs(output_data, role_path),
+                approve_needs_tests=_require_bool(
+                    output_data, "approve_needs_tests", role_path, default=False
+                ),
             ),
             outcomes=outcomes,
             review_kind=review_kind,
@@ -421,7 +428,31 @@ def parse_role(data: Mapping[str, Any], role_path: Path) -> RoleDefinition:
             "tool that runs a command, so it could never approve. Use \"checked\" or "
             "\"stated\", or give it a tool that runs commands."
         )
+    if role.completion.output.approve_needs_tests:
+        if not _can_run_commands(role):
+            raise RoleLoadError(
+                f"{role_path}: completion.output.approve_needs_tests is true, but this role has "
+                "no tool that runs a command, so it could never approve. Set it to false, or "
+                "give the role a tool that runs commands."
+            )
+        if not declares_tests(role.completion.record):
+            raise RoleLoadError(
+                f"{role_path}: completion.output.approve_needs_tests is true, but the role's "
+                "record is not a review_verdict with a `tests` field of `command` and `result` "
+                "entries, so a review could never say what it ran."
+            )
     return role
+
+
+def declares_tests(declaration: Any) -> bool:
+    """Whether a verdict record has a ``tests`` field whose entries name a command and its result."""
+
+    if getattr(declaration, "kind", None) != "review_verdict":
+        return False
+    tests = next((f for f in getattr(declaration, "fields", ()) if f.name == "tests"), None)
+    if tests is None or tests.type != "records":
+        return False
+    return {"command", "result"} <= {inner.name for inner in tests.fields}
 
 
 def _misplaced_write_scope(data: Mapping[str, Any], path: tuple[str, ...] = ()) -> str | None:

@@ -14,12 +14,15 @@ from test_step_records import GOOD_REPORT, fenced, native_developer
 SUITE = "./venv/bin/python -m pytest tests -q"
 
 
-def verdict(ran: list[str]) -> dict:
+def verdict(ran: list[str], tests: list[str] | None = None) -> dict:
+    """An approving verdict citing ``ran``; it lists ``tests`` (``ran`` unless given) as the tests run."""
+
     return {
         "criteria": [{
             "criterion": SEEDED_CRITERIA, "status": "verified", "evidence": "ran the suite",
             "ran": ran, "read": [], "from_report": False,
         }],
+        "tests": [{"command": c, "result": "passed: 12 tests"} for c in (ran if tests is None else tests)],
         "findings": [],
     }
 
@@ -56,6 +59,7 @@ class ReviewBasisThroughTheEngineTests(OrchestratorTestCase):
             store, roles=self.roles, workflows=self.workflows, agent_runners={"claude_code": runner}
         ).run_project(project.id)
         reviews_run = [r for r in store.list_runs(task_id=task.id) if r.role_id == "code_reviewer"]
+        self.store, self.runner = store, runner
         return store.get_task(task.id), reviews_run
 
     def test_a_made_up_command_is_refused_on_the_retry_too(self) -> None:
@@ -64,6 +68,38 @@ class ReviewBasisThroughTheEngineTests(OrchestratorTestCase):
         self.assertEqual([r.outcome for r in reviews][:2], ["error", "error"])
         self.assertIn("which the review did not run", reviews[1].outcome_detail or "")
 
+    def test_a_refused_review_is_done_again_with_the_reason_and_blocks_only_when_refused_again(self) -> None:
+        # FOR-221: refused once, the review runs again with the guard's reason
+        # in its prompt and may do the work; refused twice, the task waits for a person.
+        task, reviews = self.run_flow(([], verdict([SUITE])), ([], verdict([SUITE])))
+        self.assertEqual(len(reviews), 2)
+        self.assertEqual(task.status, "blocked")
+        retry_prompt = self.runner.capture(3).prompt
+        self.assertIn("Foreman refused your review", retry_prompt)
+        self.assertIn(f"criterion 1 cites `{SUITE}`, which the review did not run", retry_prompt)
+        self.assertIn("Do the review again", retry_prompt)
+        self.assertNotIn("Do not do more review work", retry_prompt)
+        (retry,) = [e for e in self.store.list_events(task_id=task.id) if e.event_type == "engine.output_contract_retry"]
+        self.assertEqual(retry.payload["reason"], "verdict_agreement")
+        self.assertIn("which the review did not run", retry.payload["refusal"])
+
+    def test_a_review_refused_for_running_no_tests_runs_them_on_the_retry_and_is_taken(self) -> None:
+        read_only = verdict([], tests=[])
+        read_only["criteria"][0].update(status="judgement", evidence="read the change")
+        task, reviews = self.run_flow(([], read_only), ([SUITE], verdict([SUITE])))
+        self.assertEqual([r.outcome for r in reviews], ["error", "approve"])
+        self.assertIn("without running the tests that cover the change", reviews[0].outcome_detail)
+        self.assertIn("without running the tests that cover the change", self.runner.capture(3).prompt)
+        self.assertEqual(task.status, "done")
+
+    def test_a_listed_test_command_that_did_not_run_is_refused(self) -> None:
+        listed = verdict([], tests=[SUITE])
+        listed["criteria"][0].update(status="judgement", evidence="read the change")
+        task, reviews = self.run_flow((["ls"], listed), (["ls"], listed))
+        self.assertEqual([r.outcome for r in reviews], ["error", "error"])
+        self.assertIn(f"`tests` lists `{SUITE}`, which the review did not run", reviews[1].outcome_detail)
+        self.assertEqual(task.status, "blocked")
+
     def test_a_command_that_only_mentions_the_cited_one_does_not_count(self) -> None:
         task, reviews = self.run_flow(
             ([f"grep -rn '{SUITE}' docs/"], verdict([SUITE])), ([], verdict([SUITE]))
@@ -71,7 +107,7 @@ class ReviewBasisThroughTheEngineTests(OrchestratorTestCase):
         self.assertNotEqual(task.status, "done")
 
     def test_a_retry_may_cite_what_the_first_attempt_ran(self) -> None:
-        not_listed = {"criteria": [], "findings": []}
+        not_listed = {"criteria": [], "tests": [], "findings": []}
         task, reviews = self.run_flow(([SUITE], not_listed), ([], verdict([SUITE])))
         self.assertEqual([r.outcome for r in reviews][:2], ["error", "approve"])
         self.assertEqual(task.status, "done")

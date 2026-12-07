@@ -32,7 +32,7 @@ from foreman.runner.base import AgentEvent
 from foreman.runner.signals import MAX_SIGNAL_CHARACTERS, SIGNAL_FIELDS, extract_signal_events
 from foreman.store import ForemanStore
 
-from engine_support import DEV_REPORT, SEEDED_CRITERIA, OrchestratorTestCase, ScriptedNativeRunner
+from engine_support import DEV_REPORT, SEEDED_CRITERIA, OrchestratorTestCase, ScriptedNativeRunner, scripted_review
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -286,7 +286,7 @@ class EngineCase(OrchestratorTestCase):
             record = {"criteria": [{"criterion": SEEDED_CRITERIA, "status": "judgement", "evidence": "scripted",
                                     "ran": [], "read": [], "from_report": False}], "findings": []}
             text = "```foreman-record\n" + json.dumps(record) + "\n```\nAPPROVE"
-            return (AgentEvent("agent.message", payload={"text": text, "phase": "result"}),
+            return (*scripted_review(config, text),
                     AgentEvent("agent.completed", payload={"session_id": "rev", "cost_usd": 0.0}))
 
         ForemanOrchestrator(self.store, roles=self.roles, workflows=self.workflows,

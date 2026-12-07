@@ -138,6 +138,12 @@ describe("what a run recorded, in words", () => {
     expect(sayEntry(entry("engine.output_contract_retry", { reason: "missing_completion_marker" })).says).toMatch(/completion marker/);
   });
 
+  it("shows the reason a refused review was given when it was asked to review again", () => {
+    const said = sayEntry(entry("engine.output_contract_retry", { reason: "verdict_agreement", refusal: "criterion 1 cites `make x`" }));
+    expect(said.says).toMatch(/review again/);
+    expect(said.body).toBe("criterion 1 cites `make x`");
+  });
+
   it("leaves to the step's facts what they say: its model, its tools, how it started and ended, what came next", () => {
     for (const kind of [
       "workflow.step_started",

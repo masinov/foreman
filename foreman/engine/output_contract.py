@@ -213,6 +213,7 @@ def read_completion(
             task_criteria=task_criteria,
             approve_needs=effective_approve_needs(declaration, output_config.approve_needs),
             commands=commands,
+            needs_tests=output_config.approve_needs_tests,
         )
         if disagreement:
             return CompletionReading(ERROR, disagreement, record)
@@ -341,8 +342,17 @@ def with_retry_instruction(
     reason: str,
     *,
     resumes_session: bool = False,
+    refusal: str | None = None,
 ) -> str:
     """The prompt of one corrective retry.
+
+    ``refusal`` is why a review guard refused the answer (a verdict that
+    disagrees with its decision, cites a command it did not run, or approves
+    without the tests run): the retry is told it word for word, and may do the
+    review work it needs, since a guard's refusal is usually about work not
+    done. Told only "do not do more review work", a reviewer that had not run
+    a command it cited returned the same verdict and the task blocked for a
+    person (seen on 2026-12-05 and 2026-12-06).
 
     A retry that resumes the agent's session sends the correction alone: the
     session already holds the first prompt and the work done on it, and
@@ -372,8 +382,11 @@ def with_retry_instruction(
             )
     elif reason == "approved_unread":
         correction = (
-            "You approved, but the diff you were given was cut and you opened no file.\n"
-            "Read the changed files listed above in full, then decide again.\n"
+            "Foreman refused your review: you approved, but the diff you were given was "
+            "cut and you opened no file.\n"
+            "Do the review again: read the changed files listed above in full, run the "
+            "tests that cover the change, then decide again. A second refusal stops the "
+            "task for a person.\n"
             "If you cannot open files, do not approve a change you have seen only part of.\n"
             + (
                 "End with your verdict record and, as the last line, exactly one of:\n"
@@ -416,14 +429,19 @@ def with_retry_instruction(
             + "\nIf you do not need to ask, return your result instead."
         )
     elif reason == "verdict_agreement":
+        why = (refusal or "").strip()
         correction = (
-            "Your verdict did not agree with your decision.\n"
-            "Do not do more review work.\n"
+            "Foreman refused your review: your verdict did not agree with your decision.\n"
+            + (f"The reason it gave:\n{why}\n\n" if why else "")
+            + "Do the review again where the reason needs it: run a command you cite and "
+            "did not run (in this review, exactly as you cite it), run the tests that cover "
+            "the change if you have not, read what you have not read, or change the "
+            "findings or the decision, whichever you got wrong. A second refusal stops "
+            "the task for a person.\n"
             "- DENY or STEER needs at least one S1 or S2 finding.\n"
             "- APPROVE needs no S1 or S2 finding, and every acceptance criterion of the "
             "task listed, each verified or marked judgement.\n"
-            "Return your verdict record and decision again so they agree: change the "
-            "findings or the decision, whichever you got wrong.\n"
+            "Then return your verdict record and decision so they agree.\n"
             + (declaration.instructions(marker) if declaration else "")
             + "\nThen, as the last line of your message, exactly one of:\n"
             + options

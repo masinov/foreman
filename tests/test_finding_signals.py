@@ -36,7 +36,7 @@ from foreman.runner.base import AgentEvent
 from foreman.runner.signals import extract_signal_events
 from foreman.store import ForemanStore
 
-from engine_support import DEV_REPORT, SEEDED_CRITERIA, OrchestratorTestCase, ScriptedNativeRunner
+from engine_support import DEV_REPORT, SEEDED_CRITERIA, OrchestratorTestCase, ScriptedNativeRunner, scripted_review
 
 
 def finding_payload(**overrides: object) -> dict[str, object]:
@@ -213,7 +213,7 @@ class FindingSignalEngineTests(OrchestratorTestCase):
             return (*developer_events, message("Did it.\n" + DEV_REPORT + "\nTASK_COMPLETE"), completed("dev"))
 
         def reviewer(config):
-            return (*reviewer_events, message(verdict("APPROVE", [])), completed("rev"))
+            return (*reviewer_events, *scripted_review(config, verdict("APPROVE", [])), completed("rev"))
 
         runner = ScriptedNativeRunner({1: developer, 2: reviewer})
         ForemanOrchestrator(
@@ -513,7 +513,7 @@ class ReviewCollectionEngineTests(OrchestratorTestCase):
 
     def reviewer(self, findings):
         def handler(config):
-            return (message(verdict("APPROVE", findings)), completed("rev"))
+            return (*scripted_review(config, verdict("APPROVE", findings)), completed("rev"))
 
         return handler
 

@@ -63,7 +63,8 @@ class ProjectWorkflowTests(WorkflowApiCase):
         self.assertEqual(set(roles), {"developer", "code_reviewer"})
         self.assertEqual(roles["developer"]["backend"], "claude_code")
         self.assertEqual(roles["developer"]["model"], "")
-        self.assertTrue(roles["code_reviewer"]["model"])
+        # The code reviewer runs on the project's default model, as development does.
+        self.assertEqual(roles["code_reviewer"]["model"], "")
         self.assertTrue(roles["code_reviewer"]["description"])
 
     def test_requirements_are_facts_and_claims_read_from_the_steps(self) -> None:

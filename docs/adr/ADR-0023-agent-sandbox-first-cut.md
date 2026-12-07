@@ -58,6 +58,11 @@ keep the engine's environment.
 > Foreman removes after the step and checks against the task's branch. See
 > `docs/ARCHITECTURE.md`, "Run scope and the sandbox". `security_reviewer` is
 > unchanged.
+>
+> **Amended on 2026-12-07 (FOR-221, `docs/adr/ADR-0052-code-reviewer-runs-the-tests.md`).**
+> `code_reviewer` must run the change's tests with that `Bash` and list them in
+> its verdict, and runs on the project's default model. Its tools are
+> unchanged; `security_reviewer` still has the three reading tools.
 
 ## Consequences
 

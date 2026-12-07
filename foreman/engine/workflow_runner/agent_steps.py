@@ -546,17 +546,24 @@ class AgentSteps(WorkflowRunnerBase):
                 "role_id": role.id,
                 "reason": retry_reason,
                 "retry_attempt": 1,
+                **({"refusal": result.detail} if retry_reason == "verdict_agreement" else {}),
             },
         )
         retry_session_id = result.session_id or session_id
+        # The guard's reason goes into the retry's prompt: the review is done
+        # again knowing what was refused, and blocks only if refused again.
+        refusal = result.detail if retry_reason == "verdict_agreement" else None
         retry_prompt = with_retry_instruction(
             prompt,
             role,
             retry_reason,
             resumes_session=bool(retry_session_id),
+            refusal=refusal,
         )
         retry_fallback = (
-            with_retry_instruction(full_prompt or prompt, role, retry_reason, resumes_session=False)
+            with_retry_instruction(
+                full_prompt or prompt, role, retry_reason, resumes_session=False, refusal=refusal
+            )
             if retry_session_id
             else None
         )

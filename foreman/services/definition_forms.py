@@ -581,6 +581,7 @@ def role_text_from_fields(base_text: str, role_id: str, fields: Mapping[str, Any
         output["extract_decision"] = False
         output.pop("approve_needs_reading", None)
         output.pop("approve_needs", None)
+        output.pop("approve_needs_tests", None)
     else:
         raise DefinitionError("'ends' must be 'done' or 'decides'.")
 

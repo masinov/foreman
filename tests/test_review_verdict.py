@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import unittest
 
@@ -21,13 +22,27 @@ def basis(entry: dict) -> dict:
     return {"ran": [], "read": [], "from_report": False, **entry}
 
 
-def verdict(criteria=None, findings=None) -> str:
+#: The test command a verdict of these tests lists, and the review ran.
+TESTS = "make test"
+
+
+def verdict(criteria=None, findings=None, tests=None) -> str:
+    """A verdict record of the code reviewer's.
+
+    It lists ``TESTS`` as run, unless it has a serious finding (it lists none)
+    or ``tests`` says otherwise; ``tests=False`` leaves the field out, for a
+    reviewer whose record has none.
+    """
+
     if criteria is None:
         criteria = [{"criterion": "It works", "status": "verified", "evidence": "tests/x.py:12", "read": ["tests/x.py"]}]
-    payload = {
-        "criteria": [basis(entry) for entry in criteria],
-        "findings": findings or [],
-    }
+    serious = any(item.get("severity") in ("S1", "S2") for item in findings or [])
+    if tests is None:
+        tests = [] if serious else [{"command": TESTS, "result": "passed: 4 tests"}]
+    payload = {"criteria": [basis(entry) for entry in criteria]}
+    if tests is not False:
+        payload["tests"] = tests
+    payload["findings"] = findings or []
     return "```foreman-record\n" + json.dumps(payload) + "\n```"
 
 
@@ -46,7 +61,8 @@ class ShippedRolesTests(unittest.TestCase):
                 record = role.completion.record
                 assert record is not None
                 self.assertEqual(record.kind, "review_verdict")
-                criteria, findings = record.fields
+                fields = {f.name: f for f in record.fields}
+                criteria, findings = fields["criteria"], fields["findings"]
                 self.assertEqual([f.name for f in criteria.fields], ["criterion", "status", "evidence", "ran", "read", "from_report"])
                 self.assertEqual(criteria.fields[1].choices, ("verified", "not_verified", "judgement"))
                 self.assertEqual([f.name for f in findings.fields], ["severity", "finding"])
@@ -83,8 +99,11 @@ class BasisTests(unittest.TestCase):
         self.role = load_roles(default_roles_dir())["code_reviewer"]
 
     def approve(self, criteria, needs=None, commands=None, decision="APPROVE"):
+        """Read an approval whose review ran ``commands`` and, beside them, its ``TESTS``."""
+
         role = with_needs(self.role, needs) if needs else self.role
-        return read_completion(role, f"Looked.\n\n{verdict(criteria)}\n{decision}", commands=commands)
+        ran = None if commands is None else [*commands, TESTS]
+        return read_completion(role, f"Looked.\n\n{verdict(criteria)}\n{decision}", commands=ran)
 
     def test_every_shipped_reviewer_asks_for_checked_and_carries_the_basis_fields(self) -> None:
         for role_id in REVIEWERS:
@@ -187,7 +206,7 @@ class RecordedCommandsTests(unittest.TestCase):
         return _NativeRunTally(role=role, session_id=session_id, task_criteria=1)
 
     def finish(self, tally, cited, ran):
-        for command in ran:
+        for command in [*ran, TESTS]:
             tally.absorb("agent.command", {"command": command, "cwd": "/w"})
         criteria = [{"criterion": "a", "status": "verified", "evidence": "e", "ran": cited}]
         message = f"Looked.\n\n{verdict(criteria)}\nAPPROVE"
@@ -307,7 +326,7 @@ class AgreementTests(unittest.TestCase):
 
     def test_an_escalation_is_not_checked_against_the_findings(self) -> None:
         triage = load_roles(default_roles_dir())["triage_reviewer"]
-        reading = read_completion(triage, verdict(findings=[finding("S3")]) + "\nESCALATE: unsure")
+        reading = read_completion(triage, verdict(findings=[finding("S3")], tests=False) + "\nESCALATE: unsure")
         self.assertEqual(reading.outcome, "escalate")
 
     def test_a_missing_or_malformed_verdict_is_an_error(self) -> None:
@@ -350,6 +369,7 @@ class AgreementTests(unittest.TestCase):
 
         text = (default_roles_dir() / "code_reviewer.toml").read_text(encoding="utf-8")
         head, _, _ = text.partition("[completion.record]")
+        head = head.replace("approve_needs_tests = true", "approve_needs_tests = false")
         plain = load_role_text(head + "\n[signals]\nallowed = ['progress']\n", "plain.toml")
         reading = read_completion(plain, "APPROVE")
         self.assertEqual((reading.outcome, reading.record), ("approve", None))
@@ -482,9 +502,11 @@ class JudgementAndOldRolesTests(unittest.TestCase):
         text = (default_roles_dir() / "code_reviewer.toml").read_text(encoding="utf-8")
         start = text.index('[[completion.record.fields.fields]]\nname = "ran"')
         end = text.index("[[completion.record.fields]]", start)
-        old = load_role_text(text[:start] + text[end:], "old.toml")
+        old_text = (text[:start] + text[end:]).replace("approve_needs_tests = true", "approve_needs_tests = false")
+        old = load_role_text(old_text, "old.toml")
         record = "```foreman-record\n" + json.dumps({
             "criteria": [{"criterion": "a", "status": "verified", "evidence": "read the code"}],
+            "tests": [],
             "findings": [],
         }) + "\n```"
         reading = read_completion(old, f"Looked.\n\n{record}\nAPPROVE", task_criteria=["a"])
@@ -505,6 +527,115 @@ class JudgementAndOldRolesTests(unittest.TestCase):
         role = load_role_text(text.replace('approve_needs = "checked"', 'approve_needs = "ran"'), "r.toml")
         prompt = role.render_prompt({"developer_report": "r", "acceptance_criteria": "c"})
         self.assertIn(APPROVE_NEEDS_RULES["ran"], prompt)
+
+
+class TestsRunTests(unittest.TestCase):
+    """The code reviewer builds and runs what it reviews (FOR-221)."""
+
+    def setUp(self) -> None:
+        self.role = load_roles(default_roles_dir())["code_reviewer"]
+
+    def read(self, tests, decision="APPROVE", commands=None, findings=None):
+        text = f"Looked.\n\n{verdict(findings=findings, tests=tests)}\n{decision}"
+        return read_completion(self.role, text, commands=commands)
+
+    def test_the_shipped_reviewer_runs_on_the_projects_model_with_time_and_spend_to_test(self) -> None:
+        self.assertEqual(self.role.agent.model, "")
+        self.assertEqual(self.role.agent.model_ladder, ())
+        self.assertEqual(self.role.completion.timeout_minutes, 30)
+        self.assertEqual(self.role.completion.max_cost_usd, 15.0)
+        self.assertIn("Bash", self.role.agent.tools.allowed)
+        self.assertTrue(self.role.completion.output.approve_needs_tests)
+        fields = {f.name: f for f in self.role.completion.record.fields}
+        self.assertEqual([(f.name, f.required) for f in fields["tests"].fields], [("command", True), ("result", True)])
+        prompt = self.role.render_prompt({"test_command": "make test", "developer_report": "r"})
+        self.assertIn("run the tests that cover the change", prompt)
+        self.assertIn("run the project's test command exactly as written", prompt)
+        self.assertIn("`make test`", prompt)
+        self.assertIn("with its result", prompt)
+        self.assertIn("refused a\nsecond time, the task stops for a person", prompt)
+
+    def test_an_approval_that_lists_no_tests_is_refused(self) -> None:
+        reading = self.read([])
+        self.assertEqual(reading.outcome, "error")
+        self.assertTrue(reading.detail.startswith(VERDICT_PROBLEM_PREFIX))
+        self.assertIn("without running the tests that cover the change", reading.detail)
+        result = AgentExecutionResult(outcome=reading.outcome, detail=reading.detail)
+        self.assertEqual(contract_retry_reason(self.role, result), "verdict_agreement")
+
+    def test_an_approval_that_lists_the_tests_it_ran_stands(self) -> None:
+        tests = [{"command": "make test", "result": "passed: 4 tests"}]
+        self.assertEqual(self.read(tests, commands=["cd /w && make test 2>&1 | tail -5"]).outcome, "approve")
+
+    def test_a_listed_test_command_the_review_did_not_run_is_refused(self) -> None:
+        tests = [{"command": "make test", "result": "passed"}]
+        reading = self.read(tests, commands=["make lint"])
+        self.assertEqual(reading.outcome, "error")
+        self.assertIn("`tests` lists `make test`, which the review did not run", reading.detail)
+
+    def test_a_denial_need_not_list_tests_but_what_it_lists_must_have_run(self) -> None:
+        serious = [finding("S2")]
+        self.assertEqual(self.read([], "DENY: broken", commands=[], findings=serious).outcome, "deny")
+        listed = [{"command": "make test", "result": "failed: 2 of 4"}]
+        self.assertEqual(self.read(listed, "DENY: broken", commands=["make test"], findings=serious).outcome, "deny")
+        self.assertEqual(self.read(listed, "DENY: broken", commands=[], findings=serious).outcome, "error")
+
+    def test_a_role_without_the_rule_approves_without_tests(self) -> None:
+        output = replace(self.role.completion.output, approve_needs_tests=False)
+        role = replace(
+            self.role, completion=replace(self.role.completion, output=output)
+        )
+        text = f"Looked.\n\n{verdict(tests=[])}\nAPPROVE"
+        self.assertEqual(read_completion(role, text).outcome, "approve")
+
+    def test_the_rule_needs_a_tests_field_and_a_tool_that_runs_commands(self) -> None:
+        from foreman.definitions.roles import RoleLoadError, load_role_text
+
+        text = (default_roles_dir() / "code_reviewer.toml").read_text(encoding="utf-8")
+        start = text.index('[[completion.record.fields]]\nname = "tests"')
+        end = text.index('[[completion.record.fields]]\nname = "findings"')
+        with self.assertRaises(RoleLoadError) as caught:
+            load_role_text(text[:start] + text[end:], "r.toml")
+        self.assertIn("`tests` field", str(caught.exception))
+        no_shell = text.replace('allowed = ["Read", "Grep", "Glob", "Bash"]', 'allowed = ["Read", "Grep", "Glob"]')
+        with self.assertRaises(RoleLoadError) as caught:
+            load_role_text(no_shell, "r.toml")
+        self.assertIn("approve_needs_tests", str(caught.exception))
+        # Without the rule, neither is needed: a project's own reviewer keeps working.
+        load_role_text(no_shell.replace("approve_needs_tests = true", "approve_needs_tests = false"), "r.toml")
+
+
+class RefusedReviewRetryTests(unittest.TestCase):
+    """A review a guard refused is done again once, told why (FOR-221)."""
+
+    def setUp(self) -> None:
+        self.role = load_roles(default_roles_dir())["code_reviewer"]
+
+    def test_the_retry_carries_the_guards_reason_and_allows_the_work(self) -> None:
+        reason = f"{VERDICT_PROBLEM_PREFIX}: criterion 1 cites `make test`, which the review did not run."
+        for resumes in (True, False):
+            with self.subTest(resumes=resumes):
+                prompt = with_retry_instruction(
+                    "FIRST", self.role, "verdict_agreement", resumes_session=resumes, refusal=reason
+                )
+                self.assertEqual(prompt.startswith("FIRST"), not resumes)
+                self.assertIn("Foreman refused your review", prompt)
+                self.assertIn(reason, prompt)
+                self.assertIn("Do the review again", prompt)
+                self.assertIn("run a command you cite and did not run", prompt)
+                self.assertIn("A second refusal stops the task for a person", prompt)
+                self.assertNotIn("Do not do more review work", prompt)
+                self.assertIn("```foreman-record", prompt)
+
+    def test_an_unread_approval_is_told_to_read_and_run_the_tests(self) -> None:
+        prompt = with_retry_instruction("FIRST", self.role, "approved_unread", resumes_session=True)
+        self.assertIn("Foreman refused your review", prompt)
+        self.assertIn("read the changed files", prompt)
+        self.assertIn("run the tests that cover the change", prompt)
+
+    def test_a_format_mistake_still_asks_for_no_more_work(self) -> None:
+        prompt = with_retry_instruction("FIRST", self.role, "record_format", resumes_session=True)
+        self.assertIn("Do not do more work", prompt)
 
 
 class CriteriaTextTests(unittest.TestCase):
