@@ -73,6 +73,19 @@ class CarriedByMergeTests(RepoTestCase):
         self.assertIsNotNone(carried)
         self.assertEqual((carried.merge_sha, carried.work_sha), (merge, work))
 
+    def test_a_branch_whose_carrying_merge_was_reverted_is_not_carried(self) -> None:
+        _, merge = self._carry_a_through_b()
+        self.git(self.repo, "revert", "--no-edit", "-m", "1", merge)
+        self.assertIsNone(carried_by_merge(self.repo, "task-a", "main"))
+
+    def test_a_revert_that_was_itself_reverted_leaves_the_branch_carried(self) -> None:
+        _, merge = self._carry_a_through_b()
+        self.git(self.repo, "revert", "--no-edit", "-m", "1", merge)
+        self.git(self.repo, "revert", "--no-edit", "HEAD")
+        carried = carried_by_merge(self.repo, "task-a", "main")
+        self.assertIsNotNone(carried)
+        self.assertEqual(carried.merge_sha, merge)
+
     def test_a_branch_with_work_left_to_merge_is_not_carried(self) -> None:
         self._carry_a_through_b()
         self._commit_on("task-a", "more.txt")
@@ -176,5 +189,22 @@ class CarriedTaskFinishesTests(OrchestratorTestCase):
         self.assertEqual(merges[0].payload["carried_by"], carried)
         self.assertEqual(merges[0].payload["carried_by_subject"], "Merge FOR-2: task b")
         self.assertEqual([c["subject"] for c in merges[0].payload["commits"]], ["feat: a"])
+        # The files named are the task's own, not the carrying task's (b.txt).
+        self.assertEqual([c["path"] for c in merges[0].payload["changes"]["files"]], ["a.txt"])
         # Nothing was merged for it: the default branch is where the other task left it.
         self.assertEqual(self.git(repo_path, "rev-parse", "main").stdout.strip(), carried)
+
+
+class OwnEarlierMergeTests(RepoTestCase):
+    """A task's own recorded merge does not carry it (a task merged once and opened again)."""
+
+    def test_a_merge_the_task_has_on_record_is_not_a_carrying_merge(self) -> None:
+        from types import SimpleNamespace
+
+        from foreman.engine.builtins.merge import _is_recorded_merge
+
+        store = SimpleNamespace(task_merges=lambda project_id, key: [SimpleNamespace(sha="abc")])
+        project, task = SimpleNamespace(id="p"), SimpleNamespace(task_key="FOR-1")
+        self.assertTrue(_is_recorded_merge(store, project, task, "abc"))
+        self.assertFalse(_is_recorded_merge(store, project, task, "def"))
+        self.assertFalse(_is_recorded_merge(None, project, task, "abc"))

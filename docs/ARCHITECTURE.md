@@ -199,7 +199,11 @@ Primary persisted entities:
   `engine/builtins/merge.py` records it as the task's `engine.merge` event
   (`sha` and `carried_by` that commit, `carried_by_subject` its subject). A
   branch with no work of its own, or one fast-forwarded onto the default
-  branch, is not carried; the second is recorded by hand.
+  branch, is not carried; the second is recorded by hand. Nor is a branch
+  whose carrying merge was reverted since, or one whose only merge is the
+  task's own earlier one (a task merged, then opened again): both go on to the
+  guards. The event names the branch's own commits and files, not the carrying
+  merge's, and the tasks resting on a changed document are not told twice.
 
 `docs/STATUS.md`, `docs/sprints/current.md`, `docs/sprints/backlog.md` (the
 filed and accepted work, by priority, with keys) and a finished sprint's

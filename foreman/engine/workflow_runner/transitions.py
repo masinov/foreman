@@ -27,6 +27,12 @@ STEP_MOVES_UP_EVENT = "workflow.step_moves_up"
 #: The event the merge step blocks a task with when its trees refuse the merge.
 MERGE_BLOCKED_EVENT = "engine.merge_blocked"
 
+#: Reasons of that event that say something about the work, not about the
+#: trees: there is no branch, or nothing on it to merge. Unblocking such a task
+#: starts it over, as a blocked task always did; running the merge again would
+#: block again.
+MERGE_BLOCKS_ABOUT_THE_WORK = frozenset({"missing_source", "missing_target", "same_branch", "no_delta"})
+
 
 class Transitions(WorkflowRunnerBase):
     """Transitions between steps."""
@@ -128,10 +134,12 @@ class Transitions(WorkflowRunnerBase):
         ``blocked``; the route sees it as an error), or a merge its trees
         refused (``engine.merge_blocked``: a task worktree with uncommitted
         changes, an integration worktree that is not clean, no worktree to
-        update the branch in, or decision numbers that clash). The work was
-        tested, reviewed and approved, and none of that is done again
-        (FOR-F3). A merge the completion guard refused is a judgement of the
-        work, and still starts over.
+        update the branch in, an integration worktree that cannot be made, or
+        decision numbers that clash). The work was tested, reviewed and
+        approved, and none of that is done again (FOR-F3). A merge the
+        completion guard refused is a judgement of the work, and still starts
+        over; so does one refused because the branch is gone or has nothing to
+        merge (``MERGE_BLOCKS_ABOUT_THE_WORK``).
         """
 
         if run.role_id == "_builtin:run_tests":
@@ -139,6 +147,7 @@ class Transitions(WorkflowRunnerBase):
         if run.role_id == "_builtin:merge":
             return run.outcome == "blocked" and any(
                 event.event_type == MERGE_BLOCKED_EVENT
+                and event.payload.get("reason") not in MERGE_BLOCKS_ABOUT_THE_WORK
                 for event in self.store.list_events(run_id=run.id)
             )
         return not run.role_id.startswith("_builtin:") and run.failure_type == "infrastructure"

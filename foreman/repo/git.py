@@ -1908,7 +1908,8 @@ def carried_by_merge(repo_path: str | Path, branch: str, default_branch: str) ->
       the default branch into the branch, as bringing it up to date makes, are
       allowed; one that changed a file is not);
     - its work, the first commit that is not a merge along its first parents,
-      is not itself a commit of the default branch's first-parent line.
+      is not itself a commit of the default branch's first-parent line;
+    - the merge that brought it in has not been reverted since.
 
     The second condition keeps a branch with no work of its own (its last
     commit is where it was made from) out: such a branch is not delivered,
@@ -1958,7 +1959,32 @@ def carried_by_merge(repo_path: str | Path, branch: str, default_branch: str) ->
         if not merge_parents or merge_parents[0] == work or is_ancestor(repo_path, work, merge_parents[0]):
             # The work is a commit of the line: it was made there, not carried.
             return None
+        if _reverted_since(repo_path, merge_sha, tip):
+            # The merge that brought the work in was taken back: nothing carries it now.
+            return None
         subject = run_git(repo_path, "show", "-s", "--format=%s", merge_sha).stdout.strip()
     except (GitError, OSError):
         return None
     return CarriedWork(merge_sha=merge_sha, target_before=merge_parents[0], work_sha=work, subject=subject)
+
+
+def _reverted_since(repo_path: str | Path, sha: str, tip: str) -> bool:
+    """Whether a later commit of ``tip``'s first-parent line reverts ``sha`` and still stands.
+
+    Read from the line git writes in a revert's message (``This reverts commit
+    <sha>``); a revert that was itself reverted does not count.
+    """
+
+    found = run_git(
+        repo_path,
+        "log",
+        "--first-parent",
+        "--format=%H",
+        "--fixed-strings",
+        f"--grep=This reverts commit {sha}",
+        f"{sha}..{tip}",
+        check=False,
+    )
+    if found.returncode != 0:
+        return False
+    return any(not _reverted_since(repo_path, revert, tip) for revert in found.stdout.split())

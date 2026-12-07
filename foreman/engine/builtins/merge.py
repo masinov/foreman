@@ -18,6 +18,7 @@ from ...repo.git import (
     CheckoutFollow,
     GitError,
     GitMergeResult,
+    carried_by_merge,
     commits_behind,
     follow_branch_in_checkout,
     head_sha,
@@ -26,13 +27,12 @@ from ...repo.git import (
     merge_preflight,
     push_branch,
     read_file_at,
-    carried_by_merge,
     run_git,
     sync_branch_with_base,
 )
+from ...repo.facts import changes_between, merge_facts
 from ...repo.worktrees import WorktreeError, WorktreeManager
 from ...store import ForemanStore
-from ...repo.facts import merge_facts
 from .base import BuiltinEventRecord, BuiltinExecutorBase, BuiltinResult, _task_worktree
 from .completion import _completion_guard_payload, _frozen_payload, only_stale
 
@@ -191,12 +191,27 @@ def _landed(
     return BuiltinResult(outcome="success", detail=detail, events=tuple(events))
 
 
+def _is_recorded_merge(store: ForemanStore | None, project: Project, task: Task, sha: str) -> bool:
+    """Whether ``sha`` is a merge this task already has on record.
+
+    A task merged once and opened again has its branch on the default branch
+    through its own earlier merge. That is not new work carried by another
+    task: the merge goes on to the guards, which say there is nothing to merge.
+    """
+
+    if store is None or not task.task_key:
+        return False
+    return any(merge.sha == sha for merge in store.task_merges(project.id, task.task_key))
+
+
 def _carried(project: Project, task: Task, carried: CarriedWork) -> BuiltinResult:
     """A branch whose work another merge already landed: the task's merge is that merge.
 
     Recorded as the merge step records its own (an ``engine.merge`` event),
     naming the commit that carried the work, so every reader of a task's
-    merges finds it; nothing is merged and nothing is pushed.
+    merges finds it; nothing is merged and nothing is pushed. The commits and
+    the files named are this branch's own: the carrying merge's other work
+    belongs to the task that was merged.
     """
 
     short = carried.merge_sha[:7]
@@ -215,11 +230,27 @@ def _carried(project: Project, task: Task, carried: CarriedWork) -> BuiltinResul
                 "branch_head": carried.work_sha,
                 "carried_by": carried.merge_sha,
                 "carried_by_subject": carried.subject,
-                **merge_facts(project.repo_path, carried.target_before, carried.work_sha, carried.merge_sha),
+                **_carried_facts(project, carried),
             },
         )
     ]
     return BuiltinResult(outcome="success", detail=detail, events=tuple(events))
+
+
+def _carried_facts(project: Project, carried: CarriedWork) -> dict:
+    """The carried branch's commits, and the files it changed since it left the default branch."""
+
+    facts = merge_facts(project.repo_path, carried.target_before, carried.work_sha, None)
+    try:
+        base = run_git(
+            project.repo_path, "merge-base", carried.target_before, carried.work_sha, check=False
+        ).stdout.strip()
+        changes = changes_between(project.repo_path, base, carried.work_sha) if base else None
+    except (GitError, OSError):
+        changes = None
+    if changes is not None:
+        facts["changes"] = changes
+    return facts
 
 
 def _not_landed(project: Project, task: Task, result: GitMergeResult) -> BuiltinResult:
@@ -309,7 +340,7 @@ class MergeStep(BuiltinExecutorBase):
         # task finishes, recording the merge that carried it. Bringing the
         # branch up to date would leave it with nothing to merge.
         carried = carried_by_merge(project.repo_path, task.branch_name, project.default_branch)
-        if carried is not None:
+        if carried is not None and not _is_recorded_merge(store, project, task, carried.merge_sha):
             return _carried(project, task, carried)
 
         # What lands must be what was tested and reviewed (ADR-0026). A branch
@@ -324,7 +355,18 @@ class MergeStep(BuiltinExecutorBase):
         try:
             integration_path = WorktreeManager(project).ensure_integration()
         except WorktreeError as exc:
-            return _merge_failed(task.branch_name, str(exc))
+            # The trees are at fault, not the work: the task waits at its merge
+            # for a person, and nothing before it is done again (FOR-F8).
+            return self._block_task(
+                task,
+                detail=str(exc),
+                event_type="engine.merge_blocked",
+                payload={
+                    "branch": task.branch_name,
+                    "target": project.default_branch,
+                    "reason": "integration_worktree",
+                },
+            )
 
         # The commit the guards judge is the commit that lands: the approved
         # one, or the branch head read once here. A branch that moves while the
