@@ -241,6 +241,102 @@ class TheChecksRefuse(HandMergeCase):
         self.assertEqual(self.rows("SELECT sha FROM task_merges"), [(sha,)])
 
 
+class ClosingBacklogWorkBuiltByHand(HandMergeCase):
+    """An accepted backlog item a person built and merged by hand, never planned or run."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.backlog = self.store.ensure_backlog("p1", created_at="2026-12-01T08:00:00Z")
+        self.item = self.store.save_task(
+            Task(id="b1", sprint_id=self.backlog.id, project_id="p1", title="Built by hand",
+                 status="todo", created_at="2026-12-01T09:00:00Z")
+        )
+        (self.repo / "by-hand.md").write_text("built by hand\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "built by hand")
+        self.carried = git(self.repo, "rev-parse", "HEAD")
+
+    def item_events(self, event_type: str) -> list[Event]:
+        return [e for e in self.store.list_events(task_id="b1") if e.event_type == event_type]
+
+    def test_a_commit_on_the_default_branch_closes_it_naming_the_person_and_commit(self) -> None:
+        done = self.person.complete_task(self.item, "Built and merged by hand.", merged=self.carried[:8])
+
+        self.assertEqual(done.status, "done")
+        stored = self.store.get_task("b1")
+        self.assertEqual((stored.status, stored.sprint_id), ("done", self.backlog.id))
+        self.assertIsNotNone(stored.completed_at)
+        (closed,) = self.item_events("human.task_completed")
+        self.assertEqual((closed.payload["by"], closed.payload["merged"]), ("ada", self.carried))
+        self.assertIs(closed.payload["from_backlog"], True)
+        (merge,) = self.item_events("engine.merge")
+        self.assertEqual((merge.payload["by"], merge.payload["sha"]), ("ada", self.carried))
+        self.assertIsNone(merge.payload["branch_head"])
+        self.assertEqual(merge.payload["target_before"], self.base)
+        self.assertIn(("P-2", self.carried), self.rows("SELECT task_key, sha FROM task_merges"))
+
+    def test_a_commit_not_on_the_default_branch_is_refused(self) -> None:
+        git(self.repo, "checkout", "-q", "-b", "elsewhere")
+        (self.repo / "elsewhere.md").write_text("not merged\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "not merged")
+        elsewhere = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "checkout", "-q", "main")
+
+        with self.assertRaisesRegex(MutationError, "is not on main"):
+            self.person.complete_task(self.item, "Merged.", merged=elsewhere)
+        self.assertEqual(self.store.get_task("b1").status, "todo")
+        self.assertEqual(self.item_events("human.task_completed"), [])
+        self.assertEqual(self.item_events("engine.merge"), [])
+
+    def test_without_a_commit_it_is_refused(self) -> None:
+        with self.assertRaisesRegex(MutationError, "is in the backlog. Name the commit"):
+            self.person.complete_task(self.item, "Done elsewhere.")
+        self.assertEqual(self.store.get_task("b1").status, "todo")
+
+    def test_filed_work_not_accepted_is_refused(self) -> None:
+        self.item.status = "triage"
+        filed = self.store.save_task(self.item)
+
+        with self.assertRaisesRegex(MutationError, "filed and not accepted"):
+            self.person.complete_task(filed, "Merged.", merged=self.carried)
+        self.assertEqual(self.store.get_task("b1").status, "triage")
+        self.assertEqual(self.item_events("engine.merge"), [])
+
+    def test_a_backlog_item_with_a_branch_must_hold_its_head(self) -> None:
+        self.item.branch_name = BRANCH
+        branched = self.store.save_task(self.item)
+
+        with self.assertRaisesRegex(MutationError, f"does not contain the head of branch {BRANCH}"):
+            self.person.complete_task(branched, "Merged.", merged=self.carried)
+        sha = self.merge_by_hand()
+        self.person.complete_task(self.store.get_task("b1"), "Merged.", merged=sha)
+        self.assertEqual(self.store.get_task("b1").status, "done")
+
+    def test_the_command_closes_it_and_refuses_a_commit_off_the_default_branch(self) -> None:
+        git(self.repo, "checkout", "-q", "-b", "elsewhere")
+        (self.repo / "elsewhere.md").write_text("not merged\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "not merged")
+        elsewhere = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "checkout", "-q", "main")
+        out, err = io.StringIO(), io.StringIO()
+
+        with redirect_stdout(out), redirect_stderr(err), mock.patch(
+            "foreman.cli.acting.default_command_requester", return_value="ada"
+        ):
+            refused = main(["task", "done", "P-2", "--merged", elsewhere, "--reason", "Merged.",
+                            "--db", self.store.location])
+            closed = main(["task", "done", "P-2", "--merged", self.carried, "--reason", "Merged by hand.",
+                           "--db", self.store.location])
+
+        self.assertEqual(refused, 1)
+        self.assertIn("is not on main", err.getvalue())
+        self.assertEqual(closed, 0, err.getvalue())
+        self.assertIn(f"Merged by hand: {self.carried} into main by ada", out.getvalue())
+        self.assertEqual(self.store.get_task("b1").status, "done")
+
+
 class ThePagesSayIt(HandMergeCase):
     def get(self, url: str) -> httpx.Response:
         async def send() -> httpx.Response:
