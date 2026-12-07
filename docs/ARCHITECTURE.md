@@ -1635,6 +1635,11 @@ The current CLI watch baseline now includes:
   on its own once nothing planned can run, up to `max_autonomous_tasks` per
   sprint (`foreman/engine/selection.py`, ADR-0028); `autonomy_level` separately
   governs who finishes a sprint. The earlier placeholder tasks are gone.
+- priority sorts one way: a higher number goes first, in a sprint and in the
+  backlog. Every task list the store returns orders by `priority DESC`, then
+  queue order, and the engine's choice follows that order (FOR-252,
+  migration 59, which negated the priority of the unfinished tasks of every
+  sprint so none changed its order).
 - `session_persistence` is a role-level policy with scope `task + role +
   backend`, and fresh orchestrator invocations now reload the last compatible
   persisted session from the store for persistent roles.

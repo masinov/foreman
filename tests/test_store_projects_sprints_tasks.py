@@ -270,7 +270,7 @@ def test_keyless_tasks_are_given_keys_when_the_store_opens(seeded: ForemanStore)
 
 def test_tasks_are_listed_by_priority_order_and_age(seeded: ForemanStore) -> None:
     make_sprint(seeded, "s2")
-    make_task(seeded, "c", priority=1)
+    make_task(seeded, "c", priority=-1)
     make_task(seeded, "b", order_index=1)
     make_task(seeded, "a", order_index=1, created_at="2026-03-29T10:00:00Z")
     make_task(seeded, "z", "s2", status="done")

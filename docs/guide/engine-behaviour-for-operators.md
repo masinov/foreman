@@ -79,8 +79,8 @@ follows (`foreman/engine/selection.py`, `tests/test_task_dependency_order.py`):
 
 1. A task left part-way (in progress, at a step) is resumed first.
 2. Otherwise the engine takes the first **To do** task, in the order
-   `foreman board` lists them: **lower priority number first** (0 is the
-   default; `--priority -1` goes before it), then the sprint's order.
+   `foreman board` lists them: **higher priority number first** (0 is the
+   default; `--priority 1` goes before it), then the sprint's order.
 3. A To do task is **passed over**, not waited on, while any task it waits
    for is not **done**: the engine takes the next one that waits for nothing
    unfinished. A task it waits for that is blocked, paused or in another
@@ -89,8 +89,8 @@ follows (`foreman/engine/selection.py`, `tests/test_task_dependency_order.py`):
    the tasks that waited for it: it is taken out of what they wait for, and
    the deletion says which tasks no longer wait.
 4. In autonomous mode, with nothing planned to run, the next accepted
-   backlog task is taken by the same dependency rule (ADR-0028 orders the
-   backlog higher priority first).
+   backlog task is taken by the same dependency rule, and in the same
+   direction: higher priority first (FOR-252; ADR-0028).
 
 Since FOR-247 the choice is one pure function, `choose_tasks`
 (`foreman/engine/selection.py`, `tests/test_task_choice.py`), from the

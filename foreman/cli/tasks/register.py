@@ -452,8 +452,7 @@ def _register_edit(task_commands: argparse._SubParsersAction) -> None:
     task_edit.add_argument(
         "--priority",
         type=int,
-        help="In a sprint a lower number runs first; 0 is the default. Backlog work Foreman "
-        "takes on its own goes the other way: a higher number first (ADR-0028).",
+        help="A higher number goes first, in a sprint and in the backlog; 0 is the default.",
     )
     task_edit.add_argument(
         "--depends-on",

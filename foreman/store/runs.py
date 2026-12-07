@@ -628,7 +628,7 @@ class RunStore(StoreBase):
                 tasks.task_type,
                 tasks.branch_name,
                 tasks.assigned_role
-            ORDER BY tasks.priority ASC, tasks.order_index ASC, tasks.created_at ASC, tasks.id ASC
+            ORDER BY tasks.priority DESC, tasks.order_index ASC, tasks.created_at ASC, tasks.id ASC
         """
 
         rows = self._connection.execute(sql, tuple(params)).fetchall()

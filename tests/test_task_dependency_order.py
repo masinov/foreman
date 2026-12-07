@@ -3,7 +3,7 @@
 On 2026-12-06 a sprint chained with ``foreman task edit --depends-on`` ran
 tasks before ones a person believed they waited for. Selection itself keeps
 the rule: a todo task is passed over until every task it waits for is done,
-and the rest go lower priority number first, then sprint order. What did not
+and the rest go higher priority number first, then sprint order. What did not
 keep it was a run on request (the dashboard's Run next, ``foreman engine
 run-task``, ``foreman run --task``): it started a task whatever it waited for.
 """
@@ -29,8 +29,8 @@ def _seed(store: ForemanStore, repo_path: str) -> Project:
     """A directed project whose sprint is planned A, B, C, D in that order.
 
     B waits for A and C waits for B (a chain built with ``--depends-on``);
-    B has the lowest priority number, so by priority alone it would go first.
-    D waits for nothing and has the highest priority number.
+    B has the highest priority number, so by priority alone it would go first.
+    D waits for nothing and has the lowest priority number.
     """
 
     project = Project(
@@ -44,9 +44,9 @@ def _seed(store: ForemanStore, repo_path: str) -> Project:
     store.save_sprint(Sprint(id="sprint", project_id="proj", title="Chain", status="active"))
     rows = [
         ("a", "ORD-1", 0, []),
-        ("b", "ORD-2", -1, ["a"]),
+        ("b", "ORD-2", 1, ["a"]),
         ("c", "ORD-3", 0, ["b"]),
-        ("d", "ORD-4", 1, []),
+        ("d", "ORD-4", -1, []),
     ]
     for index, (task_id, key, priority, waits) in enumerate(rows):
         store.save_task(
@@ -95,9 +95,9 @@ class SelectionOrderTests(RepoTestCase):
             picked.append(task.id)
             _finish(self.store, task.id)
 
-        # By priority alone B (-1) would be first; it waits for A, so A goes
+        # By priority alone B (1) would be first; it waits for A, so A goes
         # first, then B (as soon as A is done, ahead of D on priority), then
-        # C (priority 0, before D's 1), then D.
+        # C (priority 0, before D's -1), then D.
         self.assertEqual(picked, ["a", "b", "c", "d"])
 
     def test_a_task_whose_dependency_is_not_done_is_passed_over_not_waited_on(self) -> None:

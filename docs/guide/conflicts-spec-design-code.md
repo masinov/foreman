@@ -194,4 +194,8 @@ were then.
   on 2026-12-07 (Claude, reviewing finding FOR-F24); not decided: the help
   texts of `task create`, `task edit` and `backlog add` now state both
   directions as they are. Decided by the owner on 2026-12-07: one
-  direction, higher first everywhere, as a task of its own.
+  direction, higher first everywhere, as a task of its own. Closed on
+  2026-12-07 (FOR-252): a higher number goes first in a sprint and in the
+  backlog, in the engine's choice, every list, the dashboard and the help
+  texts; migration 59 negated the priority of every unfinished task in a
+  sprint, so no sprint changed its order.
