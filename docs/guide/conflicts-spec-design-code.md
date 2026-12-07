@@ -180,3 +180,10 @@ were then.
   built from the design's existing settings sections. The design is not
   revised: the views are drawn anew
   (`docs/directions/the-views-as-one-system.md`).
+- Spec 2 (project settings) gives `test_command` the default
+  `"./venv/bin/python -m unittest discover -s tests"`. Since 2026-12-07
+  (Claude, fixing finding FOR-F1 the owner reported) a new project's test
+  command is the one of the stacks Foreman finds in its repository, and none
+  where it finds none: a Python command in an empty or a .NET repository made
+  agents stop or follow rules that did not fit. The generated `AGENTS.md`
+  states Python's virtualenv rules only for a Python repository.
