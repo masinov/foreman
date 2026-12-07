@@ -84,7 +84,11 @@ class TaskWorktrees:
 
         try:
             outcome = enforce_worktree_limit(
-                self.store, project, keep_slug=task_slug(task), manager=manager
+                self.store,
+                project,
+                keep_slug=task_slug(task),
+                in_use=self.store.task_ids_in_use(project.id),
+                manager=manager,
             )
         except WorktreeError as exc:
             # Reclaiming is an optimisation; failing it must not stop the task
@@ -111,7 +115,8 @@ class TaskWorktrees:
                 },
             )
         if outcome.over_limit:
-            # Not a failure: the alternative was destroying uncommitted work.
+            # Not a failure: the alternative was destroying uncommitted work,
+            # or taking a tree another task of the project is working in.
             self.records.emit_project_event(
                 project.id,
                 "engine.worktree_limit_exceeded",
@@ -120,6 +125,9 @@ class TaskWorktrees:
                     "live_after": outcome.live_after,
                     "retained_dirty": [
                         entry.slug for entry in outcome.retained_dirty
+                    ],
+                    "retained_in_use": [
+                        entry.slug for entry in outcome.retained_in_use
                     ],
                     "for_task_id": task.id,
                 },
