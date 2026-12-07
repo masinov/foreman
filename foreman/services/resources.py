@@ -19,6 +19,8 @@ def _holder_payload(lease: Lease) -> dict[str, Any]:
     return {
         "holder_id": lease.holder_id,
         "project_id": lease.project_id,
+        "task_id": lease.task_id,
+        "run_id": lease.run_id,
         "acquired_at": lease.acquired_at,
         "expires_at": lease.expires_at,
         "another_project": False,
@@ -94,7 +96,14 @@ def _payloads(
 def _another_projects(holder: dict[str, Any]) -> dict[str, Any]:
     """A hold by another project's task, said without naming it."""
 
-    return {**holder, "holder_id": None, "project_id": None, "another_project": True}
+    return {
+        **holder,
+        "holder_id": None,
+        "project_id": None,
+        "task_id": None,
+        "run_id": None,
+        "another_project": True,
+    }
 
 
 def _worker_id(store: ForemanStore, worker_name: str) -> str:
@@ -172,3 +181,58 @@ def show_resource(
     if resource is None:
         raise NotFoundError(f"There is no resource named {cleaned} at {where}.")
     return {"resource": _payloads(store, [resource], of_project=project_id)[0]}
+
+
+def resource_waits(store: ForemanStore, *, project_id: str) -> dict[str, dict[str, Any]]:
+    """What each task of a project that waits for its step's resources waits for, by task id.
+
+    For each: the step, since when, the resources it asked for, and each
+    one it could not take with who holds it, a task of this project by its
+    key and another project's without naming it (ADR-0050 section 2).
+    """
+
+    waits = store.open_resource_waits(project_id=project_id)
+    if not waits:
+        return {}
+    blocking = sorted({resource_id for wait in waits for resource_id in wait.blocking_ids})
+    holders = store.resource_holders(blocking)
+    resources = {resource_id: store.get_resource(resource_id) for resource_id in blocking}
+    keys: dict[str, str] = {}
+
+    def holder_words(lease: Lease) -> str:
+        if lease.project_id != project_id:
+            return "a task of another project"
+        if not lease.task_id:
+            return "a step that is ending"
+        if lease.task_id not in keys:
+            task = store.get_task(lease.task_id)
+            keys[lease.task_id] = (task.task_key or task.id) if task else lease.task_id
+        return keys[lease.task_id]
+
+    found: dict[str, dict[str, Any]] = {}
+    for wait in waits:
+        waits_for = []
+        for resource_id in wait.blocking_ids:
+            resource = resources.get(resource_id)
+            held_by = [holder_words(lease) for lease in holders.get(resource_id, [])]
+            waits_for.append(
+                {
+                    "name": resource.name if resource else resource_id,
+                    "place": resource.place if resource else None,
+                    "held_by": held_by,
+                }
+            )
+        words = "; ".join(
+            f"{item['name']} (held by {', '.join(item['held_by'])})"
+            if item["held_by"]
+            else f"{item['name']} (its turn has not come)"
+            for item in waits_for
+        )
+        found[wait.task_id] = {
+            "step": wait.step,
+            "asked_at": wait.asked_at,
+            "needs": list(wait.needs),
+            "waits_for": waits_for,
+            "words": words,
+        }
+    return found

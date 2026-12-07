@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..definitions.layers import project_definitions
+from ..definitions.needs import workflow_need_errors
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.actors import person_actor
@@ -223,7 +224,16 @@ class ProjectMutations(MutationBase):
         # project names: checked when either changes, not only the workflow
         # (sprint 69 review: removing a label a route named stopped the
         # project's engine).
-        route_fields = {"labels", "path_groups"} & set(settings or {})
+        route_fields = {
+            "labels",
+            "path_groups",
+            # What a step needs, and where it may take a worker's resource
+            # (ADR-0051 decision 9).
+            "label_needs",
+            "steps_run_on",
+            "tests_run_on",
+            "worker_labels",
+        } & set(settings or {})
         if "workflow_id" in fields or route_fields:
             workflow_id = str(fields.get("workflow_id") or project.workflow_id or "")
             try:
@@ -236,6 +246,7 @@ class ProjectMutations(MutationBase):
                 unnamed = chosen.route_project_errors(
                     labels=named.labels, path_groups=named.path_groups
                 )
+                unnamed += workflow_need_errors(self.store, project, chosen, named)
                 if unnamed:
                     field = "workflow_id" if "workflow_id" in fields else sorted(route_fields)[0]
                     raise SettingError(

@@ -85,9 +85,13 @@ class WorkerStepRunner:
                 backend=config.backend,
                 config=_for_a_worker(config, self.repository),
                 labels=self.labels,
-                # A task stays on its worker: its session and its worktree
-                # are there.
-                pinned_worker_id=self.store.last_worker_of_task(self.task_id),
+                # A step that holds a worker's resource runs on that worker
+                # (ADR-0051 decision 9). Otherwise a task stays on its
+                # worker: its session and its worktree are there.
+                pinned_worker_id=(
+                    self.store.worker_held_by_task(self.task_id)
+                    or self.store.last_worker_of_task(self.task_id)
+                ),
                 created_at=instant_text(self._now()),
             )
         )

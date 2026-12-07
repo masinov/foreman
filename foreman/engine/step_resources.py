@@ -1,0 +1,235 @@
+"""A workflow step's resources, taken before it starts and given back when it ends.
+
+ADR-0051 decision 9. A step names what it needs (``needs`` in the workflow,
+and what a task's labels add through ``label_needs``). Before the step
+starts the engine takes every one of them together, in one fixed order, as
+leases (``ForemanStore.take_resources``): a holder (the task, and its run
+once it has one), a time limit, renewed by the task's heartbeat. It gives
+them back when the step ends, however it ends; a killed engine's lapse.
+
+A step that cannot take them waits: the task keeps its step and its place,
+the engine goes on with other work it may do, and every pass asks again.
+The steps that wait for a resource, of any project, take it in the order
+they asked. What a task waits for, and who holds it, is on the task
+(``engine.resource_wait``), and the time it waited for each resource when
+it takes them (``engine.resource_waited``).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from ..definitions.needs import StepPlans, plans_for_step
+from ..definitions.workflows import WorkflowDefinition, WorkflowStep
+from ..domain.leases import generate_lease_token
+from ..domain.models import Lease, Project, Task
+from ..domain.resources import ResourceTake
+from ..history.records import RunRecords
+from ..store import ForemanStore
+from .leasing import TaskLeases
+from .limits import resolve_project_settings
+
+#: The event a task gets when its step starts waiting for resources.
+RESOURCE_WAIT_EVENT = "engine.resource_wait"
+#: The event a task gets when its step takes resources it waited for.
+RESOURCE_WAITED_EVENT = "engine.resource_waited"
+#: The event a task blocked by a resource it can no longer have gets.
+RESOURCE_REFUSED_EVENT = "engine.resource_refused"
+
+
+class StepResourcesError(Exception):
+    """A step needs a resource the project can no longer have: a person must act."""
+
+
+@dataclass(frozen=True, slots=True)
+class StepHold:
+    """What asking for a step's resources came to."""
+
+    #: True when the step may start (it holds what it needs, or needs nothing held).
+    ready: bool
+    #: Words for a wait: "staging is held by FOR-40".
+    reason: str = ""
+
+
+def holder_words(store: ForemanStore, lease: Lease, project_id: str) -> str:
+    """Who holds a resource, as a task of this project or another's says it."""
+
+    if lease.project_id != project_id:
+        return "a task of another project"
+    task = store.get_task(lease.task_id) if lease.task_id else None
+    if task is None:
+        return "a step that is ending"
+    return task.task_key or task.id
+
+
+def wait_words(store: ForemanStore, take: ResourceTake, plans: StepPlans, project_id: str) -> str:
+    """"staging is held by FOR-40; gpu (box) is waited for by 1 step that asked first"."""
+
+    parts: list[str] = []
+    for resource_id in take.blocking:
+        resource = plans.resources.get(resource_id)
+        name = resource.name if resource is not None else resource_id
+        if resource is not None and resource.place == "worker" and len(plans.plans) > 1:
+            worker = store.get_worker(resource.worker_id) if resource.worker_id else None
+            name = f"{name} ({worker.name if worker else resource.worker_id})"
+        holders = take.holders.get(resource_id, [])
+        ahead = take.ahead.get(resource_id, 0)
+        said = []
+        if holders:
+            said.append("held by " + ", ".join(holder_words(store, lease, project_id) for lease in holders))
+        if ahead:
+            said.append(f"asked for first by {ahead} step{'s' if ahead != 1 else ''} still waiting")
+        parts.append(f"{name} is " + " and ".join(said or ["taken"]))
+    return "; ".join(parts)
+
+
+class StepResources:
+    """Takes and gives back the resources of one engine's steps."""
+
+    def __init__(self, store: ForemanStore, *, leases: TaskLeases, records: RunRecords) -> None:
+        self.store = store
+        self.leases = leases
+        self.records = records
+
+    def take(self, project: Project, task: Task, step: WorkflowStep) -> StepHold:
+        """Take every resource the task's step needs, or say what it waits for.
+
+        Raises ``StepResourcesError`` for a resource the project can no
+        longer have (removed, or no longer used since the workflow loaded).
+        """
+
+        settings = resolve_project_settings(project)
+        plans = plans_for_step(self.store, project, task, step, settings)
+        if not plans.needs:
+            return StepHold(ready=True)
+        if plans.unknown:
+            raise StepResourcesError(
+                f"Step {step.id!r} needs {', '.join(plans.unknown)}, which project "
+                f"{project.id} can no longer use. Name the resource again (`foreman resource "
+                "use` or `add`) or change the step's needs, then unblock the task."
+            )
+        if not plans.holds_anything:
+            # Only resources nobody counts: recorded, never held.
+            self.store.leave_resource_wait(task.id)
+            return StepHold(ready=True)
+        token = generate_lease_token()
+        take = self.store.take_resources(
+            project_id=project.id,
+            task_id=task.id,
+            step=step.id,
+            holder_id=self.leases.holder_id,
+            lease_token=token,
+            needs=plans.needs,
+            plans=plans.plans,
+        )
+        if take.missing:
+            raise StepResourcesError(
+                f"Step {step.id!r} needs a resource that is no longer in the registry "
+                f"({', '.join(take.missing)}). Name it again or change the step's needs, "
+                "then unblock the task."
+            )
+        if take.ready:
+            self.leases.hold_resources(task.id, token)
+            if take.wait is not None:
+                self._record_waited(task, step, take, plans)
+            return StepHold(ready=True)
+        reason = wait_words(self.store, take, plans, project.id)
+        if take.started_waiting:
+            self._record_wait(task, step, take, plans, reason)
+        return StepHold(ready=False, reason=reason)
+
+    def still_waits(self, project: Project, task: Task, workflow: WorkflowDefinition) -> str | None:
+        """Why a task part-way still waits for its step's resources, or None when it does not.
+
+        Asked by the task choice at every pass: it keeps the task's wait
+        alive, and a task whose resources can be taken now (in its turn) is
+        chosen to take them. A task with no wait open waits for nothing.
+        """
+
+        waits = self.store.open_resource_waits(task_id=task.id)
+        if not waits:
+            return None
+        wait = waits[0]
+        step = workflow.get_step(task.workflow_current_step or "")
+        if step is None or step.id != wait.step:
+            self.store.leave_resource_wait(task.id)
+            return None
+        settings = resolve_project_settings(project)
+        plans = plans_for_step(self.store, project, task, step, settings)
+        if not plans.holds_anything or plans.unknown:
+            # The runner says what is wrong when it asks.
+            return None
+        take = self.store.take_resources(
+            project_id=project.id,
+            task_id=task.id,
+            step=step.id,
+            holder_id=self.leases.holder_id,
+            lease_token="",
+            needs=plans.needs,
+            plans=plans.plans,
+            take=False,
+        )
+        if take.ready or take.missing:
+            return None
+        return wait_words(self.store, take, plans, project.id)
+
+    def give_back(self, task_id: str) -> int:
+        """Give back what the task's step holds; the number of resources."""
+
+        return self.leases.give_back_resources(task_id)
+
+    def _names(self, plans: StepPlans, resource_ids: object) -> list[dict[str, object]]:
+        return [
+            {
+                "resource_id": resource_id,
+                "name": plans.resources[resource_id].name if resource_id in plans.resources else resource_id,
+                "place": plans.resources[resource_id].place if resource_id in plans.resources else None,
+            }
+            for resource_id in resource_ids  # type: ignore[attr-defined]
+        ]
+
+    def _record_wait(
+        self, task: Task, step: WorkflowStep, take: ResourceTake, plans: StepPlans, reason: str
+    ) -> None:
+        line = f"Step {step.id} waits for its resources: {reason}."
+        run = self.records.create_system_run(
+            task, workflow_step=step.id, outcome="noted", detail=line
+        )
+        self.records.emit_event(
+            run,
+            RESOURCE_WAIT_EVENT,
+            {
+                "step": step.id,
+                "needs": list(plans.needs),
+                "waits_for": self._names(plans, take.blocking),
+                "wait_id": take.wait.id if take.wait else None,
+                "reason": line,
+            },
+        )
+
+    def _record_waited(
+        self, task: Task, step: WorkflowStep, take: ResourceTake, plans: StepPlans
+    ) -> None:
+        waited = [
+            {**named, "seconds": round(float(take.waited.get(named["resource_id"], 0.0)), 1)}  # type: ignore[arg-type]
+            for named in self._names(plans, sorted(take.waited))
+        ]
+        longest = max((float(item["seconds"]) for item in waited), default=0.0)  # type: ignore[arg-type]
+        words = ", ".join(f"{item['name']} {item['seconds']}s" for item in waited) or "nothing"
+        line = f"Step {step.id} took its resources after waiting: {words}."
+        run = self.records.create_system_run(
+            task, workflow_step=step.id, outcome="success", detail=line
+        )
+        self.records.emit_event(
+            run,
+            RESOURCE_WAITED_EVENT,
+            {
+                "step": step.id,
+                "needs": list(plans.needs),
+                "taken": self._names(plans, take.taken),
+                "waited": waited,
+                "longest_seconds": round(longest, 1),
+                "asked_at": take.wait.asked_at if take.wait else None,
+                "reason": line,
+            },
+        )

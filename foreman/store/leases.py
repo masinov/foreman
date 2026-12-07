@@ -117,7 +117,10 @@ class LeaseStore(StoreBase):
 
         Returns the new Lease if acquisition succeeded.
         Returns None if an active lease already exists (enforced by the DB's
-        unique partial index on active leases).
+        unique partial index on active leases). A resource of the registry
+        (``resource_type = "resource"``) may have several active leases, as
+        many as its holders: those are taken with ``take_resources``, which
+        counts them (``foreman.store.resources``).
         Expired leases are transitioned to 'expired' before insertion so they
         do not block reacquisition.
 
@@ -148,7 +151,7 @@ class LeaseStore(StoreBase):
                 FROM leases
                 WHERE project_id = %s AND resource_type = %s AND resource_id = %s
                 ON CONFLICT (project_id, resource_type, resource_id)
-                    WHERE status = 'active' DO NOTHING
+                    WHERE status = 'active' AND resource_type <> 'resource' DO NOTHING
                 """,
                 (
                     lease_id, project_id, resource_type, resource_id, holder_id,

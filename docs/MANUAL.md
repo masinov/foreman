@@ -772,8 +772,10 @@ environment, a device, a licence, a GPU, a cluster
 changed only at the server's terminal), at a project, or at a worker's
 machine, and says who decides its use: nobody (recorded only), Foreman
 (`--holders N` at once) or a manager outside (`--manager`). A secret is
-recorded only as a reference (`--secret-ref env:NAME`). Nothing holds a
-resource yet: steps that wait for one come next.
+recorded only as a reference (`--secret-ref env:NAME`). A workflow step
+holds what it names in `needs` while it runs (section 8, [A step's
+resources](#a-steps-resources-needs)); `foreman board` and `foreman task show`
+say what a waiting step waits for and who holds it.
 
 A worker runs agents' steps for the server on its own machine
 (`docs/guide/workers.md`). It keeps its own clones and checkouts: the
@@ -1451,6 +1453,47 @@ There is no automatic second run: the person sees the block first. The
 shipped reviewer prompts tell the reviewer its time limit, the project's
 `test_command`, and not to run the whole suite again when the completion
 evidence shows the tests passing on the branch head.
+
+### A step's resources: `needs`
+
+A step may name the resources it needs (ADR-0051 decision 9;
+`docs/guide/resources.md`):
+
+```toml
+[[steps]]
+id = "test"
+role = "_builtin:run_tests"
+needs = ["staging"]
+```
+
+A name is one the project may use: its own resource, a server's resource it
+uses (`foreman resource use <name> --project P`), or a resource of a worker
+that may serve it. A workflow that names anything else is refused where it is
+loaded for the project: its engine does not start on it, it is not saved as
+the workflow the project runs, and the project cannot change to it. A human
+gate takes no `needs`. The project's `label_needs` setting (section 16) adds
+to a step's needs for a task that carries a label.
+
+Before the step starts, the engine takes every resource it needs together,
+in one fixed order, as leases (a holder: the task and its run; five minutes,
+renewed by the task's heartbeat), and gives them back when the step ends,
+however it ends; an engine that is killed renews nothing, and its holds lapse.
+A resource is taken while its holders, and the steps that asked for it first
+and still wait, are fewer than its number: the steps of every project take
+it in the order they asked. A step that cannot take its resources waits at
+that step, before it is counted: the task keeps its step and its place (no
+other task of the project starts in it), the engine goes on with other work
+it may do and asks again at every pass. The task's Activity says when it
+started to wait and for what (`engine.resource_wait`), and how long it waited
+for each resource when it took them (`engine.resource_waited`).
+
+Where a resource is a worker's, the step runs on that worker only: taking
+the resource picks the worker (the task's own worker first, when it has the
+resource). Only an agent's step (with `steps_run_on = worker`) or the test
+step (with `tests_run_on = worker`) can need a worker's resource; the
+merge and the other built-in steps run on the server. A resource nobody
+decides, or a manager outside decides, is not counted: a step that names a
+project's or the server's such resource takes nothing for it.
 
 ### Capping a step: `max_visits`
 
@@ -2516,6 +2559,7 @@ not name, is refused.
 | `generate_changelog` | `false` | when a sprint is finished, fold the `changes/<task key>.md` files into a section of `CHANGELOG.md` (newest sprint first, above what the file held before) and remove them, in the checkpoint's commit (ADR-0040). Off: the file and `changes/` are left as they are. `foreman changelog <project> [--sprint <id>]` does the same by hand |
 | `generate_copies` | `false` | Foreman writes `docs/STATUS.md` and `docs/sprints/current.md` from its database when a sprint starts and when it finishes (in the checkpoint's commit), and a finished sprint's archive copy `docs/sprints/archive/sprint-<n>-<slug>.md` (ADR-0040); a sprint's finish and the command also write `docs/sprints/backlog.md`. An archive file written by hand is never replaced. No task edits them. `foreman copies <project> [--sprint <id>]` writes them by hand |
 | `labels` | `{}` | the labels a task may carry: `{"<name>": "<one-line meaning>"}`. A name is lowercase words joined by `-` or `_` (`ui`, `needs-docs`). Set by `foreman config <project-id> --set labels='{"ui": "changes what a person sees"}'`; a bad name or an empty or many-line meaning is refused. Not host-level. Removing one edits no task (see Tasks › Labels) |
+| `label_needs` | `{}` | what a task's label adds to a workflow step's `needs` (section 8): `{"<label>": {"<step>": ["<resource>", ...]}}`, such as `{"ui": {"test": ["screen"]}}`: a task labelled `ui` takes the resource `screen` too at its test step. The label must be one the project names, the step one its workflow has, and each resource one it may use: refused when set otherwise. Not host-level |
 | `path_groups` | `{}` | named groups of path patterns, for the routes' facts `changed:<group>` (any changed path is in the group) and `changed_only:<group>` (every changed path is in the listed groups): `{"<name>": ["<pattern>", ...]}`, such as `{"frontend": ["frontend/**"], "docs": ["docs/**", "*.md"]}`. A pattern is gitignore-style and relative to the repository: one with no `/` except a trailing one (`*.md`, `docs/`) matches at any depth; one with a `/` at its start or in its middle is anchored at the root (`docs/*.md`); a trailing `/` matches a directory only (`docs/` is everything under any `docs` directory, not a file named `docs`); `**` crosses directories; a directory matches everything under it. No leading `/` or `~`, no `..`, no `!`, no `./`, `//` or `/./`, and no `[[:class:]]`: a pattern is refused when the setting is saved, not when it is first used. A path in no group counts for none, so it defeats `changed_only:`. Not host-level |
 | `adr_dir` | `docs/adr` | the folder whose decisions are numbered when a task merges (ADR-0040): a branch writes `<adr_dir>/new-<slug>.md`; the merge commit renames it to `ADR-NNNN-<slug>.md` (next free number), sets the number in its title line, rewrites references to it and regenerates the folder's `README.md` index from each ADR's title and status (the hand-written part above the list is kept). A merge that would leave two ADRs with one number is refused, naming the files. Empty, or no such folder: left alone |
 | `merge_push_remote` | `""` | name of the git remote the default branch is pushed to after each merge (for example `origin`). Empty: merges stay on this machine. A push that fails is recorded (`engine.push_failed`) and the merge stands |
@@ -2797,6 +2841,10 @@ Events are the append-only truth of what happened. Families:
   `task_created`, `merge`/`merge_blocked`/`merge_conflict`, `branch_violation`,
   `quota_exhausted` (the backend's usage window ran out; the task is paused
   at its step with `retry_after`),
+  `resource_wait` (a step started to wait for its resources: `needs`,
+  `waits_for`), `resource_waited` (it took them: `waited`, the seconds for
+  each resource), `resource_refused` (a resource it needs is gone; the task
+  blocks),
   `sprint_started`/`sprint_ready` (a directed or supervised sprint is fully resolved and waits for a person)/`sprint_completed` (autonomous projects only), `attention_needed`,
   `crash_recovery`, `event_pruned`/`run_pruned`, `test_run`/`test_output`,
   `command_applied`/`command_rejected` (one per engine command, carrying

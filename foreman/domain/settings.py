@@ -221,6 +221,11 @@ class ProjectSettings:
     # and ``changed_only:`` of a route read them (ADR-0041).
     labels: dict[str, str] = field(default_factory=dict)
     path_groups: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # What a task's label adds to a workflow step's needs (ADR-0051 decision
+    # 9): ``{"<label>": {"<step>": ["<resource>", ...]}}``. A task carrying
+    # the label takes those resources too, at that step. The labels, steps
+    # and resources are checked against the project where its workflow is.
+    label_needs: dict[str, dict[str, tuple[str, ...]]] = field(default_factory=dict)
     # The policy matrix (see foreman/policy.py). Each decision names a
     # project default; "auto" lets the engine decide on its own and records
     # the decision, "human" routes it to a person. `policy_rules` refines the
@@ -319,6 +324,7 @@ class ProjectSettings:
             ),
             labels=_validate_labels(raw.get("labels")),
             path_groups=_validate_path_groups(raw.get("path_groups")),
+            label_needs=_validate_label_needs(raw.get("label_needs")),
             merge_approval=_validate_policy_default(raw, "merge_approval"),
             plan_approval=_validate_policy_default(raw, "plan_approval"),
             triage=_validate_policy_default(raw, "triage"),
@@ -342,6 +348,47 @@ def _validate_labels(value: Any) -> dict[str, str]:
         return parse_labels(value)
     except LabelError as exc:
         raise SettingsError(f"labels: {exc}") from exc
+
+
+def _validate_label_needs(value: Any) -> dict[str, dict[str, tuple[str, ...]]]:
+    """``label_needs``: for a label, the resources it adds at each step, by name."""
+
+    from .resources import ResourceError, clean_resource_name
+
+    if value is None or value == "" or value == {}:
+        return {}
+    if not isinstance(value, dict):
+        raise SettingsError(
+            "label_needs must be an object: a label, then a step, then a list of "
+            'resources\' names, such as {"ui": {"test": ["screen"]}}.'
+        )
+    cleaned: dict[str, dict[str, tuple[str, ...]]] = {}
+    for label, steps in value.items():
+        if not isinstance(label, str) or not label.strip():
+            raise SettingsError(f"label_needs: {label!r} is not a label.")
+        if not isinstance(steps, dict):
+            raise SettingsError(
+                f"label_needs[{label!r}] must be an object mapping a step to a list of resources."
+            )
+        by_step: dict[str, tuple[str, ...]] = {}
+        for step, names in steps.items():
+            if not isinstance(step, str) or not step.strip():
+                raise SettingsError(f"label_needs[{label!r}]: {step!r} is not a step.")
+            if isinstance(names, str):
+                names = [names]
+            if not isinstance(names, (list, tuple)) or not all(isinstance(n, str) for n in names):
+                raise SettingsError(
+                    f"label_needs[{label!r}][{step!r}] must be a list of resources' names."
+                )
+            try:
+                clean = tuple(dict.fromkeys(clean_resource_name(name) for name in names))
+            except ResourceError as exc:
+                raise SettingsError(f"label_needs[{label!r}][{step!r}]: {exc}") from exc
+            if clean:
+                by_step[step.strip()] = clean
+        if by_step:
+            cleaned[label.strip()] = by_step
+    return cleaned
 
 
 def _validate_path_groups(value: Any) -> dict[str, tuple[str, ...]]:

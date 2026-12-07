@@ -1,0 +1,299 @@
+"""What a workflow step needs, and whether a project may use it (ADR-0051 decision 9).
+
+A workflow step names the resources it needs (``needs``, in the workflow's
+TOML), and a project's ``label_needs`` setting adds to that for a task that
+carries a label. The names are a project's: its own resources first, then
+the server's it uses (``foreman resource use``), then those of the workers
+that may serve it. Where a name is a worker's, every worker that has it is
+a choice, and taking it picks the worker that runs the step.
+
+A workflow is checked against a project wherever it is loaded for one: when
+the project's engine starts on it, when it is saved, when the project
+changes its workflow or its labels' needs, and when a resource it names is
+removed from the project's use. A name the project may not use refuses it,
+saying which step and what to do.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+
+from ..domain.models import Project, Task
+from ..domain.resources import DECIDED_BY_FOREMAN, PLACE_PROJECT, PLACE_WORKER, Resource
+from ..domain.settings import ProjectSettings
+from ..store import ForemanStore
+from .workflows import WorkflowDefinition, WorkflowStep
+
+#: The built-in steps that may be sent to a worker (``tests_run_on``).
+_BUILTINS_ON_A_WORKER = frozenset({"_builtin:run_tests"})
+
+
+@dataclass(frozen=True, slots=True)
+class UsableResources:
+    """The resources a project's steps may name, by name."""
+
+    #: The project's own and the server's it uses: one resource a name.
+    single: Mapping[str, Resource]
+    #: The workers' (of the workers that may serve it): each worker's of a name.
+    of_workers: Mapping[str, tuple[Resource, ...]]
+
+    def knows(self, name: str) -> bool:
+        return name in self.single or name in self.of_workers
+
+
+@dataclass(frozen=True, slots=True)
+class StepPlans:
+    """A step's needs as the sets of resources that would do, in the order they are tried.
+
+    Without a worker's resource there is one plan. With one, there is a plan
+    for each worker that has every worker's resource the step names, the
+    task's own worker first.
+    """
+
+    needs: tuple[str, ...]
+    plans: tuple[tuple[str, ...], ...]
+    #: The resource each id is, for what is said of a wait.
+    resources: Mapping[str, Resource]
+    #: Names the project may not use (since its workflow was loaded).
+    unknown: tuple[str, ...] = ()
+
+    @property
+    def holds_anything(self) -> bool:
+        return any(self.plans)
+
+
+def usable_resources(store: ForemanStore, project: Project, settings: ProjectSettings) -> UsableResources:
+    """What the project may name: its own, the server's it uses, its workers'."""
+
+    single: dict[str, Resource] = {}
+    for resource in store.server_resources_of_project(project.id):
+        single[resource.name] = resource
+    for resource in store.list_resources(project_id=project.id):
+        # A project's own is the one its name means.
+        single[resource.name] = resource
+    workers = {
+        worker.id: worker
+        for worker in store.list_workers()
+        if not worker.is_revoked and worker.may_serve(project.id, settings.worker_labels)
+    }
+    of_workers: dict[str, list[Resource]] = {}
+    for resource in store.list_resources(place=PLACE_WORKER):
+        if resource.worker_id in workers and resource.name not in single:
+            of_workers.setdefault(resource.name, []).append(resource)
+    return UsableResources(
+        single=single,
+        of_workers={name: tuple(found) for name, found in of_workers.items()},
+    )
+
+
+def step_needs(step: WorkflowStep, labels: Iterable[str], settings: ProjectSettings) -> tuple[str, ...]:
+    """The resources a task's step needs: the step's own, then what its labels add."""
+
+    names = list(step.needs)
+    for label in labels:
+        for name in settings.label_needs.get(label, {}).get(step.id, ()):
+            if name not in names:
+                names.append(name)
+    return tuple(names)
+
+
+def task_step_needs(
+    step: WorkflowStep, task: Task, settings: ProjectSettings
+) -> tuple[str, ...]:
+    return step_needs(step, task.labels or [], settings)
+
+
+def _where(project: Project) -> str:
+    return (
+        f"neither project {project.id}'s own resource, nor a server's resource it uses "
+        f"(`foreman resource use <name> --project {project.id}`), nor a resource of a "
+        "worker that may serve it"
+    )
+
+
+def _step_errors(
+    project: Project,
+    settings: ProjectSettings,
+    step: WorkflowStep,
+    names: Sequence[str],
+    usable: UsableResources,
+    *,
+    said: str,
+) -> list[str]:
+    errors: list[str] = []
+    worker_names: list[str] = []
+    for name in names:
+        if name in usable.single:
+            continue
+        if name in usable.of_workers:
+            worker_names.append(name)
+            continue
+        errors.append(f"{said} needs {name!r}, which is {_where(project)}.")
+    if not worker_names:
+        return errors
+    listed = ", ".join(repr(name) for name in worker_names)
+    if step.role.startswith("_builtin:"):
+        if step.role not in _BUILTINS_ON_A_WORKER:
+            return errors + [
+                f"{said} needs {listed}, a worker's; step {step.id!r} runs on the server "
+                f"({step.role}), so no worker can run it."
+            ]
+        if settings.tests_run_on != "worker":
+            return errors + [
+                f"{said} needs {listed}, a worker's, but the project's tests run on the "
+                "server (tests_run_on); set tests_run_on=worker or name another resource."
+            ]
+    elif settings.steps_run_on != "worker":
+        return errors + [
+            f"{said} needs {listed}, a worker's, but the project's steps run on the "
+            "server (steps_run_on); set steps_run_on=worker or name another resource."
+        ]
+    if not _workers_with_all(usable, worker_names):
+        errors.append(f"{said} needs {listed}: no one worker that may serve the project has all of them.")
+    return errors
+
+
+def _workers_with_all(usable: UsableResources, worker_names: Sequence[str]) -> list[str]:
+    """The workers that have every one of ``worker_names``, by id, in name order of their resources."""
+
+    candidates: list[str] | None = None
+    for name in worker_names:
+        having = [resource.worker_id or "" for resource in usable.of_workers.get(name, ())]
+        candidates = having if candidates is None else [w for w in candidates if w in having]
+    return candidates or []
+
+
+def workflow_need_errors(
+    store: ForemanStore,
+    project: Project,
+    workflow: WorkflowDefinition,
+    settings: ProjectSettings,
+    *,
+    usable: UsableResources | None = None,
+) -> list[str]:
+    """What the workflow's steps, and the project's ``label_needs``, name that the project may not use."""
+
+    asked = any(step.needs for step in workflow.steps) or bool(settings.label_needs)
+    if not asked:
+        return []
+    usable = usable or usable_resources(store, project, settings)
+    errors: list[str] = []
+    for step in workflow.steps:
+        if step.needs:
+            errors.extend(
+                _step_errors(project, settings, step, step.needs, usable, said=f"Step {step.id!r}")
+            )
+    for label, by_step in settings.label_needs.items():
+        if label not in settings.labels:
+            errors.append(
+                f"label_needs names the label {label!r}, which project {project.id} does not "
+                "name (its labels setting)."
+            )
+            continue
+        for step_id, names in by_step.items():
+            step = workflow.get_step(step_id)
+            said = f"Step {step_id!r}, for a task labelled {label!r},"
+            if step is None:
+                errors.append(
+                    f"label_needs[{label!r}] names step {step_id!r}, which workflow "
+                    f"{workflow.id!r} does not have."
+                )
+                continue
+            if step.role == "_builtin:human_gate":
+                errors.append(f"{said} is a human gate: it holds nothing, so it takes no needs.")
+                continue
+            combined = list(step.needs) + [name for name in names if name not in step.needs]
+            # The step's own names were checked above: say only what the label adds.
+            errors.extend(
+                error
+                for error in _step_errors(project, settings, step, combined, usable, said=said)
+                if any(repr(name) in error for name in names)
+            )
+    return errors
+
+
+def projects_needing(
+    store: ForemanStore,
+    resource: Resource,
+    workflow_of: Callable[[Project], WorkflowDefinition | None],
+) -> list[str]:
+    """The projects whose workflow or label needs name ``resource`` (to refuse its removal)."""
+
+    found: list[str] = []
+    for project in store.list_projects():
+        if resource.place == PLACE_PROJECT and resource.project_id != project.id:
+            continue
+        try:
+            workflow = workflow_of(project)
+        except Exception:  # noqa: BLE001 - a project that does not load is refused where it loads
+            continue
+        if workflow is None:
+            continue
+        try:
+            settings = ProjectSettings.from_raw(project.settings or {})
+        except ValueError:
+            continue
+        named = {name for step in workflow.steps for name in step.needs}
+        for by_step in settings.label_needs.values():
+            for names in by_step.values():
+                named.update(names)
+        if resource.name in named:
+            found.append(project.id)
+    return found
+
+
+def plans_for_step(
+    store: ForemanStore,
+    project: Project,
+    task: Task,
+    step: WorkflowStep,
+    settings: ProjectSettings,
+) -> StepPlans:
+    """The sets of resources that would do for a task's step, in the order to try them.
+
+    Only what is held is in a plan: the resources Foreman counts, and a
+    worker's (whose lease says which worker runs the step). The project's or
+    the server's that nobody, or a manager outside, decides are only
+    recorded: a step uses them without a hold.
+    """
+
+    names = task_step_needs(step, task, settings)
+    if not names:
+        return StepPlans(needs=(), plans=((),), resources={})
+    usable = usable_resources(store, project, settings)
+    resources: dict[str, Resource] = {}
+    base: list[str] = []
+    worker_names: list[str] = []
+    unknown: list[str] = []
+    for name in names:
+        single = usable.single.get(name)
+        if single is not None:
+            if single.decided_by == DECIDED_BY_FOREMAN:
+                base.append(single.id)
+                resources[single.id] = single
+        elif name in usable.of_workers:
+            worker_names.append(name)
+        else:
+            unknown.append(name)
+    if not worker_names:
+        return StepPlans(
+            needs=names, plans=(tuple(sorted(base)),), resources=resources, unknown=tuple(unknown)
+        )
+    workers = _workers_with_all(usable, worker_names)
+    own_worker = store.last_worker_of_task(task.id)
+    if own_worker in workers:
+        workers = [own_worker, *[w for w in workers if w != own_worker]]
+    plans: list[tuple[str, ...]] = []
+    for worker_id in workers:
+        plan = list(base)
+        for name in worker_names:
+            resource = next(r for r in usable.of_workers[name] if r.worker_id == worker_id)
+            plan.append(resource.id)
+            resources[resource.id] = resource
+        plans.append(tuple(sorted(plan)))
+    if not plans:
+        unknown.extend(worker_names)
+        plans.append(tuple(sorted(base)))
+    return StepPlans(needs=names, plans=tuple(plans), resources=resources, unknown=tuple(unknown))
+

@@ -53,6 +53,7 @@ from ..prompts import PromptBuilder
 from ..results import AgentExecutionResult
 from ..signals import SignalHandler
 from ..step_failures import step_cap_reason
+from ..step_resources import RESOURCE_REFUSED_EVENT, StepResources, StepResourcesError
 from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
 from ...domain.frozen import FROZEN_ACCEPTED_BY_STEP_EVENT
@@ -107,6 +108,9 @@ class WorkflowRunnerBase:
         #: step, resumable there, while steps of other backends and built-in
         #: steps (tests, merge, done) still run (ADR-0051). None runs every step.
         self.backend_available: Callable[[str], bool] | None = None
+        #: Takes a step's resources before it starts and gives them back
+        #: when it ends (ADR-0051 decision 9).
+        self.step_resources = StepResources(store, leases=leases, records=records)
 
     def pause_for_quota(
         self,
@@ -332,6 +336,29 @@ class WorkflowRunnerBase:
         step: str,
         carried_output: str | None,
     ) -> Task:
+        """Run a task's steps (``_run_steps``), giving back its step's resources however it stops.
+
+        A step gives back its resources as soon as it ends; this is for the
+        ways a step's work stops before that (a limit, a Stop, a shutdown,
+        an error). A killed engine gives back nothing: its holds lapse.
+        """
+
+        try:
+            return self._run_steps(
+                project, workflow, task, step=step, carried_output=carried_output
+            )
+        finally:
+            self.step_resources.give_back(task.id)
+
+    def _run_steps(
+        self,
+        project: Project,
+        workflow: WorkflowDefinition,
+        task: Task,
+        *,
+        step: str,
+        carried_output: str | None,
+    ) -> Task:
         """Run a task through its workflow from ``step`` until it stops.
 
         One pass of the loop is one step: check the task is still the
@@ -508,6 +535,25 @@ class WorkflowRunnerBase:
                 )
                 break
 
+            # The step's resources, all of them or none, before it is
+            # counted (ADR-0051 decision 9). A step that cannot take them
+            # waits at this step, keeping its place, and the engine goes on.
+            try:
+                hold = self.step_resources.take(project, current_task, step_def)
+            except StepResourcesError as exc:
+                self._block_at_step(
+                    current_task,
+                    current_step,
+                    detail=str(exc),
+                    event_type=RESOURCE_REFUSED_EVENT,
+                    payload={"step": current_step, "reason": str(exc)},
+                )
+                break
+            if not hold.ready:
+                return self._park_for_resources(
+                    project, current_task, step=current_step, carried_output=carried_output
+                )
+
             visit_count = prior_visits + 1
             current_task.step_visit_counts[current_step] = visit_count
             self.tasks.save(current_task)
@@ -604,6 +650,8 @@ class WorkflowRunnerBase:
                     session_ids=session_ids,
                 )
             run, outcome, detail = executed
+            # The step has ended: what it held is another's to take now.
+            self.step_resources.give_back(current_task.id)
 
             self._record_step_completed(
                 run, project, current_task, step_def, current_step, outcome, settings
@@ -901,6 +949,29 @@ class WorkflowRunnerBase:
         As a quota pause leaves it: ``in_progress`` at ``step`` with its
         carried output, no visit counted, its lease released, so the first
         pass after the reset (or after `foreman engine retry`) resumes it.
+        """
+
+        task.status = "in_progress"
+        task.workflow_current_step = step
+        task.workflow_carried_output = carried_output
+        self.tasks.save(task)
+        self.leases.release(task, project)
+        return self.store.get_task(task.id) or task
+
+    def _park_for_resources(
+        self,
+        project: Project,
+        task: Task,
+        *,
+        step: str,
+        carried_output: str | None,
+    ) -> Task:
+        """Leave a task waiting at ``step`` for its resources, resumable there.
+
+        As a spent usage window leaves it: ``in_progress`` at ``step`` with
+        its carried output, no visit counted, its lease let go. Its open wait
+        keeps its place: no other task starts in it, and the task choice
+        takes it again when its resources can be taken (``still_waits``).
         """
 
         task.status = "in_progress"

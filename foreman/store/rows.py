@@ -304,7 +304,18 @@ def _row_to_lease(row: Row) -> Lease:
         heartbeat_at=row["heartbeat_at"],
         expires_at=row["expires_at"],
         released_at=row["released_at"],
+        task_id=_optional(row, "task_id"),
+        run_id=_optional(row, "run_id"),
     )
+
+
+def _optional(row: Row, key: str) -> Any:
+    """A column a row read before its migration may not have."""
+
+    try:
+        return row[key]
+    except (KeyError, IndexError):
+        return None
 
 
 def _row_to_engine_command(row: Row) -> EngineCommand:

@@ -25,6 +25,7 @@ from ..domain.errors import ForemanError
 from ..domain.models import utc_now_text
 from ..domain.settings import ProjectSettings, SettingsError
 from ..store import ForemanStore
+from .needs import workflow_need_errors
 from .roles import RoleDefinition, RoleLoadError, branch_role_ids, write_scopes_of, ladder_room_of, load_role_text, load_roles
 from .workflows import (
     WorkflowDefinition,
@@ -316,10 +317,14 @@ def _check_projects_using(
             labels=named.labels, path_groups=named.path_groups
         ):
             problems.append(f"Project {project.id}: {error}")
+        # Its steps' needs name only resources the project may use (ADR-0051 decision 9).
+        for error in workflow_need_errors(store, project, workflow, named):
+            problems.append(f"Project {project.id}: {error}")
     if problems:
         raise DefinitionError(
             f"Workflow {workflow.id!r} cannot be saved: projects use it whose settings "
-            f"do not name what its routes do. {' '.join(problems)}"
+            f"do not name what its routes do, or that may not use what its steps need. "
+            f"{' '.join(problems)}"
         )
 
 

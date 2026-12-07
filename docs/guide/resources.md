@@ -9,10 +9,11 @@ cluster's queue, an API with a rate limit, a deployment target
 registry of them.
 
 **What works today, and what does not.** Resources are recorded, listed with
-their number and who holds them, and removed (FOR-248). Nothing takes a
-resource yet: no step waits for one and the holders are always none. A
-workflow step that declares what it needs, and the engine holding it for
-the step, is the next task (R2); an agent holding one for a command is R3.
+their number and who holds them, and removed (FOR-248). A workflow step
+declares what it needs, and the engine holds it for the step (FOR-249,
+below). Not yet: an agent holding one for a single command (R3), the merge,
+a backend's steps and a worker's one step as resources (R4), the waits on
+the dashboard (R5), and a job submitted to a manager outside (R6).
 
 ## What a resource says
 
@@ -94,9 +95,77 @@ The API and the CLI read the same service (`foreman/services/resources.py`):
   another project's task is shown without naming it.
 - `GET /api/v1/projects/{project}/resources/{name}`: one of them.
 
+## A step that needs resources
+
+A workflow step names what it needs:
+
+```toml
+[[steps]]
+id = "test"
+role = "_builtin:run_tests"
+needs = ["staging"]
+```
+
+and a task's label can add to it, in the project's settings:
+
+```bash
+foreman config alpha --set label_needs='{"ui": {"test": ["screen"]}}'
+```
+
+- **Checked when loaded.** Each name must be one the project may use: its
+  own resource, a server's resource it uses, or a resource of a worker that
+  may serve it. Otherwise the project's engine does not start on the
+  workflow, the workflow is not saved as the one the project runs, the
+  project cannot change to it, and a `label_needs` naming it is refused. A
+  resource that a project's steps need cannot be removed, nor its use
+  stopped, until the needs change.
+- **Taken together, given back at the end.** Before the step starts (before
+  its visit is counted) the engine takes every resource of the step at once,
+  in one fixed order (by the resource's id), or none. Each is a lease: a
+  holder (the task, and its run once the step has one), a time limit of five
+  minutes, renewed by the task's heartbeat. The step gives them back when it
+  ends, however it ends: done, failed, blocked by a limit, stopped, or its
+  engine shut down. A killed engine renews nothing, and its holds lapse.
+- **In turn.** A resource of N holders is taken while its holders, and the
+  steps that asked for it before and still wait, are fewer than N. So the
+  steps of every project that wait for one resource take it in the order
+  they asked. A wait whose engine stopped asking for a minute lapses, and
+  the steps behind it go on.
+- **Waiting.** A step that cannot take its resources waits at that step,
+  uncounted: its task keeps its step and its place (no other task of the
+  project starts in it), and the engine goes on with other work it may do,
+  asking again at every pass (a resident engine passes at least every five
+  seconds while it waits). `foreman board` says
+  `waits_for_resources=staging (held by FOR-40)`, and `foreman task show`
+  says the step, since when, and for what; a task of another project is
+  said without naming it. The engine's pass ends `waiting` and says the
+  same.
+- **Recorded.** The task's Activity has `engine.resource_wait` when its step
+  starts to wait (what for, and who holds it), and `engine.resource_waited`
+  when it takes them: the seconds it waited for each resource, counted while
+  that resource was the one it could not take.
+- **A worker's resource picks the worker.** Where a name is a worker's, every
+  worker that may serve the project and has it (all of the step's worker
+  resources) is a choice, the task's own worker first; the step is sent only
+  to the worker whose resource it took. Only an agent's step (with
+  `steps_run_on = worker`) or the test step (with `tests_run_on = worker`)
+  can need one: the merge and the other built-in steps run on the server.
+- **Not counted.** A resource nobody decides, or a manager outside decides,
+  is not held: a step that names one takes nothing for it (a worker's such
+  resource still picks the worker).
+- **Blocked, not waiting forever.** A step whose resource is removed, or no
+  longer used by the project, after its workflow was loaded blocks the task
+  with the reason (`engine.resource_refused`); name it again or change the
+  needs, then unblock the task.
+
 ## Where it is kept
 
-The tables `resources` and `project_resources` (schema version 60). A hold
-is a lease in `leases`, with `resource_type = 'resource'` and the resource's
-id, as the engine lock and the task leases are: active and not expired is a
-holder. An agent's session login reads the registry and never changes it.
+The tables `resources` and `project_resources` (schema version 60), and
+`resource_waits` (schema version 61): one open wait a task, with when it
+asked, when its engine last asked again, what blocked it and the seconds it
+waited for each resource. A hold is a lease in `leases`, with
+`resource_type = 'resource'`, the resource's id, and the task and run that
+hold it (`task_id`, `run_id`), as the engine lock and the task leases are:
+active and not expired is a holder. A resource of N holders may have N
+active leases (the one-active-lease index leaves this kind out). An agent's
+session login reads the registry and never changes it.

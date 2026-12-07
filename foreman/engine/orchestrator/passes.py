@@ -99,6 +99,24 @@ class ProjectPass(OrchestratorBase):
 
         return waits
 
+    def _waits_for_resources(
+        self, project: Project, workflow: WorkflowDefinition, said: dict[str, str]
+    ) -> Callable[[Task], bool]:
+        """The selector's test of a task part-way: does its step still wait for resources?
+
+        What each one waits for is put in ``said``, by the task's key, for
+        the pass to say.
+        """
+
+        def waits(task: Task) -> bool:
+            reason = self.runner.step_resources.still_waits(project, task, workflow)
+            if reason is None:
+                return False
+            said[task.task_key or task.id] = reason
+            return True
+
+        return waits
+
     def _poll_commands(self, task_id: str) -> None:
         """Give a user's Stop, and the resident engine, a chance to interrupt this task.
 
@@ -206,6 +224,8 @@ class ProjectPass(OrchestratorBase):
         detail = ""
         #: The backends whose spent usage window a task waits for.
         spent_backends: set[str] = set()
+        #: What each task that waits for its step's resources waits for.
+        resource_waits: dict[str, str] = {}
         while True:
             if (
                 executed_task_ids
@@ -222,9 +242,11 @@ class ProjectPass(OrchestratorBase):
                 stop_reason = "waiting_for_decision"
                 detail = f"{waiting.task_key or waiting.id} waits for a decision."
                 break
+            resource_waits.clear()
             task = self.selector.select_next_task(
                 project,
                 waits_for_backend=self._waits_for_backend(workflow, spent_backends),
+                waits_for_resources=self._waits_for_resources(project, workflow, resource_waits),
             )
             if task is not None:
                 try:
@@ -273,6 +295,9 @@ class ProjectPass(OrchestratorBase):
                         )
                 else:
                     stop_reason = "idle"
+                if resource_waits and stop_reason in {"waiting", "blocked"}:
+                    said = "; ".join(f"{key} waits for {why}" for key, why in resource_waits.items())
+                    detail = f"{detail} {said}.".strip() if detail else f"{said}."
             break
 
         return ProjectRunResult(

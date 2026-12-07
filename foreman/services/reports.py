@@ -21,6 +21,7 @@ from .errors import InvalidRequestError, NotFoundError
 from .findings import findings_of_tasks
 from .sprints import SprintService
 from .views import dependencies_of, task_filed_from
+from .resources import resource_waits
 
 
 def _names(ref: DocumentRef, wanted: DocumentRef) -> bool:
@@ -309,6 +310,10 @@ class ReportService(Service):
                 "step_visit_counts": dict(task.step_visit_counts),
                 # What it waits for: a todo task starts only once each is done.
                 "dependencies": dependencies_of(self.store, task),
+                # The resources its step waits for, and who holds them (ADR-0051).
+                "waits_for_resources": resource_waits(
+                    self.store, project_id=task.project_id
+                ).get(task.id),
             },
             "filed_from": task_filed_from(
                 self.store, self.store.list_events(task_id=task.id)

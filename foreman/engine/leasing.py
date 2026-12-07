@@ -14,8 +14,12 @@ task, and the developer agent ran again, without bound. ``TaskLeaseHeartbeat``
 mirrors the project engine lock (``foreman/engine/lock.py``): a daemon thread
 with its own database connection renews on a timer.
 
+A step that needs resources holds them as leases too (ADR-0051 decision 9),
+one token for all of a step's: the task's heartbeat renews them with the
+task's lease, and ``give_back_resources`` returns them when the step ends.
+
 The lease rules (token, expiry) are ``foreman.domain.leases``; their rows are
-``foreman.store.leases``.
+``foreman.store.leases`` and, for resources, ``foreman.store.resources``.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from collections.abc import Callable
 
 from ..domain.leases import generate_lease_token
 from ..domain.models import Project, Task
+from ..domain.resources import RESOURCE_LEASE_SECONDS
 from ..store import ForemanStore
 from .errors import LeaseLostError
 from ..history.logs import log_event
@@ -65,6 +70,9 @@ class TaskLeaseHeartbeat:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.lost = False
+        #: The token of the resources the task's step holds now, renewed with
+        #: the task's lease; None while it holds none.
+        self.resource_token: str | None = None
 
     def start(self) -> None:
         if self.interval_seconds <= 0 or self._thread is not None:
@@ -119,12 +127,46 @@ class TaskLeaseHeartbeat:
                     self.lost = True
                     return
                 failures = 0
+                self._renew_resources(store)
         finally:
             if store is not None:
                 try:
                     store.close()
                 except Exception:  # noqa: BLE001 - shutdown must not raise
                     pass
+
+    def _renew_resources(self, store: ForemanStore) -> None:
+        """Renew the resources the step holds, with the task's lease."""
+
+        token = self.resource_token
+        if token is None:
+            return
+        try:
+            renewed = store.renew_resource_leases(
+                task_id=self.task_id,
+                holder_id=self.holder_id,
+                lease_token=token,
+                duration_seconds=RESOURCE_LEASE_SECONDS,
+            )
+        except Exception as exc:  # noqa: BLE001 - the next beat tries again
+            log_event(
+                self._logger,
+                "task_lease.resource_renew_failed",
+                level=logging.WARNING,
+                project_id=self.project_id,
+                task_id=self.task_id,
+                reason=str(exc),
+            )
+            return
+        if renewed == 0 and self.resource_token == token:
+            log_event(
+                self._logger,
+                "task_lease.resource_hold_lapsed",
+                level=logging.WARNING,
+                project_id=self.project_id,
+                task_id=self.task_id,
+                reason="The step's hold of its resources lapsed before it ended.",
+            )
 
 
 #: How often a held task lease is renewed in the background.
@@ -148,6 +190,43 @@ class TaskLeases:
         #: The fencing number of each lease held, which every task write carries.
         self.fencing: dict[str, int] = {}
         self.heartbeats: dict[str, TaskLeaseHeartbeat] = {}
+        #: The token of the resources each task's step holds now.
+        self.resource_tokens: dict[str, str] = {}
+
+    def hold_resources(self, task_id: str, token: str) -> None:
+        """Remember the resources a task's step took, for its heartbeat to renew."""
+
+        self.resource_tokens[task_id] = token
+        heartbeat = self.heartbeats.get(task_id)
+        if heartbeat is not None:
+            heartbeat.resource_token = token
+
+    def give_back_resources(self, task_id: str) -> int:
+        """Give back the resources a task's step holds; the number given back.
+
+        Safe to call when it holds none. A store that refuses (the database
+        is gone) leaves them to lapse, as a killed engine's do.
+        """
+
+        token = self.resource_tokens.pop(task_id, None)
+        heartbeat = self.heartbeats.get(task_id)
+        if heartbeat is not None:
+            heartbeat.resource_token = None
+        if token is None:
+            return 0
+        try:
+            return self.store.release_resource_leases(
+                task_id=task_id, holder_id=self.holder_id, lease_token=token
+            )
+        except Exception as exc:  # noqa: BLE001 - called where the step's own error must stand
+            log_event(
+                logging.getLogger("foreman.task_lease"),
+                "task_lease.resource_release_failed",
+                level=logging.WARNING,
+                task_id=task_id,
+                reason=f"{exc}; the step's resources are given back when their lease lapses.",
+            )
+            return 0
 
     def holds(self, task_id: str) -> bool:
         """Whether this engine holds a lease token for the task."""
@@ -207,6 +286,7 @@ class TaskLeases:
             lease_token=token,
             interval_seconds=self.heartbeat_seconds,
         )
+        heartbeat.resource_token = self.resource_tokens.get(task.id)
         heartbeat.start()
         self.heartbeats[task.id] = heartbeat
 
