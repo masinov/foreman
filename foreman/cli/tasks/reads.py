@@ -120,6 +120,12 @@ def handle_task_show(args: argparse.Namespace) -> int:
         lines.append(f"Assigned role: {task['assigned_role']}")
     if task["workflow_current_step"]:
         lines.append(f"Current step: {task['workflow_current_step']}")
+    resource_wait = task.get("waits_for_resources")
+    if resource_wait:
+        lines.append(
+            f"Waits for resources (step {resource_wait['step']}, since "
+            f"{resource_wait['asked_at']}): {resource_wait['words']}"
+        )
     if task["executor_overrides"]:
         lines.append(
             f"Executor overrides: {json.dumps(task['executor_overrides'], sort_keys=True)}"

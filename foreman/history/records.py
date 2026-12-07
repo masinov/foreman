@@ -78,6 +78,8 @@ class RunRecords:
             created_at=now,
         )
         self.store.save_run(run)
+        # The resources the step holds name its run (ADR-0051 decision 9).
+        self.store.note_run_on_resource_leases(task.id, run.id)
         return run
 
     def create_system_run(

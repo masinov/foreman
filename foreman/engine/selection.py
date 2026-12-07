@@ -293,6 +293,7 @@ class TaskSelector:
         project: Project,
         *,
         waits_for_backend: Callable[[Task], bool] | None = None,
+        waits_for_resources: Callable[[Task], bool] | None = None,
     ) -> Task | None:
         """Return the next runnable task for one project.
 
@@ -306,6 +307,10 @@ class TaskSelector:
         started: its workflow's first step) needs a backend whose usage
         window is spent. Such a task is passed over, part-way or not, and the
         others go on (ADR-0051).
+
+        ``waits_for_resources`` says whether a task part-way still waits for
+        the resources of its step (ADR-0051 decision 9). Such a task keeps
+        its place: it is passed over, and no task starts in its place.
         """
 
         selection_mode = resolve_project_settings(project).task_selection_mode
@@ -335,6 +340,14 @@ class TaskSelector:
             and task.id not in held
             and not (waits_for_backend is not None and waits_for_backend(task))
         ]
+        # One whose step waits for its resources keeps its place, and is
+        # taken again when it may take them, in its turn.
+        waiting_for_resources = [
+            task
+            for task in part_way
+            if waits_for_resources is not None and waits_for_resources(task)
+        ]
+        part_way = [task for task in part_way if task not in waiting_for_resources]
         if part_way:
             task = choose_tasks(part_way, places=1).start[0]
             # For resumption, try to acquire the lease. If the old holder is
@@ -350,7 +363,7 @@ class TaskSelector:
             if task.status == "in_progress"
             and not task.workflow_current_step
             and task.id not in held
-        ]
+        ] + waiting_for_resources
         places = max(0, 1 - len(under_way))
         if not places:
             return None

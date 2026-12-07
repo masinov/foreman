@@ -822,4 +822,40 @@ CREATE INDEX idx_project_resources_resource ON project_resources (resource_id);
 CREATE INDEX idx_leases_resource ON leases (resource_type, resource_id) WHERE status = 'active';
 """,
     ),
+    (
+        61,
+        "a workflow step's resources are held for it: a resource's lease names the task and run "
+        "that hold it, a resource has as many active leases as its holders (the one-active-lease "
+        "rule stays for every other kind), and a step that waits for resources is recorded "
+        "(ADR-0051 decision 9)",
+        """
+ALTER TABLE leases ADD COLUMN task_id TEXT;
+ALTER TABLE leases ADD COLUMN run_id TEXT;
+DROP INDEX idx_leases_active_resource_unique;
+CREATE UNIQUE INDEX idx_leases_active_resource_unique
+    ON leases(project_id, resource_type, resource_id)
+    WHERE status = 'active' AND resource_type <> 'resource';
+CREATE INDEX idx_leases_task_resources ON leases (task_id)
+    WHERE status = 'active' AND resource_type = 'resource';
+
+CREATE TABLE resource_waits (
+    id            TEXT PRIMARY KEY,
+    project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    task_id       TEXT NOT NULL,
+    step          TEXT NOT NULL,
+    holder_id     TEXT NOT NULL,
+    needs         TEXT[] NOT NULL,
+    resource_ids  TEXT[] NOT NULL,
+    blocking_ids  TEXT[] NOT NULL DEFAULT '{}',
+    waited        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    asked_at      TIMESTAMPTZ NOT NULL,
+    seen_at       TIMESTAMPTZ NOT NULL,
+    ended_at      TIMESTAMPTZ,
+    outcome       TEXT CHECK (outcome IS NULL OR outcome IN ('taken', 'left'))
+);
+CREATE UNIQUE INDEX idx_resource_waits_open_task ON resource_waits (task_id) WHERE ended_at IS NULL;
+CREATE INDEX idx_resource_waits_open ON resource_waits (asked_at, id) WHERE ended_at IS NULL;
+CREATE INDEX idx_resource_waits_project ON resource_waits (project_id, task_id);
+""",
+    ),
 ]

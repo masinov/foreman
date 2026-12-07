@@ -11,6 +11,7 @@ from typing import Any
 from .roles import WriteScope, scopes_may_overlap, write_scope_text
 from .routes import CHANGE_FACTS, FROZEN_TOUCHED, VISITS, FactError, parse_fact, project_route_errors
 from ..domain.errors import ForemanError
+from ..domain.resources import ResourceError, clean_resource_name
 from ..data import WORKFLOWS_DIR
 
 
@@ -53,6 +54,11 @@ class WorkflowStep:
     #: The step freezes the files its own commits changed when it completes
     #: without an error (ADR-0041 section 3).
     freeze: bool = False
+    #: The resources the step needs, by name (ADR-0051 decision 9): the
+    #: engine takes all of them before the step starts and gives them back
+    #: when it ends. Checked against what a project may use where the
+    #: workflow is loaded for one (``foreman.definitions.needs``).
+    needs: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)
@@ -729,6 +735,31 @@ def _optional_freeze(step_data: Mapping[str, Any], workflow_path: Path) -> bool:
     return value
 
 
+def _optional_needs(step_data: Mapping[str, Any], workflow_path: Path) -> tuple[str, ...]:
+    """A step's ``needs``: a list of resources' names, each once."""
+
+    value = step_data.get("needs")
+    if value is None:
+        return ()
+    where = f"{workflow_path}: step {step_data.get('id')!r}"
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise WorkflowLoadError(f"{where}: needs is a list of resources' names, got {value!r}.")
+    if step_data.get("role") == "_builtin:human_gate":
+        raise WorkflowLoadError(
+            f"{where}: a human gate waits for a person and holds nothing; it takes no needs."
+        )
+    names: list[str] = []
+    for item in value:
+        try:
+            name = clean_resource_name(item)
+        except ResourceError as exc:
+            raise WorkflowLoadError(f"{where}: needs: {exc}") from exc
+        if name in names:
+            raise WorkflowLoadError(f"{where}: needs names {name!r} twice.")
+        names.append(name)
+    return tuple(names)
+
+
 def default_workflows_dir() -> Path:
     """Return the shipped workflows directory."""
 
@@ -821,6 +852,7 @@ def parse_workflow(
             policy=_optional_policy(step_data, workflow_path),
             max_visits=_optional_max_visits(step_data, workflow_path),
             freeze=_optional_freeze(step_data, workflow_path),
+            needs=_optional_needs(step_data, workflow_path),
         )
         for step_data in steps_data
     )

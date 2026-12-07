@@ -278,6 +278,9 @@ def handle_board(args: argparse.Namespace) -> int:
             if task.get("waits_for"):
                 # The unfinished tasks it waits for: it does not start before them.
                 details.append(f"waits_for={','.join(task['waits_for'])}")
+            if task.get("waits_for_resources"):
+                # Its step waits for resources: what, and who holds them.
+                details.append(f"waits_for_resources={task['waits_for_resources']['words']}")
             if task["blocked_kind"] is not None:
                 details.append(f"blocked_kind={task['blocked_kind']}")
             if task["blocked_reason"]:

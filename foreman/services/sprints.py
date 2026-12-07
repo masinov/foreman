@@ -21,6 +21,7 @@ from ..store.overview import SPRINT_LIST_ORDERS, SPRINT_LIST_STATUSES
 from .base import Service
 from .errors import InvalidRequestError, NotFoundError
 from .task_finish import task_finish
+from .resources import resource_waits
 from .views import HoldReader, serialize_level_block, task_source, waits_for
 from .work_status import sprint_work_status
 
@@ -257,6 +258,8 @@ class SprintService(Service):
             if sprint
             else set()
         )
+        # What a task whose step waits for its resources waits for (ADR-0051 decision 9).
+        waiting = resource_waits(self.store, project_id=sprint.project_id) if sprint else {}
         result = []
         for task in self.store.list_tasks(sprint_id=sprint_id):
             metrics = task_totals.get(task.id, {})
@@ -279,6 +282,8 @@ class SprintService(Service):
                     "step_running": task.id in running,
                     # The unfinished tasks it waits for, by key ("Waiting · FOR-65").
                     "waits_for": waits_for(self.store, task),
+                    # The resources its step waits for, and who holds them.
+                    "waits_for_resources": waiting.get(task.id),
                     "acceptance_criteria": task.acceptance_criteria,
                     "workflow_current_step": task.workflow_current_step,
                     "step_visit_counts": dict(task.step_visit_counts),

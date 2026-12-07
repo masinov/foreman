@@ -221,8 +221,38 @@ def remove_resource(
             f"{cleaned} is held now ({len(held)} holder{'s' if len(held) != 1 else ''}): "
             "remove it once it is given back."
         )
+    if resource.place != PLACE_WORKER:
+        # A worker's may be another worker's too; what is left is checked
+        # where the workflow is loaded.
+        _refuse_while_needed(store, resource, to="remove it")
     store.delete_resource(resource.id)
     return resource
+
+
+def _refuse_while_needed(
+    store: ForemanStore, resource: Resource, *, to: str, project_id: str | None = None
+) -> None:
+    """Refuse a change that leaves a project whose steps need ``resource`` without it."""
+
+    from ..definitions.layers import project_definitions
+    from ..definitions.needs import projects_needing
+
+    def workflow_of(project):  # noqa: ANN001, ANN202 - a Project
+        return project_definitions(store, project.id).workflows.get(project.workflow_id)
+
+    needing = [
+        found
+        for found in projects_needing(store, resource, workflow_of)
+        if project_id is None or found == project_id
+    ]
+    if resource.place == PLACE_SERVER and project_id is None:
+        using = set(store.projects_naming([resource.id]).get(resource.id, []))
+        needing = [found for found in needing if found in using]
+    if needing:
+        raise MutationError(
+            f"The steps of {', '.join(needing)} need {resource.name} (their workflow's needs "
+            f"or label_needs): change those first, then {to}."
+        )
 
 
 def use_server_resource(
@@ -256,6 +286,9 @@ def use_server_resource(
             place.project_id or project_id, resource.id, added_by=actor, at=instant_text(now())
         )
     else:
+        _refuse_while_needed(
+            store, resource, to="stop using it", project_id=place.project_id or project_id
+        )
         changed = store.unname_server_resource(place.project_id or project_id, resource.id)
     return resource, changed
 

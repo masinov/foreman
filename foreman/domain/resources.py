@@ -15,8 +15,10 @@ one registry, and says two things besides its name:
 A recorded resource may say where it is (an address, a bucket's name) and
 where its secret is kept, as a reference such as ``env:STAGING_TOKEN``;
 never the secret itself. A hold of a resource is a lease (``leases``, with
-``resource_type = "resource"`` and the resource's id); this registry only
-lists those holders, and nothing takes one yet (the build order's R2 and R3).
+``resource_type = "resource"``, the resource's id, and the task and run that
+hold it). A workflow step takes the resources it needs before it starts and
+gives them back when it ends (``foreman.engine.step_resources``); a step that
+cannot take them waits, recorded as a ``ResourceWait``.
 """
 
 from __future__ import annotations
@@ -44,6 +46,14 @@ RESOURCE_LEASE_TYPE = "resource"
 
 #: The most holders a resource Foreman counts may have at once.
 MAX_HOLDERS = 10_000
+
+#: How long a step's hold of a resource lasts without a heartbeat: a step
+#: whose engine is killed gives its resources back when this has passed.
+RESOURCE_LEASE_SECONDS = 300.0
+#: A step that waits for resources says so at every pass of its engine; a
+#: wait not seen for this long is no longer anyone's (its engine stopped),
+#: and the steps behind it no longer wait for it.
+RESOURCE_WAIT_LAPSE_SECONDS = 60.0
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
 #: A reference to a secret: a scheme, a colon, and where it is under that
@@ -182,3 +192,61 @@ def parse_resource_assignment(text: str) -> tuple[str, int]:
     raw = (text or "").strip()
     name, sep, number = raw.partition("=")
     return clean_resource_name(name), clean_holders(number) if sep else 1
+
+
+@dataclass(slots=True)
+class ResourceWait:
+    """A step that asked for its resources and could not take them yet.
+
+    One open wait a task. The steps of every project that wait for one
+    resource take it in the order they asked (``asked_at``); a wait whose
+    engine stopped saying it still waits (``seen_at``) lapses.
+    """
+
+    id: str
+    project_id: str
+    task_id: str
+    step: str
+    holder_id: str
+    #: The resources the step asked for, by name.
+    needs: list[str]
+    #: The registry's resources it could take (a worker's: each worker's).
+    resource_ids: list[str]
+    #: Those it could not take when it last asked.
+    blocking_ids: list[str]
+    #: Seconds waited so far, by resource id: the time each one blocked.
+    waited: dict[str, float]
+    asked_at: str
+    seen_at: str
+    ended_at: str | None = None
+    outcome: str | None = None
+
+
+@dataclass(slots=True)
+class ResourceTake:
+    """What asking for a step's resources found.
+
+    ``plan`` is the index of the set of resources taken (or that could be
+    taken, when only asked), or ``None`` when the step waits. ``holders``
+    gives, for each resource it could not take, the leases that hold it;
+    ``ahead`` the steps that asked for it before this one and still wait.
+    """
+
+    plan: int | None
+    taken: tuple[str, ...] = ()
+    lease_ids: tuple[str, ...] = ()
+    blocking: tuple[str, ...] = ()
+    holders: dict[str, list] = field(default_factory=dict)
+    ahead: dict[str, int] = field(default_factory=dict)
+    #: Seconds waited, by resource id, when the step had waited.
+    waited: dict[str, float] = field(default_factory=dict)
+    #: The wait, when the step had one or has one now.
+    wait: ResourceWait | None = None
+    #: Resources no longer in the registry.
+    missing: tuple[str, ...] = ()
+    #: Whether this ask started the wait.
+    started_waiting: bool = False
+
+    @property
+    def ready(self) -> bool:
+        return self.plan is not None

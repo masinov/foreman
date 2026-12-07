@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
+from uuid import uuid4
 
+from . import fragments
 from ..domain.models import Lease
 from ..domain.resources import (
+    DECIDED_BY_FOREMAN,
     PLACE_PROJECT,
     PLACE_SERVER,
     PLACE_WORKER,
+    RESOURCE_LEASE_SECONDS,
     RESOURCE_LEASE_TYPE,
+    RESOURCE_WAIT_LAPSE_SECONDS,
     Resource,
+    ResourceTake,
+    ResourceWait,
 )
-from .base import StoreBase
-from .rows import _row_to_lease
+from .base import StoreBase, retried_on_lock
+from .rows import _json_dumps, _load_json_dict, _row_to_lease
 
 
 def _row_to_resource(row: Any) -> Resource:
@@ -31,6 +39,24 @@ def _row_to_resource(row: Any) -> Resource:
         secret_ref=row["secret_ref"],
         created_by=row["created_by"],
         created_at=row["created_at"],
+    )
+
+
+def _row_to_wait(row: Any) -> ResourceWait:
+    return ResourceWait(
+        id=row["id"],
+        project_id=row["project_id"],
+        task_id=row["task_id"],
+        step=row["step"],
+        holder_id=row["holder_id"],
+        needs=list(row["needs"] or []),
+        resource_ids=list(row["resource_ids"] or []),
+        blocking_ids=list(row["blocking_ids"] or []),
+        waited={key: float(value) for key, value in _load_json_dict(row["waited"]).items()},
+        asked_at=row["asked_at"],
+        seen_at=row["seen_at"],
+        ended_at=row["ended_at"],
+        outcome=row["outcome"],
     )
 
 
@@ -236,3 +262,363 @@ class ResourceStore(StoreBase):
             lease = _row_to_lease(row)
             found.setdefault(lease.resource_id, []).append(lease)
         return found
+
+    # A step's hold of its resources (ADR-0051 decision 9) --------------------
+
+    @retried_on_lock
+    def take_resources(
+        self,
+        *,
+        project_id: str,
+        task_id: str,
+        step: str,
+        holder_id: str,
+        lease_token: str,
+        needs: Sequence[str],
+        plans: Sequence[Sequence[str]],
+        take: bool = True,
+        lease_seconds: float = RESOURCE_LEASE_SECONDS,
+        lapse_seconds: float = RESOURCE_WAIT_LAPSE_SECONDS,
+    ) -> ResourceTake:
+        """Take every resource of one of ``plans`` for a task's step, or wait in turn.
+
+        Each plan is a set of resource ids that would do (more than one where
+        a worker's resource may be any of several workers'); the first that
+        can be taken whole is taken, as one lease per resource, or nothing is.
+        The resources' rows are locked in one fixed order (by id) for the
+        time of the decision, so engines of any project decide one at a time.
+
+        A resource can be taken while its holders, and the steps that asked
+        for it before this one and still wait, are fewer than its number:
+        the steps waiting for a resource take it in the order they asked. A
+        step that cannot take its resources has an open wait, which records
+        the time each resource blocked it; taking them ends it.
+
+        With ``take=False`` nothing is taken: the wait is kept alive and
+        what could be taken now is said.
+        """
+
+        all_ids = sorted({resource_id for plan in plans for resource_id in plan})
+        with self._connection:
+            connection = self._connection
+            now = connection.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
+            capacity: dict[str, int] = {}
+            #: In the registry but not counted by Foreman (a worker's that
+            #: nobody decides): its lease only says which worker runs the step.
+            uncounted: set[str] = set()
+            for row in connection.execute(
+                "SELECT id, decided_by, holders FROM resources WHERE id = ANY(%s) "
+                "ORDER BY id FOR UPDATE",
+                (all_ids,),
+            ).fetchall():
+                if row["decided_by"] == DECIDED_BY_FOREMAN and row["holders"] is not None:
+                    capacity[row["id"]] = int(row["holders"])
+                else:
+                    uncounted.add(row["id"])
+            missing = tuple(
+                resource_id
+                for resource_id in all_ids
+                if resource_id not in capacity and resource_id not in uncounted
+            )
+            connection.execute(
+                "UPDATE leases SET status = 'expired' WHERE resource_type = %s "
+                "AND resource_id = ANY(%s) AND status = 'active' "
+                "AND expires_at < CAST(%s AS TIMESTAMPTZ)",
+                (RESOURCE_LEASE_TYPE, all_ids, now),
+            )
+            if take:
+                # A task runs one step at a time: a hold its task still has
+                # is a step's that ended without giving it back (its engine
+                # stopped), not one to wait for.
+                connection.execute(
+                    "UPDATE leases SET status = 'expired' WHERE resource_type = %s "
+                    "AND task_id = %s AND status = 'active'",
+                    (RESOURCE_LEASE_TYPE, task_id),
+                )
+            holders: dict[str, list[Lease]] = {}
+            for row in connection.execute(
+                "SELECT * FROM leases WHERE resource_type = %s AND resource_id = ANY(%s) "
+                "AND status = 'active' ORDER BY acquired_at, id",
+                (RESOURCE_LEASE_TYPE, all_ids),
+            ).fetchall():
+                lease = _row_to_lease(row)
+                holders.setdefault(lease.resource_id, []).append(lease)
+
+            wait = self._open_wait(task_id, lock=True)
+            if wait is not None and (
+                wait.step != step
+                or self._lapsed(wait.seen_at, now, lapse_seconds)
+            ):
+                # A wait for another step, or one its engine stopped keeping:
+                # the step asks again, from the back.
+                self._end_wait(wait.id, now, "left", wait.waited)
+                wait = None
+
+            ahead = self._waits_ahead(all_ids, task_id, wait, now, lapse_seconds)
+
+            def free(resource_id: str) -> bool:
+                if resource_id in uncounted:
+                    return True
+                number = capacity.get(resource_id)
+                if number is None:
+                    return False
+                return len(holders.get(resource_id, [])) + ahead.get(resource_id, 0) < number
+
+            chosen = next(
+                (index for index, plan in enumerate(plans) if all(free(r) for r in plan)),
+                None,
+            )
+            waited = dict(wait.waited) if wait is not None else {}
+            if wait is not None:
+                since_seen = connection.execute(
+                    "SELECT EXTRACT(EPOCH FROM (CAST(%s AS TIMESTAMPTZ) - seen_at)) AS seconds "
+                    "FROM resource_waits WHERE id = %s",
+                    (now, wait.id),
+                ).fetchone()["seconds"]
+                for resource_id in wait.blocking_ids:
+                    waited[resource_id] = round(
+                        waited.get(resource_id, 0.0) + max(0.0, float(since_seen)), 3
+                    )
+            blocking = tuple(r for r in all_ids if not free(r))
+            blocked_holders = {r: holders.get(r, []) for r in blocking}
+            blocked_ahead = {r: ahead.get(r, 0) for r in blocking}
+
+            if chosen is not None and take:
+                taken = tuple(sorted(plans[chosen]))
+                lease_ids: list[str] = []
+                for resource_id in taken:
+                    lease_id = f"lease-{uuid4().hex[:12]}"
+                    connection.execute(
+                        f"""
+                        INSERT INTO leases (
+                            id, project_id, resource_type, resource_id, holder_id,
+                            lease_token, fencing_token, status,
+                            acquired_at, heartbeat_at, expires_at, released_at, task_id
+                        )
+                        SELECT %s, %s, %s, %s, %s, %s, COALESCE(MAX(fencing_token), 0) + 1,
+                               'active', clock_timestamp(), clock_timestamp(),
+                               {fragments.clock_offset("CAST(%s AS DOUBLE PRECISION)")},
+                               NULL, %s
+                        FROM leases WHERE resource_type = %s AND resource_id = %s
+                        """,
+                        (
+                            lease_id, project_id, RESOURCE_LEASE_TYPE, resource_id, holder_id,
+                            lease_token, float(lease_seconds), task_id,
+                            RESOURCE_LEASE_TYPE, resource_id,
+                        ),
+                    )
+                    lease_ids.append(lease_id)
+                if wait is not None:
+                    self._end_wait(wait.id, now, "taken", waited)
+                    wait = self._get_wait(wait.id)
+                return ResourceTake(
+                    plan=chosen,
+                    taken=taken,
+                    lease_ids=tuple(lease_ids),
+                    waited=waited,
+                    wait=wait,
+                    missing=missing,
+                )
+
+            started = False
+            if wait is None:
+                if chosen is not None:
+                    # Only asked, and nothing to wait for.
+                    return ResourceTake(plan=chosen, missing=missing)
+                wait_id = f"rwait-{uuid4().hex[:12]}"
+                connection.execute(
+                    """
+                    INSERT INTO resource_waits (
+                        id, project_id, task_id, step, holder_id, needs, resource_ids,
+                        blocking_ids, waited, asked_at, seen_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, CAST(%s AS JSONB),
+                              CAST(%s AS TIMESTAMPTZ), CAST(%s AS TIMESTAMPTZ))
+                    """,
+                    (
+                        wait_id, project_id, task_id, step, holder_id, list(needs), all_ids,
+                        list(blocking), _json_dumps({}), now, now,
+                    ),
+                )
+                started = True
+            else:
+                wait_id = wait.id
+                connection.execute(
+                    "UPDATE resource_waits SET seen_at = CAST(%s AS TIMESTAMPTZ), "
+                    "blocking_ids = %s, waited = CAST(%s AS JSONB), holder_id = %s, "
+                    "resource_ids = %s WHERE id = %s",
+                    (now, list(blocking), _json_dumps(waited), holder_id, all_ids, wait_id),
+                )
+            return ResourceTake(
+                plan=chosen,
+                blocking=blocking,
+                holders=blocked_holders,
+                ahead=blocked_ahead,
+                waited=waited,
+                wait=self._get_wait(wait_id),
+                missing=missing,
+                started_waiting=started,
+            )
+
+    def _lapsed(self, seen_at: str, now: str, lapse_seconds: float) -> bool:
+        row = self._connection.execute(
+            "SELECT CAST(%s AS TIMESTAMPTZ) < CAST(%s AS TIMESTAMPTZ) "
+            "- CAST(%s AS DOUBLE PRECISION) * interval '1 second' AS lapsed",
+            (seen_at, now, float(lapse_seconds)),
+        ).fetchone()
+        return bool(row["lapsed"])
+
+    def _waits_ahead(
+        self,
+        resource_ids: list[str],
+        task_id: str,
+        wait: ResourceWait | None,
+        now: str,
+        lapse_seconds: float,
+    ) -> dict[str, int]:
+        """For each resource, the live waits of other tasks that asked before this one."""
+
+        clause, params = "", ()
+        if wait is not None:
+            clause = " AND (w.asked_at, w.id) < (CAST(%s AS TIMESTAMPTZ), %s)"
+            params = (wait.asked_at, wait.id)
+        rows = self._connection.execute(
+            "SELECT r AS resource_id, count(*) AS waiting "
+            "FROM resource_waits w, unnest(w.resource_ids) AS r "
+            "WHERE w.ended_at IS NULL AND w.task_id <> %s AND r = ANY(%s) "
+            "AND w.seen_at >= CAST(%s AS TIMESTAMPTZ) "
+            "- CAST(%s AS DOUBLE PRECISION) * interval '1 second'"
+            + clause
+            + " GROUP BY r",
+            (task_id, resource_ids, now, float(lapse_seconds), *params),
+        ).fetchall()
+        return {row["resource_id"]: int(row["waiting"]) for row in rows}
+
+    def _open_wait(self, task_id: str, *, lock: bool = False) -> ResourceWait | None:
+        row = self._connection.execute(
+            "SELECT * FROM resource_waits WHERE task_id = %s AND ended_at IS NULL"
+            + (" FOR UPDATE" if lock else ""),
+            (task_id,),
+        ).fetchone()
+        return _row_to_wait(row) if row else None
+
+    def _get_wait(self, wait_id: str) -> ResourceWait | None:
+        row = self._connection.execute(
+            "SELECT * FROM resource_waits WHERE id = %s", (wait_id,)
+        ).fetchone()
+        return _row_to_wait(row) if row else None
+
+    def _end_wait(self, wait_id: str, now: str, outcome: str, waited: dict[str, float]) -> None:
+        self._connection.execute(
+            "UPDATE resource_waits SET ended_at = CAST(%s AS TIMESTAMPTZ), outcome = %s, "
+            "waited = CAST(%s AS JSONB), blocking_ids = '{}' WHERE id = %s",
+            (now, outcome, _json_dumps(waited), wait_id),
+        )
+
+    def leave_resource_wait(self, task_id: str) -> bool:
+        """End a task's open wait without taking anything: it no longer asks."""
+
+        def _leave(connection: Any) -> bool:
+            return (
+                connection.execute(
+                    "UPDATE resource_waits SET ended_at = clock_timestamp(), outcome = 'left', "
+                    "blocking_ids = '{}' WHERE task_id = %s AND ended_at IS NULL",
+                    (task_id,),
+                ).rowcount
+                > 0
+            )
+
+        return self._write(_leave)
+
+    def open_resource_waits(
+        self,
+        *,
+        project_id: str | None = None,
+        task_id: str | None = None,
+        lapse_seconds: float = RESOURCE_WAIT_LAPSE_SECONDS,
+    ) -> list[ResourceWait]:
+        """The waits still kept, of a project or a task, the first asked first."""
+
+        conditions = [
+            "ended_at IS NULL",
+            "seen_at >= clock_timestamp() - CAST(%s AS DOUBLE PRECISION) * interval '1 second'",
+        ]
+        params: list[Any] = [float(lapse_seconds)]
+        if project_id is not None:
+            conditions.append("project_id = %s")
+            params.append(project_id)
+        if task_id is not None:
+            conditions.append("task_id = %s")
+            params.append(task_id)
+        rows = self._connection.execute(
+            f"SELECT * FROM resource_waits WHERE {' AND '.join(conditions)} "  # noqa: S608 - fixed clauses
+            "ORDER BY asked_at, id",
+            tuple(params),
+        ).fetchall()
+        return [_row_to_wait(row) for row in rows]
+
+    @retried_on_lock
+    def renew_resource_leases(
+        self,
+        *,
+        task_id: str,
+        holder_id: str,
+        lease_token: str,
+        duration_seconds: float = RESOURCE_LEASE_SECONDS,
+    ) -> int:
+        """Renew a step's holds of its resources; the number renewed.
+
+        A hold whose time has passed is not renewed: the resource may be
+        another step's by now.
+        """
+
+        with self._connection:
+            cursor = self._connection.execute(
+                f"""
+                UPDATE leases
+                SET heartbeat_at = clock_timestamp(),
+                    expires_at = {fragments.clock_offset("CAST(%s AS DOUBLE PRECISION)")}
+                WHERE resource_type = %s AND task_id = %s AND holder_id = %s
+                  AND lease_token = %s AND status = 'active'
+                  AND expires_at >= clock_timestamp()
+                """,
+                (float(duration_seconds), RESOURCE_LEASE_TYPE, task_id, holder_id, lease_token),
+            )
+            return int(cursor.rowcount)
+
+    @retried_on_lock
+    def release_resource_leases(self, *, task_id: str, holder_id: str, lease_token: str) -> int:
+        """Give back a step's resources; the number given back."""
+
+        with self._connection:
+            cursor = self._connection.execute(
+                """
+                UPDATE leases SET status = 'released', released_at = clock_timestamp()
+                WHERE resource_type = %s AND task_id = %s AND holder_id = %s
+                  AND lease_token = %s AND status = 'active'
+                """,
+                (RESOURCE_LEASE_TYPE, task_id, holder_id, lease_token),
+            )
+            return int(cursor.rowcount)
+
+    def note_run_on_resource_leases(self, task_id: str, run_id: str) -> None:
+        """Name the run of the step that holds the task's resources now."""
+
+        self._write(
+            lambda connection: connection.execute(
+                "UPDATE leases SET run_id = %s WHERE resource_type = %s AND task_id = %s "
+                "AND status = 'active'",
+                (run_id, RESOURCE_LEASE_TYPE, task_id),
+            )
+        )
+
+    def worker_held_by_task(self, task_id: str) -> str | None:
+        """The worker whose resource the task's step holds now: only it may run the step."""
+
+        row = self._connection.execute(
+            "SELECT r.worker_id FROM leases l JOIN resources r ON r.id = l.resource_id "
+            "WHERE l.resource_type = %s AND l.task_id = %s AND l.status = 'active' "
+            "AND l.expires_at >= clock_timestamp() AND r.place = %s "
+            "ORDER BY l.acquired_at LIMIT 1",
+            (RESOURCE_LEASE_TYPE, task_id, PLACE_WORKER),
+        ).fetchone()
+        return row["worker_id"] if row else None

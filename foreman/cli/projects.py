@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ..definitions.layers import project_definitions, workspace_definitions
+from ..definitions.needs import workflow_need_errors
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.models import Project
@@ -88,6 +89,14 @@ def handle_init(args: argparse.Namespace) -> int:
             return 1
         named = settings_of(existing) if existing is not None else ProjectSettings()
         unnamed = workflow.route_project_errors(labels=named.labels, path_groups=named.path_groups)
+        if existing is not None:
+            # A project not yet registered may use no resource yet (ADR-0051 decision 9).
+            unnamed += workflow_need_errors(store, existing, workflow, named)
+        elif any(step.needs for step in workflow.steps):
+            unnamed.append(
+                "its steps need resources, and a project not yet registered may use none; "
+                "register it with another workflow, name the resources, then change its workflow."
+            )
         if unnamed:
             print(f"Workflow {workflow_id} cannot be used by this project: {' '.join(unnamed)}", file=sys.stderr)
             return 1

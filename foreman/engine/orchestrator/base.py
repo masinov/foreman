@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from ...definitions.layers import project_definitions
+from ...definitions.needs import workflow_need_errors
 from ...definitions.roles import RoleDefinition, branch_role_ids, write_scopes_of, ladder_room_of, default_roles_dir, load_roles
 from ...definitions.workflows import (
     WorkflowDefinition,
@@ -334,6 +335,8 @@ class OrchestratorBase:
         # setting removed since the workflow was set is found here, before any task runs.
         named = resolve_project_settings(project)
         unnamed = workflow.route_project_errors(labels=named.labels, path_groups=named.path_groups)
+        # A step's needs name resources the project may use (ADR-0051 decision 9).
+        unnamed += workflow_need_errors(self.store, project, workflow, named)
         if unnamed:
             raise OrchestratorError(
                 f"Workflow {workflow.id!r} cannot run for project {project.id!r}: {' '.join(unnamed)}"
