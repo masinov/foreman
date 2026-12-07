@@ -42,7 +42,14 @@ def _held_words(resource: dict[str, Any]) -> str:
     if not held:
         return "held by none"
     names = ", ".join(
-        "another project" if holder["another_project"] else holder["holder_id"] for holder in held
+        "another project"
+        if holder["another_project"]
+        else (
+            f"{holder['task_key']} (engine {holder['holder_id']})"
+            if holder.get("task_key")
+            else holder["holder_id"]
+        )
+        for holder in held
     )
     return f"held by {len(held)}: {names}"
 

@@ -8,6 +8,7 @@ from . import fragments
 from ..domain.models import (
     Project,
 )
+from ..domain.resources import merge_resource
 
 from .base import (
     StoreBase,
@@ -96,6 +97,28 @@ class ProjectStore(StoreBase):
                     project.task_key_prefix,
                     project.created_at,
                     project.updated_at,
+                ),
+            )
+            # Every project has its merge as a resource of one holder
+            # (ADR-0051 decision 4), made with it and never again.
+            merge = merge_resource(project.id)
+            self._connection.execute(
+                """
+                INSERT INTO resources (
+                    id, name, place, project_id, worker_id, decided_by, holders, manager,
+                    description, location, secret_ref, created_by, created_at
+                ) VALUES (%s, %s, %s, %s, NULL, %s, %s, '', %s, '', '', %s, clock_timestamp())
+                ON CONFLICT DO NOTHING
+                """,
+                (
+                    merge.id,
+                    merge.name,
+                    merge.place,
+                    merge.project_id,
+                    merge.decided_by,
+                    merge.holders,
+                    merge.description,
+                    merge.created_by,
                 ),
             )
         return project

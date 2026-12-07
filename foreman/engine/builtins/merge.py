@@ -3,6 +3,14 @@
 A branch behind the default branch is brought up to date and tested again
 first (ADR-0026); the operator's checkout follows a merge when it is on the
 default branch (ADR-0031).
+
+Merges of one project are taken one at a time (ADR-0051 decision 4): the
+merge step needs the project's built-in ``merge`` resource, of one holder,
+which the engine takes before the step starts (``foreman.engine.step_resources``)
+and gives back when it ends, so it is held from the preflight to the landed
+commit. A merge that cannot take it waits at its step, in the order tasks
+reached it. The step checks, when it starts and again just before git lands
+the merge, that no other task holds the merge.
 """
 
 from __future__ import annotations
@@ -10,6 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
+from ...domain.errors import FencedWriteError
 from ...domain.models import CompletionEvidence, Project, Task
 from ...domain.settings import settings_of
 from ...repo.adrs import Settlement, settle, touches_adrs
@@ -72,6 +81,24 @@ def _follow_operator_checkout(project: Project, sha: str | None) -> BuiltinEvent
             },
         )
     return None
+
+
+def _assert_merge_is_ours(store: ForemanStore | None, project: Project, task: Task) -> None:
+    """Refuse to go on while another task holds the project's merge.
+
+    Raised as a lost lease (``FencedWriteError``): this step's own hold
+    lapsed and another merge has the integration worktree now. The task
+    resumes at its merge, and waits its turn.
+    """
+
+    if store is None:
+        return
+    other = store.merge_held_by_another(project.id, task.id)
+    if other is not None:
+        raise FencedWriteError(
+            f"Project {project.id}'s merge is held by another task ({other.task_id}): "
+            f"task {task.id} does not merge until it holds it."
+        )
 
 
 def _merge_failed(branch: str, error: str) -> BuiltinResult:
@@ -315,6 +342,7 @@ class MergeStep(BuiltinExecutorBase):
         # which the workflow runner turns into a lost lease).
         if store is not None:
             store.assert_task_fence(task.id)
+        _assert_merge_is_ours(store, project, task)
 
         # Work the developer left uncommitted in the task's own tree is not on
         # the branch, so merging would silently drop it. Refuse instead.
@@ -438,6 +466,7 @@ class MergeStep(BuiltinExecutorBase):
         # can be before git lands the merge.
         if store is not None:
             store.assert_task_fence(task.id)
+        _assert_merge_is_ours(store, project, task)
 
         result: GitMergeResult = merge_branch(
             integration_path,

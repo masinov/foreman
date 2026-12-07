@@ -19,6 +19,11 @@ never the secret itself. A hold of a resource is a lease (``leases``, with
 hold it). A workflow step takes the resources it needs before it starts and
 gives them back when it ends (``foreman.engine.step_resources``); a step that
 cannot take them waits, recorded as a ``ResourceWait``.
+
+Every project has one resource of its own that nobody adds: its merge
+(``MERGE_RESOURCE``), one holder, which the merge step holds from its
+preflight to the landed commit (ADR-0051 decision 4). It is made with the
+project and cannot be removed, nor a resource elsewhere take its name.
 """
 
 from __future__ import annotations
@@ -54,6 +59,39 @@ RESOURCE_LEASE_SECONDS = 300.0
 #: wait not seen for this long is no longer anyone's (its engine stopped),
 #: and the steps behind it no longer wait for it.
 RESOURCE_WAIT_LAPSE_SECONDS = 60.0
+
+#: The name of every project's built-in resource: its merge, one at a time.
+MERGE_RESOURCE = "merge"
+#: The workflow role that holds it.
+MERGE_ROLE = "_builtin:merge"
+MERGE_DESCRIPTION = "The project's merge: one merge at a time (built in)"
+
+
+def merge_resource_id(project_id: str) -> str:
+    """The id of a project's merge resource: fixed, so it is made once."""
+
+    return f"resource-merge-{project_id}"
+
+
+def merge_resource(project_id: str, *, created_at: str | None = None) -> "Resource":
+    """A project's built-in merge resource: the project's own, Foreman counts one holder."""
+
+    return Resource(
+        id=merge_resource_id(project_id),
+        name=MERGE_RESOURCE,
+        place=PLACE_PROJECT,
+        decided_by=DECIDED_BY_FOREMAN,
+        project_id=project_id,
+        holders=1,
+        description=MERGE_DESCRIPTION,
+        created_by="foreman",
+        created_at=created_at or utc_now_text(),
+    )
+
+
+def is_merge_resource(resource: "Resource") -> bool:
+    return resource.place == PLACE_PROJECT and resource.name == MERGE_RESOURCE
+
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
 #: A reference to a secret: a scheme, a colon, and where it is under that
