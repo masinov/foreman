@@ -20,7 +20,7 @@ layers =
     engine
     mutations
     history
-    definitions | repo | notifications | runner
+    definitions | repo | notifications | runner | program_code
     store
     domain | data
 
