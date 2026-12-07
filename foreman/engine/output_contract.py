@@ -155,6 +155,7 @@ def read_completion(
     transcript: str | None = None,
     task_criteria: int | Sequence[str] = 0,
     commands: Sequence[str] | None = None,
+    test_command: str = "",
 ) -> CompletionReading:
     """Apply the role's completion contract to the agent's final message.
 
@@ -214,6 +215,7 @@ def read_completion(
             approve_needs=effective_approve_needs(declaration, output_config.approve_needs),
             commands=commands,
             needs_tests=output_config.approve_needs_tests,
+            test_command=test_command,
         )
         if disagreement:
             return CompletionReading(ERROR, disagreement, record)

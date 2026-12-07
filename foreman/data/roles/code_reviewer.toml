@@ -127,11 +127,17 @@ in parallel): `{test_command}`
 The completion evidence above saying the tests passed does not replace this:
 run them yourself, in your sandbox, on the branch head.
 List each test command you ran under `tests` in your verdict, exactly as you
-ran it, with its result (passed or failed, and how many; or what stopped it
-from running). Foreman looks each one up among the commands you ran, and an
-APPROVE with no test command listed is refused. A test that fails because of
-the change is a finding (S1 or S2); one you could not run says so in its
-result, with what stopped it.
+ran it, with its `result` (`passed`, `failed`, or `could_not_run` when the
+command ran and the tests could not) and, in `detail`, how many passed or
+failed, or what stopped them from running. Foreman looks each one up among
+the commands you ran. An APPROVE needs at least one entry that is a test run
+and whose result is `passed`, or `could_not_run` with what stopped it in
+`detail`: the project's test command, that command with paths or selectors
+added, or a test runner (pytest, npm test, cargo test and the like). A
+command that only lists or collects tests (`--collect-only`, `--list`,
+`--dry-run`, `--help`) is not a test run, and neither is `ls` or a grep. A
+test that fails because of the change is a finding (S1 or S2), not an
+approval.
 
 After your verdict, end your message with exactly one line:
 APPROVE
@@ -263,9 +269,16 @@ description = "The command, exactly as you ran it."
 
 [[completion.record.fields.fields]]
 name = "result"
+type = "choice"
+choices = ["passed", "failed", "could_not_run"]
+required = true
+description = "passed; failed (a failure or an error); could_not_run: the command ran and the tests could not."
+
+[[completion.record.fields.fields]]
+name = "detail"
 type = "text"
 required = true
-description = "What it showed: passed or failed, and how many; or what stopped it from running."
+description = "How many passed or failed; for could_not_run, what stopped the tests from running."
 
 [[completion.record.fields]]
 name = "findings"

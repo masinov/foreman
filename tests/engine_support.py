@@ -64,7 +64,7 @@ def ran_tests(command: str = SCRIPTED_TESTS) -> AgentEvent:
 def tests_run(command: str = SCRIPTED_TESTS) -> list[dict[str, str]]:
     """A verdict's ``tests``: the one test command the scripted reviewer ran."""
 
-    return [{"command": command, "result": "passed: 3 tests"}]
+    return [{"command": command, "result": "passed", "detail": "3 tests"}]
 
 
 #: What the record format says of a verdict that has a ``tests`` field.

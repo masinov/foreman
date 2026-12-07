@@ -22,7 +22,7 @@ def verdict(ran: list[str], tests: list[str] | None = None) -> dict:
             "criterion": SEEDED_CRITERIA, "status": "verified", "evidence": "ran the suite",
             "ran": ran, "read": [], "from_report": False,
         }],
-        "tests": [{"command": c, "result": "passed: 12 tests"} for c in (ran if tests is None else tests)],
+        "tests": [{"command": c, "result": "passed", "detail": "12 tests"} for c in (ran if tests is None else tests)],
         "findings": [],
     }
 
@@ -98,6 +98,22 @@ class ReviewBasisThroughTheEngineTests(OrchestratorTestCase):
         task, reviews = self.run_flow((["ls"], listed), (["ls"], listed))
         self.assertEqual([r.outcome for r in reviews], ["error", "error"])
         self.assertIn(f"`tests` lists `{SUITE}`, which the review did not run", reviews[1].outcome_detail)
+        self.assertEqual(task.status, "blocked")
+
+    def test_a_listed_command_that_runs_no_tests_is_refused(self) -> None:
+        listed = verdict([], tests=["ls"])
+        listed["criteria"][0].update(status="judgement", evidence="read the change")
+        task, reviews = self.run_flow((["ls"], listed), (["ls"], listed))
+        self.assertEqual([r.outcome for r in reviews], ["error", "error"])
+        self.assertIn("`ls` is not a command that runs tests", reviews[1].outcome_detail)
+        self.assertEqual(task.status, "blocked")
+
+    def test_a_listed_test_that_failed_is_refused(self) -> None:
+        failed = verdict([SUITE])
+        failed["tests"][0].update(result="failed", detail="2 of 12")
+        task, reviews = self.run_flow(([SUITE], failed), ([SUITE], failed))
+        self.assertEqual([r.outcome for r in reviews], ["error", "error"])
+        self.assertIn(f"`{SUITE}` failed", reviews[1].outcome_detail)
         self.assertEqual(task.status, "blocked")
 
     def test_a_command_that_only_mentions_the_cited_one_does_not_count(self) -> None:

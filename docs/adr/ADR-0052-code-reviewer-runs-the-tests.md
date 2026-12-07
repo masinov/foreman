@@ -2,7 +2,8 @@
 
 - Status: accepted
 - Date: 2026-12-07
-- Task: FOR-221
+- Task: FOR-221; sharpened by FOR-239 (decisions 2 and 3, and "A retry's
+  commands" below)
 - Amends: ADR-0023 (decision 2, as already amended by ADR-0041 section 5),
   ADR-0041 section 2 (what an approval needs)
 - Builds on: ADR-0042 (a step's record), ADR-0041 section 5 (the sandbox)
@@ -31,22 +32,57 @@ clone. Neither required it to run anything.
    tests of the modules it changes), or the project's test command exactly as
    written when it cannot tell which, whatever the completion evidence says.
    Its verdict record has a new required field, `tests`: one entry per test
-   command it ran, `command` exactly as run and `result` (passed or failed and
-   how many, or what stopped it from running).
-2. **An approval lists the tests it ran.** A new role setting,
+   command it ran, `command` exactly as run, `result` (one of `passed`,
+   `failed`, `could_not_run`) and `detail` (how many passed or failed, or what
+   stopped the tests from running).
+2. **An approval lists a test run that passed.** A new role setting,
    `[completion.output] approve_needs_tests` (default false, true for the
-   shipped `code_reviewer`), makes an APPROVE with an empty `tests` disagree
-   with its outcome. Every command listed under `tests`, for any decision, is
-   looked up among the commands the review ran, as `ran` already is. The role
-   loader refuses `approve_needs_tests = true` on a role that cannot run a
-   command or whose verdict has no `tests` field of `command` and `result`.
-   A test that could not run still counts as run if its command ran: the
-   reviewer says why in `result`, and the person reading the review sees it.
+   shipped `code_reviewer`), makes an APPROVE disagree with its outcome unless
+   `tests` has at least one entry that carries it. Every command listed under
+   `tests`, for any decision, is looked up among the commands the review ran,
+   as `ran` already is. An entry carries an approval when all of these hold
+   (FOR-239; before it, any listed command that had run did, `ls` included,
+   whatever its result said):
+   - its command is one that runs tests: the project's `test_command`, that
+     command with paths or selectors added, the project's own script named in
+     `test_command`, or a recognised test runner (pytest, unittest,
+     `npm|pnpm|yarn test`, vitest, jest, `dotnet test`, `cargo test`,
+     `go test`, `mvn|gradle test`, ctest, `make test|check`, tox, nox). The
+     rule is one function, `foreman/engine/testing_commands.py`
+     (`runs_tests`), and its docstring is the list;
+   - no option on it stops tests from running (`--collect-only`, `--co`,
+     `--help`, `--version`, `--list`, `--dry-run` and each runner's own), on
+     the command cited and on the command that ran: option flags may otherwise
+     differ between the two, but a `pytest --collect-only tests/x.py` that ran
+     does not stand for a cited `pytest tests/x.py`;
+   - its `result` is `passed`, or `could_not_run` with what stopped it in
+     `detail`. A test that could not run still counts when its command ran
+     and the reviewer says why: the person reading the review sees it. An
+     approval whose entries all say `failed` (a failure or an error), or
+     `could_not_run` with no reason, is refused with the reason. A failed
+     entry beside one that passed does not refuse it: whether a failure the
+     change did not cause blocks is the reviewer's finding to make.
+
+   The commands the review ran must be known for this: an approval checked
+   without them (`commands` is None) is refused, not taken on its word. Both
+   backends (Claude Code and Codex) report each command a run makes, so the
+   engine always knows them; no backend is exempt. The role loader refuses
+   `approve_needs_tests = true` on a role that cannot run a command or whose
+   verdict has no `tests` field with `command`, `result` (a choice with those
+   three values) and `detail`.
 3. **The code reviewer runs on the project's default model**, with 30
    minutes and 15 USD (it was a fixed `claude-sonnet-5-5`, 10 minutes and
    5 USD). It builds and runs what it reviews, so it gets the model, time and
    spend the project gives its development. A project that wants a smaller
    one names it in its own copy of the role, as before (ADR-0024).
+   A limit (FOR-239): the role's backend is fixed (`claude_code`) and the
+   project's `default_model` is handed to it unchanged. Foreman has no record
+   of which models a backend takes (the only check is asking the Claude Code
+   program about a model when a role is saved, `runner/model_check.py`), so
+   it cannot fall back to the backend's own default when the project's
+   default model belongs to another backend. A project whose `default_model`
+   is not a Claude model names a Claude model in its own copy of
+   `code_reviewer`.
 4. **A review a guard refused is done again once, told why.** When the
    verdict disagrees with its outcome (a cited or listed command not run, no
    tests listed, a criterion missing or unchecked, a deny with no serious
@@ -59,6 +95,13 @@ clone. Neither required it to run anything.
    Format mistakes (a missing record, a malformed decision) are still asked
    for again without more work.
 
+**A retry's commands.** The commands a verdict is checked against are those
+of the session the verdict comes from. A retry that resumes the review's
+session is checked against the whole session, the first attempt's commands
+included. When the backend refuses the resume and the retry starts a fresh
+session with the whole prompt, the first session's commands no longer count:
+a retry that ran nothing cannot cite them (FOR-239).
+
 The other reviewers are unchanged: `security_reviewer` keeps ADR-0023's three
 reading tools and its fixed model, and `triage_reviewer` and
 `frontier_reviewer` are still given the change in their prompt.
@@ -69,11 +112,18 @@ reading tools and its fixed model, and `triage_reviewer` and
   project's model costs; the role's 30 minutes and 15 USD cap it. A project's
   `time_limit_per_run_minutes` and cost ceilings still win over the role's.
 - A project whose tests cannot run in the review sandbox (a service the
-  sandbox cannot reach) gets reviews whose `tests` say so; the approval is
-  still possible, and a person reading the review sees what did not run.
+  sandbox cannot reach) gets reviews whose `tests` say so (`could_not_run`,
+  with the reason in `detail`); the approval is still possible, and a person
+  reading the review sees what did not run.
 - Running a command counts as reading for the unread-approval guard, so with
   `approve_needs_tests` a shipped review that approves has always "read";
   that guard still protects a role without the rule.
+- A project that tests with a command Foreman does not recognise as a test
+  runner names it in its `test_command`: that command, a narrowing of it and
+  its own script then count.
+- A project's own copy of `code_reviewer` that set `approve_needs_tests`
+  between FOR-221 and FOR-239 with a free-text `result` is refused when it
+  loads, with the fields it needs.
 - A project's own copy of `code_reviewer` written before this keeps working:
   without `approve_needs_tests` its approvals are not asked for tests, and a
   record without a `tests` field is read as before.
