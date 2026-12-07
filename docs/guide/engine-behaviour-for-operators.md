@@ -79,6 +79,17 @@ follows (`foreman/engine/selection.py`, `tests/test_task_dependency_order.py`):
    backlog task is taken by the same dependency rule (ADR-0028 orders the
    backlog higher priority first).
 
+Since FOR-247 the choice is one pure function, `choose_tasks`
+(`foreman/engine/selection.py`, `tests/test_task_choice.py`), from the
+candidates in start order, the tasks under way and the number of free places
+to the tasks to start and, for each other one, its reason (ADR-0051, proposal
+section 2): `depends_on` (a dependency not done, or a chain of dependencies
+with a task under way), `alone` (it, or a task under way, carries the
+project label `alone`), `overlaps` (its plan's expected files meet a task
+under way's, on one path or a directory and a path below it; a task without a
+plan meets nothing) and `places_taken`. The engine still has one place, so
+today only the dependency rule ever holds a task back.
+
 What did not keep the rule, and is fixed: a run on request (the dashboard's
 **Run next**, `foreman engine run-task`, `foreman run --task`) started a task
 whatever it waited for. Now Run next is not offered on such a task, a request

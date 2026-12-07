@@ -566,3 +566,42 @@ def plan_payload(runs: Sequence[Run], events: Sequence[Event]) -> dict[str, Any]
             if isinstance(e, Mapping)
         ],
     }
+
+
+def expected_paths(fields: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """The paths a plan expects to change, each as :func:`normal_path` gives it, in its order."""
+
+    paths: dict[str, None] = {}
+    for entry in (fields or {}).get("expected_files") or []:
+        if isinstance(entry, Mapping):
+            path = normal_path(str(entry.get("path") or ""))
+            if path:
+                paths[path] = None
+    return tuple(paths)
+
+
+def _covers(prefix: str, path: str) -> bool:
+    """Whether ``prefix`` is ``path`` or a directory above it (``.`` is the whole repository)."""
+
+    return prefix == path or prefix == "." or path.startswith(prefix.rstrip("/") + "/")
+
+
+def shared_paths(first: Sequence[str], second: Sequence[str]) -> tuple[str, ...]:
+    """Where two plans' expected files meet (ADR-0051, proposal section 2), sorted.
+
+    Two lists meet on a path both name, or on a path in one that is a
+    directory prefix of a path in the other (``docs/guide`` and
+    ``docs/guide/a.md``); the shorter of the two is named. Empty when they
+    do not meet, or when either is empty.
+    """
+
+    met: set[str] = set()
+    one = [normal_path(path) for path in first if normal_path(path)]
+    other = [normal_path(path) for path in second if normal_path(path)]
+    for a in one:
+        for b in other:
+            if _covers(a, b):
+                met.add(a)
+            elif _covers(b, a):
+                met.add(b)
+    return tuple(sorted(met))
