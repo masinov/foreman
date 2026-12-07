@@ -227,6 +227,58 @@ service is `foreman/store/postgres_container.py` (`PostgresContainer`: `private`
 `sweep_stale`); a review's copy of the database goes in the step's container
 (FOR-175).
 
+## A worker's tests on Windows
+
+A worker runs on Windows (ADR-0047 section 5); the server does not. CI's
+`worker on Windows (3.12)` job (`.github/workflows/ci.yml`) runs the tests of
+what a worker does on its own machine, on `windows-latest`, with no Postgres:
+
+    venv\Scripts\python -m pytest tests/test_windows_worker.py tests/test_worker_machine.py tests/test_worker_self_update.py tests/test_worker_checkouts.py tests/test_workers.py -q -p no:cacheprovider -rs
+
+A worker's checkouts are tested there without a server process: the
+`..._alone_...` tests of `tests/test_worker_checkouts.py` drive
+`foreman.worker.checkouts.Checkouts` against the server's task checkout on the
+same disk (`_ServerDisk`), so carrying a stopped step's uncommitted work forward
+when the task's branch has moved (FOR-213), conflict markers included, runs on
+Windows as it does for real (FOR-228). The same file's other tests run the same
+paths through the server's routes and the store, on Linux. The files these tests
+write are written as bytes: Python on Windows would write each newline as CRLF.
+
+The job has no Postgres, so every test that opens a store is skipped there with
+the reason `no Postgres for the tests: set FOREMAN_TEST_POSTGRES_URL ...`. They
+run in the Linux job. They are:
+
+- `tests/test_worker_checkouts.py`: each test that takes the `database` fixture
+  (`test_a_worker_works_in_its_own_checkout_and_its_commits_reach_the_servers_branch`,
+  `test_the_next_step_starts_from_what_the_server_has_and_fetches_only_what_is_new`,
+  `test_commits_the_server_did_not_take_go_with_the_tasks_next_step`,
+  `test_uncommitted_work_of_a_stopped_step_is_carried_when_the_branch_moves`,
+  `test_uncommitted_work_that_does_not_collide_is_carried_without_a_word`,
+  `test_a_step_that_commits_nothing_sends_nothing`,
+  `test_a_sandboxed_step_works_on_a_copy_that_goes_with_it_and_sends_nothing_back`,
+  `test_only_the_step_that_holds_a_branch_sends_commits_to_it`,
+  `test_a_checkout_that_cannot_be_made_fails_the_step_before_any_agent_runs`,
+  `test_a_worker_keeps_its_own_checkouts_unless_it_is_enrolled_on_the_servers_disk`,
+  `test_the_test_step_runs_its_command_on_a_worker_in_a_copy_of_the_tasks_commit`,
+  `test_tests_that_fail_on_a_worker_fail_the_step_with_their_count`,
+  `test_tests_no_worker_could_run_block_the_task_and_are_not_a_failure`,
+  `test_tests_whose_worker_stopped_answering_are_sent_to_a_worker_again`,
+  `test_a_worker_stopped_at_its_machine_ends_its_step_and_takes_no_more_until_resumed`)
+  and `EngineOnAWorkerWithItsOwnDiskTests`.
+- `tests/test_workers.py`: every test but
+  `test_the_worker_tables_are_private_and_never_copied` and
+  `test_a_steps_configuration_and_its_failures_survive_the_wire`, which run.
+  Each other test takes the `store` or `database` fixture, or is
+  `EngineOnAWorkerTests`.
+
+`tests/test_windows_worker.py`'s
+`test_the_shell_prefix_runs_a_command_under_the_systems_bash` skips with `no
+bash on this machine` where no Git Bash is found; the runner has one. Its
+two tests that skip off Windows (`a job object is Windows' own`, `a shortcut
+with a key is Windows' own`) run there. A test the job skips that is not
+listed here is a fault of this list: the job prints its skips (`-rs`), and on
+GitHub the first twenty are in the job's notice.
+
 ## A dashboard test is a signed-in person's
 
 Every dashboard route needs a session, and a request that changes something
