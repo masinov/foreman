@@ -12,7 +12,7 @@ from .base import (
 )
 from .claude_code import ClaudeCodeRunner
 from .codex import CodexRunner
-from .process import EngineShutdown, install_shutdown_handlers, terminate_all
+from .process import EngineShutdown, install_shutdown_handlers, terminate_all, terminate_task
 
 __all__ = [
     "AgentEvent",
@@ -23,6 +23,7 @@ __all__ = [
     "EngineShutdown",
     "install_shutdown_handlers",
     "terminate_all",
+    "terminate_task",
     "InfrastructureError",
     "NoTurnError",
     "PreflightError",

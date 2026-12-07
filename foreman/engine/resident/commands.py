@@ -114,8 +114,14 @@ class CommandHandling(ResidentEngineBase):
             ):
                 # Kill the agent's whole process group first: the run must be
                 # settled against a child that is already gone, not one still
-                # writing to the repository.
-                process.terminate_all(grace_seconds=COMMAND_TERMINATE_GRACE_SECONDS)
+                # writing to the repository. A shutdown ends every task's
+                # processes; a steer ends only its own task's.
+                if command.command == "shutdown":
+                    process.terminate_all(grace_seconds=COMMAND_TERMINATE_GRACE_SECONDS)
+                else:
+                    process.terminate_task(
+                        running_task_id, grace_seconds=COMMAND_TERMINATE_GRACE_SECONDS
+                    )
                 self._log(
                     "serve.command_interrupting",
                     command_id=command.id,

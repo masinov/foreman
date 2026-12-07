@@ -2118,11 +2118,16 @@ class EngineCommandDuringAgentStepTests(unittest.TestCase):
             runner = _StoppingRunner(db_path, task_id="task-1", by="dana")
 
             with unittest.mock.patch(
+                "foreman.runner.process.terminate_task", return_value=1
+            ) as terminated, unittest.mock.patch(
                 "foreman.runner.process.terminate_all", return_value=1
-            ) as terminated:
+            ) as terminated_all:
                 result = self._serve(runner, db_path, store, once=True)
 
+            # The Stop ends this task's processes, not every task's.
             terminated.assert_called()
+            self.assertEqual(terminated.call_args.args, ("task-1",))
+            terminated_all.assert_not_called()
             self.assertEqual(result.exit_code, 0)
 
             runs = self._agent_runs(store)
@@ -2162,7 +2167,7 @@ class EngineCommandDuringAgentStepTests(unittest.TestCase):
         repo, db_path = _git_workspace(self)
         with ForemanStore(db_path) as store:
             self._seed(store, repo)
-            with unittest.mock.patch("foreman.runner.process.terminate_all", return_value=1):
+            with unittest.mock.patch("foreman.runner.process.terminate_task", return_value=1):
                 self._serve(_StoppingRunner(db_path, task_id="task-1", by="dana"), db_path, store, once=True)
 
             seen: list[str] = []
@@ -2202,10 +2207,17 @@ class EngineCommandDuringAgentStepTests(unittest.TestCase):
                 task_id="task-1",
             )
 
-            with unittest.mock.patch("foreman.runner.process.terminate_all", return_value=1) as terminated:
+            with unittest.mock.patch(
+                "foreman.runner.process.terminate_task", return_value=1
+            ) as terminated, unittest.mock.patch(
+                "foreman.runner.process.terminate_all", return_value=1
+            ) as terminated_all:
                 result = self._serve(runner, db_path, store, once=True)
 
+            # A steer ends its own task's processes, not every task's.
             terminated.assert_called()
+            self.assertEqual(terminated.call_args.args, ("task-1",))
+            terminated_all.assert_not_called()
             self.assertEqual(result.exit_code, 0)
             # (Recording the note is itself a run, of the step "message".)
             develop = lambda: [run for run in self._agent_runs(store) if run.workflow_step == "develop"]

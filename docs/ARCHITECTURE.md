@@ -1591,7 +1591,13 @@ The current CLI watch baseline now includes:
   pumped streams, wall-clock ticks while the child is silent, its own
   session, process-group termination, and a registry drained on SIGTERM,
   SIGINT, and exit; `EngineShutdown` and `LeaseLostError` settle the active
-  run as `killed` and leave the task at its persisted resume point.
+  run as `killed` and leave the task at its persisted resume point. The
+  registry keys each process by the task it was started for
+  (`process.task_scope`, set around `run_task`; a context variable, so a task
+  on a thread of its own has its own): a user's Stop and a `steer_task` end
+  only that task's groups (`terminate_task`), while a shutdown, a `shutdown`
+  command and a lost lock end every group (`terminate_all`) (ADR-0051, item 1
+  of `docs/proposals/2026-12-07-several-tasks-at-once.md`).
 - a write waits up to 30 s for the writers' lock (`lock_timeout`) and hot
   writes are retried, so the engine, dashboard, and CLI can share one database;
   migrations apply atomically per version, one transaction each, under an

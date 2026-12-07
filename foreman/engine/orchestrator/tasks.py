@@ -13,6 +13,7 @@ from ...domain.models import (
     Task,
     utc_now_text,
 )
+from ...runner import process
 from ...repo.context import (
     build_project_context,
 )
@@ -142,7 +143,10 @@ class TaskRun(OrchestratorBase):
         if token is not None:
             self.leases.start_heartbeat(task, project, token)
         try:
-            return self._run_leased_task(project, workflow, task)
+            # Every process this task starts is keyed by it, so a Stop or a
+            # steer ends this task's and no other's.
+            with process.task_scope(task.id):
+                return self._run_leased_task(project, workflow, task)
         finally:
             self.leases.stop_heartbeat(task.id)
 
