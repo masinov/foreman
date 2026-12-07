@@ -249,7 +249,7 @@ def handle_board(args: argparse.Namespace) -> int:
 
     # The order rule, said where the order is shown (FOR-224).
     lines.append(
-        "Order: the engine starts To do tasks top to bottom (lower priority number "
+        "Order: the engine starts To do tasks top to bottom (higher priority number "
         "first, then sprint order), passing over one that waits for an unfinished task."
     )
     for status, label in BOARD_STATUS_SECTIONS:

@@ -208,7 +208,7 @@ function Details({ task, workflow, onChanged }) {
           term: "Priority",
           value: (
             <>
-              {task.priority} <span className="quiet">(lower runs first; 0 is the default)</span>
+              {task.priority} <span className="quiet">(higher goes first; 0 is the default)</span>
             </>
           ),
         }

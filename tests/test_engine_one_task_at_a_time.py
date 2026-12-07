@@ -31,7 +31,7 @@ class OneTaskAtATimeTests(OrchestratorTestCase):
             title="Second task",
             status="todo",
             task_type="feature",
-            priority=first.priority + 1,
+            priority=first.priority - 1,
             order_index=first.order_index + 1,
             created_at="2026-03-30T12:20:00Z",
         )

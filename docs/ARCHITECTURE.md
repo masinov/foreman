@@ -121,7 +121,8 @@ address (`--db`, `FOREMAN_DATABASE_URL`, or the one `foreman db setup` wrote to
 `~/.config/foreman/database.toml`) through psycopg 3 and refuses anything else.
 In `foreman/store/`, `base.py` holds the connection, the write helper, the
 writers' lock and the migrations; `postgres.py` is `PostgresConnection` (pooled
-psycopg 3, the `NOTIFY` doorbell on commit, cleaning of text Postgres cannot
+psycopg 3 preparing no statement on the server, so a migration run while an
+engine is up never leaves it a stale plan; the `NOTIFY` doorbell on commit, cleaning of text Postgres cannot
 hold; its loaders return times as UTC ISO 8601 text and JSON as text, which is
 how the models hold them); `fragments.py` holds the SQL fragments several
 modules share, as plain functions; and `addresses.py` reads and redacts a
@@ -1635,6 +1636,11 @@ The current CLI watch baseline now includes:
   on its own once nothing planned can run, up to `max_autonomous_tasks` per
   sprint (`foreman/engine/selection.py`, ADR-0028); `autonomy_level` separately
   governs who finishes a sprint. The earlier placeholder tasks are gone.
+- priority sorts one way: a higher number goes first, in a sprint and in the
+  backlog. Every task list the store returns orders by `priority DESC`, then
+  queue order, and the engine's choice follows that order (FOR-252,
+  migration 59, which negated the priority of the unfinished tasks of every
+  sprint so none changed its order).
 - `session_persistence` is a role-level policy with scope `task + role +
   backend`, and fresh orchestrator invocations now reload the last compatible
   persisted session from the store for persistent roles.

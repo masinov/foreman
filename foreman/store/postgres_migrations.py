@@ -765,4 +765,15 @@ CREATE TABLE backend_waits (
 );
 """,
     ),
+    (
+        59,
+        "priority sorts one way, a higher number first: the unfinished tasks of a sprint have their "
+        "priority negated, so no sprint changes its order (the backlog already took a higher number first)",
+        """
+UPDATE tasks SET priority = -priority
+WHERE priority <> 0
+  AND status NOT IN ('done', 'cancelled')
+  AND sprint_id IN (SELECT id FROM sprints WHERE kind = 'sprint');
+""",
+    ),
 ]

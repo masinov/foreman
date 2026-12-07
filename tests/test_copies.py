@@ -79,9 +79,9 @@ class CopiesTests(unittest.TestCase):
         backlog = self.store.get_backlog("p")
         for number, (status, priority, title) in enumerate(
             (
-                ("triage", 1, "Filed | later"),
-                ("todo", 2, "Accepted, low"),
-                ("todo", 0, "Accepted, urgent"),
+                ("triage", -1, "Filed | later"),
+                ("todo", 0, "Accepted, low"),
+                ("todo", 2, "Accepted, urgent"),
                 ("triage", 0, "Filed first"),
                 ("declined", 0, "Not wanted"),
             ),

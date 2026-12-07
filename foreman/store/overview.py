@@ -444,7 +444,7 @@ class OverviewStore(StoreBase):
         sql = (
             f"SELECT t.* {where} ORDER BY "
             "CASE t.status WHEN 'triage' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END, "
-            "t.priority ASC, t.order_index ASC, t.created_at ASC, t.id ASC"
+            "t.priority DESC, t.order_index ASC, t.created_at ASC, t.id ASC"
         )
         page_params = list(params)
         if limit is not None:
