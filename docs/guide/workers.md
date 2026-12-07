@@ -254,9 +254,19 @@ The server says, at each answer to a poll, the commit of Foreman it runs (its
 checkout's `HEAD` when it started). With the flag, a worker started from a
 git checkout of Foreman looks at it **when it has no step**:
 
-- **The same commit, or one its own checkout already holds** (it is ahead):
-  nothing is done.
-- **Behind:** it runs `git pull --ff-only` in its checkout, then the install
+- **The same commit, or one its own checkout already holds** (it is ahead)
+  while the checkout is still on the commit the worker started from: nothing
+  is done.
+- **The checkout was moved under it** (a person pulled it by hand): when the
+  checkout is no longer on the commit the worker started from and holds the
+  server's commit, nothing is pulled; the install step runs when
+  `pyproject.toml` changed, and the worker starts again onto its checkout
+  (reported as `updated`). When that install step fails, the checkout is
+  left as it is and the report says the worker runs older code than its
+  checkout.
+- **Behind:** it runs `git pull --ff-only` in its checkout, checks that the
+  server's commit is now in the checkout's history (being ahead of it is
+  fine, and the report says so), then runs the install
   step (`pip install -e <checkout>`, with the interpreter it runs on) when
   `pyproject.toml` changed; an editable install reads changed code without
   it. Then it ends its loop and starts again with the same arguments. On
@@ -266,14 +276,37 @@ git checkout of Foreman looks at it **when it has no step**:
 - **The checkout has changes to tracked files:** nothing is done; they are a
   person's. Files git does not track do not count.
 - **The pull fails** (the branch went another way, the remote cannot be
-  reached) or **brings nothing newer** (the server runs a commit that is not
+  reached, it wants a name or a password, it takes more than five minutes)
+  or **brings nothing newer** (the server runs a commit that is not
   on the checkout's branch): the checkout is left as it is.
-- **The install step fails:** the checkout is put back on the commit the
-  worker runs (`git reset --keep`), and the worker goes on with it.
+- **The pull brings commits, but not the server's** (`server_commit_missing`:
+  the checkout is on another branch, tracks a fork, or the remote does not
+  have the server's commit yet): the checkout is put back where it was
+  (`git reset --keep`) and the worker does not start again. The report names
+  the branch and what it tracks.
+- **The install step fails:** the checkout is put back where it was
+  (`git reset --keep`), and the worker goes on with the code it runs.
+- **The checkout cannot be put back** (`rollback_failed`): after either of
+  the last two, the worker checks that the checkout is where it was. When it
+  is not, it says so as an error in its log and to the server, does not
+  start again, and goes on with the code it runs; put the checkout right by
+  hand.
 
-Each outcome but the first is written to the worker's log and sent to the
+Git is run for this so that it can ask nobody anything: with no input, no
+terminal prompt (`GIT_TERMINAL_PROMPT=0`), no credential dialog
+(`GCM_INTERACTIVE=never`, an askpass program that answers nothing) and ssh
+in batch mode (`GIT_SSH_COMMAND`, unless the environment or the checkout's
+`core.sshCommand` already says how ssh is run). A remote that needs a
+password a helper does not hold is a failed pull at once, not a wait nobody
+sees. A pull or an install step that takes too long is ended with every
+process it started.
+
+Each outcome but "nothing is done" is written to the worker's log and sent to the
 server (`POST /worker/self-update`); `foreman worker list` shows the last
-one with its time, and `--json` has it as `self_update`. One that did not
+one with its time, and `--json` has it as `self_update`. The server keeps
+the message as one line with no control characters. A server older than the
+worker refuses an outcome it does not know (`server_commit_missing`,
+`rollback_failed`); the worker's log still has it. One that did not
 update is tried again for the same server commit every ten minutes
 (`RETRY_SECONDS`), so cleaning the checkout or fixing its remote needs no
 restart.
@@ -287,7 +320,16 @@ Its limits:
   nothing here` at start and runs as it is.
 - **The checkout's own branch and remote.** It pulls what the checkout's
   branch tracks; a server that runs an unpushed commit, or another branch,
-  is "nothing newer" until that commit is on it.
+  is "nothing newer" (or `server_commit_missing`, when the pull brought
+  other commits and was undone) until that commit is on it.
+- **Credentials nobody has to type.** The remote must be readable with what
+  is stored: a credential helper, an ssh key with no passphrase or one an
+  agent holds. Anything that would ask is a failed pull.
+- **A checkout moved by hand is noticed within ten minutes,** not at once,
+  when the worker had already seen that it was ahead of the server.
+- **On Windows each update leaves one more process.** The old program waits
+  for the new one, so after several updates the worker is a chain of
+  processes, one waiting on the next, until it is stopped and started.
 - **A server that is not a checkout names no commit,** and its workers do
   nothing.
 - **It follows the server, not the remote:** a worker is updated when the

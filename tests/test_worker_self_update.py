@@ -7,14 +7,17 @@ step is a stand-in.
 
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from foreman.domain.childenv import run_clean
+from foreman.mutations import workers as worker_mutations
 from foreman.program_code import checkout_commit, program_checkout
 from foreman.worker import Worker, autostart
 from foreman.worker import selfupdate
@@ -62,15 +65,21 @@ def repos(tmp_path: Path) -> dict[str, Path]:
 class Installs:
     """The install step, as a stand-in: what it was run with, and how it ends."""
 
-    def __init__(self, returncode: int = 0) -> None:
+    def __init__(self, returncode: int = 0, *, reset_fails: bool = False) -> None:
         self.returncode = returncode
+        self.reset_fails = reset_fails
         self.calls: list[list[str]] = []
+        #: Every git command, with the environment and the keywords it was run with.
+        self.git: list[tuple[list[str], dict[str, Any]]] = []
 
     def __call__(self, args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if args[0] == FAKE_PYTHON:
             self.calls.append(list(args))
             return subprocess.CompletedProcess(args, self.returncode, "", "no such package")
-        return run_clean(args, **kwargs)
+        self.git.append((list(args), dict(kwargs)))
+        if self.reset_fails and args[:2] == ["git", "reset"]:
+            return subprocess.CompletedProcess(args, 1, "", "fatal: the index is locked")
+        return selfupdate.run_bounded(args, **kwargs)
 
 
 def updater(checkout: Path, installs: Installs | None = None, **kwargs: Any) -> SelfUpdate:
@@ -229,6 +238,267 @@ def test_a_server_commit_the_branch_does_not_have_is_nothing_newer(repos) -> Non
 
     assert outcome is not None and outcome.outcome == "nothing_newer"
     assert git(worker, "rev-parse", "HEAD") == before
+
+
+# --- Git can ask nobody anything, and cannot outlast its time -------------------------
+
+
+def test_git_is_run_so_that_it_can_ask_nobody_anything(repos, monkeypatch) -> None:
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    monkeypatch.delenv("GIT_SSH", raising=False)
+    installs = Installs()
+    server = commit_file(repos["upstream"], "code.py", "one = 2\n")
+
+    outcome = updater(repos["worker"], installs).consider(server)
+
+    assert outcome is not None and outcome.updated
+    pulls = [kwargs for args, kwargs in installs.git if args[:2] == ["git", "pull"]]
+    assert len(pulls) == 1
+    env = pulls[0]["env"]
+    assert env["GIT_TERMINAL_PROMPT"] == "0" and env["GCM_INTERACTIVE"] == "never"
+    assert env["GIT_ASKPASS"] == "echo"
+    assert "BatchMode=yes" in env["GIT_SSH_COMMAND"]
+    # Bounded, and through the runner that gives it no input: never ``subprocess.run``'s keywords.
+    assert set(pulls[0]) == {"cwd", "timeout", "env"}
+
+
+def test_a_person_s_own_ssh_command_is_kept(repos, monkeypatch) -> None:
+    monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -i /keys/mine")
+    assert selfupdate.update_environment()["GIT_SSH_COMMAND"] == "ssh -i /keys/mine"
+    monkeypatch.delenv("GIT_SSH_COMMAND")
+    monkeypatch.setenv("GIT_SSH", "plink")
+    assert "GIT_SSH_COMMAND" not in selfupdate.update_environment()
+    monkeypatch.delenv("GIT_SSH")
+
+    # The checkout's own ``core.sshCommand`` is kept too: the variable would come before it.
+    worker = repos["worker"]
+    git(worker, "config", "core.sshCommand", "ssh -i /keys/mine")
+    installs = Installs()
+    updater(worker, installs).consider(commit_file(repos["upstream"], "code.py", "one = 2\n"))
+    pulls = [kwargs for args, kwargs in installs.git if args[:2] == ["git", "pull"]]
+    assert pulls and "GIT_SSH_COMMAND" not in pulls[0]["env"]
+    assert pulls[0]["env"]["GIT_TERMINAL_PROMPT"] == "0"
+
+
+def test_a_command_gets_no_input(tmp_path: Path) -> None:
+    done = selfupdate.run_bounded(
+        [sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"], cwd=tmp_path, timeout=60
+    )
+
+    assert done.returncode == 0 and done.stdout.strip() == "''"
+
+
+def _gone(pid: int) -> bool:
+    if os.name == "nt":
+        listed = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, check=False
+        )
+        return str(pid) not in listed.stdout
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    try:
+        # Ended, and not yet collected by whoever it was handed to.
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+    except (OSError, IndexError):
+        return False
+
+
+def test_a_command_that_takes_too_long_is_ended_with_what_it_started(tmp_path: Path) -> None:
+    pid_file = tmp_path / "grandchild.pid"
+    # It starts a process of its own that holds its output open, as a credential helper does.
+    script = (
+        "import subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+        "open(sys.argv[1], 'w').write(str(child.pid))\n"
+        "print('asking for a password', file=sys.stderr, flush=True)\n"
+        "time.sleep(120)\n"
+    )
+    started = time.monotonic()
+
+    done = selfupdate.run_bounded([sys.executable, "-c", script, str(pid_file)], cwd=tmp_path, timeout=5)
+
+    assert time.monotonic() - started < 60
+    assert done.returncode == selfupdate.TIMED_OUT
+    assert "longer than 5 seconds" in done.stderr and "asking for a password" in done.stderr
+    grandchild = int(pid_file.read_text())
+    deadline = time.monotonic() + 20
+    while not _gone(grandchild) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert _gone(grandchild)
+
+
+def test_a_pull_that_takes_too_long_is_a_failed_pull(repos) -> None:
+    class Slow(Installs):
+        def __call__(self, args, **kwargs):
+            if args[:2] == ["git", "pull"]:
+                raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+            return super().__call__(args, **kwargs)
+
+    worker = repos["worker"]
+    before = git(worker, "rev-parse", "HEAD")
+
+    outcome = updater(worker, Slow()).consider(commit_file(repos["upstream"], "code.py", "one = 2\n"))
+
+    assert outcome is not None and outcome.outcome == "pull_failed" and "longer than" in outcome.message
+    assert git(worker, "rev-parse", "HEAD") == before
+
+
+# --- The pull must bring the server's commit ---------------------------------------------
+
+
+def on_another_branch(repos) -> str:
+    """Put the worker's checkout on a branch of its own that the remote moves; the commit it is on."""
+
+    upstream, worker = repos["upstream"], repos["worker"]
+    git(upstream, "checkout", "-q", "-b", "other")
+    git(upstream, "push", "-q", "origin", "other")
+    git(worker, "fetch", "-q", "origin")
+    git(worker, "checkout", "-q", "-b", "other", "--track", "origin/other")
+    before = git(worker, "rev-parse", "HEAD")
+    (upstream / "other.py").write_text("two = 2\n", encoding="utf-8")
+    git(upstream, "add", "other.py")
+    git(upstream, "commit", "-q", "-m", "on the other branch")
+    git(upstream, "push", "-q", "origin", "other")
+    git(upstream, "checkout", "-q", "main")
+    return before
+
+
+def test_a_pull_that_does_not_bring_the_server_s_commit_is_undone(repos) -> None:
+    worker = repos["worker"]
+    before = on_another_branch(repos)
+    server = commit_file(repos["upstream"], "code.py", "one = 2\n")
+    update = updater(worker)
+
+    outcome = update.consider(server)
+
+    assert outcome is not None and outcome.outcome == "server_commit_missing"
+    assert outcome.reported and not outcome.updated
+    assert "branch other" in outcome.message and "origin/other" in outcome.message
+    assert "put back" in outcome.message and server[:10] in outcome.message
+    assert git(worker, "rev-parse", "HEAD") == before
+    assert git(worker, "status", "--porcelain") == ""
+    assert not (worker / "other.py").exists()
+
+
+def test_a_checkout_that_cannot_be_put_back_is_said_loudly_and_not_started_again(repos) -> None:
+    worker = repos["worker"]
+    before = on_another_branch(repos)
+    server = commit_file(repos["upstream"], "code.py", "one = 2\n")
+
+    outcome = updater(worker, Installs(reset_fails=True)).consider(server)
+
+    assert outcome is not None and outcome.outcome == "rollback_failed"
+    assert outcome.reported and not outcome.updated
+    assert "NOT WHERE IT WAS" in outcome.message and "index is locked" in outcome.message
+    assert before[:10] in outcome.message
+    assert git(worker, "rev-parse", "HEAD") != before
+
+
+def test_a_failed_install_whose_checkout_cannot_be_put_back_does_not_start_again(repos) -> None:
+    worker = repos["worker"]
+    before = git(worker, "rev-parse", "HEAD")
+    server = commit_file(repos["upstream"], "pyproject.toml", "[project]\nname = 'y'\n")
+    clock = {"now": 0.0}
+    update = updater(worker, Installs(returncode=1, reset_fails=True), monotonic=lambda: clock["now"])
+
+    outcome = update.consider(server)
+
+    assert outcome is not None and outcome.outcome == "rollback_failed" and not outcome.updated
+    assert "no such package" in outcome.message and "could not be put back" in outcome.message
+    assert git(worker, "rev-parse", "HEAD") == server != before
+    # Later it holds the server's commit, but its install step still fails: never started again.
+    clock["now"] = selfupdate.RETRY_SECONDS + 1
+    again = update.consider(server)
+    assert again is not None and again.outcome == "install_failed" and not again.updated
+    assert "older code than its checkout" in again.message
+
+
+def test_a_pull_that_goes_past_the_server_s_commit_says_it_is_ahead(repos) -> None:
+    worker = repos["worker"]
+    server = commit_file(repos["upstream"], "code.py", "one = 2\n")
+    newest = commit_file(repos["upstream"], "code.py", "one = 3\n")
+
+    outcome = updater(worker).consider(server)
+
+    assert outcome is not None and outcome.updated and outcome.to_commit == newest
+    assert "ahead of the server" in outcome.message and server[:10] in outcome.message
+
+
+# --- A checkout moved under the running program ----------------------------------------
+
+
+def test_a_checkout_moved_by_hand_onto_the_server_s_commit_starts_the_worker_again(repos) -> None:
+    worker = repos["worker"]
+    installs = Installs()
+    update = updater(worker, installs)
+    started_from = update.running_commit
+    server = commit_file(repos["upstream"], "pyproject.toml", "[project]\nname = 'x'\nversion = '2'\n")
+    git(worker, "pull", "-q", "--ff-only")  # a person, at the worker's machine
+
+    outcome = update.consider(server)
+
+    assert outcome is not None and outcome.updated and outcome.reported
+    assert outcome.from_commit == started_from and outcome.to_commit == server
+    assert "starting again" in outcome.message and started_from[:10] in outcome.message
+    # What it needs was installed before it starts again; nothing was pulled.
+    assert installs.calls == [[FAKE_PYTHON, "-m", "pip", "install", "--quiet", "-e", str(worker)]]
+    assert not [args for args, _ in installs.git if args[:2] == ["git", "pull"]]
+
+
+def test_a_checkout_moved_after_it_was_ahead_is_still_noticed(repos) -> None:
+    worker = repos["worker"]
+    server = git(worker, "rev-parse", "HEAD")
+    clock = {"now": 0.0}
+    update = updater(worker, monotonic=lambda: clock["now"])
+    update.running_commit = commit_file(repos["upstream"], "code.py", "one = 2\n")
+    git(worker, "pull", "-q", "--ff-only")
+    # It runs what its checkout is on, which is ahead of the server: said once.
+    assert update.consider(server).outcome == "ahead"
+    clock["now"] = selfupdate.RETRY_SECONDS + 1
+    assert update.consider(server) is None
+
+    commit_file(repos["upstream"], "code.py", "one = 3\n")
+    git(worker, "pull", "-q", "--ff-only")
+    clock["now"] = 2 * selfupdate.RETRY_SECONDS + 2
+    outcome = update.consider(server)
+
+    assert outcome is not None and outcome.updated and "which it is ahead of" in outcome.message
+
+
+# --- What the server keeps ---------------------------------------------------------------
+
+
+def test_the_server_keeps_a_report_as_one_line_without_control_characters() -> None:
+    class Store:
+        kept: dict[str, Any] = {}
+
+        def record_worker_self_update(self, worker_id: str, report: dict[str, Any]) -> None:
+            Store.kept = report
+
+    class TheWorker:
+        id = "w1"
+
+    kept = worker_mutations.record_self_update(
+        Store(),
+        TheWorker(),
+        {
+            "outcome": "pull_failed",
+            "message": "Not updated:\x1b[2J\x1b]0;owned\x07 it failed\r\nsecond\u2028line\x9b31m",
+            "server_commit": "abc\x1b[31m",
+            "from_commit": "a" * 40,
+        },
+    )
+
+    assert kept == Store.kept
+    assert kept["message"] == "Not updated: [2J ]0;owned  it failed second line 31m"
+    assert kept["server_commit"] == "abc [31m"
+    assert all(ch.isprintable() for ch in kept["message"] + kept["server_commit"])
+    # The outcomes a worker reports are the ones the server accepts.
+    assert set(selfupdate.OUTCOMES) == set(worker_mutations.SELF_UPDATE_OUTCOMES)
 
 
 # --- The worker's loop ---------------------------------------------------------------

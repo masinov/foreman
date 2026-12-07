@@ -33,7 +33,7 @@ from ..runner import sandbox
 from ..runner.process import terminate_all
 from .checkouts import CheckoutError, Checkouts, StepKey
 from .http import ServerRefused, call_server
-from .selfupdate import AHEAD, SelfUpdate
+from .selfupdate import AHEAD, ROLLBACK_FAILED, SelfUpdate
 
 logger = logging.getLogger("foreman.worker")
 
@@ -339,6 +339,8 @@ class Worker:
             return False
         if outcome.updated or outcome.outcome == AHEAD:
             logger.info("%s", outcome.message)
+        elif outcome.outcome == ROLLBACK_FAILED:
+            logger.error("%s", outcome.message)
         else:
             logger.warning("%s", outcome.message)
         if outcome.reported:
