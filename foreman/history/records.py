@@ -111,27 +111,48 @@ class RunRecords:
         # exactly one attention-needed signal so a manager/human can intervene.
         if outcome == "blocked":
             self.emit_attention_needed(
-                run, task.id, attention_trigger or "task_blocked"
+                run, task.id, attention_trigger or "task_blocked", reason=detail
             )
         return run
 
     def emit_attention_needed(
-        self, run: Run, task_id: str | None, trigger: str
-    ) -> None:
-        """Emit one ``engine.attention_needed`` event for a supervision turn."""
+        self,
+        run: Run,
+        task_id: str | None,
+        trigger: str,
+        *,
+        reason: str | None = None,
+    ) -> Event | None:
+        """Emit one ``engine.attention_needed`` event for a supervision turn.
+
+        One per run: a run ends in at most one block, and several paths may
+        see the same block (a built-in step that blocked the task, then the
+        workflow finding no transition for its outcome; a blocker signal,
+        then the step's end). The first raises the turn; a later one for the
+        same run adds nothing, so a person is told once (FOR-230). Returns
+        the event raised, or None when the run had raised one already.
+
+        ``reason`` is why the task waits, carried on the event: the task row
+        may not hold it yet when the event is written, and the notice reads
+        the event.
+        """
+
+        if self.store.has_event(
+            task_id=run.task_id, event_type="engine.attention_needed", run_id=run.id
+        ):
+            return None
         project = self.store.get_project(run.project_id)
         task = self.store.get_task(task_id) if task_id else None
-        self.emit_event(
-            run,
-            "engine.attention_needed",
-            {
-                "trigger": trigger,
-                "task_id": task_id,
-                # What the project asked to be told about, persisted so a
-                # later policy change cannot rewrite this moment.
-                "notify": self.notification_policy(project, task),
-            },
-        )
+        payload: dict[str, Any] = {
+            "trigger": trigger,
+            "task_id": task_id,
+            # What the project asked to be told about, persisted so a
+            # later policy change cannot rewrite this moment.
+            "notify": self.notification_policy(project, task),
+        }
+        if reason and reason.strip():
+            payload["reason"] = reason.strip()
+        return self.emit_event(run, "engine.attention_needed", payload)
 
     def notification_policy(self, project: Project | None, task: Task | None) -> str:
         """Resolve the notification decision for the events worth announcing."""

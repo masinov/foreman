@@ -10,8 +10,15 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable
 from uuid import uuid4
 
-from ..domain.models import Event, NotificationDelivery, NotificationDestination, Task
+from ..domain.models import (
+    Event,
+    NotificationDelivery,
+    NotificationDestination,
+    Sprint,
+    Task,
+)
 from ..store import ForemanStore
+from .notice import dashboard_base_url
 from .policy import kind_for_event, notify_decision, policy_allows
 from .transport import (
     PAYLOAD_SCHEMA_VERSION,
@@ -55,10 +62,15 @@ class NotificationDispatcher:
         *,
         logger: logging.Logger | None = None,
         utc_now: Callable[[], datetime] | None = None,
+        dashboard_url: str | None = None,
     ) -> None:
         self.store = store
         self.logger = logger if logger is not None else _LOGGER
         self._utc_now = utc_now or (lambda: datetime.now(timezone.utc))
+        #: Where a notice's link points; ``FOREMAN_DASHBOARD_URL`` unless given.
+        self._dashboard_url = (
+            dashboard_url.rstrip("/") if dashboard_url else dashboard_base_url()
+        )
 
     def consider(self, event: Event) -> list[NotificationDelivery]:
         """Queue deliveries for one just-persisted event.
@@ -93,7 +105,14 @@ class NotificationDispatcher:
         if not policy_allows(policy, kind):
             return []
 
-        payload = build_payload(kind=kind, event=event, project=project, task=task)
+        payload = build_payload(
+            kind=kind,
+            event=event,
+            project=project,
+            task=task,
+            sprint=self._sprint_for(event),
+            base_url=self._dashboard_url,
+        )
         queued: list[NotificationDelivery] = []
         for destination in destinations:
             delivery = self.store.enqueue_notification_delivery(
@@ -126,6 +145,13 @@ class NotificationDispatcher:
             task_id = payload.get("task_id")
             return self.store.get_task(str(task_id)) if task_id else None
         return self.store.get_task(event.task_id) if event.task_id else None
+
+
+    def _sprint_for(self, event: Event) -> Sprint | None:
+        """Return the sprint an event of a sprint is about, as it stands now."""
+
+        sprint_id = event.sprint_id or (event.payload or {}).get("sprint_id")
+        return self.store.get_sprint(str(sprint_id)) if sprint_id else None
 
 
 @dataclass(slots=True)

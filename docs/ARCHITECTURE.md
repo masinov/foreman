@@ -54,7 +54,7 @@ of `foreman/` belongs to no layer and fails the check.
 | engine | `engine/` | Orchestrator, Workflow Engine |
 | changes | `mutations/`: a part per area (`projects`, `tasks`, `gates`, `backlog`, `sprints`, `decision_gates`, `holds`, `findings`) over `base`, composed into `Mutations`. The only writer of those rows: no surface saves or builds one (`tests/test_layers.py`) | |
 | history | `history/`: `RunRecords`, the one writer of runs and events, and the JSON-lines process log | |
-| parts | `definitions/`, `repo/`, `notifications/` (`policy`, `destinations`, `transport`, `delivery`), `runner/` | Role System; Agent Runner |
+| parts | `definitions/`, `repo/`, `notifications/` (`policy`, `destinations`, `notice`, `transport`, `delivery`), `runner/` | Role System; Agent Runner |
 | store | `store/` | |
 | domain | `domain/`, `data/` | |
 
@@ -1560,6 +1560,11 @@ The current CLI watch baseline now includes:
   environment references, retries are bounded and persisted, and an exhausted
   delivery emits `notification.failed` without changing the originating task
   outcome.
+  What a notice says is `foreman/notifications/notice.py`: the task (or
+  sprint) that waits, the reason and the command or dashboard page that
+  answers it, as fields and as plain `text` (FOR-230). A run raises at most
+  one attention turn (`RunRecords.emit_attention_needed`), so a block seen by
+  two paths is told once.
 - the role contract (completion marker or verdict) is read from the agent's
   final message only; decision roles declare `outcomes`, `review_kind`, and
   allowed `signals` in TOML, and the orchestrator, workflow validator, and

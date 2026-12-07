@@ -716,8 +716,8 @@ def _developer_commits(config: AgentRunConfig):
     yield AgentEvent("agent.completed", payload={"session_id": "s"})
 
 
-class EngineDeliveryTests(unittest.TestCase):
-    """The acceptance criterion, driven through a real workflow run."""
+class _EngineWorkspace:
+    """A git repository, a project with one task and one destination."""
 
     def _workspace(self) -> tuple[Path, Path]:
         temp_dir = tempfile.TemporaryDirectory()
@@ -767,6 +767,16 @@ class EngineDeliveryTests(unittest.TestCase):
         store.save_notification_destination(_destination())
         return project
 
+    def _kinds(self, store: ForemanStore) -> list[str]:
+        return [
+            delivery.kind
+            for delivery in store.list_notification_deliveries("p1")
+        ]
+
+
+class EngineDeliveryTests(_EngineWorkspace, unittest.TestCase):
+    """The acceptance criterion, driven through a real workflow run."""
+
     def _run(self, store: ForemanStore, project: Project) -> None:
         """Run the one seeded task.
 
@@ -782,12 +792,6 @@ class EngineDeliveryTests(unittest.TestCase):
             },
         )
         orchestrator.run_project(project.id, task_id="t1")
-
-    def _kinds(self, store: ForemanStore) -> list[str]:
-        return [
-            delivery.kind
-            for delivery in store.list_notification_deliveries("p1")
-        ]
 
     def test_attention_delivers_the_human_gate_and_not_the_completion(self) -> None:
         repo, db_path = self._workspace()
@@ -882,6 +886,149 @@ class EngineDeliveryTests(unittest.TestCase):
                 store.count_notification_deliveries("p1"),
                 {"pending": 0, "delivered": 0, "failed": 1},
             )
+
+
+def _developer_stops_without_marker(config: AgentRunConfig):
+    yield AgentEvent("agent.started", payload={"command": "fake"})
+    yield AgentEvent("agent.message", payload={"text": "I could not finish.", "phase": "result"})
+    yield AgentEvent("agent.completed", payload={"session_id": "s"})
+
+
+_QUESTION = {
+    "outcome": "ask",
+    "question": "Which store holds the counters?",
+    "options": ["The database", "A file"],
+    "recommendation": {"option": 1, "why": "It is the source of truth."},
+}
+
+
+def _developer_asks(config: AgentRunConfig):
+    yield AgentEvent("agent.started", payload={"command": "fake"})
+    yield AgentEvent(
+        "agent.message",
+        payload={
+            "text": "I need to ask.\n\n```foreman-record\n" + json.dumps(_QUESTION) + "\n```\n",
+            "phase": "result",
+        },
+    )
+    yield AgentEvent("agent.completed", payload={"session_id": "s"})
+
+
+class EachMomentTellsAPersonTests(_EngineWorkspace, unittest.TestCase):
+    """FOR-230: a block, a question and a sprint with nothing left to run each
+    produce one notice that names the task, the reason and what answers it."""
+
+    def _go(self, behaviours, *, task_id: str | None = "t1", **settings: object):
+        repo, db_path = self._workspace()
+        store = ForemanStore(db_path)
+        self.addCleanup(store.close)
+        store.initialize()
+        project = self._seed(store, repo, notification="attention", **settings)
+        # The store gives the seeded task its key.
+        self.assertEqual(store.get_task("t1").task_key, "FOR-1")
+        ForemanOrchestrator(
+            store,
+            agent_runners={"claude_code": _ScriptedRunner(behaviours)},
+            notifier=NotificationDispatcher(store, dashboard_url="https://foreman.example.test/"),
+        ).run_project(project.id, task_id=task_id)
+        return store
+
+    def _one_notice(self, store: ForemanStore) -> dict:
+        deliveries = store.list_notification_deliveries("p1")
+        self.assertEqual(len(deliveries), 1, [d.payload.get("text") for d in deliveries])
+        return deliveries[0].payload
+
+    def test_a_task_the_engine_blocks_is_told_once_with_the_reason_and_unblock(self) -> None:
+        store = self._go([_developer_stops_without_marker] * 4)
+
+        self.assertEqual(store.get_task("t1").status, "blocked")
+        notice = self._one_notice(store)
+        self.assertEqual(notice["kind"], ATTENTION)
+        self.assertEqual(notice["moment"], "task_blocked")
+        self.assertIn("Missing completion marker", notice["reason"])
+        self.assertEqual(notice["answer"]["command"], "foreman task unblock FOR-1")
+        self.assertEqual(notice["answer"]["page"], "/dashboard/tasks/t1")
+        self.assertEqual(
+            notice["text"],
+            "Blocked: FOR-1 Implement\n"
+            f"Reason: {notice['reason']}\n"
+            "Answer: foreman task unblock FOR-1, or https://foreman.example.test/dashboard/tasks/t1",
+        )
+
+    def test_a_human_gate_is_told_once_with_approve(self) -> None:
+        store = self._go([_developer_commits, _reviewer_approves], merge_approval="human")
+
+        self.assertEqual(store.get_task("t1").workflow_current_step, "merge_approval")
+        notice = self._one_notice(store)
+        self.assertEqual(notice["kind"], HUMAN_GATE)
+        self.assertEqual(notice["moment"], "human_gate")
+        self.assertEqual(
+            notice["text"],
+            "Waiting for a decision at merge_approval: FOR-1 Implement\n"
+            "Reason: Awaiting human approval\n"
+            "Answer: foreman approve FOR-1 (or foreman deny FOR-1), or "
+            "https://foreman.example.test/dashboard/tasks/t1",
+        )
+
+    def test_a_question_is_told_once_with_the_question_and_answer(self) -> None:
+        store = self._go([_developer_asks])
+
+        self.assertEqual(store.get_task("t1").status, "blocked")
+        notice = self._one_notice(store)
+        self.assertEqual(notice["kind"], HUMAN_GATE)
+        self.assertEqual(notice["moment"], "question")
+        self.assertEqual(
+            notice["text"],
+            "A question waits for an answer: FOR-1 Implement\n"
+            "Reason: Which store holds the counters?\n"
+            "Answer: foreman task answer FOR-1 --option N, or "
+            "https://foreman.example.test/dashboard/tasks/t1",
+        )
+
+    def test_a_sprint_with_no_task_left_is_told_once_with_complete(self) -> None:
+        store = self._go([_developer_commits, _reviewer_approves], task_id=None)
+
+        self.assertEqual(store.get_task("t1").status, "done")
+        self.assertEqual(store.get_sprint("s1").status, "active")
+        notice = self._one_notice(store)
+        self.assertEqual(notice["moment"], "sprint_resolved")
+        self.assertEqual(
+            notice["text"],
+            "Sprint has no task left to run: S\n"
+            "Reason: Every task of the sprint is done or cancelled; finishing it is a person's move.\n"
+            "Answer: foreman sprint complete s1, or https://foreman.example.test/dashboard/sprints/s1",
+        )
+
+    def test_a_sprint_foreman_finished_with_none_after_says_to_add_one(self) -> None:
+        store = self._go(
+            [_developer_commits, _reviewer_approves], task_id=None, sprint_completion="auto"
+        )
+
+        self.assertEqual(store.get_sprint("s1").status, "completed")
+        notice = self._one_notice(store)
+        self.assertEqual(notice["moment"], "sprint_resolved")
+        self.assertTrue(notice["text"].startswith("Sprint finished, and no sprint follows: S\n"))
+        self.assertIn('foreman sprint add p1 --title "..." --goal "..."', notice["text"])
+        self.assertIn("https://foreman.example.test/dashboard/projects/p1", notice["text"])
+
+    def test_one_block_seen_twice_raises_one_turn_and_one_notice(self) -> None:
+        store = self._go([_developer_stops_without_marker] * 4)
+        turns_before = [
+            e for e in store.list_events(task_id="t1") if e.event_type == "engine.attention_needed"
+        ]
+        run = store.get_run(turns_before[0].run_id)
+        orchestrator = ForemanOrchestrator(store)
+        # A second path that sees the same block (a built-in step, then the
+        # workflow; a blocker signal, then the step's end) adds nothing.
+        self.assertIsNone(
+            orchestrator.records.emit_attention_needed(run, "t1", "task_blocked", reason="again")
+        )
+        turns_after = [
+            e for e in store.list_events(task_id="t1") if e.event_type == "engine.attention_needed"
+        ]
+        self.assertEqual(len(turns_before), 1)
+        self.assertEqual(len(turns_after), 1)
+        self.assertEqual(len(store.list_notification_deliveries("p1")), 1)
 
 
 class ServeDeliveryTests(unittest.TestCase):

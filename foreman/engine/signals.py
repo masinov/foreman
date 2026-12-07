@@ -199,7 +199,9 @@ class SignalHandler:
                 task.blocked_reason = message
                 self.tasks.save(task)
                 self.leases.release(task, project)
-                self.records.emit_attention_needed(run, task.id, "task_blocked")
+                self.records.emit_attention_needed(
+                    run, task.id, "task_blocked", reason=message
+                )
 
     def _report_finding(
         self,
