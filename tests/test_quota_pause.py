@@ -58,7 +58,9 @@ def _finishes(text: str):
     return behaviour
 
 
-class QuotaPauseTests(unittest.TestCase):
+class _QuotaWorkspace(unittest.TestCase):
+    """A repository and a project with one task, for the tests below."""
+
     def _workspace(self) -> tuple[Path, Path]:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
@@ -100,6 +102,8 @@ class QuotaPauseTests(unittest.TestCase):
         store.save_task(task)
         return project, task
 
+
+class QuotaPauseTests(_QuotaWorkspace):
     def test_quota_exhaustion_pauses_the_task_at_its_step_and_reports_the_reset(self) -> None:
         repo, db_path = self._workspace()
         with ForemanStore(db_path) as store:
@@ -245,3 +249,108 @@ class QuotaPauseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpentWindowHoldsOnlyAgentStepsTests(_QuotaWorkspace):
+    """FOR-F4: a spent usage window holds the steps that need a model, not the project."""
+
+    def _seed_waiting_tasks(self, store: ForemanStore, repo: Path) -> Project:
+        project, _ = self._seed(store, repo)
+        # The guard on a finished task's changes is not what is tested here.
+        project.settings = {**project.settings, "completion_guard_enabled": False}
+        store.save_project(project)
+        first = store.get_task("t1")
+        first.status = "in_progress"
+        first.workflow_current_step = "develop"
+        first.order_index = 0
+        store.save_task(first)
+        # Approved and waiting only for its last built-in step.
+        store.save_task(
+            Task(
+                id="t2",
+                sprint_id="s1",
+                project_id="p1",
+                title="Approved",
+                status="in_progress",
+                workflow_current_step="done",
+                acceptance_criteria=SEEDED_CRITERIA,
+                order_index=1,
+            )
+        )
+        store.save_task(
+            Task(
+                id="t3",
+                sprint_id="s1",
+                project_id="p1",
+                title="Not started",
+                status="todo",
+                acceptance_criteria=SEEDED_CRITERIA,
+                order_index=2,
+            )
+        )
+        return project
+
+    def test_a_pass_without_models_runs_built_in_steps_and_starts_nothing(self) -> None:
+        repo, db_path = self._workspace()
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project = self._seed_waiting_tasks(store, repo)
+            runner = _ScriptedRunner([_quota_hit, _quota_hit, _quota_hit])
+            orchestrator = ForemanOrchestrator(store, agent_runners={"claude_code": runner})
+            orchestrator.models_available = lambda: False
+
+            result = orchestrator.run_project(project.id)
+
+            self.assertEqual(runner.prompts, [], "no agent may be started while the window is spent")
+            self.assertEqual(store.get_task("t2").status, "done")
+            waiting = store.get_task("t1")
+            self.assertEqual((waiting.status, waiting.workflow_current_step), ("in_progress", "develop"))
+            self.assertEqual(waiting.step_visit_counts.get("develop", 0), 0)
+            self.assertEqual(store.get_task("t3").status, "todo", "no task starts in the meantime")
+            self.assertEqual(result.stop_reason, "waiting")
+            self.assertEqual(result.executed_task_ids, ("t2",))
+
+    def test_the_resident_engine_finishes_built_in_work_while_it_waits_for_the_reset(self) -> None:
+        from datetime import datetime, timezone
+
+        from foreman.engine.resident import ResidentEngine
+
+        repo, db_path = self._workspace()
+        with ForemanStore(db_path) as store, ForemanStore(db_path) as writer:
+            store.initialize()
+            project = self._seed_waiting_tasks(store, repo)
+            runner = _ScriptedRunner([_quota_hit])
+            orchestrator = ForemanOrchestrator(store, agent_runners={"claude_code": runner})
+            clock = {"now": 0.0, "ticks": 0}
+
+            def sleep(seconds: float) -> None:
+                clock["now"] += seconds
+                clock["ticks"] += 1
+                if clock["ticks"] == 2:
+                    writer.enqueue_engine_command(
+                        project_id=project.id, command="shutdown", requested_by="ops"
+                    )
+
+            engine = ResidentEngine(
+                store=store,
+                project_id=project.id,
+                orchestrator=orchestrator,
+                sleep=sleep,
+                monotonic=lambda: clock["now"],
+                tick_seconds=1.0,
+                # 2026-09-04T13:20:00Z is the reset the backend reports: four hours on.
+                utc_now=lambda: datetime(2026, 9, 4, 9, 20, 0, tzinfo=timezone.utc),
+            )
+
+            result = engine.run()
+
+            self.assertEqual(result.stop_reason, "stopped")
+            self.assertEqual(len(runner.prompts), 1, "the agent was tried once, and not again")
+            self.assertEqual(
+                store.get_task("t2").status,
+                "done",
+                "a task waiting only for built-in steps does not wait for the reset",
+            )
+            self.assertEqual(store.get_task("t1").workflow_current_step, "develop")
+            self.assertEqual(store.get_task("t3").status, "todo")
+            self.assertLess(clock["now"], 60.0)

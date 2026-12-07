@@ -397,6 +397,11 @@ def handle_engine_command(args: argparse.Namespace) -> int:
             + (
                 "The next `foreman serve` will apply it."
                 if command.command == "run_task"
+                else (
+                    "It will be rejected when an engine next starts; a starting "
+                    "engine tries the agent steps anyway."
+                )
+                if command.command == "retry"
                 else "It will be rejected when an engine next starts."
             )
         )
@@ -515,6 +520,14 @@ def register_engine(subparsers: argparse._SubParsersAction) -> None:
         "shutdown",
         command_name="shutdown",
         help_text="Stop the running step, release the engine lock, and exit.",
+    )
+    _add_engine_command(
+        "retry",
+        command_name="retry",
+        help_text=(
+            "Try the agent steps again now: lift the wait for a backend's "
+            "usage window, once the account serves again."
+        ),
     )
     _add_engine_command(
         "run-task",

@@ -98,12 +98,18 @@ class _StubOrchestrator:
         self.released: list[str] = []
         self.engine_events: list[tuple[str, dict]] = []
         self.command_poll = None
+        #: Set by the engine; what it said at each pass is in ``models``.
+        self.models_available = None
+        self.models: list[bool | None] = []
 
     def run_project(
         self, project_id: str, *, task_id: str | None = None, maintenance: bool = True
     ):
         self.calls.append(maintenance)
         self.targets.append(task_id)
+        self.models.append(
+            None if self.models_available is None else self.models_available()
+        )
         if not self._results:
             raise EngineShutdown("SIGTERM")
         outcome = self._results.pop(0)
@@ -480,7 +486,9 @@ class ResidentEngineLoopTests(unittest.TestCase):
     def test_quota_exhaustion_waits_for_the_reset_then_resumes_without_maintenance(self) -> None:
         from datetime import datetime, timezone
 
-        orchestrator = _StubOrchestrator([_quota_exhausted("task-1"), _executed("task-1")])
+        orchestrator = _StubOrchestrator(
+            [_quota_exhausted("task-1"), _idle(), _executed("task-1")]
+        )
         engine = self._engine(
             orchestrator,
             tick_seconds=1.0,
@@ -492,9 +500,58 @@ class ResidentEngineLoopTests(unittest.TestCase):
         # 13:20:00 - 12:33:47 = 2773 s, plus the grace period.
         self.assertGreaterEqual(self.clock.total_slept, 2778.0)
         self.assertLess(self.clock.total_slept, 2778.0 + 10.0)
-        self.assertEqual(orchestrator.calls, [True, False, True])
+        self.assertEqual(orchestrator.calls, [True, False, False, True])
+        # Right after the quota, a pass with agent steps held (FOR-F4); after
+        # the reset, agent steps again.
+        self.assertEqual(orchestrator.models, [True, False, True, True])
         self.assertEqual(result.executed_task_ids, ("task-1", "task-1"))
         self.assertEqual(result.blocked_task_ids, ())
+
+    def test_a_change_during_a_quota_wait_runs_a_pass_without_agent_steps(self) -> None:
+        """FOR-F4: a merge approved during the wait does not wait for the reset."""
+
+        from datetime import datetime, timezone
+
+        orchestrator = _StubOrchestrator(
+            [_quota_exhausted("task-1"), _idle(), _executed("task-2"), _idle()]
+        )
+        engine = self._engine(
+            orchestrator,
+            tick_seconds=1.0,
+            utc_now=lambda: datetime(2026, 9, 4, 6, 0, 0, tzinfo=timezone.utc),
+        )
+        writer = ForemanStore(self.db_path)
+        self.addCleanup(writer.close)
+        original_sleep = self.clock.sleep
+        state = {"ticks": 0}
+
+        def sleep_then_write(seconds: float) -> None:
+            original_sleep(seconds)
+            state["ticks"] += 1
+            if state["ticks"] == 3:
+                # A person decides on another task while the window is spent.
+                _heard(
+                    self.store,
+                    lambda: writer.save_task(
+                        Task(
+                            id="task-2",
+                            sprint_id="sprint-1",
+                            project_id=self.project.id,
+                            title="Approved",
+                            status="in_progress",
+                            workflow_current_step="merge",
+                        )
+                    ),
+                )
+
+        engine._sleep = sleep_then_write
+        result = engine.run()
+
+        # The pass that ran task-2 came on the change, three seconds into a
+        # six-hour wait: agent steps were still held then.
+        self.assertEqual(orchestrator.models[:4], [True, False, False, False])
+        self.assertEqual(orchestrator.models[4:], [True])
+        self.assertIn("task-2", result.executed_task_ids)
 
     def test_quota_exhaustion_with_once_exits_zero_and_keeps_the_task(self) -> None:
         orchestrator = _StubOrchestrator([_quota_exhausted("task-1")])
@@ -2490,6 +2547,78 @@ class EngineCommandsDuringLongWaitsTests(unittest.TestCase):
         settled = self.store.get_engine_command(state["queued"]["shutdown"].id)
         assert settled is not None
         self.assertEqual(settled.status, "completed")
+
+    def test_retry_lifts_a_quota_wait_and_runs_agent_steps_now(self) -> None:
+        """FOR-F4: a person who fixed the account says 'try again now'."""
+
+        from datetime import datetime, timezone
+
+        orchestrator = _StubOrchestrator(
+            [_quota_exhausted("task-1"), _idle(), _executed("task-1")]
+        )
+        engine = self._engine(
+            orchestrator,
+            tick_seconds=1.0,
+            utc_now=lambda: datetime(2026, 9, 4, 6, 0, 0, tzinfo=timezone.utc),
+        )
+        state = self._enqueue_at(engine, {3: "retry"})
+
+        engine.run()
+
+        self.assertLess(self.clock.total_slept, 60.0, "retry must end the wait")
+        self.assertEqual(orchestrator.models, [True, False, True, True])
+        settled = self.store.get_engine_command(state["queued"]["retry"].id)
+        assert settled is not None
+        self.assertEqual(settled.status, "completed")
+        self.assertIn("lifted", settled.result_detail or "")
+
+    def test_retry_without_a_quota_wait_says_there_was_nothing_to_retry(self) -> None:
+        orchestrator = _StubOrchestrator([_idle(), _idle()])
+        engine = self._engine(orchestrator, tick_seconds=1.0)
+        state = self._enqueue_at(engine, {2: "retry"})
+
+        engine.run()
+
+        settled = self.store.get_engine_command(state["queued"]["retry"].id)
+        assert settled is not None
+        self.assertEqual(settled.status, "completed")
+        self.assertIn("nothing to retry", settled.result_detail or "")
+        self.assertEqual(orchestrator.models, [True, True, True])
+
+    def test_a_run_task_during_a_quota_wait_runs_its_agent_steps(self) -> None:
+        from datetime import datetime, timezone
+
+        orchestrator = _StubOrchestrator(
+            [_quota_exhausted("task-1"), _idle(), _executed("task-1"), _idle()]
+        )
+        engine = self._engine(
+            orchestrator,
+            tick_seconds=1.0,
+            utc_now=lambda: datetime(2026, 9, 4, 6, 0, 0, tzinfo=timezone.utc),
+        )
+        original_sleep = engine._sleep
+        ticks = {"n": 0}
+
+        def sleeper(seconds: float) -> None:
+            original_sleep(seconds)
+            ticks["n"] += 1
+            if ticks["n"] == 3:
+                _heard(
+                    self.store,
+                    lambda: self.writer.enqueue_engine_command(
+                        project_id=self.project.id,
+                        command="run_task",
+                        requested_by="ops",
+                        task_id="task-1",
+                    ),
+                )
+
+        engine._sleep = sleeper
+        engine.run()
+
+        self.assertEqual(orchestrator.targets[2], "task-1")
+        # The request runs the agent step; the passes after it still wait.
+        self.assertEqual(orchestrator.models[:4], [True, False, True, False])
 
     def test_a_command_cuts_a_failure_backoff_short(self) -> None:
         orchestrator = _StubOrchestrator(

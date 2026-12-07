@@ -225,6 +225,21 @@ class OrchestratorBase:
         #: a task waited until the whole queue had run.
         self.yield_between_tasks: Callable[[], bool] | None = None
 
+    @property
+    def models_available(self) -> Callable[[], bool] | None:
+        """Set by a resident engine: False while a backend's usage window is spent.
+
+        A pass then runs only the steps that need no model (tests, merge,
+        done): it starts no task, resumes none at an agent step, and a task
+        that reaches one waits there. None, or True, runs every step.
+        """
+
+        return self.runner.models_available
+
+    @models_available.setter
+    def models_available(self, value: Callable[[], bool] | None) -> None:
+        self.runner.models_available = value
+
     def close(self) -> None:
         """Stop the background work this orchestrator started."""
 

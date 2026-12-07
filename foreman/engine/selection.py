@@ -70,7 +70,12 @@ class TaskSelector:
         self.tasks = tasks
         self.block_task_for_error = block_task_for_error
 
-    def select_next_task(self, project: Project) -> Task | None:
+    def select_next_task(
+        self,
+        project: Project,
+        *,
+        needs_model: Callable[[Task], bool] | None = None,
+    ) -> Task | None:
         """Return the next runnable task for one project.
 
         What a person planned into the active sprint comes first. A project
@@ -78,6 +83,10 @@ class TaskSelector:
         backlog work on its own: when nothing planned can run, the next
         accepted backlog task is taken into the active sprint, up to
         ``max_autonomous_tasks`` per sprint (ADR-0028).
+
+        ``needs_model`` is given while a backend's usage window is spent: a
+        task part-way whose next step it says needs a model is passed over,
+        and no task is started, since a new task's work starts with an agent.
         """
 
         selection_mode = resolve_project_settings(project).task_selection_mode
@@ -102,6 +111,8 @@ class TaskSelector:
             if task.id in held:
                 continue
             if task.status == "in_progress" and task.workflow_current_step:
+                if needs_model is not None and needs_model(task):
+                    continue
                 # For resumption, try to acquire the lease. If the old holder is
                 # still alive (lease not expired), skip this task to avoid stealing
                 # work. If the lease has expired, we take it over.
@@ -114,6 +125,8 @@ class TaskSelector:
             and task.id not in held
             for task in sprint_tasks
         ):
+            return None
+        if needs_model is not None:
             return None
         for task in sprint_tasks:
             if task.status != "todo" or task.id in held:

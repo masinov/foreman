@@ -730,4 +730,14 @@ CREATE TABLE gateway_usage (
 CREATE INDEX idx_gateway_usage_task ON gateway_usage (task_id);
 """,
     ),
+    (
+        56,
+        "an engine command lifts the wait for a backend's usage window: retry",
+        """
+ALTER TABLE engine_commands DROP CONSTRAINT IF EXISTS engine_commands_command_check;
+ALTER TABLE engine_commands ADD CONSTRAINT engine_commands_command_check
+    CHECK (command IN ('pause', 'resume', 'run_task', 'stop_task', 'steer_task',
+                       'retry', 'shutdown'));
+""",
+    ),
 ]

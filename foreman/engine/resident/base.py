@@ -210,6 +210,16 @@ class ResidentEngineBase:
         #: yet, and the ids of requests closed because their task started.
         self._active_run_request: tuple[str, EngineCommand] | None = None
         self._started_run_requests: set[str] = set()
+        #: When a backend's usage window ran out: the monotonic time it is
+        #: expected back, and the reset time the backend gave. Until then a
+        #: pass runs only the steps that need no model; `foreman engine
+        #: retry` lifts it early. Kept in memory: a restarted engine tries
+        #: the agent step again, which costs one refused call.
+        self._models_back_at: float | None = None
+        self._models_retry_after: str | None = None
+        #: True during a pass a person asked for by name (`run_task`): their
+        #: request runs the task's agent steps whatever the wait.
+        self._running_on_request = False
 
     def run(self, *, once: bool = False) -> ServeResult:
         """Run passes until stopped. Returns why, and with which exit code."""
@@ -222,6 +232,7 @@ class ResidentEngineBase:
             holder_id=self.orchestrator.holder_id,
         )
         self.attach()
+        self.orchestrator.models_available = self._models_available
         if not once:
             # A single pass (`--once`) ends when it ends; nothing would come
             # back for the tasks a shortened pass left.
@@ -294,6 +305,7 @@ class ResidentEngineBase:
             self._log("serve.stopping", reason=loop.detail)
             return True
 
+        self._end_model_wait_if_due()
         loop.passes += 1
         run_request = self._take_run_request()
         if run_request is not None:
@@ -326,12 +338,16 @@ class ResidentEngineBase:
 
         target_task_id = run_request[0] if run_request else None
         self._active_run_request = run_request
+        self._running_on_request = run_request is not None
         try:
-            result = self.orchestrator.run_project(
-                self.project_id,
-                task_id=target_task_id,
-                maintenance=loop.maintenance_due,
-            )
+            try:
+                result = self.orchestrator.run_project(
+                    self.project_id,
+                    task_id=target_task_id,
+                    maintenance=loop.maintenance_due,
+                )
+            finally:
+                self._running_on_request = False
         except EngineCommandInterrupt as exc:
             self._finish_run_request(
                 run_request,
@@ -444,20 +460,25 @@ class ResidentEngineBase:
 
         if result.stop_reason == "quota_exhausted":
             # The backend's usage window is spent. The task kept its resume
-            # point; nothing will succeed before the reset, so wait for it
-            # instead of blocking the task or spinning.
+            # point; no agent step will succeed before the reset. Until then
+            # the passes run only the steps that need no model (tests, merge,
+            # done), and the engine waits for the reset or for a change.
             delay = quota_wait_seconds(result.retry_after, now=self._utc_now())
+            self._models_back_at = self._monotonic() + delay
+            self._models_retry_after = result.retry_after
             self._log(
                 "serve.quota_exhausted",
                 level=logging.WARNING,
                 retry_after=result.retry_after,
                 wait_seconds=delay,
                 detail=result.detail,
+                retry_now="foreman engine retry",
             )
             loop.maintenance_due = False
             if loop.stop_if_once(result.detail):
                 return True
-            self._wait(delay)
+            # No wait yet: a task at a built-in step may be ready now, and the
+            # next pass, with agent steps held, runs it. It waits when idle.
             return False
 
         if loop.once:
@@ -471,8 +492,45 @@ class ResidentEngineBase:
                 level=logging.INFO if loop.idle_streak == 1 else logging.DEBUG,
                 stop_reason=result.stop_reason,
             )
-            self._wait_for_change(self.poll_seconds)
+            if self._models_back_at is not None:
+                self._wait_for_models_or_change()
+            else:
+                self._wait_for_change(self.poll_seconds)
         return False
+
+    def _models_available(self) -> bool:
+        """Whether agent steps may run now: no usage window is spent, or a person asked."""
+
+        return self._running_on_request or self._models_back_at is None
+
+    def _end_model_wait_if_due(self) -> None:
+        """Lift the wait for a backend's usage window once its reset time has come."""
+
+        if self._models_back_at is not None and self._monotonic() >= self._models_back_at:
+            self._lift_model_wait("serve.quota_wait_over")
+
+    def _lift_model_wait(self, event: str, **fields: object) -> bool:
+        """Let agent steps run again. False when there was no wait to lift."""
+
+        if self._models_back_at is None:
+            return False
+        self._log(event, retry_after=self._models_retry_after, **fields)
+        self._models_back_at = None
+        self._models_retry_after = None
+        return True
+
+    def _wait_for_models_or_change(self) -> None:
+        """Wait until the usage window resets, or until the project changes.
+
+        A change (a person approves a merge, a command arrives) wakes the
+        engine for a pass that runs the steps needing no model.
+        """
+
+        if self._models_back_at is None:
+            return
+        remaining = self._models_back_at - self._monotonic()
+        if remaining > 0:
+            self._wait_for_change(remaining)
 
     def _deliver_notifications(self) -> None:
         """Send whatever notifications are due for this project.
