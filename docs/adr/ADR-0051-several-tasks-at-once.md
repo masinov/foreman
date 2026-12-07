@@ -1,9 +1,12 @@
 # ADR-0051: Several Tasks At Once In One Project
 
-- Status: Proposed (Claude, 2026-12-07, FOR-231; the owner has not ruled on
-  it, and nothing in it is built)
+- Status: Accepted (owner, 2026-12-07: "Go with your recommendations", on the
+  list of decisions recorded in `docs/directions/several-tasks-at-once.md`).
+  Open questions 1 to 4, 6, 8 and 9 are answered as proposed; 5 (the board's
+  wording) is settled in the design reference, and 7 (a worker with several
+  slots) is not asked for yet
 - Date: 2026-12-07
-- Amends, once accepted: ADR-0039 (rules 1 and 5), ADR-0047 §9 ("several
+- Amends: ADR-0039 (rules 1 and 5), ADR-0047 §9 ("several
   tasks at once")
 - Builds on: ADR-0040 §3 (parallel work without collisions), ADR-0026 (a
   branch is current before it is merged), ADR-0041 (labels, path groups, a
@@ -48,7 +51,7 @@ two merges from using the one integration worktree at once; and a spent
 usage window stops every backend's steps
 (`foreman/engine/resident/base.py`, `_models_back_at`).
 
-## Decision (proposed)
+## Decision
 
 1. **How many.** A project setting, `parallel_tasks`, default 1: how many
    of its tasks may be under way at once. A host-level ceiling,
@@ -110,7 +113,7 @@ usage window stops every backend's steps
    resources of this kind. It applies with one task at a time too, between
    the projects of one server.
 
-## Open questions (the owner's)
+## Open questions (the owner's; answered 2026-12-07 as proposed, except 5 and 7)
 
 1. Whether a task with no plan may run beside others (proposed: yes).
 2. Whether sprint order is only a start order (proposed: yes).

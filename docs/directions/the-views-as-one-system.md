@@ -71,3 +71,12 @@ is built, they are designed together: roadmap stage 5, the left bar.
   the breadcrumb is purely speculative. It may not be a good idea. I am open
   to your own suggestion." Whether the breadcrumb stays is open, to be
   settled in the design reference.
+- **Decided, owner, 2026-12-07** ("Go with your recommendations", on Claude's
+  list): the design reference for the navigation and all the views is started
+  now, as mockups for the owner to correct, and nothing is built from it
+  before the owner approves it. Claude's recommendations it starts from: the
+  left bar is a tree and is the navigation; the path is kept as a small line
+  above the page's title, mainly for a narrow screen where the tree is in a
+  drawer, and is dropped on a wide screen if the mockups show the tree is
+  enough; the bar shows one project at a time, with a switcher at its top.
+
