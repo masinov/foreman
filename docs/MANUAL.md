@@ -3302,7 +3302,9 @@ foreman config <project-id> --set max_live_worktrees=8
 The engine enforces it just *before* it creates a tree, so the cap bounds peak
 disk use. It reclaims, in order:
 
-1. never the integration tree, and never the tree of the task about to run,
+1. never the integration tree, never the tree of the task about to run, and
+   never the tree of a task that holds a lease or has a running run, clean or
+   not: another task of the project may be working in it (ADR-0051),
 2. trees of done, cancelled, and deleted tasks first,
 3. then the least recently used of the rest.
 
@@ -3313,15 +3315,16 @@ recreates the checkout — and reprovisions its environment — from the same
 branch. The only cost of being reclaimed is one checkout and one setup run.
 
 So the cap is a ceiling the engine reaches for, not one it can always hold. If
-every candidate tree is dirty, the project sits above its cap and the engine
-records `engine.worktree_limit_exceeded` naming the trees it refused to take.
+every candidate tree is dirty or in use, the project sits above its cap and the
+engine records `engine.worktree_limit_exceeded` naming the trees it refused to
+take (`retained_dirty`, `retained_in_use`).
 Losing an agent's unfinished work to a disk limit would be worse than exceeding
 the limit and saying so.
 
 | Event | Meaning |
 |---|---|
 | `engine.worktrees_reclaimed` | trees removed to make room, and the new count |
-| `engine.worktree_limit_exceeded` | the cap could not be met; the dirty trees that blocked it |
+| `engine.worktree_limit_exceeded` | the cap could not be met; the dirty trees and the trees of tasks in use that blocked it |
 | `engine.worktree_reclaim_failed` | reclaiming errored; the task still got its tree |
 
 They are the project's records, not a task's: `for_task_id` names the task
@@ -3519,7 +3522,7 @@ See [ADR-0013](adr/ADR-0013-intake-endpoint-and-api-tokens.md) and
 | `_builtin:run_tests` fails with "no such file or directory" | The test command needs ignored local state the fresh worktree does not have. Set `worktree_setup_command` to build it (§24). |
 | `worktree_setup_command failed with exit code …` | The tree's environment could not be built, so no step ran in it. The tree is still on disk — reproduce the command there by hand. Fixing the setting reprovisions every tree on its next visit. |
 | A task's tests pass in your checkout but fail in its worktree | The tree has its own environment now. Something your checkout has is missing from `worktree_setup_command` — or the tree is correct and your checkout is stale. |
-| `engine.worktree_limit_exceeded` in the event stream | Every reclaim candidate had uncommitted work, so the cap yielded rather than destroying it. Finish or cancel those tasks, or raise `max_live_worktrees` (§24). |
+| `engine.worktree_limit_exceeded` in the event stream | Every reclaim candidate had uncommitted work or belonged to a task in use (a live lease or a running run), so the cap yielded rather than destroying it. Finish or cancel those tasks, or raise `max_live_worktrees` (§24). |
 | A paused task's worktree disappeared | It was reclaimed under `max_live_worktrees`. Nothing was lost — the tree was clean, so its branch has everything, and the next visit recreates it (§24). |
 | Your checkout suddenly shows a large uncommitted diff | You are sitting on the default branch, a task merged into it, and your checkout could not be brought along (the task's activity says "The project's folder still shows an older main" and why: usually staged changes). Commit or unstage them, then `git merge --ff-only main` or `git reset --hard main` if nothing of yours is in it. |
 | Intake answers 401 with a token you just created | Something other than the project API token was sent — intake takes only the `fmn_…` secret from `foreman token create`. |

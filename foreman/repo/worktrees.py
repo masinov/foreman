@@ -30,7 +30,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -995,6 +995,10 @@ class ReclaimOutcome:
     #: them would have destroyed it. They are the reason a project can sit
     #: above its cap.
     retained_dirty: tuple[WorktreeEntry, ...] = ()
+    #: Trees over the limit whose task holds a lease or has a running run:
+    #: another task of the project is working in them (ADR-0051), clean or
+    #: not, so they are never taken.
+    retained_in_use: tuple[WorktreeEntry, ...] = ()
 
     @property
     def over_limit(self) -> bool:
@@ -1014,6 +1018,7 @@ def enforce_worktree_limit(
     project: Project,
     *,
     keep_slug: str,
+    in_use: Collection[str],
     manager: WorktreeManager | None = None,
 ) -> ReclaimOutcome:
     """Reclaim worktrees so ``keep_slug`` can exist without breaching the cap.
@@ -1022,8 +1027,11 @@ def enforce_worktree_limit(
     started and paused, and nothing ever gives the disk back until an operator
     runs ``foreman worktree prune``. The policy:
 
-    - the integration tree and ``keep_slug`` (the task about to run) are never
-      reclaimed,
+    - the integration tree, ``keep_slug`` (the task about to run) and the
+      trees of the tasks in ``in_use`` (task ids: the tasks that hold a lease
+      or have a running run, ``ForemanStore.task_ids_in_use``) are never
+      reclaimed, clean or not: with several tasks of a project running at
+      once (ADR-0051), an agent may be working in any of them,
     - trees of done, cancelled, or vanished tasks go first — nothing wants
       them,
     - then the least recently used of the rest,
@@ -1055,9 +1063,21 @@ def enforce_worktree_limit(
         0 if any(e.slug == keep_slug and e.exists for e in entries) else 1
     )
 
-    disposable = _disposable_slugs(store, project, entries)
+    tasks = store.list_tasks(project_id=project.id)
+    disposable = _disposable_slugs(tasks, entries)
+    in_use_ids = set(in_use)
+    in_use_slugs = _slugs_of(task for task in tasks if task.id in in_use_ids)
+    retained_in_use = [
+        entry
+        for entry in entries
+        if entry.exists and entry.slug != keep_slug and entry.slug in in_use_slugs
+    ]
     candidates = sorted(
-        (entry for entry in entries if entry.slug != keep_slug),
+        (
+            entry
+            for entry in entries
+            if entry.slug != keep_slug and entry.slug not in in_use_slugs
+        ),
         key=lambda entry: (
             entry.slug not in disposable,
             manager.last_used_at(entry.path),
@@ -1086,24 +1106,24 @@ def enforce_worktree_limit(
         live_after=live_after,
         reclaimed=tuple(reclaimed),
         retained_dirty=tuple(retained),
+        retained_in_use=tuple(retained_in_use) if live_after > limit else (),
     )
 
 
-def _disposable_slugs(
-    store: ForemanStore,
-    project: Project,
-    entries: list[WorktreeEntry],
-) -> set[str]:
-    """Return the slugs of trees no live task claims any more."""
-
-    claimed: set[str] = set()
-    for task in store.list_tasks(project_id=project.id):
-        if task.status in {"done", "cancelled"}:
-            continue
+def _slugs_of(tasks: Iterable[Task]) -> set[str]:
+    slugs: set[str] = set()
+    for task in tasks:
         try:
-            claimed.add(task_slug(task))
+            slugs.add(task_slug(task))
         except WorktreeError:  # pragma: no cover - defensive
             continue
+    return slugs
+
+
+def _disposable_slugs(tasks: list[Task], entries: list[WorktreeEntry]) -> set[str]:
+    """Return the slugs of trees no live task claims any more."""
+
+    claimed = _slugs_of(task for task in tasks if task.status not in {"done", "cancelled"})
     return {entry.slug for entry in entries if entry.slug not in claimed}
 
 

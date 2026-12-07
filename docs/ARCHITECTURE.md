@@ -713,7 +713,9 @@ never dirties the tree; without it a tree either borrows the operator's tooling
 through `worktree_link_paths` or has none. `max_live_worktrees` caps the number
 of task trees, enforced by the orchestrator immediately before it creates one —
 clean idle trees are reclaimed oldest-first, and a tree holding uncommitted
-work is never taken, so the cap yields rather than destroying unmerged state.
+work, or whose task holds a lease or has a running run
+(`ForemanStore.task_ids_in_use`), is never taken, so the cap yields rather than
+destroying unmerged state or a tree another task is working in.
 
 The orchestrator holds one manager per project and resolves a working directory
 once per step (`_task_working_dir`), which native runner steps, the built-in

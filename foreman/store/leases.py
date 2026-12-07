@@ -291,6 +291,29 @@ class LeaseStore(StoreBase):
             )
         return int(cursor.rowcount)
 
+    def task_ids_in_use(self, project_id: str) -> set[str]:
+        """Return the project's tasks that hold a live lease or have a running run.
+
+        A task lease counts while it is active and its expiry, on the
+        database's clock, has not passed: a lapsed lease is no longer anyone's
+        work. A running run counts on its own, for a step whose lease is
+        being taken over. With several tasks running at once (ADR-0051),
+        these are the tasks whose worktrees must not be taken from them.
+        """
+
+        rows = self._connection.execute(
+            """
+            SELECT resource_id AS task_id FROM leases
+            WHERE project_id = %s AND resource_type = 'task'
+              AND status = 'active' AND expires_at >= clock_timestamp()
+            UNION
+            SELECT task_id FROM runs
+            WHERE project_id = %s AND status = 'running' AND task_id IS NOT NULL
+            """,
+            (project_id, project_id),
+        ).fetchall()
+        return {str(row["task_id"]) for row in rows}
+
     def list_leases(
         self,
         *,

@@ -792,7 +792,7 @@ class WorktreeLimitTests(unittest.TestCase):
         arriving = self.seed_task("arriving")
 
         outcome = enforce_worktree_limit(
-            self.store, project, keep_slug=task_slug(arriving)
+            self.store, project, keep_slug=task_slug(arriving), in_use=()
         )
 
         self.assertEqual([entry.slug for entry in outcome.reclaimed], ["oldest"])
@@ -807,7 +807,9 @@ class WorktreeLimitTests(unittest.TestCase):
         self.make_tree(manager, victim)
         arriving = self.seed_task("arriving")
 
-        enforce_worktree_limit(self.store, project, keep_slug=task_slug(arriving))
+        enforce_worktree_limit(
+            self.store, project, keep_slug=task_slug(arriving), in_use=()
+        )
 
         reloaded = self.store.get_task(victim.id)
         self.assertIsNone(reloaded.worktree_path)
@@ -825,7 +827,7 @@ class WorktreeLimitTests(unittest.TestCase):
         arriving = self.seed_task("arriving")
 
         outcome = enforce_worktree_limit(
-            self.store, project, keep_slug=task_slug(arriving)
+            self.store, project, keep_slug=task_slug(arriving), in_use=()
         )
 
         self.assertEqual(outcome.reclaimed, ())
@@ -849,7 +851,7 @@ class WorktreeLimitTests(unittest.TestCase):
         arriving = self.seed_task("arriving")
 
         outcome = enforce_worktree_limit(
-            self.store, project, keep_slug=task_slug(arriving)
+            self.store, project, keep_slug=task_slug(arriving), in_use=()
         )
 
         self.assertEqual([entry.slug for entry in outcome.reclaimed], ["finished"])
@@ -864,7 +866,7 @@ class WorktreeLimitTests(unittest.TestCase):
         arriving = self.seed_task("arriving")
 
         outcome = enforce_worktree_limit(
-            self.store, project, keep_slug=task_slug(arriving)
+            self.store, project, keep_slug=task_slug(arriving), in_use=()
         )
 
         self.assertNotIn(
@@ -879,7 +881,7 @@ class WorktreeLimitTests(unittest.TestCase):
         path = self.make_tree(manager, resuming)
 
         outcome = enforce_worktree_limit(
-            self.store, project, keep_slug=task_slug(resuming)
+            self.store, project, keep_slug=task_slug(resuming), in_use=()
         )
 
         self.assertEqual(outcome.reclaimed, ())
@@ -893,7 +895,7 @@ class WorktreeLimitTests(unittest.TestCase):
         arriving = self.seed_task("arriving")
 
         outcome = enforce_worktree_limit(
-            self.store, project, keep_slug=task_slug(arriving)
+            self.store, project, keep_slug=task_slug(arriving), in_use=()
         )
 
         self.assertEqual(outcome.reclaimed, ())
@@ -923,6 +925,146 @@ class WorktreeLimitTests(unittest.TestCase):
         self.assertEqual((reclaimed[0].run_id, reclaimed[0].task_id), (None, None))
         self.assertEqual(reclaimed[0].payload["for_task_id"], arriving.id)
         self.assertEqual(self.store.list_runs(task_id=arriving.id), [])
+
+    def lease(self, task: Task, *, seconds: float = 300.0) -> None:
+        lease = self.store.acquire_lease(
+            project_id="p1",
+            resource_type="task",
+            resource_id=task.id,
+            holder_id=f"engine-{task.id}",
+            lease_token=f"token-{task.id}",
+            duration_seconds=seconds,
+        )
+        self.assertIsNotNone(lease)
+
+    def test_the_engine_spares_the_clean_trees_of_leased_tasks(self) -> None:
+        """Two tasks running at once keep their trees when a third starts (ADR-0051)."""
+
+        project = self.project(limit=2)
+        manager = WorktreeManager(project)
+        first = self.seed_task("first")
+        second = self.seed_task("second")
+        first_path = self.make_tree(manager, first)
+        second_path = self.make_tree(manager, second)
+        _age(manager, first_path, seconds=600)
+        _age(manager, second_path, seconds=60)
+        self.lease(first)
+        self.lease(second)
+        self.assertTrue(is_worktree_clean(first_path))
+        self.assertTrue(is_worktree_clean(second_path))
+        arriving = self.seed_task("arriving")
+
+        orchestrator = ForemanOrchestrator(self.store)
+        path = orchestrator.task_worktrees.ensure(project, arriving)
+
+        self.assertTrue(path.is_dir())
+        self.assertTrue(first_path.is_dir())
+        self.assertTrue(second_path.is_dir())
+        events = [
+            event.event_type for event in self.store.list_events(project_id="p1")
+        ]
+        self.assertNotIn("engine.worktrees_reclaimed", events)
+        exceeded = [
+            event
+            for event in self.store.list_events(project_id="p1")
+            if event.event_type == "engine.worktree_limit_exceeded"
+        ]
+        self.assertEqual(len(exceeded), 1)
+        payload = exceeded[0].payload
+        self.assertEqual(payload["limit"], 2)
+        self.assertEqual(payload["live_after"], 3)
+        self.assertEqual(payload["retained_dirty"], [])
+        self.assertEqual(sorted(payload["retained_in_use"]), ["first", "second"])
+        self.assertEqual(payload["for_task_id"], arriving.id)
+        self.assertEqual(self.store.get_task(first.id).worktree_path, str(first_path))
+
+    def test_a_task_with_a_running_run_keeps_its_clean_tree(self) -> None:
+        project = self.project(limit=1)
+        manager = WorktreeManager(project)
+        running = self.seed_task("running")
+        running_path = self.make_tree(manager, running)
+        self.store.save_run(
+            Run(
+                id="run-running",
+                task_id=running.id,
+                project_id="p1",
+                role_id="developer",
+                workflow_step="develop",
+                agent_backend="claude_code",
+                status="running",
+            )
+        )
+        arriving = self.seed_task("arriving")
+
+        outcome = enforce_worktree_limit(
+            self.store,
+            project,
+            keep_slug=task_slug(arriving),
+            in_use=self.store.task_ids_in_use("p1"),
+        )
+
+        self.assertEqual(outcome.reclaimed, ())
+        self.assertEqual([e.slug for e in outcome.retained_in_use], ["running"])
+        self.assertTrue(outcome.over_limit)
+        self.assertTrue(running_path.is_dir())
+
+    def test_in_use_trees_are_spared_and_an_idle_one_reclaimed(self) -> None:
+        project = self.project(limit=2)
+        manager = WorktreeManager(project)
+        leased = self.seed_task("leased")
+        idle = self.seed_task("idle")
+        leased_path = self.make_tree(manager, leased)
+        idle_path = self.make_tree(manager, idle)
+        # The leased tree is the oldest: without the lease it would go first.
+        _age(manager, leased_path, seconds=600)
+        _age(manager, idle_path, seconds=60)
+        self.lease(leased)
+        arriving = self.seed_task("arriving")
+
+        outcome = enforce_worktree_limit(
+            self.store,
+            project,
+            keep_slug=task_slug(arriving),
+            in_use=self.store.task_ids_in_use("p1"),
+        )
+
+        self.assertEqual([e.slug for e in outcome.reclaimed], ["idle"])
+        self.assertEqual(outcome.retained_in_use, ())
+        self.assertFalse(outcome.over_limit)
+        self.assertTrue(leased_path.is_dir())
+        self.assertFalse(idle_path.exists())
+
+    def test_tasks_in_use_are_live_leases_and_running_runs(self) -> None:
+        leased = self.seed_task("leased")
+        lapsed = self.seed_task("lapsed")
+        released = self.seed_task("released")
+        finished = self.seed_task("finished")
+        self.seed_task("untouched")
+        self.lease(leased)
+        self.lease(lapsed, seconds=-60)
+        self.lease(released)
+        self.assertTrue(
+            self.store.release_lease(
+                project_id="p1",
+                resource_type="task",
+                resource_id=released.id,
+                holder_id=f"engine-{released.id}",
+                lease_token=f"token-{released.id}",
+            )
+        )
+        self.store.save_run(
+            Run(
+                id="run-finished",
+                task_id=finished.id,
+                project_id="p1",
+                role_id="developer",
+                workflow_step="develop",
+                agent_backend="claude_code",
+                status="completed",
+            )
+        )
+
+        self.assertEqual(self.store.task_ids_in_use("p1"), {leased.id})
 
 
 def _age(manager: WorktreeManager, path: Path, *, seconds: int) -> None:
