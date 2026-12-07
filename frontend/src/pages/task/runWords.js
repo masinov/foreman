@@ -65,6 +65,8 @@ const BY_HAND = {
   "human.task_unblocked": "Unblocked",
   "human.task_accepted": "Accepted",
   "human.frozen_accepted": "Accepted a change to frozen files",
+  // The project's policy became auto while it waited (FOR-F6).
+  "human.gate_released": "Released from its gate by the project's policy",
   "human.task_declined": "Declined",
   "human.task_planned": "Planned into a sprint",
   "human.task_unplanned": "Moved back to the backlog",

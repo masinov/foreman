@@ -30,6 +30,7 @@ from ..domain.gate_version import (
     plan_fingerprint,
 )
 from ..domain.models import HumanGateDecision, MergeWaiver, Project, Run, Task, utc_now_text
+from ..domain.policy import GATE_DECISIONS, PolicyDecision, PolicyMatrix
 from ..history.records import RunRecords, new_id
 from ..history.routes import RouteChoice, record_route_taken, resolve_route
 from ..notifications.delivery import NotificationDispatcher
@@ -134,6 +135,52 @@ def gate_version_now(store: ForemanStore, project: Project, task: Task) -> GateV
     return current_gate_version(
         store, project, task, step.policy, plan_steps=steps_into(workflow, step.id)
     )
+
+
+@dataclass(frozen=True)
+class GateWait:
+    """A task waiting for a person at a human gate, and what its policy says now.
+
+    ``decision`` is the gate's policy resolved for the task today (its own
+    override, its type's rule, the project's setting, in that order); it is
+    ``None`` for a gate that names no policy, which always waits.
+    """
+
+    task: Task
+    step: str
+    policy: str | None
+    decision: PolicyDecision | None
+
+    @property
+    def policy_allows(self) -> bool:
+        """True when the policy would let the engine decide this gate itself."""
+
+        return self.decision is not None and self.decision.value == "auto"
+
+
+def gate_waits(store: ForemanStore, project: Project) -> list[GateWait]:
+    """The project's tasks that wait for a person at a human gate, in board order.
+
+    A task the engine blocked at a gate step for another reason (a project
+    limit, no model) is not waiting for a decision and is left out, as
+    ``blocked_kind`` tells it.
+    """
+
+    gates = resolve_gate_steps(store, project)
+    matrix = PolicyMatrix.for_project(project)
+    waits: list[GateWait] = []
+    for task in store.list_tasks(project_id=project.id, status="blocked"):
+        if blocked_kind(task, gates, store) != "gate" or not task.workflow_current_step:
+            continue
+        step = task.workflow_current_step
+        policy = gates.gate_policies.get(step)
+        decision = (
+            matrix.resolve(policy, task_type=task.task_type, overrides=task.executor_overrides)
+            if policy in GATE_DECISIONS
+            else None
+        )
+        waits.append(GateWait(task=task, step=step, policy=policy, decision=decision))
+    return waits
 
 
 def _changed_message(seen: str, current: GateVersion) -> str:

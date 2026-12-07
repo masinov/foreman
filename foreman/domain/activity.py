@@ -35,6 +35,8 @@ HAND_EVENTS: dict[str, str] = {
     "human.task_cancelled": "cancelled",
     "human.task_unblocked": "unblocked",
     "human.frozen_accepted": "accepted a frozen change",
+    # A change of the project's policy let the task go from its gate (FOR-F6).
+    "human.gate_released": "released from its gate",
 }
 
 #: Outcomes that send a task back or stop it.
