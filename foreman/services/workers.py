@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..domain.workers import Worker
+from ..domain.workers import Worker, WorkerStep
 from ..store import ForemanStore
 
 
-def worker_payload(worker: Worker) -> dict[str, Any]:
-    """A worker without its secrets."""
+def worker_payload(worker: Worker, step: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A worker without its secrets, and the step it runs now (``None`` when idle)."""
 
     return {
         "id": worker.id,
@@ -22,10 +22,39 @@ def worker_payload(worker: Worker) -> dict[str, Any]:
         "enrolled_at": worker.enrolled_at,
         "last_seen_at": worker.last_seen_at,
         "revoked_at": worker.revoked_at,
+        "step": step,
+    }
+
+
+def _step_payload(store: ForemanStore, step: WorkerStep) -> dict[str, Any]:
+    """The step a worker runs: its task, by key and title, and since when."""
+
+    task = store.get_task(step.task_id)
+    return {
+        "id": step.id,
+        "project_id": step.project_id,
+        "task_id": step.task_id,
+        "task_key": task.task_key if task is not None else "",
+        "task_title": task.title if task is not None else "",
+        "backend": step.backend,
+        "acquired_at": step.acquired_at,
+        "lease_expires_at": step.lease_expires_at,
     }
 
 
 def list_workers(store: ForemanStore) -> dict[str, Any]:
     """Every worker of the server, by name."""
 
-    return {"workers": [worker_payload(worker) for worker in store.list_workers()]}
+    running: dict[str, WorkerStep] = {}
+    for step in store.running_worker_steps():
+        if step.worker_id and step.worker_id not in running:
+            running[step.worker_id] = step
+    return {
+        "workers": [
+            worker_payload(
+                worker,
+                _step_payload(store, running[worker.id]) if worker.id in running else None,
+            )
+            for worker in store.list_workers()
+        ]
+    }
