@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Literal
 
 from ..domain.models import Project, Sprint, Task
 from ..mutations import MutationError, Mutations
@@ -12,10 +14,191 @@ from ..domain.holds import task_hold
 from .holds import sprint_block_over
 from .leasing import TaskLeases
 from .limits import resolve_project_settings
+from .plan import expected_paths, latest_plan, shared_paths
 from .task_writes import TaskWrites
 
 #: The event that records Foreman taking a backlog task into a sprint itself.
 PULLED_EVENT = "engine.task_pulled"
+
+
+#: The project label of a task that must see nothing else move while it runs:
+#: a schema migration, a dependency upgrade, a rename across the repository
+#: (ADR-0051, proposal section 2).
+ALONE_LABEL = "alone"
+
+#: Why a task that could be chosen is not started (ADR-0051, proposal section 2):
+#: every place is taken, it depends on a task not done or is in a chain of
+#: dependencies with a task under way, its plan's expected files meet those of
+#: a task under way, or it or a task under way runs alone.
+SkipReason = Literal["places_taken", "depends_on", "overlaps", "alone"]
+
+
+@dataclass(frozen=True, slots=True)
+class SkippedTask:
+    """A task the choice passed over, and why."""
+
+    task: Task
+    reason: SkipReason
+    #: The ids of the tasks it waits for: the dependencies not done, or the
+    #: tasks under way it conflicts with; empty for ``places_taken``.
+    waits_for: tuple[str, ...] = ()
+    #: For ``overlaps``: the expected paths the two plans meet on.
+    paths: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TaskChoice:
+    """The tasks to start, in the order given, and every other one with its reason."""
+
+    start: tuple[Task, ...] = ()
+    skipped: tuple[SkippedTask, ...] = ()
+
+    def reason_for(self, task_id: str) -> SkippedTask | None:
+        return next((skip for skip in self.skipped if skip.task.id == task_id), None)
+
+
+def _dependency_closure(task: Task, known: Mapping[str, Task]) -> set[str]:
+    """Every task ``task`` depends on, directly or through a chain of ``known`` tasks."""
+
+    seen: set[str] = set()
+    stack = list(task.depends_on_task_ids or [])
+    while stack:
+        dependency_id = stack.pop()
+        if dependency_id in seen or dependency_id == task.id:
+            continue
+        seen.add(dependency_id)
+        dependency = known.get(dependency_id)
+        if dependency is not None:
+            stack.extend(dependency.depends_on_task_ids or [])
+    return seen
+
+
+def choose_tasks(
+    candidates: Sequence[Task],
+    *,
+    under_way: Sequence[Task] = (),
+    places: int,
+    known: Mapping[str, Task] | None = None,
+    expected_files: Mapping[str, Sequence[str]] | None = None,
+) -> TaskChoice:
+    """The tasks to start among ``candidates``, and for each other one why not (ADR-0051).
+
+    ``candidates`` are in the order they would be started (part-way tasks
+    first, then the sprint's in its order): sprint order is only a start
+    order. ``under_way`` are the tasks that hold a place now, and ``places``
+    the number of places free. ``known`` maps a task id to the task, for the
+    dependencies and their chains (the candidates and the tasks under way
+    are known already); a dependency it does not hold is taken as not done.
+    ``expected_files`` maps a task id to its plan's expected files; a task
+    with no plan has no entry, and runs beside any other.
+
+    A candidate is skipped, with the first of these that holds:
+
+    - ``depends_on``: it was not started yet and a task it depends on is not
+      done; or it and a task under way depend on one another, directly or
+      through a chain;
+    - ``alone``: it carries the ``alone`` label and a task is under way, or
+      a task under way carries it;
+    - ``overlaps``: its expected files meet a task under way's, on the same
+      path or on a directory and a path below it;
+    - ``places_taken``: no place is free.
+
+    A task chosen counts as under way for the candidates after it. A task
+    already part-way (``in_progress``) is not held by its own dependencies:
+    it was started once they were met. Nothing is read or written.
+    """
+
+    tasks: dict[str, Task] = dict(known or {})
+    for task in (*under_way, *candidates):
+        tasks.setdefault(task.id, task)
+    files = expected_files or {}
+    running: list[Task] = list(under_way)
+    free = max(0, places)
+    start: list[Task] = []
+    skipped: list[SkippedTask] = []
+    closures: dict[str, set[str]] = {}
+
+    def closure(task: Task) -> set[str]:
+        if task.id not in closures:
+            closures[task.id] = _dependency_closure(task, tasks)
+        return closures[task.id]
+
+    for task in candidates:
+        skip = _conflict(task, running, tasks, files, closure)
+        if skip is None and len(start) >= free:
+            skip = SkippedTask(task, "places_taken")
+        if skip is not None:
+            skipped.append(skip)
+            continue
+        start.append(task)
+        running.append(task)
+    return TaskChoice(start=tuple(start), skipped=tuple(skipped))
+
+
+def _conflict(
+    task: Task,
+    running: Sequence[Task],
+    tasks: Mapping[str, Task],
+    files: Mapping[str, Sequence[str]],
+    closure: Callable[[Task], set[str]],
+) -> SkippedTask | None:
+    """Why ``task`` may not start beside ``running``, or None when it may."""
+
+    if task.status != "in_progress":
+        unmet = [
+            dependency_id
+            for dependency_id in task.depends_on_task_ids or []
+            if (tasks.get(dependency_id) is None or tasks[dependency_id].status != "done")
+        ]
+        if unmet:
+            return SkippedTask(task, "depends_on", tuple(unmet))
+    chained = tuple(
+        other.id
+        for other in running
+        if other.id in closure(task) or task.id in closure(other)
+    )
+    if chained:
+        return SkippedTask(task, "depends_on", chained)
+    if running and ALONE_LABEL in (task.labels or []):
+        return SkippedTask(task, "alone", tuple(other.id for other in running))
+    alone = tuple(other.id for other in running if ALONE_LABEL in (other.labels or []))
+    if alone:
+        return SkippedTask(task, "alone", alone)
+    own = files.get(task.id)
+    if own:
+        waits_for: list[str] = []
+        met: set[str] = set()
+        for other in running:
+            shared = shared_paths(own, files.get(other.id) or ())
+            if shared:
+                waits_for.append(other.id)
+                met.update(shared)
+        if waits_for:
+            return SkippedTask(task, "overlaps", tuple(waits_for), tuple(sorted(met)))
+    return None
+
+
+def planned_files(store: ForemanStore, task: Task) -> tuple[str, ...] | None:
+    """The expected files of the task's applied plan, or None when it has none."""
+
+    found = latest_plan(store.list_runs(task_id=task.id), store.list_events(task_id=task.id))
+    return expected_paths(found[1]) if found else None
+
+
+def known_tasks(store: ForemanStore, tasks: Iterable[Task]) -> dict[str, Task]:
+    """``tasks`` by id, with every task they depend on through a chain, read from the store."""
+
+    known = {task.id: task for task in tasks}
+    pending = [d for task in known.values() for d in task.depends_on_task_ids or []]
+    while pending:
+        dependency_id = pending.pop()
+        if dependency_id in known:
+            continue
+        dependency = store.get_task(dependency_id)
+        if dependency is not None:
+            known[dependency_id] = dependency
+            pending.extend(dependency.depends_on_task_ids or [])
+    return known
 
 
 def pulled_task_ids(store: ForemanStore, sprint: Sprint) -> list[str]:
@@ -142,25 +325,35 @@ class TaskSelector:
         # A paused task, or one being blocked, is skipped: the sprint goes on
         # with what does not wait for it (ADR-0043 amends ADR-0039).
         held = {task.id for task in sprint_tasks if task_hold(task) is not None}
-        for task in sprint_tasks:
-            if task.id in held:
-                continue
-            if task.status == "in_progress" and task.workflow_current_step:
-                if needs_model is not None and needs_model(task):
-                    continue
-                # For resumption, try to acquire the lease. If the old holder is
-                # still alive (lease not expired), skip this task to avoid stealing
-                # work. If the lease has expired, we take it over.
-                if self.leases.acquire(task, project) is None:
-                    return None  # Another orchestrator holds an active lease.
-                return task
-        if any(
-            task.status == "in_progress"
+        # A task part-way holds its place: it is resumed before anything starts.
+        part_way = [
+            task
+            for task in sprint_tasks
+            if task.status == "in_progress"
+            and task.workflow_current_step
+            and task.id not in held
+            and not (needs_model is not None and needs_model(task))
+        ]
+        if part_way:
+            task = choose_tasks(part_way, places=1).start[0]
+            # For resumption, try to acquire the lease. If the old holder is
+            # still alive (lease not expired), skip this task to avoid stealing
+            # work. If the lease has expired, we take it over.
+            if self.leases.acquire(task, project) is None:
+                return None  # Another orchestrator holds an active lease.
+            return task
+        # A task marked under way that has no step yet takes the one place.
+        under_way = [
+            task
+            for task in sprint_tasks
+            if task.status == "in_progress"
             and not task.workflow_current_step
             and task.id not in held
-            for task in sprint_tasks
-        ):
+        ]
+        places = max(0, 1 - len(under_way))
+        if not places:
             return None
+        candidates: list[Task] = []
         for task in sprint_tasks:
             if task.status != "todo" or task.id in held:
                 continue
@@ -184,13 +377,27 @@ class TaskSelector:
                     attention_trigger="dependency_cancelled",
                 )
                 continue
-            if not self.dependencies_satisfied(task, tasks_by_id):
-                continue
-            # Lease the task before returning it. If denied, another
-            # orchestrator holds it — skip to the next candidate.
-            if self.leases.acquire(task, project) is None:
-                continue
-            return task
+            candidates.append(task)
+        if candidates:
+            # With one place nothing is under way here, so no expected files
+            # can meet; several places read them with ``planned_files``.
+            known = known_tasks(self.store, sprint_tasks)
+            refused: set[str] = set()
+            while True:
+                choice = choose_tasks(
+                    [task for task in candidates if task.id not in refused],
+                    under_way=under_way,
+                    places=places,
+                    known=known,
+                )
+                if not choice.start:
+                    break
+                task = choice.start[0]
+                # Lease the task before returning it. If denied, another
+                # orchestrator holds it — skip to the next candidate.
+                if self.leases.acquire(task, project) is not None:
+                    return task
+                refused.add(task.id)
         if selection_mode == "autonomous" and needs_model is None:
             return self.pull_from_backlog(project, sprint)
         return None
@@ -236,16 +443,6 @@ class TaskSelector:
                 return None
             return task
         return None
-
-    def dependencies_satisfied(
-        self,
-        task: Task,
-        tasks_by_id: Mapping[str, Task],
-    ) -> bool:
-        # Only a delivered dependency satisfies. A cancelled one is a planning
-        # decision the dependent task must be re-planned around;
-        # ``cancelled_dependencies`` turns it into a block with attention.
-        return not unmet_dependencies(self.store, task, tasks_by_id)
 
     def cancelled_dependencies(
         self,

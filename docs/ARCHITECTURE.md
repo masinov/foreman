@@ -95,7 +95,7 @@ these parts of `foreman/engine/`, each taking only what it uses:
 | `leasing` (`TaskLeases`) | lease tokens, fencing numbers and heartbeats for the tasks in hand; every task write carries the fencing number, and a write under a replaced lease is refused (ADR-0011 amendment) |
 | `history.records` (`RunRecords`) | the writer of runs, events and attention turns (below the engine, so `mutations` writes gate decisions through it too) |
 | `task_writes` (`TaskWrites`) | writing a task without overwriting an operator |
-| `selection` (`TaskSelector`) | directed and autonomous task selection |
+| `selection` (`TaskSelector`, `choose_tasks`) | directed and autonomous task selection; `choose_tasks` is the pure choice of the tasks that may start in the free places and, for each other, why not (`places_taken`, `depends_on`, `overlaps`, `alone`; ADR-0051, FOR-247), `select_next_task` uses it with one place |
 | `recovery` (`Recovery`) | orphaned tasks and stale runs after a crash |
 | `task_worktrees` (`TaskWorktrees`) | a worktree per task, reclaimed under a cap |
 | `branch_sync` | refreshing a task branch and turning conflicts into guidance |
