@@ -95,6 +95,9 @@ first-class agent backends.
 
 Foreman expects a virtualenv at `./venv`.
 
+A server for people on a network, with a worker on another machine, is set up
+in order in `docs/guide/deploying.md`.
+
 ```bash
 python3 -m venv venv
 ./venv/bin/pip install -e . --no-build-isolation
