@@ -193,4 +193,5 @@ were then.
   spec gives a task one `priority` and does not say which way it sorts. Found
   on 2026-12-07 (Claude, reviewing finding FOR-F24); not decided: the help
   texts of `task create`, `task edit` and `backlog add` now state both
-  directions as they are, and the owner decides whether to make them one.
+  directions as they are. Decided by the owner on 2026-12-07: one
+  direction, higher first everywhere, as a task of its own.

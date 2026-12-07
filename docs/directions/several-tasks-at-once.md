@@ -64,4 +64,18 @@
   recorded) and `shared-compute-through-a-cluster-manager.md`: a resource is
   recorded once, and what differs is who decides its use (nobody, Foreman, or
   a manager outside Foreman such as a cluster's). Still proposed.
+- **Decided, owner, 2026-12-07.** Claude listed what needed a decision with
+  its own opinion on each; the owner: "Go with your recommendations. Plan a
+  large slice of work and put it to develop." What that settles here:
+  - the next sprint is filed now: the engine's groundwork (the proposal's
+    build items 1, 2, 3 and 5) and resources R1 to R3, with the merge lease
+    built on R2;
+  - one registry of resources: what stage 4 records and what steps wait for
+    are the same record, differing in who decides its use;
+  - tasks without a plan may run together; sprint order is only a start
+    order; "Run next" waits for a free place; a branch brought up to date is
+    reviewed again at first, to be relaxed once its cost is measured;
+  - priority becomes one direction, higher first everywhere, as a task of
+    its own (it moves existing values);
+  - ADR-0051 is accepted with these answers.
 
