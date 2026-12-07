@@ -152,7 +152,11 @@ export function actionsFor(task) {
   const startable = task.status === "todo" || task.status === "in_progress";
   const buttons = [];
   const more = [];
-  if (planned && startable && !hold && !running) buttons.push("run");
+  // Run next changes the order, never what a task waits for: a todo task
+  // whose dependencies are not all done cannot run, so it has no Run next
+  // (the engine refuses it too, FOR-224).
+  const waiting = task.status === "todo" && (task.dependencies ?? []).some((dep) => dep.status !== "done");
+  if (planned && startable && !hold && !running && !waiting) buttons.push("run");
   // Lifting a hold comes first, as on a sprint: Resume (or why not), Unblock.
   if (paused || heldAbove) buttons.push("resume");
   if (blocking) buttons.push("withdraw");

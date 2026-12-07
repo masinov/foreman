@@ -17,6 +17,7 @@ from ...domain.models import (
 )
 from ...runner import process
 from ..holds import hold_of
+from ..selection import describe_unmet_dependencies
 from .base import ResidentEngineBase, _runnable_on_request
 
 #: Recorded on commands a starting engine refuses because they were addressed
@@ -224,6 +225,15 @@ class CommandHandling(ResidentEngineBase):
                 "rejected",
                 f"Task {task_id!r} is held (paused or blocked); resume or unblock "
                 "it first.",
+            )
+            return
+        waits = describe_unmet_dependencies(self.store, task) if task.status == "todo" else None
+        if waits is not None:
+            # Run next changes the order, never what a task waits for (FOR-224).
+            self._finish_command(
+                command,
+                "rejected",
+                f"{waits}; it can run once they are done.",
             )
             return
         self._run_requests.append((task_id, command))

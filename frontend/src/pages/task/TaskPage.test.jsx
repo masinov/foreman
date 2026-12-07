@@ -813,6 +813,8 @@ describe("the task's actions beside its title", () => {
     ["left part-way", { status: "in_progress", workflow_current_step: "merge" }, ["Run next", "Pause", "Close"], ["Block", "Delete"]],
     ["paused", { status: "in_progress", workflow_current_step: "merge", hold: PAUSED }, ["Resume", "Close"], ["Block", "Delete"]],
     ["queued", { status: "todo" }, ["Run next", "Pause", "Close"], ["Block", "Split into smaller tasks", "Delete"]],
+    ["waiting for an unfinished task", { status: "todo", dependencies: [{ id: "t-1", task_key: "FOR-1", title: "First", status: "todo" }] }, ["Pause", "Close"], ["Block", "Split into smaller tasks", "Delete"]],
+    ["waiting for a done task", { status: "todo", dependencies: [{ id: "t-1", task_key: "FOR-1", title: "First", status: "done" }] }, ["Run next", "Pause", "Close"], ["Block", "Split into smaller tasks", "Delete"]],
     ["held by its sprint's block", { status: "todo", hold: SPRINT_BLOCK }, ["Sprint blocked", "Close"], ["Split into smaller tasks", "Delete"]],
     ["blocked by the engine", { status: "blocked", blocked_kind: "engine", awaiting_human_gate: false }, ["Close"], ["Delete"]],
     ["at a gate", {}, ["Pause", "Close"], ["Delete"]],
