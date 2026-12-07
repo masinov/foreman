@@ -306,6 +306,16 @@ class WorkerPoll(_Body):
     wait_seconds: float = 0.0
 
 
+class WorkerSelfUpdate(_Body):
+    """What a worker did when it looked at the server's commit (``--self-update``)."""
+
+    outcome: str = ""
+    message: str = ""
+    server_commit: str | None = None
+    from_commit: str | None = None
+    to_commit: str | None = None
+
+
 class WorkerRenew(_Body):
     fencing: int = 0
 

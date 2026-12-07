@@ -540,7 +540,7 @@ def test_a_workers_secret_opens_the_worker_routes_and_nothing_else(database: str
     unknown = {"Authorization": "Bearer fmw_nothing"}
     assert anyone.post(f"{BASE}/worker/poll", json={}, headers=unknown).status_code == 401
     polled = anyone.post(f"{BASE}/worker/poll", json={"wait_seconds": 0}, headers=credential)
-    assert polled.status_code == 200 and polled.json() == {"step": None}
+    assert polled.status_code == 200 and polled.json()["step"] is None
     # A worker's credential is no way into the dashboard.
     assert anyone.get(f"{BASE}/projects", headers=credential).status_code == 403
     assert anyone.get(f"{BASE}/workers", headers=credential).status_code == 403
@@ -741,3 +741,46 @@ def test_the_worker_list_shows_the_step_a_worker_runs(database: str, capsys) -> 
         assert main(["worker", "list", "--db", database, "--json"]) == 0
         listed = {w["name"]: w for w in json.loads(capsys.readouterr().out)["workers"]}
         assert listed["busy"]["step"] is None
+
+
+def test_a_poll_names_the_servers_commit_and_a_worker_reports_its_self_update(
+    database: str, capsys
+) -> None:
+    from foreman.program_code import running_code
+
+    with ForemanStore(database) as store:
+        store.initialize()
+        added = workers.add_worker(store, name="box", actor="tests")
+        credential = {
+            "Authorization": f"Bearer {workers.enrol_worker(store, added.enrol_token).credential}"
+        }
+    client = TestClient(create_dashboard_app(database), base_url="https://testserver")
+
+    polled = client.post(f"{BASE}/worker/poll", json={"wait_seconds": 0}, headers=credential)
+    assert polled.json()["server_code"] == running_code().to_dict()
+    assert polled.json()["server_code"]["commit"]  # the tests run from a checkout
+
+    report = {
+        "outcome": "updated",
+        "message": "Updated from abc to def; starting again.",
+        "server_commit": "d" * 40,
+        "from_commit": "a" * 40,
+        "to_commit": "d" * 40,
+    }
+    assert client.post(f"{BASE}/worker/self-update", json=report).status_code == 401
+    told = client.post(f"{BASE}/worker/self-update", json=report, headers=credential)
+    assert told.status_code == 200, told.text
+    refused = client.post(
+        f"{BASE}/worker/self-update", json={**report, "outcome": "whatever"}, headers=credential
+    )
+    assert refused.status_code == 400
+
+    with ForemanStore(database) as store:
+        kept = store.get_worker_by_name("box").self_update
+    assert kept["outcome"] == "updated" and kept["to_commit"] == "d" * 40 and kept["at"]
+    assert main(["worker", "list", "--db", database]) == 0
+    line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("- box"))
+    assert "self-update updated at" in line and "starting again" in line
+    assert main(["worker", "list", "--db", database, "--json"]) == 0
+    listed = json.loads(capsys.readouterr().out)["workers"][0]
+    assert listed["self_update"]["message"] == report["message"]

@@ -179,6 +179,48 @@ def _seen(store: ForemanStore, worker_id: str, moment: datetime) -> None:
     )
 
 
+#: The outcomes a worker reports of updating itself (``foreman.worker.selfupdate``).
+SELF_UPDATE_OUTCOMES: tuple[str, ...] = (
+    "updated",
+    "dirty",
+    "pull_failed",
+    "nothing_newer",
+    "install_failed",
+)
+_SELF_UPDATE_MESSAGE_LIMIT = 2000
+_COMMIT_LIMIT = 64
+
+
+def record_self_update(
+    store: ForemanStore, worker: Worker, report: dict[str, Any], *, now: Clock = _utc_now
+) -> dict[str, Any]:
+    """Keep what a worker says it did when it looked at the server's commit.
+
+    Only the last report is kept; the worker's own log holds the others.
+    """
+
+    outcome = str(report.get("outcome") or "")
+    if outcome not in SELF_UPDATE_OUTCOMES:
+        raise MutationError(
+            f"A self-update's outcome is one of {', '.join(SELF_UPDATE_OUTCOMES)}, not {outcome!r}."
+        )
+
+    def commit(name: str) -> str | None:
+        value = report.get(name)
+        return str(value)[:_COMMIT_LIMIT] if value else None
+
+    kept = {
+        "outcome": outcome,
+        "message": str(report.get("message") or "")[:_SELF_UPDATE_MESSAGE_LIMIT],
+        "server_commit": commit("server_commit"),
+        "from_commit": commit("from_commit"),
+        "to_commit": commit("to_commit"),
+        "at": instant_text(now()),
+    }
+    store.record_worker_self_update(worker.id, kept)
+    return kept
+
+
 def offered_step(store: ForemanStore, worker: Worker) -> WorkerStep | None:
     """The oldest waiting step this worker may take, or nothing."""
 

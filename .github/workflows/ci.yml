@@ -87,7 +87,7 @@ jobs:
           git config --global user.name "ci"
           git config --global user.email "ci@example.invalid"
           git config --global init.defaultBranch main
-          venv\Scripts\python -m pytest tests/test_windows_worker.py tests/test_worker_machine.py -q -p no:cacheprovider
+          venv\Scripts\python -m pytest tests/test_windows_worker.py tests/test_worker_machine.py tests/test_worker_self_update.py -q -p no:cacheprovider
 
   frontend:
     runs-on: ubuntu-latest

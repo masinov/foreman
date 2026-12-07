@@ -20,6 +20,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from ...domain.gateway import configured_providers
+from ...program_code import running_code
 from ...domain.workers import POLL_SECONDS, STEP_RENEW_SECONDS, Worker, WorkerStep
 from ...mutations import MutationError, workers
 from ...mutations.authority import NotAllowed
@@ -36,6 +37,7 @@ from ..schemas import (
     WorkerPoll,
     WorkerRenew,
     WorkerRepository,
+    WorkerSelfUpdate,
     body_as,
 )
 
@@ -47,6 +49,9 @@ def build_router(ctx: ApiContext) -> APIRouter:
     """Return the routes for this resource, bound to one dashboard's context."""
 
     router = APIRouter()
+    #: The code this server runs, told to its workers at each poll: one
+    #: started with ``--self-update`` brings its own checkout to it.
+    server_code = running_code().to_dict()
 
     def the_worker(store: ForemanStore, request: Request) -> Worker:
         worker = workers.worker_of_credential(store, presented_token(request))
@@ -115,11 +120,26 @@ def build_router(ctx: ApiContext) -> APIRouter:
                         "project_id": step.project_id,
                         "task_id": step.task_id,
                         "backend": step.backend,
-                    }
+                    },
+                    "server_code": server_code,
                 }
             if time.monotonic() >= deadline:
-                return {"step": None}
+                return {"step": None, "server_code": server_code}
             time.sleep(min(_POLL_EVERY_SECONDS, max(0.05, deadline - time.monotonic())))
+
+    @router.post("/worker/self-update")
+    def self_update(
+        request: Request, body: WorkerSelfUpdate = Depends(body_as(WorkerSelfUpdate))
+    ) -> dict[str, Any]:
+        """What the worker did when it looked at this server's commit; the last one is kept."""
+
+        with open_store(ctx.db_path) as store:
+            worker = the_worker(store, request)
+            try:
+                kept = workers.record_self_update(store, worker, body.model_dump())
+            except MutationError as exc:
+                raise InvalidRequestError(str(exc), field="outcome") from exc
+        return {"self_update": kept}
 
     @router.post("/worker/steps/{step_id}/acquire")
     def acquire(step_id: str, request: Request) -> dict[str, Any]:

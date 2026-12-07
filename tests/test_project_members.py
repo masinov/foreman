@@ -255,7 +255,7 @@ def test_every_route_names_the_project_it_is_about_or_is_listed_here(database: s
         "/auth/device/codes/{user_code}/approve", "/auth/device/codes/{user_code}/deny",
         "/session/tokens", "/session/tokens/{personal_token_id}/revoke",
         # The worker protocol: a worker's own secrets open it, never a person.
-        "/workers", "/worker/enrol", "/worker/poll", "/worker/steps/{step_id}/acquire",
+        "/workers", "/worker/enrol", "/worker/poll", "/worker/self-update", "/worker/steps/{step_id}/acquire",
         "/worker/steps/{step_id}/renew", "/worker/steps/{step_id}/events",
         "/worker/steps/{step_id}/finish", "/worker/steps/{step_id}/repository",
         "/worker/steps/{step_id}/commits",

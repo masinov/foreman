@@ -44,19 +44,22 @@ def autostart_path(
     return Path(base) / "systemd" / "user" / "foreman-worker.service"
 
 
-def autostart_text(program: Path, *, windows: bool | None = None) -> str:
+def autostart_text(
+    program: Path, *, windows: bool | None = None, self_update: bool = False
+) -> str:
+    run = "worker run --self-update" if self_update else "worker run"
     if os.name == "nt" if windows is None else windows:
         return (
             "@echo off\r\n"
             "rem Written by `foreman worker install`; `foreman worker uninstall` removes it.\r\n"
             "title Foreman worker\r\n"
-            f'"{program}" worker run\r\n'
+            f'"{program}" {run}\r\n'
             "pause\r\n"
         )
     return (
         "# Written by `foreman worker install`; `foreman worker uninstall` removes it.\n"
         "[Unit]\nDescription=Foreman worker\nAfter=network-online.target\n\n"
-        f"[Service]\nExecStart={program} worker run\nRestart=on-failure\nRestartSec=10\n\n"
+        f"[Service]\nExecStart={program} {run}\nRestart=on-failure\nRestartSec=10\n\n"
         "[Install]\nWantedBy=default.target\n"
     )
 
@@ -66,12 +69,13 @@ def install(
     *,
     windows: bool | None = None,
     environ: Mapping[str, str] | None = None,
+    self_update: bool = False,
 ) -> Path:
     """Write the file that starts the worker at login."""
 
     path = autostart_path(windows=windows, environ=environ)
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = autostart_text(program or foreman_program(), windows=windows)
+    text = autostart_text(program or foreman_program(), windows=windows, self_update=self_update)
     path.write_bytes(text.encode("utf-8"))
     return path
 

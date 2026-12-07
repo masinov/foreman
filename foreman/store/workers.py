@@ -24,6 +24,7 @@ def _row_to_worker(row: Any) -> Worker:
         enrolled_at=row["enrolled_at"],
         last_seen_at=row["last_seen_at"],
         revoked_at=row["revoked_at"],
+        self_update=_load_json_dict(row["self_update_json"]),
     )
 
 
@@ -139,6 +140,16 @@ class WorkerStore(StoreBase):
                 "UPDATE workers SET last_seen_at = %s WHERE id = %s "
                 "AND (last_seen_at IS NULL OR last_seen_at < %s)",
                 (at, worker_id, unless_seen_since),
+            )
+        )
+
+    def record_worker_self_update(self, worker_id: str, report: dict[str, Any]) -> None:
+        """Keep what the worker last said of updating itself, in place of what it said before."""
+
+        self._write(
+            lambda connection: connection.execute(
+                "UPDATE workers SET self_update_json = %s WHERE id = %s",
+                (_json_dumps(report), worker_id),
             )
         )
 

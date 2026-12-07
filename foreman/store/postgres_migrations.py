@@ -740,4 +740,11 @@ ALTER TABLE engine_commands ADD CONSTRAINT engine_commands_command_check
                        'retry', 'shutdown'));
 """,
     ),
+    (
+        57,
+        "a worker's last self-update: what it did when it looked at the server's commit",
+        """
+ALTER TABLE workers ADD COLUMN self_update_json JSON NOT NULL DEFAULT '{}';
+""",
+    ),
 ]
