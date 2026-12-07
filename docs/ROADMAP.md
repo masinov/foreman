@@ -89,7 +89,8 @@ resources of ADR-0051 decision 9 (one registry, owner 2026-12-07): it exists
 since FOR-248, at the server, a project or a worker, with who decides its use
 (`docs/guide/resources.md`), and a workflow step holds the resources it
 needs while it runs since FOR-249; a project's merges are taken one at a
-time as its built-in `merge` resource since FOR-251; which task created a resource and how to
+time as its built-in `merge` resource since FOR-251; an agent holds one for a
+single command (`foreman resource hold`) since FOR-250; which task created a resource and how to
 remove it are still to come.
 
 ### Stage 5 — navigation: a left bar

@@ -271,10 +271,10 @@ def build_router(ctx: ApiContext) -> APIRouter:
             bundle.unlink(missing_ok=True)
         return {"applied": applied.moved, "before": applied.before, "after": applied.after}
 
-    @router.post("/worker/steps/{step_id}/holds/{action}")
+    @router.post("/worker/steps/{step_id}/holds/{hold_action}")
     def hold(
         step_id: str,
-        action: str,
+        hold_action: str,
         request: Request,
         body: WorkerHold = Depends(body_as(WorkerHold)),
     ) -> dict[str, Any]:
@@ -285,8 +285,8 @@ def build_router(ctx: ApiContext) -> APIRouter:
         resources are the worker's own.
         """
 
-        if action not in HOLD_ACTIONS:
-            raise InvalidRequestError(f"No hold action {action!r}.", field="action")
+        if hold_action not in HOLD_ACTIONS:
+            raise InvalidRequestError(f"No hold action {hold_action!r}.", field="hold_action")
         step = the_running_step(request, step_id, body.fencing)
         place = HoldPlace(
             project_id=step.project_id,
@@ -295,7 +295,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
             holder_id=f"worker-step:{step.id}",
         )
         with open_store(ctx.db_path) as store:
-            return answer_action(CommandHolds(store), place, action, body.model_dump())
+            return answer_action(CommandHolds(store), place, hold_action, body.model_dump())
 
     @router.post("/worker/steps/{step_id}/finish")
     def finish(

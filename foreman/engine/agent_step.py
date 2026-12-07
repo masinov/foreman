@@ -610,14 +610,16 @@ class AgentStepRunner:
         # engine, for the step's length. A worker opens its own (ADR-0051 R3).
         broker: HoldBroker | None = None
         hold_backend: EngineHoldBackend | None = None
-        if not on_a_worker:
+        engine_store = getattr(self.records, "store", None)
+        if not on_a_worker and engine_store is not None:
+            location = engine_store.location
             hold_backend = EngineHoldBackend(
-                lambda: ForemanStore(self.records.store.location),
+                lambda: ForemanStore(location),
                 HoldPlace(
                     project_id=project.id,
                     task_id=task.id,
                     worker_id=None,
-                    holder_id=self.leases.holder_id,
+                    holder_id=getattr(self.leases, "holder_id", None) or "engine",
                 ),
             )
             broker = HoldBroker(hold_backend).start()

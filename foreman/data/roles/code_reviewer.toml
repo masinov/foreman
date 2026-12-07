@@ -126,6 +126,14 @@ tests cover it, run the project's test command exactly as written (it may run
 in parallel): `{test_command}`
 The completion evidence above saying the tests passed does not replace this:
 run them yourself, in your sandbox, on the branch head.
+A test that uses a resource the project shares between its tasks (a device
+or screen, a test environment, a licence; the task or the repository's
+instructions name it) runs as `foreman resource hold <name> -- <command>`
+when your environment has `FOREMAN_HOLD_URL`: it waits its turn, holds the
+resource for that command only, and gives it back when the command ends
+(`--limit-seconds`, 900 by default, ends it; `--wait-seconds`, 600, is how
+long it waits). Its refusal or a turn that did not come is a test that
+could not run, with what it said in `detail`.
 List each test command you ran under `tests` in your verdict, exactly as you
 ran it, with its `result` (`passed`, `failed`, or `could_not_run` when the
 command ran and the tests could not) and, in `detail`, how many passed or

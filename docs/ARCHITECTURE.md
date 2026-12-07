@@ -957,6 +957,27 @@ number of holders, a manager outside).
   (`merge_held_by_another`); a hold that lapsed meanwhile is a lost lease.
   `foreman/mutations/resources.py` refuses a resource elsewhere named
   `merge`, and the project's removal.
+- **A command's hold (FOR-250, R3).** `foreman resource hold NAME --
+  COMMAND` (`foreman/cli/resource_hold.py`) runs inside an agent's step and
+  has no database (FOR-101): it asks a loopback broker
+  (`foreman/runner/hold_broker.py`) that the process running the agent opens
+  for the step's length and names in the agent's environment
+  (`FOREMAN_HOLD_URL`, `FOREMAN_HOLD_TOKEN`, a secret of its own). In the
+  engine (`AgentStepRunner.execute_native`) the broker answers from the
+  database through `foreman/engine/command_holds.py` (`EngineHoldBackend`,
+  a store of its own); on a worker (`Worker._run_harness`) it passes each
+  call to the server's `POST /worker/steps/{id}/holds/{action}` with the
+  step's credential, which answers through the same module. The agent never
+  holds the step's credential. `CommandHolds` resolves the name as a step's
+  needs are resolved (a worker's resource only on that worker), and takes it
+  with `ForemanStore.take_resources(kind="command")`: the step's own holds
+  stay, the wait is the task's command wait (`resource_waits.kind`), and a
+  task that holds another resource and could not take this one is refused
+  (`refused_holding`) rather than left to wait. The lease
+  (`leases.hold_kind = 'command'`) has a `limit_at` its renewals never pass
+  (`renew_command_hold`); the command ends its process group at the limit
+  and gives the hold back. A step's end (`StepResources.give_back`) and the
+  broker's close give back what a command left. Schema version 63.
 
 ### Workers (ADR-0047 section 4)
 

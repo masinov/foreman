@@ -63,6 +63,9 @@ UNSCOPED: frozenset[str] = frozenset(
         "upstream_path",
         # A resource's name, read inside the project the path also names.
         "resource_name",
+        # What a step's command asks of a resource it holds (ask, renew, ...):
+        # the step's credential opens it, as ``step_id``.
+        "hold_action",
     }
 )
 
