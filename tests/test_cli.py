@@ -1824,6 +1824,10 @@ class ForemanCLISmokeTests(unittest.TestCase):
         # Python rules (FOR-F1).
         self.assertEqual(project.settings["test_command"], "")
         self.assertNotIn("venv", (repo_path / "AGENTS.md").read_text(encoding="utf-8"))
+        # And init says so, with the command that sets one (FOR-236).
+        self.assertIn("Test command: none.", result.stdout)
+        self.assertIn("foreman config sample-project --set test_command=...", result.stdout)
+        self.assertNotIn("Detected, as a suggestion only", result.stdout)
         # A new project's merges wait for a person, and its workers run on a
         # model the dashboard offers.
         self.assertEqual(project.settings["merge_approval"], "human")
@@ -1854,6 +1858,38 @@ class ForemanCLISmokeTests(unittest.TestCase):
             project = store.find_project_by_repo_path(str(repo_path))
         assert project is not None
         self.assertEqual(project.settings["test_command"], "dotnet test")
+        self.assertIn("Test command: dotnet test", result.stdout)
+
+    def test_init_command_writes_no_test_command_from_a_marker_file_alone(self) -> None:
+        # FOR-236: a package.json with npm's placeholder test script and a
+        # project file below the root made `npm test -- --run && dotnet test`
+        # the enforced test command, which cannot pass.
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        repo_path = Path(temp_dir.name) / "tools-repo"
+        (repo_path / "docs").mkdir(parents=True)
+        (repo_path / "docs" / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        (repo_path / "package.json").write_text(
+            '{"scripts": {"test": "echo \\"Error: no test specified\\" && exit 1"}}', encoding="utf-8"
+        )
+        (repo_path / "Plugin").mkdir()
+        (repo_path / "Plugin" / "Plugin.csproj").write_text("", encoding="utf-8")
+        db_path = Path(temp_dir.name) / "foreman.db"
+
+        result = self.run_cli(
+            "init", str(repo_path), "--name", "Tools", "--spec", "docs/spec.md", "--db", str(db_path)
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Test command: none.", result.stdout)
+        self.assertIn("foreman config tools --set test_command=...", result.stdout)
+        self.assertIn("Detected, as a suggestion only: `npm test` (JavaScript / TypeScript:", result.stdout)
+        self.assertIn("Detected, as a suggestion only: `dotnet test <path", result.stdout)
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project = store.find_project_by_repo_path(str(repo_path))
+        assert project is not None
+        self.assertEqual(project.settings["test_command"], "")
 
     def test_init_command_accepts_secure_workflow_selection(self) -> None:
         temp_dir = tempfile.TemporaryDirectory()

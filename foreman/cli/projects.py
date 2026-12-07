@@ -23,9 +23,11 @@ from ..repo.scaffold import (
     ScaffoldError,
     default_project_settings,
     default_test_command,
+    detect_repo_layouts,
     new_project_settings,
     resolve_spec_path,
     scaffold_repository,
+    suggested_test_commands,
 )
 from ..services import Services
 from ..store import ForemanStore, redacted_address
@@ -154,8 +156,19 @@ def handle_init(args: argparse.Namespace) -> int:
         f"Spec: {project.spec_path}",
         f"Workflow: {project.workflow_id}",
         f"Default branch: {project.default_branch}",
-        "Scaffold:",
     ]
+    if test_command.strip():
+        lines.append(f"Test command: {test_command.strip()}")
+    else:
+        # Said plainly: a task waits at its test step until there is one.
+        lines.append(
+            "Test command: none. Foreman found no test command it can stand behind; "
+            "a task waits at its test step until you set one: "
+            f"foreman config {project.id} --set test_command=..."
+        )
+        for suggestion in suggested_test_commands(detect_repo_layouts(repo_path)):
+            lines.append(f"Detected, as a suggestion only: {suggestion}")
+    lines.append("Scaffold:")
     for artifact in scaffold_result.artifacts:
         lines.append(f"{artifact.path} | {artifact.action}")
     print_lines(*lines)

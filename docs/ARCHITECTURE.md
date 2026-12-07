@@ -1511,9 +1511,12 @@ The current CLI watch baseline now includes:
   no database file.
 - A new project's test command, from `foreman init` or the dashboard, is
   taken from the stacks the repository shows (`foreman/repo/scaffold.py`
-  `default_test_command`: several are run one after another); a repository
-  with none gets an empty `test_command`, and `run_tests` says it is not
-  configured. The generated `AGENTS.md` carries Python's virtualenv rules only
+  `default_test_command`: several are run one after another), and only from
+  a stack whose command is certain: a `package.json` with a real `test`
+  script, a .NET solution or project file `dotnet test` can run on (FOR-236).
+  A repository with none gets an empty `test_command`, and `run_tests` then
+  blocks the task for a person (outcome `blocked`, resumed at the test step
+  on Unblock) rather than failing it back to the developer. The generated `AGENTS.md` carries Python's virtualenv rules only
   for a Python repository, `./venv/bin/python` only where a `venv/` exists
   (FOR-F1).
 - `--db` with a `postgresql://` address remains the explicit override for

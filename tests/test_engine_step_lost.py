@@ -97,6 +97,34 @@ class StepLostTests(OrchestratorTestCase):
         self.assertIsNone(blocked.workflow_current_step)
         self.assertNotIn("workflow.step_lost", self._kinds(store, task))
 
+    def test_a_project_with_no_test_command_waits_for_a_person_and_goes_on_from_the_test_step(self) -> None:
+        # FOR-236: this was a test failure, sent back to the developer, who
+        # cannot set a project setting: develop and test until the visit limit.
+        store, project, task = self._start()
+        project.settings["test_command"] = ""
+        store.save_project(project)
+        self._run(store, project, {("developer", 1): self._develop})
+        blocked = store.get_task(task.id)
+        self.assertEqual((blocked.status, blocked.workflow_current_step), ("blocked", "test"))
+        self.assertIn(
+            f"`foreman config {project.id} --set test_command=...`", blocked.blocked_reason
+        )
+        self.assertEqual(len(self._steps(store, task, "developer")), 1)
+        self.assertEqual([r.outcome for r in self._steps(store, task, "_builtin:run_tests")], ["blocked"])
+
+        project = store.get_project(project.id)
+        project.settings["test_command"] = "test -f ready.txt"
+        store.save_project(project)
+        TaskMutations(store, via="cli").unblock_task(store.get_task(task.id))
+        self._run(
+            store,
+            project,
+            {("code_reviewer", 1): lambda **_: AgentExecutionResult(outcome="approve", detail="ok")},
+        )
+        self.assertEqual(len(self._steps(store, task, "developer")), 1)
+        self.assertEqual(len(self._steps(store, task, "_builtin:run_tests")), 2)
+        self.assertEqual(store.get_task(task.id).status, "done")
+
     def test_tests_no_worker_could_run_are_run_again_on_unblock_without_developing_again(self) -> None:
         store, project, task = self._start()
         project.settings["tests_run_on"] = "worker"

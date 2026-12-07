@@ -124,7 +124,11 @@ class RunTestsReportTests(unittest.TestCase):
     def test_missing_command_keeps_early_return(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             result, payload = _run(Path(temp_dir), "")
-        self.assertEqual(result.detail, "Project test_command is not configured.")
+        # Not a failure of the work: a developer's step cannot set a project
+        # setting, so the task waits for a person (FOR-236).
+        self.assertEqual(result.outcome, "blocked")
+        self.assertIn("`foreman config p --set test_command=...`", result.detail)
+        self.assertIsNone(payload["exit_code"])
         self.assertNotIn("duration_seconds", payload)
 
 
