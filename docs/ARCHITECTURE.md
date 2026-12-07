@@ -904,6 +904,29 @@ builds an agent's `Mutations` with `on_behalf_of` set to it. A review's copy
 of the database carries no people, so it leaves the column empty
 (`COLUMNS_EMPTIED_IN_A_COPY`).
 
+### Resources (ADR-0051 decision 9)
+
+One registry of what tasks share (`docs/guide/resources.md`), at the server,
+a project or a worker, with who decides its use (nobody, Foreman with a
+number of holders, a manager outside).
+
+- **`foreman/domain/resources.py`** names the places, who decides, the
+  lease type of a hold (`resource`) and checks names, numbers and secret
+  references (a scheme and a place, never a value).
+- **`foreman/store/resources.py` (`ResourceStore`)** is the tables
+  `resources` and `project_resources` (schema version 60), and reads the
+  holders from `leases` (active and not expired). Revoking a worker deletes
+  its resources in the same transaction.
+- **`foreman/mutations/resources.py`** holds who may change what, as
+  functions of the store like `mutations.workers`: the server's and a
+  worker's are host-level (ADR-0017), a project's are its owners'; a project
+  names the server's it uses and cannot remove one.
+- **`foreman/services/resources.py`** is the one read: `foreman resource
+  list|show` and `GET /resources`, `GET /projects/{id}/resources[/{name}]`
+  (`foreman/api/routers/resources.py`, reads only). Read for one project, it
+  names no other project.
+- Nothing in the engine takes a resource yet (R2 and R3 of the proposal).
+
 ### Workers (ADR-0047 section 4)
 
 An agent's step can run on a worker: a program that connects out to the
