@@ -682,7 +682,7 @@ foreman engine pause <project-id> [--by WHO]        # stop taking new work
 foreman engine resume <project-id> [--by WHO]       # start again
 foreman engine shutdown <project-id> [--by WHO]     # stop and release the lock
 foreman engine run-task <project-id> <task-id>      # run this task next
-foreman engine retry <project-id> [--by WHO]        # try agent steps again now, after a spent usage window
+foreman engine retry <project-id> [--backend NAME] [--by WHO]  # try a spent backend's steps again now
 foreman engine stop-task <project-id> <task-id>     # stop it and block it
 ```
 
@@ -2401,32 +2401,41 @@ orchestrator **pauses** the task instead of blocking it:
   (`workflow_current_step` and the carried output), exactly as a human gate
   persists it, and its step visit is refunded;
 - the run is recorded as `failed` with `failure_type="quota"` and an
-  `engine.quota_exhausted` event carrying `retry_after`;
+  `engine.quota_exhausted` event carrying the `backend` and `retry_after`;
 - the task lease is released and the checkout restored, so the next pass
   (this engine or another) resumes the task at the same step.
 
-`foreman run` prints the reset time and exits **75** (`EX_TEMPFAIL`).
-`foreman serve` logs `serve.quota_exhausted` and holds the steps that need a
-model until the reset (the reported time plus a few seconds, clamped to one
-minute to six hours, or fifteen minutes when the backend did not say). Only
-those steps wait, not the project (FOR-F4):
+`foreman run` prints the backend and the reset time and exits **75**
+(`EX_TEMPFAIL`). `foreman serve` logs `serve.quota_exhausted` with the
+`backend` and holds **that backend's** steps until the reset (the reported
+time plus a few seconds, clamped to one minute to six hours, or fifteen
+minutes when the backend did not say). Only those steps wait, not the project
+nor the other backend (FOR-F4, ADR-0051); the engine keeps one wait per
+backend:
 
-- a pass goes on with the steps that need no model: a task at its tests, its
-  merge or its done step runs them, so an approved merge does not wait for the
-  reset;
-- a task that reaches an agent step waits there, resumable, no visit counted,
-  as the task that hit the quota does;
-- no task is started, since a new task's work begins with an agent (one task
-  at a time, ADR-0039);
+- a pass goes on with the steps of the other backend and the steps that need
+  no model: a task at its tests, its merge or its done step runs them, so an
+  approved merge does not wait for the reset;
+- a task whose next step is the spent backend's (the role of the step says
+  which) waits there, resumable, no visit counted, as the task that hit the
+  quota does, and is passed over; a task not started is read by its
+  workflow's first step, so a task whose first step is the other backend's
+  starts;
 - a change to the project (an approval, a command) wakes the engine during
-  the wait for another such pass;
-- `foreman engine retry <project>` says "try again now": it lifts the wait,
-  for a person who has fixed the account or raised the limit, and the next
-  pass runs the agent steps again (`serve.quota_wait_lifted`). A
-  `foreman engine run-task` runs its task's agent steps whatever the wait.
+  the wait for another such pass, and the wait ends at the first reset; each
+  backend's wait ends at its own (`serve.quota_wait_over`, with the `backend`);
+- `foreman engine retry <project> [--backend codex|claude_code]` says "try
+  again now": it lifts every backend's wait, or the named one's, for a person
+  who has fixed the account or raised the limit, and the next pass runs those
+  steps again (`serve.quota_wait_lifted`). A `foreman engine run-task` runs its
+  task's agent steps whatever the wait.
 
-The wait is kept by the running engine, not in the database: an engine
-restarted during it tries the agent step again, which costs one refused call.
+`foreman engine status` names each backend the engine waits for, until when,
+and the reset the backend reported ("Spent usage windows: codex until …").
+The running engine keeps the waits and publishes them in the `backend_waits`
+table for that; they are its own, and an engine that starts clears what one
+before it left: restarted during a wait, it tries the step again, which costs
+one refused call.
 
 ---
 
@@ -2908,8 +2917,9 @@ taken the lease meanwhile, the run is recorded as `killed`
 A third exit code, **75**, means `foreman run` stopped because the agent
 backend's usage quota ran out; the task is paused at its step, not blocked
 (see §15, "Backend quota exhaustion"). `foreman serve` does not exit in that
-case: it runs the steps that need no model, waits for the reset (or a
-`foreman engine retry`) for the rest, and resumes.
+case: it runs the steps of other backends and those that need no model,
+waits for the reset (or a `foreman engine retry`) for the spent backend's,
+and resumes.
 
 ---
 

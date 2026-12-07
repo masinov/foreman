@@ -5,7 +5,8 @@ Three consumers ask the same questions about a project's engine — the CLI
 
 * is an engine resident on this project, whose is it, and how fresh is its
   heartbeat,
-* and what is it working on, and what has it been told to do lately.
+* what is it working on, and what has it been told to do lately,
+* and which backends' usage windows it waits for (ADR-0051).
 
 Whether the work may go on is not the engine's state: it is a user's holds
 on the work (ADR-0043, ``foreman.domain.holds``).
@@ -37,7 +38,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from ..repo.context import context_directory
-from ..domain.models import EngineCommand, EngineLockView, Project, Task
+from ..domain.models import BackendWait, EngineCommand, EngineLockView, Project, Task
 from ..domain.settings import DATABASE_URL_ENV
 from ..store import ForemanStore, database_handoff
 
@@ -75,6 +76,8 @@ class EngineStateView:
     heartbeat_age_seconds: float | None = None
     current_task: Task | None = None
     commands: tuple[EngineCommand, ...] = field(default_factory=tuple)
+    #: The backends whose spent usage window the resident engine waits for.
+    backend_waits: tuple[BackendWait, ...] = field(default_factory=tuple)
 
     @property
     def holder_id(self) -> str | None:
@@ -133,6 +136,13 @@ def describe_engine(
         ),
         current_task=running_task(store, project_id),
         commands=commands,
+        # Only the resident engine's: what an engine that stopped left is
+        # not a wait anyone keeps.
+        backend_waits=(
+            tuple(store.list_backend_waits(project_id, holder_id=lock.holder_id))
+            if lock is not None
+            else ()
+        ),
     )
 
 

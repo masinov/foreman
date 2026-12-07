@@ -226,19 +226,21 @@ class OrchestratorBase:
         self.yield_between_tasks: Callable[[], bool] | None = None
 
     @property
-    def models_available(self) -> Callable[[], bool] | None:
-        """Set by a resident engine: False while a backend's usage window is spent.
+    def backend_available(self) -> Callable[[str], bool] | None:
+        """Set by a resident engine: False for a backend whose usage window is spent.
 
-        A pass then runs only the steps that need no model (tests, merge,
-        done): it starts no task, resumes none at an agent step, and a task
-        that reaches one waits there. None, or True, runs every step.
+        A pass then runs no step of that backend: it starts no task whose
+        first step is that backend's, resumes none at such a step, and a
+        task that reaches one waits there. Steps of other backends and
+        built-in steps (tests, merge, done) go on (ADR-0051). None runs
+        every step.
         """
 
-        return self.runner.models_available
+        return self.runner.backend_available
 
-    @models_available.setter
-    def models_available(self, value: Callable[[], bool] | None) -> None:
-        self.runner.models_available = value
+    @backend_available.setter
+    def backend_available(self, value: Callable[[str], bool] | None) -> None:
+        self.runner.backend_available = value
 
     def close(self) -> None:
         """Stop the background work this orchestrator started."""

@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ..api.runtime import DEFAULT_FRONTEND_DEV_URL, run_dashboard_server
+from ..definitions.roles import BACKENDS
 from ..domain.errors import EngineCommandInterrupt
 from ..engine.errors import OrchestratorError
 from ..engine.lock import EngineBusyError, EngineLock
@@ -152,6 +153,7 @@ def handle_run(args: argparse.Namespace) -> int:
         ),
         *(
             [
+                f"Spent usage window: {result.backend or 'unknown backend'}",
                 f"Retry after: {result.retry_after or 'unknown'}",
                 "The paused task keeps its resume point; run again once the backend quota resets.",
             ]
@@ -276,6 +278,8 @@ def _format_command_row(command: dict) -> str:
     ]
     if command["task_id"]:
         parts.insert(2, f"task={command['task_id']}")
+    if command.get("backend"):
+        parts.insert(2, f"backend={command['backend']}")
     line = " | ".join(parts)
     if command["result_detail"]:
         line = f"{line}\n    {command['result_detail']}"
@@ -332,6 +336,22 @@ def handle_engine_status(args: argparse.Namespace) -> int:
         )
     else:
         lines.append("Current task: none")
+    waits = status["backend_waits"]
+    if waits:
+        lines.append(
+            "Spent usage windows: "
+            + "; ".join(
+                f"{wait['backend']} until {wait['until']}"
+                + (f" (it said it resets at {wait['retry_after']})" if wait["retry_after"] else "")
+                for wait in waits
+            )
+        )
+        lines.append(
+            "  Their steps wait; other backends' steps run. "
+            "`foreman engine retry [--backend NAME]` tries them now."
+        )
+    elif status["resident"]:
+        lines.append("Spent usage windows: none")
 
     commands = status["commands"]
     lines.append(f"Recent commands ({len(commands)}):")
@@ -377,6 +397,7 @@ def handle_engine_command(args: argparse.Namespace) -> int:
             command=args.engine_command_name,
             requested_by=requested_by,
             task_id=resolved_task_id,
+            backend=getattr(args, "backend", None),
         )
         db_path = store.db_path
 
@@ -389,6 +410,8 @@ def handle_engine_command(args: argparse.Namespace) -> int:
     ]
     if command.task_id:
         lines.append(f"Task: {command.task_id}")
+    if command.backend:
+        lines.append(f"Backend: {command.backend}")
     if resident is None:
         # Not an error: a `run_task` is honoured by the next engine to start.
         # The others will be rejected as stale, and saying so now is kinder
@@ -495,7 +518,7 @@ def register_engine(subparsers: argparse._SubParsersAction) -> None:
 
     def _add_engine_command(
         name: str, *, command_name: str, help_text: str, needs_task: bool = False
-    ) -> None:
+    ) -> argparse.ArgumentParser:
         sub = engine_commands_parser.add_parser(name, help=help_text)
         sub.add_argument("project_id", help="Project identifier.")
         if needs_task:
@@ -514,6 +537,7 @@ def register_engine(subparsers: argparse._SubParsersAction) -> None:
         )
         sub.set_defaults(engine_command_name=command_name)
         set_handler(sub, handle_engine_command, f"engine {name}")
+        return sub
 
     # Pausing and resuming the work, and stopping a task, are holds on the
     # work now (ADR-0043): `foreman pause`, `foreman resume`.
@@ -522,13 +546,19 @@ def register_engine(subparsers: argparse._SubParsersAction) -> None:
         command_name="shutdown",
         help_text="Stop the running step, release the engine lock, and exit.",
     )
-    _add_engine_command(
+    retry = _add_engine_command(
         "retry",
         command_name="retry",
         help_text=(
             "Try the agent steps again now: lift the wait for a backend's "
             "usage window, once the account serves again."
         ),
+    )
+    retry.add_argument(
+        "--backend",
+        choices=BACKENDS,
+        default=None,
+        help="Lift only this backend's wait. Default: every backend's.",
     )
     _add_engine_command(
         "run-task",

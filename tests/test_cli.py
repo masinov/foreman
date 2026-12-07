@@ -2815,6 +2815,64 @@ class EngineCommandCliTests(unittest.TestCase):
             "secret-token", result.stdout, "status must never print the lease token"
         )
 
+    def test_status_names_the_backend_whose_usage_window_is_spent(self) -> None:
+        """ADR-0051: the resident engine's wait is one backend's, and status says whose."""
+        self.store.acquire_lease(
+            project_id="project-1",
+            resource_type="engine",
+            resource_id="project-1",
+            holder_id="holder-resident",
+            lease_token="token",
+            duration_seconds=120,
+        )
+        self.store.set_backend_wait(
+            project_id="project-1",
+            backend="codex",
+            holder_id="holder-resident",
+            until_at="2026-09-04T13:20:05Z",
+            retry_after="2026-09-04T13:20:00Z",
+            detail="You've hit your usage limit",
+        )
+        # What an engine that stopped left is nobody's wait.
+        self.store.set_backend_wait(
+            project_id="project-1",
+            backend="claude_code",
+            holder_id="holder-gone",
+            until_at="2026-09-04T13:20:05Z",
+            retry_after=None,
+            detail="",
+        )
+
+        result = self.run_cli("engine", "status", "project-1", "--db", str(self.db_path))
+        as_json = self.run_cli(
+            "engine", "status", "project-1", "--json", "--db", str(self.db_path)
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Spent usage windows: codex until 2026-09-04T13:20:05Z (it said it resets at 2026-09-04T13:20:00Z)", result.stdout)
+        self.assertNotIn("claude_code", result.stdout)
+        payload = json.loads(as_json.stdout)
+        self.assertEqual([wait["backend"] for wait in payload["backend_waits"]], ["codex"])
+
+    def test_retry_queues_the_backend_it_names(self) -> None:
+        named = self.run_cli(
+            "engine", "retry", "project-1", "--backend", "codex", "--db", str(self.db_path)
+        )
+        every = self.run_cli("engine", "retry", "project-1", "--db", str(self.db_path))
+        unknown = self.run_cli(
+            "engine", "retry", "project-1", "--backend", "gpt", "--db", str(self.db_path)
+        )
+
+        self.assertEqual(named.returncode, 0, named.stderr)
+        self.assertIn("Backend: codex", named.stdout)
+        self.assertEqual(every.returncode, 0, every.stderr)
+        self.assertNotEqual(unknown.returncode, 0)
+        commands = self.store.list_engine_commands("project-1")
+        self.assertEqual(
+            sorted((command.command, command.backend or "") for command in commands),
+            [("retry", ""), ("retry", "codex")],
+        )
+
     def test_an_old_pause_command_does_not_pause_the_engine(self) -> None:
         """Pausing is a hold on the work now (ADR-0043); the log is history."""
         self.store.acquire_lease(

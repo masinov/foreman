@@ -215,6 +215,15 @@ class ReportService(Service):
             "lease_expires_at": lock.expires_at if lock is not None else None,
             "lease_expired": lock.is_expired(now) if lock is not None else False,
             "running_tasks": [{"id": task.id, "title": task.title} for task in running],
+            "backend_waits": [
+                {
+                    "backend": wait.backend,
+                    "until": wait.until_at,
+                    "retry_after": wait.retry_after,
+                    "detail": wait.detail,
+                }
+                for wait in engine.backend_waits
+            ],
             "commands": [
                 {
                     "id": command.id,
@@ -224,6 +233,7 @@ class ReportService(Service):
                     "requested_by": command.requested_by,
                     "requested_at": command.requested_at,
                     "result_detail": command.result_detail,
+                    "backend": command.backend,
                 }
                 for command in engine.commands
             ],

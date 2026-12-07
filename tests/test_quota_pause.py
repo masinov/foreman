@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+import logging
 from pathlib import Path
 import subprocess
 import tempfile
@@ -249,9 +251,6 @@ class QuotaPauseTests(_QuotaWorkspace):
             self.assertEqual(runner.session_ids[:2], [None, "sess-live"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class SpentWindowHoldsOnlyAgentStepsTests(_QuotaWorkspace):
     """FOR-F4: a spent usage window holds the steps that need a model, not the project."""
@@ -299,7 +298,7 @@ class SpentWindowHoldsOnlyAgentStepsTests(_QuotaWorkspace):
             project = self._seed_waiting_tasks(store, repo)
             runner = _ScriptedRunner([_quota_hit, _quota_hit, _quota_hit])
             orchestrator = ForemanOrchestrator(store, agent_runners={"claude_code": runner})
-            orchestrator.models_available = lambda: False
+            orchestrator.backend_available = lambda backend: False
 
             result = orchestrator.run_project(project.id)
 
@@ -324,7 +323,7 @@ class SpentWindowHoldsOnlyAgentStepsTests(_QuotaWorkspace):
             store.save_task(parked)
             runner = _ScriptedRunner([_quota_hit, _quota_hit, _quota_hit])
             orchestrator = ForemanOrchestrator(store, agent_runners={"claude_code": runner})
-            orchestrator.models_available = lambda: False
+            orchestrator.backend_available = lambda backend: False
 
             result = orchestrator.run_project(project.id)
 
@@ -383,3 +382,198 @@ class SpentWindowHoldsOnlyAgentStepsTests(_QuotaWorkspace):
             self.assertEqual(store.get_task("t3").status, "todo")
             # Stopped by the command, hours before the reset (14400 fake seconds on).
             self.assertLess(clock["now"], 3600.0)
+
+
+class _Records(logging.Handler):
+    """The engine log's records, as they were emitted."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.DEBUG)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+    def of(self, event: str) -> list[logging.LogRecord]:
+        return [record for record in self.records if record.getMessage() == event]
+
+
+class SpentWindowHoldsOnlyItsBackendTests(_QuotaWorkspace):
+    """ADR-0051: a backend's spent usage window holds only that backend's steps."""
+
+    def _codex_reviews(self) -> dict:
+        roles = ForemanOrchestrator(self._scratch_store()).roles
+        reviewer = roles["code_reviewer"]
+        return {
+            **roles,
+            "code_reviewer": replace(reviewer, agent=replace(reviewer.agent, backend="codex")),
+        }
+
+    def _scratch_store(self) -> ForemanStore:
+        repo, db_path = self._workspace()
+        store = ForemanStore(db_path)
+        store.initialize()
+        self.addCleanup(store.close)
+        return store
+
+    def _seed_two(self, store: ForemanStore, repo: Path) -> Project:
+        project, _ = self._seed(store, repo)
+        project.settings = {**project.settings, "completion_guard_enabled": False}
+        store.save_project(project)
+        first = store.get_task("t1")
+        first.order_index = 0
+        store.save_task(first)
+        store.save_task(
+            Task(
+                id="t2",
+                sprint_id="s1",
+                project_id="p1",
+                title="Other",
+                status="todo",
+                acceptance_criteria=SEEDED_CRITERIA,
+                order_index=1,
+            )
+        )
+        return project
+
+    def test_a_pass_runs_the_other_backends_steps_and_holds_the_spent_ones(self) -> None:
+        repo, db_path = self._workspace()
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project = self._seed_two(store, repo)
+            claude = _ScriptedRunner(
+                [_finishes("Implemented.\n" + DEV_REPORT + "\nTASK_COMPLETE")] * 2
+            )
+            codex = _ScriptedRunner([])
+            orchestrator = ForemanOrchestrator(
+                store,
+                roles=self._codex_reviews(),
+                workflows=ForemanOrchestrator(store).workflows,
+                agent_runners={"claude_code": claude, "codex": codex},
+            )
+            orchestrator.backend_available = lambda backend: backend != "codex"
+
+            result = orchestrator.run_project(project.id)
+
+            self.assertEqual(codex.prompts, [], "no Codex step starts while its window is spent")
+            # Each task's develop is Claude Code's, and runs; each then waits
+            # at its review, Codex's, resumable there with no visit counted.
+            # A task waiting for a spent window is passed over and the next
+            # one starts.
+            self.assertEqual(len(claude.prompts), 2)
+            for task_id in ("t1", "t2"):
+                waiting = store.get_task(task_id)
+                self.assertEqual(
+                    (waiting.status, waiting.workflow_current_step), ("in_progress", "review")
+                )
+                self.assertEqual(waiting.step_visit_counts.get("review", 0), 0)
+            self.assertEqual(result.executed_task_ids, ("t1", "t2"))
+            self.assertEqual(result.stop_reason, "waiting")
+            self.assertIn("(codex)", result.detail or "")
+
+    def test_the_resident_engine_runs_the_other_backend_and_the_spent_one_at_its_reset(self) -> None:
+        from datetime import datetime, timezone
+
+        from foreman.engine.resident import ResidentEngine
+
+        repo, db_path = self._workspace()
+        with ForemanStore(db_path) as store, ForemanStore(db_path) as writer:
+            store.initialize()
+            project = self._seed_two(store, repo)
+            first = store.get_task("t1")
+            # The first task has been developed and waits for its review, a
+            # Codex step; the second has not started, and its first step,
+            # develop, is Claude Code's.
+            first.status = "in_progress"
+            first.workflow_current_step = "review"
+            store.save_task(first)
+            claude = _ScriptedRunner(
+                [_finishes("Implemented.\n" + DEV_REPORT + "\nTASK_COMPLETE")]
+            )
+            codex = _ScriptedRunner(
+                [_quota_hit] + [_finishes(reviewed("APPROVE"), ran=(ran_tests(),))] * 2
+            )
+            orchestrator = ForemanOrchestrator(
+                store,
+                roles=self._codex_reviews(),
+                workflows=ForemanOrchestrator(store).workflows,
+                agent_runners={"claude_code": claude, "codex": codex},
+            )
+            clock = {"now": 0.0, "stopping": False}
+            seen: dict[str, object] = {}
+
+            def sleep(seconds: float) -> None:
+                clock["now"] += seconds
+                if "waits" not in seen:
+                    # The first wait, for the Codex reset: what had run by
+                    # then, and the waits `foreman engine status` reads.
+                    seen["waits"] = [wait.backend for wait in writer.list_backend_waits("p1")]
+                    seen["claude"] = len(claude.prompts)
+                    seen["codex"] = len(codex.prompts)
+                    seen["t2"] = writer.get_task("t2").workflow_current_step
+                if len(codex.prompts) >= 3 and not clock["stopping"]:
+                    clock["stopping"] = True
+                    writer.enqueue_engine_command(
+                        project_id=project.id, command="shutdown", requested_by="ops"
+                    )
+                if clock["stopping"]:
+                    time.sleep(0.02)
+
+            records = _Records()
+            logger = logging.getLogger("test.quota.backend")
+            logger.setLevel(logging.DEBUG)
+            logger.addHandler(records)
+            self.addCleanup(logger.removeHandler, records)
+            engine = ResidentEngine(
+                store=store,
+                project_id=project.id,
+                orchestrator=orchestrator,
+                sleep=sleep,
+                monotonic=lambda: clock["now"],
+                tick_seconds=60.0,
+                logger=logger,
+                # 2026-09-04T13:20:00Z is the reset Codex reports: four hours on.
+                utc_now=lambda: datetime(2026, 9, 4, 9, 20, 0, tzinfo=timezone.utc),
+            )
+
+            result = engine.run()
+
+            self.assertEqual(result.stop_reason, "stopped")
+            # Before the reset: the second task, whose next step is Claude
+            # Code's, ran (developed, tested) and parked at its own Codex
+            # review; Codex was tried once, for the first task, and refused.
+            self.assertEqual(seen["claude"], 1)
+            self.assertEqual(seen["codex"], 1)
+            self.assertEqual(seen["t2"], "review")
+            self.assertEqual(seen["waits"], ["codex"])
+            # At the reset, four hours on, the Codex reviews ran: the first
+            # task's again, approved, then the second task's.
+            self.assertGreaterEqual(clock["now"], 4 * 3600.0, "the reviews ran at the reset, not before")
+            self.assertEqual(len(codex.prompts), 3)
+            self.assertEqual(len(claude.prompts), 1)
+            reviews = [
+                run
+                for run in store.list_runs(task_id="t1")
+                if run.workflow_step == "review"
+            ]
+            self.assertEqual([run.agent_backend for run in reviews], ["codex", "codex"])
+            self.assertEqual(reviews[-1].outcome, "approve")
+            self.assertEqual(
+                [run.agent_backend for run in store.list_runs(task_id="t2") if run.role_id != "_builtin:run_tests"][:2],
+                ["claude_code", "codex"],
+            )
+            # The engine log names the backend.
+            spent = records.of("serve.quota_exhausted")
+            self.assertEqual([record.backend for record in spent], ["codex"])
+            self.assertEqual(
+                spent[0].retry_now, "foreman engine retry --backend codex"
+            )
+            self.assertEqual(
+                [record.backend for record in records.of("serve.quota_wait_over")], ["codex"]
+            )
+            # An engine that stops keeps no wait.
+            self.assertEqual(store.list_backend_waits("p1"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

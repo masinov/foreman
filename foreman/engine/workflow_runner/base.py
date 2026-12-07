@@ -8,7 +8,7 @@ from typing import Any
 
 from ...definitions.roles import RoleDefinition
 from ...definitions.gate_steps import ROUTE_UNREADABLE_EVENT
-from ...definitions.workflows import WorkflowDefinition
+from ...definitions.workflows import WorkflowDefinition, WorkflowStep
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.models import CompletionEvidence, Project, Run, Task
 from ...domain.outcomes import (
@@ -101,11 +101,12 @@ class WorkflowRunnerBase:
         self._poll_commands = poll_commands
         #: The engine's entry point for building evidence (see ``PromptBuilder``).
         self.build_completion_evidence = build_evidence
-        #: Set by a resident engine while a backend's usage window is spent:
-        #: False then, and a task stops before its next agent step, resumable
-        #: there, while its built-in steps (tests, merge, done) still run.
-        #: None, or True, runs every step.
-        self.models_available: Callable[[], bool] | None = None
+        #: Set by a resident engine: asked with a backend (``codex``,
+        #: ``claude_code``) before a step of that backend starts. False while
+        #: that backend's usage window is spent: the task stops before the
+        #: step, resumable there, while steps of other backends and built-in
+        #: steps (tests, merge, done) still run (ADR-0051). None runs every step.
+        self.backend_available: Callable[[str], bool] | None = None
 
     def pause_for_quota(
         self,
@@ -140,6 +141,7 @@ class WorkflowRunnerBase:
             {
                 "step": step,
                 "role_id": run.role_id,
+                "backend": run.agent_backend,
                 "retry_after": result.retry_after,
                 "error": result.detail,
             },
@@ -367,10 +369,10 @@ class WorkflowRunnerBase:
                 raise OrchestratorError(
                     f"Workflow {workflow.id!r} is missing step {current_step!r}."
                 )
-            # A spent usage window stops only the steps that need a model: the
+            # A spent usage window stops only the steps of its backend: the
             # task waits at this one, resumable, no visit counted, and the
-            # engine goes on with the steps that need none.
-            if not step_def.role.startswith("_builtin:") and not self._models_available_now():
+            # engine goes on with the steps that need another backend or none.
+            if not self._step_backend_available(step_def):
                 return self._park_for_models(
                     project, current_task, step=current_step, carried_output=carried_output
                 )
@@ -874,10 +876,17 @@ class WorkflowRunnerBase:
 
         return current_task
 
-    def _models_available_now(self) -> bool:
-        """Whether an agent step may start now (see ``models_available``)."""
+    def _step_backend_available(self, step_def: WorkflowStep) -> bool:
+        """Whether a step may start now: a built-in, or its role's backend serves.
 
-        return self.models_available is None or self.models_available()
+        See ``backend_available``. A role the registry does not know is let
+        through: running it raises the error that names it.
+        """
+
+        if self.backend_available is None or step_def.role.startswith("_builtin:"):
+            return True
+        role = self.roles.get(step_def.role)
+        return role is None or self.backend_available(role.agent.backend)
 
     def _park_for_models(
         self,
@@ -887,7 +896,7 @@ class WorkflowRunnerBase:
         step: str,
         carried_output: str | None,
     ) -> Task:
-        """Leave a task waiting at an agent step until the backend serves again.
+        """Leave a task waiting at an agent step until its backend serves again.
 
         As a quota pause leaves it: ``in_progress`` at ``step`` with its
         carried output, no visit counted, its lease released, so the first

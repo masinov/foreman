@@ -218,6 +218,7 @@ class AgentSteps(WorkflowRunnerBase):
             )
             raise QuotaPauseError(
                 task.id,
+                backend=role.agent.backend,
                 retry_after=result.retry_after,
                 detail=result.detail,
             )

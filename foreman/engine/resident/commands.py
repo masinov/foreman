@@ -168,12 +168,25 @@ class CommandHandling(ResidentEngineBase):
             )
 
     def _apply_retry(self, command: EngineCommand) -> None:
-        """Lift a wait for a backend's usage window: a person says the backend serves again."""
+        """Lift a wait for a usage window, every backend's or the one named.
 
-        if self._lift_model_wait("serve.quota_wait_lifted", requested_by=command.requested_by):
+        A person says the backend serves again (ADR-0051).
+        """
+
+        lifted = self._lift_backend_waits(
+            "serve.quota_wait_lifted",
+            backend=command.backend,
+            requested_by=command.requested_by,
+        )
+        if lifted:
             detail = (
-                "The wait for the backend's usage window was lifted: the next "
-                "pass runs the agent steps again."
+                f"The wait for the usage window of {', '.join(lifted)} was lifted: "
+                "the next pass runs its steps again."
+            )
+        elif command.backend is not None:
+            detail = (
+                f"The engine was not waiting for the usage window of {command.backend}; "
+                "nothing to retry."
             )
         else:
             detail = "The engine was not waiting for a backend's usage window; nothing to retry."

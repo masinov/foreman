@@ -8,6 +8,7 @@ from uuid import uuid4
 from ..domain.models import (
     ENGINE_COMMAND_STATUSES,
     ENGINE_COMMANDS,
+    BackendWait,
     EngineCommand,
     utc_now_text,
 )
@@ -16,6 +17,7 @@ from .base import (
     StoreBase,
 )
 from .rows import (
+    _row_to_backend_wait,
     _row_to_engine_command,
 )
 
@@ -31,6 +33,7 @@ class EngineCommandStore(StoreBase):
         requested_by: str,
         task_id: str | None = None,
         command_id: str | None = None,
+        backend: str | None = None,
     ) -> EngineCommand:
         """Queue one control instruction for the project's resident engine.
 
@@ -49,6 +52,7 @@ class EngineCommandStore(StoreBase):
             command=command,  # type: ignore[arg-type]
             requested_by=requested_by,
             task_id=task_id,
+            backend=backend,
         )
 
         def _write(connection: Any) -> None:
@@ -56,8 +60,8 @@ class EngineCommandStore(StoreBase):
                 """
                 INSERT INTO engine_commands (
                     id, project_id, command, task_id, requested_by, requested_at,
-                    status, acknowledged_at, completed_at, result_detail
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    status, acknowledged_at, completed_at, result_detail, backend
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     record.id,
@@ -70,6 +74,7 @@ class EngineCommandStore(StoreBase):
                     record.acknowledged_at,
                     record.completed_at,
                     record.result_detail,
+                    record.backend,
                 ),
             )
 
@@ -189,3 +194,93 @@ class EngineCommandStore(StoreBase):
 
         self._write(_write)
         return self.get_engine_command(command_id)
+
+
+class BackendWaitStore(StoreBase):
+    """The resident engine's waits for spent usage windows, one per backend (ADR-0051)."""
+
+    def set_backend_wait(
+        self,
+        *,
+        project_id: str,
+        backend: str,
+        holder_id: str,
+        until_at: str,
+        retry_after: str | None,
+        detail: str,
+    ) -> BackendWait:
+        """Record that ``holder_id`` holds ``backend``'s steps until ``until_at``.
+
+        A wait for the same backend replaces the one before it.
+        """
+
+        record = BackendWait(
+            project_id=project_id,
+            backend=backend,
+            holder_id=holder_id,
+            until_at=until_at,
+            retry_after=retry_after,
+            detail=detail,
+            recorded_at=utc_now_text(),
+        )
+
+        def _write(connection: Any) -> None:
+            connection.execute(
+                """
+                INSERT INTO backend_waits (
+                    project_id, backend, holder_id, until_at, retry_after, detail, recorded_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (project_id, backend) DO UPDATE SET
+                    holder_id = EXCLUDED.holder_id,
+                    until_at = EXCLUDED.until_at,
+                    retry_after = EXCLUDED.retry_after,
+                    detail = EXCLUDED.detail,
+                    recorded_at = EXCLUDED.recorded_at
+                """,
+                (
+                    record.project_id,
+                    record.backend,
+                    record.holder_id,
+                    record.until_at,
+                    record.retry_after,
+                    record.detail,
+                    record.recorded_at,
+                ),
+            )
+
+        self._write(_write)
+        return record
+
+    def clear_backend_waits(self, project_id: str, *, backend: str | None = None) -> int:
+        """Remove the project's waits, or one backend's. Returns how many were removed."""
+
+        conditions = ["project_id = %s"]
+        params: list[Any] = [project_id]
+        if backend is not None:
+            conditions.append("backend = %s")
+            params.append(backend)
+
+        def _write(connection: Any) -> int:
+            cursor = connection.execute(
+                f"DELETE FROM backend_waits WHERE {' AND '.join(conditions)}",
+                tuple(params),
+            )
+            return int(cursor.rowcount)
+
+        return self._write(_write)
+
+    def list_backend_waits(
+        self, project_id: str, *, holder_id: str | None = None
+    ) -> list[BackendWait]:
+        """The project's waits by backend, or only those ``holder_id`` keeps."""
+
+        conditions = ["project_id = %s"]
+        params: list[Any] = [project_id]
+        if holder_id is not None:
+            conditions.append("holder_id = %s")
+            params.append(holder_id)
+        rows = self._connection.execute(
+            f"SELECT * FROM backend_waits WHERE {' AND '.join(conditions)} ORDER BY backend",
+            tuple(params),
+        ).fetchall()
+        return [_row_to_backend_wait(row) for row in rows]

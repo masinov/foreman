@@ -27,17 +27,24 @@ class LeaseLostError(OrchestratorError):
 
 
 class QuotaPauseError(OrchestratorError):
-    """Raised when a task must pause because the agent backend's quota ran out.
+    """Raised when a task must pause because an agent backend's quota ran out.
 
     The task keeps its resume point (``workflow_current_step`` and the carried
     output) and its ``in_progress`` status, so the next pass resumes it at the
-    same step; nothing about the task itself failed. ``retry_after`` is the
-    backend's reset time when it reported one.
+    same step; nothing about the task itself failed. ``backend`` is the one
+    whose usage window is spent (``codex``, ``claude_code``): only its steps
+    wait (ADR-0051). ``retry_after`` is the backend's reset time when it
+    reported one.
     """
 
-    def __init__(self, task_id: str, *, retry_after: str | None, detail: str) -> None:
-        super().__init__(f"Task {task_id!r} paused until the backend quota resets: {detail}")
+    def __init__(
+        self, task_id: str, *, backend: str, retry_after: str | None, detail: str
+    ) -> None:
+        super().__init__(
+            f"Task {task_id!r} paused until the {backend} usage window resets: {detail}"
+        )
         self.task_id = task_id
+        self.backend = backend
         self.retry_after = retry_after
         self.detail = detail
 

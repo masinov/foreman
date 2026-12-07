@@ -292,7 +292,7 @@ class TaskSelector:
         self,
         project: Project,
         *,
-        needs_model: Callable[[Task], bool] | None = None,
+        waits_for_backend: Callable[[Task], bool] | None = None,
     ) -> Task | None:
         """Return the next runnable task for one project.
 
@@ -302,9 +302,10 @@ class TaskSelector:
         accepted backlog task is taken into the active sprint, up to
         ``max_autonomous_tasks`` per sprint (ADR-0028).
 
-        ``needs_model`` is given while a backend's usage window is spent: a
-        task part-way whose next step it says needs a model is passed over,
-        and no task is started, since a new task's work starts with an agent.
+        ``waits_for_backend`` says whether a task's next step (a task not
+        started: its workflow's first step) needs a backend whose usage
+        window is spent. Such a task is passed over, part-way or not, and the
+        others go on (ADR-0051).
         """
 
         selection_mode = resolve_project_settings(project).task_selection_mode
@@ -332,7 +333,7 @@ class TaskSelector:
             if task.status == "in_progress"
             and task.workflow_current_step
             and task.id not in held
-            and not (needs_model is not None and needs_model(task))
+            and not (waits_for_backend is not None and waits_for_backend(task))
         ]
         if part_way:
             task = choose_tasks(part_way, places=1).start[0]
@@ -357,12 +358,11 @@ class TaskSelector:
         for task in sprint_tasks:
             if task.status != "todo" or task.id in held:
                 continue
-            if needs_model is not None and (
-                not task.workflow_current_step or needs_model(task)
-            ):
-                # While a usage window is spent no task is started, but one
-                # parked at a step that needs no model (a merge to make
-                # again, say) is taken as a task part-way is.
+            if waits_for_backend is not None and waits_for_backend(task):
+                # Its next step needs a backend whose usage window is spent:
+                # it starts when the window resets, and tasks whose next step
+                # is another backend's, or a built-in (a merge to make again,
+                # say), go on.
                 continue
             cancelled = self.cancelled_dependencies(task, tasks_by_id)
             if cancelled:
@@ -398,8 +398,10 @@ class TaskSelector:
                 if self.leases.acquire(task, project) is not None:
                     return task
                 refused.add(task.id)
-        if selection_mode == "autonomous" and needs_model is None:
-            return self.pull_from_backlog(project, sprint)
+        if selection_mode == "autonomous":
+            return self.pull_from_backlog(
+                project, sprint, waits_for_backend=waits_for_backend
+            )
         return None
 
     def _apply_left_block_requests(self, sprint: Sprint) -> None:
@@ -420,17 +422,27 @@ class TaskSelector:
                 Mutations(self.store, via="engine").settle_requested_block(task)
                 self.store.apply_requested_block(task.id)
 
-    def pull_from_backlog(self, project: Project, sprint: Sprint) -> Task | None:
+    def pull_from_backlog(
+        self,
+        project: Project,
+        sprint: Sprint,
+        *,
+        waits_for_backend: Callable[[Task], bool] | None = None,
+    ) -> Task | None:
         """Take the next accepted backlog task into the active sprint, if Foreman may.
 
         The limit per sprint is what bounds an agent filing work that Foreman
-        then starts, which files more: each turn of that loop uses one.
+        then starts, which files more: each turn of that loop uses one. A
+        task whose first step needs a backend whose usage window is spent
+        (``waits_for_backend``) stays in the backlog until it resets.
         """
 
         limit = resolve_project_settings(project).max_autonomous_tasks
         if len(pulled_task_ids(self.store, sprint)) >= limit:
             return None
         for candidate in backlog_ready_for_foreman(self.store, project):
+            if waits_for_backend is not None and waits_for_backend(candidate):
+                continue
             try:
                 planned = Mutations(self.store, via="policy", actor="foreman").plan_tasks(
                     [candidate], sprint=sprint, pulled=True
