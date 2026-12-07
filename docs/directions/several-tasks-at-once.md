@@ -8,3 +8,8 @@
   copy, is a separate decision with its own answer to shared files (see
   [how a repository is organised](how-a-repository-is-organised.md)) and to the machine's capacity. Owner: "Either sequential or
   parallel".
+- **Proposed 2026-12-07** (FOR-231, for the owner to correct): places per
+  project, who may run together, merge order, per-backend limits, the board
+  and a build order, in
+  `docs/proposals/2026-12-07-several-tasks-at-once.md`, with the draft
+  decision `docs/adr/ADR-0051-several-tasks-at-once.md` (Status: Proposed).

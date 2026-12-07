@@ -110,6 +110,11 @@ state what they need. Alongside: the database out of the repository,
 migrations as a deploy step, a deployment guide. First case: a worker on
 Windows.
 
+Several tasks at once is proposed in
+`docs/proposals/2026-12-07-several-tasks-at-once.md` (draft decision
+`docs/adr/ADR-0051-several-tasks-at-once.md`, Status: Proposed, 2026-12-07); its
+open questions are the owner's.
+
 ### Stage 7 — a fleet of harnesses
 
 Codex made real (smoke test, recorded cost, the same task through both),
