@@ -146,7 +146,6 @@ class NotificationDispatcher:
             return self.store.get_task(str(task_id)) if task_id else None
         return self.store.get_task(event.task_id) if event.task_id else None
 
-
     def _sprint_for(self, event: Event) -> Sprint | None:
         """Return the sprint an event of a sprint is about, as it stands now."""
 
