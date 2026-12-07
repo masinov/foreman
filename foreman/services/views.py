@@ -128,6 +128,27 @@ def task_filed_from(store: Any, events: list[Event]) -> dict[str, Any] | None:
     return None
 
 
+def dependencies_of(store: ForemanStore, task: Task) -> list[dict[str, Any]]:
+    """The tasks ``task`` waits for, named, in the order they were given.
+
+    A dependency that no longer exists is still listed, by id, with no
+    status, so a reader can see that something it waits for is gone.
+    """
+
+    named: list[dict[str, Any]] = []
+    for dep_id in task.depends_on_task_ids or []:
+        dep = store.get_task(dep_id)
+        named.append(
+            {
+                "id": dep_id,
+                "task_key": dep.task_key if dep else None,
+                "title": dep.title if dep else None,
+                "status": dep.status if dep else None,
+            }
+        )
+    return named
+
+
 def waits_for(store: ForemanStore, task: Task) -> list[str]:
     """The keys of the unfinished tasks ``task`` waits for, in its order."""
 

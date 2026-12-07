@@ -141,6 +141,7 @@ def handle_run(args: argparse.Namespace) -> int:
             else "Blocked tasks: none"
         ),
         f"Stop reason: {result.stop_reason}",
+        *([f"Why: {result.detail}"] if result.detail else []),
         *(
             [
                 f"Notifications: {delivered.delivered} delivered, "

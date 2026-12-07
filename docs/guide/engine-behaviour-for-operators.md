@@ -55,3 +55,42 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   for a person.
 - MANUAL §7, "What a code review does", and
   `docs/adr/ADR-0052-code-reviewer-runs-the-tests.md` have the details.
+
+## The order a sprint's tasks run in, and what they wait for (FOR-224, 2026-12-07)
+
+On 2026-12-06 a sprint chained with `foreman task edit --depends-on` ran
+tasks before ones a person believed they waited for. The rule the engine
+follows (`foreman/engine/selection.py`, `tests/test_task_dependency_order.py`):
+
+1. A task left part-way (in progress, at a step) is resumed first.
+2. Otherwise the engine takes the first **To do** task, in the order
+   `foreman board` lists them: **lower priority number first** (0 is the
+   default; `--priority -1` goes before it), then the sprint's order.
+3. A To do task is **passed over**, not waited on, while any task it waits
+   for is not **done**: the engine takes the next one that waits for nothing
+   unfinished. A task it waits for that is blocked, paused or in another
+   sprint holds it just the same; one that was cancelled blocks it for a
+   person to re-plan; one that was deleted holds it for good (`task show`
+   names it as deleted; remove it with `--no-dependencies` or a new
+   `--depends-on`).
+4. In autonomous mode, with nothing planned to run, the next accepted
+   backlog task is taken by the same dependency rule (ADR-0028 orders the
+   backlog higher priority first).
+
+What did not keep the rule, and is fixed: a run on request (the dashboard's
+**Run next**, `foreman engine run-task`, `foreman run --task`) started a task
+whatever it waited for. Now Run next is not offered on such a task, a request
+for one is refused with what it waits for ("FOR-3 waits for FOR-2 (todo)"),
+and `foreman run --task` stops with `Stop reason: waiting` and the same words.
+A task already in progress is not checked again: what it waits for cannot
+change once it has started.
+
+Two things to check when the order looks wrong:
+
+- `foreman task edit <task> --depends-on X` **replaces** what the task waits
+  for; it does not add to it. Give every task it waits for in one command,
+  repeating `--depends-on` (`--depends-on FOR-1 --depends-on FOR-2`). The
+  command prints "Waits for:" with the list now in force.
+- `foreman task show <task>` prints `Waits for:` with each task and its
+  status, and `foreman board` prints `waits_for=` on a task held by an
+  unfinished one, under a line stating the order rule.

@@ -247,6 +247,11 @@ def handle_board(args: argparse.Namespace) -> int:
         ]
     )
 
+    # The order rule, said where the order is shown (FOR-224).
+    lines.append(
+        "Order: the engine starts To do tasks top to bottom (lower priority number "
+        "first, then sprint order), passing over one that waits for an unfinished task."
+    )
     for status, label in BOARD_STATUS_SECTIONS:
         # `triage` and `cancelled` are exception states: show them only when a
         # project actually has work sitting there.
@@ -270,6 +275,9 @@ def handle_board(args: argparse.Namespace) -> int:
                 details.append(f"step={task['workflow_current_step']}")
             if task["step_visit_counts"]:
                 details.append(f"visits={format_step_visits(task['step_visit_counts'])}")
+            if task.get("waits_for"):
+                # The unfinished tasks it waits for: it does not start before them.
+                details.append(f"waits_for={','.join(task['waits_for'])}")
             if task["blocked_kind"] is not None:
                 details.append(f"blocked_kind={task['blocked_kind']}")
             if task["blocked_reason"]:

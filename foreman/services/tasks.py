@@ -42,7 +42,7 @@ from .errors import (
 from .findings import findings_of_tasks, findings_reported_on_tasks
 from .task_finish import run_actors, task_finish
 from .task_models import test_counts
-from .views import HoldReader, needed_by, task_filed_from, task_source
+from .views import HoldReader, dependencies_of, needed_by, task_filed_from, task_source
 from .workspace import foreman_starts_backlog_work
 
 
@@ -187,24 +187,9 @@ class TaskService(Service):
         return unknown_labels(task.labels, known)
 
     def _dependencies(self, task: Task) -> list[dict[str, Any]]:
-        """The tasks ``task`` waits for, named, in the order they were given.
+        """The tasks ``task`` waits for, named (see ``views.dependencies_of``)."""
 
-        A dependency that no longer exists is still listed, by id, so the
-        page can say that something it waited for is gone.
-        """
-
-        named: list[dict[str, Any]] = []
-        for dep_id in task.depends_on_task_ids or []:
-            dep = self.store.get_task(dep_id)
-            named.append(
-                {
-                    "id": dep_id,
-                    "task_key": dep.task_key if dep else None,
-                    "title": dep.title if dep else None,
-                    "status": dep.status if dep else None,
-                }
-            )
-        return named
+        return dependencies_of(self.store, task)
 
     def _closed_by_hand(self, task: Task, events: list[Event]) -> dict[str, Any] | None:
         """Who marked a done task done and why, when a person did.

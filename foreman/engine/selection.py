@@ -47,11 +47,46 @@ def backlog_ready_for_foreman(store: ForemanStore, project: Project) -> list[Tas
     for task in store.list_tasks(sprint_id=backlog.id):
         if task.status != "todo":
             continue
-        waits = [store.get_task(dependency) for dependency in task.depends_on_task_ids]
-        if any(other is None or other.status != "done" for other in waits):
+        if unmet_dependencies(store, task):
             continue
         ready.append(task)
     return sorted(ready, key=lambda task: (-task.priority, task.order_index))
+
+
+def unmet_dependencies(
+    store: ForemanStore,
+    task: Task,
+    tasks_by_id: Mapping[str, Task] | None = None,
+) -> list[str]:
+    """The ids of the tasks ``task`` waits for that are not done, in its order.
+
+    Only a done task lets the one waiting for it start. A dependency that no
+    longer exists is listed too: it can never be done, so the task waits.
+    """
+
+    unmet: list[str] = []
+    for dependency_id in task.depends_on_task_ids or []:
+        dependency = (tasks_by_id or {}).get(dependency_id) or store.get_task(dependency_id)
+        if dependency is None or dependency.status != "done":
+            unmet.append(dependency_id)
+    return unmet
+
+
+def describe_unmet_dependencies(store: ForemanStore, task: Task) -> str | None:
+    """"FOR-3 waits for FOR-1 (todo), FOR-2 (in_progress)", or None when it waits for nothing."""
+
+    unmet = unmet_dependencies(store, task)
+    if not unmet:
+        return None
+    named = []
+    for dependency_id in unmet:
+        dependency = store.get_task(dependency_id)
+        named.append(
+            f"{dependency.task_key or dependency.id} ({dependency.status})"
+            if dependency is not None
+            else f"{dependency_id} (deleted)"
+        )
+    return f"{task.task_key or task.id} waits for {', '.join(named)}"
 
 
 class TaskSelector:
@@ -202,16 +237,10 @@ class TaskSelector:
         task: Task,
         tasks_by_id: Mapping[str, Task],
     ) -> bool:
-        for dependency_id in task.depends_on_task_ids:
-            dependency = tasks_by_id.get(dependency_id) or self.store.get_task(dependency_id)
-            if dependency is None:
-                return False
-            # Only a delivered dependency satisfies. A cancelled one is a
-            # planning decision the dependent task must be re-planned around;
-            # ``cancelled_dependencies`` turns it into a block with attention.
-            if dependency.status != "done":
-                return False
-        return True
+        # Only a delivered dependency satisfies. A cancelled one is a planning
+        # decision the dependent task must be re-planned around;
+        # ``cancelled_dependencies`` turns it into a block with attention.
+        return not unmet_dependencies(self.store, task, tasks_by_id)
 
     def cancelled_dependencies(
         self,

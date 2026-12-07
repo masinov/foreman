@@ -38,6 +38,24 @@ def describe_filed_from(created_by: str | None, filed_from: dict | None) -> str 
     return f"Filed by {who} while working on {filed_from['task_key'] or filed_from['task_id']}"
 
 
+def describe_dependencies(dependencies: list[dict]) -> str:
+    """"Waits for: FOR-1 (done), FOR-2 (todo)", or "Waits for: nothing".
+
+    A todo task starts only once each task it waits for is done; a task it
+    waits for that was deleted is shown as such, since it never will be.
+    """
+
+    if not dependencies:
+        return "Waits for: nothing"
+    named = [
+        f"{dep['task_key'] or dep['id']} ({dep['status']})"
+        if dep["status"] is not None
+        else f"{dep['id']} (deleted)"
+        for dep in dependencies
+    ]
+    return "Waits for: " + ", ".join(named)
+
+
 def handle_task_show(args: argparse.Namespace) -> int:
     """Handle ``foreman task show``."""
 
@@ -90,6 +108,7 @@ def handle_task_show(args: argparse.Namespace) -> int:
                 for finding in history["findings"]
             )
         )
+    lines.append(describe_dependencies(task["dependencies"]))
     filed_from_line = describe_filed_from(task["created_by"], history["filed_from"])
     if filed_from_line:
         lines.append(filed_from_line)

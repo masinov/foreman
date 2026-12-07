@@ -20,7 +20,7 @@ from .base import Service
 from .errors import InvalidRequestError, NotFoundError
 from .findings import findings_of_tasks
 from .sprints import SprintService
-from .views import task_filed_from
+from .views import dependencies_of, task_filed_from
 
 
 def _names(ref: DocumentRef, wanted: DocumentRef) -> bool:
@@ -297,6 +297,8 @@ class ReportService(Service):
                 "workflow_current_step": task.workflow_current_step,
                 "executor_overrides": task.executor_overrides,
                 "step_visit_counts": dict(task.step_visit_counts),
+                # What it waits for: a todo task starts only once each is done.
+                "dependencies": dependencies_of(self.store, task),
             },
             "filed_from": task_filed_from(
                 self.store, self.store.list_events(task_id=task.id)

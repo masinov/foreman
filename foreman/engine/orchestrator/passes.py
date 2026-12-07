@@ -29,6 +29,7 @@ from ..errors import (
     TaskExecutionError,
 )
 from ..holds import hold_of, sprint_block_over
+from ..selection import describe_unmet_dependencies
 from ..limits import (
     resolve_project_settings,
 )
@@ -135,6 +136,17 @@ class ProjectPass(OrchestratorBase):
                     blocked_task_ids=(),
                     stop_reason="held",
                     detail=f"{task.task_key or task.id} is held: {describe_hold(hold)}",
+                )
+            # Nor does it pass what the task waits for: Run next changes the
+            # order, never the dependencies (FOR-224).
+            waits = describe_unmet_dependencies(self.store, task) if task.status == "todo" else None
+            if waits is not None:
+                return ProjectRunResult(
+                    project_id=project.id,
+                    executed_task_ids=(),
+                    blocked_task_ids=(),
+                    stop_reason="waiting",
+                    detail=f"{waits}; it starts once they are done.",
                 )
             # Acquire the lease before running; skip if task is already leased
             # by another orchestrator.
