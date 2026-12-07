@@ -42,6 +42,7 @@ from ..store import ForemanStore
 from .git import (
     GitError,
     branch_exists,
+    follow_branch_in_checkout,
     head_sha,
     is_worktree_clean,
     merge_in_progress,
@@ -373,6 +374,15 @@ class WorktreeManager:
         this tree, and it concludes or aborts every merge it starts, so an
         unconcluded one is what a killed engine left behind; without this the
         tree would refuse every later merge until an operator found it.
+
+        The tree is then brought to the default branch's head. A commit made to
+        that branch from another checkout (a person's hand commit) moves the
+        ref under this tree but not its files, which then read as a staged
+        change and block every merge (FOR-F7). When the index is exactly a
+        commit of the branch's history, the files are moved on the way a
+        fast-forward pull would (``follow_branch_in_checkout``, ADR-0031);
+        anything staged that was never committed is left for the merge's
+        preflight to report.
         """
 
         path = self.integration_path
@@ -383,9 +393,12 @@ class WorktreeManager:
                     f"The integration worktree {path} holds an interrupted merge that "
                     f"could not be aborted: {result.stderr or result.stdout}"
                 )
-        return self._ensure_at(
-            self.integration_path, self.project.default_branch, setup=False
-        )
+        branch = self.project.default_branch
+        self._ensure_at(path, branch, setup=False)
+        head = head_sha(path, f"refs/heads/{branch}")
+        if head is not None:
+            follow_branch_in_checkout(path, branch, head)
+        return path
 
     def _ensure_at(self, path: Path, branch: str, *, setup: bool = True) -> Path:
         if self._is_live_worktree(path):

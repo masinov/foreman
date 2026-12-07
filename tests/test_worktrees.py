@@ -214,6 +214,40 @@ class WorktreeManagerTests(unittest.TestCase):
         self.assertEqual(git(path, "status", "--porcelain").stdout.strip(), "")
         self.assertEqual((path / "README.md").read_text(encoding="utf-8"), "# ours\n")
 
+    def test_ensure_integration_follows_a_commit_made_to_the_default_branch_elsewhere(self) -> None:
+        # FOR-F7: a hand commit on main from the main checkout moves the ref
+        # under the integration tree; its files go on showing the commit
+        # before, which reads as a staged change and blocks every merge.
+        repo = self.workspace()
+        manager = WorktreeManager(self.project(repo))
+        path = manager.ensure_integration()
+        (repo / "README.md").write_text("# by hand\n", encoding="utf-8")
+        (repo / "notes.md").write_text("added by hand\n", encoding="utf-8")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "docs: a hand commit")
+        self.assertFalse(is_worktree_clean(path))
+
+        self.assertEqual(manager.ensure_integration(), path)
+
+        self.assertTrue(is_worktree_clean(path))
+        self.assertEqual((path / "README.md").read_text(encoding="utf-8"), "# by hand\n")
+        self.assertEqual((path / "notes.md").read_text(encoding="utf-8"), "added by hand\n")
+
+    def test_ensure_integration_leaves_staged_work_that_was_never_committed(self) -> None:
+        repo = self.workspace()
+        manager = WorktreeManager(self.project(repo))
+        path = manager.ensure_integration()
+        (repo / "README.md").write_text("# by hand\n", encoding="utf-8")
+        git(repo, "commit", "-am", "docs: a hand commit")
+        (path / "stray.md").write_text("never committed\n", encoding="utf-8")
+        git(path, "add", "stray.md")
+
+        manager.ensure_integration()
+
+        self.assertFalse(is_worktree_clean(path))
+        self.assertEqual((path / "stray.md").read_text(encoding="utf-8"), "never committed\n")
+        self.assertEqual((path / "README.md").read_text(encoding="utf-8"), "# repo\n")
+
     def test_a_dirty_tree_on_the_wrong_branch_is_reported_not_overwritten(self) -> None:
         repo = self.workspace()
         manager = WorktreeManager(self.project(repo))
@@ -1170,6 +1204,40 @@ class EngineWorktreeIsolationTests(unittest.TestCase):
                 git(integration, "branch", "--show-current").stdout.strip(), "main"
             )
             # The merge itself happens in the integration tree.
+            self.assertTrue((integration / "feature.py").is_file())
+
+    def test_a_hand_commit_on_main_does_not_block_the_next_merge(self) -> None:
+        # FOR-F7: the integration tree exists from an earlier merge; a person
+        # then commits to main from their own checkout.
+        repo, db_path = self.workspace()
+        with ForemanStore(db_path) as store:
+            project, task = self.seed(store, repo)
+            integration = WorktreeManager(project).ensure_integration()
+            (repo / "README.md").write_text("# edited by hand\n", encoding="utf-8")
+            git(repo, "commit", "-am", "docs: a hand commit on main")
+            self.assertFalse(is_worktree_clean(integration))
+            orchestrator = ForemanOrchestrator(
+                store,
+                agent_runners={
+                    "claude_code": _ScriptedRunner(
+                        [_developer_commits, _reviewer_approves]
+                    )
+                },
+            )
+
+            orchestrator.run_project(project.id)
+
+            blocked = [
+                event.payload
+                for event in store.list_events(task_id=task.id)
+                if event.event_type == "engine.merge_blocked"
+            ]
+            self.assertEqual(blocked, [])
+            self.assertEqual(store.get_task(task.id).status, "done")
+            self.assertTrue(is_worktree_clean(integration))
+            self.assertEqual(
+                (integration / "README.md").read_text(encoding="utf-8"), "# edited by hand\n"
+            )
             self.assertTrue((integration / "feature.py").is_file())
 
     def test_the_merge_is_backed_by_tests_and_review_of_the_head_commit(self) -> None:
