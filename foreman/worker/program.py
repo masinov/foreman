@@ -33,6 +33,7 @@ from ..runner import sandbox
 from ..runner.process import terminate_all
 from .checkouts import CheckoutError, Checkouts, StepKey
 from .http import ServerRefused, call_server
+from .selfupdate import AHEAD, SelfUpdate
 
 logger = logging.getLogger("foreman.worker")
 
@@ -198,6 +199,7 @@ class Worker:
         monotonic: Callable[[], float] = time.monotonic,
         poll_seconds: float = POLL_SECONDS,
         flush_seconds: float = FLUSH_SECONDS,
+        self_update: SelfUpdate | None = None,
     ) -> None:
         self.server = server.rstrip("/")
         self.credential = credential
@@ -231,6 +233,13 @@ class Worker:
         self._monotonic = monotonic
         self.poll_seconds = poll_seconds
         self.flush_seconds = flush_seconds
+        #: Keeps this worker's own checkout at the server's commit between
+        #: steps (``--self-update``); ``None``: never.
+        self.self_update = self_update
+        #: The commit the server said it runs, at its last answer to a poll.
+        self.server_commit: str | None = None
+        #: The checkout was updated: the program must start again (``run`` returned for it).
+        self.restart_wanted = False
 
     def run(self, stop: threading.Event | None = None, *, once: bool = False) -> int:
         """Take steps until ``stop`` is set (or one was run, with ``once``); how many ran."""
@@ -248,7 +257,11 @@ class Worker:
                     stop.wait(STOPPED_LOOK_SECONDS)
                     continue
                 offered = self._poll()
-                if offered is None or self._held():
+                if offered is None:
+                    if not self._held() and self._updated_between_steps():
+                        break
+                    continue
+                if self._held():
                     continue
                 if self.run_step(str(offered["id"])):
                     ran += 1
@@ -306,8 +319,38 @@ class Worker:
             logger.warning("Asking for a step failed (%s); trying again.", exc)
             self._sleep(RETRY_SECONDS)
             return None
+        code = answer.get("server_code")
+        commit = code.get("commit") if isinstance(code, dict) else None
+        self.server_commit = commit if isinstance(commit, str) and commit else None
         step = answer.get("step")
         return step if isinstance(step, dict) and step.get("id") else None
+
+    def _updated_between_steps(self) -> bool:
+        """With ``--self-update``, and no step running: bring the checkout to the server's commit.
+
+        True when it was updated and the program must start again. What was
+        done is written to the log and sent to the server.
+        """
+
+        if self.self_update is None or self._in_a_step.is_set():
+            return False
+        outcome = self.self_update.consider(self.server_commit)
+        if outcome is None or not (outcome.reported or outcome.outcome == AHEAD):
+            return False
+        if outcome.updated or outcome.outcome == AHEAD:
+            logger.info("%s", outcome.message)
+        else:
+            logger.warning("%s", outcome.message)
+        if outcome.reported:
+            try:
+                self._call(
+                    self.server, "POST", "/worker/self-update", outcome.to_dict(), self.credential
+                )
+            except ServerRefused as exc:
+                logger.warning("The server was not told of the update: %s", exc)
+        if outcome.updated:
+            self.restart_wanted = True
+        return outcome.updated
 
     def run_step(self, step_id: str) -> bool:
         """Take one offered step and run it to its end. False when another worker took it."""

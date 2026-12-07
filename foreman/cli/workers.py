@@ -35,6 +35,8 @@ from ..worker import (
 )
 from ..worker import autostart, control, machine
 from ..worker.checkouts import Checkouts, ServerTransport
+from ..worker.selfupdate import SelfUpdate, restart_program
+from ..program_code import checkout_commit, program_checkout
 from ..worker.state import worker_data_dir, worker_state_path
 from .acting import acting_name
 from .machine import set_up_machine
@@ -58,9 +60,14 @@ def _state_word(worker: dict) -> str:
     seen = f"last seen {worker['last_seen_at']}" if worker["last_seen_at"] else "enrolled, never seen"
     step = worker.get("step")
     if not step:
-        return f"{seen} | idle"
-    task = " ".join(part for part in (step["task_key"], step["task_title"]) if part) or step["task_id"]
-    return f"{seen} | running a step of {task} ({step['project_id']}) since {step['acquired_at']}"
+        doing = f"{seen} | idle"
+    else:
+        task = " ".join(part for part in (step["task_key"], step["task_title"]) if part) or step["task_id"]
+        doing = f"{seen} | running a step of {task} ({step['project_id']}) since {step['acquired_at']}"
+    update = worker.get("self_update")
+    if update:
+        doing += f" | self-update {update['outcome'].replace('_', ' ')} at {update['at']}: {update['message']}"
+    return doing
 
 
 def handle_worker_add(args: argparse.Namespace) -> int:
@@ -192,6 +199,7 @@ def handle_worker_run(args: argparse.Namespace) -> int:
             "This machine lacks " + ", ".join(item.program for item in lacking) + ": a step that "
             "needs one fails. `foreman worker setup` installs what it can."
         )
+    self_update = _self_update(args) if args.self_update else None
     print_lines(f"Worker {state.name} is waiting for steps from {state.server}. Ctrl-C stops it.")
     try:
         checkouts = (
@@ -206,6 +214,7 @@ def handle_worker_run(args: argparse.Namespace) -> int:
             pass_env=state.pass_env,
             allow_unsandboxed=state.allow_unsandboxed,
             stopped=control.is_stopped,
+            self_update=self_update,
         )
         run_until_interrupted(worker, once=args.once)
     except WorkerStopped as exc:
@@ -213,7 +222,35 @@ def handle_worker_run(args: argparse.Namespace) -> int:
         return 1
     except (EngineShutdown, KeyboardInterrupt):
         print_lines("Worker stopped.")
+        return 0
+    if worker.restart_wanted:
+        print_lines("The worker's checkout was updated: starting it again.")
+        return restart_program(_run_arguments(args))
     return 0
+
+
+def _run_arguments(args: argparse.Namespace) -> list[str]:
+    """The arguments ``foreman worker run`` was started with, to start it again."""
+
+    return ["worker", "run", *(["--once"] if args.once else []), "--self-update"]
+
+
+def _self_update(args: argparse.Namespace) -> SelfUpdate | None:
+    """What keeps this worker's checkout at the server's commit; ``None`` when it cannot."""
+
+    checkout = program_checkout()
+    commit = checkout_commit(checkout) if checkout is not None else None
+    if checkout is None or commit is None:
+        print_lines(
+            "--self-update does nothing here: this foreman does not run from a git checkout. "
+            "Update it by hand."
+        )
+        return None
+    print_lines(
+        f"Self-update is on: between steps this worker brings {checkout} to the commit the "
+        f"server runs, and starts again. It runs {commit[:10]}."
+    )
+    return SelfUpdate(checkout, commit)
 
 
 def handle_worker_stop(args: argparse.Namespace) -> int:
@@ -263,7 +300,7 @@ def handle_worker_install(args: argparse.Namespace) -> int:
             "foreman: this machine is not enrolled as a worker; enrol it first.", file=sys.stderr
         )
         return 1
-    path = autostart.install()
+    path = autostart.install(self_update=args.self_update)
     lines = ["The worker starts when you log in.", f"Written: {path}"]
     if os.name == "nt":
         key = None if args.no_stop_key else autostart.install_stop_key()
@@ -428,6 +465,12 @@ def register_worker(subparsers: argparse._SubParsersAction) -> None:
 
     run = commands.add_parser("run", help="On the worker's machine: take steps and run them.")
     run.add_argument("--once", action="store_true", help="Run one step, then stop.")
+    run.add_argument(
+        "--self-update",
+        action="store_true",
+        help="Between steps, when the server runs a newer commit of Foreman, `git pull --ff-only` "
+        "this checkout, run the install step and start again. Never with local changes.",
+    )
     set_handler(run, handle_worker_run, "worker run")
 
     stop = commands.add_parser(
@@ -454,6 +497,11 @@ def register_worker(subparsers: argparse._SubParsersAction) -> None:
         "--no-stop-key",
         action="store_true",
         help="Windows: do not add the keyboard shortcut that stops the worker.",
+    )
+    install.add_argument(
+        "--self-update",
+        action="store_true",
+        help="Start it with `foreman worker run --self-update`.",
     )
     set_handler(install, handle_worker_install, "worker install")
     uninstall = commands.add_parser(

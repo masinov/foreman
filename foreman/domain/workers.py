@@ -69,6 +69,9 @@ class Worker:
     enrolled_at: str | None = None
     last_seen_at: str | None = None
     revoked_at: str | None = None
+    #: What the worker last said of updating itself (``--self-update``): its
+    #: outcome, message, the commits and when; empty when it never did.
+    self_update: dict[str, Any] = field(default_factory=dict)
 
     @property
     def is_enrolled(self) -> bool:

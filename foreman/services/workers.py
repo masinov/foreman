@@ -22,6 +22,7 @@ def worker_payload(worker: Worker, step: dict[str, Any] | None = None) -> dict[s
         "enrolled_at": worker.enrolled_at,
         "last_seen_at": worker.last_seen_at,
         "revoked_at": worker.revoked_at,
+        "self_update": dict(worker.self_update) or None,
         "step": step,
     }
 
