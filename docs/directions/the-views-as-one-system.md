@@ -60,3 +60,10 @@ is built, they are designed together: roadmap stage 5, the left bar.
   top bar and the breadcrumb do not give. Not yet decided what replaces the
   breadcrumb's "where am I" on a page and on a phone.
 
+- **Owner, 2026-12-07**, on the breadcrumb: "I don't need us to drop it, just
+  think of how to navigate better. It can be a hybrid like how documentation
+  websites usually work, where the left panel open different menus and the
+  breadcrumb the position in the submenu, yielding a tree structure with
+  nested elements instead of flat view selector." So the breadcrumb stays:
+  the left bar is a tree that opens, and the breadcrumb is the path of the
+  page in that tree.
