@@ -196,6 +196,7 @@ class BuiltinSteps(WorkflowRunnerBase):
                 run,
                 task.id,
                 self.records.attention_trigger_for_block(task),
+                reason=task.blocked_reason or result.detail,
             )
         outcome = normalize_agent_outcome(result.outcome)
         detail = result.detail

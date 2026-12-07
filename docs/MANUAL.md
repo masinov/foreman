@@ -2213,6 +2213,41 @@ foreman notify remove <project> ops
 reads the key from that variable and adds an HMAC-SHA256 signature. Every
 process that drains deliveries must have the variable in its environment.
 
+**What reaches a destination.** Under `attention` (the default), each of
+these moments queues one notice per destination; `all` adds a task reaching
+done:
+
+| Moment | Event | The notice's answer |
+| --- | --- | --- |
+| a task the engine blocked: a step whose outcome no transition handles, a built-in step that blocked (the merge, the completion guard), a blocker signal, an engine error, a limit | `engine.attention_needed` (`task_blocked`, `evidence_failed`) | `foreman task unblock <key>`, or the task's page |
+| a task waiting at a human gate (`merge_approval`, `plan_approval`) | `workflow.paused` (`human_gate`) | `foreman approve <key>` (or `foreman deny <key>`), or the task's page |
+| a question an agent asked a person | `workflow.paused` (`question`) | `foreman task answer <key> --option N`, or the task's page |
+| a sprint with no task left to run, left open for a person | `engine.attention_needed` (`sprint_resolved`) | `foreman sprint complete <sprint>`, or the sprint's page |
+| a sprint Foreman finished (`sprint_completion = "auto"`) with no sprint after it | `engine.attention_needed` (`sprint_resolved`) | `foreman sprint add <project> ...`, or the project's page |
+| work an agent filed, waiting for triage | `engine.attention_needed` (`triage`) | `foreman backlog list <project>`, or the task's page |
+
+A block a person made (`foreman task block`) and the engine waiting out a
+backend's usage window are not announced: nobody else needs telling. One
+block is told once: a step's run raises at most one attention turn, however
+many paths see the block (the merge blocking, then the workflow finding no
+transition for it).
+
+Each notice says, by itself, what waits, why, and what answers it. The JSON
+body carries `text`, ready to show as it is:
+
+```text
+Blocked: FOR-12 Add the export
+Reason: Missing completion marker `TASK_COMPLETE`.
+Answer: foreman task unblock FOR-12, or https://foreman.example.org/dashboard/tasks/task-add-the-export
+```
+
+and the same in fields: `moment` (`task_blocked`, `human_gate`, `question`,
+`sprint_resolved`, `triage`, `task_completed`), `reason`, and `answer`
+(`command`, `page`, `url`), beside `summary`, `project`, `task` and the whole
+`event`. The link is the dashboard's address, read from
+`FOREMAN_DASHBOARD_URL` in the environment of the process that runs the
+engine; without it a notice names the page's path (`/dashboard/tasks/<id>`).
+
 The orchestrator only queues rows. `foreman serve` sends a bounded batch
 between engine passes and `foreman run` drains once before returning, so
 receiver latency cannot hold a task open. Failed attempts use exponential

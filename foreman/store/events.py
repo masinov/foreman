@@ -159,18 +159,22 @@ class EventStore(StoreBase):
             (event_id,),
         ).fetchone()
 
-    def has_event(self, *, task_id: str, event_type: str) -> bool:
-        """Return whether one task has already recorded an event of this type.
+    def has_event(
+        self, *, task_id: str, event_type: str, run_id: str | None = None
+    ) -> bool:
+        """Return whether one task (or one run of it) has already recorded an event of this type.
 
         Used for events that must be written once per task (the resolved
         policy matrix), which would otherwise be re-emitted every time a task
-        resumes.
+        resumes, and once per run (a block's attention turn).
         """
 
-        row = self._connection.execute(
-            "SELECT 1 FROM events WHERE task_id = %s AND event_type = %s LIMIT 1",
-            (task_id, event_type),
-        ).fetchone()
+        sql = "SELECT 1 FROM events WHERE task_id = %s AND event_type = %s"
+        params: tuple[Any, ...] = (task_id, event_type)
+        if run_id is not None:
+            sql += " AND run_id = %s"
+            params += (run_id,)
+        row = self._connection.execute(sql + " LIMIT 1", params).fetchone()
         return row is not None
 
     def latest_task_event(self, task_id: str, event_type: str) -> Event | None:

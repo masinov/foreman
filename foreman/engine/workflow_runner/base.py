@@ -216,6 +216,8 @@ class WorkflowRunnerBase:
             {
                 "step": step,
                 "reason": "question",
+                # The question itself, so a notice can say it (FOR-230).
+                "question": question.get("question"),
                 "notify": self.records.notification_policy(project, task),
             },
         )

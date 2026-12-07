@@ -262,6 +262,23 @@ class Transitions(WorkflowRunnerBase):
             )
         return target
 
+    def _tell_of_block(self, run: Run, task: Task) -> None:
+        """Raise the attention turn of a task the workflow left blocked.
+
+        A step whose outcome no transition handles is the most common block
+        (a step that failed at its work, a review that could not be read),
+        and it is the engine's: a person is told, with the reason. A block
+        this run already raised a turn for (a built-in step that blocked the
+        task, a blocker signal) is not told twice.
+        """
+
+        self.records.emit_attention_needed(
+            run,
+            task.id,
+            self.records.attention_trigger_for_block(task),
+            reason=task.blocked_reason,
+        )
+
     def _latest_model(self, task: Task, step: str) -> str | None:
         """The model the step's latest agent run used."""
 
@@ -344,6 +361,7 @@ class Transitions(WorkflowRunnerBase):
                     )
                     self.tasks.save(task)
                     self.leases.release(task, project)
+                    self._tell_of_block(run, task)
                     return None, None
                 if self._lost_to_infrastructure(run):
                     # The step did not fail at its work: its worker was lost,
@@ -360,11 +378,14 @@ class Transitions(WorkflowRunnerBase):
                     )
                     self.tasks.save(task)
                     self.leases.release(task, project)
+                    self._tell_of_block(run, task)
                     return None, None
             task.workflow_current_step = None
             task.workflow_carried_output = None
             self.tasks.save(task)
             self.leases.release(task, project)
+            if task.status == "blocked":
+                self._tell_of_block(run, task)
             return None, None
 
         if choice is not None:

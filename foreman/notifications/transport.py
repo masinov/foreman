@@ -18,9 +18,11 @@ from ..domain.models import (
     NotificationDelivery,
     NotificationDestination,
     Project,
+    Sprint,
     Task,
 )
 from .destinations import DESTINATION_KINDS, WEBHOOK, NotificationError
+from .notice import notice_for
 from .policy import ATTENTION, HUMAN_GATE, TASK_COMPLETED
 
 _LOGGER = logging.getLogger("foreman.notifications")
@@ -67,21 +69,29 @@ def build_payload(
     event: Event,
     project: Project,
     task: Task | None,
+    sprint: Sprint | None = None,
+    base_url: str | None = None,
 ) -> dict[str, Any]:
     """Build the JSON body one notification delivers.
 
     Deliberately self-contained: a receiver should be able to route and
     display the message without calling back into Foreman, because the most
-    likely receiver is a chat webhook that cannot call anything. The event
-    payload rides along whole under ``event.payload`` for receivers that do
-    want the detail.
+    likely receiver is a chat webhook that cannot call anything. ``text`` is
+    the notice to show as it is: what waits, the reason, and the command or
+    page that answers it; ``moment``, ``reason`` and ``answer`` are the same
+    in fields (FOR-230). The event payload rides along whole under
+    ``event.payload`` for receivers that do want the detail.
     """
 
     subject = task.title if task is not None else project.name
+    notice = notice_for(
+        event=event, project=project, task=task, sprint=sprint, base_url=base_url
+    )
     body: dict[str, Any] = {
         "schema_version": PAYLOAD_SCHEMA_VERSION,
         "kind": kind,
         "summary": f"{_SUMMARIES.get(kind, 'Foreman event')}: {subject}",
+        **notice.as_payload(),
         "occurred_at": event.timestamp,
         "project": {"id": project.id, "name": project.name},
         "event": {
