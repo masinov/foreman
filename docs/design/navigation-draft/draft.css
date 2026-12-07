@@ -69,8 +69,11 @@ a:hover { color: var(--gold); }
 .nav-scroll { flex: 1; overflow-y: auto; padding: 8px 8px 16px; display: flex; flex-direction: column; gap: 2px; }
 .nav-foot { display: flex; align-items: center; gap: 8px; padding: 8px; border-top: 1px solid var(--line); }
 .group-label { padding: 12px 8px 4px; font-size: 11px; color: var(--quiet); }
-.switcher { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; margin: 4px 0 2px; padding: 0 8px; border: 1px solid var(--control); border-radius: 3px; background: transparent; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
-.switcher .count { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--gold); font-weight: 400; }
+.group-label.project { padding-top: 16px; }
+/* The project is the head of its tree: its name, and a quiet sign that it can be changed. */
+.switcher { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; margin: 0 0 2px; padding: 3px 8px; border: 0; border-radius: 3px; background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left; }
+.switcher:hover, .switcher[aria-expanded="true"] { background: var(--panel); }
+.switcher .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tree, .tree ul { list-style: none; margin: 0; padding: 0; }
 .node { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 8px 3px calc(8px + var(--depth, 0) * 16px); border-radius: 3px; color: var(--text-2); }
@@ -91,15 +94,17 @@ a:hover { color: var(--gold); }
 .col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .strip { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px 8px; height: 40px; padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--bar); }
 .strip .phone-only { display: none; }
-.strip .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.strip .right { margin-left: auto; flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
 .work { display: flex; align-items: center; gap: 0; height: 24px; padding: 0 8px; border: 0; border-radius: 3px; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
 .body { flex: 1; display: flex; align-items: stretch; min-height: 0; }
 .page { flex: 1; min-width: 0; width: 100%; max-width: 1200px; margin: 0 auto; padding: 18px 24px 48px; display: flex; flex-direction: column; gap: 20px; }
 
-/* The path: a small line above the title. */
-.path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; color: var(--quiet); }
-.path a { color: var(--text-2); }
-.path .here { color: var(--quiet); }
+/* The path: in the strip, at its left, the same place on every page. */
+.path { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--quiet); white-space: nowrap; overflow: hidden; }
+.path a { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.path a:hover { color: var(--text); }
+.path .here { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+.strip .word { font-family: var(--serif); font-size: 16px; font-weight: 600; }
 .titlerow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 24px; }
 .titlerow .t { flex: 999 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 h1 { margin: 0; font-family: var(--serif); font-size: 21px; font-weight: 600; }
@@ -166,7 +171,8 @@ tbody tr + tr { border-top: 1px solid var(--line-row); }
 /* Phone width: the tree leaves the screen and opens as a drawer from the menu button. */
 @media (max-width: 760px) {
   .nav { display: none; }
-  .strip { padding: 0 12px; }
+  .strip { padding: 0 12px; height: auto; min-height: 40px; flex-wrap: wrap; }
+  .strip .path { order: 3; flex: 1 0 100%; padding: 0 0 8px; }
   .strip .phone-only { display: inline-flex; }
   .strip .wide-only { display: none; }
   .page { padding: 14px 16px 40px; gap: 16px; }
@@ -189,3 +195,7 @@ tbody tr + tr { border-top: 1px solid var(--line-row); }
 @media (min-width: 761px) {
   .path.phone-path { display: none; }
 }
+
+/* The project's name follows the workspace's entries after a line. */
+.tree + .switcher { margin-top: 10px; position: relative; }
+.nav-scroll > .switcher::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; border-top: 1px solid var(--line); }
