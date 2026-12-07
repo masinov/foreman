@@ -101,6 +101,11 @@ class WorkflowRunnerBase:
         self._poll_commands = poll_commands
         #: The engine's entry point for building evidence (see ``PromptBuilder``).
         self.build_completion_evidence = build_evidence
+        #: Set by a resident engine while a backend's usage window is spent:
+        #: False then, and a task stops before its next agent step, resumable
+        #: there, while its built-in steps (tests, merge, done) still run.
+        #: None, or True, runs every step.
+        self.models_available: Callable[[], bool] | None = None
 
     def pause_for_quota(
         self,
@@ -356,6 +361,13 @@ class WorkflowRunnerBase:
             if step_def is None:
                 raise OrchestratorError(
                     f"Workflow {workflow.id!r} is missing step {current_step!r}."
+                )
+            # A spent usage window stops only the steps that need a model: the
+            # task waits at this one, resumable, no visit counted, and the
+            # engine goes on with the steps that need none.
+            if not step_def.role.startswith("_builtin:") and not self._models_available_now():
+                return self._park_for_models(
+                    project, current_task, step=current_step, carried_output=carried_output
                 )
 
             # A merge lands only the commit its gate approved. A branch that
@@ -856,6 +868,33 @@ class WorkflowRunnerBase:
             self.leases.release(current_task, project)
 
         return current_task
+
+    def _models_available_now(self) -> bool:
+        """Whether an agent step may start now (see ``models_available``)."""
+
+        return self.models_available is None or self.models_available()
+
+    def _park_for_models(
+        self,
+        project: Project,
+        task: Task,
+        *,
+        step: str,
+        carried_output: str | None,
+    ) -> Task:
+        """Leave a task waiting at an agent step until the backend serves again.
+
+        As a quota pause leaves it: ``in_progress`` at ``step`` with its
+        carried output, no visit counted, its lease released, so the first
+        pass after the reset (or after `foreman engine retry`) resumes it.
+        """
+
+        task.status = "in_progress"
+        task.workflow_current_step = step
+        task.workflow_carried_output = carried_output
+        self.tasks.save(task)
+        self.leases.release(task, project)
+        return self.store.get_task(task.id) or task
 
     def _park_held_task(
         self,

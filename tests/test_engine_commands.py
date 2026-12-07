@@ -113,8 +113,13 @@ class EngineCommandSchemaTests(unittest.TestCase):
         sql = dict((v, s) for v, _d, s in POSTGRES_MIGRATIONS)[POSTGRES_BASELINE_VERSION]
         start = sql.index("CREATE TABLE engine_commands")
         table = sql[start:sql.index(");", start)]
+        # The command names are those of the last migration that set them.
+        commands = table
+        for _version, _description, later in sorted(POSTGRES_MIGRATIONS):
+            if "ADD CONSTRAINT engine_commands_command_check" in later:
+                commands = later
         for name in ENGINE_COMMANDS:
-            self.assertIn(f"'{name}'", table)
+            self.assertIn(f"'{name}'", commands)
         for status in ENGINE_COMMAND_STATUSES:
             self.assertIn(f"'{status}'", table)
         for name in ENGINE_COMMANDS_NEEDING_A_RESIDENT_ENGINE:

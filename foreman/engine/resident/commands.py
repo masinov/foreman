@@ -1,7 +1,7 @@
 """The engine command table: reading, applying and finishing commands (ADR-0011).
 
 What is left in the table is what is a message to a worker: ``run_task``,
-``steer_task`` and ``shutdown``. ``pause``, ``resume`` and ``stop_task``
+``steer_task``, ``retry`` and ``shutdown``. ``pause``, ``resume`` and ``stop_task``
 were retired by ADR-0043: a user's holds are rows on the work, read by
 every worker, and a command naming one is rejected with where it went.
 """
@@ -144,6 +144,8 @@ class CommandHandling(ResidentEngineBase):
             )
         elif name == "run_task":
             self._apply_run_task(command)
+        elif name == "retry":
+            self._apply_retry(command)
         elif name == "steer_task":
             # Nothing to interrupt. The guidance is recorded and the task's
             # next agent step reads it, as it would have without the command.
@@ -157,6 +159,18 @@ class CommandHandling(ResidentEngineBase):
             self._finish_command(
                 command, "rejected", f"Unknown engine command {name!r}."
             )
+
+    def _apply_retry(self, command: EngineCommand) -> None:
+        """Lift a wait for a backend's usage window: a person says the backend serves again."""
+
+        if self._lift_model_wait("serve.quota_wait_lifted", requested_by=command.requested_by):
+            detail = (
+                "The wait for the backend's usage window was lifted: the next "
+                "pass runs the agent steps again."
+            )
+        else:
+            detail = "The engine was not waiting for a backend's usage window; nothing to retry."
+        self._finish_command(command, "completed", detail)
 
     def _apply_run_task(self, command: EngineCommand) -> None:
         """Queue a `run_task` for the next pass, or reject it with a reason.

@@ -52,8 +52,21 @@ def describe_hold(hold: Hold) -> str:
     return f"paused by {hold.by}" if hold.by else "paused"
 
 
+def _next_step_needs_model(workflow: WorkflowDefinition, task: Task) -> bool:
+    """Whether the step a task would run next is an agent's, not a built-in."""
+
+    step = workflow.get_step(task.workflow_current_step or workflow.entry_step)
+    return step is None or not step.role.startswith("_builtin:")
+
+
 class ProjectPass(OrchestratorBase):
     """Running a project pass."""
+
+    def _models_available_now(self) -> bool:
+        """Whether agent steps may run in this pass (see ``models_available``)."""
+
+        available = self.models_available
+        return available is None or available()
 
     def _poll_commands(self, task_id: str) -> None:
         """Give a user's Stop, and the resident engine, a chance to interrupt this task.
@@ -164,7 +177,15 @@ class ProjectPass(OrchestratorBase):
                 stop_reason = "waiting_for_decision"
                 detail = f"{waiting.task_key or waiting.id} waits for a decision."
                 break
-            task = self.selector.select_next_task(project)
+            models_held = not self._models_available_now()
+            task = self.selector.select_next_task(
+                project,
+                needs_model=(
+                    (lambda waiting: _next_step_needs_model(workflow, waiting))
+                    if models_held
+                    else None
+                ),
+            )
             if task is not None:
                 try:
                     completed = self._run_task_isolated(project, workflow, task)
@@ -204,6 +225,11 @@ class ProjectPass(OrchestratorBase):
                     stop_reason = "held"
                 elif any(t.status in {"todo", "in_progress"} for t in remaining):
                     stop_reason = "waiting"
+                    if models_held:
+                        detail = (
+                            "The steps left need a model, and they wait for the "
+                            "backend's usage window to reset."
+                        )
                 else:
                     stop_reason = "idle"
             break

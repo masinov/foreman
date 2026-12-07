@@ -830,7 +830,10 @@ class Lease:
 #: ``pause``, ``resume`` and ``stop_task`` were retired by ADR-0043: a user's
 #: holds are on the work now. They stay in the vocabulary because old rows
 #: carry them; a worker rejects any it finds, saying where they went.
-EngineCommandName = Literal["pause", "resume", "run_task", "stop_task", "steer_task", "shutdown"]
+#: ``retry`` lifts a resident engine's wait for a backend's usage window.
+EngineCommandName = Literal[
+    "pause", "resume", "run_task", "stop_task", "steer_task", "retry", "shutdown"
+]
 EngineCommandStatus = Literal["pending", "acknowledged", "completed", "rejected"]
 
 ENGINE_COMMANDS: tuple[EngineCommandName, ...] = (
@@ -839,6 +842,7 @@ ENGINE_COMMANDS: tuple[EngineCommandName, ...] = (
     "run_task",
     "stop_task",
     "steer_task",
+    "retry",
     "shutdown",
 )
 ENGINE_COMMAND_STATUSES: tuple[EngineCommandStatus, ...] = (
@@ -853,11 +857,14 @@ ENGINE_COMMAND_STATUSES: tuple[EngineCommandStatus, ...] = (
 #: an intent about a process that no longer exists, so a starting engine
 #: rejects them rather than applying them to itself. `run_task` describes
 #: work, and work outlives the process, so a starting engine honours it.
+#: A `retry` lifts a wait that only a resident engine keeps; a starting
+#: engine has none, and tries the agent steps anyway.
 #: (The retired `pause` and `stop_task` are rejected here too.)
 ENGINE_COMMANDS_NEEDING_A_RESIDENT_ENGINE: tuple[EngineCommandName, ...] = (
     "pause",
     "stop_task",
     "steer_task",
+    "retry",
     "shutdown",
 )
 

@@ -435,6 +435,7 @@ trail of who asked for what:
 ```bash
 foreman engine status <project>                 # holder, heartbeat, recent commands
 foreman engine run-task <project> <task-id>     # run this task next (not a held one)
+foreman engine retry <project>                  # a spent usage window is back: run agent steps now
 foreman engine shutdown <project>               # end the worker; the work stays as it is
 ```
 
