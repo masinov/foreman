@@ -44,10 +44,14 @@ def shipped_workflow(workflow_id: str) -> str:
     return (WORKFLOWS_DIR / f"{workflow_id}.toml").read_text(encoding="utf-8")
 
 
+#: The shipped code reviewer names no model: it runs on the project's default (FOR-221).
+SHIPPED_REVIEWER_MODEL = ""
+
+
 def reviewer_on(model: str) -> str:
     text = shipped_role("code_reviewer")
-    assert 'model = "claude-sonnet-5-5"' in text
-    return text.replace('model = "claude-sonnet-5-5"', f'model = "{model}"')
+    assert text.count('\nmodel = ""\n') == 1
+    return text.replace('\nmodel = ""\n', f'\nmodel = "{model}"\n')
 
 
 def role_called(role_id: str, *, source: str = "code_reviewer") -> str:
@@ -105,7 +109,7 @@ class LoadingTests(_Workspace):
         save_role(self.store, "p1", reviewer_on("claude-opus-5-5"), changed_by="alice")
 
         self.assertEqual(project_definitions(self.store, "p1").roles["code_reviewer"].agent.model, "claude-opus-5-5")
-        self.assertEqual(project_definitions(self.store, "p2").roles["code_reviewer"].agent.model, "claude-sonnet-5-5")
+        self.assertEqual(project_definitions(self.store, "p2").roles["code_reviewer"].agent.model, SHIPPED_REVIEWER_MODEL)
         self.assertIn("code_reviewer", project_definitions(self.store, "p1").own_roles)
 
     def test_a_new_role_and_a_workflow_that_names_it(self) -> None:
@@ -176,7 +180,7 @@ class RemovalTests(_Workspace):
         self.assertTrue(remove_definition(self.store, "p1", "role", "code_reviewer", changed_by="alice"))
 
         definitions = project_definitions(self.store, "p1")
-        self.assertEqual(definitions.roles["code_reviewer"].agent.model, "claude-sonnet-5-5")
+        self.assertEqual(definitions.roles["code_reviewer"].agent.model, SHIPPED_REVIEWER_MODEL)
         self.assertEqual(definitions.own_roles, {})
 
     def test_a_role_a_workflow_still_names_cannot_be_removed(self) -> None:
@@ -241,7 +245,7 @@ class EngineTests(_Workspace):
         self.assertIs(orchestrator.roles, handed_out)
 
         orchestrator.use_project_definitions("p2")
-        self.assertEqual(orchestrator.roles["code_reviewer"].agent.model, "claude-sonnet-5-5")
+        self.assertEqual(orchestrator.roles["code_reviewer"].agent.model, SHIPPED_REVIEWER_MODEL)
 
     def test_definitions_handed_to_the_engine_are_left_alone(self) -> None:
         save_role(self.store, "p1", reviewer_on("claude-opus-5-5"), changed_by="alice")
@@ -249,7 +253,7 @@ class EngineTests(_Workspace):
 
         orchestrator.use_project_definitions("p1")
 
-        self.assertEqual(orchestrator.roles["code_reviewer"].agent.model, "claude-sonnet-5-5")
+        self.assertEqual(orchestrator.roles["code_reviewer"].agent.model, SHIPPED_REVIEWER_MODEL)
 
     def test_gates_are_found_in_a_workflow_only_the_project_has(self) -> None:
         save_workflow(self.store, "p1", workflow_called("careful"), changed_by="alice")
@@ -284,7 +288,7 @@ class CliTests(_Workspace):
         _, shown, _ = self.run_cli("role", "show", "p1", "code_reviewer")
         self.assertIn('model = "claude-opus-5-5"', shown)
         _, shipped, _ = self.run_cli("role", "show", "p2", "code_reviewer")
-        self.assertIn('model = "claude-sonnet-5-5"', shipped)
+        self.assertIn('model = ""', shipped)
 
         code, out, _ = self.run_cli("role", "reset", "p1", "code_reviewer")
         self.assertEqual(code, 0)
@@ -570,6 +574,19 @@ class FormTests(_Workspace):
         fields["tools"] = {"every": True, "chosen": []}
         every = load_role_text(role_text_from_fields(reviewer["text"], "code_reviewer", fields), "code_reviewer")
         self.assertEqual(list(every.agent.tools.disallowed), [])
+
+    def test_the_reviewers_tests_rule_survives_a_save_and_goes_with_its_decisions(self) -> None:
+        # FOR-221: the code reviewer's approvals list the tests it ran.
+        described = describe_project_definitions(self.store, "p1")
+        reviewer = next(role for role in described["roles"] if role["id"] == "code_reviewer")
+        fields = fields_of(reviewer)
+        again = load_role_text(role_text_from_fields(reviewer["text"], "code_reviewer", fields), "code_reviewer")
+        self.assertTrue(again.completion.output.approve_needs_tests)
+
+        fields["ends"] = "done"
+        done = role_text_from_fields(reviewer["text"], "code_reviewer", fields)
+        self.assertNotIn("approve_needs_tests", done)
+        self.assertFalse(load_role_text(done, "code_reviewer").completion.output.approve_needs_tests)
 
     def test_codex_role_unticked_from_every_tool_has_no_tools(self) -> None:
         from foreman.services.definition_forms import _BLANK_ROLE
@@ -1111,7 +1128,7 @@ class ApiTests(_Workspace):
         response = self.request("DELETE", "/projects/p1/roles/code_reviewer")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.role("code_reviewer")["model"], "claude-sonnet-5-5")
+        self.assertEqual(self.role("code_reviewer")["model"], SHIPPED_REVIEWER_MODEL)
         self.assertEqual(self.role("code_reviewer")["origin"], "shipped")
 
     def test_an_unknown_project_is_not_found(self) -> None:
@@ -1192,7 +1209,7 @@ class WorkspaceDefaultTests(ApiTests):
         left = remove_definition(self.store, None, "role", "code_reviewer", changed_by="alice")
 
         self.assertTrue(left)
-        self.assertEqual(self.model("p1"), "claude-sonnet-5-5")
+        self.assertEqual(self.model("p1"), SHIPPED_REVIEWER_MODEL)
         self.assertEqual(len(self.store.definition_revisions(None, "role", "code_reviewer")), 2)
 
     def test_the_dashboard_reads_and_saves_the_defaults(self) -> None:
@@ -1218,7 +1235,7 @@ class WorkspaceDefaultTests(ApiTests):
         response = self.request("DELETE", "/roles/code_reviewer")
 
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(self.model("p1"), "claude-sonnet-5-5")
+        self.assertEqual(self.model("p1"), SHIPPED_REVIEWER_MODEL)
 
     def test_a_refused_default_is_a_400_with_the_reason(self) -> None:
         response = self.request("PUT", "/roles/code_reviewer", json={"text": "not toml ["})
@@ -1265,7 +1282,7 @@ class ModelCheckTests(ApiTests):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("cannot run the model 'minimax'", response.json()["error"])
-        self.assertEqual(project_definitions(self.store, "p1").roles["code_reviewer"].agent.model, "claude-sonnet-5-5")
+        self.assertEqual(project_definitions(self.store, "p1").roles["code_reviewer"].agent.model, SHIPPED_REVIEWER_MODEL)
         self.assertEqual(self.store.current_definitions("p1"), [])
 
     def test_a_model_it_can_run_is_saved_after_asking(self) -> None:

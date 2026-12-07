@@ -38,7 +38,11 @@ class RoleLoaderTests(unittest.TestCase):
             },
         )
         self.assertTrue(roles["developer"].agent.session_persistence)
-        self.assertEqual(roles["code_reviewer"].completion.max_cost_usd, 5.0)
+        # Time and spend to build the change and run its tests (FOR-221).
+        self.assertEqual(roles["code_reviewer"].completion.max_cost_usd, 15.0)
+        self.assertEqual(roles["code_reviewer"].completion.timeout_minutes, 30)
+        self.assertEqual(roles["code_reviewer"].agent.model, "")
+        self.assertTrue(roles["code_reviewer"].completion.output.approve_needs_tests)
 
     def test_loads_agent_env_table(self) -> None:
         roles_dir = self.create_directory()

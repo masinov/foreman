@@ -16,7 +16,7 @@ import time
 import unittest
 from unittest import mock
 
-from engine_support import SEEDED_CRITERIA, DEV_REPORT, reviewed
+from engine_support import SEEDED_CRITERIA, DEV_REPORT, ran_tests, reviewed
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.errors import OrchestratorError
@@ -997,6 +997,7 @@ def _developer_commits(config: AgentRunConfig):
 
 def _reviewer_approves(config: AgentRunConfig):
     yield AgentEvent("agent.started", payload={"command": "fake"})
+    yield ran_tests()
     yield AgentEvent(
         "agent.message",
         payload={"text": reviewed("The diff is sound.\n\nAPPROVE"), "phase": "result"},

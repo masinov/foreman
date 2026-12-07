@@ -22,7 +22,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from engine_support import SEEDED_CRITERIA, DEV_REPORT, reviewed
+from engine_support import SEEDED_CRITERIA, DEV_REPORT, ran_tests, reviewed
 from foreman.domain.models import (
     Event,
     NotificationDelivery,
@@ -690,6 +690,7 @@ class _ScriptedRunner:
 
 def _reviewer_approves(config: AgentRunConfig):
     yield AgentEvent("agent.started", payload={"command": "fake"})
+    yield ran_tests()
     yield AgentEvent(
         "agent.message",
         payload={"text": reviewed("Tests passed and the diff is sound.\n\nAPPROVE"), "phase": "result"},

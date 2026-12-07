@@ -20,7 +20,7 @@ from foreman.runner.base import AgentEvent
 from foreman.store import ForemanStore
 from foreman.store import base as store_base
 
-from engine_support import DEV_REPORT, SEEDED_CRITERIA, OrchestratorTestCase, ScriptedNativeRunner
+from engine_support import DEV_REPORT, SEEDED_CRITERIA, OrchestratorTestCase, ScriptedNativeRunner, scripted_review
 
 
 def verdict(decision: str, findings) -> str:
@@ -154,7 +154,7 @@ class EngineCase(OrchestratorTestCase):
 
     def reviewer(self, findings, decision: str = "APPROVE", *, reads: bool = False):
         read = (AgentEvent("agent.tool_use", payload={"tool": "Read", "input": {}}),) if reads else ()
-        return lambda config: (*read, message(verdict(decision, findings)), completed("rev"))
+        return lambda config: (*read, *scripted_review(config, verdict(decision, findings)), completed("rev"))
 
     def orchestrator(self, handlers, roles=None) -> ForemanOrchestrator:
         return ForemanOrchestrator(self.store, roles=roles or self.roles, workflows=self.workflows,

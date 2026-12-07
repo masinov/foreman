@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import unittest
 
@@ -13,17 +14,35 @@ from engine_support import DEV_REPORT, reviewed, OrchestratorTestCase, ScriptedN
 
 
 def _approve(*reads: str) -> tuple[AgentEvent, ...]:
+    """An approval that ran no command (one would count as reading) and lists no tests."""
+
     opened = tuple(
         AgentEvent("agent.file_change", payload={"tool": "Read", "path": path}) for path in reads
     )
     return (
         *opened,
-        AgentEvent("agent.message", payload={"text": reviewed("APPROVE"), "phase": "result"}),
+        AgentEvent("agent.message", payload={"text": reviewed("APPROVE", tests=[]), "phase": "result"}),
         AgentEvent("agent.completed", payload={"session_id": "review-1"}),
     )
 
 
 class ReviewReadingTests(OrchestratorTestCase):
+    """The reading guard, for a reviewer that may approve without running tests.
+
+    The shipped code reviewer must run the change's tests (FOR-221), and a
+    command counts as reading, so these use it with ``approve_needs_tests``
+    off, as a project's own reviewer may have it.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        reviewer = self.roles["code_reviewer"]
+        output = replace(reviewer.completion.output, approve_needs_tests=False)
+        self.roles = {
+            **self.roles,
+            "code_reviewer": replace(reviewer, completion=replace(reviewer.completion, output=output)),
+        }
+
     def _run(self, reviews: list, *, cap: int = 400):
         repo_path, db_path = self.create_workspace()
         self.initialize_repo(repo_path)

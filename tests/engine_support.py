@@ -50,12 +50,58 @@ DEV_REPORT = dev_report()
 SEEDED_CRITERIA = "Task reaches done after review, test, and merge."
 
 
-def reviewed(message: str, criteria: str = SEEDED_CRITERIA) -> str:
+#: The test command a scripted reviewer runs and lists under ``tests``: the
+#: shipped code reviewer's approval lists a test command it ran (FOR-221).
+SCRIPTED_TESTS = "make check-scripted"
+
+
+def ran_tests(command: str = SCRIPTED_TESTS) -> AgentEvent:
+    """The event of a scripted reviewer running its tests."""
+
+    return AgentEvent("agent.command", payload={"command": command, "cwd": "/review"})
+
+
+def tests_run(command: str = SCRIPTED_TESTS) -> list[dict[str, str]]:
+    """A verdict's ``tests``: the one test command the scripted reviewer ran."""
+
+    return [{"command": command, "result": "passed: 3 tests"}]
+
+
+#: What the record format says of a verdict that has a ``tests`` field.
+_ASKS_FOR_TESTS = "- `tests` (list of objects"
+
+
+def scripted_review(config: AgentRunConfig, text: str) -> tuple[AgentEvent, ...]:
+    """A scripted reviewer's events for a final message ``text`` (a record block, then the decision).
+
+    When the role's verdict has a ``tests`` field (its prompt says so), the
+    record gets one: an approval lists ``SCRIPTED_TESTS`` and the review runs
+    it first; any other decision lists none. Other reviewers' text is as given.
+    """
+
+    if _ASKS_FOR_TESTS not in config.prompt:
+        return (AgentEvent("agent.message", payload={"text": text, "phase": "result"}),)
+    head, _, rest = text.partition("```foreman-record\n")
+    block, _, tail = rest.partition("\n```")
+    record = json.loads(block)
+    approves = tail.strip().splitlines()[-1].strip(" *").upper().startswith("APPROVE") if tail.strip() else False
+    record.setdefault("tests", tests_run() if approves else [])
+    text = head + "```foreman-record\n" + json.dumps(record) + "\n```" + tail
+    message = AgentEvent("agent.message", payload={"text": text, "phase": "result"})
+    return (ran_tests(), message) if approves else (message,)
+
+
+def reviewed(message: str, criteria: str = SEEDED_CRITERIA, *, tests: bool | list = True) -> str:
     """A scripted reviewer's final message: the verdict record its decision agrees
     with (ADR-0042), then the decision text. DENY and STEER carry an S2 finding.
-    The verdict lists ``criteria`` (the seeded task's), one entry per line."""
+    The verdict lists ``criteria`` (the seeded task's), one entry per line. An
+    approval lists ``SCRIPTED_TESTS`` under ``tests``, and its run must also
+    give ``ran_tests()`` as the review's command; ``tests=False`` leaves the
+    field out, for a reviewer whose record has none (frontier, triage); a list
+    is the field itself."""
 
     blocking = message.lstrip("*- ").upper().startswith(("DENY", "STEER"))
+    approves = message.strip().splitlines()[-1].strip(" *").upper().startswith("APPROVE")
     verdict = {
         # An approval lists the task's criteria (a task with criteria may not be
         # approved with none listed); one judgement entry stands for them here.
@@ -67,6 +113,7 @@ def reviewed(message: str, criteria: str = SEEDED_CRITERIA) -> str:
             for line in criteria.splitlines()
             if line.strip()
         ],
+        **({"tests": tests} if isinstance(tests, list) else {"tests": tests_run() if approves else []} if tests else {}),
         "findings": [{"severity": "S2", "finding": "A criterion is not met."}] if blocking else [],
     }
     return "```foreman-record\n" + json.dumps(verdict) + "\n```\n" + message
@@ -553,8 +600,9 @@ class OrchestratorTestCase(unittest.TestCase):
         )
 
     def _native_reviewer_approve(self, config: AgentRunConfig) -> tuple[AgentEvent, ...]:
-        self.assertIn("Use Read, Glob, and Grep", config.prompt)
+        self.assertIn("Use Read, Glob, Grep and Bash", config.prompt)
         return (
+            ran_tests(),
             AgentEvent(
                 "agent.message",
                 payload={"text": reviewed("APPROVE"), "phase": "result"},

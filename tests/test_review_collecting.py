@@ -38,7 +38,7 @@ from foreman.runner.base import AgentEvent
 from foreman.runner.signals import extract_signal_events
 from foreman.store import ForemanStore
 
-from engine_support import DEV_REPORT, SEEDED_CRITERIA, OrchestratorTestCase, ScriptedNativeRunner
+from engine_support import DEV_REPORT, SEEDED_CRITERIA, OrchestratorTestCase, ScriptedNativeRunner, scripted_review
 from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
 
 
@@ -206,7 +206,7 @@ class EngineCase(OrchestratorTestCase):
         return handler
 
     def reviewer(self, findings, decision: str = "APPROVE"):
-        return lambda config: (message(verdict(decision, findings)), completed("rev"))
+        return lambda config: (*scripted_review(config, verdict(decision, findings)), completed("rev"))
 
     def orchestrator(self, handlers) -> ForemanOrchestrator:
         return ForemanOrchestrator(self.store, roles=self.roles, workflows=self.workflows,
@@ -563,7 +563,7 @@ class EveryItemIsCollected(StoreCase):
         from foreman.definitions.records import read_record
         from foreman.definitions.roles import load_role
         from foreman.definitions import roles as role_defs
-        role = load_role(Path(role_defs.__file__).parent.parent / "data" / "roles" / "code_reviewer.toml")
+        role = load_role(Path(role_defs.__file__).parent.parent / "data" / "roles" / "security_reviewer.toml")
         text = verdict("APPROVE", [("S3", "Cut \ud83d")])  # json.dumps writes it as an escape
         fields, problem = read_record(role.completion.record, text)
         self.assertIsNone(problem)

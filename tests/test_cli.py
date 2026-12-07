@@ -2341,7 +2341,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertIn("Roles", result.stdout)
         self.assertIn("developer | backend=claude_code | model=project-default | session=persistent", result.stdout)
         self.assertNotIn("developer_worker", result.stdout)
-        self.assertIn("code_reviewer | backend=claude_code | model=claude-sonnet-5-5 | session=ephemeral", result.stdout)
+        self.assertIn("code_reviewer | backend=claude_code | model=project-default | session=ephemeral", result.stdout)
 
     def test_workflows_command_lists_shipped_workflows(self) -> None:
         result = self.run_cli("workflows")

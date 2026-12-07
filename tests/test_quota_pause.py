@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from engine_support import SEEDED_CRITERIA, DEV_REPORT, reviewed
+from engine_support import SEEDED_CRITERIA, DEV_REPORT, ran_tests, reviewed
 from foreman.domain.models import Project, Sprint, Task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.runner.base import AgentEvent, AgentRunConfig
@@ -46,9 +46,10 @@ def _quota_hit(config: AgentRunConfig):
     )
 
 
-def _finishes(text: str):
+def _finishes(text: str, *, ran: tuple[AgentEvent, ...] = ()):
     def behaviour(config: AgentRunConfig):
         yield AgentEvent("agent.started", payload={"command": "fake"})
+        yield from ran
         yield AgentEvent("agent.message", payload={"text": text, "phase": "result"})
         yield AgentEvent(
             "agent.completed",
@@ -164,7 +165,7 @@ class QuotaPauseTests(_QuotaWorkspace):
                 [
                     _quota_hit,
                     _finishes("Implemented the feature.\n" + DEV_REPORT + "\nTASK_COMPLETE"),
-                    _finishes(reviewed("APPROVE")),
+                    _finishes(reviewed("APPROVE"), ran=(ran_tests(),)),
                 ]
             )
             orchestrator = ForemanOrchestrator(store, agent_runners={"claude_code": runner})

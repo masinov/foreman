@@ -21,7 +21,7 @@ from foreman.runner import AgentRunConfig
 from foreman.runner.base import AgentEvent
 from foreman.store import ForemanStore
 
-from engine_support import OrchestratorTestCase, ScriptedAgentExecutor, ScriptedNativeRunner, reviewed
+from engine_support import OrchestratorTestCase, ScriptedAgentExecutor, ScriptedNativeRunner, ran_tests, reviewed
 from sign_in_support import signed_in_dashboard_app
 
 ROLE = """
@@ -310,6 +310,7 @@ class EngineRecordTests(OrchestratorTestCase):
         def review(config: AgentRunConfig):
             prompts.append(config.prompt)
             return (
+                ran_tests(),
                 AgentEvent("agent.message", payload={"text": reviewed("APPROVE"), "phase": "result"}),
                 AgentEvent("agent.completed", payload={}),
             )
