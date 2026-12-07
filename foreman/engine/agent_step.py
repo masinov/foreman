@@ -607,6 +607,7 @@ class AgentStepRunner:
             session_id=session_id,
             task_criteria=criteria_items(task.acceptance_criteria),
             earlier_commands=self._session_commands(task, workflow_step, session_id),
+            test_command=resolve_project_settings(project).test_command,
         )
         seen_signals: set[str] = set()
         # Heartbeat the task lease while the native runner streams so a long
@@ -855,13 +856,23 @@ class _NativeRunTally:
         session_id: str | None,
         task_criteria: int | Sequence[str] = 0,
         earlier_commands: Sequence[str] = (),
+        test_command: str = "",
     ) -> None:
         self.role = role
         self.task_criteria = task_criteria
-        #: The commands a verdict's ``ran`` is checked against: this run's, and
-        #: those of the earlier runs of the session it resumes (a corrective
-        #: retry continues the same review). Never unchecked.
-        self.commands: list[str] = list(earlier_commands)
+        #: The project's test command, for what counts as a test run.
+        self.test_command = test_command
+        #: The commands a verdict's ``ran`` and ``tests`` are checked against:
+        #: those of the session the verdict comes from. This run's, and, while
+        #: the run really continues the session it was started to resume (a
+        #: corrective retry continues the same review), those of that
+        #: session's earlier runs. Never unchecked.
+        self.commands: list[str] = []
+        #: The earlier runs' commands, and the session they belong to. They
+        #: stop counting when the backend refuses the resume and a fresh
+        #: session starts: a retry that ran nothing cannot cite them (FOR-239).
+        self.earlier_commands: list[str] = list(earlier_commands)
+        self.resumed_session_id = session_id
         self.events: list[AgentEventRecord] = []
         self.message_fragments: list[str] = []
         self.final_message = ""
@@ -905,6 +916,11 @@ class _NativeRunTally:
             self.cost_usd = 0.0
             self.token_count = 0
             dropped = optional_string(payload.get("dropped_session_id"))
+            if dropped:
+                # The next attempt is a fresh session: what ran before it,
+                # in the session it replaces, is not its work.
+                self.earlier_commands = []
+                self.commands = []
             if dropped and self.session_id == dropped:
                 self.session_id = None
         elif event_type == "agent.cost_update":
@@ -919,12 +935,16 @@ class _NativeRunTally:
                 self.final_message,
                 transcript="\n\n".join(self.message_fragments),
                 task_criteria=self.task_criteria,
-                commands=self.commands,
+                commands=[*self.earlier_commands, *self.commands],
+                test_command=self.test_command,
             )
             self.outcome, self.detail, self.record = reading.outcome, reading.detail, reading.record
             self.final_status = "completed"
         elif event_type == "agent.session":
             self.session_id = optional_string(payload.get("session_id")) or self.session_id
+            if self.session_id != self.resumed_session_id:
+                # Not the session this run was started to resume.
+                self.earlier_commands = []
         elif event_type == "agent.killed":
             gate_type = optional_string(payload.get("gate_type")) or "gate"
             self.final_status = "timeout" if gate_type == "time" else "killed"

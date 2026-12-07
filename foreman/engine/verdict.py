@@ -15,6 +15,7 @@ import re
 from typing import Any
 
 from ..domain.step_reads import _segments, _strip_heredocs, _unwrap
+from .testing_commands import runs_tests
 
 #: The kind of record a reviewer role declares.
 REVIEW_VERDICT = "review_verdict"
@@ -25,6 +26,13 @@ VERIFIED = "verified"
 JUDGEMENT = "judgement"
 #: What a detail starts with when the verdict does not agree with its outcome.
 VERDICT_PROBLEM_PREFIX = "The review's verdict does not agree with its outcome"
+#: What an entry of a verdict's ``tests`` says of its command, in ``result``:
+#: the tests passed, they failed (or ended in an error), or the command ran
+#: and the tests could not (the entry's ``detail`` then says what stopped them).
+PASSED = "passed"
+FAILED = "failed"
+COULD_NOT_RUN = "could_not_run"
+TEST_RESULTS = (PASSED, FAILED, COULD_NOT_RUN)
 
 
 def blocking_findings(fields: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -283,6 +291,62 @@ def unconfirmed_tests(fields: Mapping[str, Any], commands: Sequence[str]) -> lis
     ]
 
 
+def result_of_test(entry: Mapping[str, Any]) -> str | None:
+    """An entry's ``result`` as one of ``TEST_RESULTS``, or None when it is none of them.
+
+    ``Could not run`` and ``could-not-run`` are ``could_not_run``; a sentence
+    (``passed, mostly``) is not a result.
+    """
+
+    said = re.sub(r"[\s_-]+", "_", str(entry.get("result") or "").strip().lower())
+    return said if said in TEST_RESULTS else None
+
+
+def ran_as_test(command: str, run: Sequence[str], test_command: str = "") -> bool:
+    """Whether a cited command is a test run the review made.
+
+    The line was run (:func:`command_was_run`), and one of its simple commands
+    runs tests (``testing_commands.runs_tests``, with the project's
+    ``test_command``) and was run in a form that runs them: option flags may
+    differ between what is cited and what ran, but ``pytest --collect-only x``
+    does not stand for a cited ``pytest x``.
+    """
+
+    if not command_was_run(command, run):
+        return False
+    configured = command_parts(test_command) if test_command.strip() else []
+    done = [part for line in run for part in command_parts(line) if runs_tests(part, configured)]
+    return any(
+        runs_tests(part, configured)
+        and any(part == ran or _without_flags(part) == _without_flags(ran) for ran in done)
+        for part in command_parts(command)
+    )
+
+
+def tests_entry_problem(
+    entry: Mapping[str, Any], run: Sequence[str], test_command: str = ""
+) -> str | None:
+    """Why an entry of ``tests`` does not carry an approval, or None when it does.
+
+    It carries one when its command is a test run the review made and its
+    result is ``passed``, or ``could_not_run`` with what stopped it in
+    ``detail`` (ADR-0052: tests the review sandbox cannot run do not stop an
+    approval, and the person reading the review sees why).
+    """
+
+    command = str(entry.get("command") or "").strip()
+    if not ran_as_test(command, run, test_command):
+        return f"`{command}` is not a command that runs tests, or the review ran it only in a form that runs none"
+    result = result_of_test(entry)
+    if result is None:
+        return f"`{command}` has the result {str(entry.get('result') or '')!r}, which is none of {', '.join(TEST_RESULTS)}"
+    if result == FAILED:
+        return f"`{command}` failed"
+    if result == COULD_NOT_RUN and not str(entry.get("detail") or "").strip():
+        return f"`{command}` could not run and its `detail` does not say what stopped it"
+    return None
+
+
 def _without_basis(entry: Mapping[str, Any], approve_needs: str) -> bool:
     """Whether a criterion lacks what ``approve_needs`` asks.
 
@@ -309,6 +373,7 @@ def check_verdict(
     approve_needs: str = "checked",
     commands: Sequence[str] | None = None,
     needs_tests: bool = False,
+    test_command: str = "",
 ) -> str | None:
     """Why the verdict and the outcome disagree, or None when they agree.
 
@@ -323,10 +388,16 @@ def check_verdict(
       says why in its evidence;
     - every command a criterion cites under ``ran``, and every test command
       listed under ``tests``, is among ``commands``, the commands the review
-      ran (None when they are not known: not checked);
+      ran (None when the caller does not know them: not looked up);
     - with ``needs_tests`` (the role's ``approve_needs_tests``), approve also
-      lists at least one test command the review ran, with its result: a
-      review that ran no test of the change does not approve it;
+      lists at least one test run the review made (a command that runs tests:
+      the project's ``test_command``, a narrowing of it or a recognised test
+      runner, ``testing_commands``) whose result is ``passed``, or
+      ``could_not_run`` with the reason in ``detail``: a review that ran no
+      test of the change, or only tests that failed, does not approve it.
+      Here ``commands`` must be known: an approval whose commands are not
+      known (None) is refused, not taken on its word. Both backends report
+      the commands a run makes, so the engine always knows them;
     - any other outcome (escalate) hands the decision on and is not checked.
     """
 
@@ -435,6 +506,29 @@ def check_verdict(
                 "cannot tell which tests cover it) and list each command under `tests`, exactly "
                 "as you ran it, with its result."
             )
+        if needs_tests and commands is None:
+            return (
+                f"{VERDICT_PROBLEM_PREFIX}: the reviewer returned APPROVE, and the commands the "
+                "review ran are not known, so the tests it lists cannot be confirmed."
+            )
+        if needs_tests:
+            problems = [
+                tests_entry_problem(entry, commands or (), test_command)
+                for entry in listed_tests(fields)
+            ]
+            if all(problems):
+                configured = f" (`{test_command.strip()}`)" if test_command.strip() else ""
+                return (
+                    f"{VERDICT_PROBLEM_PREFIX}: the reviewer returned APPROVE with no test run "
+                    f"that passed under `tests`: {'; '.join(p for p in problems if p)}. An "
+                    "approval needs at least one entry whose command runs tests (the project's "
+                    f"test command{configured}, that command with paths or selectors added, or "
+                    "a test runner such as pytest, npm test or cargo test, without an option "
+                    "that only lists or collects) and whose `result` is `passed`, or "
+                    "`could_not_run` with what stopped it in `detail`. Run the tests that cover "
+                    "the change; if they fail because of the change, that is an S1 or S2 finding "
+                    "and not an approval."
+                )
     return None
 
 

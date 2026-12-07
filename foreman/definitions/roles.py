@@ -438,21 +438,30 @@ def parse_role(data: Mapping[str, Any], role_path: Path) -> RoleDefinition:
         if not declares_tests(role.completion.record):
             raise RoleLoadError(
                 f"{role_path}: completion.output.approve_needs_tests is true, but the role's "
-                "record is not a review_verdict with a `tests` field of `command` and `result` "
-                "entries, so a review could never say what it ran."
+                "record is not a review_verdict with a `tests` field whose entries have a "
+                "`command`, a `result` (a choice of passed, failed and could_not_run) and a "
+                "`detail`, so a review could never say what it ran and what that showed."
             )
     return role
 
 
 def declares_tests(declaration: Any) -> bool:
-    """Whether a verdict record has a ``tests`` field whose entries name a command and its result."""
+    """Whether a verdict record has a ``tests`` field an approval can be checked against.
+
+    Its entries name a ``command``, its ``result`` (a choice with at least
+    ``passed``, ``failed`` and ``could_not_run``) and a ``detail``.
+    """
 
     if getattr(declaration, "kind", None) != "review_verdict":
         return False
     tests = next((f for f in getattr(declaration, "fields", ()) if f.name == "tests"), None)
     if tests is None or tests.type != "records":
         return False
-    return {"command", "result"} <= {inner.name for inner in tests.fields}
+    inner = {field.name: field for field in tests.fields}
+    if not {"command", "result", "detail"} <= set(inner):
+        return False
+    result = inner["result"]
+    return result.type == "choice" and {"passed", "failed", "could_not_run"} <= set(result.choices)
 
 
 def _misplaced_write_scope(data: Mapping[str, Any], path: tuple[str, ...] = ()) -> str | None:

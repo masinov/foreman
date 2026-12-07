@@ -11,7 +11,16 @@ from foreman.definitions.roles import default_roles_dir, load_roles
 from foreman.engine.output_contract import contract_retry_reason, read_completion, with_retry_instruction
 from foreman.engine.results import AgentExecutionResult
 from foreman.definitions.roles import APPROVE_NEEDS_RULES
-from foreman.engine.verdict import VERDICT_PROBLEM_PREFIX, command_was_run, criteria_items, missing_criteria
+from foreman.engine.testing_commands import runs_tests
+from foreman.engine.verdict import (
+    VERDICT_PROBLEM_PREFIX,
+    check_verdict,
+    command_parts,
+    command_was_run,
+    criteria_items,
+    missing_criteria,
+    ran_as_test,
+)
 
 REVIEWERS = ("code_reviewer", "security_reviewer", "triage_reviewer", "frontier_reviewer")
 
@@ -38,7 +47,7 @@ def verdict(criteria=None, findings=None, tests=None) -> str:
         criteria = [{"criterion": "It works", "status": "verified", "evidence": "tests/x.py:12", "read": ["tests/x.py"]}]
     serious = any(item.get("severity") in ("S1", "S2") for item in findings or [])
     if tests is None:
-        tests = [] if serious else [{"command": TESTS, "result": "passed: 4 tests"}]
+        tests = [] if serious else [{"command": TESTS, "result": "passed", "detail": "4 tests"}]
     payload = {"criteria": [basis(entry) for entry in criteria]}
     if tests is not False:
         payload["tests"] = tests
@@ -148,8 +157,15 @@ class BasisTests(unittest.TestCase):
     def test_commands_that_were_run_are_confirmed_and_unknown_commands_are_not_checked(self) -> None:
         criteria = [{"criterion": "a", "status": "verified", "evidence": "e", "ran": ["pytest -q"]}]
         self.assertEqual(self.approve(criteria, commands=["pytest -q"]).outcome, "approve")
-        # A caller that does not know the commands (a resumed session) skips the lookup.
-        self.assertEqual(self.approve(criteria, commands=None).outcome, "approve")
+        # A caller that does not know the commands skips the lookup of `ran`, but a
+        # role whose approvals need tests is not taken on its word (FOR-239).
+        unknown = self.approve(criteria, commands=None)
+        self.assertEqual(unknown.outcome, "error")
+        self.assertIn("the commands the review ran are not known", unknown.detail)
+        output = replace(self.role.completion.output, approve_needs_tests=False)
+        plain = replace(self.role, completion=replace(self.role.completion, output=output))
+        text = f"Looked.\n\n{verdict(criteria)}\nAPPROVE"
+        self.assertEqual(read_completion(plain, text, commands=None).outcome, "approve")
 
     def test_checked_needs_a_command_or_a_file_or_a_judgement(self) -> None:
         ran = {"criterion": "a", "status": "verified", "evidence": "e", "ran": ["t"]}
@@ -178,7 +194,7 @@ class BasisTests(unittest.TestCase):
 
     def test_stated_is_the_reviewers_word(self) -> None:
         report = {"criterion": "d", "status": "verified", "evidence": "the report", "from_report": True}
-        self.assertEqual(self.approve([report], "stated").outcome, "approve")
+        self.assertEqual(self.approve([report], "stated", commands=[]).outcome, "approve")
         # A cited command is still looked for.
         cited = {"criterion": "d", "status": "verified", "evidence": "e", "ran": ["x"]}
         self.assertEqual(self.approve([cited], "stated", commands=[]).outcome, "error")
@@ -235,13 +251,51 @@ class RecordedCommandsTests(unittest.TestCase):
         self.assertEqual(fabricated.outcome, "error")
         self.assertIn("which the review did not run", fabricated.detail)
 
+    def test_a_retry_that_did_not_resume_cannot_cite_the_first_sessions_commands(self) -> None:
+        from foreman.engine.agent_step import _NativeRunTally
+
+        role = load_roles(default_roles_dir())["code_reviewer"]
+
+        def retry():
+            return _NativeRunTally(
+                role=role, session_id="s1", task_criteria=1, earlier_commands=["pytest tests/test_x.py", TESTS]
+            )
+
+        def answer(tally):
+            criteria = [{"criterion": "a", "status": "verified", "evidence": "e", "ran": ["pytest tests/test_x.py"]}]
+            tally.absorb("agent.message", {"text": f"Looked.\n\n{verdict(criteria)}\nAPPROVE", "phase": "final_answer"})
+            tally.absorb("agent.completed", {})
+            return tally
+
+        # It resumed: the session's earlier commands are its own.
+        resumed = retry()
+        resumed.absorb("agent.session", {"session_id": "s1"})
+        self.assertEqual(answer(resumed).outcome, "approve")
+        # The backend refused the resume and a fresh session started: they are not.
+        dropped = retry()
+        dropped.absorb("agent.infra_error", {"next_attempt": "session_dropped", "dropped_session_id": "s1"})
+        dropped.absorb("agent.session", {"session_id": "s2"})
+        self.assertEqual(answer(dropped).outcome, "error")
+        self.assertIn("which the review did not run", dropped.detail)
+        # Whatever the reason, a verdict from another session is checked against that session.
+        other = retry()
+        other.absorb("agent.session", {"session_id": "s2"})
+        self.assertEqual(answer(other).outcome, "error")
+        # What the fresh session ran itself counts.
+        fresh = retry()
+        fresh.absorb("agent.infra_error", {"next_attempt": "session_dropped", "dropped_session_id": "s1"})
+        fresh.absorb("agent.session", {"session_id": "s2"})
+        for command in ("pytest tests/test_x.py", TESTS):
+            fresh.absorb("agent.command", {"command": command, "cwd": "/w"})
+        self.assertEqual(answer(fresh).outcome, "approve")
+
 
 class AgreementTests(unittest.TestCase):
     def setUp(self) -> None:
         self.role = load_roles(default_roles_dir())["code_reviewer"]
 
     def read(self, record: str, decision: str):
-        return read_completion(self.role, f"Looked.\n\n{record}\n{decision}")
+        return read_completion(self.role, f"Looked.\n\n{record}\n{decision}", commands=[TESTS])
 
     def assert_disagrees(self, reading, *words: str) -> None:
         self.assertEqual(reading.outcome, "error")
@@ -303,16 +357,16 @@ class AgreementTests(unittest.TestCase):
 
     def test_an_approval_listing_no_criteria_of_a_task_that_has_some_is_an_error(self) -> None:
         text = f"Looked.\n\n{verdict(criteria=[])}\nAPPROVE"
-        reading = read_completion(self.role, text, task_criteria=2)
+        reading = read_completion(self.role, text, task_criteria=2, commands=[TESTS])
         self.assert_disagrees(reading, "without listing")
         # A task with no criteria may be approved with none listed.
-        self.assertEqual(read_completion(self.role, text, task_criteria=0).outcome, "approve")
+        self.assertEqual(read_completion(self.role, text, task_criteria=0, commands=[TESTS]).outcome, "approve")
 
     def test_a_verdict_that_leaves_out_one_of_the_tasks_criteria_is_refused(self) -> None:
         text = f"Looked.\n\n{verdict()}\nAPPROVE"
-        reading = read_completion(self.role, text, task_criteria=2)
+        reading = read_completion(self.role, text, task_criteria=2, commands=[TESTS])
         self.assert_disagrees(reading, "lists 1 of the task's 2")
-        self.assertEqual(read_completion(self.role, text, task_criteria=1).outcome, "approve")
+        self.assertEqual(read_completion(self.role, text, task_criteria=1, commands=[TESTS]).outcome, "approve")
 
     def test_a_severity_in_lower_case_is_read_as_declared(self) -> None:
         reading = self.read(verdict(findings=[{"severity": "s3", "finding": "x"}]), "APPROVE")
@@ -547,7 +601,8 @@ class TestsRunTests(unittest.TestCase):
         self.assertIn("Bash", self.role.agent.tools.allowed)
         self.assertTrue(self.role.completion.output.approve_needs_tests)
         fields = {f.name: f for f in self.role.completion.record.fields}
-        self.assertEqual([(f.name, f.required) for f in fields["tests"].fields], [("command", True), ("result", True)])
+        self.assertEqual([(f.name, f.required) for f in fields["tests"].fields], [("command", True), ("result", True), ("detail", True)])
+        self.assertEqual(fields["tests"].fields[1].choices, ("passed", "failed", "could_not_run"))
         prompt = self.role.render_prompt({"test_command": "make test", "developer_report": "r"})
         self.assertIn("run the tests that cover the change", prompt)
         self.assertIn("run the project's test command exactly as written", prompt)
@@ -564,19 +619,121 @@ class TestsRunTests(unittest.TestCase):
         self.assertEqual(contract_retry_reason(self.role, result), "verdict_agreement")
 
     def test_an_approval_that_lists_the_tests_it_ran_stands(self) -> None:
-        tests = [{"command": "make test", "result": "passed: 4 tests"}]
+        tests = [{"command": "make test", "result": "passed", "detail": "4 tests"}]
         self.assertEqual(self.read(tests, commands=["cd /w && make test 2>&1 | tail -5"]).outcome, "approve")
 
     def test_a_listed_test_command_the_review_did_not_run_is_refused(self) -> None:
-        tests = [{"command": "make test", "result": "passed"}]
+        tests = [{"command": "make test", "result": "passed", "detail": "4 tests"}]
         reading = self.read(tests, commands=["make lint"])
         self.assertEqual(reading.outcome, "error")
         self.assertIn("`tests` lists `make test`, which the review did not run", reading.detail)
 
+    def approves(self, command, result="passed", detail="4 tests", ran=None, test_command=""):
+        entry = {"command": command, "result": result, "detail": detail}
+        text = f"Looked.\n\n{verdict(tests=[entry])}\nAPPROVE"
+        commands = [command] if ran is None else ran
+        return read_completion(self.role, text, commands=commands, test_command=test_command)
+
+    def test_a_command_that_runs_no_tests_does_not_carry_an_approval(self) -> None:
+        for command in ("ls", "git status", "grep -rn pytest docs/", "make lint", "npm run build"):
+            with self.subTest(command):
+                reading = self.approves(command)
+                self.assertEqual(reading.outcome, "error")
+                self.assertIn(f"`{command}` is not a command that runs tests", reading.detail)
+                result = AgentExecutionResult(outcome=reading.outcome, detail=reading.detail)
+                self.assertEqual(contract_retry_reason(self.role, result), "verdict_agreement")
+        # Beside a test that ran and passed, it does no harm.
+        both = [
+            {"command": "ls", "result": "passed", "detail": "x"},
+            {"command": "pytest tests/x.py", "result": "passed", "detail": "4"},
+        ]
+        text = f"Looked.\n\n{verdict(tests=both)}\nAPPROVE"
+        self.assertEqual(read_completion(self.role, text, commands=["ls", "pytest tests/x.py"]).outcome, "approve")
+
+    def test_a_run_that_only_collects_does_not_stand_for_the_tests(self) -> None:
+        # Flags may differ between what is cited and what ran, but not these.
+        self.assertEqual(self.approves("pytest tests/x.py", ran=["pytest -q tests/x.py"]).outcome, "approve")
+        for ran in ("pytest --collect-only tests/x.py", "pytest --co tests/x.py", "pytest tests/x.py --help"):
+            with self.subTest(ran):
+                self.assertEqual(self.approves("pytest tests/x.py", ran=[ran]).outcome, "error")
+        self.assertEqual(self.approves("pytest --collect-only tests/x.py").outcome, "error")
+
+    def test_the_result_is_read(self) -> None:
+        failed = self.approves("pytest tests/x.py", result="failed", detail="2 of 4")
+        self.assertEqual(failed.outcome, "error")
+        self.assertIn("no test run that passed", failed.detail)
+        self.assertIn("`pytest tests/x.py` failed", failed.detail)
+        # Tests the sandbox cannot run still carry an approval, with the reason (ADR-0052).
+        stopped = self.approves("pytest tests/x.py", result="could_not_run", detail="the database is not reachable")
+        self.assertEqual(stopped.outcome, "approve")
+        ran = ["pytest tests/x.py", "pytest tests/y.py"]
+        unexplained = [{"command": "pytest tests/x.py", "result": "could_not_run", "detail": " "}]
+        problem = check_verdict("approve", {"tests": unexplained}, commands=ran, needs_tests=True)
+        self.assertIn("could not run and its `detail` does not say what stopped it", problem)
+        loose = [{"command": "pytest tests/x.py", "result": "mostly fine"}]
+        problem = check_verdict("approve", {"tests": loose}, commands=ran, needs_tests=True)
+        self.assertIn("none of passed, failed, could_not_run", problem)
+        # The record itself takes only the three values.
+        self.assertEqual(self.approves("pytest tests/x.py", result="not run").outcome, "error")
+        # One that passed beside one that failed is the reviewer's call (a failure it did not cause).
+        mixed = [
+            {"command": "pytest tests/x.py", "result": "failed", "detail": "1"},
+            {"command": "pytest tests/y.py", "result": "passed", "detail": "4"},
+        ]
+        self.assertIsNone(check_verdict("approve", {"tests": mixed}, commands=ran, needs_tests=True))
+
+    def test_the_projects_test_command_and_its_own_script_run_tests(self) -> None:
+        configured = "scripts/check.sh --fast && ./venv/bin/python tools/run_suite.py unit"
+        for command in (
+            "scripts/check.sh",
+            "./scripts/check.sh tests/x",
+            "bash scripts/check.sh",
+            "./venv/bin/python tools/run_suite.py unit tests/test_x.py",
+            "python tools/run_suite.py integration",
+        ):
+            with self.subTest(command):
+                self.assertEqual(self.approves(command, test_command=configured).outcome, "approve")
+                self.assertEqual(self.approves(command).outcome, "error")
+        for command in ("scripts/check.sh --help", "scripts/other.sh", "python tools/other.py unit"):
+            with self.subTest(command):
+                self.assertEqual(self.approves(command, test_command=configured).outcome, "error")
+        # A narrowing adds words to the configured command; another target is another command.
+        self.assertEqual(self.approves("just verify api", test_command="just verify").outcome, "approve")
+        self.assertEqual(self.approves("just build", test_command="just verify").outcome, "error")
+
+    def test_what_a_test_run_is(self) -> None:
+        def runs(command, configured=""):
+            parts = command_parts(command)
+            return any(runs_tests(part, command_parts(configured)) for part in parts)
+
+        for command in (
+            "pytest", "py.test -x tests", "./venv/bin/python -m pytest tests -n auto -q", "python3.12 -m unittest tests.test_x",
+            "uv run pytest tests/x.py", "poetry run python -m pytest", "npm test", "npm --prefix frontend test -- x",
+            "npm run test:unit", "pnpm test", "yarn test", "yarn vitest run src/x.test.js", "npx vitest run x",
+            "pnpm exec jest x", "vitest", "jest --ci", "dotnet test", "cargo test -p x", "cargo nextest run",
+            "go test ./...", "mvn -q test", "./mvnw verify", "gradle test", "./gradlew :app:test", "ctest --output-on-failure",
+            "make test", "make check", "make test-unit", "tox -e py312", "nox -s tests", "timeout 600 pytest tests",
+            "cd frontend && npm test | tail -5",
+        ):
+            with self.subTest(command):
+                self.assertTrue(runs(command))
+        for command in (
+            "ls", "echo pytest", "python -c 'print(1)'", "python -m pip list", "npm install", "npm run build", "npx eslint .",
+            "dotnet build", "cargo build", "go vet ./...", "mvn package -DskipTests", "gradle assemble", "gradle build -x test",
+            "make", "make lint", "pytest --collect-only", "pytest --co -q", "pytest --fixtures", "pytest -V", "pytest --version",
+            "python -m pytest -h", "npm test -- --help", "jest --listTests", "vitest list", "dotnet test --list-tests",
+            "cargo test --no-run", "cargo test -- --list", "go test -list . ./...", "ctest -N", "make -n test", "make test --dry-run",
+            "tox -l", "tox list", "nox --list", "mvn test -Dmaven.test.skip=true", "gradle test --dry-run",
+        ):
+            with self.subTest(command):
+                self.assertFalse(runs(command))
+        self.assertTrue(ran_as_test("pytest tests/x.py", ["cd /w && pytest tests/x.py -q 2>&1 | tail -3"]))
+        self.assertFalse(ran_as_test("pytest tests/x.py", ["pytest tests/y.py"]))
+
     def test_a_denial_need_not_list_tests_but_what_it_lists_must_have_run(self) -> None:
         serious = [finding("S2")]
         self.assertEqual(self.read([], "DENY: broken", commands=[], findings=serious).outcome, "deny")
-        listed = [{"command": "make test", "result": "failed: 2 of 4"}]
+        listed = [{"command": "make test", "result": "failed", "detail": "2 of 4"}]
         self.assertEqual(self.read(listed, "DENY: broken", commands=["make test"], findings=serious).outcome, "deny")
         self.assertEqual(self.read(listed, "DENY: broken", commands=[], findings=serious).outcome, "error")
 
@@ -601,6 +758,12 @@ class TestsRunTests(unittest.TestCase):
         with self.assertRaises(RoleLoadError) as caught:
             load_role_text(no_shell, "r.toml")
         self.assertIn("approve_needs_tests", str(caught.exception))
+        # The result is one of three values and has its detail, so the guard can read it.
+        free_text = text.replace('type = "choice"\nchoices = ["passed", "failed", "could_not_run"]', 'type = "text"')
+        self.assertNotEqual(free_text, text)
+        with self.assertRaises(RoleLoadError) as caught:
+            load_role_text(free_text, "r.toml")
+        self.assertIn("passed, failed and could_not_run", str(caught.exception))
         # Without the rule, neither is needed: a project's own reviewer keeps working.
         load_role_text(no_shell.replace("approve_needs_tests = true", "approve_needs_tests = false"), "r.toml")
 

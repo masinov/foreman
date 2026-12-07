@@ -1085,17 +1085,44 @@ The shipped `code_reviewer` builds and runs what it reviews (FOR-221,
    | Field | Type | What it says |
    |---|---|---|
    | `tests[].command` | text | The command, exactly as it ran it. |
-   | `tests[].result` | text | Passed or failed, and how many; or what stopped it from running. |
+   | `tests[].result` | choice | `passed`, `failed` (a failure or an error), or `could_not_run`: the command ran and the tests could not. |
+   | `tests[].detail` | text | How many passed or failed; for `could_not_run`, what stopped the tests. |
 
 Foreman checks the verdict before it is taken. With `approve_needs_tests =
 true` (the shipped `code_reviewer`), an APPROVE that lists no test command
 is refused ("the reviewer returned APPROVE without running the tests that
 cover the change"); for any decision, a command listed under `tests` that the
-review did not run is refused, as a command under `ran` is. A role that
-cannot run a command, or whose verdict has no `tests` field of `command` and
-`result`, cannot set it: the role is refused when it loads. A project's own
+review did not run is refused, as a command under `ran` is. An APPROVE also
+needs at least one entry that is a test run that passed ("the reviewer
+returned APPROVE with no test run that passed under `tests`", FOR-239):
+
+- its command runs tests: the project's `test_command`, that command with
+  paths or selectors added, the project's own script named in `test_command`,
+  or a recognised test runner (pytest, `python -m pytest`, unittest,
+  `npm|pnpm|yarn test`, vitest, jest, `dotnet test`, `cargo test`, `go test`,
+  `mvn|gradle test`, ctest, `make test|check`, tox, nox). `ls`, a grep or a
+  build is not a test run. A project that tests with anything else names it
+  in `test_command`;
+- nothing on it stops the tests from running: `--collect-only`, `--co`,
+  `--help`, `--version`, `--list`, `--dry-run` and the like, on the command
+  listed and on the command that ran;
+- its `result` is `passed`, or `could_not_run` with what stopped it in
+  `detail` (tests the sandbox cannot run do not stop an approval; the person
+  reading the review sees why). Entries that all say `failed` do not approve.
+
+A retry after a refusal is checked against the commands of its own session:
+the first attempt's commands count only when the retry resumed that session.
+
+A role that cannot run a command, or whose verdict has no `tests` field with
+`command`, `result` (a choice with those three values) and `detail`, cannot
+set `approve_needs_tests`: the role is refused when it loads. A project's own
 copy of the role written before this, without the setting, approves as
 before.
+
+The role has no model of its own (`model = ""`) on a fixed `claude_code`
+backend, so it is handed the project's `default_model` unchanged. Foreman does
+not know which models a backend takes: a project whose `default_model` is not
+a Claude model names a Claude model in its own copy of `code_reviewer`.
 
 **A refused review is done again once.** When a guard refuses a review (its
 verdict disagrees with its decision for any of the reasons above, or it

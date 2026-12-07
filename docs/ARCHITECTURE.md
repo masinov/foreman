@@ -503,6 +503,8 @@ The current runtime supports:
   tests that cover the change, or the project's test command when it cannot
   tell which, and list each under its verdict's `tests` with the result
   (`completion.output.approve_needs_tests`, checked in `engine/verdict.py`;
+  what counts as a test run is `engine/testing_commands.py`, and an approval
+  needs one that passed, or could not run with the reason;
   `docs/adr/ADR-0052-code-reviewer-runs-the-tests.md`). A verdict a guard refuses
   is retried once by `AgentSteps._corrective_retry` with the guard's reason in
   the prompt (`output_contract.with_retry_instruction`, `refusal`); a second
