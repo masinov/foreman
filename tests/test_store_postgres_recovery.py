@@ -526,3 +526,37 @@ def test_a_listener_reconnecting_to_a_host_that_drops_packets_never_blocks_a_wai
         assert time.monotonic() - started < 1.6
     finally:
         listener.close()
+
+
+def _add_a_column_from_elsewhere(address: str, table: str) -> None:
+    migrator = ForemanStore(address)
+    try:
+        migrator._connection.executescript(f"ALTER TABLE {table} ADD COLUMN added_later TEXT")
+    finally:
+        migrator.close()
+
+
+@pytest.mark.parametrize("in_transaction", [False, True])
+def test_a_statement_read_many_times_survives_a_column_added_while_the_store_is_open(
+    address: str, in_transaction: bool
+) -> None:
+    """FOR-F44: a migration run while an engine is up must not fail the engine's next read.
+
+    A statement the connection had prepared (psycopg prepares one after a few
+    runs) before the column was added failed with "cached plan must not change
+    result type"; the store's connections prepare none, so it is planned again.
+    """
+
+    store = ForemanStore(address)
+    try:
+        for _ in range(20):
+            assert store._connection.execute("SELECT * FROM engine_commands").fetchall() == []
+        store._connection.commit()
+        _add_a_column_from_elsewhere(address, "engine_commands")
+        if in_transaction:
+            store._connection.execute("UPDATE schema_migrations SET version = version")
+        rows = store._connection.execute("SELECT * FROM engine_commands")
+        assert "added_later" in [column.name for column in rows.description]
+        store._connection.commit()
+    finally:
+        store.close()

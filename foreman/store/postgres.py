@@ -528,6 +528,12 @@ class PostgresConnection:
             configure=_register_loaders,
             kwargs={
                 "autocommit": True,
+                # No statement is prepared on the server (psycopg would after a
+                # few runs of one): a plan prepared before a migration added a
+                # column fails the statement's next run with "cached plan must
+                # not change result type", and a running engine read its tables
+                # with such plans (FOR-F44). Each run is planned afresh instead.
+                "prepare_threshold": None,
                 "row_factory": _row_factory,
                 "options": connection_options(address, busy_timeout_seconds, read_only),
                 **defaults,
