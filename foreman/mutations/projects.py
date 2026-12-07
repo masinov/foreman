@@ -280,17 +280,15 @@ class ProjectMutations(MutationBase):
                 continue
             task = wait.task
             reason = task.blocked_reason
-            task.status = "in_progress"
-            task.blocked_reason = None
             counts = dict(task.step_visit_counts)
             if counts.get(wait.step, 0) > 0:
                 counts[wait.step] -= 1
-            task.step_visit_counts = counts
-            written = self.store.update_task_engine_state(task)
-            if written is None:
-                self.store.save_task(task)
-            elif written is False:
-                continue  # cancelled meanwhile: it stays as it is
+            # Only a task that still waits as it was read is let go: one a
+            # person decided, cancelled or deleted meanwhile stays as it is.
+            if not self.store.release_gate_wait(
+                task.id, step=wait.step, blocked_reason=reason, step_visit_counts=counts
+            ):
+                continue
             fresh = self.store.get_task(task.id) or task
             self._audit(
                 fresh,

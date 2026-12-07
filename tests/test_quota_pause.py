@@ -312,6 +312,27 @@ class SpentWindowHoldsOnlyAgentStepsTests(_QuotaWorkspace):
             self.assertEqual(result.stop_reason, "waiting")
             self.assertEqual(result.executed_task_ids, ("t2",))
 
+    def test_a_to_do_task_parked_at_a_built_in_step_runs_while_the_window_is_spent(self) -> None:
+        # A task a person unblocked at its merge goes back to To do at that
+        # step: it needs no model, so the spent window does not hold it.
+        repo, db_path = self._workspace()
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project = self._seed_waiting_tasks(store, repo)
+            parked = store.get_task("t2")
+            parked.status = "todo"
+            store.save_task(parked)
+            runner = _ScriptedRunner([_quota_hit, _quota_hit, _quota_hit])
+            orchestrator = ForemanOrchestrator(store, agent_runners={"claude_code": runner})
+            orchestrator.models_available = lambda: False
+
+            result = orchestrator.run_project(project.id)
+
+            self.assertEqual(runner.prompts, [])
+            self.assertEqual(store.get_task("t2").status, "done")
+            self.assertEqual(store.get_task("t3").status, "todo", "no task starts in the meantime")
+            self.assertEqual(result.executed_task_ids, ("t2",))
+
     def test_the_resident_engine_finishes_built_in_work_while_it_waits_for_the_reset(self) -> None:
         from datetime import datetime, timezone
 

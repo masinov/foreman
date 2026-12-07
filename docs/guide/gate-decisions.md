@@ -59,3 +59,20 @@ column, or "Approved, version not named" when the request named none (the
 commit on hover). Elsewhere it reads "Approved at abc1234" or "Approved
 (recorded at abc1234)". `foreman history` shows `at=<branch>, default <base>`
 or `plan=<fingerprint> run=<run>`, with "(not named)" when none was named.
+
+## A setting change lets go the tasks its policy now decides (FOR-F6, FOR-242)
+
+After every change of a project's settings or fields (`foreman config`, the
+settings page, the API), Foreman looks at the project's tasks that wait for a
+person at a human gate, `merge_approval` and `plan_approval` alike. A task
+whose gate the policy now decides (`auto`, by the project's setting, the
+task's type rule or its own override) goes back to the engine at the same gate
+step, which decides it by the policy and records the decision as any automatic
+approval; the event is `human.gate_released`. A task whose own override or
+type rule still says `human` keeps waiting. The check runs whatever setting
+changed, so a task that was already decidable is let go by the next change of
+any setting.
+
+Only a task that still waits as it was read is let go: one a person decided,
+cancelled or deleted while the change was being saved stays as it is.
+
