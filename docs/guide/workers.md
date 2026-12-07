@@ -59,14 +59,14 @@ machine.
 | `foreman worker list [--json]` | server | the workers, their labels, when each was last seen and the step each runs (its task, project and since when) |
 | `foreman worker revoke <name>` | server | ends it: no more steps, and the step it runs is lost |
 | `foreman worker enrol --server URL --token T [--shared-disk]` | worker | exchanges the token for the credential |
-| `foreman worker run [--once]` | worker | takes steps and runs them |
+| `foreman worker run [--once] [--self-update]` | worker | takes steps and runs them; with `--self-update`, keeps its checkout at the server's commit |
 | `foreman worker setup [--check] [--yes]` | worker | installs the programs a worker needs |
 | `foreman worker pass-env [NAME...]` | worker | names variables of the machine given to every step |
 | `foreman worker allow-unsandboxed [--off]` | worker | lets a step that should be sandboxed run without one here, where the machine has none and the project allows it |
 | `foreman worker stop` | worker | ends the running step now and takes no more, also after a restart |
 | `foreman worker resume` | worker | lets a stopped worker take steps again |
 | `foreman worker status` | worker | whether it is enrolled, stopped, and starts at login |
-| `foreman worker install [--no-stop-key]` | worker | starts the worker at login (never set up unless asked for) |
+| `foreman worker install [--no-stop-key] [--self-update]` | worker | starts the worker at login (never set up unless asked for) |
 | `foreman worker uninstall` | worker | stops starting it at login |
 | `foreman worker forget` | worker | removes the credential from this machine |
 
@@ -239,12 +239,73 @@ with the key **Ctrl+Alt+F12**: pressing it runs `foreman worker stop`.
 `--no-stop-key` leaves it out. A started worker honours the stop file first,
 so stop, restart and it stays stopped.
 
+## A worker that keeps itself up to date
+
+Off unless asked for. A worker runs Foreman's own code, and that code
+changes; without this, a person at the worker's machine pulls and restarts
+by hand after each change.
+
+    foreman worker run --self-update
+    foreman worker install --self-update    # the same, at login
+
+The server says, at each answer to a poll, the commit of Foreman it runs (its
+checkout's `HEAD` when it started). With the flag, a worker started from a
+git checkout of Foreman looks at it **when it has no step**:
+
+- **The same commit, or one its own checkout already holds** (it is ahead):
+  nothing is done.
+- **Behind:** it runs `git pull --ff-only` in its checkout, then the install
+  step (`pip install -e <checkout>`, with the interpreter it runs on) when
+  `pyproject.toml` changed; an editable install reads changed code without
+  it. Then it ends its loop and starts again with the same arguments. On
+  Linux the process is replaced (`exec`), so a systemd unit keeps it; on
+  Windows the new program starts in the same console and the old one waits
+  for it and ends with its exit code.
+- **The checkout has changes to tracked files:** nothing is done; they are a
+  person's. Files git does not track do not count.
+- **The pull fails** (the branch went another way, the remote cannot be
+  reached) or **brings nothing newer** (the server runs a commit that is not
+  on the checkout's branch): the checkout is left as it is.
+- **The install step fails:** the checkout is put back on the commit the
+  worker runs (`git reset --keep`), and the worker goes on with it.
+
+Each outcome but the first is written to the worker's log and sent to the
+server (`POST /worker/self-update`); `foreman worker list` shows the last
+one with its time, and `--json` has it as `self_update`. One that did not
+update is tried again for the same server commit every ten minutes
+(`RETRY_SECONDS`), so cleaning the checkout or fixing its remote needs no
+restart.
+
+Its limits:
+
+- **Never during a step.** A worker that is always busy is updated after its
+  step ends, when a poll finds no other.
+- **A checkout only.** A Foreman installed as a package (not from a git
+  checkout, or inside some other repository) says `--self-update does
+  nothing here` at start and runs as it is.
+- **The checkout's own branch and remote.** It pulls what the checkout's
+  branch tracks; a server that runs an unpushed commit, or another branch,
+  is "nothing newer" until that commit is on it.
+- **A server that is not a checkout names no commit,** and its workers do
+  nothing.
+- **It follows the server, not the remote:** a worker is updated when the
+  server runs newer code, so restart the server after pulling its own
+  checkout.
+- **A stopped worker** (`foreman worker stop`) asks the server nothing and
+  updates nothing.
+- **On Windows the install step may be refused** while `foreman.exe` is
+  running; the checkout is then put back and the log says so. Only a change
+  to `pyproject.toml` runs it.
+- **A worker started with `--once`** updates only when its poll finds no
+  step, and starts again with `--once`.
+
 ## How a step travels
 
 | Call | What it does |
 |---|---|
 | `POST /worker/enrol` | the one-time token for the worker's credential (`fmw_...`) |
-| `POST /worker/poll` | held open up to 50 seconds; answers with a step the worker may take, or nothing |
+| `POST /worker/poll` | held open up to 50 seconds; answers with a step the worker may take, or nothing, and the commit the server runs (`server_code`) |
+| `POST /worker/self-update` | what a worker with `--self-update` did when it looked at that commit; the last is kept |
 | `POST /worker/steps/{id}/acquire` | takes the step under a lease; answers with what to run, a fencing number and the step's own credential (`fms_...`) |
 | `POST /worker/steps/{id}/renew` | every 15 seconds; the answer says when to stop the step |
 | `POST /worker/steps/{id}/events` | numbered batches of what the harness did |

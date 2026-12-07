@@ -945,6 +945,19 @@ server's API, takes the step and starts the harness on its own machine
   cancelled with the reason, and leases nothing while the file is there.
   `foreman/worker/autostart.py` writes and removes the file that starts the
   worker at login, only for `foreman worker install`.
+- **A worker that updates itself (`--self-update`, FOR-227).**
+  `foreman/program_code.py` says which code a process runs: the package
+  version and the commit of the git checkout it was loaded from, read once.
+  The poll's answer carries the server's (`server_code`). With the flag,
+  `Worker` hands it to `SelfUpdate` (`worker/selfupdate.py`) after a poll
+  that offered no step and while no step runs; that refuses a checkout with
+  tracked changes, runs `git pull --ff-only`, runs `pip install -e` only when
+  `pyproject.toml` changed (and puts the checkout back when it fails), and
+  says what it did in the log and at `POST /worker/self-update`, which keeps
+  the last report on the worker's row (`self_update_json`, schema version
+  57). An update ends `Worker.run`; `foreman worker run` then starts the
+  program again (`restart_program`: `exec` on POSIX, a waited-for child on
+  Windows).
 - **A worker on Windows (ADR-0047 section 5).** `foreman/runner/process.py`
   keeps one `ManagedProcess` for both systems. On Windows it puts the child
   in a job object (`foreman/runner/process_windows.py`, `ctypes` only): the
