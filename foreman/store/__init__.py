@@ -13,7 +13,7 @@ connection and write helper in ``base`` (``postgres`` is the connection,
 - ``gates``: ``GateStore``
 - ``meta``: ``MetaSessionStore``
 - ``leases``: ``LeaseStore``
-- ``commands``: ``EngineCommandStore``
+- ``commands``: ``EngineCommandStore``, ``BackendWaitStore``
 - ``tokens``: ``ApiTokenStore``
 - ``notifications``: ``NotificationStore``
 - ``proposals``: ``ProposalStore``, the manager's proposals (ADR-0022)
@@ -29,7 +29,7 @@ connection and write helper in ``base`` (``postgres`` is the connection,
 from __future__ import annotations
 
 from .base import ENGINE_RESOURCE_TYPE, MigrationError, NotADatabaseAddressError, SchemaVersionError, StoreBase
-from .commands import EngineCommandStore
+from .commands import BackendWaitStore, EngineCommandStore
 from .definitions import DefinitionStore
 from .events import EventStore
 from .findings import FindingStore
@@ -63,6 +63,7 @@ class ForemanStore(
     MetaSessionStore,
     LeaseStore,
     EngineCommandStore,
+    BackendWaitStore,
     ApiTokenStore,
     NotificationStore,
     ProposalStore,

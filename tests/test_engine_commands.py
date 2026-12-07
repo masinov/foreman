@@ -61,6 +61,7 @@ class EngineCommandSchemaTests(unittest.TestCase):
                 "acknowledged_at",
                 "completed_at",
                 "result_detail",
+                "backend",
             },
         )
         for required in ("project_id", "command", "requested_by", "requested_at", "status"):

@@ -98,9 +98,12 @@ class _StubOrchestrator:
         self.released: list[str] = []
         self.engine_events: list[tuple[str, dict]] = []
         self.command_poll = None
-        #: Set by the engine; what it said at each pass is in ``models``.
-        self.models_available = None
+        #: Set by the engine; what it said at each pass of Codex (whose
+        #: window the scripted results spend) is in ``models``, and of
+        #: Claude Code in ``other_models``.
+        self.backend_available = None
         self.models: list[bool | None] = []
+        self.other_models: list[bool | None] = []
 
     def run_project(
         self, project_id: str, *, task_id: str | None = None, maintenance: bool = True
@@ -108,7 +111,12 @@ class _StubOrchestrator:
         self.calls.append(maintenance)
         self.targets.append(task_id)
         self.models.append(
-            None if self.models_available is None else self.models_available()
+            None if self.backend_available is None else self.backend_available("codex")
+        )
+        self.other_models.append(
+            None
+            if self.backend_available is None
+            else self.backend_available("claude_code")
         )
         if not self._results:
             raise EngineShutdown("SIGTERM")
@@ -177,6 +185,7 @@ def _quota_exhausted(*task_ids: str, retry_after: str | None = "2026-09-04T13:20
         stop_reason="quota_exhausted",
         retry_after=retry_after,
         detail="You've hit your session limit",
+        backend="codex",
     )
 
 
@@ -2512,8 +2521,11 @@ class EngineCommandsDuringLongWaitsTests(unittest.TestCase):
             **kwargs,  # type: ignore[arg-type]
         )
 
-    def _enqueue_at(self, engine: ResidentEngine, schedule: dict[int, str]) -> dict:
-        """Queue commands from another connection at given sleep ticks."""
+    def _enqueue_at(self, engine: ResidentEngine, schedule: dict[int, object]) -> dict:
+        """Queue commands from another connection at given sleep ticks.
+
+        A command is its name, or its name and the backend it names.
+        """
 
         state: dict = {"ticks": 0, "queued": {}}
         original_sleep = engine._sleep
@@ -2521,14 +2533,16 @@ class EngineCommandsDuringLongWaitsTests(unittest.TestCase):
         def sleeper(seconds: float) -> None:
             original_sleep(seconds)
             state["ticks"] += 1
-            name = schedule.get(state["ticks"])
-            if name is not None:
+            entry = schedule.get(state["ticks"])
+            if entry is not None:
+                name, backend = entry if isinstance(entry, tuple) else (entry, None)
                 state["queued"][name] = _heard(
                     self.store,
                     lambda: self.writer.enqueue_engine_command(
                         project_id=self.project.id,
                         command=name,
                         requested_by="ops",
+                        backend=backend,
                     ),
                 )
 
@@ -2579,10 +2593,88 @@ class EngineCommandsDuringLongWaitsTests(unittest.TestCase):
 
         self.assertLess(self.clock.total_slept, 60.0, "retry must end the wait")
         self.assertEqual(orchestrator.models, [True, False, True, True])
+        # Codex's spent window never held Claude Code's steps (ADR-0051).
+        self.assertEqual(orchestrator.other_models, [True, True, True, True])
         settled = self.store.get_engine_command(state["queued"]["retry"].id)
         assert settled is not None
         self.assertEqual(settled.status, "completed")
         self.assertIn("lifted", settled.result_detail or "")
+        self.assertIn("codex", settled.result_detail or "")
+
+    def test_a_spent_window_is_published_for_status_while_the_engine_waits(self) -> None:
+        from datetime import datetime, timezone
+
+        orchestrator = _StubOrchestrator([_quota_exhausted("task-1"), _idle()])
+        engine = self._engine(
+            orchestrator,
+            tick_seconds=1.0,
+            utc_now=lambda: datetime(2026, 9, 4, 12, 0, 0, tzinfo=timezone.utc),
+        )
+        seen: list = []
+        original_sleep = engine._sleep
+
+        def sleeper(seconds: float) -> None:
+            original_sleep(seconds)
+            if not seen:
+                seen.extend(self.writer.list_backend_waits(self.project.id))
+                _heard(
+                    self.store,
+                    lambda: self.writer.enqueue_engine_command(
+                        project_id=self.project.id, command="shutdown", requested_by="ops"
+                    ),
+                )
+
+        engine._sleep = sleeper
+        engine.run()
+
+        self.assertEqual([wait.backend for wait in seen], ["codex"])
+        self.assertEqual(seen[0].holder_id, "holder-stub")
+        self.assertEqual(seen[0].retry_after, "2026-09-04T13:20:00Z")
+        # The reported reset, and the grace after it.
+        self.assertTrue(seen[0].until_at.startswith("2026-09-04"))
+        self.assertIn("13:20:05", seen[0].until_at)
+        self.assertEqual(self.store.list_backend_waits(self.project.id), [], "a stopped engine keeps no wait")
+
+    def test_a_retry_naming_another_backend_leaves_the_spent_ones_wait(self) -> None:
+        from datetime import datetime, timezone
+
+        orchestrator = _StubOrchestrator(
+            [_quota_exhausted("task-1"), _idle(), _idle(), _idle()]
+        )
+        engine = self._engine(
+            orchestrator,
+            tick_seconds=1.0,
+            utc_now=lambda: datetime(2026, 9, 4, 6, 0, 0, tzinfo=timezone.utc),
+        )
+        state = self._enqueue_at(engine, {3: ("retry", "claude_code"), 6: "shutdown"})
+
+        engine.run()
+
+        settled = self.store.get_engine_command(state["queued"]["retry"].id)
+        assert settled is not None
+        self.assertEqual(settled.backend, "claude_code")
+        self.assertIn("not waiting for the usage window of claude_code", settled.result_detail or "")
+        self.assertNotIn(True, orchestrator.models[1:], "Codex's wait was not lifted")
+
+    def test_a_retry_naming_the_spent_backend_lifts_its_wait(self) -> None:
+        from datetime import datetime, timezone
+
+        orchestrator = _StubOrchestrator(
+            [_quota_exhausted("task-1"), _idle(), _executed("task-1")]
+        )
+        engine = self._engine(
+            orchestrator,
+            tick_seconds=1.0,
+            utc_now=lambda: datetime(2026, 9, 4, 6, 0, 0, tzinfo=timezone.utc),
+        )
+        state = self._enqueue_at(engine, {3: ("retry", "codex")})
+
+        engine.run()
+
+        self.assertEqual(orchestrator.models, [True, False, True, True])
+        settled = self.store.get_engine_command(state["queued"]["retry"].id)
+        assert settled is not None
+        self.assertIn("usage window of codex was lifted", settled.result_detail or "")
 
     def test_retry_without_a_quota_wait_says_there_was_nothing_to_retry(self) -> None:
         orchestrator = _StubOrchestrator([_idle(), _idle()])

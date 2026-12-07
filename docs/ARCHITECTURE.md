@@ -575,6 +575,15 @@ is also the audit trail: who asked, when, and what the engine did about it.
   vocabularies, and `EngineLockView`, a token-free read of the engine lease.
   The view deliberately omits `lease_token`: operator surfaces need to know who
   holds a project, not the secret that would let them release it.
+- A `retry` may name a backend (`engine_commands.backend`, migration 58):
+  it lifts that backend's wait for its spent usage window, and without one
+  every backend's. The resident engine keeps one wait per backend
+  (`foreman/engine/resident/base.py`, ADR-0051), asked through the runner's
+  `backend_available(backend)` before a step of that backend and through
+  the selector's `waits_for_backend(task)`, which reads the backend from the
+  role of the task's next step. It publishes its waits in `backend_waits`
+  (`BackendWaitStore`, keyed by project and backend, stamped with its
+  holder id) for `foreman engine status`; a starting engine clears them.
 - `foreman/store/commands.py` and `foreman/store/leases.py` —
   `enqueue_engine_command`, `list_engine_commands`,
   `next_pending_engine_command`, `mark_engine_command`, and `get_engine_lock`.

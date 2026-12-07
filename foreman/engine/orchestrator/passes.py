@@ -9,8 +9,11 @@ branches never overlap in time.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
+
 from ..review_findings import ReviewFindings
 from ...definitions.gate_steps import blocked_kind, workflow_gate_steps
+from ...definitions.roles import RoleDefinition
 from ...definitions.workflows import (
     WorkflowDefinition,
 )
@@ -53,21 +56,48 @@ def describe_hold(hold: Hold) -> str:
     return f"paused by {hold.by}" if hold.by else "paused"
 
 
-def _next_step_needs_model(workflow: WorkflowDefinition, task: Task) -> bool:
-    """Whether the step a task would run next is an agent's, not a built-in."""
+def next_step_backend(
+    workflow: WorkflowDefinition, roles: Mapping[str, RoleDefinition], task: Task
+) -> str | None:
+    """The backend the step a task would run next needs; None for a built-in.
+
+    A task not started runs its workflow's first step. A step or role the
+    definitions do not know is None too: running it raises the error that
+    names it, whatever window is spent.
+    """
 
     step = workflow.get_step(task.workflow_current_step or workflow.entry_step)
-    return step is None or not step.role.startswith("_builtin:")
+    if step is None or step.role.startswith("_builtin:"):
+        return None
+    role = roles.get(step.role)
+    return role.agent.backend if role is not None else None
 
 
 class ProjectPass(OrchestratorBase):
     """Running a project pass."""
 
-    def _models_available_now(self) -> bool:
-        """Whether agent steps may run in this pass (see ``models_available``)."""
+    def _waits_for_backend(
+        self, workflow: WorkflowDefinition, spent: set[str]
+    ) -> Callable[[Task], bool] | None:
+        """The selector's test of a task: does its next step need a spent backend?
 
-        available = self.models_available
-        return available is None or available()
+        None when no resident engine keeps waits (``backend_available``). The
+        spent backends it meets are added to ``spent``, for the pass to say
+        what the tasks left wait for.
+        """
+
+        available = self.backend_available
+        if available is None:
+            return None
+
+        def waits(task: Task) -> bool:
+            backend = next_step_backend(workflow, self.roles, task)
+            if backend is None or available(backend):
+                return False
+            spent.add(backend)
+            return True
+
+        return waits
 
     def _poll_commands(self, task_id: str) -> None:
         """Give a user's Stop, and the resident engine, a chance to interrupt this task.
@@ -174,6 +204,8 @@ class ProjectPass(OrchestratorBase):
         # sprints; a block on either holds it (ADR-0043).
         stop_reason = "idle"
         detail = ""
+        #: The backends whose spent usage window a task waits for.
+        spent_backends: set[str] = set()
         while True:
             if (
                 executed_task_ids
@@ -190,14 +222,9 @@ class ProjectPass(OrchestratorBase):
                 stop_reason = "waiting_for_decision"
                 detail = f"{waiting.task_key or waiting.id} waits for a decision."
                 break
-            models_held = not self._models_available_now()
             task = self.selector.select_next_task(
                 project,
-                needs_model=(
-                    (lambda waiting: _next_step_needs_model(workflow, waiting))
-                    if models_held
-                    else None
-                ),
+                waits_for_backend=self._waits_for_backend(workflow, spent_backends),
             )
             if task is not None:
                 try:
@@ -238,10 +265,11 @@ class ProjectPass(OrchestratorBase):
                     stop_reason = "held"
                 elif any(t.status in {"todo", "in_progress"} for t in remaining):
                     stop_reason = "waiting"
-                    if models_held:
+                    if spent_backends:
                         detail = (
-                            "The steps left need a model, and they wait for the "
-                            "backend's usage window to reset."
+                            "The steps left need a backend whose usage window "
+                            f"is spent ({', '.join(sorted(spent_backends))}): "
+                            "they run when it resets."
                         )
                 else:
                     stop_reason = "idle"

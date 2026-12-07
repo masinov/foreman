@@ -27,6 +27,19 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   Brought in; Session works for every run. A path in Changed is text: the
   Changes tab cannot be opened at a file.
 
+## A spent usage window holds only its backend's steps (FOR-245, 2026-12-07)
+
+- The resident engine keeps one wait per backend (ADR-0051). A spent Codex
+  window holds only the steps whose role runs on Codex; a task whose next
+  step is Claude Code's, or a built-in, runs, and a task not started starts
+  when its workflow's first step is another backend's. Before, any spent
+  window held every agent step and started no task.
+- The engine log names the backend (`serve.quota_exhausted`,
+  `serve.quota_wait_over`, `serve.quota_wait_lifted` carry `backend`), and so
+  does `foreman engine status` ("Spent usage windows: codex until …").
+- `foreman engine retry <project> --backend codex` lifts one backend's wait;
+  without `--backend` it lifts every wait.
+
 ## A spent usage window holds only the agent steps (FOR-F4, 2026-12-07)
 
 - When a backend's usage window runs out, the resident engine no longer waits

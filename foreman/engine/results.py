@@ -60,6 +60,8 @@ class ProjectRunResult:
     #: Set with ``stop_reason="quota_exhausted"``: when the backend said it will serve again.
     retry_after: str | None = None
     detail: str | None = None
+    #: Set with ``stop_reason="quota_exhausted"``: the backend whose usage window is spent.
+    backend: str | None = None
 
 
 @dataclass(slots=True)
@@ -110,4 +112,5 @@ def quota_run_result(
         stop_reason="quota_exhausted",
         retry_after=exc.retry_after,
         detail=exc.detail,
+        backend=exc.backend,
     )

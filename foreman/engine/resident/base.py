@@ -7,7 +7,7 @@ import logging
 import time
 import traceback
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 from ...domain.errors import EngineCommandInterrupt, TaskStoppedInterrupt
@@ -50,6 +50,11 @@ MAX_QUOTA_WAIT_SECONDS = 6 * 3600.0
 
 
 QUOTA_WAIT_GRACE_SECONDS = 5.0
+
+
+#: The wait kept when a spent usage window came without the backend it is
+#: for: it holds every backend's steps, as one wait did before ADR-0051.
+EVERY_BACKEND = "every backend"
 
 
 _LOGGER = get_logger("serve")
@@ -116,6 +121,16 @@ class _Backoff:
 
     def reset(self) -> None:
         self.failures = 0
+
+
+@dataclass(slots=True)
+class _BackendWait:
+    """One backend whose usage window is spent, and when it is tried again."""
+
+    #: The monotonic time its steps may run again.
+    back_at: float
+    #: The reset time the backend gave, when it gave one.
+    retry_after: str | None
 
 
 def quota_wait_seconds(retry_after: str | None, *, now: datetime) -> float:
@@ -210,13 +225,14 @@ class ResidentEngineBase:
         #: yet, and the ids of requests closed because their task started.
         self._active_run_request: tuple[str, EngineCommand] | None = None
         self._started_run_requests: set[str] = set()
-        #: When a backend's usage window ran out: the monotonic time it is
-        #: expected back, and the reset time the backend gave. Until then a
-        #: pass runs only the steps that need no model; `foreman engine
-        #: retry` lifts it early. Kept in memory: a restarted engine tries
-        #: the agent step again, which costs one refused call.
-        self._models_back_at: float | None = None
-        self._models_retry_after: str | None = None
+        #: The backends whose usage window ran out, each with the monotonic
+        #: time it is expected back and the reset time it gave (ADR-0051).
+        #: Until then no step of that backend runs; other backends' steps and
+        #: built-in steps go on. `foreman engine retry` lifts every wait, or a
+        #: named backend's. Kept here, and published to ``backend_waits``
+        #: for `foreman engine status`: a restarted engine clears what it
+        #: finds there and tries the step again, which costs one refused call.
+        self._backend_waits: dict[str, _BackendWait] = {}
         #: True during a pass a person asked for by name (`run_task`): their
         #: request runs the task's agent steps whatever the wait.
         self._running_on_request = False
@@ -232,7 +248,7 @@ class ResidentEngineBase:
             holder_id=self.orchestrator.holder_id,
         )
         self.attach()
-        self.orchestrator.models_available = self._models_available
+        self.orchestrator.backend_available = self._backend_available
         if not once:
             # A single pass (`--once`) ends when it ends; nothing would come
             # back for the tasks a shortened pass left.
@@ -270,6 +286,7 @@ class ResidentEngineBase:
             )
             process.terminate_all(grace_seconds=2.0)
         finally:
+            self._clear_published_waits()
             self._log(
                 "serve.stopped",
                 stop_reason=loop.stop_reason,
@@ -305,7 +322,7 @@ class ResidentEngineBase:
             self._log("serve.stopping", reason=loop.detail)
             return True
 
-        self._end_model_wait_if_due()
+        self._end_backend_waits_if_due()
         loop.passes += 1
         run_request = self._take_run_request()
         if run_request is not None:
@@ -459,26 +476,32 @@ class ResidentEngineBase:
         )
 
         if result.stop_reason == "quota_exhausted":
-            # The backend's usage window is spent. The task kept its resume
-            # point; no agent step will succeed before the reset. Until then
-            # the passes run only the steps that need no model (tests, merge,
-            # done), and the engine waits for the reset or for a change.
-            delay = quota_wait_seconds(result.retry_after, now=self._utc_now())
-            self._models_back_at = self._monotonic() + delay
-            self._models_retry_after = result.retry_after
+            # One backend's usage window is spent. The task kept its resume
+            # point; no step of that backend will succeed before the reset.
+            # Until then the passes run the steps of other backends and the
+            # built-in ones (tests, merge, done), and the engine waits for the
+            # reset or for a change (ADR-0051).
+            backend = result.backend or EVERY_BACKEND
+            delay = self._hold_backend(backend, result)
             self._log(
                 "serve.quota_exhausted",
                 level=logging.WARNING,
+                backend=backend,
                 retry_after=result.retry_after,
                 wait_seconds=delay,
                 detail=result.detail,
-                retry_now="foreman engine retry",
+                retry_now=(
+                    "foreman engine retry"
+                    if backend == EVERY_BACKEND
+                    else f"foreman engine retry --backend {backend}"
+                ),
             )
             loop.maintenance_due = False
             if loop.stop_if_once(result.detail):
                 return True
-            # No wait yet: a task at a built-in step may be ready now, and the
-            # next pass, with agent steps held, runs it. It waits when idle.
+            # No wait yet: a task whose next step is another backend's, or a
+            # built-in, may be ready now, and the next pass runs it. It waits
+            # when idle.
             return False
 
         if loop.once:
@@ -492,43 +515,88 @@ class ResidentEngineBase:
                 level=logging.INFO if loop.idle_streak == 1 else logging.DEBUG,
                 stop_reason=result.stop_reason,
             )
-            if self._models_back_at is not None:
-                self._wait_for_models_or_change()
+            if self._backend_waits:
+                self._wait_for_backends_or_change()
             else:
                 self._wait_for_change(self.poll_seconds)
         return False
 
-    def _models_available(self) -> bool:
-        """Whether agent steps may run now: no usage window is spent, or a person asked."""
+    def _backend_available(self, backend: str) -> bool:
+        """Whether a step of ``backend`` may run now: its window is not spent, or a person asked."""
 
-        return self._running_on_request or self._models_back_at is None
+        if self._running_on_request:
+            return True
+        return backend not in self._backend_waits and EVERY_BACKEND not in self._backend_waits
 
-    def _end_model_wait_if_due(self) -> None:
-        """Lift the wait for a backend's usage window once its reset time has come."""
+    def _hold_backend(self, backend: str, result: ProjectRunResult) -> float:
+        """Hold ``backend``'s steps until its reported reset. Returns the wait in seconds."""
 
-        if self._models_back_at is not None and self._monotonic() >= self._models_back_at:
-            self._lift_model_wait("serve.quota_wait_over")
+        now = self._utc_now()
+        delay = quota_wait_seconds(result.retry_after, now=now)
+        self._backend_waits[backend] = _BackendWait(
+            back_at=self._monotonic() + delay, retry_after=result.retry_after
+        )
+        until = (now if now.tzinfo else now.replace(tzinfo=timezone.utc)) + timedelta(
+            seconds=delay
+        )
+        self.store.set_backend_wait(
+            project_id=self.project_id,
+            backend=backend,
+            holder_id=self.orchestrator.holder_id,
+            until_at=until.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+            retry_after=result.retry_after,
+            detail=result.detail or "",
+        )
+        return delay
 
-    def _lift_model_wait(self, event: str, **fields: object) -> bool:
-        """Let agent steps run again. False when there was no wait to lift."""
+    def _end_backend_waits_if_due(self) -> None:
+        """Lift each backend's wait whose reset time has come."""
 
-        if self._models_back_at is None:
-            return False
-        self._log(event, retry_after=self._models_retry_after, **fields)
-        self._models_back_at = None
-        self._models_retry_after = None
-        return True
+        now = self._monotonic()
+        for backend, wait in list(self._backend_waits.items()):
+            if now >= wait.back_at:
+                self._lift_backend_waits("serve.quota_wait_over", backend=backend)
 
-    def _wait_for_models_or_change(self) -> None:
-        """Wait until the usage window resets, or until the project changes.
+    def _lift_backend_waits(
+        self, event: str, *, backend: str | None = None, **fields: object
+    ) -> list[str]:
+        """Let a backend's steps run again, or every backend's when none is named.
 
-        A change (a person approves a merge, a command arrives) wakes the
-        engine for a pass that runs the steps needing no model.
+        Returns the backends whose wait was lifted, empty when there was none.
         """
 
-        if self._models_back_at is None:
+        lifted = sorted(
+            name for name in self._backend_waits if backend is None or name == backend
+        )
+        for name in lifted:
+            wait = self._backend_waits.pop(name)
+            self.store.clear_backend_waits(self.project_id, backend=name)
+            self._log(event, backend=name, retry_after=wait.retry_after, **fields)
+        return lifted
+
+    def _clear_published_waits(self) -> None:
+        """Remove this project's published waits: an engine that stops keeps none.
+
+        Best effort: it runs as the engine stops, perhaps because the
+        database failed, and a starting engine clears them anyway.
+        """
+
+        self._backend_waits.clear()
+        try:
+            self.store.clear_backend_waits(self.project_id)
+        except Exception as exc:  # noqa: BLE001 - logged; the stop goes on
+            self._log("serve.backend_waits_not_cleared", level=logging.WARNING, reason=str(exc))
+
+    def _wait_for_backends_or_change(self) -> None:
+        """Wait until the first spent usage window resets, or until the project changes.
+
+        A change (a person approves a merge, a command arrives) wakes the
+        engine for a pass that runs the steps of the other backends.
+        """
+
+        if not self._backend_waits:
             return
-        remaining = self._models_back_at - self._monotonic()
+        remaining = min(wait.back_at for wait in self._backend_waits.values()) - self._monotonic()
         if remaining > 0:
             self._wait_for_change(remaining)
 
@@ -565,6 +633,10 @@ class ResidentEngineBase:
         # decision about commands addressed to the engine that was not there.
         self.orchestrator.command_poll = self._poll_commands
         self._reject_stale_commands()
+        # The waits an engine before this one published are not this one's:
+        # it tries every backend again (one refused call where a window is
+        # still spent).
+        self.store.clear_backend_waits(self.project_id)
 
     def settle_interrupt(self, interrupt: EngineCommandInterrupt) -> None:
         """Finish the command that stopped a step run outside :meth:`run`."""

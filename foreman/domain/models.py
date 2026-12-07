@@ -890,6 +890,31 @@ class EngineCommand:
     acknowledged_at: str | None = None
     completed_at: str | None = None
     result_detail: str | None = None
+    #: The backend a ``retry`` names (``codex``, ``claude_code``); None lifts
+    #: the wait of every backend.
+    backend: str | None = None
+
+
+@dataclass(slots=True, frozen=True)
+class BackendWait:
+    """A backend whose usage window is spent, as the resident engine waits for it.
+
+    The resident engine holding the project keeps one wait per backend
+    (ADR-0051): until ``until_at`` it starts no step of that backend, and
+    steps of other backends go on. The engine publishes its waits here so
+    `foreman engine status` can name them; they are its own (``holder_id``),
+    and a starting engine clears what an engine before it left.
+    """
+
+    project_id: str
+    backend: str
+    holder_id: str
+    #: When the engine tries the backend again (UTC, ISO 8601).
+    until_at: str
+    #: The reset time the backend reported, when it reported one.
+    retry_after: str | None
+    detail: str
+    recorded_at: str
 
 
 @dataclass(slots=True, frozen=True)

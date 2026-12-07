@@ -747,4 +747,22 @@ ALTER TABLE engine_commands ADD CONSTRAINT engine_commands_command_check
 ALTER TABLE workers ADD COLUMN self_update_json JSON NOT NULL DEFAULT '{}';
 """,
     ),
+    (
+        58,
+        "a spent usage window per backend: the resident engine's waits, and the backend a retry names (ADR-0051)",
+        """
+ALTER TABLE engine_commands ADD COLUMN backend TEXT;
+
+CREATE TABLE backend_waits (
+    project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    backend      TEXT NOT NULL,
+    holder_id    TEXT NOT NULL,
+    until_at     TIMESTAMPTZ NOT NULL,
+    retry_after  TEXT,
+    detail       TEXT NOT NULL DEFAULT '',
+    recorded_at  TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (project_id, backend)
+);
+""",
+    ),
 ]

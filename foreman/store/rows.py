@@ -12,6 +12,7 @@ from ..domain.rests_on import documents_from_json
 from ..domain.frozen import Frozen
 from ..domain.models import (
     ApiToken,
+    BackendWait,
     CompletionEvidence,
     DecisionGate,
     EngineCommand,
@@ -318,6 +319,19 @@ def _row_to_engine_command(row: Row) -> EngineCommand:
         acknowledged_at=row["acknowledged_at"],
         completed_at=row["completed_at"],
         result_detail=row["result_detail"],
+        backend=row["backend"],
+    )
+
+
+def _row_to_backend_wait(row: Row) -> BackendWait:
+    return BackendWait(
+        project_id=row["project_id"],
+        backend=row["backend"],
+        holder_id=row["holder_id"],
+        until_at=row["until_at"],
+        retry_after=row["retry_after"],
+        detail=row["detail"],
+        recorded_at=row["recorded_at"],
     )
 
 
