@@ -139,8 +139,10 @@ def test_systemd_reads_the_units_without_a_complaint(tmp_path):
         text=True,
         check=False,
     )
-    if done.returncode != 0 and "Failed to connect" in done.stderr:
-        pytest.skip("no user manager to verify against")
+    if done.returncode != 0 and any(
+        reason in done.stderr for reason in ("Failed to connect", "Read-only file system", "Permission denied")
+    ):
+        pytest.skip("no user manager to verify against here: " + done.stderr.strip().splitlines()[-1])
     assert done.returncode == 0, done.stderr
     assert "foreman-" not in done.stderr, done.stderr
 

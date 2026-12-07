@@ -182,7 +182,9 @@ class _Unreachable(Exception):
 # path, in this process and in the ``foreman`` commands the tests start, open a
 # Postgres database instead: one for each distinct path, named from the path so
 # that every process that opens the same path opens the same database. It is
-# created empty, as a new file is, and dropped when the pytest session ends.
+# created empty, as a new file is, and dropped when the test that made it ends
+# (one made before a test began, by a class's or a module's set-up, lives until
+# the pytest session ends). A suite's worth of them held at once took 20 GB.
 
 SESSION_ENV = "FOREMAN_TEST_REDIRECT_SESSION"
 REDIRECT_PREFIX = "ftr_"
@@ -225,14 +227,25 @@ class PathRedirect:
             self._known.add(name)
         return address_of(self.admin, name)
 
-    def drop_all(self) -> None:
-        connection = self._connection()
-        rows = connection.execute(
+    def names(self) -> set[str]:
+        """The databases of this session that exist now, whichever process made them."""
+
+        rows = self._connection().execute(
             "SELECT datname FROM pg_database WHERE datname LIKE %s",
             (f"{REDIRECT_PREFIX}{self.session}_%",),
         ).fetchall()
-        for row in rows:
-            connection.execute(f'DROP DATABASE IF EXISTS "{row["datname"]}" WITH (FORCE)')
+        return {row["datname"] for row in rows}
+
+    def drop_except(self, keep: set[str]) -> None:
+        """Drop this session's databases that are not in ``keep``: the ones a test made."""
+
+        connection = self._connection()
+        for name in self.names() - keep:
+            connection.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+            self._known.discard(name)
+
+    def drop_all(self) -> None:
+        self.drop_except(set())
         if self._admin is not None:
             self._admin.close()
             self._admin = None

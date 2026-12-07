@@ -534,7 +534,9 @@ class PostgresConnection:
             },
         )
         try:
-            pool.open(wait=True, timeout=busy_timeout_seconds)
+            # Connecting is not waiting for a lock: a store opened with a short busy
+            # timeout still gets the time a loaded server needs to answer.
+            pool.open(wait=True, timeout=max(busy_timeout_seconds, CONNECT_TIMEOUT_SECONDS))
         except BaseException:
             pool.close()
             raise

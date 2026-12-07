@@ -342,8 +342,9 @@ def store(database: str):
 # when the store was a SQLite file. A store opened on a path, in the test's
 # process and in every ``foreman`` command it starts, opens a Postgres database
 # of its own instead: one for each distinct path (so two stores on one path
-# share it), empty until ``initialize()``. The databases are dropped when the
-# worker ends. Outside the suite a path is refused: Foreman opens Postgres only.
+# share it), empty until ``initialize()``. A database is dropped when the test
+# that made it ends; one a class's or a module's set-up made, when the worker
+# ends. Outside the suite a path is refused: Foreman opens Postgres only.
 
 # Inherited by every command a test starts: the session names the databases of
 # this worker, and the start-up hook makes the command open them.
@@ -365,14 +366,31 @@ def _stores_on_postgres(_test_server):
     server, reason = _test_server
     if server is None:
         undo = _postgres_support.install_no_server(reason)
-        yield
+        yield None
         undo()
         return
     redirect = _postgres_support.PathRedirect(server.admin, os.environ[_postgres_support.SESSION_ENV])
     undo = _postgres_support.install_path_redirect(redirect)
-    yield
+    yield redirect
     undo()
     redirect.drop_all()
+
+
+@pytest.fixture(autouse=True)
+def _a_tests_databases_end_with_it(_stores_on_postgres):
+    """Drop the path databases a test made when it ends, so a run never holds the whole suite's.
+
+    What existed before the test began (a class's or a module's set-up made
+    it) is left for the end of the session.
+    """
+
+    redirect = _stores_on_postgres
+    if redirect is None:
+        yield
+        return
+    before = redirect.names()
+    yield
+    redirect.drop_except(before)
 
 
 def pytest_terminal_summary(terminalreporter) -> None:
