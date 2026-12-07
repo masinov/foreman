@@ -967,6 +967,76 @@ class AgentStepTests(OrchestratorTestCase):
             self.assertEqual(runner.capture(1).timeout_seconds, 420)
             self.assertEqual(runner.capture(2).timeout_seconds, 420)
 
+    def _run_with_time_limit_setting(self, setting: object) -> tuple[ScriptedNativeRunner, list[dict]]:
+        """Run a developer and a reviewer step; return the runner and the step start events."""
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            project.settings["default_model"] = "claude-sonnet-4-6"
+            if setting is not None:
+                project.settings["time_limit_per_run_minutes"] = setting
+            project.settings["completion_guard_enabled"] = False
+            store.save_project(project)
+            runner = ScriptedNativeRunner(
+                {
+                    1: lambda config: self._native_developer_success(config),
+                    2: lambda config: self._native_reviewer_approve(config),
+                }
+            )
+            orchestrator = ForemanOrchestrator(
+                store,
+                roles=self.roles,
+                workflows=self.workflows,
+                agent_runners={"claude_code": runner},
+            )
+            result = orchestrator.run_project(project.id)
+            self.assertEqual(result.stop_reason, "sprint_resolved")
+            started = [
+                event.payload
+                for event in store.list_events(task_id=task.id)
+                if event.event_type == "workflow.step_started"
+                and event.payload.get("step") in {"develop", "review"}
+            ]
+        return runner, started
+
+    def test_a_step_runs_with_the_projects_limit_and_its_start_event_says_so(self) -> None:
+        # FOR-223: the project's time_limit_per_run_minutes, above zero, for every step.
+        runner, started = self._run_with_time_limit_setting(7)
+
+        self.assertEqual(runner.capture(1).timeout_seconds, 420)
+        self.assertEqual(runner.capture(2).timeout_seconds, 420)
+        self.assertEqual(len(started), 2)
+        for payload in started:
+            self.assertEqual(payload["time_limit_seconds"], 420)
+            self.assertEqual(payload["time_limit_source"], "project")
+
+    def test_a_project_limit_of_zero_leaves_each_roles_own(self) -> None:
+        # FOR-223: 0 is not "no limit": the role's timeout_minutes is in force.
+        developer = self.roles["developer"].completion.timeout_minutes * 60
+        reviewer = self.roles["code_reviewer"].completion.timeout_minutes * 60
+        runner, started = self._run_with_time_limit_setting(0)
+
+        self.assertEqual(runner.capture(1).timeout_seconds, developer)
+        self.assertEqual(runner.capture(2).timeout_seconds, reviewer)
+        by_step = {payload["step"]: payload for payload in started}
+        self.assertEqual(by_step["develop"]["time_limit_seconds"], developer)
+        self.assertEqual(by_step["review"]["time_limit_seconds"], reviewer)
+        self.assertEqual({p["time_limit_source"] for p in started}, {"role"})
+
+    def test_a_project_can_switch_the_step_time_limit_off(self) -> None:
+        # FOR-223: "off" runs every step with no limit, whatever its role says.
+        runner, started = self._run_with_time_limit_setting("off")
+
+        self.assertEqual(runner.capture(1).timeout_seconds, 0)
+        self.assertEqual(runner.capture(2).timeout_seconds, 0)
+        self.assertEqual(len(started), 2)
+        for payload in started:
+            self.assertEqual(payload["time_limit_seconds"], 0)
+            self.assertEqual(payload["time_limit_source"], "project_off")
+
     def test_native_runner_step_heartbeats_task_lease_during_long_stream(self) -> None:
         """A long-running native runner step must heartbeat the task lease
         so the lease does not expire mid-step.

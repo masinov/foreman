@@ -11,7 +11,8 @@ from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.models import Project
 from ..domain.policy import POLICY_DECISIONS, PolicyMatrix
-from ..domain.settings import ProjectSettings, settings_of
+from ..domain.settings import ProjectSettings, SettingsError, settings_of
+from ..engine.limits import step_time_limit
 from ..mutations import MutationError
 from ..mutations.gates import GateWait, gate_waits
 from ..mutations.projects import PROJECT_EDIT_FIELDS, SettingError
@@ -273,6 +274,7 @@ def handle_config(args: argparse.Namespace) -> int:
                 print(f"Invalid setting {key}: {exc}", file=sys.stderr)
                 return 1
             assignment_summary = f"{key}={format_setting_value(value)}"
+        time_limit_lines = _step_time_limit_lines(store, project)
         waiting = gate_waits(store, project)
         still = {wait.task.id for wait in waiting}
         released = [
@@ -294,10 +296,49 @@ def handle_config(args: argparse.Namespace) -> int:
     else:
         for key in sorted(project.settings):
             lines.append(f"- {key}={format_setting_value(project.settings[key])}")
+    lines.extend(time_limit_lines)
     lines.extend(_policy_matrix_lines(project))
     lines.extend(_gate_wait_lines(released, waiting))
     print_lines(*lines)
     return 0
+
+
+def _step_time_limit_lines(store: ForemanStore, project: Project) -> list[str]:
+    """The time limit each agent step of the project's workflow runs with, and its source (FOR-223)."""
+
+    try:
+        settings = settings_of(project)
+    except SettingsError as exc:
+        return [f"Step time limits: unknown, the settings are not valid: {exc}"]
+    if settings.time_limit_per_run_off:
+        rule = "time_limit_per_run_minutes=off: no step has a time limit"
+    elif settings.time_limit_per_run_minutes > 0:
+        rule = (
+            f"time_limit_per_run_minutes={settings.time_limit_per_run_minutes}: "
+            "every step, whatever its role's timeout_minutes"
+        )
+    else:
+        rule = (
+            "time_limit_per_run_minutes=0: each role's timeout_minutes "
+            "(set a number of minutes for every step, or off for no limit)"
+        )
+    lines = [f"Step time limits: {rule}"]
+    try:
+        definitions = project_definitions(store, project.id)
+    except (RoleLoadError, WorkflowLoadError) as exc:
+        lines.append(f"- the workflow could not be loaded: {exc}")
+        return lines
+    workflow = definitions.workflows.get(project.workflow_id)
+    if workflow is None:
+        lines.append(f"- workflow {project.workflow_id} not found")
+        return lines
+    for step in workflow.steps:
+        role = definitions.roles.get(step.role)
+        if role is None:
+            continue  # a built-in step (_builtin:...) runs no agent
+        limit = step_time_limit(project, role_timeout_minutes=role.completion.timeout_minutes)
+        lines.append(f"- {step.id} ({role.id}): {limit.describe()}")
+    return lines
 
 
 def _task_label(wait: GateWait) -> str:

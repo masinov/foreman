@@ -117,6 +117,20 @@ class ProjectSettingsFromRawTests(unittest.TestCase):
         self.assertEqual(settings.time_limit_per_task_ms, 3600000)
         self.assertFalse(settings.completion_guard_enabled)
 
+    def test_run_time_limit_takes_minutes_zero_or_off(self) -> None:
+        # FOR-223: "off" is the one way to set no limit at all.
+        self.assertFalse(ProjectSettings.from_raw({}).time_limit_per_run_off)
+        for raw in ("off", "OFF", " off "):
+            settings = ProjectSettings.from_raw({"time_limit_per_run_minutes": raw})
+            self.assertTrue(settings.time_limit_per_run_off)
+            self.assertEqual(settings.time_limit_per_run_minutes, 0)
+        settings = ProjectSettings.from_raw({"time_limit_per_run_minutes": 90})
+        self.assertEqual(settings.time_limit_per_run_minutes, 90)
+        self.assertFalse(settings.time_limit_per_run_off)
+        for bad in (-1, 1.5, "never", "60", True, [60]):
+            with self.assertRaisesRegex(SettingsError, "time_limit_per_run_minutes"):
+                ProjectSettings.from_raw({"time_limit_per_run_minutes": bad})
+
     def test_token_economy_setting_defaults(self) -> None:
         settings = ProjectSettings.from_raw({})
         self.assertEqual(settings.meta_agent_model, "")

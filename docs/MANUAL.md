@@ -1326,9 +1326,27 @@ transition explicitly **resets** the visit budget (emitting
 
 ### A step that reaches its time limit
 
-Every agent step has a time limit: the role's `timeout_minutes`, or the
-project's `time_limit_per_run_minutes` when that is set (it replaces the
-role's). Reaching it kills the agent. The run ends `timeout`, the task blocks
+Every agent step has a time limit, chosen by the project's
+`time_limit_per_run_minutes`:
+
+- **a number above zero**: that many minutes for every step, whatever its
+  role's `timeout_minutes` (it replaces the role's, up or down);
+- **`0`** (the default): each role's own `timeout_minutes` (60 for the
+  developer, 30 for the code reviewer). `0` is **not** "no limit";
+- **`off`**: no time limit at all for any step of the project
+  (`foreman config <project> --set time_limit_per_run_minutes=off`). A step
+  then runs until it ends, or until a person stops it.
+
+Any other value (a negative number, a fraction, another word) is refused when
+it is set. `foreman config <project>` shows the rule and, under "Step time
+limits", the limit each agent step of the project's workflow runs with and
+where it came from, for example
+`- develop (developer): 60 minutes (the role's timeout_minutes)`. Each step's
+`workflow.step_started` event carries the limit it was started with:
+`time_limit_seconds` (0 for none) and `time_limit_source`, one of `project`,
+`role`, `project_off` (the project set `off`) or `none_set` (neither sets one).
+
+Reaching the limit kills the agent. The run ends `timeout`, the task blocks
 with the reason "Run exceeded time limit." and a person is told. The run is not
 the step's own failure: it never moves a step up its models and is not retried
 by the engine, as an infrastructure error is.
@@ -2333,7 +2351,7 @@ not name, is refused.
 | `max_filings_per_task` | 10 | the most findings and tasks one task's agents may file by signal, over all its runs (0 to 1000; 0 lets them file none; see "What agents may file") |
 | `test_command` | `""` | command run by `_builtin:run_tests` |
 | `test_timeout_seconds` | 1800 | wall-clock cap for `_builtin:run_tests`; the process group is killed on expiry; 0 disables |
-| `time_limit_per_run_minutes` | 0 (off) | per-run wall-clock cap |
+| `time_limit_per_run_minutes` | 0 (each role's `timeout_minutes`) | an agent step's wall-clock cap, in minutes: above 0, for every step; 0, each role's own; `off`, no limit at all (see "A step that reaches its time limit") |
 | `time_limit_per_task_ms` | 0 (off) | per-task cumulative time cap |
 | `cost_limit_per_task_usd` | 0 (off) | per-task cost ceiling |
 | `cost_limit_per_sprint_usd` | 0 (off) | per-sprint cost ceiling |

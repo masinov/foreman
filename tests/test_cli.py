@@ -1643,6 +1643,49 @@ class ForemanCLISmokeTests(unittest.TestCase):
         assert project is not None
         self.assertTrue(project.settings["write_pr_summaries"])
 
+    def test_config_shows_each_steps_time_limit_and_where_it_came_from(self) -> None:
+        # FOR-223: 0 left the role's 60 minutes in force, and nothing said so.
+        store, db_path = self.create_store()
+        project = Project(
+            id="project-1",
+            name="Foreman Demo",
+            repo_path="/tmp/foreman-demo",
+            workflow_id="development",
+        )
+        store.save_project(project)
+
+        shown = self.run_cli("config", project.id, "--db", str(db_path))
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn("Step time limits: time_limit_per_run_minutes=0: each role's timeout_minutes", shown.stdout)
+        self.assertIn("- develop (developer): 60 minutes (the role's timeout_minutes)", shown.stdout)
+
+        off = self.run_cli(
+            "config", project.id, "--set", "time_limit_per_run_minutes=off", "--db", str(db_path)
+        )
+        self.assertEqual(off.returncode, 0, off.stderr)
+        self.assertEqual(store.get_project(project.id).settings["time_limit_per_run_minutes"], "off")
+        self.assertIn("time_limit_per_run_minutes=off: no step has a time limit", off.stdout)
+        self.assertIn(
+            "- develop (developer): no limit (the project's time_limit_per_run_minutes=off)",
+            off.stdout,
+        )
+
+        ninety = self.run_cli(
+            "config", project.id, "--set", "time_limit_per_run_minutes=90", "--db", str(db_path)
+        )
+        self.assertEqual(ninety.returncode, 0, ninety.stderr)
+        self.assertIn(
+            "- develop (developer): 90 minutes (the project's time_limit_per_run_minutes)",
+            ninety.stdout,
+        )
+
+        refused = self.run_cli(
+            "config", project.id, "--set", "time_limit_per_run_minutes=never", "--db", str(db_path)
+        )
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("'off' for no limit at all", refused.stderr)
+        self.assertEqual(store.get_project(project.id).settings["time_limit_per_run_minutes"], 90)
+
     def test_config_setting_merge_approval_auto_names_the_tasks_let_go_and_those_still_waiting(self) -> None:
         # FOR-F6: the change printed itself and nothing about the task left at the gate.
         store, db_path = self.create_store()
