@@ -1,0 +1,309 @@
+"""``foreman resource``: the registry of resources (ADR-0051 decision 9).
+
+A resource lives at the server (the default), at a project (``--project``)
+or at a worker's machine (``--worker``). The server's and a worker's are
+host-level (ADR-0017): these commands are their only way in. The reads take
+``--json`` and print what the API returns (``foreman.services.resources``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from typing import Any
+
+from ..domain.errors import ForemanError
+from ..mutations import resources as resource_changes
+from ..services.resources import list_resources, show_resource
+from ..store import ForemanStore
+from .acting import acting_name, acting_person
+from .common import (
+    DB_OPTION_NOTE,
+    add_db_option,
+    add_json_option,
+    print_json,
+    print_lines,
+    read_or_print,
+    resolve_db_path_or_print,
+    set_handler,
+)
+
+
+def _where(resource: dict[str, Any]) -> str:
+    if resource["place"] == "project":
+        return f"project {resource['project_id']}"
+    if resource["place"] == "worker":
+        return f"worker {resource['worker_name'] or resource['worker_id']}"
+    return "the server"
+
+
+def _held_words(resource: dict[str, Any]) -> str:
+    held = resource["held_by"]
+    if not held:
+        return "held by none"
+    names = ", ".join(
+        "another project" if holder["another_project"] else holder["holder_id"] for holder in held
+    )
+    return f"held by {len(held)}: {names}"
+
+
+def _decided_words(resource: dict[str, Any]) -> str:
+    if resource["decided_by"] == "foreman":
+        number = resource["holders"]
+        return f"Foreman counts it: {number} holder{'s' if number != 1 else ''} at once, {_held_words(resource)}"
+    if resource["decided_by"] == "manager":
+        return f"decided by a manager outside: {resource['manager']}"
+    return "recorded only"
+
+
+def _line(resource: dict[str, Any]) -> str:
+    parts = [resource["name"], _where(resource), _decided_words(resource)]
+    if "used_by_projects" in resource:
+        parts.append(f"used by: {', '.join(resource['used_by_projects']) or 'no project'}")
+    if resource["description"]:
+        parts.append(resource["description"])
+    return "- " + " | ".join(parts)
+
+
+def handle_resource_add(args: argparse.Namespace) -> int:
+    return _change(
+        args,
+        lambda store: resource_changes.add_resource(
+            store,
+            args.name,
+            project_id=args.project,
+            worker_name=args.worker,
+            holders=args.holders,
+            manager=args.manager,
+            description=args.description,
+            location=args.where,
+            secret_ref=args.secret_ref,
+            person=acting_person(store),
+            host_level=True,
+            actor=acting_name(store),
+        ),
+        "Resource added",
+    )
+
+
+def handle_resource_remove(args: argparse.Namespace) -> int:
+    return _change(
+        args,
+        lambda store: resource_changes.remove_resource(
+            store,
+            args.name,
+            project_id=args.project,
+            worker_name=args.worker,
+            person=acting_person(store),
+            host_level=True,
+        ),
+        "Resource removed",
+    )
+
+
+def _change(args: argparse.Namespace, change: Any, title: str) -> int:
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        try:
+            resource = change(store)
+        except ForemanError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    where = (
+        f"project {resource.project_id}"
+        if resource.place == "project"
+        else f"worker {args.worker}" if resource.place == "worker" else "the server"
+    )
+    lines = [title, f"Resource: {resource.name}", f"Where it lives: {where}"]
+    if title == "Resource added":
+        if resource.decided_by == "foreman":
+            lines.append(f"Who decides its use: Foreman, {resource.holders} holder(s) at once")
+        elif resource.decided_by == "manager":
+            lines.append(f"Who decides its use: a manager outside, {resource.manager}")
+        else:
+            lines.append("Who decides its use: nobody, it is recorded only")
+        if resource.place == "server":
+            lines.append(
+                f"A project uses it once it names it: `foreman resource use {resource.name} --project <project>`."
+            )
+    print_lines(*lines)
+    return 0
+
+
+def handle_resource_use(args: argparse.Namespace) -> int:
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        try:
+            resource, changed = resource_changes.use_server_resource(
+                store,
+                args.name,
+                args.project,
+                use=not args.off,
+                person=acting_person(store),
+                actor=acting_name(store),
+            )
+        except ForemanError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.off:
+        said = "no longer uses" if changed else "did not use"
+    else:
+        said = "now uses" if changed else "already used"
+    print_lines(f"Project {args.project} {said} the server's resource {resource.name}.")
+    return 0
+
+
+def handle_resource_list(args: argparse.Namespace) -> int:
+    if args.project and args.worker:
+        print("Name a project or a worker, not both.", file=sys.stderr)
+        return 1
+    listing = read_or_print(
+        args,
+        lambda store: list_resources(
+            store, project_id=args.project, worker_name=args.worker, server_only=args.server
+        ),
+    )
+    if listing is None:
+        return 1
+    if args.as_json:
+        print_json(listing)
+        return 0
+    lines: list[str] = []
+    if args.project:
+        lines += [f"Resources of project {args.project}"]
+        lines += [_line(item) for item in listing["resources"]] or ["- none of its own"]
+        lines += ["", "The server's resources it uses"]
+        lines += [_line(item) for item in listing["uses"]] or ["- none"]
+    elif not listing["resources"]:
+        lines = [
+            "Resources: none.",
+            "Add one: `foreman resource add <name> [--project P | --worker W] [--holders N]`",
+        ]
+    else:
+        lines = ["Resources", *(_line(item) for item in listing["resources"])]
+    print_lines(*lines)
+    return 0
+
+
+def handle_resource_show(args: argparse.Namespace) -> int:
+    if args.project and args.worker:
+        print("Name a project or a worker, not both.", file=sys.stderr)
+        return 1
+    shown = read_or_print(
+        args,
+        lambda store: show_resource(
+            store, args.name, project_id=args.project, worker_name=args.worker
+        ),
+    )
+    if shown is None:
+        return 1
+    if args.as_json:
+        print_json(shown)
+        return 0
+    resource = shown["resource"]
+    lines = [
+        f"Resource: {resource['name']}",
+        f"Where it lives: {_where(resource)}",
+        f"Who decides its use: {_decided_words(resource)}",
+    ]
+    for holder in resource["held_by"]:
+        who = "another project's task" if holder["another_project"] else holder["holder_id"]
+        lines.append(f"  - {who}, since {holder['acquired_at']}, until {holder['expires_at']}")
+    if resource["description"]:
+        lines.append(f"Description: {resource['description']}")
+    if resource["location"]:
+        lines.append(f"Where it is: {resource['location']}")
+    if resource["secret_ref"]:
+        lines.append(f"Its secret is kept at: {resource['secret_ref']}")
+    if "used_by_projects" in resource:
+        lines.append(f"Used by: {', '.join(resource['used_by_projects']) or 'no project'}")
+    lines.append(f"Added by {resource['created_by'] or 'the server'} at {resource['created_at']}")
+    print_lines(*lines)
+    return 0
+
+
+def _add_place_options(parser: argparse.ArgumentParser) -> None:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--project", help="A project's resource, by the project's id.")
+    group.add_argument("--worker", help="A worker's resource, by the worker's name.")
+
+
+def register_resource(subparsers: argparse._SubParsersAction) -> None:
+    """Add `foreman resource` to the parser."""
+
+    parser = subparsers.add_parser(
+        "resource",
+        help="The registry of resources that tasks share: at the server, a project or a worker.",
+    )
+    commands = parser.add_subparsers(dest="resource_command")
+    parser.set_defaults(handler=None, command_path="resource")
+    server_db = f"The server's database. {DB_OPTION_NOTE}"
+
+    add = commands.add_parser(
+        "add",
+        help="Record a resource: the server's (host-level), a project's or a worker's.",
+    )
+    add.add_argument("name", help="Its name: lower-case letters, digits, `.`, `_` and `-`.")
+    _add_place_options(add)
+    decides = add.add_mutually_exclusive_group()
+    decides.add_argument(
+        "--holders",
+        type=int,
+        help="Foreman counts its use: how many may hold it at once (1 is exclusive).",
+    )
+    decides.add_argument(
+        "--manager",
+        help="A manager outside Foreman decides its use (a cluster's scheduler): its name.",
+    )
+    add.add_argument("--description", help="What it is.")
+    add.add_argument("--where", help="Where it is: an address, a bucket's name, a machine's.")
+    add.add_argument(
+        "--secret-ref",
+        help="Where its secret is kept, such as `env:STAGING_TOKEN`; never the secret itself.",
+    )
+    add_db_option(add, help_text=server_db)
+    set_handler(add, handle_resource_add, "resource add")
+
+    listing = commands.add_parser(
+        "list",
+        help="List resources with their number and holders: all, or a project's, a worker's or the server's.",
+    )
+    place = listing.add_mutually_exclusive_group()
+    place.add_argument(
+        "--project", help="A project's own resources and the server's it uses."
+    )
+    place.add_argument("--worker", help="A worker's resources, by the worker's name.")
+    place.add_argument("--server", action="store_true", help="The server's resources only.")
+    add_json_option(listing)
+    add_db_option(listing, help_text=server_db)
+    set_handler(listing, handle_resource_list, "resource list")
+
+    show = commands.add_parser("show", help="Show one resource and who holds it.")
+    show.add_argument("name", help="The resource's name.")
+    _add_place_options(show)
+    add_json_option(show)
+    add_db_option(show, help_text=server_db)
+    set_handler(show, handle_resource_show, "resource show")
+
+    remove = commands.add_parser(
+        "remove", help="Remove a resource. A project cannot remove the server's."
+    )
+    remove.add_argument("name", help="The resource's name.")
+    _add_place_options(remove)
+    add_db_option(remove, help_text=server_db)
+    set_handler(remove, handle_resource_remove, "resource remove")
+
+    use = commands.add_parser(
+        "use", help="Name a server's resource the project may use (--off: stop using it)."
+    )
+    use.add_argument("name", help="The server's resource, by name.")
+    use.add_argument("--project", required=True, help="The project, by id.")
+    use.add_argument("--off", action="store_true", help="The project stops using it.")
+    add_db_option(use, help_text=server_db)
+    set_handler(use, handle_resource_use, "resource use")

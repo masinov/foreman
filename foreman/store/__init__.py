@@ -24,6 +24,7 @@ connection and write helper in ``base`` (``postgres`` is the connection,
 - ``findings``: ``FindingStore``, what is found wrong and its decision (ADR-0045)
 - ``workers``: ``WorkerStore``, workers and the steps sent to them (ADR-0047 section 4)
 - ``people``: ``PeopleStore``, people, their sessions and one-time password links (ADR-0050)
+- ``resources``: ``ResourceStore``, the registry of resources and the server's a project names (ADR-0051)
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from .outcomes import OutcomeStore
 from .overview import OverviewStore
 from .people import PeopleStore
 from .workers import WorkerStore
+from .resources import ResourceStore
 from .projects import ProjectStore
 from .proposals import ProposalStore
 from .runs import RunStore
@@ -74,6 +76,7 @@ class ForemanStore(
     FindingStore,
     PeopleStore,
     WorkerStore,
+    ResourceStore,
 ):
     """Persist and query Foreman entities."""
 

@@ -590,7 +590,7 @@ def test_the_terminal_adds_lists_and_revokes_a_worker(database: str, capsys) -> 
     token = next(line.strip() for line in out.splitlines() if line.strip().startswith("fme_"))
     assert "shown once" in out
     assert main(["worker", "list", "--db", database]) == 0
-    assert "box | labels: windows | projects: every project | not enrolled yet" in capsys.readouterr().out
+    assert "box | labels: windows | projects: every project | resources: none | not enrolled yet" in capsys.readouterr().out
     assert main(["worker", "list", "--db", database, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["workers"][0]["name"] == "box"
     with ForemanStore(database) as store:

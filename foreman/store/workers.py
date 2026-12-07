@@ -154,7 +154,7 @@ class WorkerStore(StoreBase):
         )
 
     def revoke_worker(self, worker_id: str, at: str) -> None:
-        """End a worker: its credential, its enrol token and the steps it holds."""
+        """End a worker: its credential, its enrol token, the steps it holds and its resources."""
 
         def _revoke(connection: Any) -> None:
             connection.execute(
@@ -168,6 +168,8 @@ class WorkerStore(StoreBase):
                 "WHERE worker_id = %s AND state = 'running'",
                 (at, worker_id),
             )
+            # Its machine's resources (ADR-0051 decision 9) go with it.
+            connection.execute("DELETE FROM resources WHERE worker_id = %s", (worker_id,))
 
         self._write(_revoke)
 

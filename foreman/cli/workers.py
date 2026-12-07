@@ -1,6 +1,6 @@
 """Workers (ADR-0047 section 4).
 
-``foreman worker add|list|revoke`` work on the server's own machine, like
+``foreman worker add|list|change|revoke`` work on the server's own machine, like
 ``foreman user``. ``foreman worker enrol`` and ``foreman worker run`` are the
 other side: they run on the machine that will run the steps, and need only
 the server's address.
@@ -18,7 +18,10 @@ from dataclasses import replace
 
 from ..domain.childenv import refuses_database_variable
 from ..api.runtime import DEFAULT_DASHBOARD_HOST, DEFAULT_DASHBOARD_PORT
+from ..domain.errors import ForemanError
+from ..domain.resources import parse_resource_assignment
 from ..mutations import MutationError, workers
+from ..mutations.resources import set_worker_resources
 from ..runner import install_shutdown_handlers, EngineShutdown
 from ..services.workers import list_workers
 from ..store import ForemanStore
@@ -38,7 +41,7 @@ from ..worker.checkouts import Checkouts, ServerTransport
 from ..worker.selfupdate import SelfUpdate, restart_program
 from ..program_code import checkout_commit, program_checkout
 from ..worker.state import worker_data_dir, worker_state_path
-from .acting import acting_name
+from .acting import acting_name, acting_person
 from .machine import set_up_machine
 from .common import (
     DB_OPTION_NOTE,
@@ -70,6 +73,22 @@ def _state_word(worker: dict) -> str:
     return doing
 
 
+def _resource_assignments(args: argparse.Namespace) -> list[tuple[str, int]]:
+    """``--resource name=N`` as given, each a name and a number of holders."""
+
+    return [parse_resource_assignment(text) for text in getattr(args, "resource", None) or ()]
+
+
+def _resources_words(resources: list[dict]) -> str:
+    return (
+        ", ".join(
+            f"{item['name']}={item['holders']}" if item.get("holders") else item["name"]
+            for item in resources
+        )
+        or "none"
+    )
+
+
 def handle_worker_add(args: argparse.Namespace) -> int:
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -82,9 +101,10 @@ def handle_worker_add(args: argparse.Namespace) -> int:
                 name=args.name,
                 labels=args.label or (),
                 project_ids=args.project or (),
+                resources=_resource_assignments(args),
                 actor=acting_name(store),
             )
-        except MutationError as exc:
+        except ForemanError as exc:
             print(str(exc), file=sys.stderr)
             return 1
     worker = added.worker
@@ -93,6 +113,7 @@ def handle_worker_add(args: argparse.Namespace) -> int:
         f"Worker: {worker.name}",
         f"Labels: {', '.join(worker.labels) or 'none'}",
         f"Projects: {', '.join(worker.project_ids) or 'every project'}",
+        f"Resources: {_resources_words([{'name': r.name, 'holders': r.holders} for r in added.resources])}",
         "",
         f"  {added.enrol_token}",
         "",
@@ -117,9 +138,37 @@ def handle_worker_list(args: argparse.Namespace) -> int:
         "Workers",
         *(
             f"- {worker['name']} | labels: {', '.join(worker['labels']) or 'none'} | "
-            f"projects: {', '.join(worker['project_ids']) or 'every project'} | {_state_word(worker)}"
+            f"projects: {', '.join(worker['project_ids']) or 'every project'} | "
+            f"resources: {_resources_words(worker['resources'])} | {_state_word(worker)}"
             for worker in listing["workers"]
         ),
+    )
+    return 0
+
+
+def handle_worker_change(args: argparse.Namespace) -> int:
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        try:
+            changed = set_worker_resources(
+                store,
+                args.name,
+                holders=_resource_assignments(args),
+                drop=args.drop_resource or (),
+                person=acting_person(store),
+                host_level=True,
+                actor=acting_name(store),
+            )
+        except ForemanError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    print_lines(
+        "Worker changed",
+        f"Worker: {args.name.strip().lower()}",
+        f"Resources: {_resources_words([{'name': r.name, 'holders': r.holders} for r in changed])}",
     )
     return 0
 
@@ -138,7 +187,7 @@ def handle_worker_revoke(args: argparse.Namespace) -> int:
     print_lines(
         "Worker revoked",
         f"Worker: {worker.name}",
-        "It takes no more steps, and a step it was running is lost.",
+        "It takes no more steps, a step it was running is lost, and its resources are removed.",
     )
     return 0
 
@@ -420,8 +469,29 @@ def register_worker(subparsers: argparse._SubParsersAction) -> None:
         action="append",
         help="A project it may serve; repeatable. Without one it serves every project.",
     )
+    add.add_argument(
+        "--resource",
+        action="append",
+        metavar="NAME=N",
+        help="A resource of the machine Foreman counts, and how many may hold it at once "
+        "(`screen=1`); repeatable.",
+    )
     add_db_option(add, help_text=server_db)
     set_handler(add, handle_worker_add, "worker add")
+
+    change = commands.add_parser("change", help="Change a worker's resources.")
+    change.add_argument("name", help="The worker's name.")
+    change.add_argument(
+        "--resource",
+        action="append",
+        metavar="NAME=N",
+        help="Give it a resource Foreman counts, or a new number for one it has; repeatable.",
+    )
+    change.add_argument(
+        "--drop-resource", action="append", metavar="NAME", help="Take a resource away; repeatable."
+    )
+    add_db_option(change, help_text=server_db)
+    set_handler(change, handle_worker_change, "worker change")
 
     listing = commands.add_parser("list", help="List the server's workers.")
     add_json_option(listing)

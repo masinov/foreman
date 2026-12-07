@@ -19,6 +19,7 @@ from uuid import uuid4
 from ..domain.findings import one_line
 from ..domain.gateway import GATEWAY_TOKEN_PREFIX, ModelUsage, mint_gateway_token
 from ..domain.people import hash_secret, instant_of, instant_text
+from ..domain.resources import Resource
 from ..domain.workers import (
     ENROL_LIFETIME,
     ENROL_TOKEN_PREFIX,
@@ -40,6 +41,7 @@ from ..domain.workers import (
 from ..store import INTEGRITY_ERRORS, ForemanStore
 from ..domain.settings import SettingsError, settings_of
 from .base import MutationError
+from .resources import check_worker_resources, set_worker_resources
 
 Clock = Callable[[], datetime]
 
@@ -57,6 +59,8 @@ class AddedWorker:
     worker: Worker
     #: Shown once; the worker exchanges it for its credential.
     enrol_token: str
+    #: Its machine's resources, as given with it (ADR-0051 decision 9).
+    resources: tuple[Resource, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -83,16 +87,23 @@ def add_worker(
     name: str,
     labels: Sequence[str] = (),
     project_ids: Sequence[str] = (),
+    resources: Sequence[tuple[str, int]] = (),
     actor: str = "",
     now: Clock = _utc_now,
 ) -> AddedWorker:
-    """Make a worker and the one-time token it enrols with."""
+    """Make a worker and the one-time token it enrols with.
+
+    ``resources`` are its machine's, each a name and how many may hold it
+    at once (``--resource name=N``, ADR-0051 decision 9); they are checked
+    before the worker is made, so a refused one adds nothing.
+    """
 
     try:
         cleaned_name = clean_worker_name(name)
         cleaned_labels = clean_worker_labels(list(labels))
     except WorkerError as exc:
         raise MutationError(str(exc)) from exc
+    wanted = check_worker_resources(store, resources)
     projects: list[str] = []
     for project_id in project_ids:
         if store.get_project(project_id) is None:
@@ -115,7 +126,14 @@ def add_worker(
         store.save_worker(worker)
     except INTEGRITY_ERRORS as exc:
         raise MutationError(f"There is already a worker named {cleaned_name}.") from exc
-    return AddedWorker(worker=worker, enrol_token=token)
+    given: list[Resource] = []
+    if wanted:
+        # The command that adds a worker is host-level already: it runs at the
+        # server's terminal (``foreman worker add``).
+        given = set_worker_resources(
+            store, worker.name, holders=wanted, host_level=True, actor=actor, now=now
+        )
+    return AddedWorker(worker=worker, enrol_token=token, resources=tuple(given))
 
 
 def enrol_worker(store: ForemanStore, token: str, *, now: Clock = _utc_now) -> EnrolledWorker:

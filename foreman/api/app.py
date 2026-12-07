@@ -67,6 +67,7 @@ from .routers import (
     meta,
     projects,
     proposals,
+    resources,
     roles,
     sprints,
     tasks,
@@ -92,6 +93,7 @@ ROUTERS = (
     access,
     auth,
     workers,
+    resources,
     gateway,
 )
 
