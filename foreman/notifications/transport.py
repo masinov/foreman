@@ -22,7 +22,7 @@ from ..domain.models import (
     Task,
 )
 from .destinations import DESTINATION_KINDS, WEBHOOK, NotificationError
-from .notice import notice_for
+from .notice import notice_for, redacted, safe_payload
 from .policy import ATTENTION, HUMAN_GATE, TASK_COMPLETED
 
 _LOGGER = logging.getLogger("foreman.notifications")
@@ -79,11 +79,16 @@ def build_payload(
     likely receiver is a chat webhook that cannot call anything. ``text`` is
     the notice to show as it is: what waits, the reason, and the command or
     page that answers it; ``moment``, ``reason`` and ``answer`` are the same
-    in fields (FOR-230). The event payload rides along whole under
+    in fields (FOR-230). The event payload rides along under
     ``event.payload`` for receivers that do want the detail.
+
+    No free text leaves as it was written (FOR-235): the reason, a question,
+    a title and every text of the event's payload have what reads as a secret
+    hidden, and a long one is cut (``notice.safe_text``).
     """
 
-    subject = task.title if task is not None else project.name
+    subject = redacted(task.title if task is not None else project.name)
+    ref = (task.task_key or task.id) if task is not None else None
     notice = notice_for(
         event=event, project=project, task=task, sprint=sprint, base_url=base_url
     )
@@ -98,7 +103,7 @@ def build_payload(
             "id": event.id,
             "type": event.event_type,
             "run_id": event.run_id or None,
-            "payload": dict(event.payload or {}),
+            "payload": safe_payload(dict(event.payload or {}), ref=ref),
         },
         "task": None,
     }
@@ -106,7 +111,7 @@ def build_payload(
         body["task"] = {
             "id": task.id,
             "key": getattr(task, "task_key", None),
-            "title": task.title,
+            "title": redacted(task.title),
             "status": task.status,
             "task_type": task.task_type,
             "branch": task.branch_name,

@@ -2221,7 +2221,7 @@ done:
 | --- | --- | --- |
 | a task the engine blocked: a step whose outcome no transition handles, a built-in step that blocked (the merge, the completion guard), a blocker signal, an engine error, a limit | `engine.attention_needed` (`task_blocked`, `evidence_failed`) | `foreman task unblock <key>`, or the task's page |
 | a task waiting at a human gate (`merge_approval`, `plan_approval`) | `workflow.paused` (`human_gate`) | `foreman approve <key>` (or `foreman deny <key>`), or the task's page |
-| a question an agent asked a person | `workflow.paused` (`question`) | `foreman task answer <key> --option N`, or the task's page |
+| a question an agent asked a person | `workflow.paused` (`question`) | `foreman task answer <key> --option <1-n>` when the question has options, `foreman task answer <key> --text "..."` when it has none, or the task's page |
 | a sprint with no task left to run, left open for a person | `engine.attention_needed` (`sprint_resolved`) | `foreman sprint complete <sprint>`, or the sprint's page |
 | a sprint Foreman finished (`sprint_completion = "auto"`) with no sprint after it | `engine.attention_needed` (`sprint_resolved`) | `foreman sprint add <project> ...`, or the project's page |
 | work an agent filed, waiting for triage | `engine.attention_needed` (`triage`) | `foreman backlog list <project>`, or the task's page |
@@ -2244,7 +2244,13 @@ Answer: foreman task unblock FOR-12, or https://foreman.example.org/dashboard/ta
 and the same in fields: `moment` (`task_blocked`, `human_gate`, `question`,
 `sprint_resolved`, `triage`, `task_completed`), `reason`, and `answer`
 (`command`, `page`, `url`), beside `summary`, `project`, `task` and the whole
-`event`. The link is the dashboard's address, read from
+`event`. No free text leaves as it was written: the reason, a question, a
+task's title and every text of the event have what reads as a secret hidden
+(a database address's password, the login of any other address, a token named
+as one or shaped like one; shown as `***`), and a text longer than 300
+characters is cut at the end of a line or a word and ends with where the whole
+of it is (`foreman task show <key>`). The hiding is a net, not a promise: a
+secret nothing marks as one is not recognised. The link is the dashboard's address, read from
 `FOREMAN_DASHBOARD_URL` in the environment of the process that runs the
 engine; without it a notice names the page's path (`/dashboard/tasks/<id>`).
 

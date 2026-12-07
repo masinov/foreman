@@ -1562,7 +1562,10 @@ The current CLI watch baseline now includes:
   outcome.
   What a notice says is `foreman/notifications/notice.py`: the task (or
   sprint) that waits, the reason and the command or dashboard page that
-  answers it, as fields and as plain `text` (FOR-230). A run raises at most
+  answers it, as fields and as plain `text` (FOR-230). Every free text of a
+  notice (the reason, a question, a title, the event's payload) goes through
+  `notice.safe_text`: secrets hidden (the store's `redact_text`, then tokens)
+  and a long text cut (FOR-235). A run raises at most
   one attention turn (`RunRecords.emit_attention_needed`), so a block seen by
   two paths is told once.
 - the role contract (completion marker or verdict) is read from the agent's

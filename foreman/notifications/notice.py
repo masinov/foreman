@@ -13,26 +13,126 @@ The moments, and what answers each:
 - a task waiting at a human gate (``workflow.paused``, ``human_gate``):
   ``foreman approve <key>`` (or ``foreman deny <key>``), or the task's page;
 - a question to a person (``workflow.paused``, ``question``):
-  ``foreman task answer <key> --option N``, or the task's page;
+  ``foreman task answer <key> --option <1-n>`` when the question has options,
+  ``foreman task answer <key> --text "..."`` when it has none, or the task's
+  page;
 - a sprint with no task left to run (``engine.attention_needed``,
   ``sprint_resolved``): ``foreman sprint complete <sprint>`` and the sprint's
   page while it is still open; once Foreman finished it and found no next
   sprint, ``foreman sprint add <project>`` and the project's page;
 - work filed for triage (``triage``): ``foreman backlog list <project>``.
+
+A notice leaves Foreman for a chat or a mail, so no free text reaches one as
+it was written (FOR-235): a block's reason may be a step's whole error, a
+stack trace or a test's output, and a question is an agent's words. Each goes
+through :func:`safe_text`, which hides what reads as a secret (a database
+address's password, an address's login, a named or recognisable token) and
+cuts a long text, saying where the whole of it is (``foreman task show``).
 """
 
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..domain.models import Event, Project, Sprint, Task
+from ..store.addresses import HIDDEN, redact_text
 
 #: Where the dashboard is, so a notice can carry a link that opens. The same
 #: variable the CLI reads for the server's address. Without it a notice names
 #: the page's path, which is still the page to open.
 DASHBOARD_URL_ENV = "FOREMAN_DASHBOARD_URL"
+
+
+#: The most characters of one free text a notice carries. A reason is read in
+#: a chat line; the whole of it is on the task.
+TEXT_LIMIT = 300
+
+#: ``scheme://user:password@host``: the login of any address.
+_URL_LOGIN = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://)[^\s/@:]*:[^\s/@]*@")
+#: ``Authorization: Bearer ...`` and the like.
+_BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/\-]{8,}=*")
+#: ``password=...``, ``API_TOKEN: ...``: a value under a name that says secret.
+_NAMED_SECRET = re.compile(
+    r"(?i)\b([a-z0-9_.\-]*(?:password|passwd|secret|token|api[_\-]?key|access[_\-]?key)"
+    r"[a-z0-9_.\-]*[\"']?\s*[=:]\s*)(\"[^\"\n]*\"|'[^'\n]*'|[^\s,;&]+)"
+)
+#: Tokens that say what they are by how they start.
+_KNOWN_TOKEN = re.compile(
+    r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_\-]{16,}"
+    r"|sk-[A-Za-z0-9_\-]{16,}|xox[abeoprs]-[A-Za-z0-9\-]{10,}|AKIA[0-9A-Z]{16}"
+    r"|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,})"
+)
+#: A long run of mixed letters and digits is a key more often than a word. A
+#: commit's id (hex, one case) is not taken for one.
+_OPAQUE = re.compile(r"(?<![A-Za-z0-9_\-/.])[A-Za-z0-9_\-]{40,}(?![A-Za-z0-9_\-])")
+
+
+def _hide_opaque(match: "re.Match[str]") -> str:
+    found = match.group(0)
+    mixed = (
+        any(c.islower() for c in found)
+        and any(c.isupper() for c in found)
+        and any(c.isdigit() for c in found)
+    )
+    return HIDDEN if mixed else found
+
+
+def redacted(text: str) -> str:
+    """``text`` with what reads as a secret hidden.
+
+    A database address keeps its host and loses its password (the store's own
+    redaction); any other address loses its login; a token is hidden where its
+    name or its shape says it is one. This is a net under text nobody chose
+    to send, not a promise that an unrecognisable secret is caught.
+    """
+
+    text = redact_text(text)
+    text = _URL_LOGIN.sub(lambda m: f"{m.group(1)}{HIDDEN}@", text)
+    text = _BEARER.sub(lambda m: f"{m.group(1)} {HIDDEN}", text)
+    text = _NAMED_SECRET.sub(lambda m: f"{m.group(1)}{HIDDEN}", text)
+    text = _KNOWN_TOKEN.sub(HIDDEN, text)
+    return _OPAQUE.sub(_hide_opaque, text)
+
+
+def safe_text(value: Any, *, ref: str | None = None, limit: int = TEXT_LIMIT) -> str | None:
+    """A free text as a notice may carry it: secrets hidden, and no longer than ``limit``.
+
+    A longer text is cut at the end of a line, or of a word, and says where
+    the whole of it is: ``foreman task show <ref>`` for a task's. None when
+    there is no text.
+    """
+
+    text = _text(value)
+    if text is None:
+        return None
+    # Hidden first: a cut through an address would leave a password no
+    # pattern recognises.
+    text = redacted(text)
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    cut = head.rfind("\n")
+    if cut < limit // 2:
+        cut = max(head.rfind(" "), head.rfind("\t"))
+    if cut < limit // 2:
+        cut = limit
+    where = f"foreman task show {ref}" if ref else "the task's page"
+    return f"{head[:cut].rstrip()}… (cut; the whole text: {where})"
+
+
+def safe_payload(value: Any, *, ref: str | None = None) -> Any:
+    """An event's payload as a notice may carry it: every text in it through :func:`safe_text`."""
+
+    if isinstance(value, str):
+        return safe_text(value, ref=ref) or ""
+    if isinstance(value, Mapping):
+        return {key: safe_payload(item, ref=ref) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [safe_payload(item, ref=ref) for item in value]
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,8 +224,10 @@ def notice_for(
             _task_page(task, project),
             base_url,
         )
-    reason = _text(payload.get("reason")) or (_text(task.blocked_reason) if task else None)
     ref = _ref(task)
+    reason = safe_text(payload.get("reason"), ref=ref) or (
+        safe_text(task.blocked_reason, ref=ref) if task else None
+    )
     return _with_page(
         "task_blocked",
         f"Blocked: {_name(task, project)}",
@@ -142,12 +244,12 @@ def _paused(
     ref = _ref(task)
     step = _text(payload.get("step"))
     if payload.get("reason") == "question":
-        question = _text(payload.get("question"))
+        question = safe_text(payload.get("question"), ref=ref)
         return _with_page(
             "question",
             f"A question waits for an answer: {_name(task, project)}",
             question or "An agent asked a question; the task page shows it.",
-            f"foreman task answer {ref} --option N" if ref else None,
+            _answer_command(ref, payload.get("options")) if ref else None,
             _task_page(task, project),
             base_url,
         )
@@ -155,11 +257,26 @@ def _paused(
     return _with_page(
         "human_gate",
         f"Waiting for a decision{at}: {_name(task, project)}",
-        (_text(task.blocked_reason) if task else None) or "Awaiting human approval",
+        (safe_text(task.blocked_reason, ref=ref) if task else None) or "Awaiting human approval",
         f"foreman approve {ref} (or foreman deny {ref})" if ref else None,
         _task_page(task, project),
         base_url,
     )
+
+
+def _answer_command(ref: str, options: Any) -> str:
+    """The command that answers a question: an option where it has some, words where it has none.
+
+    ``foreman task answer`` takes ``--option`` (a number from 1), ``--text``,
+    or both; a question with no options is answered with ``--text`` alone. A
+    pause recorded before the options rode on the event names none, and
+    ``--text`` answers every question.
+    """
+
+    count = len(options) if isinstance(options, (list, tuple)) else 0
+    if count:
+        return f"foreman task answer {ref} --option <1-{count}>"
+    return f'foreman task answer {ref} --text "..."'
 
 
 def _sprint(
@@ -197,7 +314,8 @@ def _with_page(
 ) -> Notice:
     return Notice(
         moment=moment,
-        headline=headline,
+        # A title is a person's or an agent's words too.
+        headline=redacted(headline),
         reason=reason,
         command=command,
         page=page,
