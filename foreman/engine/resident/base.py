@@ -15,6 +15,8 @@ from ...domain.models import (
     EngineCommand,
     Task,
 )
+from ...domain.settings import places_in_force
+from ..limits import resolve_project_settings
 from ...history.logs import get_logger, log_event
 from ...notifications.delivery import NotificationDeliveryWorker
 from ...runner import process
@@ -686,7 +688,7 @@ class ResidentEngineBase:
         """Whether the project's pass runs several tasks at once (ADR-0051)."""
 
         project = self.store.get_project(self.project_id)
-        return project is not None and self.orchestrator.places_for(project) > 1
+        return project is not None and places_in_force(resolve_project_settings(project)) > 1
 
     def _isolate_place_failure(self, exc: TaskExecutionError) -> None:
         """Block a task whose place failed; the other places go on, so no backoff is waited."""
