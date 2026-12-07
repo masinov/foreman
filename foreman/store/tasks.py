@@ -134,6 +134,35 @@ class TaskStore(StoreBase):
             return True
         return False if self.get_task(task.id) is not None else None
 
+    def release_gate_wait(
+        self,
+        task_id: str,
+        *,
+        step: str,
+        blocked_reason: str | None,
+        step_visit_counts: dict[str, int],
+    ) -> bool:
+        """Hand a task that waits at a gate back to the engine, if it still waits there.
+
+        A compare-and-set on what was read: the task is still blocked, at
+        ``step``, for ``blocked_reason``. A task a person decided, cancelled
+        or deleted meanwhile, or that the engine moved, is left as it is, so
+        a change of the project's settings never writes over it. Returns
+        whether the task was let go.
+        """
+
+        def _write(connection: Any) -> int:
+            cursor = connection.execute(
+                "UPDATE tasks SET status = 'in_progress', blocked_reason = NULL, "
+                "step_visit_counts = %s "
+                "WHERE id = %s AND status = 'blocked' AND workflow_current_step = %s "
+                "AND blocked_reason IS NOT DISTINCT FROM %s",
+                (_json_dumps(step_visit_counts), task_id, step, blocked_reason),
+            )
+            return cursor.rowcount
+
+        return self._write_immediate(_write) > 0
+
     def frozen_record(self, task_id: str) -> str | None:
         """The stored text of a task's frozen record, as it is now (``None``: no such task)."""
 

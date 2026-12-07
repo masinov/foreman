@@ -32,7 +32,9 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - When a backend's usage window runs out, the resident engine no longer waits
   for the reset for the whole project. It goes on with the steps that need no
   model (tests, merge, done), starts no task, and a task at an agent step
-  waits there for the reset.
+  waits there for the reset. A To do task parked at such a step (one a person
+  unblocked at its merge, say) is taken too; before FOR-242 only tasks in
+  progress were.
 - `foreman engine retry <project>` lifts the wait once the account serves
   again (MANUAL §15, "Backend quota exhaustion").
 

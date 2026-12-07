@@ -161,10 +161,15 @@ class TaskSelector:
             for task in sprint_tasks
         ):
             return None
-        if needs_model is not None:
-            return None
         for task in sprint_tasks:
             if task.status != "todo" or task.id in held:
+                continue
+            if needs_model is not None and (
+                not task.workflow_current_step or needs_model(task)
+            ):
+                # While a usage window is spent no task is started, but one
+                # parked at a step that needs no model (a merge to make
+                # again, say) is taken as a task part-way is.
                 continue
             cancelled = self.cancelled_dependencies(task, tasks_by_id)
             if cancelled:
@@ -186,7 +191,7 @@ class TaskSelector:
             if self.leases.acquire(task, project) is None:
                 continue
             return task
-        if selection_mode == "autonomous":
+        if selection_mode == "autonomous" and needs_model is None:
             return self.pull_from_backlog(project, sprint)
         return None
 

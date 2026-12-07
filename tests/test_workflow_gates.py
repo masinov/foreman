@@ -443,6 +443,54 @@ class MergeGateFlowTests(unittest.TestCase):
             self.assertEqual((decision.decided_by, decision.decision), ("policy:merge_approval", "approve"))
             self.assertIsNotNone(decision.branch_sha)
 
+    def _change_while(self, store: ForemanStore, project, meanwhile) -> None:
+        """Set merge_approval to auto, with ``meanwhile`` run after the waits were read."""
+
+        from unittest import mock
+
+        import foreman.mutations.projects as projects
+
+        def read_then_changed(*args, **kwargs):
+            waits = gate_waits(*args, **kwargs)
+            meanwhile()
+            return waits
+
+        with mock.patch.object(projects, "gate_waits", read_then_changed):
+            Mutations(store, via="cli", actor="t", role="human").change_project(
+                store.get_project(project.id), settings={"merge_approval": "auto"}, host_level=True
+            )
+
+    def test_a_task_deleted_while_the_setting_changed_is_not_brought_back(self) -> None:
+        repo, db_path = self._workspace()
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, task, _ = self._paused_at_merge_gate(store, repo)
+
+            self._change_while(store, project, lambda: store.delete_task(task.id))
+
+            self.assertIsNone(store.get_task(task.id))
+
+    def test_a_task_that_moved_while_the_setting_changed_keeps_what_it_moved_to(self) -> None:
+        repo, db_path = self._workspace()
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, task, _ = self._paused_at_merge_gate(store, repo)
+
+            def decided() -> None:
+                moved = store.get_task(task.id)
+                moved.status = "in_progress"
+                moved.blocked_reason = None
+                moved.workflow_current_step = "merge"
+                store.save_task(moved)
+
+            self._change_while(store, project, decided)
+
+            now = store.get_task(task.id)
+            self.assertEqual((now.status, now.workflow_current_step), ("in_progress", "merge"))
+            self.assertFalse(
+                [e for e in store.list_events(task_id=task.id) if e.event_type == "human.gate_released"]
+            )
+
     def test_a_task_whose_own_override_says_human_keeps_waiting_after_the_change(self) -> None:
         repo, db_path = self._workspace()
         with ForemanStore(db_path) as store:
