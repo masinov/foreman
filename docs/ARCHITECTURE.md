@@ -667,7 +667,12 @@ with mode `now`.
   `new-<slug>.md` gets the next free number, references are rewritten, the
   index is regenerated, and two ADRs with one number refuse the merge
   (`engine.merge_blocked`, reason `duplicate_adr_numbers`); all of it lands in
-  the merge commit (ADR-0040),
+  the merge commit (ADR-0040). Before each use the tree is brought to the
+  default branch's head: a commit made to that branch from another checkout
+  moves the ref but not the tree's files, and when the index is exactly an
+  earlier commit of the branch, `follow_branch_in_checkout` moves the files on
+  (ADR-0031) instead of every merge blocking as `dirty_worktree`; anything
+  staged that was never committed is left for the preflight to report,
 - `remove(task)` / `remove_path(path)` — deletion, refusing anything outside
   the worktree root,
 - `list()` and `prune_project_worktrees(store, project)` — the operator
