@@ -52,3 +52,11 @@ is built, they are designed together: roadmap stage 5, the left bar.
   exception (owner, 2026-11-23).
 - **The order:** one design reference for the whole set comes first,
   then one view at a time, each from a mockup.
+- **Owner, 2026-12-07**, while discussing resources and several tasks at once:
+  "Should we plan on removing the crumb navigation and design the side panel
+  with all the features we discussed already?" Claude's answer the same day:
+  yes, as the next design work, before any of the views is built: resources,
+  machines and workers, and several running tasks all need a place that the
+  top bar and the breadcrumb do not give. Not yet decided what replaces the
+  breadcrumb's "where am I" on a page and on a phone.
+

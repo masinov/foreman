@@ -280,6 +280,77 @@ correct (open question 5); it goes into the design before it is built
 - **Machine load.** Three agent sessions, three test runs and three
   worktree builds at once. The operator's ceiling bounds it.
 
+## 9. Resources that tasks share (added 2026-12-07, after the owner's direction)
+
+The owner: "many tasks can be developed in parallel but may depend on a
+single resource for testing", and: "do not hyperfocus on our use case. May
+be training AI models using a Ray cluster or distributed independent workers
+or many other things." Sections 1 to 8 bound parallel work by places and by
+file overlap, and name three limits one at a time (one merge, a backend's
+steps, one step per worker). They say nothing of what a project has a fixed
+amount of. This section is the general rule; those three become cases of it.
+
+**What a resource is.** Anything outside the task's working copy that a step
+uses and that is not unlimited: a device or a screen an application is
+driven through, a licence, a test environment, a database, a fixed port, a
+GPU, a cluster's queue, an API with a rate limit, a model subscription's
+usage window, a deployment target. The roadmap's stage 4 already has
+"resources" as things recorded (where it lives, who made it, how to remove
+it, a reference to its secret). It is the same record: one registry, and each
+resource says **who decides its use**:
+
+| Who decides | Meaning | Examples |
+|---|---|---|
+| nobody | recorded only; any number of steps use it | a bucket, a service account |
+| Foreman | a number of holders at once (1 is exclusive); Foreman queues the steps that ask | a screen, a licence seat, a staging environment, the merge of a project, a backend's steps, a worker's one step |
+| a manager outside | Foreman does not count; it submits a request and follows it (`shared-compute-through-a-cluster-manager.md`) | a Ray, Slurm or Kubernetes cluster the company's people also use |
+
+**Where it lives** (the owner: "both"). A resource belongs to the server, to
+a project, or to a worker's machine. A worker's are declared when it is
+enrolled or changed (`foreman worker ... --resource name=1`), a project's and
+the server's in settings (the server's are host-level, ADR-0017). A
+project names the resources it may use; one that several projects name is
+shared between them, which holds today with one task at a time: two projects'
+engines on one server can already want the same machine or environment.
+
+**How a step asks.** Three ways, from coarse to fine:
+1. *Declared on the step.* A workflow step (or its role) lists what it needs,
+   and a task's label can add to it. The engine takes all of a step's
+   resources together, in one fixed order, before the step starts, and gives
+   them back when it ends, however it ends. Where a resource is a worker's,
+   taking it also picks the worker.
+2. *Held by the agent for one command.* `foreman resource hold <name> --
+   <command>`, with a time limit: for a step that needs the resource in
+   short bursts, so that it is free in between. First come, first served.
+3. *Submitted as a job* to a manager outside, with a request for what it
+   needs. Foreman records the job on the task (waiting, where, how long, log,
+   result) and enforces the task's limits on it. The step, or the task, waits
+   without holding a place when the wait is long (open question 9).
+
+**Rules that keep it sound.**
+- A hold is a lease in the table the engine lock and the task leases use: it
+  has a holder (task, run), a time limit and a heartbeat, and it is given
+  back when the holder's run ends or is lost. Nothing is held by a dead step.
+- A step takes all it declared or none, in a fixed order; a command's hold
+  inside a step may not ask for a resource the step would have to wait for
+  while holding another (refused, with the reason), so two tasks cannot wait
+  for each other.
+- A waiting task keeps its place, and reads why on the board and in `foreman
+  board`: "Waiting · Test", "the staging environment is in use by FOR-40".
+- The task choice prefers a task whose next step needs nothing that is taken.
+- Foreman records how long each step waited for each resource, so a person
+  sees which one bounds a project, and whether a second one would pay.
+- Where a thing can be made per task instead (a database per test run, a
+  port from the task's own range, a container), that comes first; a counted
+  resource is for what cannot be copied.
+
+**What becomes a case of it:** the merge lease of section 3 (a project's
+resource, one holder), `max_parallel_steps` of section 4 (a server's
+resource per backend), one step per worker of section 6 (a worker's resource;
+"slots" is its number), and a deployment target's approval (stage 4 and 8).
+The spent usage window stays its own thing: it is a time to wait for, not a
+number of holders.
+
 ## Open questions for the owner
 
 1. **Tasks with no plan**, and so no expected files: may they run together
@@ -300,6 +371,11 @@ correct (open question 5); it goes into the design before it is built
    `max_parallel_tasks = 3` per server (proposed), or another default for
    Foreman's own project once the work is built?
 7. **A worker with several slots:** wanted soon, or only several workers?
+8. **Resources (section 9):** one registry for what stage 4 records and what
+   steps wait for (proposed), or two separate things?
+9. **A step that waits long for a job outside** (a training run of hours):
+   does its task keep its place (simple; proposed at first) or give it back
+   and take one again when the job ends?
 
 ## The build order
 
@@ -380,6 +456,31 @@ These are the tasks to file, as they stand.
    *Criteria:* a test with a cap of 1 for Claude Code and two places: the
    second Claude Code step starts only when the first ends, while a built-in
    step of the other task runs.
+
+The resources of section 9, each safe on its own; R1 to R3 are useful with
+one task at a time, because projects on one server already share machines:
+
+- **R1. A registry of resources** (feature): a table and store, at the
+  server, a project or a worker; `foreman resource add|list|show|remove`,
+  `foreman worker ... --resource`; who decides its use, and its number.
+  *Criteria:* resources of the three places listed with their holders; a
+  worker's resource goes when the worker is removed.
+- **R2. A step declares what it needs and the engine holds it** (feature;
+  needs R1): the workflow step's `needs`, taken together before the step and
+  given back at its end, a crash included; a step that cannot take them
+  waits, and `foreman board` says for what and who holds it.
+  *Criteria:* two projects' engines and one resource of one holder: their
+  steps take turns; a killed holder's lease lapses and the other goes on.
+- **R3. An agent holds a resource for one command** (feature; needs R1):
+  `foreman resource hold`, with a time limit, queued first come first
+  served, refused when it could make two tasks wait for each other.
+- **R4. The merge, a backend's steps and a worker's step are resources**
+  (refactor; needs R2 and items 4 and 8, or replaces their mechanism).
+- **R5. Waits are recorded and shown** (feature; needs R2; the wording goes
+  into the design first): time waited per resource, on the task's Activity
+  and in a project's resources view.
+- **R6. A job submitted to a manager outside** (feature; its own ADR; the
+  roadmap's shared compute): later.
 
 Later, filed when wanted (open questions 4 and 7):
 - **A route for an update with no conflict** that skips review and the gate

@@ -96,6 +96,20 @@ usage window stops every backend's steps
    it). The wording goes into `docs/design/dashboard-v7/README.md` first
    (ADR-0020).
 
+9. **Resources that tasks share** (added 2026-12-07 after the owner's
+   direction; the proposal's section 9). A resource is recorded once, at
+   the server, a project or a worker, with who decides its use: nobody (it
+   is only recorded, the roadmap's stage 4), Foreman (a number of holders
+   at once), or a manager outside Foreman (a cluster's; Foreman submits and
+   follows a job). A workflow step declares what it needs, and the engine
+   takes all of it together before the step and gives it back at its end;
+   an agent can hold a resource for one command, with a time limit. A hold
+   is a lease with a holder and a heartbeat. A waiting task keeps its place
+   and shows what it waits for and who holds it; waits are recorded. The
+   merge lease (4), a backend's cap (6) and a worker's one step (7) are
+   resources of this kind. It applies with one task at a time too, between
+   the projects of one server.
+
 ## Open questions (the owner's)
 
 1. Whether a task with no plan may run beside others (proposed: yes).
@@ -107,6 +121,10 @@ usage window stops every backend's steps
 5. The board's wording.
 6. The defaults: 1 per project, 3 per server.
 7. Whether a worker with several slots is wanted soon.
+8. Whether what stage 4 records and what steps wait for is one registry
+   (proposed: yes).
+9. Whether a task that waits long for a job outside keeps its place
+   (proposed: yes, at first).
 
 ## Consequences
 
@@ -141,3 +159,5 @@ The tasks, with criteria, are in the proposal's last section:
 6. The engine runs up to `parallel_tasks` tasks at once.
 7. The board shows several running tasks and why a task waits.
 8. A cap on one backend's steps at once.
+
+The resources of decision 9 are tasks R1 to R6 of the same section.
