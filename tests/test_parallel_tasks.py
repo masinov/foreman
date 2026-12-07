@@ -749,3 +749,40 @@ def test_the_board_json_lists_the_running_tasks_and_the_places(
     assert board["places"] == {"parallel_tasks": 2, "max_parallel_tasks": 3, "in_force": 2}
     assert main(["board", "p", "--db", database]) == 0
     assert "Running (0): none" in capsys.readouterr().out
+
+
+def test_an_engine_error_in_the_pass_cuts_every_place_and_leaves_no_lease(
+    database: str, tmp_path: Path
+) -> None:
+    runner = _HeldRunner()
+    with ForemanStore(database) as seed:
+        seed.initialize()
+        _seed(seed, tmp_path, ["Task A", "Task B"])
+    store, engine = _engine(database, runner)
+    broken = threading.Event()
+    reading = engine._tasks_at_gate
+
+    def tasks_at_gate(project, workflow):
+        if broken.is_set():
+            raise RuntimeError("the engine's own error")
+        return reading(project, workflow)
+
+    engine._tasks_at_gate = tasks_at_gate  # type: ignore[method-assign]
+    thread, outcome = _in_background(engine.run_project, "p")
+    try:
+        runner.started("Task A")
+        runner.started("Task B")
+        broken.set()
+        thread.join(timeout=60)
+    finally:
+        runner.release("Task A")
+        runner.release("Task B")
+        thread.join(timeout=60)
+    assert isinstance(outcome.get("error"), RuntimeError), outcome
+    for task_id in ("tA", "tB"):
+        statuses = [run.status for run in _runs(store, task_id, "develop") if run.agent_backend == "claude_code"]
+        assert statuses == ["killed"], statuses
+        assert store.get_task(task_id).workflow_current_step == "develop"
+    assert store.list_leases(resource_type="task", status="active") == []
+    engine.close()
+    store.close()

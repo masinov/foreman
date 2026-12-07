@@ -221,6 +221,8 @@ class PlacesPass(OrchestratorBase):
             return engine_available(backend) if engine_available is not None else True
 
         last_fill: float | None = None
+        #: Why the pass ended, once no place runs and none can start.
+        final: tuple[str, str] | None = None
 
         def start(task: Task) -> None:
             place_orchestrator = self.open_place()
@@ -372,8 +374,8 @@ class PlacesPass(OrchestratorBase):
                 if not running:
                     if stopping:
                         break
-                    outcome = self._places_idle_outcome(project, workflow)
-                    if outcome is None:
+                    final = self._places_idle_outcome(project, workflow)
+                    if final is None:
                         # Autonomous mode started the next sprint: fill again.
                         last_fill = None
                         continue
@@ -381,11 +383,14 @@ class PlacesPass(OrchestratorBase):
                 with changed:
                     if not any(place.done for place in running.values()):
                         changed.wait(timeout=self.place_tick_seconds)
-        except (EngineShutdown, KeyboardInterrupt):
-            # A signal, or a lost lock, in the main thread: every place's step
-            # is cut, settled as killed, and its task stays resumable.
-            process.note_shutdown()
-            stop_every_place(lambda task_id: EngineShutdown("shutdown"))
+        except BaseException as exc:
+            # A signal or a lost lock in the main thread, or an error of the
+            # engine's own: every place's step is cut, settled as killed, and
+            # its task stays resumable. None is left running without the
+            # thread that settles it.
+            if isinstance(exc, (EngineShutdown, KeyboardInterrupt)):
+                process.note_shutdown()
+            stop_every_place(lambda task_id: EngineShutdown("the engine's pass stopped"))
             for place in list(running.values()):
                 if place.thread is not None:
                     place.thread.join(timeout=PLACE_JOIN_SECONDS)
@@ -407,7 +412,7 @@ class PlacesPass(OrchestratorBase):
                 detail=quota.detail,
                 backend=quota.backend,
             )
-        stop_reason, detail = self._places_idle_outcome(project, workflow) or ("idle", "")
+        stop_reason, detail = final or ("idle", "")
         if waited_backends and stop_reason == "waiting":
             detail = (
                 "The steps left need a backend whose usage window is spent "
