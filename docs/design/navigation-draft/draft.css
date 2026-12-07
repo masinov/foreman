@@ -1,0 +1,191 @@
+/* Navigation draft: the v7 tokens (docs/design/dashboard-v7/README.md, "Look"),
+   named once here so every drawing of the draft uses the same values.
+   A drawing, not the product's CSS: the product is built from its own tokens
+   and primitives (ADR-0020). */
+:root {
+  --ground: #0c0c0e;          /* Ground */
+  --bar: #101013;             /* Bar and inset surface */
+  --panel: #131317;           /* Panel (a group of things to act on) */
+  --selected: #1b1b20;        /* Selected */
+  --card: #1b1b20;            /* Item on a panel (a board card) */
+  --thumb: #2e2e35;           /* Scrollbar thumb */
+  --thumb-hover: #4a4a52;     /* Scrollbar thumb, on hover */
+  --text: #dedcd8;            /* Text */
+  --text-2: #a3a19c;          /* Secondary text */
+  --quiet: #85837e;           /* Quiet text */
+  --gold: #c9a55a;            /* Needs you, primary decision */
+  --gold-line: #6d5a2f;       /* Gold outline */
+  --green: #6fbf9d;           /* Passed, approved */
+  --red: #e08a8a;             /* Failed */
+  --blue: #7fb4d2;            /* Running */
+  --idle: #5f5d59;            /* Not running (the v7 drawings' idle dot) */
+  --line: #26262b;            /* Structural line */
+  --line-head: #2c2c33;       /* Table header line */
+  --line-tint: #202026;       /* Row line inside a tinted surface */
+  --line-row: #18181c;        /* Row line */
+  --control: #34343a;         /* Control border */
+  --input: #2c2c32;           /* Input border */
+  --sans: Inter, system-ui, sans-serif;
+  --serif: 'Source Serif 4', Georgia, serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  --bar-width: 252px;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--ground); }
+body { color: var(--text); font: 13px/1.45 var(--sans); }
+a { color: var(--text); text-decoration: none; }
+a:hover { color: var(--gold); }
+* { scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+.mono { font-family: var(--mono); font-size: 11.5px; }
+.quiet { color: var(--quiet); }
+.second { color: var(--text-2); }
+.gold { color: var(--gold); }
+.green { color: var(--green); }
+.red { color: var(--red); }
+.blue { color: var(--blue); }
+.hidden-label { position: absolute; left: -9999px; }
+
+/* Status: a 6px dot and a word, never a pill. */
+.dot { display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: var(--idle); vertical-align: 1px; }
+.dot.run { background: var(--blue); }
+.dot.need { background: var(--gold); }
+.dot.ok { background: var(--green); }
+.dot.fail { background: var(--red); }
+
+/* Controls: 26px high (24px inside rows), radius 3px, 12px text. */
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--control); border-radius: 3px; background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.btn.row { height: 24px; padding: 0 9px; }
+.btn.gold { border-color: var(--gold-line); color: var(--gold); }
+.btn.quietbtn { border: 0; color: var(--text-2); padding: 0 6px; }
+.btn.on { border: 0; background: var(--selected); }
+
+/* The frame: the bar (the tree) on the left, the page beside it. */
+.app { display: flex; min-height: 100vh; }
+.nav { position: sticky; top: 0; flex: 0 0 var(--bar-width); width: var(--bar-width); height: 100vh; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bar); }
+.nav-head { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--line); }
+.nav-head .word { font-family: var(--serif); font-size: 16px; font-weight: 600; }
+.nav-head .close { margin-left: auto; }
+.nav-scroll { flex: 1; overflow-y: auto; padding: 8px 8px 16px; display: flex; flex-direction: column; gap: 2px; }
+.nav-foot { display: flex; align-items: center; gap: 8px; padding: 8px; border-top: 1px solid var(--line); }
+.group-label { padding: 12px 8px 4px; font-size: 11px; color: var(--quiet); }
+.switcher { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; margin: 4px 0 2px; padding: 0 8px; border: 1px solid var(--control); border-radius: 3px; background: transparent; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.switcher .count { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--gold); font-weight: 400; }
+
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.node { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 8px 3px calc(8px + var(--depth, 0) * 16px); border-radius: 3px; color: var(--text-2); }
+.node:hover { background: var(--panel); color: var(--text); }
+.node[aria-current="page"] { background: var(--selected); color: var(--text); }
+.node .chev { flex: 0 0 10px; display: inline-flex; justify-content: center; }
+.node .chev svg { stroke: var(--quiet); }
+.node .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node .key { font-family: var(--mono); font-size: 11px; color: var(--quiet); }
+.node .count { font-family: var(--mono); font-size: 11px; color: var(--quiet); }
+.node .count.gold { color: var(--gold); }
+.node .dot { margin: 0; }
+.node.more { color: var(--quiet); font-size: 12px; }
+.node.open-q { color: var(--quiet); }
+.node.open-q .label::after { content: " · not decided"; font-size: 11px; }
+
+/* The page column: a thin strip (work, manager, and on a phone the menu), then the page. */
+.col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.strip { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px 8px; height: 40px; padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--bar); }
+.strip .phone-only { display: none; }
+.strip .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.work { display: flex; align-items: center; gap: 0; height: 24px; padding: 0 8px; border: 0; border-radius: 3px; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+.body { flex: 1; display: flex; align-items: stretch; min-height: 0; }
+.page { flex: 1; min-width: 0; width: 100%; max-width: 1200px; margin: 0 auto; padding: 18px 24px 48px; display: flex; flex-direction: column; gap: 20px; }
+
+/* The path: a small line above the title. */
+.path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; color: var(--quiet); }
+.path a { color: var(--text-2); }
+.path .here { color: var(--quiet); }
+.titlerow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 24px; }
+.titlerow .t { flex: 999 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+h1 { margin: 0; font-family: var(--serif); font-size: 21px; font-weight: 600; }
+h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.sub { color: var(--text-2); max-width: 80ch; margin: 0; }
+.subpath { font-family: var(--mono); font-size: 11.5px; color: var(--quiet); overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.facts { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 36px; }
+.facts > div { display: flex; gap: 10px; }
+.facts dt { font-size: 12px; color: var(--quiet); }
+.facts dd { margin: 0; }
+
+.tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; border-bottom: 1px solid var(--line); }
+.tabs a { display: flex; align-items: center; gap: 5px; height: 30px; border-bottom: 1px solid transparent; color: var(--text-2); }
+.tabs a[aria-selected="true"] { border-bottom-color: var(--gold); color: var(--text); }
+.tabs .tab-tools { margin-left: auto; display: flex; gap: 12px; align-items: center; font-size: 12px; }
+.viewswitch a { color: var(--text-2); font-size: 12px; }
+.viewswitch a[aria-current="true"] { color: var(--text); border-bottom: 1px solid var(--gold); }
+
+.panel { border-radius: 3px; background: var(--panel); }
+.scroll-x { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+thead tr { text-align: left; font-size: 11px; color: var(--quiet); border-bottom: 1px solid var(--line-head); }
+th { padding: 4px 12px; font-weight: 400; }
+td { padding: 8px 12px; vertical-align: top; }
+th:first-child, td:first-child { padding-left: 0; }
+th:last-child, td:last-child { padding-right: 0; }
+tbody tr + tr { border-top: 1px solid var(--line-row); }
+.panel tbody tr + tr { border-top-color: var(--line-tint); }
+.panel table td:first-child { padding-left: 0; }
+.num { text-align: right; }
+.nowrap { white-space: nowrap; }
+.section { display: flex; flex-direction: column; gap: 8px; }
+.section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.note { font-size: 12px; color: var(--quiet); }
+
+/* A board: each column a panel, a card one step lighter. */
+.board { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+.column { flex: 1 1 170px; min-width: 170px; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 3px; background: var(--panel); }
+.column h3 { margin: 0; display: flex; align-items: baseline; gap: 7px; padding: 0 2px 5px; border-bottom: 1px solid var(--line-tint); font-size: 12px; font-weight: 500; color: var(--text-2); }
+.column h3 .mono { font-size: 11px; color: var(--quiet); }
+.card { display: flex; flex-direction: column; gap: 5px; padding: 9px 10px; border-radius: 3px; background: var(--card); }
+.card .top { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.card .top .key { font-family: var(--mono); font-size: 11.5px; color: var(--quiet); margin-left: auto; }
+.card .why { font-size: 12px; color: var(--text-2); }
+.card .run-line { height: 1px; background: linear-gradient(90deg, var(--blue) 40%, transparent 40%); opacity: .7; }
+.none { padding: 4px 2px; font-size: 12px; color: var(--quiet); }
+
+/* The side bar on the right: the manager on a project's pages, the agents on a task's. */
+.side { flex: 0 1 380px; min-width: 0; max-width: 400px; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--ground); }
+.side-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 12px 16px 10px; border-bottom: 1px solid var(--line); }
+.side-body { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.side-foot { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.side textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--input); border-radius: 3px; background: var(--ground); color: var(--text); font: inherit; resize: none; }
+.who { font-size: 11px; color: var(--quiet); }
+.say { margin: 0; color: var(--text-2); }
+
+/* A draft's own note to the owner: what the drawing asks. Not part of the product. */
+.draft-note { margin: 0; padding: 8px 12px; border-left: 2px solid var(--gold-line); color: var(--quiet); font-size: 12px; }
+
+.scrim { display: none; }
+
+/* Phone width: the tree leaves the screen and opens as a drawer from the menu button. */
+@media (max-width: 760px) {
+  .nav { display: none; }
+  .strip { padding: 0 12px; }
+  .strip .phone-only { display: inline-flex; }
+  .strip .wide-only { display: none; }
+  .page { padding: 14px 16px 40px; gap: 16px; }
+  .side { display: none; }
+  .board { flex-direction: column; align-items: stretch; overflow-x: visible; }
+  .column { flex: 0 0 auto; min-width: 0; }
+  body.drawer-open { overflow: hidden; }
+  body.drawer-open .nav { display: flex; position: fixed; z-index: 20; left: 0; top: 0; bottom: 0; width: min(316px, 86vw); flex-basis: auto; height: 100vh; box-shadow: 0 0 40px rgba(0, 0, 0, .6); }
+  body.drawer-open .scrim { display: block; position: fixed; z-index: 10; inset: 0; background: rgba(0, 0, 0, .55); }
+  .node { min-height: 36px; }
+}
+
+.nav .phone-x { display: none; }
+@media (max-width: 760px) {
+  .nav .phone-x { display: inline-flex; }
+  .nav .wide-x { display: none; }
+}
+
+/* 02 and 05: the path line dropped on a wide screen only; a phone keeps it. */
+@media (min-width: 761px) {
+  .path.phone-path { display: none; }
+}

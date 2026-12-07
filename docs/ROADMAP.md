@@ -98,7 +98,9 @@ views are designed together as one system before any one is built (owner,
 design (v7), so a design reference comes first, then one screen at a time.
 A view of the code and one of the repository's history are open questions
 in that design. The June rule against a code browser no longer holds (owner,
-2026-11-23).
+2026-11-23). The design reference's draft, the tree and its mockups with the
+questions left for the owner, is `docs/design/navigation-draft/` (FOR-255,
+2026-12-07); nothing is built from it before the owner approves it.
 
 ### Stage 6 — central server and workers (`docs/directions/central-server-and-workers.md`)
 
