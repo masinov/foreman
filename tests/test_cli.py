@@ -1777,14 +1777,40 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertEqual(project.workflow_id, "development")
         self.assertEqual(project.default_branch, "main")
         self.assertEqual(project.settings["context_dir"], ".foreman")
-        self.assertEqual(
-            project.settings["test_command"],
-            "./venv/bin/python -m unittest discover -s tests",
-        )
+        # A repository with no language marker gets no test command and no
+        # Python rules (FOR-F1).
+        self.assertEqual(project.settings["test_command"], "")
+        self.assertNotIn("venv", (repo_path / "AGENTS.md").read_text(encoding="utf-8"))
         # A new project's merges wait for a person, and its workers run on a
         # model the dashboard offers.
         self.assertEqual(project.settings["merge_approval"], "human")
         self.assertEqual(project.settings["default_model"], "claude-sonnet-5-5")
+
+    def test_init_command_on_a_dotnet_repository_writes_no_python(self) -> None:
+        # FOR-F1: a .NET repository was given ./venv rules and a Python
+        # unittest command; it gets the .NET test command instead.
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        repo_path = Path(temp_dir.name) / "design-repo"
+        (repo_path / "docs").mkdir(parents=True)
+        (repo_path / "docs" / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        (repo_path / "Design.sln").write_text("", encoding="utf-8")
+        db_path = Path(temp_dir.name) / "foreman.db"
+
+        result = self.run_cli(
+            "init", str(repo_path), "--name", "Design", "--spec", "docs/spec.md", "--db", str(db_path)
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        agents = (repo_path / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertNotIn("venv", agents)
+        self.assertNotIn("python", agents.lower())
+        self.assertIn("- Run `dotnet test` before marking work complete", agents)
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project = store.find_project_by_repo_path(str(repo_path))
+        assert project is not None
+        self.assertEqual(project.settings["test_command"], "dotnet test")
 
     def test_init_command_accepts_secure_workflow_selection(self) -> None:
         temp_dir = tempfile.TemporaryDirectory()
