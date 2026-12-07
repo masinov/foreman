@@ -2510,10 +2510,14 @@ A step that ended for a reason that was not its work (its worker was lost
 after every retry, the backend failed after every retry, the tests could not
 be run on a worker), or a merge its trees refused (an `engine.merge_blocked`
 block: the task's worktree or the integration worktree has uncommitted changes,
-the task has no worktree to bring its branch up to date in, decision numbers
-clash), keeps its place: the block carries a `workflow.step_lost` event and
-Unblock runs that step again, not the workflow from its first step. A merge
-the completion guard refused (`engine.completion_guard`) still starts over.
+the integration worktree cannot be made, the task has no worktree to bring its
+branch up to date in, decision numbers clash), keeps its place: the block
+carries a `workflow.step_lost` event and Unblock runs that step again, not the
+workflow from its first step. A merge the completion guard refused
+(`engine.completion_guard`) still starts over, and so does one refused because
+the branch is gone or has nothing to merge (reasons `missing_source`,
+`missing_target`, `same_branch`, `no_delta`): running the merge again would
+block again.
 `foreman task unblock` prints the step the task resumes at.
 **A block by a limit is the engine's, wherever the task stands.** A task stopped
 by a project limit (the step's visits, the task's or the sprint's cost, the

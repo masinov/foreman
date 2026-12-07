@@ -107,6 +107,47 @@ class MergeBlockResumesTests(OrchestratorTestCase):
         self._run(store, project, {("developer", 1): self._develop, ("code_reviewer", 1): review})
         self._assert_resumes_at_merge(store, project, task, lambda: stray[0].unlink())
 
+    def test_a_merge_whose_integration_worktree_cannot_be_made_resumes_at_the_merge(self) -> None:
+        from foreman.repo.worktrees import WorktreeError
+
+        store, project, task = self._start()
+        refused = mock.patch.object(
+            WorktreeManager,
+            "ensure_integration",
+            side_effect=WorktreeError("The integration worktree holds an interrupted merge."),
+        )
+        refused.start()
+        self.addCleanup(mock.patch.stopall)
+        self._run(
+            store,
+            project,
+            {("developer", 1): self._develop, ("code_reviewer", 1): lambda **_: APPROVE},
+        )
+        self._assert_resumes_at_merge(store, project, task, refused.stop)
+
+    def test_a_merge_refused_because_there_is_nothing_to_merge_still_starts_over(self) -> None:
+        from foreman.repo.git import MergePreflightResult
+
+        store, project, task = self._start()
+        with mock.patch(
+            "foreman.engine.builtins.merge.merge_preflight",
+            return_value=MergePreflightResult(
+                success=False, detail="The branch has nothing to merge.", reason="no_delta"
+            ),
+        ):
+            self._run(
+                store,
+                project,
+                {("developer", 1): self._develop, ("code_reviewer", 1): lambda **_: APPROVE},
+            )
+        blocked = store.get_task(task.id)
+        kinds = [e.event_type for e in store.list_events(task_id=task.id)]
+        self.assertEqual(blocked.status, "blocked")
+        self.assertIn("engine.merge_blocked", kinds)
+        # Running the merge again would block again: unblocking starts the task over.
+        self.assertIsNone(blocked.workflow_current_step)
+        self.assertNotIn("workflow.step_lost", kinds)
+
     def test_a_merge_the_completion_guard_refused_still_starts_over(self) -> None:
         store, project, task = self._start()
         project.settings["completion_guard_enabled"] = True

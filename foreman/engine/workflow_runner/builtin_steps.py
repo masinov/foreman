@@ -206,11 +206,12 @@ class BuiltinSteps(WorkflowRunnerBase):
         """Tell the unfinished tasks that rest on a document this merge changed.
 
         The merge is done whatever happens here, so a failure is logged and
-        does not fail the step.
+        does not fail the step. A task whose work another task's merge carried
+        tells nobody: that merge told them when it landed.
         """
 
         merge = next((event for event in events if event.event_type == "engine.merge"), None)
-        if merge is None:
+        if merge is None or merge.payload.get("carried_by"):
             return
         try:
             note_document_changes(

@@ -24,6 +24,7 @@ Ownership rules:
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import re
 import shutil
@@ -49,6 +50,8 @@ from .git import (
     run_git,
     worktree_branch,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 #: Directory (relative to the repository root) holding per-task worktrees when
 #: the project does not override ``worktree_root``.
@@ -397,7 +400,12 @@ class WorktreeManager:
         self._ensure_at(path, branch, setup=False)
         head = head_sha(path, f"refs/heads/{branch}")
         if head is not None:
-            follow_branch_in_checkout(path, branch, head)
+            followed = follow_branch_in_checkout(path, branch, head)
+            if followed.state == "left":
+                # The merge's preflight reports the tree; this says why it was not moved.
+                _LOGGER.warning(
+                    "The integration worktree %s was left behind %s: %s", path, branch, followed.reason
+                )
         return path
 
     def _ensure_at(self, path: Path, branch: str, *, setup: bool = True) -> Path:
