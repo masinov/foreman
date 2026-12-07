@@ -29,3 +29,24 @@ close keeps its time, person and reason. The command names the person running
 it (the OS user), so run it as the person who merged.
 
 The dashboard's Mark done does not take a commit yet.
+
+## Work in the backlog built by hand
+
+An accepted task that never left the backlog, because a person built and
+merged its work by hand, is closed the same way, with the commit that carried
+the work onto the default branch (FOR-222):
+
+    foreman task done FOR-195 --merged 4f2a9c1 --reason "Built and merged by hand."
+
+Foreman checks that the commit is on the default branch and refuses
+otherwise. A task with a branch is checked as above: the commit must hold the
+head of its branch and be the one that brought it in. The close and the merge
+are recorded as for a sprint task, named for the person running the command,
+with the commit; the close's event also says the task was closed from the
+backlog. The task stays in the backlog, done, and no longer shows in
+`foreman backlog list`.
+
+Without `--merged` a backlog task is refused: Foreman never ran it, so only
+the commit says its work is done. Plan it into a sprint, or decline it if it
+is not wanted. Filed work that was never accepted is refused too: accept it
+first.

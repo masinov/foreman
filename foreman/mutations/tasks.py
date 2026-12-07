@@ -621,20 +621,34 @@ class TaskMutations(MutationBase):
         branch's head, the merge and the person's approval are recorded as
         the task's (``merges``), in the same transaction as the close. A task
         already marked done by hand gets only its merge recorded.
+
+        An accepted task still in the backlog (work a person built and
+        merged by hand, never planned) is closed only with ``merged``: the
+        commit must be on the default branch, and must hold the task
+        branch's head when the task has a branch. It stays in the backlog,
+        done.
         """
 
         if merged is not None and task.status == "done":
             self.record_merge_of_done_task(task, merged, reason)
             return self.store.get_task(task.id) or task
+        in_backlog = self._in_backlog(task)
+        if in_backlog and task.status == "triage":
+            raise MutationError(
+                f"Task {task.id} is filed and not accepted. Accept it first, or decline it."
+            )
         if task.status not in ("todo", "in_progress", "blocked"):
             raise MutationError(
                 f"Task {task.id} is {task.status}; only a queued, unfinished or "
                 "blocked task can be marked done."
             )
-        if self._in_backlog(task):
+        if in_backlog and merged is None:
+            # Work in the backlog was never run by Foreman: only the commit
+            # that carried it onto the default branch says it was done.
             raise MutationError(
-                f"Task {task.id} is in the backlog. Plan it into a sprint first, "
-                "or decline it."
+                f"Task {task.id} is in the backlog. Name the commit that carried its work "
+                "onto the default branch (foreman task done --merged <commit>) to close it, "
+                "plan it into a sprint, or decline it."
             )
         self._refuse_if_running(task, "mark done")
         hand_merge = None
@@ -667,6 +681,7 @@ class TaskMutations(MutationBase):
                 from_step=from_step,
                 reason=reason,
                 merged=hand_merge[1].sha if hand_merge is not None else None,
+                **({"from_backlog": True} if in_backlog else {}),
                 **unchecked,
             )
         if merge_event is not None:
