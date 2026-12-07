@@ -100,7 +100,7 @@ a place").
 
 ```
 Workspace                                  (group)
-  Needs you and projects     node   workspace home: needs you across projects, projects, milestones
+  Projects     node   workspace home: needs you across projects, projects, milestones
   Machines and workers       node   tabs: Workers | Resources of the server and workers | Activity
   Roles and workflows        node   the shared roles and workflows
   People                     node   who is in the workspace, their roles
@@ -142,7 +142,7 @@ People, and Machines and workers.
 | People | workspace; project | workspace: People (node); project: Settings, tab People | the tree |
 | The manager | project, sprint | the side bar on the right; on a task, the agents' | 01, 04 |
 | Settings | workspace; project | Settings (node) in each group | the tree |
-| Projects | workspace | Needs you and projects (node); one project at a time through the switcher | the tree |
+| Projects | workspace | Projects (node); one project at a time through the switcher | the tree |
 | Shared roles and workflows | workspace | Roles and workflows (node) | the tree |
 | Machines and the workers on them | workspace | Machines and workers (node) | 07 |
 | The sprint's workflow: its checks and releases | sprint | the sprint's Checks and releases tab | 08 |
