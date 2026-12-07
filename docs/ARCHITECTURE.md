@@ -495,8 +495,14 @@ The current runtime supports:
   refuses `run_scope = "sandbox"` on Codex unless the role sets
   `accept_open_reads`.
 - Not covered: the developer step (unsandboxed, a separate task).
-- The `code_reviewer` prompt tells it to run the project's test command, or the
-  tests that cover the change, where it doubts the evidence; for changes under
+- The `code_reviewer` runs on the project's default model and must run the
+  tests that cover the change, or the project's test command when it cannot
+  tell which, and list each under its verdict's `tests` with the result
+  (`completion.output.approve_needs_tests`, checked in `engine/verdict.py`;
+  `docs/adr/new-code-reviewer-runs-the-tests.md`). A verdict a guard refuses
+  is retried once by `AgentSteps._corrective_retry` with the guard's reason in
+  the prompt (`output_contract.with_retry_instruction`, `refusal`); a second
+  refusal blocks. Its prompt also says, for changes under
   `frontend/` to build, serve and screenshot with Playwright at 1440 px and
   390 px and compare the screenshots with `docs/design/dashboard-v7/`; and to
   cite what it ran in its verdict.

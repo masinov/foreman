@@ -933,7 +933,7 @@ A role is a declarative TOML file describing one agent identity. Shipped roles:
 |---|---|---|---|
 | `developer` | project default | persistent | Implement the change on the task branch. |
 | `planner` | project default | ephemeral | Write a task's criteria and checks before the developer starts (in `development_planned`; see [Planning a task first](#planning-a-task-first)). |
-| `code_reviewer` | `claude-sonnet-5-5` | ephemeral | Agentic review with repo tools. |
+| `code_reviewer` | project default | ephemeral | Agentic review in a sandbox: reads the change and runs its tests (see [What a code review does](#what-a-code-review-does)). |
 | `security_reviewer` | `claude-sonnet-5-5` | ephemeral | Security-focused review (in `development_secure`). |
 | `triage_reviewer` | `claude-haiku-5-5` | ephemeral | Cheap payload-only triage; can `ESCALATE`. |
 | `frontier_reviewer` | `claude-opus-5-5` | ephemeral | Tool-less frontier adjudication of a curated diff. |
@@ -973,6 +973,7 @@ CLAUDE_CONFIG_DIR = "env:EXAMPLE_CONFIG_DIR?~/.foreman/claude-example"
 extract_decision = true            # decision role: parse APPROVE/DENY/STEER/ESCALATE
 approve_needs_reading = true       # an approval of a cut diff with no file opened is sent back once, then stops the task
 approve_needs = "checked"          # a reviewer's approval needs: "checked" (default), "ran" or "stated"
+approve_needs_tests = true         # an approval lists the test commands the review ran (its verdict's `tests`)
 
 [prompt]
 template = """..."""                # supports {task_title}, {acceptance_criteria},
@@ -1029,6 +1030,51 @@ and no rule per task type. The task page shows each criterion's basis in the
 review step's details, the commands as code, and marks the ones Foreman saw
 run.
 
+### What a code review does
+
+The shipped `code_reviewer` builds and runs what it reviews (FOR-221,
+`docs/adr/new-code-reviewer-runs-the-tests.md`):
+
+1. It runs in its sandbox, a throwaway clone of the branch head (see
+   [The review sandbox](#the-review-sandbox)), on the project's
+   `default_model`, with up to 30 minutes and 15 USD (the role's
+   `timeout_minutes` and `max_cost_usd`; a project's own limits win).
+2. It reads the change: the diff in its prompt, and the changed files in full
+   when the diff was cut.
+3. It runs the tests that cover the change: the test files the change adds or
+   changes and the tests of the modules it changes, or the project's
+   `test_command` exactly as written when it cannot tell which. The test
+   step's result in the completion evidence does not replace this.
+4. It checks each acceptance criterion and returns its verdict: each
+   criterion's status and basis, the findings with their severities, and
+   `tests`, each test command it ran with its result:
+
+   | Field | Type | What it says |
+   |---|---|---|
+   | `tests[].command` | text | The command, exactly as it ran it. |
+   | `tests[].result` | text | Passed or failed, and how many; or what stopped it from running. |
+
+Foreman checks the verdict before it is taken. With `approve_needs_tests =
+true` (the shipped `code_reviewer`), an APPROVE that lists no test command
+is refused ("the reviewer returned APPROVE without running the tests that
+cover the change"); for any decision, a command listed under `tests` that the
+review did not run is refused, as a command under `ran` is. A role that
+cannot run a command, or whose verdict has no `tests` field of `command` and
+`result`, cannot set it: the role is refused when it loads. A project's own
+copy of the role written before this, without the setting, approves as
+before.
+
+**A refused review is done again once.** When a guard refuses a review (its
+verdict disagrees with its decision for any of the reasons above, or it
+approved a cut diff without opening a file), the review step runs again once,
+with the guard's reason word for word in its prompt and leave to do the work
+the reason asks (run the command it cited, run the tests, read the files).
+The task page's step shows "The review was refused ... Asked to review
+again", with the reason below it (the `refusal` of the
+`engine.output_contract_retry` event). Refused a second time, the task blocks
+for a person, with the second reason. A malformed answer (no record, no
+decision line) is still asked for once again without more work.
+
 `extract_decision = true` marks a role as a **decision role**: it receives the
 completion-evidence block and the curated `{completion_diff}` payload, and its
 output is parsed into a canonical reviewer decision.
@@ -1045,7 +1091,9 @@ state exactly one verdict there: `APPROVE`, `DENY: <reason>`,
 `STEER: <action>`, or `ESCALATE: <why>`, optionally prefixed with
 `Decision:` or `Verdict:`. Two different verdicts in one message, or a verdict
 the role does not declare, are errors; the engine replays the step once with
-a correction that lists the role's own options. A developer that ends
+a correction that lists the role's own options. A verdict a review guard
+refused is replayed once with the guard's reason (see
+[What a code review does](#what-a-code-review-does)). A developer that ends
 without the marker is asked once the same way. The replay resumes the
 agent's session, so it is sent the correction alone, not the task again;
 only when there is no session to resume is the first prompt sent with the
