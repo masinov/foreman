@@ -32,6 +32,7 @@ from foreman.domain.models import (
     Sprint,
     Task,
 )
+from foreman.notifications.notice import TEXT_LIMIT
 from foreman.notifications.policy import (
     ATTENTION,
     HUMAN_GATE,
@@ -981,7 +982,7 @@ class EachMomentTellsAPersonTests(_EngineWorkspace, unittest.TestCase):
             notice["text"],
             "A question waits for an answer: FOR-1 Implement\n"
             "Reason: Which store holds the counters?\n"
-            "Answer: foreman task answer FOR-1 --option N, or "
+            "Answer: foreman task answer FOR-1 --option <1-2>, or "
             "https://foreman.example.test/dashboard/tasks/t1",
         )
 
@@ -1223,6 +1224,128 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(payload["event"]["payload"]["trigger"], "task_blocked")
         # Must survive the JSON round trip a webhook body is.
         self.assertEqual(json.loads(json.dumps(payload))["kind"], ATTENTION)
+
+
+class NoticeTextIsSafeTests(unittest.TestCase):
+    """FOR-235: no free text reaches a notice as it was written."""
+
+    def _task(self, **fields: object) -> Task:
+        return Task(
+            id="t1",
+            sprint_id="s1",
+            project_id="p1",
+            title=fields.pop("title", "Ship it"),
+            status="blocked",
+            branch_name="feat/t1",
+            task_key="FOR-7",
+            **fields,
+        )
+
+    def _blocked(self, reason: str | None, **fields: object) -> dict:
+        payload = {"trigger": "task_blocked"}
+        if reason is not None:
+            payload["reason"] = reason
+        return build_payload(
+            kind=ATTENTION,
+            event=_event("engine.attention_needed", payload),
+            project=_project(),
+            task=self._task(**fields),
+        )
+
+    def _question(self, **fields: object) -> dict:
+        return build_payload(
+            kind=HUMAN_GATE,
+            event=_event(
+                "workflow.paused", {"step": "develop", "reason": "question", **fields}
+            ),
+            project=_project(),
+            task=self._task(),
+        )
+
+    _SECRETS = (
+        "hunter2pw",
+        "ghp_0123456789abcdefghijABCDEFGHIJ012345",
+        "s3cr3t-value",
+        "tok-9f8e7d6c5b4a",
+        "Zm9yZW1hbjpzZWNyZXQ9",
+        "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1",
+    )
+    _LEAKY = (
+        "psycopg.OperationalError: connection to "
+        "postgresql://foreman:hunter2pw@db.example.test:5432/foreman failed\n"
+        "pushing with ghp_0123456789abcdefghijABCDEFGHIJ012345 was refused\n"
+        "API_TOKEN=tok-9f8e7d6c5b4a password: 's3cr3t-value'\n"
+        "Authorization: Bearer Zm9yZW1hbjpzZWNyZXQ9\n"
+        "key aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1 "
+        "at commit 0123456789abcdef0123456789abcdef01234567"
+    )
+
+    def test_a_reason_with_a_database_password_and_a_token_shows_neither(self) -> None:
+        body = self._blocked(self._LEAKY)
+        sent = json.dumps(body)
+        for secret in self._SECRETS:
+            self.assertNotIn(secret, sent, secret)
+        # What says where and what is kept.
+        self.assertIn("db.example.test", body["reason"])
+        self.assertIn("psycopg.OperationalError", body["text"])
+        self.assertIn("0123456789abcdef0123456789abcdef01234567", body["reason"])
+
+    def test_the_task_row_reason_a_question_and_a_title_are_hidden_too(self) -> None:
+        address = "postgresql://foreman:hunter2pw@db.example.test/foreman"
+        from_row = self._blocked(None, blocked_reason=f"could not open {address}")
+        self.assertNotIn("hunter2pw", json.dumps(from_row))
+        self.assertIn("could not open", from_row["reason"])
+
+        asked = self._question(
+            question=f"May I use {address}?", options=[f"Yes, {address}", "No"]
+        )
+        self.assertNotIn("hunter2pw", json.dumps(asked))
+
+        titled = self._blocked("x", title="Rotate https://bot:hunter2pw@git.example.test/r.git")
+        self.assertNotIn("hunter2pw", json.dumps(titled))
+        self.assertIn("git.example.test", titled["summary"])
+
+    def test_a_very_long_reason_is_cut_and_says_where_the_whole_is(self) -> None:
+        trace = "\n".join(f"  File app/module_{n}.py, line {n}, in call_{n}" for n in range(400))
+        body = self._blocked("Traceback (most recent call last):\n" + trace)
+
+        reason = body["reason"]
+        self.assertLess(len(reason), TEXT_LIMIT + 80)
+        self.assertTrue(reason.startswith("Traceback (most recent call last):\n"))
+        self.assertTrue(
+            reason.endswith("… (cut; the whole text: foreman task show FOR-7)"), reason[-80:]
+        )
+        # Cut at the end of a line, not through one.
+        kept = reason[: reason.index("…")]
+        self.assertRegex(kept.splitlines()[-1], r"in call_\d+$")
+        self.assertIn(f"Reason: {reason}", body["text"])
+        # The event that rides along is no longer than the notice.
+        self.assertEqual(body["event"]["payload"]["reason"], reason)
+        self.assertLess(len(json.dumps(body)), 2500)
+
+    def test_one_long_line_is_cut_at_a_word(self) -> None:
+        body = self._blocked("word " * 500)
+        kept = body["reason"][: body["reason"].index("…")]
+        self.assertLessEqual(len(kept), TEXT_LIMIT)
+        self.assertTrue(kept.endswith("word"))
+
+    def test_a_short_reason_is_kept_as_it_is(self) -> None:
+        body = self._blocked("Missing completion marker `TASK_COMPLETE`.")
+        self.assertEqual(body["reason"], "Missing completion marker `TASK_COMPLETE`.")
+
+    def test_a_question_with_options_is_answered_by_number(self) -> None:
+        body = self._question(question="Which store?", options=["The database", "A file", "Both"])
+        self.assertEqual(body["answer"]["command"], "foreman task answer FOR-7 --option <1-3>")
+        self.assertIn("Answer: foreman task answer FOR-7 --option <1-3>, or ", body["text"])
+
+    def test_a_question_with_no_options_is_answered_in_words(self) -> None:
+        for fields in (
+            {"question": "What is the customer's name?", "options": []},
+            {"question": "What is the customer's name?"},
+        ):
+            body = self._question(**fields)
+            self.assertEqual(body["answer"]["command"], 'foreman task answer FOR-7 --text "..."')
+            self.assertNotIn("--option", body["text"])
 
 
 if __name__ == "__main__":  # pragma: no cover

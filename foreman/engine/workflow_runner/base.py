@@ -218,6 +218,9 @@ class WorkflowRunnerBase:
                 "reason": "question",
                 # The question itself, so a notice can say it (FOR-230).
                 "question": question.get("question"),
+                # Its options, so the notice says how it is answered: by
+                # number where there are some, in words where there are none.
+                "options": list(question.get("options") or []),
                 "notify": self.records.notification_policy(project, task),
             },
         )
