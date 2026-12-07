@@ -238,7 +238,8 @@ terminal or journal (`journalctl --user -u foreman-worker.service`).
 - **The dashboard says "no worker", with Restart.** That is the project's
   engine (`foreman serve`), not a remote worker: it is not running. Check it
   with `systemctl --user status foreman-engine@shop.service` and its journal.
-  After ten starts in ten minutes systemd gives up; a database whose schema is
+  While its starts fail (the database is down, say) systemd tries again every
+  minute, without limit; a database whose schema is
   not this Foreman's stops it for good (`./venv/bin/foreman db migrate`).
 - **The task's activity says it is waiting for a worker** (after 15 seconds).
   No running worker can take the step:
