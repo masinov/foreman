@@ -11,9 +11,11 @@ registry of them.
 **What works today, and what does not.** Resources are recorded, listed with
 their number and who holds them, and removed (FOR-248). A workflow step
 declares what it needs, and the engine holds it for the step (FOR-249,
-below). Not yet: an agent holding one for a single command (R3), the merge,
-a backend's steps and a worker's one step as resources (R4), the waits on
-the dashboard (R5), and a job submitted to a manager outside (R6).
+below), and a project's merges are taken one at a time as its built-in
+`merge` resource (FOR-251, below). Not yet: an agent holding one for a single
+command (R3), a backend's steps and a worker's one step as resources (R4),
+the waits on the dashboard (R5), and a job submitted to a manager outside
+(R6).
 
 ## What a resource says
 
@@ -157,6 +159,36 @@ foreman config alpha --set label_needs='{"ui": {"test": ["screen"]}}'
   longer used by the project, after its workflow was loaded blocks the task
   with the reason (`engine.resource_refused`); name it again or change the
   needs, then unblock the task.
+
+## A project's merge
+
+Every project has one resource of its own that nobody adds: `merge`, which
+Foreman counts, with one holder (ADR-0051 decision 4). It is made with the
+project (a project made before FOR-251 got it from schema version 62) and is
+kept as long as the project: it cannot be removed, and no resource at the
+server, a project or a worker can be added with that name.
+
+- **The merge step holds it.** A `_builtin:merge` step needs the project's
+  merge whatever its workflow says, so the engine takes it as it takes a
+  step's other resources: before the step, and given back when it ends. It
+  is held from the merge's preflight to its landed commit, so two merges of
+  one project never use the integration worktree at once.
+- **The next merge waits, in turn.** A task whose merge cannot take it waits
+  at its merge step, keeping its place, and the merges that wait take it in
+  the order they reached the merge step. `foreman board` says
+  `waits_for_resources=merge (held by FOR-40)`.
+- **Brought up to date.** The merge that goes second finds its branch behind
+  the default branch: it is brought up to date and goes back through its
+  tests (and review and the gate, as the workflow says) before it merges
+  (ADR-0026, unchanged).
+- **Checked before git lands.** The merge step checks, when it starts and
+  again just before git lands the merge, that no other task holds the
+  project's merge. One whose hold lapsed meanwhile (its engine stalled past
+  the lease's five minutes) walks away as a lost lease and resumes at its
+  merge, in turn.
+- **Seen.** `foreman resource list` shows it at the project with its holder,
+  the task by its key and the engine that runs it:
+  `- merge | project alpha | Foreman counts it: 1 holder at once, held by 1: FOR-40 (engine …)`.
 
 ## Where it is kept
 
