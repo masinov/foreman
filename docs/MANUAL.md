@@ -795,7 +795,7 @@ foreman db migrate-to-postgres --container   # move an install from before, with
 foreman db version                    # current schema version
 foreman db migrate                    # apply pending migrations
 foreman dashboard                     # start the web dashboard
-foreman service install [PROJECT...] [--start | --print]   # the dashboard and an engine per project as systemd user units (Linux; 6.2)
+foreman service install [PROJECT...] [--start | --restart | --print]   # the dashboard and an engine per project as systemd user units (Linux; 6.2)
 ```
 
 ### 6.1 `foreman serve`: the resident engine
@@ -888,7 +888,10 @@ and the template `foreman-engine@.service`, one instance per project
 prints the `systemctl --user` steps that enable and start them and keep them
 running without a login (`daemon-reload`, `enable --now`, `loginctl
 enable-linger`); `--start` runs them instead, `--print` shows the units and
-writes nothing. systemd is Linux's: elsewhere the command says so and does
+writes nothing. Run again, it never restarts a running unit by itself (that
+would end an engine's running step): it names the running units that still run
+a changed file's old text and the `systemctl --user restart` for each, and
+`--restart` restarts exactly those. systemd is Linux's: elsewhere the command says so and does
 nothing. The full guide: `docs/guide/running-the-server-as-services.md`.
 
 ```bash
@@ -900,13 +903,15 @@ journalctl --user -u foreman-engine@foreman.service -f
 
 Both units log to the journal, read the server's environment file
 `~/.config/foreman/server.env` (`KEY=VALUE` lines, written empty and `0600`
-when missing; `--env-file` names another), and are given your `PATH` as it
-is when you run the command, so the agent programs (`claude`, `codex`) are
-found as in your shell: run it again after one moves. Both start again after
-any exit, a crash or a SIGKILL included, thirty seconds later; after ten
-starts in ten minutes systemd gives up, and the dashboard says "no worker"
-with Restart. A fault that does not pass ends there: `journalctl` shows the
-message. A database whose schema is not this Foreman's (older: run `foreman
+when missing; `--env-file` names another), and are given a fixed `PATH`: the
+program's own directory, `~/.local/bin` and the system's, not your shell's.
+An agent program (`claude`, `codex`) elsewhere needs a `PATH=` line in
+`server.env`; the command says so when it sees one. Both start again after
+any exit, a crash or a SIGKILL included, sixty seconds later, with no limit:
+a database that is down for an hour leaves no unit failed, and each is back
+within a minute of it. Meanwhile the dashboard says "no worker" with Restart,
+`systemctl --user status` shows `activating (auto-restart)` and `journalctl`
+the message. A database whose schema is not this Foreman's (older: run `foreman
 db migrate`; newer: upgrade Foreman) is not retried at all: `foreman serve`
 and `foreman dashboard` exit with status 78 and the units name it in
 `RestartPreventExitStatus=78`, so systemd leaves them stopped. The engine

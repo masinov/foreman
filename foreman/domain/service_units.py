@@ -8,7 +8,13 @@ Two units, both **user** units (``~/.config/systemd/user``), Linux only:
 
 Both read the server's environment file, ``~/.config/foreman/server.env``
 (``KEY=VALUE`` lines; optional), log to the journal, start at boot (with
-lingering) and start again after a crash.
+lingering) and start again after a crash, for as long as it takes: there is
+no start limit, so a database that is down for an hour leaves no unit failed.
+
+The text depends on what the person asked for (the program, the working
+directory, the dashboard's bind, the environment file) and on nothing else of
+their shell: not its ``PATH``, not its current directory. Writing it again
+from another shell gives the same file.
 
 Stopping an engine unit ends its running step as ``foreman engine shutdown``
 does: ``KillMode=mixed`` sends SIGTERM to ``foreman serve`` alone, which ends
@@ -44,12 +50,26 @@ MARKER = "# Written by `foreman service install`; run it again to rewrite this f
 #: database's schema (``foreman.cli.common.EXIT_SCHEMA_REFUSED``). Restarting
 #: cannot fix it, so systemd does not.
 SCHEMA_REFUSED_STATUS = 78
-#: Seconds between starts. A worker killed hard holds the project's engine
-#: lease for up to two minutes; the starts before it expires fail.
-RESTART_SECONDS = 30
-#: Starts allowed in ``START_LIMIT_SECONDS`` before systemd gives up.
-START_LIMIT_BURST = 10
-START_LIMIT_SECONDS = 600
+#: Seconds between starts. There is no start limit (``StartLimitIntervalSec=0``):
+#: a user unit cannot be ordered after the system's database, and an engine
+#: killed hard holds the project's lease for up to two minutes, so starts fail
+#: for as long as the outage lasts and must go on. One start a minute does not
+#: spin when the fault never passes. Fixed, not ``RestartSteps=``: that needs
+#: systemd 254, an older one warns about it, and its delay grows with every
+#: restart since the unit was started by hand, a clean `engine shutdown` too.
+RESTART_SECONDS = 60
+#: The units' ``PATH`` after the program's own directory. ``%h`` is the home
+#: of the user whose manager runs the unit: ``claude`` is usually in
+#: ``~/.local/bin``, which a user unit's own ``PATH`` lacks.
+PATH_TAIL = (
+    "%h/.local/bin",
+    "/usr/local/sbin",
+    "/usr/local/bin",
+    "/usr/sbin",
+    "/usr/bin",
+    "/sbin",
+    "/bin",
+)
 
 # A systemd instance name, unescaped: what ``%i`` gives back as written. A
 # project id outside it would need ``systemd-escape`` and read differently in
@@ -69,9 +89,6 @@ class ServiceSetup:
     program: Path
     #: The services' working directory.
     working_dir: Path
-    #: The ``PATH`` of the person installing: a user unit's own lacks
-    #: ``~/.local/bin``, where ``claude`` usually is.
-    path: str
     #: The server's environment file.
     env_file: Path
     #: ``foreman dashboard --host`` / ``--port``; ``None`` keeps the dashboard's default.
@@ -167,6 +184,12 @@ def engine_unit_text(setup: ServiceSetup) -> str:
     )
 
 
+def path_directories(program: Path, home: Path) -> list[str]:
+    """The directories of the units' ``PATH``, in order, for the user whose home is ``home``."""
+
+    return [str(program.parent), *(entry.replace("%h", str(home)) for entry in PATH_TAIL)]
+
+
 def unit_texts(setup: ServiceSetup) -> dict[str, str]:
     """Each unit's file name and text."""
 
@@ -174,24 +197,44 @@ def unit_texts(setup: ServiceSetup) -> dict[str, str]:
 
 
 def systemctl_steps(
-    project_ids: Sequence[str], *, user: str, restart: bool = False, dashboard: bool = True
+    project_ids: Sequence[str], *, user: str, restart: Sequence[str] = (), dashboard: bool = True
 ) -> list[list[str]]:
     """The commands that enable and start the units, in order.
 
-    ``restart``: a unit file that was there before changed, so a running
-    service is started again to read it (``try-restart`` leaves a stopped
-    one stopped). Lingering starts the user's services at boot, before the
-    person logs in, and keeps them after they log out.
+    ``enable --now`` starts a unit that is not running and leaves a running
+    one as it is. ``restart``: the running units to start again so they read a
+    changed file, only ever the ones the person asked to restart (it ends an
+    engine's running step); ``try-restart`` leaves one that stopped meanwhile
+    stopped. Lingering starts the user's services at boot, before the person
+    logs in, and keeps them after they log out.
     """
 
     units = ([DASHBOARD_UNIT] if dashboard else []) + [engine_unit(p) for p in project_ids]
     steps = [["systemctl", "--user", "daemon-reload"]]
     if units:
         steps.append(["systemctl", "--user", "enable", "--now", *units])
-        if restart:
-            steps.append(["systemctl", "--user", "try-restart", *units])
+    if restart:
+        steps.append(["systemctl", "--user", "try-restart", *restart])
     steps.append(["loginctl", "enable-linger", user])
     return steps
+
+
+def running_units_query() -> list[str]:
+    """The command that lists the running units among the dashboard and every engine."""
+
+    return [
+        "systemctl", "--user", "list-units", "--plain", "--no-legend", "--state=active",
+        DASHBOARD_UNIT, ENGINE_TEMPLATE.replace("@", "@*"),
+    ]  # fmt: skip
+
+
+def units_of(file_name: str, running: Sequence[str]) -> list[str]:
+    """The units among ``running`` that were started from the unit file ``file_name``."""
+
+    if file_name == ENGINE_TEMPLATE:
+        prefix = ENGINE_TEMPLATE.partition("@")[0] + "@"
+        return [unit for unit in running if unit.startswith(prefix) and unit.endswith(".service")]
+    return [unit for unit in running if unit == file_name]
 
 
 def command_line(argv: Sequence[str]) -> str:
@@ -220,15 +263,17 @@ def _unit(
         f"{MARKER}\n"
         "[Unit]\n"
         f"Description={description}\n"
-        f"StartLimitIntervalSec={START_LIMIT_SECONDS}\n"
-        f"StartLimitBurst={START_LIMIT_BURST}\n"
+        "# No start limit: a start that fails (the database is down, another engine\n"
+        "# holds the project's lock) is tried again for as long as it takes.\n"
+        "StartLimitIntervalSec=0\n"
         "\n"
         "[Service]\n"
         "Type=simple\n"
         f"WorkingDirectory={_specifiers(str(setup.working_dir))}\n"
-        "# The PATH of the person who installed the unit: a user unit's own PATH\n"
-        "# lacks ~/.local/bin, where `claude` usually is.\n"
-        f"Environment={_quoted('PATH=' + setup.path)}\n"
+        "# The program's own directory, ~/.local/bin (%h: where `claude` usually is;\n"
+        "# a user unit's own PATH lacks it) and the system's. A PATH= line in the\n"
+        "# environment file below replaces it.\n"
+        f"Environment={_path_setting(setup.program)}\n"
         "# The server's environment (KEY=VALUE lines). '-': it may be missing.\n"
         f"EnvironmentFile=-{_specifiers(str(setup.env_file))}\n"
         f"ExecStart={exec_line}\n"
@@ -261,6 +306,13 @@ def _quoted(text: str) -> str:
 
     escaped = _specifiers(text).replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
+
+
+def _path_setting(program: Path) -> str:
+    """``"PATH=…"``: the program's directory escaped, ``PATH_TAIL``'s ``%h`` left for systemd."""
+
+    own = _quoted(str(program.parent))[1:-1]
+    return '"PATH=' + ":".join([own, *PATH_TAIL]) + '"'
 
 
 def _exec_word(word: str) -> str:
