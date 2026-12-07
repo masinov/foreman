@@ -67,3 +67,7 @@ is built, they are designed together: roadmap stage 5, the left bar.
   nested elements instead of flat view selector." So the breadcrumb stays:
   the left bar is a tree that opens, and the breadcrumb is the path of the
   page in that tree.
+- **Owner, 2026-12-07**, correcting the line above: "The decision of keeping
+  the breadcrumb is purely speculative. It may not be a good idea. I am open
+  to your own suggestion." Whether the breadcrumb stays is open, to be
+  settled in the design reference.
