@@ -17,6 +17,7 @@ from ..domain.resources import (
     RESOURCE_LEASE_TYPE,
     RESOURCE_WAIT_LAPSE_SECONDS,
     Resource,
+    merge_resource_id,
     ResourceTake,
     ResourceWait,
 )
@@ -262,6 +263,21 @@ class ResourceStore(StoreBase):
             lease = _row_to_lease(row)
             found.setdefault(lease.resource_id, []).append(lease)
         return found
+
+    def merge_held_by_another(self, project_id: str, task_id: str) -> Lease | None:
+        """A live hold of the project's merge by another task than ``task_id``, or None.
+
+        The merge step asks this before it lands (ADR-0051 decision 4): a
+        step whose own hold lapsed while another took the merge does not land.
+        """
+
+        row = self._connection.execute(
+            "SELECT * FROM leases WHERE resource_type = %s AND resource_id = %s "
+            "AND status = 'active' AND expires_at >= clock_timestamp() "
+            "AND task_id IS DISTINCT FROM %s ORDER BY acquired_at LIMIT 1",
+            (RESOURCE_LEASE_TYPE, merge_resource_id(project_id), task_id),
+        ).fetchone()
+        return _row_to_lease(row) if row else None
 
     # A step's hold of its resources (ADR-0051 decision 9) --------------------
 

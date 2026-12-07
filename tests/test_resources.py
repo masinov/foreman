@@ -95,7 +95,9 @@ def test_resources_at_the_three_places_are_added_listed_and_removed(
     assert main(["resource", "list", "--db", database, "--json"]) == 0
     listing = json.loads(capsys.readouterr().out)
     by_name = {item["name"]: item for item in listing["resources"]}
-    assert set(by_name) == {"staging", "cluster", "bucket", "screen"}
+    # And the project's merge, which every project has (ADR-0051 decision 4).
+    assert set(by_name) == {"staging", "cluster", "bucket", "screen", "merge"}
+    assert by_name["merge"]["built_in"] is True and by_name["merge"]["holders"] == 1
     assert by_name["staging"]["holders"] == 2
     assert by_name["staging"]["held_by"] == []
     assert by_name["staging"]["secret_ref"] == "env:STAGING_TOKEN"
@@ -104,7 +106,7 @@ def test_resources_at_the_three_places_are_added_listed_and_removed(
 
     assert main(["resource", "list", "--project", project.id, "--db", database, "--json"]) == 0
     of_project = json.loads(capsys.readouterr().out)
-    assert [item["name"] for item in of_project["resources"]] == ["bucket"]
+    assert [item["name"] for item in of_project["resources"]] == ["bucket", "merge"]
     assert [item["name"] for item in of_project["uses"]] == ["staging"]
     assert "used_by_projects" not in of_project["uses"][0]
 
@@ -123,7 +125,12 @@ def test_resources_at_the_three_places_are_added_listed_and_removed(
     ):
         assert main(["resource", "remove", *removal, "--db", database]) == 0, removal
     assert main(["resource", "list", "--db", database]) == 0
-    assert "Resources: none." in capsys.readouterr().out
+    # What is left is the project's merge, which it keeps.
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "Resources",
+        f"- merge | project {project.id} | Foreman counts it: 1 holder at once, held by none | "
+        "The project's merge: one merge at a time (built in)"
+    ]
     assert main(["resource", "show", "staging", "--db", database]) == 1
     assert "There is no resource named staging at the server." in capsys.readouterr().err
 

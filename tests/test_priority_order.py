@@ -110,7 +110,16 @@ class TheMigrationKeepsEverySprintsOrderTests(unittest.TestCase):
         self.store._connection.executescript(_LEDGER_DDL)
         self.store.migrate([m for m in POSTGRES_MIGRATIONS if m[0] < 59])
         self.assertEqual(self.store.schema_version(), 58)
-        _project(self.store, temp.name, "directed")
+        # Written as a project was at schema 58: ``save_project`` writes the
+        # project's merge resource too, whose table came later (schema 60).
+        with self.store._connection:
+            self.store._connection.execute(
+                "INSERT INTO projects (id, name, repo_path, methodology, workflow_id, "
+                "default_branch, autonomy_level, settings_json, created_at, updated_at) "
+                "VALUES ('proj', 'Order', %s, 'development', 'development', 'main', "
+                "'supervised', %s, %s, %s)",
+                (temp.name, '{"task_selection_mode": "directed"}', NOW, NOW),
+            )
 
     def _priorities(self, sprint_id: str) -> dict[str, int]:
         return {t.id.removeprefix(f"{sprint_id}-"): t.priority for t in self.store.list_tasks(sprint_id=sprint_id)}

@@ -12,6 +12,9 @@ the project's engine starts on it, when it is saved, when the project
 changes its workflow or its labels' needs, and when a resource it names is
 removed from the project's use. A name the project may not use refuses it,
 saying which step and what to do.
+
+The merge step needs the project's merge whatever its workflow says: every
+project has that resource (ADR-0051 decision 4), so it is never refused.
 """
 
 from __future__ import annotations
@@ -20,7 +23,14 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from ..domain.models import Project, Task
-from ..domain.resources import DECIDED_BY_FOREMAN, PLACE_PROJECT, PLACE_WORKER, Resource
+from ..domain.resources import (
+    DECIDED_BY_FOREMAN,
+    MERGE_RESOURCE,
+    MERGE_ROLE,
+    PLACE_PROJECT,
+    PLACE_WORKER,
+    Resource,
+)
 from ..domain.settings import ProjectSettings
 from ..store import ForemanStore
 from .workflows import WorkflowDefinition, WorkflowStep
@@ -101,7 +111,12 @@ def step_needs(step: WorkflowStep, labels: Iterable[str], settings: ProjectSetti
 def task_step_needs(
     step: WorkflowStep, task: Task, settings: ProjectSettings
 ) -> tuple[str, ...]:
-    return step_needs(step, task.labels or [], settings)
+    """What a task's step needs: the step's own, its labels', and a merge step's merge."""
+
+    names = step_needs(step, task.labels or [], settings)
+    if step.role == MERGE_ROLE and MERGE_RESOURCE not in names:
+        names = (MERGE_RESOURCE, *names)
+    return names
 
 
 def _where(project: Project) -> str:

@@ -10,16 +10,17 @@ from __future__ import annotations
 from typing import Any
 
 from ..domain.models import Lease
-from ..domain.resources import PLACE_SERVER, Resource
+from ..domain.resources import PLACE_SERVER, Resource, is_merge_resource
 from ..store import ForemanStore
 from .errors import NotFoundError
 
 
-def _holder_payload(lease: Lease) -> dict[str, Any]:
+def _holder_payload(lease: Lease, task_keys: dict[str, str] | None = None) -> dict[str, Any]:
     return {
         "holder_id": lease.holder_id,
         "project_id": lease.project_id,
         "task_id": lease.task_id,
+        "task_key": (task_keys or {}).get(lease.task_id or "") if lease.task_id else None,
         "run_id": lease.run_id,
         "acquired_at": lease.acquired_at,
         "expires_at": lease.expires_at,
@@ -33,6 +34,7 @@ def resource_payload(
     holders: list[Lease] | None = None,
     worker_names: dict[str, str] | None = None,
     used_by: list[str] | None = None,
+    task_keys: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """One resource: where it lives, who decides its use, its number and its holders."""
 
@@ -51,7 +53,9 @@ def resource_payload(
         "secret_ref": resource.secret_ref or None,
         "created_by": resource.created_by,
         "created_at": resource.created_at,
-        "held_by": [_holder_payload(lease) for lease in holders or []],
+        "held_by": [_holder_payload(lease, task_keys) for lease in holders or []],
+        #: A project's merge (ADR-0051 decision 4): made with the project, never removed.
+        "built_in": is_merge_resource(resource),
     }
     if resource.place == PLACE_SERVER:
         payload["used_by_projects"] = list(used_by or [])
@@ -71,6 +75,12 @@ def _payloads(
     ids = [resource.id for resource in resources]
     holders = store.resource_holders(ids)
     used_by = store.projects_naming([r.id for r in resources if r.place == PLACE_SERVER])
+    task_keys: dict[str, str] = {}
+    for lease in (lease for held in holders.values() for lease in held):
+        if lease.task_id and lease.task_id not in task_keys:
+            task = store.get_task(lease.task_id)
+            if task is not None:
+                task_keys[lease.task_id] = task.task_key or task.id
     worker_names: dict[str, str] = {}
     if any(resource.worker_id for resource in resources):
         worker_names = {worker.id: worker.name for worker in store.list_workers()}
@@ -80,6 +90,7 @@ def _payloads(
             holders=holders.get(resource.id, []),
             worker_names=worker_names,
             used_by=used_by.get(resource.id, []),
+            task_keys=task_keys,
         )
         for resource in resources
     ]
@@ -101,6 +112,7 @@ def _another_projects(holder: dict[str, Any]) -> dict[str, Any]:
         "holder_id": None,
         "project_id": None,
         "task_id": None,
+        "task_key": None,
         "run_id": None,
         "another_project": True,
     }

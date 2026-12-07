@@ -309,9 +309,12 @@ def test_two_projects_steps_take_one_server_resource_in_turn_in_the_order_they_a
         [item] = waited[0].payload["waited"]
         assert item["name"] == "staging" and item["seconds"] > 0
         assert resource_waits(store, project_id=store.get_task(task_id).project_id) == {}
+    # (Each project's merge step holds its own project's merge, too.)
+    staging = store_a.find_resource("staging").id
     order = [
         lease.task_id
         for lease in store_a.list_leases(resource_type=RESOURCE_LEASE_TYPE)
+        if lease.resource_id == staging
     ]
     assert order == ["tA", "tB", "tC"]
     for engine, opened in ((engine_a, store_a), (engine_b, store_b), (engine_c, store_c)):

@@ -24,6 +24,7 @@ from uuid import uuid4
 from ..domain.people import Person, instant_text
 from ..domain.resources import (
     DECIDED_BY_FOREMAN,
+    MERGE_RESOURCE,
     PLACE_PROJECT,
     PLACE_SERVER,
     PLACE_WORKER,
@@ -31,6 +32,7 @@ from ..domain.resources import (
     ResourceError,
     clean_holders,
     clean_resource_name,
+    is_merge_resource,
     new_resource_fields,
 )
 from ..domain.workers import Worker
@@ -110,8 +112,16 @@ def _name(name: str) -> str:
 
 
 def _refuse_a_clash(store: ForemanStore, name: str, place: Place) -> None:
-    """A server's resource's name means it alone: no project or worker has one so named."""
+    """A server's resource's name means it alone: no project or worker has one so named.
 
+    ``merge`` is every project's built-in resource: no one adds another.
+    """
+
+    if name == MERGE_RESOURCE:
+        raise MutationError(
+            f"{MERGE_RESOURCE} is the name of every project's own built-in resource, its merge "
+            "(one merge at a time): Foreman makes it with the project. Choose another name."
+        )
     others = store.resources_named(name)
     if place.place == PLACE_SERVER:
         elsewhere = [item for item in others if item.place != PLACE_SERVER]
@@ -215,6 +225,11 @@ def remove_resource(
             )
         raise MutationError(f"{place.words.capitalize()} has no resource named {cleaned}.")
     _require(store, person, place, host_level=host_level, to="remove a resource there")
+    if is_merge_resource(resource):
+        raise MutationError(
+            f"{cleaned} is project {resource.project_id}'s built-in resource, its merge (one "
+            "merge at a time): it is kept as long as the project."
+        )
     held = store.resource_holders([resource.id]).get(resource.id, [])
     if held:
         raise MutationError(

@@ -946,6 +946,17 @@ number of holders, a manager outside).
   (`worker_held_by_task`). Leases of `resource_type = 'resource'` carry
   `task_id` and `run_id`, and are the one kind with more than one active
   lease a resource (the unique index excludes them).
+- **A project's merge (FOR-251, ADR-0051 decision 4).** Every project has
+  one resource of its own that nobody adds, `merge`, of one holder, with a
+  fixed id (`merge_resource_id`): `save_project` makes it with the project
+  and migration 62 gave one to every project before. `task_step_needs` adds
+  it to the needs of a `_builtin:merge` step, so the step resources above
+  hold it from the merge's preflight to its landed commit and a second merge
+  waits at its step in the order it asked. `MergeStep._merge` checks, when
+  it starts and just before git lands, that no other task holds it
+  (`merge_held_by_another`); a hold that lapsed meanwhile is a lost lease.
+  `foreman/mutations/resources.py` refuses a resource elsewhere named
+  `merge`, and the project's removal.
 
 ### Workers (ADR-0047 section 4)
 

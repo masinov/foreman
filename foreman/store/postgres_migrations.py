@@ -858,4 +858,20 @@ CREATE INDEX idx_resource_waits_open ON resource_waits (asked_at, id) WHERE ende
 CREATE INDEX idx_resource_waits_project ON resource_waits (project_id, task_id);
 """,
     ),
+    (
+        62,
+        "every project has its merge as a resource of its own, of one holder: merges of one "
+        "project are taken one at a time (ADR-0051 decision 4)",
+        """
+INSERT INTO resources (
+    id, name, place, project_id, worker_id, decided_by, holders, manager,
+    description, location, secret_ref, created_by, created_at
+)
+SELECT 'resource-merge-' || p.id, 'merge', 'project', p.id, NULL, 'foreman', 1, '',
+       'The project''s merge: one merge at a time (built in)', '', '', 'foreman',
+       clock_timestamp()
+FROM projects p
+ON CONFLICT DO NOTHING;
+""",
+    ),
 ]
