@@ -1,57 +1,343 @@
-"""The systemd user units that ship with Foreman (ADR-0043, supervisor)."""
+"""The systemd user units `foreman service install` writes (ADR-0043, supervisor).
+
+Nothing here installs a unit: every file goes to a temporary directory and
+``systemctl`` is never run, only a recorder in its place.
+"""
 
 from __future__ import annotations
 
+import argparse
 import configparser
-import unittest
+import shutil
+import subprocess
 from pathlib import Path
 
-UNITS = Path(__file__).resolve().parent.parent / "deploy" / "systemd"
+import pytest
+
+from foreman.cli.common import EXIT_SCHEMA_REFUSED
+from foreman.cli.parser import build_parser
+from foreman.cli.service import handle_service_install
+from foreman.domain import service_units as su
+from foreman.domain.models import Project
+from foreman.engine.lock import DEFAULT_LEASE_DURATION_SECONDS
+from foreman.store import ForemanStore
 
 
-def _read(name: str) -> configparser.ConfigParser:
+def _setup(tmp_path: Path, **overrides) -> su.ServiceSetup:
+    values = dict(
+        program=Path("/opt/foreman/venv/bin/foreman"),
+        working_dir=Path("/srv/foreman"),
+        path="/home/ana/.local/bin:/usr/bin",
+        env_file=Path("/home/ana/.config/foreman/server.env"),
+    )
+    values.update(overrides)
+    return su.ServiceSetup(**values)
+
+
+def _parse(text: str) -> configparser.ConfigParser:
     parser = configparser.ConfigParser(strict=False, interpolation=None)
     parser.optionxform = str  # type: ignore[assignment,method-assign]
-    parser.read(UNITS / name, encoding="utf-8")
+    parser.read_string("\n".join(line for line in text.splitlines() if not line.startswith("#")))
     return parser
 
 
-class SystemdUnitTests(unittest.TestCase):
-    def test_worker_unit_starts_at_boot_and_restarts_after_any_exit(self) -> None:
-        unit = _read("foreman-worker@.service")
-        self.assertEqual(unit["Service"]["Restart"], "always")
-        self.assertEqual(unit["Install"]["WantedBy"], "default.target")
-        self.assertTrue(unit["Service"]["ExecStart"].endswith(" serve %i"))
-
-    def test_dashboard_unit_starts_at_boot_and_restarts_after_a_crash(self) -> None:
-        unit = _read("foreman-dashboard.service")
-        self.assertIn(unit["Service"]["Restart"], {"always", "on-failure"})
-        self.assertEqual(unit["Install"]["WantedBy"], "default.target")
-        self.assertTrue(unit["Service"]["ExecStart"].endswith(" dashboard"))
-
-    def test_units_are_given_the_installers_path(self) -> None:
-        # A user unit's own PATH lacks ~/.local/bin, where `claude` usually is.
-        for name in ("foreman-worker@.service", "foreman-dashboard.service"):
-            self.assertEqual(_read(name)["Service"]["Environment"], '"PATH=@PATH@"', name)
-
-    def test_restarts_outlast_the_lease_of_a_worker_killed_hard(self) -> None:
-        from foreman.engine.lock import DEFAULT_LEASE_DURATION_SECONDS
-
-        unit = _read("foreman-worker@.service")
-        spacing = float(unit["Service"]["RestartSec"])
-        starts = int(unit["Unit"]["StartLimitBurst"])
-        window = float(unit["Unit"]["StartLimitIntervalSec"])
-        # The starts left before systemd gives up reach past the dead lease.
-        self.assertGreater(spacing * (starts - 1), DEFAULT_LEASE_DURATION_SECONDS)
-        self.assertLessEqual(spacing * (starts - 1), window)
-
-    def test_a_refused_schema_is_not_restarted(self) -> None:
-        from foreman.cli.common import EXIT_SCHEMA_REFUSED
-
-        for name in ("foreman-worker@.service", "foreman-dashboard.service"):
-            codes = _read(name)["Service"]["RestartPreventExitStatus"].split()
-            self.assertIn(str(EXIT_SCHEMA_REFUSED), codes, name)
+# ── unit content ──────────────────────────────────────────────────────────
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_the_engine_template_serves_its_instance_and_restarts_after_any_exit(tmp_path):
+    unit = _parse(su.engine_unit_text(_setup(tmp_path)))
+    service = unit["Service"]
+    assert service["ExecStart"] == "/opt/foreman/venv/bin/foreman serve %i"
+    assert service["Restart"] == "always"
+    assert service["WorkingDirectory"] == "/srv/foreman"
+    assert unit["Install"]["WantedBy"] == "default.target"
+    assert "%i" in unit["Unit"]["Description"]
+
+
+def test_the_dashboard_unit_runs_the_dashboard_with_its_bind(tmp_path):
+    plain = _parse(su.dashboard_unit_text(_setup(tmp_path)))["Service"]
+    assert plain["ExecStart"] == "/opt/foreman/venv/bin/foreman dashboard"
+    assert plain["Restart"] in {"always", "on-failure"}
+    bound = _parse(su.dashboard_unit_text(_setup(tmp_path, host="0.0.0.0", port=8080)))["Service"]
+    assert bound["ExecStart"] == "/opt/foreman/venv/bin/foreman dashboard --host 0.0.0.0 --port 8080"
+
+
+def test_both_units_log_to_the_journal_and_read_the_server_environment_file(tmp_path):
+    for name, text in su.unit_texts(_setup(tmp_path)).items():
+        service = _parse(text)["Service"]
+        assert service["StandardOutput"] == "journal", name
+        assert service["StandardError"] == "journal", name
+        # '-': a missing file is not an error.
+        assert service["EnvironmentFile"] == "-/home/ana/.config/foreman/server.env", name
+        assert service["Environment"] == '"PATH=/home/ana/.local/bin:/usr/bin"', name
+        assert text.startswith(su.MARKER + "\n"), name
+
+
+def test_stopping_an_engine_signals_the_engine_alone_so_it_settles_its_step(tmp_path):
+    # `foreman serve` on SIGTERM ends its agents, settles the run as killed and
+    # exits 0, as `foreman engine shutdown` does. systemd must not signal the
+    # agents at the same moment (control-group) nor kill the engine first.
+    service = _parse(su.engine_unit_text(_setup(tmp_path)))["Service"]
+    assert service["KillMode"] == "mixed"
+    assert service["KillSignal"] == "SIGTERM"
+    assert float(service["TimeoutStopSec"]) >= 30
+
+
+def test_restarts_outlast_the_lease_of_an_engine_killed_hard(tmp_path):
+    unit = _parse(su.engine_unit_text(_setup(tmp_path)))
+    spacing = float(unit["Service"]["RestartSec"])
+    starts = int(unit["Unit"]["StartLimitBurst"])
+    window = float(unit["Unit"]["StartLimitIntervalSec"])
+    assert spacing * (starts - 1) > DEFAULT_LEASE_DURATION_SECONDS
+    assert spacing * (starts - 1) <= window
+
+
+def test_a_refused_schema_is_not_restarted(tmp_path):
+    assert su.SCHEMA_REFUSED_STATUS == EXIT_SCHEMA_REFUSED
+    for name, text in su.unit_texts(_setup(tmp_path)).items():
+        codes = _parse(text)["Service"]["RestartPreventExitStatus"].split()
+        assert str(EXIT_SCHEMA_REFUSED) in codes, name
+
+
+def test_what_systemd_would_expand_is_escaped(tmp_path):
+    setup = _setup(
+        tmp_path,
+        program=Path("/home/ana/my tools/100%/foreman"),
+        working_dir=Path("/srv/50%"),
+        path='/a%b:/c"d:/e$f',
+        env_file=Path("/home/ana/%h.env"),
+    )
+    service = _parse(su.engine_unit_text(setup))["Service"]
+    assert service["ExecStart"] == '"/home/ana/my tools/100%%/foreman" serve %i'
+    assert service["WorkingDirectory"] == "/srv/50%%"
+    assert service["Environment"] == '"PATH=/a%%b:/c\\"d:/e$f"'
+    assert service["EnvironmentFile"] == "-/home/ana/%%h.env"
+    dollar = _parse(su.dashboard_unit_text(_setup(tmp_path, program=Path("/x/$HOME/foreman"))))
+    assert dollar["Service"]["ExecStart"] == '"/x/$$HOME/foreman" dashboard'
+
+
+def test_a_line_break_cannot_reach_a_unit(tmp_path):
+    with pytest.raises(su.ServiceUnitError):
+        su.engine_unit_text(_setup(tmp_path, working_dir=Path("/srv/a\nExecStartPre=/bin/evil")))
+
+
+@pytest.mark.skipif(shutil.which("systemd-analyze") is None, reason="systemd-analyze is not here")
+def test_systemd_reads_the_units_without_a_complaint(tmp_path):
+    program = tmp_path / "bin" / "foreman"
+    program.parent.mkdir()
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    setup = _setup(tmp_path, program=program, working_dir=tmp_path, env_file=tmp_path / "server.env")
+    units = tmp_path / "units"
+    units.mkdir()
+    (units / su.DASHBOARD_UNIT).write_text(su.dashboard_unit_text(setup))
+    (units / "foreman-engine@demo.service").write_text(su.engine_unit_text(setup))
+    done = subprocess.run(
+        ["systemd-analyze", "--user", "verify", "./foreman-dashboard.service", "./foreman-engine@demo.service"],
+        cwd=units,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0 and "Failed to connect" in done.stderr:
+        pytest.skip("no user manager to verify against")
+    assert done.returncode == 0, done.stderr
+    assert "foreman-" not in done.stderr, done.stderr
+
+
+# ── paths and project names ─────────────────────────────────────────────
+
+
+def test_units_go_to_the_user_unit_directory_and_the_environment_beside_the_database_config():
+    environ = {"XDG_CONFIG_HOME": "/home/ana/conf"}
+    assert su.unit_directory(environ) == Path("/home/ana/conf/systemd/user")
+    assert su.env_file_path(environ) == Path("/home/ana/conf/foreman/server.env")
+    home = Path.home()
+    assert su.unit_directory({}) == home / ".config" / "systemd" / "user"
+    assert su.env_file_path({}) == home / ".config" / "foreman" / "server.env"
+
+
+@pytest.mark.parametrize("project", ["foreman", "assay-project", "proj_2", "a.b", "x:y"])
+def test_a_project_names_its_engine_instance_as_written(project):
+    assert su.engine_unit(project) == f"foreman-engine@{project}.service"
+
+
+@pytest.mark.parametrize("project", ["", "-x", ".x", "a b", "a/b", "a\\b", "über", "a@b", "a\nb"])
+def test_a_project_id_systemd_would_read_differently_is_refused(project):
+    with pytest.raises(su.ServiceUnitError):
+        su.engine_unit(project)
+
+
+def test_the_steps_enable_start_and_linger():
+    steps = su.systemctl_steps(["foreman", "assay"], user="ana")
+    assert steps == [
+        ["systemctl", "--user", "daemon-reload"],
+        [
+            "systemctl", "--user", "enable", "--now",
+            "foreman-dashboard.service", "foreman-engine@foreman.service", "foreman-engine@assay.service",
+        ],
+        ["loginctl", "enable-linger", "ana"],
+    ]
+    again = su.systemctl_steps(["foreman"], user="ana", restart=True)
+    assert ["systemctl", "--user", "try-restart", "foreman-dashboard.service", "foreman-engine@foreman.service"] in again
+
+
+# ── the command ────────────────────────────────────────────────────────
+
+
+class _Recorder:
+    def __init__(self, code: int = 0) -> None:
+        self.calls: list[list[str]] = []
+        self.code = code
+
+    def __call__(self, argv):
+        self.calls.append(list(argv))
+        return self.code
+
+
+def _args(tmp_path: Path, *extra: str) -> argparse.Namespace:
+    program = tmp_path / "venv" / "bin" / "foreman"
+    if not program.exists():
+        program.parent.mkdir(parents=True)
+        program.write_text("#!/bin/sh\n")
+    return build_parser().parse_args(
+        [
+            "service", "install",
+            "--unit-dir", str(tmp_path / "units"),
+            "--env-file", str(tmp_path / "conf" / "server.env"),
+            "--program", str(program),
+            "--working-dir", str(tmp_path),
+            *extra,
+        ]
+    )
+
+
+def test_install_writes_the_units_and_the_environment_file_and_prints_the_steps(tmp_path, capsys):
+    run = _Recorder()
+    assert handle_service_install(_args(tmp_path), platform="linux", run=run) == 0
+    units = tmp_path / "units"
+    assert sorted(p.name for p in units.iterdir()) == [su.DASHBOARD_UNIT, su.ENGINE_TEMPLATE]
+    engine = (units / su.ENGINE_TEMPLATE).read_text()
+    assert f"ExecStart={tmp_path}/venv/bin/foreman serve %i" in engine
+    env = tmp_path / "conf" / "server.env"
+    assert env.stat().st_mode & 0o777 == 0o600
+    assert run.calls == []  # printed, not run
+    out = capsys.readouterr().out
+    assert "systemctl --user daemon-reload" in out
+    assert "systemctl --user enable --now foreman-dashboard.service" in out
+    assert "loginctl enable-linger" in out
+
+
+def test_install_keeps_an_environment_file_that_is_there(tmp_path):
+    env = tmp_path / "conf" / "server.env"
+    env.parent.mkdir()
+    env.write_text("FOREMAN_DATABASE_URL=postgresql://x\n")
+    assert handle_service_install(_args(tmp_path), platform="linux", run=_Recorder()) == 0
+    assert env.read_text() == "FOREMAN_DATABASE_URL=postgresql://x\n"
+
+
+def test_start_runs_the_steps_in_order_and_stops_at_a_failure(tmp_path, capsys):
+    run = _Recorder()
+    assert handle_service_install(_args(tmp_path, "--start"), platform="linux", run=run) == 0
+    assert [call[:3] for call in run.calls] == [
+        ["systemctl", "--user", "daemon-reload"],
+        ["systemctl", "--user", "enable"],
+        ["loginctl", "enable-linger", run.calls[-1][2]],
+    ]
+    failing = _Recorder(code=1)
+    assert handle_service_install(_args(tmp_path, "--start"), platform="linux", run=failing) == 1
+    assert len(failing.calls) == 1
+
+
+def test_print_writes_nothing(tmp_path, capsys):
+    run = _Recorder()
+    assert handle_service_install(_args(tmp_path, "--print"), platform="linux", run=run) == 0
+    assert not (tmp_path / "units").exists()
+    assert not (tmp_path / "conf").exists()
+    assert run.calls == []
+    out = capsys.readouterr().out
+    assert "serve %i" in out and "Nothing was written" in out
+
+
+def test_elsewhere_than_linux_it_says_so_and_writes_nothing(tmp_path, capsys):
+    assert handle_service_install(_args(tmp_path), platform="win32", run=_Recorder()) == 1
+    assert "only Linux" in capsys.readouterr().err
+    assert not (tmp_path / "units").exists()
+
+
+def test_a_unit_file_foreman_did_not_write_is_left_unless_forced(tmp_path, capsys):
+    units = tmp_path / "units"
+    units.mkdir()
+    (units / su.DASHBOARD_UNIT).write_text("[Service]\nExecStart=/bin/true\n")
+    assert handle_service_install(_args(tmp_path), platform="linux", run=_Recorder()) == 1
+    assert (units / su.DASHBOARD_UNIT).read_text() == "[Service]\nExecStart=/bin/true\n"
+    assert "--force" in capsys.readouterr().err
+    assert handle_service_install(_args(tmp_path, "--force"), platform="linux", run=_Recorder()) == 0
+    assert (units / su.DASHBOARD_UNIT).read_text().startswith(su.MARKER)
+
+
+def test_a_changed_unit_restarts_the_running_services(tmp_path, capsys):
+    assert handle_service_install(_args(tmp_path), platform="linux", run=_Recorder()) == 0
+    assert "try-restart" not in capsys.readouterr().out
+    assert handle_service_install(_args(tmp_path), platform="linux", run=_Recorder()) == 0
+    assert "try-restart" not in capsys.readouterr().out  # unchanged
+    assert handle_service_install(_args(tmp_path, "--port", "9000"), platform="linux", run=_Recorder()) == 0
+    assert "try-restart" in capsys.readouterr().out
+
+
+def test_the_older_engine_unit_is_named_for_removal(tmp_path, capsys):
+    units = tmp_path / "units"
+    units.mkdir()
+    (units / su.OLD_ENGINE_TEMPLATE).write_text("[Service]\nExecStart=foreman serve %i\n")
+    assert handle_service_install(_args(tmp_path), platform="linux", run=_Recorder()) == 0
+    assert "foreman-worker@<project>.service" in capsys.readouterr().out
+
+
+def test_a_project_id_systemd_would_misread_is_refused_before_anything_is_written(tmp_path, capsys):
+    assert handle_service_install(_args(tmp_path, "a b"), platform="linux", run=_Recorder()) == 1
+    assert "cannot name a systemd unit" in capsys.readouterr().err
+    assert not (tmp_path / "units").exists()
+
+
+def _project(store: ForemanStore, project_id: str, repo: Path) -> None:
+    store.save_project(
+        Project(
+            id=project_id,
+            name=project_id,
+            repo_path=str(repo),
+            workflow_id="development",
+            default_branch="main",
+            settings={},
+            created_at="2026-12-07T00:00:00Z",
+            updated_at="2026-12-07T00:00:00Z",
+        )
+    )
+
+
+def test_install_enables_one_engine_per_named_project(tmp_path, capsys):
+    db = tmp_path / "test.db"
+    with ForemanStore(db) as store:
+        store.initialize()
+        _project(store, "foreman", tmp_path)
+        _project(store, "assay-project", tmp_path)
+    args = _args(tmp_path, "foreman", "assay-project", "--db", str(db))
+    run = _Recorder()
+    assert handle_service_install(args, platform="linux", run=run) == 0
+    out = capsys.readouterr().out
+    assert (
+        "systemctl --user enable --now foreman-dashboard.service "
+        "foreman-engine@foreman.service foreman-engine@assay-project.service"
+    ) in out
+    # One template for every project.
+    assert sorted(p.name for p in (tmp_path / "units").iterdir()) == [su.DASHBOARD_UNIT, su.ENGINE_TEMPLATE]
+
+
+def test_an_unknown_project_is_refused(tmp_path, capsys):
+    db = tmp_path / "test.db"
+    with ForemanStore(db) as store:
+        store.initialize()
+        _project(store, "foreman", tmp_path)
+    args = _args(tmp_path, "foreman", "nope", "--db", str(db))
+    assert handle_service_install(args, platform="linux", run=_Recorder()) == 1
+    assert "no such project: nope" in capsys.readouterr().err
+    assert not (tmp_path / "units").exists()

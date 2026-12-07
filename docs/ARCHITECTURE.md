@@ -549,6 +549,14 @@ ADR-0011 is the active contract for engine residency and concurrency.
   and crash recovery off idle wakes, `TaskExecutionError` tags a failure with
   its task id, and `block_task_for_error()` parks a task through the existing
   system-run and `engine.attention_needed` path.
+- `foreman/domain/service_units.py` and `foreman/cli/service.py` — `foreman
+  service install` (Linux only): the dashboard and one engine per project as
+  systemd user units (`foreman-dashboard.service`, the template
+  `foreman-engine@.service`). The unit text is generated in one place, the
+  domain module (text and paths, no I/O); the command writes it and prints
+  or runs the `systemctl --user` steps. `KillMode=mixed`: a stop signals
+  `foreman serve` alone, which settles its step as `foreman engine shutdown`
+  does. Guide: `docs/guide/running-the-server-as-services.md`.
 
 ### The engine command table
 

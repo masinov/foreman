@@ -792,6 +792,7 @@ foreman db migrate-to-postgres --container   # move an install from before, with
 foreman db version                    # current schema version
 foreman db migrate                    # apply pending migrations
 foreman dashboard                     # start the web dashboard
+foreman service install [PROJECT...] [--start | --print]   # the dashboard and an engine per project as systemd user units (Linux; 6.2)
 ```
 
 ### 6.1 `foreman serve`: the resident engine
@@ -875,47 +876,54 @@ refused, when it is lost to another engine, or on a project-level error.
 ---
 
 
-### 6.2 Keeping the worker and the dashboard running (systemd)
+### 6.2 Keeping the engines and the dashboard running (systemd, Linux only)
 
-`deploy/systemd/` holds two systemd **user** units: `foreman-worker@.service`
-(one instance per project, `foreman serve <project>`) and
-`foreman-dashboard.service`. Both start at boot and start again after any
-exit, a crash or a SIGKILL included, thirty seconds later; after ten starts in
-ten minutes systemd gives up, and the dashboard says "no worker" with Restart.
-A fault that does not pass ends there: `journalctl` shows the message.
-A database whose schema is not this Foreman's (older: run `foreman db
-migrate`; newer: upgrade Foreman) is not retried at all: `foreman serve` and
-`foreman dashboard` exit with status 78 and the units name it in
-`RestartPreventExitStatus=78`, so systemd leaves them stopped. The worker also
-writes the reason to its log, `.foreman/serve.log`.
-`foreman serve` exits 0 when ended with `foreman engine shutdown`, so the unit
-starts it again: ending a worker holds nothing (ADR-0043). A worker started
-again takes over the project's engine lock when the dead one's lease has
-expired (up to two minutes after a SIGKILL; the starts before that fail and
-are retried) and carries on the task it was on, as after any engine restart.
-
-Installing them is your step; Foreman does not do it. From the checkout, with
-`foreman` in `./venv/bin`:
+`foreman service install [PROJECT...]` writes two systemd **user** units into
+`~/.config/systemd/user`: `foreman-dashboard.service` (`foreman dashboard`)
+and the template `foreman-engine@.service`, one instance per project
+(`foreman-engine@<project>.service`, `foreman serve <project>`). It then
+prints the `systemctl --user` steps that enable and start them and keep them
+running without a login (`daemon-reload`, `enable --now`, `loginctl
+enable-linger`); `--start` runs them instead, `--print` shows the units and
+writes nothing. systemd is Linux's: elsewhere the command says so and does
+nothing. The full guide: `docs/guide/running-the-server-as-services.md`.
 
 ```bash
-mkdir -p ~/.config/systemd/user
-for f in deploy/systemd/*.service; do
-  sed "s|@REPO@|$PWD|g; s|@FOREMAN@|$PWD/venv/bin/foreman|g; s|@PATH@|$PATH|g" "$f" \
-    > ~/.config/systemd/user/$(basename "$f")
-done
-systemctl --user daemon-reload
-systemctl --user enable --now foreman-dashboard.service foreman-worker@foreman.service
-loginctl enable-linger "$USER"     # start at boot, before you log in
-systemctl --user status foreman-worker@foreman.service
-journalctl --user -u foreman-worker@foreman.service -f
+./venv/bin/foreman service install foreman --host 0.0.0.0 --port 8080
+./venv/bin/foreman service install foreman --start      # the same, and run the steps
+systemctl --user status foreman-dashboard.service foreman-engine@foreman.service
+journalctl --user -u foreman-engine@foreman.service -f
 ```
 
-The units are given your `PATH` as it is when you run this, so the agent
-programs (`claude`, `codex`) are found as they are in your shell; run it again
-after one moves. Replace `foreman` in `foreman-worker@foreman.service` with the
-project id. Run
-`foreman db migrate` before starting after an update (section 20). To remove:
-`systemctl --user disable --now <unit>` and delete the file.
+Both units log to the journal, read the server's environment file
+`~/.config/foreman/server.env` (`KEY=VALUE` lines, written empty and `0600`
+when missing; `--env-file` names another), and are given your `PATH` as it
+is when you run the command, so the agent programs (`claude`, `codex`) are
+found as in your shell: run it again after one moves. Both start again after
+any exit, a crash or a SIGKILL included, thirty seconds later; after ten
+starts in ten minutes systemd gives up, and the dashboard says "no worker"
+with Restart. A fault that does not pass ends there: `journalctl` shows the
+message. A database whose schema is not this Foreman's (older: run `foreman
+db migrate`; newer: upgrade Foreman) is not retried at all: `foreman serve`
+and `foreman dashboard` exit with status 78 and the units name it in
+`RestartPreventExitStatus=78`, so systemd leaves them stopped. The engine
+also writes the reason to its log, `.foreman/serve.log`.
+
+`systemctl --user stop foreman-engine@<project>.service` ends the running
+step as `foreman engine shutdown` does: systemd sends SIGTERM to `foreman
+serve` alone (`KillMode=mixed`), which ends its agents, settles the run as
+killed with the task resumable, releases the engine lock and exits. `foreman
+engine shutdown` exits 0, so under the unit the engine starts again: ending
+an engine holds nothing (ADR-0043). An engine started again takes over the
+project's engine lock when the dead one's lease has expired (up to two
+minutes after a SIGKILL; the starts before that fail and are retried) and
+carries on the task it was on, as after any engine restart.
+
+Units installed by hand from `deploy/systemd/` before this command were named
+`foreman-worker@<project>.service`; the command names that file when it finds
+it. Disable its instances and remove it, or two engines contend for one
+project. Run `foreman db migrate` before starting after an update (section
+20). To remove: `systemctl --user disable --now <unit>` and delete the file.
 
 A killed worker leaves no agent behind: each agent has a small guard process
 that, when the worker's end of a pipe closes, kills the agent's process group
