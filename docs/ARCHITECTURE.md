@@ -1482,6 +1482,13 @@ The current CLI watch baseline now includes:
   `foreman db setup`.
 - `foreman init` registers the project in the configured database and creates
   no database file.
+- A new project's test command, from `foreman init` or the dashboard, is
+  taken from the stacks the repository shows (`foreman/repo/scaffold.py`
+  `default_test_command`: several are run one after another); a repository
+  with none gets an empty `test_command`, and `run_tests` says it is not
+  configured. The generated `AGENTS.md` carries Python's virtualenv rules only
+  for a Python repository, `./venv/bin/python` only where a `venv/` exists
+  (FOR-F1).
 - `--db` with a `postgresql://` address remains the explicit override for
   alternate stores.
 - secure workflow selection is currently explicit at project init time via

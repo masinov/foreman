@@ -15,7 +15,10 @@ from .adrs import MARKER as ADR_INDEX_MARKER
 _TEMPLATES_DIR = TEMPLATES_DIR
 DEFAULT_CONTEXT_DIR = ".foreman"
 DEFAULT_DB_FILENAME = ".foreman.db"
-DEFAULT_TEST_COMMAND = "./venv/bin/python -m unittest discover -s tests"
+#: A project whose stack is not recognised starts with no test command: the
+#: run_tests step then says it is not configured, rather than running a
+#: command written for another language (FOR-F1).
+DEFAULT_TEST_COMMAND = ""
 DEFAULT_DEFAULT_BRANCH = "main"
 DEFAULT_DEFAULT_MODEL = "claude-sonnet-5-5"
 DEFAULT_WORKFLOW_ID = "development"
@@ -61,7 +64,7 @@ def default_project_settings(
         "default_model": default_model or DEFAULT_DEFAULT_MODEL,
         "task_selection_mode": DEFAULT_TASK_SELECTION_MODE,
         "context_dir": DEFAULT_CONTEXT_DIR,
-        "test_command": test_command or DEFAULT_TEST_COMMAND,
+        "test_command": (test_command or DEFAULT_TEST_COMMAND).strip(),
         "max_step_visits": 5,
         "max_infra_retries": 3,
         "write_checkpoint_notes": False,
@@ -158,6 +161,7 @@ def scaffold_repository(
                 test_command=test_command,
                 layout_block=layout_block,
                 repo_path=root,
+                stacks=stacks,
             ),
         )
     )
@@ -306,6 +310,54 @@ def detect_repo_layouts(repo_path: str | Path) -> tuple[DetectedStack, ...]:
     return tuple(stacks)
 
 
+def detected_test_command(stacks: tuple[DetectedStack, ...]) -> str:
+    """The test command of the detected stacks, run one after the other; empty for none."""
+
+    return " && ".join(stack.test_command for stack in stacks)
+
+
+def default_test_command(repo_path: str | Path) -> str:
+    """The test command a new project at ``repo_path`` starts with.
+
+    Taken from the stacks found in the repository; a repository with none
+    (empty, documents only, or a stack Foreman does not know) gets none, so
+    no project is given a command written for another language (FOR-F1).
+    """
+
+    return detected_test_command(detect_repo_layouts(repo_path)) or DEFAULT_TEST_COMMAND
+
+
+def render_environment_block(
+    repo_path: str | Path | None = None,
+    *,
+    stacks: tuple[DetectedStack, ...] | None = None,
+) -> str:
+    """The AGENTS.md environment rules: Python's virtualenv only for a Python project."""
+
+    detected = (
+        stacks
+        if stacks is not None
+        else (detect_repo_layouts(repo_path) if repo_path is not None else ())
+    )
+    if not any(stack.name == "Python" for stack in detected):
+        return ""
+    root = Path(repo_path).expanduser().resolve() if repo_path is not None else None
+    if root is not None and (root / "venv").exists():
+        rules = ["- Use `./venv/bin/python` and `./venv/bin/pip`", "- Never use system Python"]
+    else:
+        rules = ["- Use the project's virtual environment; never use system Python"]
+    return "\n".join(["## Environment", "", *rules, "", ""])
+
+
+def _render_testing_rule(test_command: str) -> str:
+    if test_command.strip():
+        return f"- Run `{test_command.strip()}` before marking work complete"
+    return (
+        "- No test command is set yet: the project's `test_command` setting is empty. "
+        "Add one (`foreman config <project> --set test_command=...`) once there are tests"
+    )
+
+
 def render_layout_block(
     repo_path: str | Path | None = None,
     *,
@@ -327,7 +379,11 @@ def render_layout_block(
                 f"tests in `{stack.test_hint}`; run `{stack.test_command}`"
             )
     else:
-        cmd_note = f" (configured test command: `{test_command}`)" if test_command else ""
+        cmd_note = (
+            f" (configured test command: `{test_command}`)"
+            if test_command.strip()
+            else " (no test command is configured)"
+        )
         lines.append(
             "- No language stack marker was detected at initialization. Document source "
             f"directories, test directories (grouped by component or behaviour), and the "
@@ -388,6 +444,7 @@ def render_agents_md(
     test_command: str,
     layout_block: str | None = None,
     repo_path: str | Path | None = None,
+    stacks: tuple[DetectedStack, ...] | None = None,
 ) -> str:
     """Render the generated AGENTS.md content."""
 
@@ -395,14 +452,15 @@ def render_agents_md(
     resolved_layout = (
         layout_block
         if layout_block is not None
-        else render_layout_block(repo_path, test_command=test_command)
+        else render_layout_block(repo_path, test_command=test_command, stacks=stacks)
     )
     return template.format_map(
         {
             "project_name": project_name,
             "spec_path": spec_path,
             "default_branch": default_branch,
-            "test_command": test_command,
+            "testing_rule": _render_testing_rule(test_command),
+            "environment_block": render_environment_block(repo_path, stacks=stacks),
             "completion_marker": "TASK_COMPLETE",
             "context_dir": DEFAULT_CONTEXT_DIR,
             "layout_block": resolved_layout,
@@ -464,6 +522,7 @@ def _ensure_agents_file(
     test_command: str,
     layout_block: str | None = None,
     repo_path: Path | None = None,
+    stacks: tuple[DetectedStack, ...] | None = None,
 ) -> ArtifactAction:
     if path.exists():
         return "unchanged"
@@ -474,6 +533,7 @@ def _ensure_agents_file(
         test_command=test_command,
         layout_block=layout_block,
         repo_path=repo_path,
+        stacks=stacks,
     )
     path.write_text(content, encoding="utf-8")
     return "created"

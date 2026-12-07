@@ -18,10 +18,10 @@ from ..mutations.projects import PROJECT_EDIT_FIELDS, SettingError
 from ..repo.scaffold import (
     DEFAULT_DB_FILENAME,
     DEFAULT_DEFAULT_BRANCH,
-    DEFAULT_TEST_COMMAND,
     DEFAULT_WORKFLOW_ID,
     ScaffoldError,
     default_project_settings,
+    default_test_command,
     new_project_settings,
     resolve_spec_path,
     scaffold_repository,
@@ -92,13 +92,14 @@ def handle_init(args: argparse.Namespace) -> int:
         default_branch = args.default_branch or (
             existing.default_branch if existing is not None else DEFAULT_DEFAULT_BRANCH
         )
+        # Named, kept, or taken from the stacks the repository shows: a
+        # repository with none gets no test command rather than Python's
+        # (FOR-F1).
         test_command = args.test_command or (
-            settings_of(existing).test_command
-            if existing is not None
-            else DEFAULT_TEST_COMMAND
+            settings_of(existing).test_command if existing is not None else ""
         )
-        if not test_command:
-            test_command = DEFAULT_TEST_COMMAND
+        if not test_command.strip():
+            test_command = default_test_command(repo_path)
 
         try:
             scaffold_result = scaffold_repository(

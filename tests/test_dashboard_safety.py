@@ -200,6 +200,14 @@ class RepoPathValidationTests(unittest.TestCase):
                 settings = store.get_project(created["id"]).settings
                 self.assertEqual(settings["merge_approval"], "human")
                 self.assertEqual(settings["default_model"], "claude-sonnet-5-5")
+                # A repository with no language marker gets no Python test
+                # command (FOR-F1); a .NET one gets its own.
+                self.assertEqual(settings["test_command"], "")
+                dotnet_dir = Path(tmp) / "dotnet"
+                (dotnet_dir / ".git").mkdir(parents=True)
+                (dotnet_dir / "App.sln").write_text("", encoding="utf-8")
+                dotnet = service.projects.create_project(name="Dotnet", repo_path=str(dotnet_dir), workflow_id="development")
+                self.assertEqual(store.get_project(dotnet["id"]).settings["test_command"], "dotnet test")
 
 
 if __name__ == "__main__":

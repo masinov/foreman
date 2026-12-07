@@ -27,6 +27,7 @@ from ..engine.control import (
 )
 from ..mutations import MutationError
 from ..mutations.projects import HostLevelSettingError, SettingError
+from ..repo.scaffold import default_test_command, new_project_settings
 from ..store import ForemanStore
 from .base import Service
 from .definitions import DefinitionService
@@ -216,9 +217,17 @@ class ProjectService(Service):
 
         if repo_path.strip():
             _validate_repo_path(repo_path.strip())
+        # Its test command is taken from the stacks the repository shows; one
+        # with none gets none rather than Python's (FOR-F1).
+        settings = new_project_settings(
+            test_command=default_test_command(repo_path.strip()) if repo_path.strip() else ""
+        )
         try:
             project = self._mutations().register_project(
-                name=name, repo_path=repo_path, workflow_id=workflow_id or "development"
+                name=name,
+                repo_path=repo_path,
+                workflow_id=workflow_id or "development",
+                settings=settings,
             )
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc

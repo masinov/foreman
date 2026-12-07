@@ -10,6 +10,8 @@ from foreman.repo.adrs import MARKER as ADR_INDEX_MARKER
 from foreman.repo.scaffold import (
     LAYOUT_END,
     LAYOUT_START,
+    default_project_settings,
+    default_test_command,
     detect_repo_layouts,
     scaffold_repository,
 )
@@ -56,7 +58,7 @@ class ScaffoldGenerationTests(unittest.TestCase):
         self.assertIn("Project: Sample Project", agents_text)
         self.assertIn("Spec: docs/spec.md", agents_text)
         self.assertIn("Never work directly on `main`", agents_text)
-        self.assertIn("./venv/bin/python -m unittest discover -s tests", agents_text)
+        self.assertIn("- Run `./venv/bin/python -m unittest discover -s tests` before", agents_text)
         self.assertIn(LAYOUT_START, agents_text)
         self.assertIn(LAYOUT_END, agents_text)
         self.assertIn("FOREMAN_SIGNAL", agents_text)
@@ -180,6 +182,71 @@ class NewProjectDefaultsTests(unittest.TestCase):
         self.assertEqual(new_project_settings()["merge_approval"], "human")
         # Re-running `foreman init` on a project fills in only these, which set no policy.
         self.assertNotIn("merge_approval", default_project_settings())
+
+
+
+class InitFitsTheRepositoryStackTests(unittest.TestCase):
+    """What `foreman init` writes follows the stacks the repository shows (FOR-F1)."""
+
+    def create_repo_path(self) -> Path:
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        return Path(temp_dir.name) / "repo"
+
+    def _init_agents(self, repo_path: Path) -> str:
+        scaffold_repository(
+            repo_path,
+            project_name="Sample Project",
+            spec_path="docs/spec.md",
+            default_branch="main",
+            test_command=default_test_command(repo_path),
+        )
+        return (repo_path / "AGENTS.md").read_text(encoding="utf-8")
+
+    def test_a_repository_with_no_python_gets_no_python_rules_or_command(self) -> None:
+        # FOR-F1: an empty repository and a .NET one were given ./venv rules
+        # and `./venv/bin/python -m unittest` as their test command.
+        empty = self.create_repo_path()
+        empty.mkdir(parents=True)
+        self.assertEqual(default_test_command(empty), "")
+        self.assertEqual(default_project_settings()["test_command"], "")
+        agents = self._init_agents(empty)
+        self.assertNotIn("venv", agents)
+        self.assertNotIn("python", agents.lower())
+        self.assertIn("No test command is set yet", agents)
+
+        dotnet = self.create_repo_path()
+        dotnet.mkdir(parents=True)
+        (dotnet / "Design.sln").write_text("", encoding="utf-8")
+        self.assertEqual(default_test_command(dotnet), "dotnet test")
+        agents = self._init_agents(dotnet)
+        self.assertNotIn("venv", agents)
+        self.assertNotIn("python", agents.lower())
+        self.assertIn("- Run `dotnet test` before marking work complete", agents)
+
+    def test_a_python_repository_keeps_its_virtualenv_rules(self) -> None:
+        with_venv = self.create_repo_path()
+        (with_venv / "venv").mkdir(parents=True)
+        (with_venv / "pyproject.toml").write_text("", encoding="utf-8")
+        self.assertEqual(default_test_command(with_venv), "./venv/bin/python -m pytest tests -q")
+        agents = self._init_agents(with_venv)
+        self.assertIn("## Environment", agents)
+        self.assertIn("- Use `./venv/bin/python` and `./venv/bin/pip`", agents)
+        self.assertIn("- Run `./venv/bin/python -m pytest tests -q` before", agents)
+
+        without_venv = self.create_repo_path()
+        without_venv.mkdir(parents=True)
+        (without_venv / "pyproject.toml").write_text("", encoding="utf-8")
+        agents = self._init_agents(without_venv)
+        self.assertIn("virtual environment; never use system Python", agents)
+        self.assertNotIn("./venv/bin/python", agents)
+
+    def test_a_repository_with_two_stacks_runs_both_test_commands(self) -> None:
+        repo = self.create_repo_path()
+        repo.mkdir(parents=True)
+        (repo / "go.mod").write_text("", encoding="utf-8")
+        (repo / "Cargo.toml").write_text("", encoding="utf-8")
+        self.assertEqual(default_test_command(repo), "go test ./... && cargo test")
 
 
 if __name__ == "__main__":
