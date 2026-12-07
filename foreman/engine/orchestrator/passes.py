@@ -73,7 +73,8 @@ class ProjectPass(OrchestratorBase):
         """Give a user's Stop, and the resident engine, a chance to interrupt this task.
 
         A user who stopped the task (a pause with mode ``now``, ADR-0043)
-        gets the running step cut: the agent's process group is ended and
+        gets the running step cut: that task's process groups are ended (no
+        other task's) and
         ``TaskStoppedInterrupt`` settles the run as killed on the way out.
         Otherwise the resident engine reads its commands and raises
         ``EngineCommandInterrupt`` when one needs the step stopped. Any
@@ -84,7 +85,7 @@ class ProjectPass(OrchestratorBase):
 
         task = self.store.get_task(task_id)
         if task is not None and cuts_running_step(task):
-            process.terminate_all(grace_seconds=STOP_TERMINATE_GRACE_SECONDS)
+            process.terminate_task(task_id, grace_seconds=STOP_TERMINATE_GRACE_SECONDS)
             raise TaskStoppedInterrupt(task_id, requested_by=task.paused_by)
         if self.command_poll is not None:
             self.command_poll(task_id)

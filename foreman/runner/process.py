@@ -11,7 +11,11 @@ Every agent or test process Foreman launches goes through ``ManagedProcess``:
   on Windows, which has no process group to signal, the child is put in a job
   object that does the same (``process_windows``);
 - live processes sit in a registry that ``install_shutdown_handlers`` drains
-  on SIGTERM, SIGINT, and interpreter exit.
+  on SIGTERM, SIGINT, and interpreter exit;
+- each registered process is keyed by the task it was started for (the
+  ``task_scope`` it was started in, or an explicit ``task_id``), so a user's
+  Stop or a steer ends only that task's groups (``terminate_task``), while a
+  shutdown or a lost lock still ends all of them (``terminate_all``).
 
 The wrapper degrades gracefully around fake processes used in tests: streams
 may only support ``readline``, iteration, or ``read``, and a process without a
@@ -21,6 +25,7 @@ may only support ``readline``, iteration, or ``read``, and a process without a
 from __future__ import annotations
 
 import atexit
+import contextvars
 import os
 import queue
 import signal
@@ -30,6 +35,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +66,11 @@ _EOF = object()
 _registry_lock = threading.Lock()
 _registry: set["ManagedProcess"] = set()
 _handlers_installed = False
+#: The task whose processes are being started in this context. A context
+#: variable, so a task run on a thread of its own has a scope of its own.
+_current_task: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "foreman_process_task", default=None
+)
 _previous_handlers: dict[int, Any] = {}
 
 
@@ -146,9 +157,14 @@ class ManagedProcess:
         name: str = "child",
         tick_seconds: float = DEFAULT_TICK_SECONDS,
         pump: bool = True,
+        task_id: str | None = None,
     ) -> None:
         self.proc = proc
         self.name = name
+        #: The task this process was started for: ``task_id`` when given,
+        #: else the ``task_scope`` it was started in, else ``None`` (ended
+        #: only by ``terminate_all``).
+        self.task_id: str | None = task_id if task_id is not None else _current_task.get()
         self.tick_seconds = max(0.01, float(tick_seconds))
         self._stdout: queue.Queue[Any] = queue.Queue()
         self._stderr: deque[str] = deque(maxlen=STDERR_BUFFER_LINES)
@@ -395,11 +411,57 @@ def live_processes() -> int:
         return len(_registry)
 
 
+@contextmanager
+def task_scope(task_id: str) -> Iterator[None]:
+    """Key every process started inside this block by ``task_id``.
+
+    The orchestrator runs each task inside one, so ``terminate_task`` can end
+    one task's processes and leave another task's running.
+    """
+
+    token = _current_task.set(task_id)
+    try:
+        yield
+    finally:
+        _current_task.reset(token)
+
+
+def current_task() -> str | None:
+    """The task of the enclosing ``task_scope``, if any."""
+
+    return _current_task.get()
+
+
+def live_processes_for(task_id: str) -> int:
+    """Return how many managed processes are registered for ``task_id``."""
+
+    with _registry_lock:
+        return sum(1 for managed in _registry if managed.task_id == task_id)
+
+
 def terminate_all(*, grace_seconds: float = DEFAULT_GRACE_SECONDS) -> int:
-    """Terminate every registered process group. Returns how many were signalled."""
+    """Terminate every registered process group. Returns how many were signalled.
+
+    For a shutdown and a lost lock: everything the engine started goes.
+    """
 
     with _registry_lock:
         processes = list(_registry)
+    return _terminate(processes, grace_seconds=grace_seconds)
+
+
+def terminate_task(task_id: str, *, grace_seconds: float = DEFAULT_GRACE_SECONDS) -> int:
+    """Terminate the process groups started for one task. Returns how many were signalled.
+
+    For a user's Stop and a steer: another task's processes keep running.
+    """
+
+    with _registry_lock:
+        processes = [managed for managed in _registry if managed.task_id == task_id]
+    return _terminate(processes, grace_seconds=grace_seconds)
+
+
+def _terminate(processes: list["ManagedProcess"], *, grace_seconds: float) -> int:
     for managed in processes:
         try:
             managed.terminate(grace_seconds=grace_seconds)

@@ -31,11 +31,15 @@ from foreman.runner.codex import _JsonRpcClient
 from foreman.runner.process import (
     EngineShutdown,
     ManagedProcess,
+    current_task,
     install_shutdown_handlers,
     live_processes,
+    live_processes_for,
     popen_kwargs,
     reset_shutdown_handlers,
+    task_scope,
     terminate_all,
+    terminate_task,
 )
 from foreman.store import ForemanStore
 
@@ -137,6 +141,47 @@ class ManagedProcessTests(unittest.TestCase):
         for managed in procs:
             self.assertFalse(managed.is_running())
         self.assertEqual(live_processes(), 0)
+
+    def test_terminate_task_stops_only_that_tasks_process_groups(self) -> None:
+        """A user's Stop of one task leaves another task's processes running."""
+
+        with task_scope("task-a"):
+            stopped = ManagedProcess(_python("import time; time.sleep(60)"), name="a", tick_seconds=0.2)
+        with task_scope("task-b"):
+            other = ManagedProcess(_python("import time; time.sleep(60)"), name="b", tick_seconds=0.2)
+        try:
+            self.assertEqual((stopped.task_id, other.task_id), ("task-a", "task-b"))
+            self.assertEqual(live_processes_for("task-a"), 1)
+
+            signalled = terminate_task("task-a", grace_seconds=1.0)
+
+            self.assertEqual(signalled, 1)
+            self.assertFalse(stopped.is_running())
+            self.assertTrue(other.is_running())
+            self.assertEqual(live_processes_for("task-a"), 0)
+            self.assertEqual(live_processes_for("task-b"), 1)
+        finally:
+            other.close()
+        self.assertEqual(live_processes(), 0)
+
+    def test_task_scope_nests_and_an_explicit_task_wins(self) -> None:
+        self.assertIsNone(current_task())
+        with task_scope("outer"):
+            with task_scope("inner"):
+                self.assertEqual(current_task(), "inner")
+            self.assertEqual(current_task(), "outer")
+            managed = ManagedProcess(_python("pass"), name="explicit", task_id="given", tick_seconds=0.2)
+            managed.close()
+            self.assertEqual(managed.task_id, "given")
+        self.assertIsNone(current_task())
+
+    def test_a_task_scope_does_not_leak_into_another_thread(self) -> None:
+        seen: list[str | None] = []
+        with task_scope("main-task"):
+            thread = threading.Thread(target=lambda: seen.append(current_task()))
+            thread.start()
+            thread.join()
+        self.assertEqual(seen, [None])
 
     def test_shutdown_signal_terminates_children_and_raises_in_main_thread(self) -> None:
         self.assertTrue(install_shutdown_handlers())
@@ -712,6 +757,47 @@ class OrchestratorLifecycleTests(unittest.TestCase):
         )
         store.save_task(task)
         return project, task
+
+    def test_a_stop_ends_its_own_tasks_processes_and_leaves_another_tasks_alive(self) -> None:
+        """Two tasks' groups are registered; a user's Stop of one ends only its own."""
+
+        from foreman.domain.errors import TaskStoppedInterrupt
+
+        repo, db_path = self._workspace()
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, task = self._seed(store, repo)
+            store.save_task(
+                Task(
+                    id="task-2",
+                    sprint_id="sprint-1",
+                    project_id=project.id,
+                    title="Another",
+                    status="todo",
+                    acceptance_criteria="Implemented.",
+                )
+            )
+            orchestrator = ForemanOrchestrator(store, agent_runners={})
+
+            with task_scope(task.id):
+                stopped = ManagedProcess(_python("import time; time.sleep(60)"), name="a", tick_seconds=0.2)
+            with task_scope("task-2"):
+                other = ManagedProcess(_python("import time; time.sleep(60)"), name="b", tick_seconds=0.2)
+            self.addCleanup(other.close)
+            self.addCleanup(stopped.close)
+
+            # Neither task is stopped: the poll ends nothing.
+            orchestrator._poll_commands(task.id)
+            self.assertTrue(stopped.is_running())
+
+            # A user's Stop: a pause with mode `now` (ADR-0043).
+            store.pause_tasks([task.id], by="dana", at="2026-12-07T12:00:00+00:00", mode="now")
+            with self.assertRaises(TaskStoppedInterrupt):
+                orchestrator._poll_commands(task.id)
+
+            self.assertFalse(stopped.is_running())
+            self.assertTrue(other.is_running(), "another task's process must survive a Stop")
+            self.assertEqual(live_processes_for("task-2"), 1)
 
     def test_ticks_are_not_persisted_and_shutdown_leaves_the_task_resumable(self) -> None:
         repo, db_path = self._workspace()
