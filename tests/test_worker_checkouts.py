@@ -42,7 +42,8 @@ def _git(path: Path, *args: str) -> str:
 def _commit(path: Path, name: str, text: str, message: str) -> str:
     target = path / name
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
+    # The bytes given: Windows would otherwise write each newline as CRLF.
+    target.write_bytes(text.encode("utf-8"))
     _git(path, "add", "-A")
     _git(path, "commit", "--quiet", "-m", message)
     return _git(path, "rev-parse", "HEAD")
@@ -58,6 +59,8 @@ def server_repo(tmp_path: Path) -> tuple[Path, Path]:
     _git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
     _git(repo, "config", "user.name", "The Server")
     _git(repo, "config", "user.email", "server@example.invalid")
+    # The server runs on Linux: its git leaves line ends alone, whatever this machine's does.
+    _git(repo, "config", "core.autocrlf", "false")
     (repo / ".gitignore").write_text(".foreman/\n", encoding="utf-8")
     _commit(repo, "README.md", "One.\n", "Start")
     checkout = tmp_path / "server" / "task"
@@ -785,6 +788,184 @@ def test_a_bundle_is_only_what_the_other_side_lacks(server_repo, tmp_path) -> No
     assert repository_of(tmp_path / "nowhere", accepts_commits=True) is None
     described = repository_of(checkout, accepts_commits=True)
     assert (described["mode"], described["branch"], described["head"]) == (MODE_BRANCH, BRANCH, second)
+
+
+# --- A worker's checkouts on their own, with no server process ---------------------------
+#
+# What follows needs no database: the server's side is its task checkout on this
+# disk. These are the tests of a worker's own git work, and the Windows job runs
+# them there, where a worker runs for real (docs/TESTING.md).
+
+
+class _ServerDisk:
+    """The server's side of the bundles, read from and written to its task checkout directly."""
+
+    def __init__(self, checkout: Path) -> None:
+        self.checkout = checkout
+        self.fetched: list[list[str]] = []
+
+    def fetch(self, step: StepKey, have: list[str], dest: Path) -> bool:
+        self.fetched.append(list(have))
+        return write_bundle(self.checkout, head_sha(self.checkout), dest, name=step.step_id, have=have)
+
+    def send(self, step: StepKey, source: Path) -> dict:
+        applied = apply_commits(self.checkout, BRANCH, source, name=step.step_id)
+        return {"before": applied.before, "after": applied.after}
+
+
+class _Disk:
+    """A worker's checkouts, and the server's task checkout they come from."""
+
+    def __init__(self, checkout: Path, worker_root: Path) -> None:
+        self.checkout = checkout
+        self.transport = _ServerDisk(checkout)
+        self.checkouts = Checkouts(worker_root, self.transport)
+        self.steps = 0
+
+    def open(self, *, accepts_commits: bool = True):
+        self.steps += 1
+        repository = repository_of(self.checkout, accepts_commits=accepts_commits)
+        return self.checkouts.open(
+            step=StepKey(step_id=f"step-{self.steps}", token="t", fencing=1),
+            project_id="project",
+            task_id="task",
+            repository=repository,
+        )
+
+
+def _write(path: Path, text: str) -> None:
+    """Write the bytes given: Windows would otherwise turn each newline into CRLF."""
+
+    path.write_bytes(text.encode("utf-8"))
+
+
+def _read(path: Path) -> str:
+    return path.read_bytes().decode("utf-8")
+
+
+def test_a_checkout_alone_carries_a_stopped_steps_uncommitted_work_when_the_branch_moves(
+    server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    _commit(checkout, "shared.txt", "one\ntwo\nthree\n", "A file two steps will change")
+    _commit(checkout, "other.txt", "as it was\n", "A file only the step changes")
+    disk = _Disk(checkout, tmp_path / "worker")
+
+    first = disk.open()
+    _write(first.path / "shared.txt", "one\nthe step's two\nthree\n")
+    _write(first.path / "other.txt", "the step's\n")
+    first.close()  # Stopped midway: nothing committed, nothing sent.
+    assert first.path.is_dir()
+    _commit(checkout, "shared.txt", "one\nthe server's two\nthree\n", "The branch moves")
+    _commit(checkout, "new.txt", "new\n", "And gains a file")
+
+    second = disk.open()
+
+    work = second.path
+    assert work == first.path
+    assert head_sha(work) == head_sha(checkout)
+    assert second.conflicted == ("shared.txt",)
+    assert _read(work / "new.txt") == "new\n"
+    assert _read(work / "other.txt") == "the step's\n"
+    shared = _read(work / "shared.txt")
+    assert "<<<<<<<" in shared and "the step's two" in shared and "the server's two" in shared
+    assert _git(work, "diff", "--name-only", "--diff-filter=U") == ""
+    assert "uncommitted work of an earlier step" in _git(work, "stash", "list")
+    prompt = second.configure(_config(working_dir=checkout)).prompt
+    note = prompt.split("Note from the worker's machine")[1]
+    assert "shared.txt" in note and "other.txt" not in note
+
+
+def test_a_checkout_alone_carries_work_that_does_not_collide_without_a_word(
+    server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    _commit(checkout, "shared.txt", "one\ntwo\nthree\n", "A file two steps will change")
+    disk = _Disk(checkout, tmp_path / "worker")
+
+    first = disk.open()
+    _write(first.path / "shared.txt", "the step's one\ntwo\nthree\n")
+    first.close()
+    _commit(checkout, "shared.txt", "one\ntwo\nthe server's three\n", "The branch moves")
+
+    second = disk.open()
+
+    assert second.conflicted == ()
+    assert head_sha(second.path) == head_sha(checkout)
+    assert _read(second.path / "shared.txt") == "the step's one\ntwo\nthe server's three\n"
+    assert _git(second.path, "stash", "list") == ""
+    assert "Note from the worker" not in second.configure(_config(working_dir=checkout)).prompt
+
+
+def test_a_checkout_alone_refuses_to_move_over_a_file_git_does_not_track_and_loses_nothing(
+    server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    disk = _Disk(checkout, tmp_path / "worker")
+    first = disk.open()
+    _write(first.path / "new.txt", "the step's own\n")
+    first.close()
+    _commit(checkout, "new.txt", "the server's\n", "The branch gains the same file")
+
+    with pytest.raises(CheckoutError, match="could not be moved"):
+        disk.open()
+
+    assert _read(first.path / "new.txt") == "the step's own\n"
+    assert _git(first.path, "stash", "list") == ""
+
+
+def test_a_checkout_alone_sends_its_commits_and_the_next_step_fetches_only_what_is_new(
+    server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    disk = _Disk(checkout, tmp_path / "worker")
+
+    first = disk.open()
+    made = _commit(first.path, "made.txt", "Made on the worker.\n", "Add made.txt")
+    assert first.send_commits()
+    assert not first.send_commits()
+    first.close()
+    assert head_sha(checkout) == made
+    assert _read(checkout / "made.txt") == "Made on the worker.\n"
+    on_server = _commit(checkout, "from-server.txt", "Added on the server.\n", "Server's own")
+
+    second = disk.open()
+
+    assert head_sha(second.path) == on_server
+    assert disk.transport.fetched[0] == [] and made in disk.transport.fetched[1]
+    assert not second.send_commits()
+
+
+def test_a_checkout_alone_keeps_the_servers_bytes_whatever_this_machines_git_does_with_line_ends(
+    server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    (checkout / "unix.txt").write_bytes(b"one\ntwo\n")
+    (checkout / "dos.txt").write_bytes(b"one\r\ntwo\r\n")
+    _git(checkout, "add", "-A")
+    _git(checkout, "commit", "--quiet", "-m", "Both line ends")
+    disk = _Disk(checkout, tmp_path / "worker")
+
+    opened = disk.open()
+
+    assert (opened.path / "unix.txt").read_bytes() == b"one\ntwo\n"
+    assert (opened.path / "dos.txt").read_bytes() == b"one\r\ntwo\r\n"
+    assert _git(opened.path, "status", "--porcelain") == ""
+
+
+def test_a_copy_alone_is_made_at_the_commit_and_removed_with_its_step(server_repo, tmp_path) -> None:
+    repo, checkout = server_repo
+    disk = _Disk(checkout, tmp_path / "worker")
+
+    copy = disk.open(accepts_commits=False)
+
+    assert copy.branch is None
+    assert head_sha(copy.path) == head_sha(checkout)
+    _commit(copy.path, "not-sent.txt", "Stays here.\n", "A review's own commit")
+    assert not copy.send_commits()
+    copy.close()  # Git's objects are read-only; Windows removes them only when made writable.
+    assert not copy.path.exists()
+    assert not (checkout / "not-sent.txt").exists()
 
 
 # --- The engine, its steps on a worker with a disk of its own ------------------------------

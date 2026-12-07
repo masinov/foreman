@@ -10,7 +10,9 @@ what the harness does.
 steps to a worker on another machine: the repository travels as git bundles
 (FOR-202) and the model's key stays on the server (FOR-201). It has run on
 Linux (WSL included, 2026-12-05). On Windows the worker's own parts are tested
-in CI on a Windows machine (FOR-205), and a whole task was developed by Claude
+in CI on a Windows machine (FOR-205), its own checkouts included: carrying a
+stopped step's uncommitted work forward runs there too (FOR-228,
+`docs/TESTING.md`), and a whole task was developed by Claude
 Code under a Windows worker on 2026-12-05. What a worker does not do yet is listed at the end.
 
 ## Setting one up

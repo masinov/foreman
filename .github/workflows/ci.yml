@@ -70,7 +70,9 @@ jobs:
 
   windows-worker:
     # A worker runs on Windows (ADR-0047 section 5); the server does not. These
-    # are the tests of what a worker needs of its system, which open no database.
+    # are the tests of what a worker needs of its system and of its own
+    # checkouts. There is no Postgres here: a test that opens a store is
+    # skipped, and each one skipped is listed in docs/TESTING.md.
     runs-on: windows-latest
     name: worker on Windows (3.12)
     steps:
@@ -87,7 +89,7 @@ jobs:
           git config --global user.name "ci"
           git config --global user.email "ci@example.invalid"
           git config --global init.defaultBranch main
-          venv\Scripts\python -m pytest tests/test_windows_worker.py tests/test_worker_machine.py tests/test_worker_self_update.py -q -p no:cacheprovider
+          venv\Scripts\python -m pytest tests/test_windows_worker.py tests/test_worker_machine.py tests/test_worker_self_update.py tests/test_worker_checkouts.py tests/test_workers.py -q -p no:cacheprovider -rs
 
   frontend:
     runs-on: ubuntu-latest
