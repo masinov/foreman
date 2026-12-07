@@ -19,7 +19,7 @@
     document.body.classList.toggle('proto-no-path', !showPath);
     document.body.classList.toggle('proto-side-off', !sideOn);
   };
-  const closeMenus = () => document.querySelectorAll('.proto-menu').forEach((m) => m.remove());
+  const closeMenus = () => { document.querySelectorAll('.proto-menu').forEach((m) => m.remove()); document.querySelector('.switcher')?.setAttribute('aria-expanded', 'false'); };
   const label = (node) => [node.querySelector('.key')?.textContent, node.querySelector('.label')?.textContent].filter(Boolean).join(' ');
 
   async function load(page, push = true) {
@@ -44,7 +44,7 @@
     for (let li = node.closest('li'); li; li = li.parentElement.closest('li')) steps.unshift(li.querySelector(':scope > a.node'));
     const tree = node.closest('ul.tree');
     const switcher = tree.previousElementSibling?.classList.contains('switcher') ? tree.previousElementSibling : null;
-    const root = switcher ? switcher.firstChild.textContent.trim() : 'Workspace';
+    const root = switcher ? switcher.querySelector('.label').textContent.trim() : 'Workspace';
     return { root, steps };
   }
 
@@ -55,8 +55,12 @@
     node.setAttribute('aria-current', 'page');
     const main = document.querySelector('main.page');
     const crumbs = [root, ...steps.slice(0, -1).map(label)].map((t) => `<a href="#">${t}</a><span aria-hidden="true">/</span>`).join('');
-    main.innerHTML = `<div class="titlerow"><div class="t"><nav class="path" aria-label="Where you are">${crumbs}<span class="here" aria-current="page">${label(node)}</span></nav><h1>${label(node)}</h1></div></div><p class="proto-empty">This view is not drawn in the draft. The tree on the left and the path above show where it would be; the README lists what it would hold.</p>`;
-    main.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => e.preventDefault()));
+    const path = document.querySelector('.strip .path');
+    if (path) {
+      path.innerHTML = `${crumbs}<span class="here" aria-current="page">${label(node)}</span>`;
+      path.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => e.preventDefault()));
+    }
+    main.innerHTML = `<div class="titlerow"><div class="t"><h1>${label(node)}</h1></div></div><p class="proto-empty">This view is not drawn in the draft. The tree on the left and the path above show where it would be; the README lists what it would hold.</p>`;
     document.body.classList.remove('drawer-open');
     const side = document.querySelector('.side-head .note:last-child');
     if (side) side.textContent = 'You are on: ' + label(node);
@@ -77,22 +81,41 @@
     node.querySelector('.chev path')?.setAttribute('d', open ? DOWN : RIGHT);
   }
 
+  // The projects of the workspace, with what each is doing: the list the name opens.
+  const PROJECTS = [
+    ['Foreman', 'run', 'Working · 3 tasks', '3'],
+    ['Second project', 'ok', 'Idle', ''],
+    ['Third project', 'need', 'Waits for you', '1'],
+  ];
   function switcherMenu(button) {
-    if (document.querySelector('.proto-menu')) { closeMenus(); return; }
+    if (document.querySelector('.proto-menu')) { closeMenus(); button.setAttribute('aria-expanded', 'false'); return; }
     const menu = document.createElement('div');
     menu.className = 'proto-menu';
     menu.setAttribute('role', 'menu');
     const box = button.getBoundingClientRect();
-    Object.assign(menu.style, { left: box.left + 'px', top: box.bottom + 4 + window.scrollY + 'px', position: 'fixed' });
-    for (const [name, note] of [['Foreman', 'this project'], ['Second project', ''], ['Third project', ''], ['All projects', 'the workspace']]) {
+    Object.assign(menu.style, { left: box.left + 'px', top: box.bottom + 4 + 'px', width: Math.max(box.width, 236) + 'px' });
+    const find = document.createElement('input');
+    Object.assign(find, { type: 'search', placeholder: 'Find a project', className: 'proto-find' });
+    find.setAttribute('aria-label', 'Find a project');
+    menu.appendChild(find);
+    const rows = [];
+    for (const [name, dot, doing, needs] of PROJECTS) {
       const item = document.createElement('button');
       item.type = 'button';
-      item.setAttribute('role', 'menuitem');
-      item.innerHTML = `<span>${name}</span><span class="quiet" style="margin-left:auto">${note}</span>`;
-      item.addEventListener('click', () => { closeMenus(); toast(name === 'Foreman' ? 'You are in Foreman.' : `Only the Foreman project is drawn: its tree would be replaced by ${name}'s.`); });
-      menu.appendChild(item);
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', String(name === 'Foreman'));
+      item.innerHTML = `<span class="dot ${dot}"></span><span class="proto-name"><span>${name}</span><span class="proto-doing">${doing}</span></span><span class="proto-needs">${needs}</span>`;
+      item.addEventListener('click', () => { closeMenus(); toast(name === 'Foreman' ? 'You are in Foreman.' : `Only the Foreman project is drawn: the tree below would become ${name}'s.`); });
+      menu.appendChild(item); rows.push([name.toLowerCase(), item]);
     }
+    find.addEventListener('input', () => rows.forEach(([name, item]) => { item.hidden = !name.includes(find.value.trim().toLowerCase()); }));
+    const all = document.createElement('button');
+    all.type = 'button'; all.className = 'proto-all'; all.textContent = 'All projects';
+    all.addEventListener('click', () => { closeMenus(); toast('All projects is the workspace page: not drawn in this draft.'); });
+    menu.appendChild(all);
     document.body.appendChild(menu);
+    button.setAttribute('aria-expanded', 'true');
+    find.focus();
   }
 
   function wire() {

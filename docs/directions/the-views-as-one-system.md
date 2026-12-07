@@ -79,4 +79,11 @@ is built, they are designed together: roadmap stage 5, the left bar.
   above the page's title, mainly for a narrow screen where the tree is in a
   drawer, and is dropped on a wide screen if the mockups show the tree is
   enough; the bar shows one project at a time, with a switcher at its top.
+- **Owner, 2026-12-07**, on the first draft (`docs/design/navigation-draft/`):
+  "Why put the breadcrumb there instead of the header, do you plan to put
+  something else there? Why change the Foreman icon? I also dislike the
+  design of the project dropdown. Looks awkward. Please review." Revised the
+  same day (Claude): the path is in the header strip; the wordmark is the
+  word alone, as in the product; the project's name heads its tree as a
+  plain row that opens a list of projects.
 
