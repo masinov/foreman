@@ -164,7 +164,7 @@ describe("the task page header", () => {
     expect(within(dialog).queryByRole("button", { name: /wait/i })).toBeNull();
     fireEvent.change(within(dialog).getByLabelText("Priority"), { target: { value: "soon" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(await within(dialog).findByText("A whole number. Lower runs first.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("A whole number. Higher goes first.")).toBeInTheDocument();
     expect(calls(fetchImpl, "PATCH", `/api/v1/tasks/${TASK_ID}`)).toHaveLength(0);
   });
 });

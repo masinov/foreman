@@ -141,7 +141,7 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
     }
     const priorityNumber = priority.trim() === "" ? 0 : Number(priority);
     if (!Number.isInteger(priorityNumber)) {
-      setPriorityError("A whole number. Lower runs first.");
+      setPriorityError("A whole number. Higher goes first.");
       return;
     }
     if (conflicts.size > 0) {
@@ -254,7 +254,7 @@ export function EditTaskDialog({ open, task, onClose, onSaved }) {
         />
         <Field
           label="Priority"
-          hint="Lower runs first. 0 is the default."
+          hint="Higher goes first. 0 is the default."
           inputMode="numeric"
           value={priority}
           onChange={(event) => {

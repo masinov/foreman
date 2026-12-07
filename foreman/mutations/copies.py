@@ -304,7 +304,7 @@ def render_backlog(store: ForemanStore, project: Project) -> str:
         _BACKLOG_NOTICE,
         "",
         "The work filed in Foreman's backlog and not yet in a sprint, by priority "
-        "(a lower number first), as it was when this file was last written. "
+        "(a higher number first), as it was when this file was last written. "
         "File, accept, decline and plan work in Foreman (`foreman backlog`, or the project's Backlog tab).",
         "",
         f"Filed {counts['triage']}, accepted {counts['todo']}.",

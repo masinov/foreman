@@ -362,6 +362,15 @@ holding the current text, and closing it unchanged or emptied changes nothing
 ("Description unchanged."). It opens only with `--edit` and only on a
 terminal; elsewhere the command refuses and points to `--description-file -`.
 
+**Priority.** `--priority N` (on `task edit` and `backlog add`;
+0 is the default) orders work one way everywhere: a **higher number goes
+first**, in a sprint (the engine's choice, `foreman board`, the dashboard's
+lists) and in the backlog (its list, `docs/sprints/backlog.md`, and the work
+Foreman takes from it on its own). Equal priorities keep the order they were
+planned or filed in. Until 2026-12-07 a sprint ran a lower number first;
+migration 59 negated the priority of every unfinished task in a sprint then,
+so no sprint changed its order (FOR-252).
+
 **Documents a task rests on.** `--rests-on PATH` or `--rests-on PATH#HEADING`
 (repeat for several; on `task add`, `task edit` and `backlog add`) names a file
 of the repository the work is judged against, such as an ADR section or a spec
@@ -3437,7 +3446,7 @@ curl -sS -X POST http://localhost:8000/api/projects/foreman/intake \
 | `description` · `acceptance_criteria` | no | free text |
 | `rests_on` | no | documents of the repository the task rests on: a list of `"path"`, `"path#heading"` or `{"path", "heading"}`. A path that is not a file on the default branch refuses the request (400) with the reason; each is stored with the default branch's commit when it was named |
 | `task_type` | no | defaults to `fix` (not `feature`: most work arriving from outside is a problem report) |
-| `priority` | no | integer |
+| `priority` | no | integer; a higher number goes first, 0 is the default |
 | `complexity` | no | Accepted and ignored: Foreman keeps no task size. A system that still sends it is not refused, and what it sends is not read (not even an unknown value) |
 | `source` | no | `system`, `external_ref`, `url`, `reporter` — all strings |
 | `sprint_id` | no | omit to file into the project's backlog |

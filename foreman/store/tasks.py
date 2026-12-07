@@ -504,7 +504,7 @@ class TaskStore(StoreBase):
         sql = "SELECT * FROM tasks"
         if filters:
             sql = f"{sql} WHERE {' AND '.join(filters)}"
-        sql = f"{sql} ORDER BY priority ASC, order_index ASC, created_at ASC, id ASC"
+        sql = f"{sql} ORDER BY priority DESC, order_index ASC, created_at ASC, id ASC"
 
         rows = self._connection.execute(sql, tuple(params)).fetchall()
         return [_row_to_task(row) for row in rows]
@@ -566,7 +566,7 @@ class TaskStore(StoreBase):
         rows = self._connection.execute(
             "SELECT * FROM tasks WHERE EXISTS ("
             "SELECT 1 FROM json_array_elements_text(depends_on_task_ids) AS waited(id) "
-            "WHERE waited.id = %s) ORDER BY priority ASC, order_index ASC, created_at ASC, id ASC",
+            "WHERE waited.id = %s) ORDER BY priority DESC, order_index ASC, created_at ASC, id ASC",
             (task_id,),
         ).fetchall()
         return [_row_to_task(row) for row in rows]

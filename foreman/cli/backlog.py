@@ -331,8 +331,8 @@ def register_backlog(subparsers: argparse._SubParsersAction) -> None:
         "--priority",
         type=int,
         default=0,
-        help="Priority; 0 is the default. When Foreman takes backlog work on its own a higher "
-        "number goes first (ADR-0028); once planned into a sprint a lower number runs first.",
+        help="Priority; 0 is the default. A higher number goes first, in the backlog and once "
+        "planned into a sprint.",
     )
     backlog_add.add_argument(
         "--accept",
