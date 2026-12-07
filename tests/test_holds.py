@@ -673,4 +673,56 @@ class HoldsCliTests(_Store):
         self.assertEqual(result.returncode, 1)
         self.assertIn("--task, --sprint or --all", result.stderr)
 
+    def test_resume_says_when_no_engine_will_run_the_work(self) -> None:
+        # FOR-F5: a resume with no engine on the project ran nothing and said nothing.
+        self.sprint("s1")
+        self.task("t1", "s1")
+        self.mutations.pause_sprint(self.store.get_sprint("s1"))
+
+        result = self.run_cli("resume", "p1", "--sprint", "s1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Resumed: P1-1", result.stdout)
+        self.assertIn("No engine is running on project p1", result.stdout)
+        self.assertIn("`foreman serve p1`", result.stdout)
+
+    def test_resume_says_nothing_more_when_an_engine_holds_the_project(self) -> None:
+        from foreman.engine.lock import EngineLock
+
+        self.sprint("s1")
+        self.task("t1", "s1")
+        self.mutations.pause_sprint(self.store.get_sprint("s1"))
+        lock = EngineLock(
+            store=self.store, project_id="p1", holder_id="engine-a",
+            heartbeat_seconds=0, on_lost=lambda _lock: None,
+        )
+        lock.acquire()
+        self.addCleanup(lock.release)
+
+        result = self.run_cli("resume", "p1", "--sprint", "s1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("No engine", result.stdout)
+        self.assertIn("engine-a", result.stdout)
+
+    def test_unblocking_a_sprint_says_when_no_engine_will_run_it(self) -> None:
+        self.sprint("s1")
+        self.task("t1", "s1")
+        self.mutations.block_sprint(self.store.get_sprint("s1"), "design")
+
+        result = self.run_cli("unblock", "p1", "--sprint", "s1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("`foreman serve p1`", result.stdout)
+
+    def test_resume_all_names_each_project_left_without_an_engine(self) -> None:
+        self.project("p2")
+        self.sprint("s1")
+        self.sprint("s2", project_id="p2")
+        self.task("t1", "s1")
+        self.task("t2", "s2", project_id="p2")
+        self.mutations.pause_all()
+
+        result = self.run_cli("resume", "--all")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("`foreman serve p1`", result.stdout)
+        self.assertIn("`foreman serve p2`", result.stdout)
+
 

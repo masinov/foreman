@@ -92,6 +92,33 @@ def _keys(keys: list[str]) -> str:
     return ", ".join(keys) if keys else "none"
 
 
+def _engine_lines(store: ForemanStore, project_ids: list[str]) -> list[str]:
+    """Who will run work just released: each project's engine, or how to start one.
+
+    Lifting a hold only lets work run; it starts nothing. With no engine on a
+    project the released work waits, so the command says so and names the
+    command that starts one (FOR-F5).
+    """
+
+    lines: list[str] = []
+    for project_id in dict.fromkeys(project_ids):
+        lock = store.get_engine_lock(project_id)
+        if lock is not None and not lock.is_expired():
+            lines.append(f"Engine on project {project_id}: {lock.holder_id}")
+            continue
+        silent = (
+            f" (its last engine, {lock.holder_id}, has not been heard from "
+            f"since {lock.heartbeat_at})"
+            if lock is not None
+            else ""
+        )
+        lines.append(
+            f"No engine is running on project {project_id}{silent}, so nothing "
+            f"runs yet. Start one: `foreman serve {project_id}`."
+        )
+    return lines
+
+
 def handle_pause(args: argparse.Namespace) -> int:
     """Handle ``foreman pause``."""
 
@@ -121,13 +148,16 @@ def handle_resume(args: argparse.Namespace) -> int:
 
     def act(mutations: Mutations, scope: str, record: Any) -> list[str]:
         if scope == "task":
-            task = mutations.resume_task(record)
-            keys = [task.task_key or task.id]
+            tasks: tuple[Any, ...] = (mutations.resume_task(record),)
         elif scope == "sprint":
-            keys = mutations.resume_sprint(record).task_keys
+            tasks = mutations.resume_sprint(record).tasks
         else:
-            keys = mutations.resume_all().task_keys
-        return [f"Resumed: {_keys(keys)}"]
+            tasks = mutations.resume_all().tasks
+        keys = [task.task_key or task.id for task in tasks]
+        return [
+            f"Resumed: {_keys(keys)}",
+            *_engine_lines(mutations.store, [task.project_id for task in tasks]),
+        ]
 
     return _run(args, tasks=True, act=act)
 
@@ -151,7 +181,10 @@ def handle_unblock(args: argparse.Namespace) -> int:
     def act(mutations: Mutations, scope: str, record: Any) -> list[str]:
         if scope == "sprint":
             mutations.unblock_sprint(record)
-            return [f"Unblocked sprint {record.id}. Tasks paused one by one stay paused."]
+            return [
+                f"Unblocked sprint {record.id}. Tasks paused one by one stay paused.",
+                *_engine_lines(mutations.store, [record.project_id]),
+            ]
         mutations.unblock_all()
         return ["Unblocked the workspace. Pauses and sprint blocks stay."]
 
