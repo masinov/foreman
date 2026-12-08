@@ -281,3 +281,37 @@ def test_a_project_that_changes_nothing_still_holds_its_tasks_to_their_merge(tmp
         assert head_sha(repo, "refs/heads/main") == default_before
     finally:
         store.close()
+
+
+def test_the_manuals_investigation_is_saved_from_the_command_line_and_given_to_a_task(
+    tmp_path: Path, capsys
+) -> None:
+    store, project, _, _ = _project(tmp_path)
+    database = str(store.location)
+    store.close()
+    path = tmp_path / "investigation.toml"
+    path.write_text(INVESTIGATION)
+    assert main(["workflow", "set", "proj", "--file", str(path), "--db", database]) == 0
+    assert main(["backlog", "add", "proj", "--title", "Why", "--workflow", "investigation", "--db", database]) == 0
+    capsys.readouterr()
+
+    # With a merge step, rule 4 still holds: a way round the merge is refused.
+    merging = INVESTIGATION.replace('id = "investigation"', 'id = "shortcut"') + """
+[[steps]]
+id = "land"
+role = "_builtin:merge"
+
+[[transitions]]
+from = "review"
+trigger = "completion:steer"
+to = "land"
+
+[[transitions]]
+from = "land"
+trigger = "completion:success"
+to = "done"
+"""
+    path.write_text(merging)
+    assert main(["workflow", "set", "proj", "--file", str(path), "--db", database]) == 1
+    refused = capsys.readouterr()
+    assert "without a successful merge" in refused.out + refused.err

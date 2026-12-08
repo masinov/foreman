@@ -10,7 +10,8 @@ today's. Re-record them from a checkout of fa46447 (``git worktree add
 
 It prints the file of the ``foreman`` package it ran on to standard error, so
 a run on today's code by mistake shows. The same command without
-``PYTHONPATH=<dir>:`` runs today's and must print the same numbers.
+``PYTHONPATH=<dir>:`` runs today's and must print the same numbers, besides
+the counts added since (``tasks.ended_without_merge``, FOR-271: 0 here).
 
 Retention prunes run by run and event by event (ADR-0045 section 7): a task
 whose history spans the cutoff is cut in part.

@@ -1926,6 +1926,9 @@ class OutcomesAsBeforeFindingsTests(FindingsCase):
             found = record(extra)
             for name in EXPECTED:
                 with self.subTest(setting=name, findings=extra is not None):
+                    # A count added since fa46447 is not in its recording: none of
+                    # this data ended through a workflow without a merge step (FOR-271).
+                    self.assertEqual(found[name]["tasks"].pop("ended_without_merge"), 0)
                     self.assertEqual(found[name], EXPECTED[name])
         # Retention cut the data: the numbers differ before and after.
         self.assertNotEqual(EXPECTED["none"], EXPECTED["both"])
