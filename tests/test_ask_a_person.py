@@ -200,8 +200,7 @@ class AskedAndAnsweredTests(OrchestratorTestCase):
         orchestrator = ForemanOrchestrator(
             store, roles=self.roles, workflows=self.workflows, agent_executor=self.executor
         )
-        workflow = self.workflows["development"]
-        self.assertIsNone(orchestrator._task_at_a_gate(project, workflow))
+        self.assertIsNone(orchestrator._task_at_a_gate(project))
         self.assertEqual(
             [t.id for t in orchestrator._tasks_waiting_for_a_person(project)], [task.id]
         )

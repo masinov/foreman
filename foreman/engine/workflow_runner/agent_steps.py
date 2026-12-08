@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
-from ...definitions.roles import RoleDefinition
+from ...definitions.roles import RoleDefinition, role_digest
 from ...definitions.workflows import WorkflowStep
 from ...domain.guidance import (
     GUIDANCE_DELIVERED_EVENT,
@@ -341,6 +341,7 @@ class AgentSteps(WorkflowRunnerBase):
             model=model_selection.model,
             branch_name=task.branch_name,
             prompt_text=prompt,
+            role_digest=role_digest(role),
         )
         self.records.emit_event(
             run,
@@ -584,6 +585,7 @@ class AgentSteps(WorkflowRunnerBase):
             model=attempt.model or None,
             branch_name=attempt.task.branch_name,
             prompt_text=retry_prompt,
+            role_digest=role_digest(role),
         )
         self.write_runtime_context(
             retry_run,

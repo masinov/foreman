@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import tomllib
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
@@ -1023,6 +1025,76 @@ def load_workflows(
             )
         workflows[workflow.id] = workflow
     return workflows
+
+
+def workflow_text(workflow: WorkflowDefinition) -> str:
+    """The TOML text of a workflow as it was resolved: written from the definition.
+
+    What a task's instance pins (ADR-0053 decision 1), and what its digest
+    is of. Written from the definition, not copied from the file it came
+    from, so that the same definition has the same text and digest wherever
+    it is kept, and a definition built or changed in code has its own. It
+    loads back to the same definition; comments and layout are not kept.
+    Every field of the definition is written (``tests/test_task_workflow.py``
+    checks it): a field added to a step, a route or the workflow is added here.
+    """
+
+    def value(item: object) -> str:
+        if isinstance(item, bool):
+            return "true" if item else "false"
+        if isinstance(item, int):
+            return str(item)
+        if isinstance(item, (tuple, list)):
+            return "[" + ", ".join(value(each) for each in item) + "]"
+        # A JSON string is a TOML basic string: the same escapes.
+        return json.dumps(str(item), ensure_ascii=False)
+
+    def table(header: str, pairs: list[tuple[str, object]]) -> list[str]:
+        return [header, *(f"{key} = {value(item)}" for key, item in pairs), ""]
+
+    lines = table(
+        "[workflow]",
+        [("id", workflow.id), ("name", workflow.name), ("methodology", workflow.methodology)],
+    )
+    for step in workflow.steps:
+        pairs: list[tuple[str, object]] = [("id", step.id), ("role", step.role)]
+        if step.policy is not None:
+            pairs.append(("policy", step.policy))
+        if step.max_visits is not None:
+            pairs.append(("max_visits", step.max_visits))
+        if step.freeze:
+            pairs.append(("freeze", True))
+        if step.needs:
+            pairs.append(("needs", step.needs))
+        lines += table("[[steps]]", pairs)
+    for transition in workflow.transitions:
+        pairs = [
+            ("from", transition.from_step),
+            ("trigger", transition.trigger),
+            ("to", transition.to_step),
+        ]
+        if transition.carry_output:
+            pairs.append(("carry_output", True))
+        if transition.when:
+            pairs.append(("when", transition.when))
+        lines += table("[[transitions]]", pairs)
+    for gate in workflow.gates:
+        lines += table(
+            "[[gates]]",
+            [("trigger", gate.trigger), ("action", gate.action), ("message", gate.message)],
+        )
+    if workflow.fallback is not None:
+        lines += table(
+            "[fallback]",
+            [("action", workflow.fallback.action), ("message", workflow.fallback.message)],
+        )
+    return "\n".join(lines)
+
+
+def workflow_digest(workflow: WorkflowDefinition) -> str:
+    """The SHA-256 of a workflow's text (:func:`workflow_text`): which definition it is."""
+
+    return hashlib.sha256(workflow_text(workflow).encode("utf-8")).hexdigest()
 
 
 def _optional_facts(data: Mapping[str, Any], path: Path) -> tuple[str, ...]:

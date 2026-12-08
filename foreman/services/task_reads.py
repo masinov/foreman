@@ -738,6 +738,8 @@ def _run_fields(run: Run) -> dict[str, Any]:
         "id": run.id,
         "step": run.workflow_step,
         "role_id": run.role_id,
+        # The version of its role's definition it ran with (ADR-0053).
+        "role_digest": run.role_digest,
         "model": run.model,
         "backend": run.agent_backend,
         "status": run.status,

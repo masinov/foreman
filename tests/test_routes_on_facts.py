@@ -860,7 +860,7 @@ class GateRouteTests(_Repo):
         task.workflow_current_step = "gate"
         task.labels = list(labels)
         store.save_task(task)
-        return store, task, find_gate_stop(store, task.id, "approve", lambda _p: wf)
+        return store, task, find_gate_stop(store, task.id, "approve", lambda _p, _t: wf)
 
     def test_a_persons_approval_takes_the_route_its_facts_choose(self) -> None:
         _, _, plain = self._gate([])
@@ -1017,8 +1017,8 @@ class GitErrorWhileChoosingARouteTests(_Repo):
         self.assertEqual(blocked.step_failures, {})
         self.assertEqual(self.developed, 1)
 
-        fake = SimpleNamespace(workflows={**self.workflows, "routed": self.wf})
-        with mock.patch("foreman.definitions.gate_steps.project_definitions", return_value=fake), mock.patch(
+        fake = SimpleNamespace(workflows={**self.workflows, "routed": self.wf}, roles=self.roles)
+        with mock.patch("foreman.definitions.layers.project_definitions", return_value=fake), mock.patch(
             "foreman.mutations.tasks.project_definitions", return_value=fake
         ):
             # Git still failing: the task stays blocked, and says so.

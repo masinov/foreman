@@ -47,7 +47,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from ...definitions.gate_steps import blocked_kind
-from ...definitions.workflows import WorkflowDefinition
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.holds import task_hold
 from ...domain.models import EVERY_BACKEND, Project, Task
@@ -167,7 +166,7 @@ class PlacesPass(OrchestratorBase):
         place.leases.heartbeat_seconds = self.leases.heartbeat_seconds
         return place
 
-    def _tasks_at_gate(self, project: Project, workflow: WorkflowDefinition) -> list[Task]:
+    def _tasks_at_gate(self, project: Project) -> list[Task]:
         """The active sprint's tasks stopped at a gate for a person's decision: each keeps its place.
 
         What a person approves at a gate is a commit, and work that lands
@@ -215,7 +214,6 @@ class PlacesPass(OrchestratorBase):
     def _run_in_places(
         self,
         project: Project,
-        workflow: WorkflowDefinition,
         *,
         places: int,
         requested: Sequence[str] = (),
@@ -261,7 +259,7 @@ class PlacesPass(OrchestratorBase):
 
             def body() -> None:
                 try:
-                    place.outcome = place_orchestrator._run_task_isolated(project, workflow, task)
+                    place.outcome = place_orchestrator._run_task_isolated(project, task)
                 except BaseException as exc:  # noqa: BLE001 - settled by the pass
                     place.error = exc
                 finally:
@@ -387,13 +385,13 @@ class PlacesPass(OrchestratorBase):
                             project,
                             places=places,
                             running_ids=list(running),
-                            at_gate=[task.id for task in self._tasks_at_gate(project, workflow)],
+                            at_gate=[task.id for task in self._tasks_at_gate(project)],
                             requested=pending,
                             waits_for_backend=self._waits_for_backend_in(
-                                workflow, available, waited_backends
+                                available, waited_backends
                             ),
                             waits_for_resources=self._waits_for_resources(
-                                project, workflow, resource_waits
+                                project, resource_waits
                             ),
                         )
                         for task in choice.start:
@@ -402,7 +400,7 @@ class PlacesPass(OrchestratorBase):
                 if not running:
                     if stopping:
                         break
-                    final = self._places_idle_outcome(project, workflow)
+                    final = self._places_idle_outcome(project)
                     if final is None:
                         # Autonomous mode started the next sprint: fill again.
                         last_fill = None
@@ -457,9 +455,7 @@ class PlacesPass(OrchestratorBase):
             detail=detail,
         )
 
-    def _places_idle_outcome(
-        self, project: Project, workflow: WorkflowDefinition
-    ) -> tuple[str, str] | None:
+    def _places_idle_outcome(self, project: Project) -> tuple[str, str] | None:
         """Why a pass with no place running ends; None when a next sprint started."""
 
         held = self._queue_held_outcome(project)

@@ -9,8 +9,8 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
-from ..definitions.layers import project_definitions
 from ..definitions.roles import RoleLoadError
+from ..definitions.task_workflow import task_workflow
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.models import Event, Project, Sprint, Task
 from ..domain.settings import DATABASE_ENV, DATABASE_URL_ENV
@@ -551,25 +551,20 @@ def role_outcomes(roles: dict[str, Any]) -> dict[str, tuple[str, ...]]:
     return {role_id: role.completion.outcomes for role_id, role in roles.items()}
 
 
-def project_workflow_step_ids(store: ForemanStore, project: Project) -> set[str] | None:
-    """Return the set of agent-step ids for a project's workflow.
+def task_workflow_step_ids(store: ForemanStore, task: Task) -> set[str] | None:
+    """Return the step ids of a task's workflow: the one it started with (ADR-0053).
 
     Returns ``None`` (after printing) when workflows cannot be loaded so callers
     can surface the failure as a non-zero exit.
     """
 
     try:
-        workflows = project_definitions(store, project.id).workflows
+        workflow = task_workflow(store, task)
     except (RoleLoadError, WorkflowLoadError) as exc:
         print(f"Failed to load workflow definitions: {exc}", file=sys.stderr)
         return None
-
-    workflow = workflows.get(project.workflow_id)
     if workflow is None:
-        print(
-            f"Project {project.id} references unknown workflow {project.workflow_id!r}.",
-            file=sys.stderr,
-        )
+        print(f"Task {task.task_key or task.id} has no workflow its project defines.", file=sys.stderr)
         return None
     return {step.id for step in workflow.steps}
 

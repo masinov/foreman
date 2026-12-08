@@ -283,6 +283,32 @@ Foreman now has:
   `foreman/definitions/workflows.py`, handed by the runner to the merge guard
   as `review_kinds`), and a task branch is brought up to date before the steps
   a merge conflict goes back to (`WorkflowDefinition.merge_conflict_steps`).
+- a task's own workflow (ADR-0053 decision 1, FOR-269): a task's first step
+  pins its workflow in a *workflow instance* (`domain/workflow_instances.py`,
+  `store/workflow_instances.py`, table `workflow_instances`: owner kind and
+  id, project, workflow id, the definition's text and digest, how it was
+  chosen, started and ended; no reference to the task, so it outlives it,
+  and no delete). `foreman/definitions/task_workflow.py` is the one seam:
+  `pin_task_workflow` when a step starts (`Orchestrator._pin_task_workflow`,
+  in `_run_leased_task` and a gate decision's resume), `task_workflow` for
+  every other reader (the runner's blocks, the selector's backend and
+  resource tests, `engine/control.py`, the merge guard's reviews, gate steps
+  and caps in `definitions/gate_steps.py`, step-start checks, unblocking,
+  gate decisions, the hand merge, the manager's gate card, the task and
+  sprint payloads, `task override`). A pinned text is loaded with the
+  project's roles of the moment (roles are not pinned) and cached by digest;
+  while it is the project's current text the loaded definition is used as
+  it is. `WorkflowDefinition`'s text is written from the definition
+  (`workflow_text`, `workflow_digest`), so a definition built or changed in
+  code has its own. The pass no longer hands the project's workflow to each
+  task: `run_project` checks it, and each task resolves its own. A trigger
+  on `tasks` (migration 66) ends a task's instance when it is done or
+  cancelled, and opens it again when it is reopened, whichever engine wrote
+  the status. `tests/test_task_workflow_reads.py` refuses a new read of a
+  project's `workflow_id` outside the places that are about the project.
+  A run records `role_digest`, the SHA-256 of its role's text
+  (`definitions/roles.py` `role_digest`; `RoleDefinition.text`). The task's
+  step and visit counts stay on the task for now ("one mechanism in the end").
 
 ### Native runner boundary
 
@@ -665,8 +691,8 @@ is also the audit trail: who asked, when, and what the engine did about it.
   - `blocked_kind()` (`definitions/gate_steps.py`) maps a blocked task's
     block record (`domain/blocks.py`, `tasks.block_json`, FOR-267) to the
     kind a person is shown: a `gate`, a `question`, or an `engine` dead
-    letter; `resolve_gate_steps()` names a workflow's gate steps and their
-    policies;
+    letter; `resolve_gate_steps()` names the gate steps of a task's
+    workflow (the one it started with) and their policies;
   - `spawn_serve()` starts a detached `foreman serve` writing to
     `.foreman/serve.log`, injected as `ServeSpawner` so callers can substitute
     it.

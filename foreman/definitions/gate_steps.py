@@ -16,8 +16,10 @@ from dataclasses import dataclass, field
 
 from ..domain.blocks import RESUMING_KINDS, SHOWN_KINDS, Block, write_scope_of
 from ..domain.models import Project, Task
+from ..domain.workflow_instances import WorkflowInstance
 from ..store import ForemanStore
-from .layers import project_definitions
+from .roles import RoleDefinition
+from .task_workflow import task_workflow
 from .workflows import WorkflowDefinition
 
 #: The workflow role that marks a step as a human decision point.
@@ -65,24 +67,38 @@ class WorkflowGateSteps:
 UNKNOWN_WORKFLOW = WorkflowGateSteps(step_ids=None)
 
 
-def resolve_gate_steps(store: ForemanStore, project: Project | None) -> WorkflowGateSteps:
-    """Return the human-gate steps of a project's workflow, tolerating load failures.
+def resolve_gate_steps(
+    store: ForemanStore,
+    task: Task | None,
+    *,
+    roles: Mapping[str, RoleDefinition] | None = None,
+    workflows: Mapping[str, WorkflowDefinition] | None = None,
+    open_instances: Mapping[str, WorkflowInstance] | None = None,
+    project: Project | None = None,
+) -> WorkflowGateSteps:
+    """Return the human-gate steps of a task's workflow, tolerating load failures.
 
-    The workflow is the project's own when it keeps one under that id
-    (ADR-0024). A workflow that will not load must not take a dashboard or a
+    The task's workflow is the one it started with (ADR-0053 decision 1,
+    ``definitions/task_workflow.py``). ``roles``, ``workflows`` and
+    ``open_instances`` are the project's, and ``project`` the task's, when the
+    caller has them loaded (a listing of many tasks). A workflow that will not load must not take a dashboard or a
     board listing down with it, so every failure resolves to
     :data:`UNKNOWN_WORKFLOW`.
     """
 
-    if project is None or not project.workflow_id:
+    if task is None:
         return UNKNOWN_WORKFLOW
-
     try:
-        workflows = project_definitions(store, project.id).workflows
+        workflow = task_workflow(
+            store,
+            task,
+            roles=roles,
+            workflows=workflows,
+            open_instances=open_instances,
+            project=project,
+        )
     except Exception:  # noqa: BLE001 - a broken definition must not hide tasks
         return UNKNOWN_WORKFLOW
-
-    workflow = workflows.get(project.workflow_id)
     if workflow is None:
         return UNKNOWN_WORKFLOW
     return workflow_gate_steps(workflow)
@@ -207,12 +223,10 @@ def engine_block(
     )
 
 
-def step_cap(store: ForemanStore, project: Project | None, step_id: str) -> int | None:
-    """A step's ``max_visits``, or None."""
+def step_cap(store: ForemanStore, task: Task, step_id: str) -> int | None:
+    """A step's ``max_visits`` in the task's workflow, or None."""
 
-    if project is None or not project.workflow_id:
-        return None
-    workflow = project_definitions(store, project.id).workflows.get(project.workflow_id)
+    workflow = task_workflow(store, task)
     step = workflow.get_step(step_id) if workflow is not None else None
     return step.max_visits if step is not None else None
 

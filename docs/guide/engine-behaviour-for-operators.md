@@ -27,6 +27,26 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   Brought in; Session works for every run. A path in Changed is text: the
   Changes tab cannot be opened at a file.
 
+## A task keeps the workflow it started with (FOR-269, 2026-12-08)
+
+- A task's first step pins its workflow: an edit of the project's workflow,
+  or a switch to another, reaches the tasks that start afterwards, and a task
+  half way goes on through the definition it started with: its steps, its
+  gates, its caps, its routes and its merge's guard. Before, every step read
+  the project's workflow again.
+- A task under way when this landed gets its instance at its next step, from
+  the project's workflow as it is then: nothing changes for it until the
+  project's workflow does.
+- Roles are not pinned: a corrected role reaches the next step. Each run
+  records the digest of its role's text (`role_digest`).
+- `foreman task show` prints `Workflow:` with the digest and whether the
+  project's has changed since; `--json` and the task's API carry `workflow`
+  and each run's `role_digest`. The manual's "A task keeps the workflow it
+  started with" (section 8) says the rest.
+- A pinned workflow is loaded with the roles of the moment: removing a role
+  a running task's workflow names blocks that task at its next step, with
+  the error.
+
 ## A block is on record, and Unblock reads it (FOR-267, 2026-12-08)
 
 - Every block is written on the task with its kind, its step and what

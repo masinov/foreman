@@ -143,8 +143,8 @@ class StepCapTests(_CapCase):
     def test_unblocking_runs_the_step_once_more_and_keeps_the_count(self) -> None:
         store, project, task = self._start(cap=2)
         self._run(store, project, ["deny", "deny", "deny", "deny"])
-        fake = SimpleNamespace(workflows=self.workflow_map)
-        with mock.patch("foreman.definitions.gate_steps.project_definitions", return_value=fake):
+        fake = SimpleNamespace(workflows=self.workflow_map, roles=self.roles)
+        with mock.patch("foreman.definitions.layers.project_definitions", return_value=fake):
             TaskMutations(store, via="cli").unblock_task(store.get_task(task.id))
             resumed = store.get_task(task.id)
             self.assertEqual(resumed.status, "todo")
@@ -161,8 +161,8 @@ class StepCapTests(_CapCase):
     def test_reset_visits_starts_every_count_over(self) -> None:
         store, project, task = self._start(cap=2)
         self._run(store, project, ["deny", "deny"])
-        fake = SimpleNamespace(workflows=self.workflow_map)
-        with mock.patch("foreman.definitions.gate_steps.project_definitions", return_value=fake):
+        fake = SimpleNamespace(workflows=self.workflow_map, roles=self.roles)
+        with mock.patch("foreman.definitions.layers.project_definitions", return_value=fake):
             TaskMutations(store, via="cli").unblock_task(
                 store.get_task(task.id), reset_visits=True
             )
@@ -199,8 +199,8 @@ class CapReviewFixTests(_CapCase):
         self.assertEqual(blocked.status, "blocked")
         self.assertIn("its cap", blocked.blocked_reason)
         self.assertEqual(blocked.workflow_current_step, "review")
-        fake = SimpleNamespace(workflows=self.workflow_map)
-        with mock.patch("foreman.definitions.gate_steps.project_definitions", return_value=fake):
+        fake = SimpleNamespace(workflows=self.workflow_map, roles=self.roles)
+        with mock.patch("foreman.definitions.layers.project_definitions", return_value=fake):
             TaskMutations(store, via="cli").unblock_task(blocked)
         resumed = store.get_task(task.id)
         self.assertEqual(resumed.workflow_current_step, "review")
@@ -222,9 +222,8 @@ class CapReviewFixTests(_CapCase):
         other.workflow_current_step = "review"
         other.step_visit_counts = {"review": 2}
         store.save_task(other)
-        fake = SimpleNamespace(workflows=self.workflow_map)
-        with mock.patch("foreman.definitions.gate_steps.project_definitions", return_value=fake), \
-                mock.patch("foreman.history.legacy_blocks.project_definitions", return_value=fake):
+        fake = SimpleNamespace(workflows=self.workflow_map, roles=self.roles)
+        with mock.patch("foreman.definitions.layers.project_definitions", return_value=fake):
             self.assertIsNone(capped_step_block(store, project, store.get_task(task.id)))
             # Capped for real, it is the cap's; blocked again for another
             # reason afterwards, it is not.

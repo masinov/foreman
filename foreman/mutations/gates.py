@@ -20,6 +20,8 @@ from ..definitions.gate_steps import (
     steps_into,
 )
 from ..definitions.layers import project_definitions
+from ..definitions.task_workflow import task_workflow
+from ..domain.errors import ForemanError
 from ..definitions.workflows import WorkflowDefinition, WorkflowStep
 from ..domain.gate_version import (
     MERGE_APPROVAL,
@@ -117,7 +119,7 @@ def plan_run(runs: Sequence[Run], plan_steps: Collection[str] | None) -> Run | N
 
 
 def gate_version_now(store: ForemanStore, project: Project, task: Task) -> GateVersion:
-    """The version at the gate ``task`` waits at, its workflow read from the project.
+    """The version at the gate ``task`` waits at, read from the task's own workflow.
 
     For a caller that has no workflow at hand (a proposal); a task not at a
     human gate, or a workflow that will not load, has no version.
@@ -126,7 +128,7 @@ def gate_version_now(store: ForemanStore, project: Project, task: Task) -> GateV
     if task.status != "blocked" or not task.workflow_current_step:
         return GateVersion()
     try:
-        workflow = project_definitions(store, project.id).workflows.get(project.workflow_id)
+        workflow = task_workflow(store, task, project=project)
     except Exception:  # noqa: BLE001 - a broken definition: nothing to name
         return GateVersion()
     step = workflow.get_step(task.workflow_current_step) if workflow is not None else None
@@ -166,13 +168,18 @@ def gate_waits(store: ForemanStore, project: Project) -> list[GateWait]:
     ``blocked_kind`` tells it.
     """
 
-    gates = resolve_gate_steps(store, project)
+    try:
+        definitions = project_definitions(store, project.id)
+        roles, workflows = definitions.roles, definitions.workflows
+    except Exception:  # noqa: BLE001 - each task's gates then resolve as unknown
+        roles = workflows = None
     matrix = PolicyMatrix.for_project(project)
     waits: list[GateWait] = []
     for task in store.list_tasks(project_id=project.id, status="blocked"):
         if blocked_kind(task, store) != "gate" or not task.workflow_current_step:
             continue
         step = task.workflow_current_step
+        gates = resolve_gate_steps(store, task, roles=roles, workflows=workflows)
         policy = gates.gate_policies.get(step)
         decision = (
             matrix.resolve(policy, task_type=task.task_type, overrides=task.executor_overrides)
@@ -234,12 +241,13 @@ def find_gate_stop(
     store: ForemanStore,
     task_id: str,
     outcome: str,
-    workflow_for: Callable[[Project], WorkflowDefinition],
+    workflow_for: Callable[[Project, Task], WorkflowDefinition],
 ) -> GateStop:
     """Check a task waits at a human gate that has a way out for ``outcome``.
 
-    ``workflow_for`` loads the project's workflow: the engine passes the one
-    it has loaded, a person's change loads the project's definitions.
+    ``workflow_for(project, task)`` gives the task's workflow, the one it
+    started with (ADR-0053 decision 1): the engine reads it with the
+    definitions it has loaded, a person's change with the project's.
     """
 
     if outcome not in GATE_OUTCOMES:
@@ -254,7 +262,7 @@ def find_gate_stop(
         raise MutationError(
             f"Task {task_id!r} references unknown project {task.project_id!r}."
         )
-    workflow = workflow_for(project)
+    workflow = workflow_for(project, task)
     paused_step = workflow.get_step(task.workflow_current_step)
     if paused_step is None or paused_step.role != HUMAN_GATE_ROLE:
         raise MutationError(f"Task {task_id!r} is not paused on a resumable human-gate step.")
@@ -410,7 +418,7 @@ class GateMutations(MutationBase):
         """
 
         self._require_signed_in_person()
-        stop = find_gate_stop(self.store, task.id, outcome, self._project_workflow)
+        stop = find_gate_stop(self.store, task.id, outcome, self._task_workflow)
         gate_step = stop.workflow.get_step(stop.paused_step)
         if outcome == "approve" and gate_step is not None and gate_step.policy == "merge_approval":
             # A person approves the merge of a task they are responsible for,
@@ -477,13 +485,17 @@ class GateMutations(MutationBase):
             version_named=recorded.version_named,
         )
 
-    def _project_workflow(self, project: Project) -> WorkflowDefinition:
-        """The project's workflow, its own over the shipped one (ADR-0024)."""
+    def _task_workflow(self, project: Project, task: Task) -> WorkflowDefinition:
+        """The task's workflow: the one it started with (ADR-0053 decision 1)."""
 
-        workflow = project_definitions(self.store, project.id).workflows.get(project.workflow_id)
+        try:
+            workflow = task_workflow(self.store, task, project=project)
+        except ForemanError as exc:
+            raise MutationError(str(exc)) from exc
         if workflow is None:
             raise MutationError(
-                f"Unknown workflow {project.workflow_id!r} for project {project.id!r}."
+                f"Task {task.task_key or task.id} has no workflow: project {project.id!r} "
+                "names one it does not define."
             )
         return workflow
 

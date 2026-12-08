@@ -85,7 +85,7 @@ class SprintAdvancementTests(unittest.TestCase):
         orchestrator = self._orchestrator()
         self.ran: list[str] = []
 
-        def run_task(project, workflow, task):
+        def run_task(project, task):
             task.status = "done"
             self.store.save_task(task)
             self.ran.append(task.id)

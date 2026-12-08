@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ...definitions.workflows import WorkflowDefinition
+from ...domain.models import Project, Task
 from ...mutations import MutationError
 from ...mutations.gates import find_gate_stop, record_gate_decision
 from ...repo.context import (
@@ -44,10 +46,14 @@ class HumanGateResume(OrchestratorBase):
         project lock and the task lease) executes. ADR-0011.
         """
 
+        def workflow_for(project: Project, task: Task) -> WorkflowDefinition:
+            # The project's definitions, as a decision outside a pass loads
+            # them; then the task's own workflow (ADR-0053 decision 1).
+            self.use_project_definitions(project.id)
+            return self._pin_task_workflow(project, task)
+
         try:
-            stop = find_gate_stop(
-                self.store, task_id, outcome, self._load_workflow_for_project
-            )
+            stop = find_gate_stop(self.store, task_id, outcome, workflow_for)
         except MutationError as exc:
             raise OrchestratorError(str(exc)) from exc
         project, workflow = stop.project, stop.workflow

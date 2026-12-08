@@ -68,7 +68,10 @@ def test_corrective_retry_provides_full_fallback_prompt_when_session_cannot_resu
                 fallback=None,
                 source_path=Path("one.toml"),
             )
-            orch.run_task(project, one_step, task)
+            orch.definitions.replace(defs.roles, {**defs.workflows, "one": one_step})
+            project.workflow_id = "one"  # the task's first step pins it (ADR-0053)
+            store.save_project(project)
+            orch.run_task(project, task)
 
         assert len(captured_calls) == 2
         retry_call = captured_calls[1]

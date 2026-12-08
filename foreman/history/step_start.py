@@ -22,6 +22,7 @@ from pathlib import Path
 
 from ..definitions.layers import project_definitions
 from ..definitions.roles import RoleDefinition
+from ..definitions.task_workflow import task_workflow
 from ..definitions.workflows import WorkflowDefinition
 from ..domain.blocks import Block
 from ..domain.models import Project, Run, Task
@@ -125,7 +126,7 @@ def _account(
     if roles is None or workflows is None:
         definitions = project_definitions(store, project.id)
         roles, workflows = definitions.roles, definitions.workflows
-    workflow = workflows.get(project.workflow_id)
+    workflow = task_workflow(store, task, roles=roles, workflows=workflows, project=project)
     step_def = workflow.get_step(step) if workflow is not None else None
     role = roles.get(step_def.role) if step_def is not None else None
     if step_def is None or role is None or step_def.role.startswith("_builtin:"):

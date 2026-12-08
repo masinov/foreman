@@ -762,10 +762,10 @@ def test_an_engine_error_in_the_pass_cuts_every_place_and_leaves_no_lease(
     broken = threading.Event()
     reading = engine._tasks_at_gate
 
-    def tasks_at_gate(project, workflow):
+    def tasks_at_gate(project):
         if broken.is_set():
             raise RuntimeError("the engine's own error")
-        return reading(project, workflow)
+        return reading(project)
 
     engine._tasks_at_gate = tasks_at_gate  # type: ignore[method-assign]
     thread, outcome = _in_background(engine.run_project, "p")

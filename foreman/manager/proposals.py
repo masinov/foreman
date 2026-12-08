@@ -31,7 +31,7 @@ from uuid import uuid4
 
 from ..history.routes import resolve_route
 from ..definitions.gate_steps import HUMAN_GATE_ROLE
-from ..definitions.layers import project_definitions
+from ..definitions.task_workflow import task_workflow
 from ..domain.actors import person_actor, person_id_of
 from ..domain.errors import ForemanError
 from ..domain.models import PROPOSAL_STATES, Project, Proposal
@@ -573,7 +573,7 @@ def _gate_of(store: ForemanStore, project: Project, task: Any) -> dict[str, Any]
         return None
 
     try:
-        workflow = project_definitions(store, project.id).workflows.get(project.workflow_id)
+        workflow = task_workflow(store, task, project=project)
     except Exception:  # noqa: BLE001 - a broken definition only costs the card its detail
         return None
     step = workflow.get_step(task.workflow_current_step) if workflow is not None else None

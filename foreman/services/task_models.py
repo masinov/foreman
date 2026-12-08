@@ -234,6 +234,10 @@ class RunItem(BaseModel):
     id: str
     step: str
     role_id: str
+    #: The version of its role's definition it ran with: the SHA-256 of the
+    #: role's text (ADR-0053 decision 1). None for a built-in step and for a
+    #: run from before it was kept.
+    role_digest: str | None = None
     model: str | None = None
     backend: str
     status: str

@@ -29,11 +29,20 @@ def resumed(sprint, project, step: str, **fields) -> Task:
                 created_at=now_text(), **fields)
 
 
+def _projects_workflow_is(store, project, wf) -> None:
+    """The task runs through ``wf``: its first step pins the project's workflow (ADR-0053)."""
+
+    if project.workflow_id != wf.id:
+        project.workflow_id = wf.id
+        store.save_project(project)
+
+
 def run_leased(orch, project, wf, task, answer):
+    _projects_workflow_is(orch.store, project, wf)
     token = orch.leases.acquire(task, project)
     assert token is not None
     with patch.object(orch.runner.agent_steps, "execute_guarded", side_effect=answer):
-        return orch.run_task(project, wf, task)
+        return orch.run_task(project, task)
 
 
 def a_costly_run(store, task, project) -> None:

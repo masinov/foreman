@@ -14,7 +14,7 @@ from ...store import ForemanStore, redacted_address
 from ..common import (
     cli_mutations,
     print_lines,
-    project_workflow_step_ids,
+    task_workflow_step_ids,
     resolve_db_path_or_print,
     resolve_project_or_print,
     resolve_task_or_print,
@@ -121,7 +121,7 @@ def handle_task_override(args: argparse.Namespace) -> int:
             print(f"Unknown project: {task.project_id}", file=sys.stderr)
             return 1
 
-        valid_steps = project_workflow_step_ids(store, project)
+        valid_steps = task_workflow_step_ids(store, task)
         if valid_steps is None:
             return 1
 

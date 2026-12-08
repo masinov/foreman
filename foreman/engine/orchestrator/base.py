@@ -9,8 +9,10 @@ from typing import Any
 from uuid import uuid4
 
 from ...definitions.current import EngineDefinitions
+from ...domain.errors import ForemanError
 from ...definitions.layers import project_definitions
 from ...definitions.needs import workflow_need_errors
+from ...definitions.task_workflow import pin_task_workflow, task_workflow
 from ...definitions.roles import RoleDefinition, branch_role_ids, write_scopes_of, ladder_room_of, default_roles_dir, load_roles
 from ...definitions.workflows import (
     WorkflowDefinition,
@@ -330,6 +332,36 @@ class OrchestratorBase:
             detail=detail,
         )
         return self.records.emit_event(run, event_type, payload)
+
+    def task_workflow(self, task: Task) -> WorkflowDefinition | None:
+        """The workflow ``task`` runs through, read with this engine's definitions.
+
+        The definition its instance pinned when its first step started; the
+        project's for a task no step has started for (ADR-0053 decision 1).
+        None when it cannot be read: a reader that only describes the task
+        (a block's record, what a step waits for) says less, never more.
+        """
+
+        try:
+            return task_workflow(self.store, task, roles=self.roles, workflows=self.workflows)
+        except Exception:  # noqa: BLE001 - a definition that does not load: nothing to read
+            return None
+
+    def _pin_task_workflow(self, project: Project, task: Task) -> WorkflowDefinition:
+        """The workflow of a task whose step starts now; its first step pins it (ADR-0053).
+
+        Read with the definitions the engine runs with: a pass loads the
+        project's when it starts (``_load_workflow_for_project``). Raises
+        when the task has none to start with: the engine blocks it with the
+        error, as for a workflow that does not load.
+        """
+
+        try:
+            return pin_task_workflow(
+                self.store, task, roles=self.roles, workflows=self.workflows, project=project
+            )
+        except ForemanError as exc:
+            raise OrchestratorError(str(exc)) from exc
 
     def _load_workflow_for_project(self, project: Project) -> WorkflowDefinition:
         self.use_project_definitions(project.id)

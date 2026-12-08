@@ -937,4 +937,45 @@ CREATE TABLE task_start_waits (
 CREATE INDEX idx_task_start_waits_project ON task_start_waits (project_id);
 """,
     ),
+    (
+        66,
+        "a task keeps the workflow it started with: a workflow instance pins its definition "
+        "(workflow_instances, kept for good), ended when its task is done or cancelled; and a "
+        "run records the digest of its role's definition (runs.role_digest) (ADR-0053 decision 1)",
+        """
+CREATE TABLE workflow_instances (
+    id                 TEXT PRIMARY KEY,
+    owner_kind         TEXT NOT NULL CHECK (owner_kind IN ('task', 'sprint')),
+    -- No reference to tasks or sprints: an instance outlives its owner.
+    owner_id           TEXT NOT NULL,
+    project_id         TEXT NOT NULL REFERENCES projects(id),
+    workflow_id        TEXT NOT NULL,
+    definition_text    TEXT NOT NULL,
+    definition_digest  TEXT NOT NULL,
+    chosen_by          TEXT NOT NULL,
+    started_at         TIMESTAMPTZ NOT NULL,
+    ended_at           TIMESTAMPTZ,
+    UNIQUE (owner_kind, owner_id)
+);
+CREATE INDEX idx_workflow_instances_project ON workflow_instances (project_id);
+ALTER TABLE runs ADD COLUMN role_digest TEXT;
+-- A task's instance ends when the task does, and goes on when it is
+-- reopened, whichever engine (or person) wrote the status: one of the
+-- version before included.
+CREATE FUNCTION tasks_workflow_instance_ended() RETURNS trigger LANGUAGE plpgsql AS $body$
+BEGIN
+    IF NEW.status IN ('done', 'cancelled') AND OLD.status NOT IN ('done', 'cancelled') THEN
+        UPDATE workflow_instances SET ended_at = clock_timestamp()
+        WHERE owner_kind = 'task' AND owner_id = NEW.id AND ended_at IS NULL;
+    ELSIF NEW.status NOT IN ('done', 'cancelled') AND OLD.status IN ('done', 'cancelled') THEN
+        UPDATE workflow_instances SET ended_at = NULL
+        WHERE owner_kind = 'task' AND owner_id = NEW.id;
+    END IF;
+    RETURN NEW;
+END
+$body$;
+CREATE TRIGGER tasks_workflow_instance_ended AFTER UPDATE OF status ON tasks
+    FOR EACH ROW EXECUTE FUNCTION tasks_workflow_instance_ended();
+""",
+    ),
 ]

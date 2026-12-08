@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..definitions.gate_steps import HUMAN_GATE_ROLE
-from ..definitions.layers import project_definitions
+from ..definitions.task_workflow import task_workflow
 from ..domain.gate_version import MERGE_APPROVAL
 from ..domain.hand_merge import (
     DEFAULT_MERGE_STEP,
@@ -150,10 +150,10 @@ class MergeMutations(MutationBase):
             raise MutationError(f"Git could not check commit {commit!r}: {exc}") from exc
         return HandMerge(sha=sha, branch_head=head, target_before=before, at=_stamp(at))
 
-    def _merge_steps(self, project: Project) -> tuple[str, str | None]:
-        """The workflow's merge step, and its merge-approval gate if it has one."""
+    def _merge_steps(self, project: Project, task: Task) -> tuple[str, str | None]:
+        """The task's workflow's merge step, and its merge-approval gate if it has one."""
 
-        workflow = project_definitions(self.store, project.id).workflows.get(project.workflow_id)
+        workflow = task_workflow(self.store, task, project=project)
         steps = list(workflow.steps) if workflow is not None else []
         merge = next((step.id for step in steps if step.role == MERGE_ROLE), DEFAULT_MERGE_STEP)
         gate = next(
@@ -225,7 +225,7 @@ class MergeMutations(MutationBase):
 
         who = (self.actor or "").strip() or self.via
         recorded_at = _stamp(self._now())
-        merge_step, gate_step = self._merge_steps(project)
+        merge_step, gate_step = self._merge_steps(project, task)
         short = merge.sha[:7]
         runs = [run for run in self.store.list_runs(task_id=task.id) if run.role_id != _ENGINE_RECORD_ROLE]
         latest = runs[-1] if runs else None

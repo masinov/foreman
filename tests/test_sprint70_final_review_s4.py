@@ -233,8 +233,8 @@ class RouteLineOnUnblockTests(routes_tests.GitErrorWhileChoosingARouteTests):
         store, project, task = self._start()
         with mock.patch("foreman.history.routes.branch_changes", side_effect=GitError("boom")):
             self._run(store, project)
-        fake = SimpleNamespace(workflows={**self.workflows, "routed": self.wf})
-        with mock.patch("foreman.definitions.gate_steps.project_definitions", return_value=fake), mock.patch(
+        fake = SimpleNamespace(workflows={**self.workflows, "routed": self.wf}, roles=self.roles)
+        with mock.patch("foreman.definitions.layers.project_definitions", return_value=fake), mock.patch(
             "foreman.mutations.tasks.project_definitions", return_value=fake
         ):
             TaskMutations(store, via="cli").unblock_task(store.get_task(task.id))
