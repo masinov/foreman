@@ -9,8 +9,9 @@
 - Amends: ADR-0018 (the facts before a merge become the facts of any step,
   kept in a ledger), ADR-0025 (a sprint is finished by its workflow's last
   steps), ADR-0027 rules 4 and 5 (they hold for a workflow that merges),
-  ADR-0033 (a note may be about more than one task), ADR-0039 rule 1 (a task
-  waiting for a decision holds only what depends on it), ADR-0045 (a finding
+  ADR-0033 (a note may be about more than one task), ADR-0051 decision 2 (a
+  task that asked a question gives its place back) and decision 3 (a task
+  waiting for a person still counts in what conflicts), ADR-0045 (a finding
   may carry a note)
 - Builds on: ADR-0024 (definitions in the database), ADR-0038 (facts are
   recorded when a step ends), ADR-0041 (routes on facts), ADR-0043 (holds),
@@ -174,9 +175,10 @@ checked by reading):
 - **The record shows which gates were mechanical and which were a
   judgement.** A requirement met by `agent_said` or `person_said` is shown as
   that, never as proved by the engine.
-- **What a step was given is on record.** A run records the named parts its
-  prompt was assembled from, each with its digest, beside the prompt's text.
-  A note or a statement given to a step is named there by its id.
+- **What a step was given is on record.** The named parts a step's prompt
+  was assembled from are a fact of the step, each part with its digest; the
+  run keeps the text. A note or a statement given to a step is named there
+  by its id.
 
 ### 4. A task is a unit of work with its own workflow, whether or not it merges
 
@@ -210,15 +212,27 @@ checked by reading):
   after it is diagnosed (ADR-0045 `introduced_by`); the engine does not
   decide it by running the check over the merges.
 - **A merged task is not reopened.** Work on what it merged is a new task
-  that names it. A task that has run is cancelled, never deleted. Correcting
+  that names it (it depends on it), or a finding against it when what it
+  merged is wrong (ADR-0045). A task that has run is cancelled, never deleted. Correcting
   which commit is recorded as a task's merge stays possible, as its own
   audited act (ADR-0049).
 
 ### 6. A block holds what depends on it
 
-- **A task that waits for a person** (a question, a gate, a block) holds
-  itself, the tasks that depend on it, and the tasks that conflict with it by
-  ADR-0051 decision 3. Every other task of the project goes on.
+- **A task that cannot go on without a person** (it asked a question, or it
+  is blocked) holds itself, the tasks that depend on it, and the tasks that
+  conflict with it by ADR-0051 decision 3. Every other task of the project
+  goes on.
+- **It gives its place back and keeps its conflicts.** ADR-0051 decision 2
+  let a blocked task give its place back and a question keep it, which with
+  one place held the queue; and a task without a place no longer counted in
+  what conflicts. Now neither holds a place, and both still count in what
+  conflicts. When the person has answered, the task takes the next free
+  place, before tasks that have not started.
+- **A task at a gate keeps its place,** as ADR-0051 decision 2 says. What a
+  person approves there is a commit, and work that lands ahead of it changes
+  what would merge. More places (`parallel_tasks`) is how other work goes on
+  beside a gate.
 - **A block has a scope:** the task (the default) or the project. A question
   may be asked with the project's scope when its answer concerns every task
   (a gate that fails for any branch); the engine sets it where it can tell
