@@ -17,6 +17,7 @@ It lives below the engine for that reason, beside the records it writes.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -37,11 +38,14 @@ from ..domain.labels import changed_in, changed_only_in, groups_of_paths
 from ..domain.models import Project, Task
 from ..domain.settings import settings_of
 from ..repo.frozen import judge_touched
-from ..repo.git import GitError, branch_changes, branch_exists
+from ..repo.git import GitError, branch_changes, head_sha, merge_base
 from .plans import applied_plan_run_ids
 
 #: The event a route chosen by facts is recorded with.
 ROUTE_TAKEN_EVENT = "workflow.route_taken"
+
+#: The most paths a route's record lists of each kind; the count is kept whole.
+RECORDED_PATHS_CAP = 50
 
 
 class TaskFacts:
@@ -66,6 +70,11 @@ class TaskFacts:
         #: reason names the step as it will be once the change is accepted).
         self._frozen_touched_answer = frozen_touched
         self._groups_of_paths: dict[str, frozenset[str]] | None = None
+        #: What the change facts were read from, once read: the branch's head
+        #: and merge base, and the project's path groups at that moment.
+        self._head: str | None = None
+        self._merge_base: str | None = None
+        self._path_groups: dict[str, tuple[str, ...]] = {}
 
     def holds(self, fact: Fact) -> bool:
         """Whether the fact holds, ``not:`` included."""
@@ -115,12 +124,15 @@ class TaskFacts:
         if self._groups_of_paths is None:
             paths: list[str] = []
             branch = self.task.branch_name
-            if branch and branch_exists(self.project.repo_path, branch):
+            head = head_sha(self.project.repo_path, f"refs/heads/{branch}") if branch else None
+            if head:
                 try:
+                    # The commit read, not the branch name: the record names
+                    # what was compared even if the branch moves meanwhile.
                     changes = branch_changes(
                         self.project.repo_path,
                         base_branch=self.project.default_branch,
-                        branch_name=branch,
+                        branch_name=head,
                     )
                 except GitError as exc:
                     raise GitError(
@@ -134,8 +146,47 @@ class TaskFacts:
                     for path in (change.old_path, change.path)
                     if path
                 ]
-            self._groups_of_paths = groups_of_paths(paths, settings_of(self.project).path_groups)
+                self._merge_base = merge_base(self.project.repo_path, self.project.default_branch, head)
+            self._head = head
+            self._path_groups = {
+                name: tuple(patterns)
+                for name, patterns in settings_of(self.project).path_groups.items()
+            }
+            self._groups_of_paths = groups_of_paths(paths, self._path_groups)
         return self._groups_of_paths
+
+    def changes_read(self, facts: Iterable[Fact]) -> dict[str, Any] | None:
+        """What the change facts among ``facts`` were read from, for the record.
+
+        None when none of them asks what changed. Otherwise the branch's head
+        and merge base, the groups those facts name with their patterns as
+        evaluated, the changed paths that fell in those groups and those that
+        fell in none of them (each capped, with its count).
+        """
+
+        named = list(
+            dict.fromkeys(
+                name
+                for fact in facts
+                if fact.kind in (CHANGED, CHANGED_ONLY)
+                for name in fact.names
+            )
+        )
+        if not named:
+            return None
+        by_path = self._changed()
+        wanted = frozenset(named)
+        matched = [path for path, groups in by_path.items() if groups & wanted]
+        other = [path for path, groups in by_path.items() if not groups & wanted]
+        return {
+            "head": self._head,
+            "base": self._merge_base,
+            "groups": {name: list(self._path_groups.get(name, ())) for name in named},
+            "paths": matched[:RECORDED_PATHS_CAP],
+            "paths_total": len(matched),
+            "other_paths": other[:RECORDED_PATHS_CAP],
+            "other_paths_total": len(other),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +201,9 @@ class RouteChoice:
     default: bool
     #: How many routes there were from the step on that trigger.
     routes: int
+    #: What the change facts tried were read from (``TaskFacts.changes_read``),
+    #: or None when no route tried asked what changed.
+    changes: Mapping[str, Any] | None = None
 
 
 def choose_route(
@@ -166,9 +220,11 @@ def choose_route(
     if not routes:
         return None
     not_held: list[str] = []
+    tried: list[Fact] = []
     for route in routes:
         parsed = [parse_fact(text) for text in route.when]
         results = [(fact, facts.holds(fact)) for fact in parsed]
+        tried.extend(parsed)
         if all(holds for _, holds in results):
             return RouteChoice(
                 transition=route,
@@ -176,6 +232,7 @@ def choose_route(
                 not_held=tuple(dict.fromkeys(not_held)) if not route.when else (),
                 default=not route.when,
                 routes=len(routes),
+                changes=facts.changes_read(tried),
             )
         not_held.extend(fact.text for fact, holds in results if not holds)
     # A workflow is validated to end in a default; if one did not, nothing is taken.
@@ -219,23 +276,25 @@ def record_route_taken(records: Any, task: Task, step: str, choice: RouteChoice)
 
     A line in the task's Activity, with the event it is made from: the
     route, the facts that held, and for the default the facts that did not.
+    Where a route asked what changed, the event also holds what that was read
+    from (``changes``), so the record does not depend on the project's path
+    groups as they are later.
     """
 
     route = choice.transition
     line = route_line(to_step=route.to_step, default=choice.default, held=choice.held)
     recorded = records.create_system_run(task, workflow_step=step, outcome="success", detail=line)
-    records.emit_event(
-        recorded,
-        ROUTE_TAKEN_EVENT,
-        {
-            "from_step": step,
-            "to_step": route.to_step,
-            "trigger": route.trigger,
-            "default": choice.default,
-            "routes": choice.routes,
-            "when": list(route.when),
-            "held": list(choice.held),
-            "not_held": list(choice.not_held),
-            "reason": line,
-        },
-    )
+    payload: dict[str, Any] = {
+        "from_step": step,
+        "to_step": route.to_step,
+        "trigger": route.trigger,
+        "default": choice.default,
+        "routes": choice.routes,
+        "when": list(route.when),
+        "held": list(choice.held),
+        "not_held": list(choice.not_held),
+        "reason": line,
+    }
+    if choice.changes is not None:
+        payload["changes"] = dict(choice.changes)
+    records.emit_event(recorded, ROUTE_TAKEN_EVENT, payload)

@@ -551,6 +551,71 @@ class RoutingRunTests(_Repo):
         self.assertIn("test", steps)
         self.assertNotIn("docs_test", steps)
 
+    @staticmethod
+    def _develop_route(store, task):
+        return next(
+            e for e in store.list_events(task_id=task.id)
+            if e.event_type == "workflow.route_taken" and e.payload["from_step"] == "develop"
+        )
+
+    def test_a_route_on_changed_paths_records_the_commit_the_paths_and_the_groups_read(self) -> None:
+        store, task = self._run(criteria="It works.", files=["docs/a.md"])
+
+        event = self._develop_route(store, task)
+        changes = event.payload["changes"]
+        # The commit the develop step left the branch at, and where it left main:
+        # between the two is the change the route read.
+        repo = store.get_project(task.project_id).repo_path
+        self.assertEqual(
+            self.git(repo, "diff", "--name-only", changes["base"], changes["head"]).stdout.split(),
+            ["docs/a.md"],
+        )
+        self.assertEqual(changes["groups"], {"docs": ["docs/**"]})
+        self.assertEqual((changes["paths"], changes["paths_total"]), (["docs/a.md"], 1))
+        self.assertEqual((changes["other_paths"], changes["other_paths_total"]), ([], 0))
+
+    def test_a_default_after_a_changed_route_records_the_paths_outside_its_groups(self) -> None:
+        store, task = self._run(criteria="It works.", files=["src/a.py"])
+
+        changes = self._develop_route(store, task).payload["changes"]
+        self.assertTrue(self._develop_route(store, task).payload["default"])
+        self.assertEqual((changes["paths"], changes["paths_total"]), ([], 0))
+        self.assertEqual((changes["other_paths"], changes["other_paths_total"]), (["src/a.py"], 1))
+
+    def test_a_route_on_no_change_fact_records_no_changes(self) -> None:
+        store, task = self._run(criteria=None, files=["docs/a.md"])
+
+        event = next(
+            e for e in store.list_events(task_id=task.id)
+            if e.event_type == "workflow.route_taken" and e.payload["from_step"] == "route"
+        )
+        self.assertNotIn("changes", event.payload)
+
+    def test_editing_the_path_groups_afterwards_leaves_the_route_in_the_activity_as_it_was(self) -> None:
+        from foreman.services.task_reads import TaskReads
+
+        store, task = self._run(criteria="It works.", files=["docs/a.md"])
+        reads = TaskReads(store)
+
+        def route_in_activity():
+            runs = reads.list_runs(task.id, limit=100, offset=0).runs
+            run = next(r for r in runs if r.step == "develop" and "route" in (r.outcome_detail or ""))
+            output = reads.get_run_output(run.id)
+            facts = [e.data for e in output.transcript if e.kind == "workflow.route_taken"]
+            return run.outcome_detail, facts
+
+        before = route_in_activity()
+        project = store.get_project(task.project_id)
+        project.settings = {**project.settings, "path_groups": {"docs": ["documentation/**"], "src": ["src/**"]}}
+        store.save_project(project)
+        after = route_in_activity()
+
+        self.assertEqual(after, before)
+        detail, (facts,) = after
+        self.assertEqual(detail, "Took the route to docs_test: only docs changed")
+        self.assertEqual(facts["changes"]["groups"], {"docs": ["docs/**"]})
+        self.assertEqual(facts["changes"]["paths"], ["docs/a.md"])
+
     def test_a_step_without_facts_records_no_route(self) -> None:
         store, task = self._run(criteria="It works.", files=["docs/a.md"])
 
