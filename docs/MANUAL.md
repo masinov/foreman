@@ -333,7 +333,7 @@ foreman task block <task-id> --reason "..."  # only a task that has not started;
 foreman task unblock <task-id> [--reset-visits]
 foreman task done <task-id> --reason "..."   # finished outside the engine; nothing is checked
 foreman task done <task-id> --merged COMMIT --reason "..."  # merged by hand: checked, recorded as the task's merge
-foreman task reopen <task-id>         # done or cancelled → todo, workflow from the start
+foreman task reopen <task-id>         # done or cancelled → todo, workflow from the start; never a merged task
 foreman task edit <task-id> [--title T] [--type TYPE] [--priority N]
                             [--description TEXT | --description-file PATH|-]
                             [--criteria TEXT | --criteria-file PATH|-]
@@ -431,6 +431,24 @@ nothing; the reason is recorded and shown on the task as "Marked done by
 hand". It refuses a task an engine is running, a task in the backlog and a
 task that is already closed, and leaves the worktree for `worktree prune`.
 `task reopen` refuses a task whose sprint is finished.
+
+Finished work is not rewritten (ADR-0053 decision 5). `task reopen` (and the
+API's `POST /api/tasks/{id}/reopen`, the dashboard's Reopen) refuses a task
+whose merge is recorded, by Foreman or by hand, and changes nothing: more work
+on what it merged is a new task that depends on it (`foreman task add
+<project> ... --depends-on <task>`), and a defect in what it merged is a
+finding against it (`foreman finding add <project> ... --task <task>`,
+ADR-0045). The refusal names both commands. A task closed by hand without a
+merge, and a cancelled task, are reopened as before.
+
+Deleting a task (`DELETE /api/tasks/{id}`, the task page's More → Delete) is
+for a task filed by mistake: once a step has started for it (its
+`workflow.step_started` event), or its merge is recorded, it is refused, with
+the advice to cancel it (`foreman task cancel <task>`), and its runs and
+events stay. Filing, accepting and planning a task write records, but they are
+not a step, and do not stop a delete. Both refusals come back from the API as
+any refused change does (400, with `error`). Correcting which commit is
+recorded as a task's merge is unchanged (ADR-0049).
 
 `task done --merged COMMIT` is for a task a person merged into the default
 branch by hand. Foreman checks that the commit is on the default branch and

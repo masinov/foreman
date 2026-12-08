@@ -28,6 +28,8 @@ from ..domain.models import (
     validate_executor_overrides,
 )
 from ..domain.frozen import FROZEN_ACCEPTED_EVENT
+from ..domain.hand_merge import MERGE_EVENT
+from ..domain.outcome_numbers import STEP_STARTED
 from ..repo import rests_on as rests_on_repo
 from ..repo.frozen import accept_frozen as accept_frozen_files, judge_touched
 from ..history.step_start import UNCHECKED_WORDS, StartAccount, account_for_step_start, with_reason
@@ -692,8 +694,12 @@ class TaskMutations(MutationBase):
     def reopen_task(self, task: Task) -> Task:
         """Return a done or cancelled task to the queue, workflow from the start.
 
-        What was merged stays merged and the branch is kept; a cancelled
-        task's worktree was removed and is made again when the task runs.
+        A task whose merge is recorded is not reopened (ADR-0053 decision 5):
+        finished work is not rewritten. More work on what it merged is a new
+        task that depends on it, and a defect in it is a finding against it
+        (ADR-0045). A task closed by hand without a merge, and a cancelled
+        task, are reopened: the branch is kept, and a cancelled task's
+        worktree, removed when it was cancelled, is made again when it runs.
         """
 
         if task.status not in _RESOLVED_TASK_STATUSES:
@@ -701,6 +707,7 @@ class TaskMutations(MutationBase):
                 f"Task {task.id} is {task.status}; only a done or cancelled task "
                 "can be reopened."
             )
+        self._refuse_reopening_merged(task)
         sprint = self.store.get_sprint(task.sprint_id)
         if sprint is not None and not sprint.is_backlog and sprint.status not in PLANNABLE_SPRINT_STATUSES:
             raise MutationError(
@@ -726,13 +733,18 @@ class TaskMutations(MutationBase):
         return self.join_sprint_pause(self.store.get_task(task.id) or task)
 
     def delete_task(self, task: Task) -> TaskRemoval:
-        """Delete a task with its history, its worktree, and its frozen keep-refs.
+        """Delete a task no step has started for, with its records, worktree and keep-refs.
 
-        There is no audit event: the events of a deleted task are deleted
-        with it. Cleanup failures do not block deletion and are reported on
-        the returned ``TaskRemoval.warning``.
+        Only a task filed by mistake is deleted: once a step has started for
+        it (a ``workflow.step_started`` event), or its merge is recorded, it
+        is refused, and the task is cancelled instead (ADR-0053 decision 5).
+        The records written when a person files, accepts or plans a task are
+        not a step. There is no audit event: the events of a deleted task are
+        deleted with it. Cleanup failures do not block deletion and are
+        reported on the returned ``TaskRemoval.warning``.
         """
 
+        self._refuse_deleting_what_ran(task)
         self._refuse_if_running(task, "delete")
         removed, warning = self._discard_worktree(task)
         frozen_warning = self._forget_frozen(task)
@@ -749,6 +761,39 @@ class TaskMutations(MutationBase):
             task=task,
             removed_worktree=removed,
             warning=_join_warnings(warning, frozen_warning, released),
+        )
+
+    def _refuse_reopening_merged(self, task: Task) -> None:
+        """Refuse to reopen a task whose merge is recorded, naming the two ways on."""
+
+        merged = self.store.latest_task_event(task.id, MERGE_EVENT)
+        if merged is None:
+            return
+        name = task.task_key or task.id
+        sha = str(merged.payload.get("sha") or "")[:10]
+        raise MutationError(
+            f"Task {name} is merged{f' (as {sha})' if sha else ''}, and a merged task is "
+            "not reopened: what it did stays on record. For more work on what it merged, "
+            "file a new task that depends on it: "
+            f"`foreman task add {task.project_id} --title ... --criteria ... --depends-on {name}`. "
+            "If what it merged is wrong, report a finding against it: "
+            f"`foreman finding add {task.project_id} --title ... --severity S1..S4 --task {name}`."
+        )
+
+    def _refuse_deleting_what_ran(self, task: Task) -> None:
+        """Refuse to delete a task a step has started for, or whose merge is recorded."""
+
+        name = task.task_key or task.id
+        if self.store.latest_task_event(task.id, STEP_STARTED) is not None:
+            why = "a step has started for it"
+        elif self.store.latest_task_event(task.id, MERGE_EVENT) is not None:
+            why = "its merge is recorded"
+        else:
+            return
+        raise MutationError(
+            f"Task {name} is not deleted: {why}, and its runs and events stay on record. "
+            f"Cancel it instead: `foreman task cancel {name}` (Close, then Cancel, in the "
+            "dashboard). Only a task no step has started for is deleted."
         )
 
     def edit_task(

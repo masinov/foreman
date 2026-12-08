@@ -2,7 +2,7 @@
 
 A task whose work was finished outside the engine is closed with
 `foreman task done <id> --reason ...` (Mark done in the task's More menu).
-`foreman task reopen` undoes it. FOR-38 was closed that way. Moved from
+`foreman task reopen` undoes it while no merge is recorded for the task; once one is (`--merged` below), the task is not reopened (ADR-0053 decision 5) and more work on it is a new task that depends on it, or a finding against it. FOR-38 was closed that way. Moved from
 `docs/STATUS.md` on 2026-11-26.
 
 ## A task merged by hand
