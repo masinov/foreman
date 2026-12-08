@@ -310,6 +310,34 @@ Foreman now has:
   payload (`task show --json`) and `GET /api/v1/tasks/<id>` carry
   `transitions`. `tests/test_transitions.py` guards the one writer by reading
   the source. Guide: `docs/guide/the-ledger-of-moves.md`.
+- the ledger of facts (ADR-0053 decision 3, FOR-273): what a step
+  established is a fact (`domain/facts.py`, `store/facts.py`, table `facts`,
+  migration 69: the instance, the step, the visit, the run, a name from the
+  closed registry `REGISTRY`, a value of the entry's shape, who established
+  it from `engine_ran`, `engine_saw`, `agent_said`, `person_said`, the actor,
+  the subject as `Subject` (a commit, an artefact's digest, a dataset's
+  snapshot, a job, or several) and the time). An entry names the levels it
+  allows; `make_fact` and `FactStore.write_facts` refuse any other.
+  `record_fact` queues a fact on the task (`Task.pending_facts`), and
+  `TaskStore.update_task_engine_state` and `save_task` write the queued facts
+  with the task and its moves, in one transaction. A step's facts are read
+  from the runs it made, once it has ended (`engine/step_facts.py`
+  `facts_of_step`: `engine.test_run`, `engine.step_changes`,
+  `engine.review_recorded` with the run's verdict record and the commands the
+  review check confirms, `engine.merge`, a developer's report), and queued by
+  `workflow_runner/base.py` right before the write that ends the step. A
+  person's gate decision is queued in `mutations/gates.py`; a hand merge's
+  fact is written by `mutations/merges.py`. A block's start and end are
+  derived by the store from the row before and after each task write
+  (`block_facts`, under the row's lock), with who acted taken from the moves
+  of the same write; `HoldStore.apply_requested_block`,
+  `TaskStore.claim_answered_question` and `release_gate_wait` write theirs.
+  The table has no reference to tasks, runs or instances and refuses delete
+  and update (trigger `facts_kept`). The guard and `engine/evidence.py` are
+  unchanged and still read events; `tests/test_facts.py` shows the ledger
+  holds the same values. The history payload and `GET /api/v1/tasks/<id>`
+  carry `facts`, grouped by step and visit. Guide:
+  `docs/guide/the-ledger-of-facts.md`.
 - a task's own workflow (ADR-0053 decision 1, FOR-269): a task's first step
   pins its workflow in a *workflow instance* (`domain/workflow_instances.py`,
   `store/workflow_instances.py`, table `workflow_instances`: owner kind and
