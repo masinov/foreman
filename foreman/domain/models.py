@@ -904,6 +904,11 @@ class EngineCommand:
     backend: str | None = None
 
 
+#: The wait kept when a spent usage window came without the backend it is
+#: for: it holds every backend's steps, as one wait did before ADR-0051.
+EVERY_BACKEND = "every backend"
+
+
 @dataclass(slots=True, frozen=True)
 class BackendWait:
     """A backend whose usage window is spent, as the resident engine waits for it.

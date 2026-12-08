@@ -2549,11 +2549,22 @@ backend:
   task's agent steps whatever the wait.
 
 `foreman engine status` names each backend the engine waits for, until when,
-and the reset the backend reported ("Spent usage windows: codex until …").
-The running engine keeps the waits and publishes them in the `backend_waits`
+and the reset the backend reported, and under each the steps that wait for
+it: the active sprint's tasks, not paused or blocked, whose next step is an
+agent's of that backend ("- codex until … / waits: FOR-13 develop | …"). The
+running engine keeps the waits and publishes them in the `backend_waits`
 table for that; they are its own, and an engine that starts clears what one
 before it left: restarted during a wait, it tries the step again, which costs
-one refused call.
+one refused call. It records the start and the end of each wait on the
+project (`engine.usage_window_spent`, `engine.usage_window_back`, with the
+backend, and the person when a retry lifted it).
+
+On the dashboard, the project page's Work row has a line for each wait
+("Codex usage limit · until 14:30 · Waiting: FOR-13 Develop") with **Try
+again**, which sends the `retry` for that backend
+(`POST /api/v1/projects/{id}/engine/commands` with `{"command": "retry",
+"backend": "codex"}`; the workspace's `usage_waits` carries the waits). The
+line goes when the worker has lifted the wait.
 
 ---
 

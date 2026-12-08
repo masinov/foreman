@@ -2600,6 +2600,20 @@ class EngineCommandsDuringLongWaitsTests(unittest.TestCase):
         self.assertEqual(settled.status, "completed")
         self.assertIn("lifted", settled.result_detail or "")
         self.assertIn("codex", settled.result_detail or "")
+        # The wait's start and end are on the project's record, which tells the pages.
+        waits = [
+            (event_type, payload)
+            for event_type, payload in orchestrator.engine_events
+            if event_type.startswith("engine.usage_window_")
+        ]
+        self.assertEqual(
+            [(event_type, payload["backend"]) for event_type, payload in waits],
+            [("engine.usage_window_spent", "codex"), ("engine.usage_window_back", "codex")],
+        )
+        # Six hours at most from 06:00, before the reported 13:20 reset.
+        self.assertEqual(waits[0][1]["until"], "2026-09-04T12:00:00Z")
+        self.assertEqual(waits[1][1]["reason"], "retry")
+        self.assertEqual(waits[1][1]["requested_by"], settled.requested_by)
 
     def test_a_spent_window_is_published_for_status_while_the_engine_waits(self) -> None:
         from datetime import datetime, timezone

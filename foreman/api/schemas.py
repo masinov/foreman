@@ -70,6 +70,8 @@ class RequestedBy(_Body):
 
 class EngineCommandBody(RequestedBy):
     command: str = ""
+    #: The backend whose usage window a ``retry`` lifts; none lifts every one.
+    backend: str | None = None
 
 
 class HoldPause(RequestedBy):

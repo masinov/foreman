@@ -11,11 +11,11 @@ gate holds its place, not the queue (ADR-0051, amending ADR-0039 rule 1).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 
 from ..review_findings import ReviewFindings
+from ...definitions.backends import next_step_backend
 from ...definitions.gate_steps import blocked_kind, workflow_gate_steps
-from ...definitions.roles import RoleDefinition
 from ...definitions.workflows import (
     WorkflowDefinition,
 )
@@ -56,23 +56,6 @@ def describe_hold(hold: Hold) -> str:
     if hold.kind == "blocking":
         return f"it is being blocked ({hold.reason})"
     return f"paused by {hold.by}" if hold.by else "paused"
-
-
-def next_step_backend(
-    workflow: WorkflowDefinition, roles: Mapping[str, RoleDefinition], task: Task
-) -> str | None:
-    """The backend the step a task would run next needs; None for a built-in.
-
-    A task not started runs its workflow's first step. A step or role the
-    definitions do not know is None too: running it raises the error that
-    names it, whatever window is spent.
-    """
-
-    step = workflow.get_step(task.workflow_current_step or workflow.entry_step)
-    if step is None or step.role.startswith("_builtin:"):
-        return None
-    role = roles.get(step.role)
-    return role.agent.backend if role is not None else None
 
 
 class ProjectPass(PlacesPass):

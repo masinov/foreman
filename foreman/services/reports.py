@@ -21,7 +21,7 @@ from .base import Service
 from .errors import InvalidRequestError, NotFoundError
 from .findings import findings_of_tasks
 from .sprints import SprintService
-from .views import dependencies_of, task_filed_from
+from .views import dependencies_of, serialize_backend_waits, task_filed_from
 from .resources import resource_waits
 
 
@@ -249,15 +249,7 @@ class ReportService(Service):
             "lease_expires_at": lock.expires_at if lock is not None else None,
             "lease_expired": lock.is_expired(now) if lock is not None else False,
             "running_tasks": [{"id": task.id, "title": task.title} for task in running],
-            "backend_waits": [
-                {
-                    "backend": wait.backend,
-                    "until": wait.until_at,
-                    "retry_after": wait.retry_after,
-                    "detail": wait.detail,
-                }
-                for wait in engine.backend_waits
-            ],
+            "backend_waits": serialize_backend_waits(engine),
             "commands": [
                 {
                     "id": command.id,

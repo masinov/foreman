@@ -2849,10 +2849,86 @@ class EngineCommandCliTests(unittest.TestCase):
         )
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Spent usage windows: codex until 2026-09-04T13:20:05Z (it said it resets at 2026-09-04T13:20:00Z)", result.stdout)
+        self.assertIn(
+            "- codex until 2026-09-04T13:20:05Z (it said it resets at 2026-09-04T13:20:00Z)",
+            result.stdout,
+        )
+        # The shipped roles are Claude Code's: no step of the sprint waits for Codex.
+        self.assertIn("    waits: no step of the active sprint now", result.stdout)
         self.assertNotIn("claude_code", result.stdout)
         payload = json.loads(as_json.stdout)
         self.assertEqual([wait["backend"] for wait in payload["backend_waits"]], ["codex"])
+        self.assertEqual(payload["backend_waits"][0]["steps"], [])
+
+    def test_status_says_which_steps_wait_for_a_spent_usage_window(self) -> None:
+        """Each wait names the tasks whose next step needs its backend, at that step."""
+        self.store.acquire_lease(
+            project_id="project-1",
+            resource_type="engine",
+            resource_id="project-1",
+            holder_id="holder-resident",
+            lease_token="token",
+            duration_seconds=120,
+        )
+        self.store.set_backend_wait(
+            project_id="project-1",
+            backend="claude_code",
+            holder_id="holder-resident",
+            until_at="2026-09-04T13:20:05Z",
+            retry_after=None,
+            detail="",
+        )
+        # At the review step (an agent's): it waits.
+        self.store.save_task(
+            Task(
+                id="task-2",
+                sprint_id="sprint-1",
+                project_id="project-1",
+                title="Reviewed next",
+                status="in_progress",
+                workflow_current_step="review",
+            )
+        )
+        # At the tests (Foreman's own step): it runs.
+        self.store.save_task(
+            Task(
+                id="task-3",
+                sprint_id="sprint-1",
+                project_id="project-1",
+                title="Tested next",
+                status="in_progress",
+                workflow_current_step="test",
+            )
+        )
+        # Paused: a user's hold keeps it, not the window.
+        self.store.save_task(
+            Task(
+                id="task-4",
+                sprint_id="sprint-1",
+                project_id="project-1",
+                title="Paused",
+                status="todo",
+                paused_at="2026-09-04T12:00:00Z",
+                paused_by="ana",
+            )
+        )
+
+        result = self.run_cli("engine", "status", "project-1", "--db", str(self.db_path))
+        as_json = self.run_cli(
+            "engine", "status", "project-1", "--json", "--db", str(self.db_path)
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("- claude_code until 2026-09-04T13:20:05Z", result.stdout)
+        self.assertIn("    waits: FD-1 develop | Implement the thing", result.stdout)
+        self.assertIn("    waits: FD-2 review | Reviewed next", result.stdout)
+        self.assertNotIn("Tested next", result.stdout.split("Spent usage windows:")[1])
+        self.assertNotIn("| Paused", result.stdout)
+        steps = json.loads(as_json.stdout)["backend_waits"][0]["steps"]
+        self.assertEqual(
+            sorted((step["task_id"], step["step"]) for step in steps),
+            [("task-1", "develop"), ("task-2", "review")],
+        )
 
     def test_retry_queues_the_backend_it_names(self) -> None:
         named = self.run_cli(

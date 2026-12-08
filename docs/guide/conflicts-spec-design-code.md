@@ -199,3 +199,10 @@ were then.
   backlog, in the engine's choice, every list, the dashboard and the help
   texts; migration 59 negated the priority of every unfinished task in a
   sprint, so no sprint changed its order.
+
+- Design v7 draws no spent usage window: its Work row has the status line and
+  the hold controls only. Since 2026-12-08 (FOR-232, ADR-0051) the project
+  page's Work row has a line of its own under them for each backend whose
+  usage window the worker waits for, saying until when and which steps wait,
+  with **Try again** (the `retry` engine command). The status line itself is
+  unchanged. Decided by the task's description; the design is to draw it.

@@ -160,6 +160,39 @@ describe("the work row", () => {
     expect(calls(fetchImpl, "POST", "/api/v1/projects/foreman/agent/start").map((call) => call.body)).toEqual([{}]);
   });
 
+  it("says which steps wait for a spent usage window, and lifts the wait on Try again", async () => {
+    const routes = withWork(projectRoutes(), "waiting", { unfinished: 2 });
+    routes["GET /api/v1/workspace"].projects[0].usage_waits = [
+      {
+        backend: "codex",
+        until: on("03-04"),
+        retry_after: null,
+        detail: "You've hit your usage limit.",
+        steps: [
+          { task_id: "task-13", task_key: "FOR-13", title: "Thirteen", step: "develop", backend: "codex" },
+          { task_id: "task-14", task_key: "FOR-14", title: "Fourteen", step: "code_review", backend: "codex" },
+        ],
+      },
+    ];
+    routes["POST /api/v1/projects/foreman/engine/commands"] = () => {
+      // The worker lifts the wait: the next read has none.
+      const payload = withWork({}, "waiting", { unfinished: 2 })["GET /api/v1/workspace"];
+      payload.projects[0].usage_waits = [];
+      routes["GET /api/v1/workspace"] = payload;
+      return { project_id: "foreman", resident: true, requested_by: "ana", command: { id: "c-1", command: "retry", status: "pending", backend: "codex" } };
+    };
+    const { fetchImpl } = await renderProject("/dashboard/projects/foreman", routes);
+    const waits = within(workSection()).getByRole("list", { name: "Usage limits" });
+    expect(waits).toHaveTextContent("Codex usage limit · until");
+    expect(waits).toHaveTextContent("Waiting: FOR-13 Develop, FOR-14 Code review");
+    fireEvent.click(within(waits).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Asked the worker to try Codex again.")).toBeInTheDocument();
+    expect(calls(fetchImpl, "POST", "/api/v1/projects/foreman/engine/commands").map((call) => call.body)).toEqual([
+      { command: "retry", backend: "codex" },
+    ]);
+    await waitFor(() => expect(within(workSection()).queryByRole("list", { name: "Usage limits" })).toBeNull());
+  });
+
   it("says Not started with no controls when no sprint is active", async () => {
     const routes = projectRoutes();
     const payload = workspacePayload();

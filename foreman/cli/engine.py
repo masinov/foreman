@@ -338,14 +338,20 @@ def handle_engine_status(args: argparse.Namespace) -> int:
         lines.append("Current task: none")
     waits = status["backend_waits"]
     if waits:
-        lines.append(
-            "Spent usage windows: "
-            + "; ".join(
-                f"{wait['backend']} until {wait['until']}"
+        lines.append("Spent usage windows:")
+        for wait in waits:
+            lines.append(
+                f"- {wait['backend']} until {wait['until']}"
                 + (f" (it said it resets at {wait['retry_after']})" if wait["retry_after"] else "")
-                for wait in waits
             )
-        )
+            steps = wait["steps"]
+            if steps:
+                lines.extend(
+                    f"    waits: {step['task_key'] or step['task_id']} {step['step']} | {step['title']}"
+                    for step in steps
+                )
+            else:
+                lines.append("    waits: no step of the active sprint now")
         lines.append(
             "  Their steps wait; other backends' steps run. "
             "`foreman engine retry [--backend NAME]` tries them now."

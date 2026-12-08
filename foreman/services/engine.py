@@ -40,10 +40,11 @@ from .views import serialize_engine_state
 ENGINE_COMMAND_LIMIT = 10
 
 
-#: Engine commands a person sends to a running worker. ``run_task`` and
-#: ``steer_task`` name a task and have their own routes; pausing and
-#: resuming the work are holds (ADR-0043).
-ENGINE_STEERING_COMMANDS: tuple[str, ...] = ("shutdown",)
+#: Engine commands a person sends to a running worker: ``shutdown`` stops
+#: it, ``retry`` lifts its wait for a spent usage window (ADR-0051, "Try
+#: again"). ``run_task`` and ``steer_task`` name a task and have their own
+#: routes; pausing and resuming the work are holds (ADR-0043).
+ENGINE_STEERING_COMMANDS: tuple[str, ...] = ("shutdown", "retry")
 
 
 def _serialize_engine_command(command: EngineCommand) -> dict[str, Any]:
@@ -59,6 +60,7 @@ def _serialize_engine_command(command: EngineCommand) -> dict[str, Any]:
         "acknowledged_at": command.acknowledged_at,
         "completed_at": command.completed_at,
         "result_detail": command.result_detail,
+        "backend": command.backend,
     }
 
 
@@ -212,13 +214,20 @@ class EngineService(Service):
         }
 
     def send_engine_command(
-        self, project_id: str, *, command: str, requested_by: str | None = None
+        self,
+        project_id: str,
+        *,
+        command: str,
+        requested_by: str | None = None,
+        backend: str | None = None,
     ) -> dict[str, Any]:
-        """Queue a ``shutdown`` for a running worker.
+        """Queue a ``shutdown`` or a ``retry`` for a running worker.
 
         Refused when none is running: a ``shutdown`` queued for nobody would
         be the first thing the next worker to start reads, and it would stop
-        at once. Pausing the work is a hold (ADR-0043), not a command.
+        at once; a ``retry`` lifts a wait only a running worker keeps.
+        ``backend`` names the one usage window a ``retry`` lifts (every one
+        when None). Pausing the work is a hold (ADR-0043), not a command.
         """
 
         if self.store.get_project(project_id) is None:
@@ -233,6 +242,11 @@ class EngineService(Service):
                 f"command: unknown {command or '(none)'}; expected "
                 f"{', '.join(ENGINE_STEERING_COMMANDS)}."
             )
+        backend = (backend or "").strip() or None
+        if backend is not None and command != "retry":
+            raise InvalidRequestError(
+                f"backend: only a retry names a backend, not a {command}."
+            )
         if self.store.get_engine_lock(project_id) is None:
             raise InvalidRequestError(
                 f"The engine for {project_id} is not running, so there is nothing to "
@@ -243,6 +257,7 @@ class EngineService(Service):
             project_id=project_id,
             command=command,
             requested_by=who,
+            backend=backend,
         )
         return {
             "project_id": project_id,

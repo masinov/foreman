@@ -12,6 +12,7 @@ from typing import Callable
 
 from ...domain.errors import EngineCommandInterrupt, TaskStoppedInterrupt
 from ...domain.models import (
+    EVERY_BACKEND,
     EngineCommand,
     Task,
 )
@@ -52,11 +53,6 @@ MAX_QUOTA_WAIT_SECONDS = 6 * 3600.0
 
 
 QUOTA_WAIT_GRACE_SECONDS = 5.0
-
-
-#: The wait kept when a spent usage window came without the backend it is
-#: for: it holds every backend's steps, as one wait did before ADR-0051.
-EVERY_BACKEND = "every backend"
 
 
 _LOGGER = get_logger("serve")
@@ -104,7 +100,6 @@ class _ServeLoop:
         if self.once:
             self.stop("once", detail)
         return self.once
-
 
 
 @dataclass(slots=True)
@@ -548,13 +543,22 @@ class ResidentEngineBase:
         until = (now if now.tzinfo else now.replace(tzinfo=timezone.utc)) + timedelta(
             seconds=delay
         )
-        self.store.set_backend_wait(
+        wait = self.store.set_backend_wait(
             project_id=self.project_id,
             backend=backend,
             holder_id=self.orchestrator.holder_id,
             until_at=until.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
             retry_after=result.retry_after,
             detail=result.detail or "",
+        )
+        self._record_wait_event(
+            "engine.usage_window_spent",
+            {
+                "backend": backend,
+                "until": wait.until_at,
+                "retry_after": result.retry_after,
+                "detail": wait.detail,
+            },
         )
         return delay
 
@@ -581,7 +585,30 @@ class ResidentEngineBase:
             wait = self._backend_waits.pop(name)
             self.store.clear_backend_waits(self.project_id, backend=name)
             self._log(event, backend=name, retry_after=wait.retry_after, **fields)
+            self._record_wait_event(
+                "engine.usage_window_back",
+                {
+                    "backend": name,
+                    # A person's retry names who asked; a reset that came has no one.
+                    "requested_by": fields.get("requested_by"),
+                    "reason": "retry" if "requested_by" in fields else "reset",
+                },
+            )
         return lifted
+
+    def _record_wait_event(self, event_type: str, payload: dict[str, object]) -> None:
+        """Keep a wait's start or end on the project's record, which also tells the pages.
+
+        Best effort: the wait itself is in ``backend_waits``; a lost trace
+        must not stop the engine.
+        """
+
+        try:
+            self.orchestrator.record_engine_event(
+                project_id=self.project_id, event_type=event_type, payload=dict(payload)
+            )
+        except Exception as exc:  # noqa: BLE001 - logged; the engine goes on
+            self._log("serve.wait_event_failed", level=logging.WARNING, reason=str(exc))
 
     def _clear_published_waits(self) -> None:
         """Remove this project's published waits: an engine that stops keeps none.
