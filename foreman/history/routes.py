@@ -36,6 +36,7 @@ from ..definitions.routes import route_line
 from ..definitions.workflows import WorkflowDefinition, WorkflowTransition
 from ..domain.labels import changed_in, changed_only_in, groups_of_paths
 from ..domain.models import Project, Task
+from ..domain.transitions import RouteRecord
 from ..domain.settings import settings_of
 from ..repo.frozen import judge_touched
 from ..repo.git import GitError, branch_changes, head_sha, merge_base
@@ -80,6 +81,13 @@ class TaskFacts:
         """Whether the fact holds, ``not:`` included."""
 
         return self._base(fact) != fact.negated
+
+    def value(self, fact: Fact) -> Any:
+        """The value the fact was read as, for the record: a count for ``visits:``, else whether it held."""
+
+        if fact.kind == VISITS:
+            return int(self.task.step_visit_counts.get(fact.names[0], 0))
+        return self.holds(fact)
 
     def _base(self, fact: Fact) -> bool:
         if fact.kind == NO_CRITERIA:
@@ -204,6 +212,31 @@ class RouteChoice:
     #: What the change facts tried were read from (``TaskFacts.changes_read``),
     #: or None when no route tried asked what changed.
     changes: Mapping[str, Any] | None = None
+    #: Each fact tried, with the value it was read as (``TaskFacts.value``).
+    values: Mapping[str, Any] | None = None
+    #: The step the default route (the one with no ``when``) goes to.
+    default_step: str | None = None
+
+    def record(self) -> RouteRecord:
+        """What the transition this route makes records of it (``domain/transitions.py``)."""
+
+        facts: dict[str, Any] = {
+            "trigger": self.transition.trigger,
+            "when": list(self.transition.when),
+            "default": self.default,
+            "held": list(self.held),
+            "not_held": list(self.not_held),
+            "values": dict(self.values or {}),
+        }
+        if self.changes is not None:
+            facts["changes"] = dict(self.changes)
+        return RouteRecord(facts=facts, default_step=self.default_step)
+
+
+def route_record(choice: "RouteChoice | None") -> RouteRecord | None:
+    """The record a move keeps of the route a condition chose, or None when none chose it."""
+
+    return choice.record() if choice is not None else None
 
 
 def choose_route(
@@ -221,10 +254,14 @@ def choose_route(
         return None
     not_held: list[str] = []
     tried: list[Fact] = []
+    values: dict[str, Any] = {}
+    default_step = next((route.to_step for route in routes if not route.when), None)
     for route in routes:
         parsed = [parse_fact(text) for text in route.when]
         results = [(fact, facts.holds(fact)) for fact in parsed]
         tried.extend(parsed)
+        for fact in parsed:
+            values[fact.text] = facts.value(fact)
         if all(holds for _, holds in results):
             return RouteChoice(
                 transition=route,
@@ -233,6 +270,8 @@ def choose_route(
                 default=not route.when,
                 routes=len(routes),
                 changes=facts.changes_read(tried),
+                values=values,
+                default_step=default_step,
             )
         not_held.extend(fact.text for fact, holds in results if not holds)
     # A workflow is validated to end in a default; if one did not, nothing is taken.

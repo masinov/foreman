@@ -992,4 +992,50 @@ ALTER TABLE workflow_instances ADD COLUMN rule_position INTEGER;
 ALTER TABLE workflow_instances ADD COLUMN rule_text TEXT;
 """,
     ),
+    (
+        68,
+        "every move of a task through its workflow is one transition, kept for good "
+        "(transitions, a ledger nothing deletes or changes); and who asked for a block "
+        "that waits for the task's step (tasks.block_requested_by) (ADR-0053 decision 2)",
+        """
+-- One row per move of an instance from a step to a step. No reference to
+-- tasks, runs or instances: a row outlives the task, its run (pruned) and
+-- everything else, and keeps their ids. An engine of the version before
+-- writes none, and reads nothing here.
+CREATE TABLE transitions (
+    id            TEXT PRIMARY KEY,
+    seq           BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+    project_id    TEXT NOT NULL,
+    owner_kind    TEXT NOT NULL CHECK (owner_kind IN ('task', 'sprint')),
+    owner_id      TEXT NOT NULL,
+    instance_id   TEXT,
+    from_step     TEXT,
+    to_step       TEXT,
+    outcome       TEXT NOT NULL,
+    made_by       TEXT NOT NULL CHECK (made_by IN ('step', 'policy', 'override')),
+    actor         TEXT,
+    reason        TEXT,
+    subject       TEXT,
+    run_id        TEXT,
+    visit         INTEGER,
+    facts_json    JSONB,
+    default_step  TEXT,
+    at            TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX idx_transitions_owner ON transitions (owner_kind, owner_id, seq);
+CREATE INDEX idx_transitions_project ON transitions (project_id);
+-- The ledger is kept: a row is never deleted, nor changed once written.
+CREATE FUNCTION transitions_kept() RETURNS trigger LANGUAGE plpgsql AS $body$
+BEGIN
+    RAISE EXCEPTION 'transitions are a ledger: a row is neither deleted nor changed';
+END
+$body$;
+CREATE TRIGGER transitions_kept BEFORE UPDATE OR DELETE ON transitions
+    FOR EACH ROW EXECUTE FUNCTION transitions_kept();
+-- Who asked for a Block that waits for the task's step to end: the move the
+-- Block makes when it is applied names them. An engine of the version before
+-- neither writes nor reads it.
+ALTER TABLE tasks ADD COLUMN block_requested_by TEXT;
+""",
+    ),
 ]

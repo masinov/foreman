@@ -560,7 +560,7 @@ class MergeStep(BuiltinExecutorBase):
         task.status = "blocked"
         task.blocked_reason = reason
         task.block = Block(kind="no_route", step=task.workflow_current_step)
-        task.workflow_current_step = None
+        # The step stays: the runner moves the task on from it (``move_task``).
         task.workflow_carried_output = None
         return BuiltinResult(
             outcome="blocked",
@@ -637,7 +637,7 @@ class MergeStep(BuiltinExecutorBase):
             task.status = "blocked"
             task.blocked_reason = block_reason
             task.block = Block(kind="no_route", step=task.workflow_current_step)
-            task.workflow_current_step = None
+            # The step stays: the runner moves the task on from it (``move_task``).
             task.workflow_carried_output = None
             return BuiltinResult(
                 outcome="blocked",

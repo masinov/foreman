@@ -15,8 +15,14 @@ from collections.abc import Iterable
 
 from ..domain.blocks import Block
 from ..domain.holds import PAUSABLE_TASK_STATUSES, WORKSPACE_SCOPE_ID, LevelBlock
+from ..domain.transitions import OVERRIDE, move_task
 from .base import StoreBase
 from .rows import _json_dumps
+from .transitions import TransitionStore
+
+#: Who asked for a Block whose request does not say (an engine of the
+#: version before made it).
+UNRECORDED_ACTOR = "unrecorded"
 
 
 def _block_from_row(row: Any) -> LevelBlock:
@@ -128,20 +134,24 @@ class HoldStore(StoreBase):
             )
         )
 
-    def request_task_block(self, task_id: str, *, reason: str, block: Block | None = None) -> None:
+    def request_task_block(
+        self, task_id: str, *, reason: str, block: Block | None = None, by: str | None = None
+    ) -> None:
         """Hold a task the engine is on, and block it with ``reason`` once its step ends.
 
         The request is a hold of its own; a user's pause, if any, is left as
         it is, and stays after the block is applied or withdrawn. ``block`` is
         the record it is applied with: a person's block, and what the checks
-        of a cut-off step found.
+        of a cut-off step found. ``by`` is the person who asked: the move the
+        Block makes when it is applied names them (kept when not given).
         """
 
         record = block or Block(kind="person")
         self._write(
             lambda connection: connection.execute(
-                "UPDATE tasks SET block_requested = %s, block_requested_json = %s WHERE id = %s",
-                (reason, _json_dumps(record.as_dict()), task_id),
+                "UPDATE tasks SET block_requested = %s, block_requested_json = %s, "
+                "block_requested_by = COALESCE(%s, block_requested_by) WHERE id = %s",
+                (reason, _json_dumps(record.as_dict()), by, task_id),
             )
         )
 
@@ -150,7 +160,7 @@ class HoldStore(StoreBase):
 
         def _write(connection: Any) -> bool:
             cursor = connection.execute(
-                "UPDATE tasks SET block_requested = NULL "
+                "UPDATE tasks SET block_requested = NULL, block_requested_by = NULL "
                 "WHERE id = %s AND block_requested IS NOT NULL",
                 (task_id,),
             )
@@ -170,12 +180,25 @@ class HoldStore(StoreBase):
         def _write(connection: Any) -> str | None:
             self.check_task_fence(connection, task_id)
             row = connection.execute(
-                "SELECT block_requested FROM tasks WHERE id = %s "
-                "AND block_requested IS NOT NULL AND status != 'cancelled'",
+                "SELECT block_requested, block_requested_by FROM tasks WHERE id = %s "
+                "AND block_requested IS NOT NULL AND status != 'cancelled' FOR UPDATE",
                 (task_id,),
             ).fetchone()
             if row is None:
                 return None
+            # The person's Block is their move: from the step the task is
+            # at to none, in the transaction that clears the step.
+            task = self.get_task(task_id)
+            assert task is not None  # read above, under the writers' lock
+            move_task(
+                task,
+                None,
+                made_by=OVERRIDE,
+                outcome="block",
+                actor=row["block_requested_by"] or UNRECORDED_ACTOR,
+                reason=str(row["block_requested"]),
+            )
+            TransitionStore.write_moves(connection, task.pending_moves)
             connection.execute(
                 """
                 UPDATE tasks
@@ -183,7 +206,7 @@ class HoldStore(StoreBase):
                     -- A request an engine of the version before made has no
                     -- record: it is a person's block all the same.
                     block_json = COALESCE(block_requested_json, %s),
-                    block_requested = NULL,
+                    block_requested = NULL, block_requested_by = NULL,
                     -- Unblock starts the workflow over; a step left here could
                     -- read as a gate waiting for a decision.
                     workflow_current_step = NULL, workflow_carried_output = NULL

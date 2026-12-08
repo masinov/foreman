@@ -1,0 +1,174 @@
+"""A task's moves through its workflow, on record (ADR-0053 decision 2).
+
+A **transition** is one move of a workflow instance from a step to a step:
+the two steps, the outcome that fired it, who made it, the actor, a reason,
+the subject (the commit the step ended on), the run whose outcome it was,
+the visit's number and when. For a route a condition chose: the facts that
+held, with their values as they were, and the step the default route would
+have gone to.
+
+``move_task`` is the one function that changes the step a task is at. It
+sets the step on the task in memory and queues the transition on it; the
+store writes the step and the queued rows in one transaction
+(``TaskStore``), and writes the step only with them. Nothing else assigns
+``Task.workflow_current_step``: ``tests/test_transitions.py`` reads the
+source for any other writer.
+
+A step is a step's id, or ``None``: the task is at no step (before its first
+step, after its end, or blocked to start its workflow over).
+
+The rows are a ledger: nothing deletes or changes one, and pruning old runs
+and events leaves them (a row keeps its run's id when the run is gone).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
+
+from .models import utc_now_text
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .models import Task
+
+#: The step's own outcome chose the move: a declared route, the end of the
+#: workflow, a block for an end no route handles, a step run again. A
+#: person's answer at a gate is the gate's outcome, with the person named.
+STEP = "step"
+#: A project setting answered in a person's place (``merge_approval=auto``),
+#: with the setting and its value named.
+POLICY = "policy"
+#: A person moved the task where no step's outcome led: a block, an unblock
+#: that starts the workflow over or resumes elsewhere, a close by hand, a
+#: cancel, a reopen. It names the person and the reason given, or the
+#: action's name.
+OVERRIDE = "override"
+
+#: Who can make a move: a closed list, held by the table's check too.
+MADE_BY: tuple[str, ...] = (STEP, POLICY, OVERRIDE)
+
+#: The kind of owner a task's instance has.
+TASK_OWNER = "task"
+
+
+class TransitionError(ValueError):
+    """A move that cannot be recorded as asked."""
+
+
+@dataclass(frozen=True, slots=True)
+class Transition:
+    """One move of a task from a step to a step."""
+
+    id: str
+    project_id: str
+    owner_kind: str
+    owner_id: str
+    from_step: str | None
+    to_step: str | None
+    outcome: str
+    made_by: str
+    at: str
+    actor: str | None = None
+    reason: str | None = None
+    subject: str | None = None
+    run_id: str | None = None
+    visit: int | None = None
+    #: For a route a condition chose: the facts that held and their values
+    #: as they were (``history/routes.py`` ``route_facts``).
+    facts: Mapping[str, Any] | None = None
+    #: For a route a condition chose: where the default route would have gone.
+    default_step: str | None = None
+    #: The workflow instance the move belongs to; the store fills it in, in
+    #: the transaction that writes the row (none before the task's first step).
+    instance_id: str | None = None
+    #: The order the ledger lists a task's moves in; the store numbers it.
+    seq: int | None = field(default=None, compare=False)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "seq": self.seq,
+            "instance_id": self.instance_id,
+            "from_step": self.from_step,
+            "to_step": self.to_step,
+            "outcome": self.outcome,
+            "made_by": self.made_by,
+            "actor": self.actor,
+            "reason": self.reason,
+            "subject": self.subject,
+            "run_id": self.run_id,
+            "visit": self.visit,
+            "facts": dict(self.facts) if self.facts is not None else None,
+            "default_step": self.default_step,
+            "at": self.at,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class RouteRecord:
+    """What a route a condition chose leaves on its transition."""
+
+    facts: Mapping[str, Any]
+    default_step: str | None
+
+
+def move_task(
+    task: "Task",
+    to_step: str | None,
+    *,
+    made_by: str,
+    outcome: str,
+    actor: str | None = None,
+    reason: str | None = None,
+    subject: str | None = None,
+    run_id: str | None = None,
+    route: RouteRecord | None = None,
+    again: bool = False,
+) -> Transition | None:
+    """Move ``task`` to ``to_step`` and queue the move's transition on it.
+
+    The store writes the step with the queued rows, in one transaction. The
+    engine putting a task back at the step it is at is no move, and nothing
+    is queued; ``again`` says the step's outcome sent it to the same step
+    (a route back to itself, or the step run again with another model). A
+    move a person or a setting makes is always recorded, even when the step
+    stays the same (an unblock that starts the workflow over leaves the task
+    at no step, as its block did).
+
+    ``actor`` names the person for a gate's answer and an override, and the
+    setting with its value for a policy (``merge_approval=auto``).
+    """
+
+    if made_by not in MADE_BY:
+        raise TransitionError(f"Who made a move is one of {', '.join(MADE_BY)}, not {made_by!r}.")
+    if made_by == POLICY and not actor:
+        raise TransitionError("A move a setting made names the setting and its value.")
+    if made_by == OVERRIDE and not actor:
+        raise TransitionError("A person's move names the person.")
+    from_step = task.workflow_current_step
+    if made_by == STEP and from_step == to_step and not again:
+        return None
+    visits = task.step_visit_counts.get(from_step) if from_step else None
+    transition = Transition(
+        id=f"tr-{uuid4().hex}",
+        project_id=task.project_id,
+        owner_kind=TASK_OWNER,
+        owner_id=task.id,
+        from_step=from_step,
+        to_step=to_step,
+        outcome=outcome,
+        made_by=made_by,
+        at=utc_now_text(),
+        actor=actor,
+        reason=reason,
+        subject=subject,
+        run_id=run_id,
+        visit=int(visits) if visits else None,
+        facts=route.facts if route is not None else None,
+        default_step=route.default_step if route is not None else None,
+    )
+    task.workflow_current_step = to_step
+    task.pending_moves.append(transition)
+    return transition

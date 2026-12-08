@@ -315,6 +315,9 @@ class TaskService(Service):
             # and whether the project's has changed since (ADR-0053 decision 1).
             "workflow": describe_task_workflow(self.store, task).as_dict(),
             "workflow_current_step": task.workflow_current_step,
+            # Every move through its workflow, in order, with who made it
+            # (ADR-0053 decision 2): the ledger, kept for good.
+            "transitions": [move.as_dict() for move in self.store.transitions(task.id)],
             "step_visit_counts": task.step_visit_counts or {},
             "depends_on_task_ids": task.depends_on_task_ids or [],
             "dependencies": self._dependencies(task),
@@ -527,7 +530,9 @@ class TaskService(Service):
 
         task = self._require_task(task_id)
         try:
-            self._mutations(requested_by).unblock_task(task, reset_visits=reset_visits)
+            self._mutations(requested_by).unblock_task(
+                task, reset_visits=reset_visits, reason=note
+            )
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
         if note and note.strip():

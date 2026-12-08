@@ -29,6 +29,7 @@ from ..domain.people import Person
 from ..domain.policy import PolicyMatrix
 from ..domain.rests_on import DocumentRef, RestsOnError
 from ..domain.settings import SettingsError, settings_of
+from ..domain.transitions import OVERRIDE, move_task
 from ..notifications.delivery import NotificationDispatcher
 from ..repo.frozen import forget_frozen
 from ..repo.git import run_git
@@ -355,6 +356,30 @@ class MutationBase:
             self.deferred.append(lambda: forget_frozen(project.repo_path, task))
             return None
         return forget_frozen(project.repo_path, task)
+
+    def _who(self) -> str:
+        """The person a move names: who acts, or the surface they act through."""
+
+        return (self.actor or "").strip() or self.via
+
+    def _move_by_person(
+        self, task: Task, to_step: str | None, *, action: str, reason: str | None = None
+    ) -> None:
+        """A person's move of ``task`` (``override``), naming them and why (``domain/transitions.py``).
+
+        ``action`` is the outcome recorded (``block``, ``unblock``, ``cancel``,
+        ``complete``, ``reopen``); the reason is the one the person gave, or
+        else the action's name.
+        """
+
+        move_task(
+            task,
+            to_step,
+            made_by=OVERRIDE,
+            outcome=action,
+            actor=self._who(),
+            reason=(reason or "").strip() or action,
+        )
 
     @contextmanager
     def _one_transaction(self) -> Iterator[None]:

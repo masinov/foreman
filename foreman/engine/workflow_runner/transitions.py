@@ -19,7 +19,8 @@ from ..step_failures import (
     move_up_line,
     own_failure_type,
 )
-from ...history.routes import RouteChoice, record_route_taken, resolve_route
+from ...domain.transitions import STEP, move_task
+from ...history.routes import RouteChoice, record_route_taken, resolve_route, route_record
 from .base import WorkflowRunnerBase
 
 STEP_FAILED_EVENT = "workflow.step_failed"
@@ -309,6 +310,8 @@ class Transitions(WorkflowRunnerBase):
         detail: str,
         failed_step: str | None = None,
         route: tuple[WorkflowTransition | None, RouteChoice | None] | None = None,
+        made_by: str = STEP,
+        actor: str | None = None,
     ) -> tuple[str | None, str | None]:
         """Move the task along its workflow. Returns the next step and what it carries.
 
@@ -322,7 +325,24 @@ class Transitions(WorkflowRunnerBase):
         its guard for a git error: it is taken as it is, never read a second
         time, so a failure on a second reading cannot leave the finished step
         as the task's step (sprint 70 final review).
+
+        Every move is a transition (``domain/transitions.py``): made by the
+        step's own outcome, or by ``made_by`` with ``actor`` (a gate a
+        setting answered: ``policy``, ``merge_approval=auto``).
         """
+
+        def move(to_step: str | None, *, again: bool = False, choice: RouteChoice | None = None) -> None:
+            move_task(
+                task,
+                to_step,
+                made_by=made_by,
+                outcome=outcome,
+                actor=actor,
+                subject=run.commit_sha,
+                run_id=run.id,
+                route=route_record(choice),
+                again=again,
+            )
 
         # Where the routes depend on facts, the first whose facts all hold.
         trigger = f"completion:{outcome}"
@@ -341,7 +361,8 @@ class Transitions(WorkflowRunnerBase):
                 if given and given != detail
                 else detail
             )
-            task.workflow_current_step = step
+            # The step runs again, with its next model: a move to itself.
+            move(step, again=True)
             task.workflow_carried_output = carried
             self.tasks.save(task)
             return step, carried
@@ -382,9 +403,6 @@ class Transitions(WorkflowRunnerBase):
                     # or the tests could not be run. The task stays at the
                     # step, and Unblock runs it again; nothing before it is
                     # repeated.
-                    # A built-in step that blocked the task itself (the
-                    # merge) cleared its step: the task is put back at it.
-                    task.workflow_current_step = step
                     task.block = resuming("step_lost", step)
                     self.records.emit_event(
                         run,
@@ -395,7 +413,9 @@ class Transitions(WorkflowRunnerBase):
                     self.leases.release(task, project)
                     self._tell_of_block(run, task)
                     return None, None
-            task.workflow_current_step = None
+            # The end of the workflow (the task is done), or a block that
+            # starts it over on Unblock.
+            move(None)
             task.workflow_carried_output = None
             self.tasks.save(task)
             self.leases.release(task, project)
@@ -430,7 +450,7 @@ class Transitions(WorkflowRunnerBase):
         # crash before that step starts then resumes there; with the step
         # cleared first, recovery restarted the whole task and an approval
         # recorded a moment earlier was lost.
-        task.workflow_current_step = transition.to_step
+        move(transition.to_step, again=True, choice=choice)
         task.workflow_carried_output = carried_output if transition.to_step is not None else None
         self.tasks.save(task)
         return transition.to_step, carried_output

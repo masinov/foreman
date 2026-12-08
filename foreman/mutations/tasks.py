@@ -30,7 +30,8 @@ from ..definitions.layers import project_definitions
 from ..definitions.task_workflow import task_workflow
 from ..history.records import RunRecords
 from ..notifications.delivery import NotificationDispatcher
-from ..history.routes import RouteChoice, record_route_taken, resolve_route
+from ..domain.transitions import OVERRIDE, STEP, move_task
+from ..history.routes import RouteChoice, record_route_taken, resolve_route, route_record
 from ..repo.git import GitError
 from .backlog import PLANNABLE_SPRINT_STATUSES
 from ..history.capped import PastCap, past_cap, settled_words
@@ -136,7 +137,9 @@ class TaskMutations(MutationBase):
             # The engine owns the task's status while it works on it, and its
             # next write would undo a block made now: the Block waits on the
             # task, holds it, and is applied when the engine lets it go.
-            self.store.request_task_block(task.id, reason=reason, block=Block(kind="person"))
+            self.store.request_task_block(
+                task.id, reason=reason, block=Block(kind="person"), by=self._who()
+            )
             fresh = self.store.get_task(task.id) or task
             self._audit(
                 fresh,
@@ -154,7 +157,7 @@ class TaskMutations(MutationBase):
         task.completed_at = None
         # Unblock starts the workflow over; a resume step left here could
         # read as a gate waiting for a decision.
-        task.workflow_current_step = None
+        self._move_by_person(task, None, action="block", reason=reason)
         task.workflow_carried_output = None
         # What a cut-off step did is checked before its start goes; what the
         # check finds is added to the person's reason, and to its record.
@@ -240,7 +243,8 @@ class TaskMutations(MutationBase):
         task.blocked_reason = with_reason(task.blocked_reason, StartAccount(reason=reason))
         task.block = account.on(block)
         task.completed_at = None
-        task.workflow_current_step = None
+        # The checks of the step that was cut off block it, not the person.
+        move_task(task, None, made_by=STEP, outcome="blocked", reason=reason)
         task.workflow_carried_output = None
         self.store.save_task(task)
         self.store.clear_task_hold(task.id)
@@ -303,7 +307,9 @@ class TaskMutations(MutationBase):
         )
         return fresh
 
-    def unblock_task(self, task: Task, *, reset_visits: bool = False) -> Task:
+    def unblock_task(
+        self, task: Task, *, reset_visits: bool = False, reason: str | None = None
+    ) -> Task:
         """Return a blocked task to the queue, starting its workflow over.
 
         A task blocked by a step's own cap (``max_visits``) resumes at that
@@ -359,7 +365,10 @@ class TaskMutations(MutationBase):
                 f"Task {task.id} waits for an answer to a question; use "
                 "`foreman task answer` instead."
             )
+        why = reason
         reason = task.blocked_reason
+        # Where the task goes on from: kept unless a branch below says.
+        target = task.workflow_current_step
         resumed_after: str | None = None
         accepted_past: tuple[str, ...] = ()
         past_choice: RouteChoice | None = None
@@ -408,9 +417,10 @@ class TaskMutations(MutationBase):
                 return stays_blocked(past.blocked)
         route_choice: RouteChoice | None = None
         if unreadable is not None:
-            resumed, route_choice = self._resume_at_route(project, task, block)
+            resumed, route_choice, routed_to = self._resume_at_route(project, task, block)
             if resumed is not None:
                 return stays_blocked(resumed)
+            target = routed_to
         task.status = "todo"
         task.blocked_reason = None
         task.block = None
@@ -421,12 +431,12 @@ class TaskMutations(MutationBase):
             # The time limit stopped a step that changed nothing: it runs
             # again with what it was given, counts kept, and no earlier step
             # is repeated (FOR-134).
-            task.workflow_current_step = timed_out
+            target = timed_out
             if reset_visits:
                 task.step_visit_counts = {}
         elif capped is not None:
             # Resume at the capped step; its count is kept (see above).
-            task.workflow_current_step = capped
+            target = capped
             if reset_visits:
                 task.step_visit_counts = {}
             elif past is not None and past.to_step is not None:
@@ -438,7 +448,7 @@ class TaskMutations(MutationBase):
                 resumed_after = capped
                 accepted_past = past.accepted
                 past_choice = past.choice
-                task.workflow_current_step = past.to_step
+                target = past.to_step
                 task.workflow_carried_output = settled_words(past.accepted)
             else:
                 # The step runs once more, with the text it was carrying.
@@ -446,9 +456,9 @@ class TaskMutations(MutationBase):
                 task.step_visit_counts[capped] = cap - 1
         else:
             if keeps_resume_point:
-                task.workflow_current_step = block.resume_at
+                target = block.resume_at
             else:
-                task.workflow_current_step = None
+                target = None
                 task.workflow_carried_output = None
             # A limit or models-exhausted block keeps the step it was about to
             # run and the text it carried; a person's decision starts the
@@ -457,6 +467,18 @@ class TaskMutations(MutationBase):
         # A person's decision starts the models over (ADR-0041).
         task.step_failures = {}
         task.completed_at = None
+        # The person's move: where the task goes on from (no step: the
+        # workflow starts over), with the route a condition chose, if any.
+        chosen = route_choice if unreadable is not None else past_choice
+        move_task(
+            task,
+            target,
+            made_by=OVERRIDE,
+            outcome="unblock",
+            actor=self._who(),
+            reason=(why or "").strip() or "unblock",
+            route=route_record(chosen),
+        )
         # Nothing below reads git: the change and its records are one transaction.
         with self._one_transaction():
             if start_step is not None:
@@ -529,18 +551,18 @@ class TaskMutations(MutationBase):
 
     def _resume_at_route(
         self, project: Any, task: Task, block: Block
-    ) -> tuple[str | None, RouteChoice | None]:
-        """Choose again the route git could not read, and set the task to resume at its step.
+    ) -> tuple[str | None, RouteChoice | None, str | None]:
+        """Choose again the route git could not read, and the step the task resumes at.
 
-        Returns ``(None, choice)`` once ``task`` resumes at the step the route
-        chose (``choice`` when facts chose it, to be recorded), or the reason
-        it could not (git still fails, or the route ends the workflow or none
-        holds): the task then stays blocked.
+        Returns ``(None, choice, step)`` with the step the route chose
+        (``choice`` when facts chose it, to be recorded), or the reason it
+        could not (git still fails, or the route ends the workflow or none
+        holds): the task then stays blocked. The caller moves the task.
         """
 
         workflow = task_workflow(self.store, task, project=project)
         if workflow is None:
-            return "The workflow is not defined any more.", None
+            return "The workflow is not defined any more.", None, None
         step = str(block.step)
         recorded = block.route or {}
         try:
@@ -548,13 +570,16 @@ class TaskMutations(MutationBase):
                 workflow, project, task, step, str(recorded.get("trigger")), store=self.store
             )
         except (GitError, ValueError) as exc:
-            return f"The route after step {step!r} still could not be chosen: {exc}", None
+            return f"The route after step {step!r} still could not be chosen: {exc}", None, None
         if transition is None or transition.to_step is None or workflow.get_step(transition.to_step) is None:
-            return f"No route from step {step!r} leads to another step; edit the task or its workflow.", None
+            return (
+                f"No route from step {step!r} leads to another step; edit the task or its workflow.",
+                None,
+                None,
+            )
         carried = recorded.get("carried_output")
-        task.workflow_current_step = transition.to_step
         task.workflow_carried_output = str(carried) if transition.carry_output and carried else None
-        return None, choice
+        return None, choice, transition.to_step
 
     def accept_frozen(
         self,
@@ -637,7 +662,7 @@ class TaskMutations(MutationBase):
         from_status = task.status
         task.status = "cancelled"
         task.blocked_reason = None
-        task.workflow_current_step = None
+        self._move_by_person(task, None, action="cancel")
         task.workflow_carried_output = None
         task.completed_at = self._now().isoformat()
         removed, warning = self._discard_worktree(task)
@@ -709,7 +734,7 @@ class TaskMutations(MutationBase):
         from_step = task.workflow_current_step
         task.status = "done"
         task.blocked_reason = None
-        task.workflow_current_step = None
+        self._move_by_person(task, None, action="complete", reason=reason)
         task.workflow_carried_output = None
         task.completed_at = self._now().isoformat()
         merge_event = None
@@ -765,7 +790,7 @@ class TaskMutations(MutationBase):
         from_status = task.status
         task.status = "todo"
         task.blocked_reason = None
-        task.workflow_current_step = None
+        self._move_by_person(task, None, action="reopen")
         task.workflow_carried_output = None
         task.step_visit_counts = {}
         # A person's decision starts the models over (ADR-0041).
