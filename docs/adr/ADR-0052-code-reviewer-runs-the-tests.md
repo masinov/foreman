@@ -80,7 +80,7 @@ clone. Neither required it to run anything.
    the Bash tool's result, `Exit code N` on an error, 0 without one; Codex:
    the finished `commandExecution` item's `exitCode` and `status`). An entry
    whose `result` is `passed` is refuted when the last run of its command
-   whose exit status is the tests' own ended in failure, and an approval with
+   ended in failure by an exit status that is the tests' own, and an approval with
    such an entry is refused, even beside an entry that passed: it says
    something false of what ran. A line's exit status is the tests' own when
    the test command is its last simple command and the line has no `|`,
@@ -91,6 +91,12 @@ clone. Neither required it to run anything.
    the background or a run from before FOR-259, or the line pipes the tests
    into another command), the entry is taken as said, and the approval's
    detail names it: "Test results that no exit status confirms".
+   The last run decides even when its exit cannot be read (FOR-F81): an
+   earlier failure is not used in its place, so a suite run again piped or
+   in the background is unconfirmed, not refused. The runs of the cited line
+   as written come before runs with other option flags (`pytest x -q
+   --ignore=y` is another command when `pytest x -q` itself ran), and stand
+   for it only when the line itself did not run.
 3. **The code reviewer runs on the project's default model**, with 30
    minutes and 15 USD (it was a fixed `claude-sonnet-5-5`, 10 minutes and
    5 USD). It builds and runs what it reviews, so it gets the model, time and

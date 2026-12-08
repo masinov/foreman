@@ -119,6 +119,38 @@ class GuardReadsTheExitTests(unittest.TestCase):
         self.assertIsNone(check_verdict("approve", fields, commands=again, needs_tests=True))
         self.assertEqual(unchecked_passes(fields, again), [])
 
+    def test_a_later_run_whose_exit_cannot_be_read_leaves_the_pass_unconfirmed_not_refused(self) -> None:
+        """FOR-F81: the last run of the command decides, even when its exit cannot be read."""
+
+        fields = {"tests": [{"command": "pytest tests -q", "result": "passed"}]}
+        for later in (
+            RanCommand("cd /w && pytest tests -q 2>&1 | tail -20", 0, False),
+            RanCommand("pytest tests -q", None, None),  # in the background: no exit recorded
+        ):
+            for first in (RanCommand("pytest tests -q", 1, True), RanCommand("pytest tests -q", None, True)):
+                runs = [first, later]
+                self.assertIsNone(check_verdict("approve", fields, commands=runs, needs_tests=True), (first, later))
+                notes = unchecked_passes(fields, runs)
+                self.assertEqual(len(notes), 1, (first, later))
+                self.assertTrue(notes[0].startswith("`pytest tests -q`: "), notes)
+
+    def test_the_exact_line_decides_before_a_run_with_other_options(self) -> None:
+        """FOR-F81: a run with other option flags is another command when the cited line itself ran."""
+
+        cited = {"tests": [{"command": "pytest tests -q", "result": "passed"}]}
+        runs = [RanCommand("pytest tests -q", 1, True), RanCommand("pytest tests -q --ignore=tests/test_db.py", 0, False)]
+        problem = check_verdict("approve", cited, commands=runs, needs_tests=True)
+        self.assertIn("`pytest tests -q` is listed as passed, but it exited with status 1", problem or "")
+
+        one = {"tests": [{"command": "pytest tests/test_a.py -q", "result": "passed"}]}
+        runs = [RanCommand("pytest tests/test_a.py -q", 0, False), RanCommand("pytest tests/test_a.py -q -x --pdb", 2, True)]
+        self.assertIsNone(check_verdict("approve", one, commands=runs, needs_tests=True))
+        self.assertEqual(unchecked_passes(one, runs), [])
+
+        # With no exact run, a run with other options still stands for the command.
+        flagged = [RanCommand("pytest tests -q -x", 1, True)]
+        self.assertIn("exited with status 1", check_verdict("approve", cited, commands=flagged, needs_tests=True) or "")
+
     def test_a_failed_entry_or_a_deny_is_not_checked_against_the_exit(self) -> None:
         fields = {"tests": [{"command": SUITE, "result": "failed"}], "findings": [{"severity": "S2", "finding": "x"}]}
         self.assertIsNone(check_verdict("deny", fields, commands=[RanCommand(SUITE, 0, False)]))
