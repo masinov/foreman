@@ -278,7 +278,8 @@ All entities live in Postgres (`foreman/store/` is the only data-access layer).
   a dataset's snapshot, a job), the instance, step, visit and run, and when.
   A ledger beside the transitions. See
   [Every fact says who established it](#every-fact-says-who-established-it).
-- **Run** — one invocation: `role_id`, `role_digest` (the version of its
+- **Run** — one invocation (what it was given is its `step.given` fact,
+  shown on it as `given`): `role_id`, `role_digest` (the version of its
   role's definition it ran with; none for a built-in step), `workflow_step`,
   `agent_backend`, `status`, `outcome`, `outcome_detail`, `model`, `cost_usd`,
   `token_count`, `duration_ms`, `retry_count`, `session_id`.
@@ -1489,6 +1490,24 @@ of `{"step", "visit", "facts"}`. Pruning old runs and events leaves them, and
 nothing deletes one. The merge's guard still reads the events (ADR-0018),
 and the ledger holds the same values. Every name, its levels and when it is
 written: `docs/guide/the-ledger-of-facts.md`.
+
+**What a step was given** is a fact too, `step.given` (`engine_ran`),
+written for each run of an agent step when its prompt is handed to the
+agent program, or queued for a worker: before the agent starts, so a step
+that is lost (the engine stopped, its worker gone) still has it. It names
+each part the prompt was assembled from, in order (the role's template, the
+task, its criteria, the sprint, the project's status, the repository's
+instructions, the feedback carried from the step before, the developer's
+report, the evidence, a person's notes and answers, a retry's correction,
+...), each with the SHA-256 of its text and its size, and the record it came
+from where there is one (the role, a document the task rests on at its
+commit, the run whose words it carries, a note); and the files the engine
+wrote for the step under `.foreman/`, with theirs. Two steps given the same
+part have the same digest for it, so a part that changed between two visits
+of a step shows in the fact alone. The run keeps the prompt's text, as
+before, and the text is unchanged. In `foreman task show --json` and
+`GET /api/v1/tasks/<id>`, each run carries its `given`; `foreman task show`
+lists the fact with the prompt's digest and its parts' names.
 
 ### Workflow TOML anatomy
 
