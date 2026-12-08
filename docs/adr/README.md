@@ -79,5 +79,6 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0048 | Foreman Supports Python 3.12 Only | accepted |
 | ADR-0049 | A Merge A Person Made By Hand Is Recorded As The Task's Merge | proposed |
 | ADR-0050 | People: Administrators, Owners And Members, And Who Is Responsible For A Task | accepted |
-| ADR-0051 | Several Tasks At Once In One Project | Proposed |
+| ADR-0051 | Several Tasks At Once In One Project | Accepted |
 | ADR-0052 | The code reviewer runs the change's tests, on the project's model, and a refused review is done again once | accepted |
+| ADR-0053 | Workflows On Record | Accepted |
