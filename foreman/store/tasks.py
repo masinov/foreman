@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 from . import fragments
-from ..domain.blocks import Block
+from ..domain.blocks import Block, BlockError
+from ..domain.facts import block_facts
 from ..domain.frozen import Frozen
 from ..domain.models import (
     TASK_STATUSES,
@@ -17,6 +18,7 @@ from .base import (
     retried_on_lock,
 )
 from .transitions import TransitionStore
+from .facts import FactStore
 from .rows import (
     _json_dumps,
     _load_json_dict,
@@ -32,11 +34,42 @@ def _dirty_json(snapshot: dict[str, str] | None) -> str | None:
     return None if snapshot is None else _json_dumps(snapshot)
 
 
-def _written(task: Task, moves: list[Any]) -> None:
-    """Take the moves a write carried (or dropped) off the task's queue."""
+def _written(task: Task, moves: list[Any], facts: list[Any] = ()) -> None:
+    """Take the moves and facts a write carried (or dropped) off the task's queues."""
 
     task.pending_moves[:] = [move for move in task.pending_moves if move not in moves]
+    task.pending_facts[:] = [fact for fact in task.pending_facts if fact not in facts]
     task.read_from_store = True
+
+
+def _stored_state(connection: Any, task_id: str) -> tuple[str | None, Block | None, str | None]:
+    """The task's status, block and step as stored, locked for the write that follows."""
+
+    row = connection.execute(
+        "SELECT status, block_json, workflow_current_step FROM tasks WHERE id = %s FOR UPDATE",
+        (task_id,),
+    ).fetchone()
+    if row is None:
+        return None, None, None
+    raw = row["block_json"]
+    data = _load_json_dict(raw) if isinstance(raw, str) else (raw or {})
+    try:
+        block = Block.from_mapping(data) if data else None
+    except BlockError:
+        block = None
+    return row["status"], block, row["workflow_current_step"]
+
+
+def _with_block_facts(
+    task: Task, stored: tuple[str | None, Block | None, str | None], moves: list[Any], facts: list[Any]
+) -> list[Any]:
+    """``facts`` and the block's start or end this write makes."""
+
+    status, block, step = stored
+    return [
+        *facts,
+        *block_facts(task, stored_status=status, stored_block=block, stored_step=step, moves=moves),
+    ]
 
 
 def _block_json(block: Block | None) -> str | None:
@@ -92,6 +125,7 @@ class TaskStore(StoreBase):
         """
 
         moves = list(task.pending_moves)
+        facts = list(task.pending_facts)
         assignments = [
             "status = %s",
             "blocked_reason = %s",
@@ -150,6 +184,7 @@ class TaskStore(StoreBase):
                 if row is not None:
                     stored = Frozen.from_mapping(_load_json_dict(row["frozen_json"] or ""))
                     frozen = task.frozen.merged(base=task.frozen_read, theirs=stored)
+            stored = _stored_state(connection, task.id)
             cursor = connection.execute(
                 f"UPDATE tasks SET {', '.join(assignments)}, frozen_json = %s "
                 "WHERE id = %s AND status != 'cancelled'",
@@ -158,14 +193,16 @@ class TaskStore(StoreBase):
             if cursor.rowcount:
                 written_frozen.append(frozen)
                 TransitionStore.write_moves(connection, moves)
+                FactStore.write_facts(connection, _with_block_facts(task, stored, moves, facts))
             return cursor.rowcount
 
         if self._write_immediate(_write) > 0:
             task.frozen = task.frozen_read = written_frozen[0]
-            _written(task, moves)
+            _written(task, moves, facts)
             return True
-        # Not written (cancelled, or no such task): the moves were not made.
-        _written(task, moves)
+        # Not written (cancelled, or no such task): the moves were not made,
+        # and the facts of a step whose task was cancelled are not kept.
+        _written(task, moves, facts)
         return False if self.get_task(task.id) is not None else None
 
     def release_gate_wait(
@@ -175,8 +212,12 @@ class TaskStore(StoreBase):
         step: str,
         blocked_reason: str | None,
         step_visit_counts: dict[str, int],
+        released_by: str | None = None,
     ) -> bool:
         """Hand a task that waits at a gate back to the engine, if it still waits there.
+
+        ``released_by`` names the setting that lets it go (``merge_approval=auto``):
+        the block's end is written with it, as the engine's (``block.ended``).
 
         A compare-and-set on what was read: the task is still blocked, at
         ``step``, for ``blocked_reason``. A task a person decided, cancelled
@@ -186,6 +227,7 @@ class TaskStore(StoreBase):
         """
 
         def _write(connection: Any) -> int:
+            stored = _stored_state(connection, task_id)
             cursor = connection.execute(
                 "UPDATE tasks SET status = 'in_progress', blocked_reason = NULL, "
                 "step_visit_counts = %s "
@@ -193,6 +235,22 @@ class TaskStore(StoreBase):
                 "AND blocked_reason IS NOT DISTINCT FROM %s",
                 (_json_dumps(step_visit_counts), task_id, step, blocked_reason),
             )
+            task = self.get_task(task_id) if cursor.rowcount else None
+            if task is not None:
+                # The gate's wait ends by the setting that lets it go, not by a person.
+                FactStore.write_facts(
+                    connection,
+                    block_facts(
+                        task,
+                        stored_status=stored[0],
+                        stored_block=stored[1],
+                        stored_step=stored[2],
+                        moves=[],
+                        ended_by=released_by,
+                        ended_by_person=False,
+                        how="released",
+                    ),
+                )
             return cursor.rowcount
 
         return self._write_immediate(_write) > 0
@@ -233,6 +291,7 @@ class TaskStore(StoreBase):
 
         is_new = not task.task_key and self.get_task(task.id) is None
         moves = list(task.pending_moves)
+        facts = list(task.pending_facts)
         # The step a stored task is at changes only with its moves.
         step_update = (
             "workflow_current_step = excluded.workflow_current_step,\n                    "
@@ -242,6 +301,7 @@ class TaskStore(StoreBase):
 
         def _write_task(connection: Any) -> str:
             self.check_task_fence(connection, task.id)
+            stored = _stored_state(connection, task.id)
             # Allocate inside the transaction so the sequence bump and the
             # INSERT commit together; a rolled-back attempt leaves no gap.
             task_key = task.task_key or (self._next_task_key(task.project_id) if is_new else "")
@@ -351,10 +411,11 @@ class TaskStore(StoreBase):
                 ),
             )
             TransitionStore.write_moves(connection, moves)
+            FactStore.write_facts(connection, _with_block_facts(task, stored, moves, facts))
             return task_key
 
         task.task_key = self._write_immediate(_write_task)
-        _written(task, moves)
+        _written(task, moves, facts)
         return task
 
     def _ensure_project_key_prefix(self, project_id: str) -> str:
@@ -454,20 +515,37 @@ class TaskStore(StoreBase):
         )
 
     @retried_on_lock
-    def claim_answered_question(self, task_id: str) -> bool:
+    def claim_answered_question(self, task_id: str, *, by: str | None = None) -> bool:
         """Take a task off waiting for an answer, if it still waits; False when another answer got there first.
 
         One conditional write, so two answers sent at once (the dashboard and
         the CLI) cannot both be recorded: the second finds the task no longer
-        waiting. Whether it waits for an answer is its block's record.
+        waiting. Whether it waits for an answer is its block's record. The
+        block's end is written with it, as ``by``'s (``block.ended``).
         """
 
         def _claim(connection: Any) -> int:
-            return connection.execute(
+            stored = _stored_state(connection, task_id)
+            claimed = connection.execute(
                 "UPDATE tasks SET status = 'in_progress', blocked_reason = NULL "
                 "WHERE id = %s AND status = 'blocked' AND block_json->>'kind' = 'question'",
                 (task_id,),
             ).rowcount
+            task = self.get_task(task_id) if claimed else None
+            if task is not None:
+                FactStore.write_facts(
+                    connection,
+                    block_facts(
+                        task,
+                        stored_status=stored[0],
+                        stored_block=stored[1],
+                        stored_step=stored[2],
+                        moves=[],
+                        ended_by=(by or "").strip() or None,
+                        how="answered",
+                    ),
+                )
+            return claimed
 
         return self._write(_claim) > 0
 

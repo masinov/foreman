@@ -1,0 +1,116 @@
+"""The ledger of facts (``domain/facts.py``): written with the task, never deleted.
+
+A task's facts are written in the transaction that writes the task, its
+moves with them (:meth:`FactStore.write_facts`, called by ``store/tasks.py``
+and ``store/holds.py``). There is no delete and no update here, and the table
+refuses both (migration 69): pruning old runs and events, deleting a task or
+a sprint, leave the rows.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from ..domain.facts import Fact, Subject, check_fact
+from .base import StoreBase
+from .rows import _json_dumps
+
+
+def _text(value: Any) -> str | None:
+    """A timestamp column as text, whichever way the driver gives it."""
+
+    if value is None or isinstance(value, str):
+        return value
+    return value.isoformat()
+
+
+def _json(value: Any) -> Any:
+    if isinstance(value, str):
+        return json.loads(value)
+    return value
+
+
+def _row_to_fact(row: Any) -> Fact:
+    return Fact(
+        id=row["id"],
+        seq=row["seq"],
+        project_id=row["project_id"],
+        owner_kind=row["owner_kind"],
+        owner_id=row["owner_id"],
+        instance_id=row["instance_id"],
+        step=row["step"],
+        visit=row["visit"],
+        run_id=row["run_id"],
+        name=row["name"],
+        value=_json(row["value_json"]),
+        level=row["level"],
+        actor=row["actor"],
+        subject=Subject.from_mapping(_json(row["subject_json"]) or {}),
+        at=_text(row["at"]) or "",
+    )
+
+
+#: The insert of one row; the instance is the owner's, read in the same statement.
+INSERT_FACT_SQL = """
+    INSERT INTO facts (
+        id, project_id, owner_kind, owner_id, instance_id, step, visit, run_id,
+        name, value_json, level, actor, subject_json, at
+    ) VALUES (
+        %s, %s, %s, %s,
+        (SELECT id FROM workflow_instances WHERE owner_kind = %s AND owner_id = %s),
+        %s, %s, %s, %s, %s, %s, %s, %s, %s
+    )
+    ON CONFLICT (id) DO NOTHING
+"""
+
+
+class FactStore(StoreBase):
+    """The facts of each owner, in the order they were written. Nothing deletes one."""
+
+    @staticmethod
+    def write_facts(connection: Any, facts: list[Fact]) -> None:
+        """Insert ``facts``, inside the caller's transaction (the one that writes the task).
+
+        Each is checked against the registry again: a fact made by hand
+        rather than by ``make_fact`` cannot reach the ledger with a level its
+        name does not allow.
+        """
+
+        for fact in facts:
+            check_fact(fact.name, fact.value, fact.level, fact.actor)
+            connection.execute(
+                INSERT_FACT_SQL,
+                (
+                    fact.id,
+                    fact.project_id,
+                    fact.owner_kind,
+                    fact.owner_id,
+                    fact.owner_kind,
+                    fact.owner_id,
+                    fact.step,
+                    fact.visit,
+                    fact.run_id,
+                    fact.name,
+                    _json_dumps(fact.value),
+                    fact.level,
+                    fact.actor,
+                    _json_dumps(fact.subject.as_dict()),
+                    fact.at,
+                ),
+            )
+
+    def record_facts(self, facts: list[Fact]) -> None:
+        """Write ``facts`` in a transaction of their own (a record with no task write of its own)."""
+
+        if facts:
+            self._write(lambda connection: self.write_facts(connection, facts))
+
+    def facts(self, owner_id: str, *, owner_kind: str = "task") -> list[Fact]:
+        """An owner's facts, in the order they were written."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM facts WHERE owner_kind = %s AND owner_id = %s ORDER BY seq",
+            (owner_kind, owner_id),
+        ).fetchall()
+        return [_row_to_fact(row) for row in rows]

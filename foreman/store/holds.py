@@ -14,11 +14,13 @@ from typing import Any
 from collections.abc import Iterable
 
 from ..domain.blocks import Block
+from ..domain.facts import block_facts
 from ..domain.holds import PAUSABLE_TASK_STATUSES, WORKSPACE_SCOPE_ID, LevelBlock
 from ..domain.transitions import OVERRIDE, move_task
 from .base import StoreBase
 from .rows import _json_dumps
 from .transitions import TransitionStore
+from .facts import FactStore
 
 #: Who asked for a Block whose request does not say (an engine of the
 #: version before made it).
@@ -190,6 +192,7 @@ class HoldStore(StoreBase):
             # at to none, in the transaction that clears the step.
             task = self.get_task(task_id)
             assert task is not None  # read above, under the writers' lock
+            stored_step = task.workflow_current_step
             move_task(
                 task,
                 None,
@@ -199,6 +202,22 @@ class HoldStore(StoreBase):
                 reason=str(row["block_requested"]),
             )
             TransitionStore.write_moves(connection, task.pending_moves)
+            # The block's start, the person's, in the same transaction.
+            stored_status, stored_block = task.status, task.block if task.status == "blocked" else None
+            task.status = "blocked"
+            task.blocked_reason = str(row["block_requested"])
+            task.block = task.requested_block or Block(kind="person")
+            FactStore.write_facts(
+                connection,
+                block_facts(
+                    task,
+                    stored_status=stored_status,
+                    stored_block=stored_block,
+                    stored_step=stored_step,
+                    moves=task.pending_moves,
+                    requested_by=row["block_requested_by"] or UNRECORDED_ACTOR,
+                ),
+            )
             connection.execute(
                 """
                 UPDATE tasks

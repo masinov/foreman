@@ -1,0 +1,325 @@
+"""The facts a step established, read from its runs when it ends (ADR-0053 decision 3, ADR-0038).
+
+When a step ends, the engine has recorded what it did on the step's runs:
+the tests' run (``engine.test_run``), what an agent's step changed
+(``engine.step_changes``), a review's decision and the commit it was of
+(``engine.review_recorded``) with its verdict record, a developer's report,
+a merge (``engine.merge``). :func:`facts_of_step` turns those records into
+the facts of the ledger (``domain/facts.py``), each with the level the
+registry gives it, for the engine to queue on the task and write with the
+step's move.
+
+Nothing here reads git or a model: only the step's own records, which are
+written before the step's move, so the facts are those records as they
+were when the step ended.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
+
+from ..domain.facts import AGENT_SAID, ENGINE_RAN, ENGINE_SAW, Fact, make_fact
+from ..domain.hand_merge import MERGE_EVENT, is_hand_merge_payload
+from ..domain.models import Run, Task
+from .report_words import DEVELOPER_REPORT
+from .verdict import (
+    REVIEW_VERDICT,
+    RanCommand,
+    command_was_run,
+    exit_of_test,
+    listed_tests,
+    ran_commands,
+    session_runs,
+)
+
+TEST_RUN_EVENT = "engine.test_run"
+STEP_CHANGES_EVENT = "engine.step_changes"
+REVIEW_RECORDED_EVENT = "engine.review_recorded"
+
+#: The fields of a merge's event that its fact keeps.
+_MERGE_FIELDS = (
+    "sha",
+    "target",
+    "target_before",
+    "branch",
+    "branch_head",
+    "commits",
+    "commits_total",
+    "changes",
+    "carried_by",
+)
+#: The fields of a step's changes that its fact keeps.
+_CHANGES_FIELDS = ("from_sha", "to_sha", "from_default_branch", "files", "files_total", "added", "removed")
+
+
+def _fields(payload: Mapping[str, Any], names: Iterable[str]) -> dict[str, Any]:
+    return {name: payload[name] for name in names if name in payload}
+
+
+def _record_fields(run: Run, kind: str) -> Mapping[str, Any] | None:
+    record = run.record
+    if not isinstance(record, Mapping) or record.get("kind") != kind:
+        return None
+    fields = record.get("fields")
+    return fields if isinstance(fields, Mapping) else None
+
+
+class _StepFacts:
+    """The facts of one step's visit, collected run by run."""
+
+    def __init__(self, task: Task, *, step: str, visit: int | None) -> None:
+        self.task = task
+        self.step = step
+        self.visit = visit
+        self.facts: list[Fact] = []
+
+    def add(
+        self,
+        run: Run,
+        name: str,
+        value: Any,
+        *,
+        level: str,
+        actor: str | None = None,
+        subject: str | None = None,
+        at: str | None = None,
+    ) -> None:
+        self.facts.append(
+            make_fact(
+                project_id=self.task.project_id,
+                owner_id=self.task.id,
+                name=name,
+                value=value,
+                level=level,
+                actor=actor or run.role_id,
+                step=self.step,
+                visit=self.visit,
+                run_id=run.id,
+                subject=subject,
+                at=at,
+            )
+        )
+
+
+def facts_of_step(
+    store: Any,
+    task: Task,
+    runs: Sequence[Run],
+    *,
+    step: str,
+    visit: int | None,
+    test_command: str = "",
+) -> list[Fact]:
+    """The facts the step's ``runs`` established, oldest first.
+
+    ``runs`` are the runs the step made in this visit (an agent's step and
+    its corrective retry, a built-in step's run). ``test_command`` is the
+    project's, which tells a test run among a review's commands.
+    """
+
+    found = _StepFacts(task, step=step, visit=visit)
+    for run in runs:
+        events = store.list_events(run_id=run.id)
+        for event in events:
+            payload = event.payload or {}
+            if event.event_type == TEST_RUN_EVENT and str(payload.get("command") or ""):
+                _tests_result(found, run, payload, event.timestamp)
+            elif event.event_type == STEP_CHANGES_EVENT:
+                found.add(
+                    run,
+                    "step.changes",
+                    _fields(payload, _CHANGES_FIELDS),
+                    level=ENGINE_SAW,
+                    subject=str(payload.get("to_sha") or "") or None,
+                    at=event.timestamp,
+                )
+            elif event.event_type == REVIEW_RECORDED_EVENT:
+                _review(store, found, run, payload, events, test_command=test_command, at=event.timestamp)
+            elif event.event_type == MERGE_EVENT and not is_hand_merge_payload(payload) and payload.get("sha"):
+                found.add(
+                    run,
+                    "merge.landed",
+                    _fields(payload, _MERGE_FIELDS),
+                    level=ENGINE_RAN,
+                    subject=str(payload.get("sha")),
+                    at=event.timestamp,
+                )
+        report = _record_fields(run, DEVELOPER_REPORT)
+        if report is not None:
+            claims = report_claims(report)
+            if claims is not None:
+                found.add(run, "report.claims", claims, level=AGENT_SAID, subject=run.commit_sha)
+    return found.facts
+
+
+def _tests_result(found: _StepFacts, run: Run, payload: Mapping[str, Any], at: str | None) -> None:
+    exit_code = payload.get("exit_code")
+    duration = payload.get("duration_seconds")
+    report = payload.get("report")
+    value: dict[str, Any] = {
+        "command": str(payload.get("command") or ""),
+        "exit_code": exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None,
+        "timed_out": bool(payload.get("timed_out")),
+        "duration_seconds": float(duration) if isinstance(duration, (int, float)) else None,
+        "counts": dict(report) if isinstance(report, Mapping) else None,
+    }
+    if payload.get("on"):
+        value["on"] = str(payload["on"])
+    if payload.get("worker"):
+        value["worker"] = str(payload["worker"])
+    found.add(
+        run,
+        "tests.result",
+        value,
+        level=ENGINE_RAN,
+        subject=str(payload.get("head_sha") or "") or None,
+        at=at,
+    )
+
+
+def _review(
+    store: Any,
+    found: _StepFacts,
+    run: Run,
+    payload: Mapping[str, Any],
+    events: Sequence[Any],
+    *,
+    test_command: str,
+    at: str | None,
+) -> None:
+    """A review's verdict, what its record says, and the commands the engine saw it run."""
+
+    reviewed = str(payload.get("head_sha") or "") or None
+    found.add(
+        run,
+        "review.verdict",
+        {
+            # The run's outcome, as the guard's evidence reads it; the
+            # decision as the engine read it from the reviewer's answer.
+            "outcome": run.outcome or "",
+            "decision": str(payload.get("outcome") or "") or None,
+            "review_kind": str(payload.get("review_kind") or "") or None,
+        },
+        level=AGENT_SAID,
+        subject=reviewed,
+        at=at,
+    )
+    verdict = _record_fields(run, REVIEW_VERDICT)
+    if verdict is None:
+        return
+    criteria = verdict.get("criteria")
+    listed = [
+        {"criterion": str(entry.get("criterion") or "").strip(), "status": _text(entry.get("status"))}
+        for entry in (criteria if isinstance(criteria, list) else [])
+        if isinstance(entry, Mapping)
+    ]
+    if listed:
+        found.add(run, "review.criteria", listed, level=AGENT_SAID, subject=reviewed, at=at)
+    tests = [
+        {
+            "command": str(entry.get("command") or "").strip(),
+            "result": _text(entry.get("result")),
+            "detail": _text(entry.get("detail")),
+        }
+        for entry in listed_tests(verdict)
+    ]
+    if tests:
+        found.add(run, "review.tests", tests, level=AGENT_SAID, subject=reviewed, at=at)
+    commands = review_commands(store, found.task, run, events, step=found.step)
+    for confirmed in confirmed_commands(verdict, commands, test_command=test_command):
+        found.add(run, "review.command", confirmed, level=ENGINE_SAW, subject=reviewed, at=at)
+
+
+def review_commands(
+    store: Any, task: Task, run: Run, events: Sequence[Any], *, step: str
+) -> list[RanCommand]:
+    """The commands the review ran, with their exits: those of its session in this step, as the check reads them."""
+
+    if run.session_id:
+        commands = session_runs(store, task.id, step, run.session_id)
+        if commands:
+            return commands
+    return ran_commands((event.event_type, event.payload or {}) for event in events)
+
+
+def confirmed_commands(
+    verdict: Mapping[str, Any], commands: Sequence[RanCommand], *, test_command: str = ""
+) -> list[dict[str, Any]]:
+    """The commands a verdict cites that the review ran, each with the exit the runner recorded.
+
+    A criterion's ``ran`` and an entry of ``tests`` are confirmed as the
+    review check confirms them (``verdict.command_was_run``). A test's exit
+    is the one that gives its result (``verdict.exit_of_test``); another
+    command's is that of its last run.
+    """
+
+    confirmed: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    criteria = verdict.get("criteria")
+    for entry in criteria if isinstance(criteria, list) else []:
+        if not isinstance(entry, Mapping):
+            continue
+        ran = entry.get("ran")
+        for command in ran if isinstance(ran, list) else []:
+            if not isinstance(command, str) or not command.strip() or ("ran", command) in seen:
+                continue
+            if not command_was_run(command, commands):
+                continue
+            seen.add(("ran", command))
+            last = next(
+                (item for item in reversed(commands) if command_was_run(command, [item])), None
+            )
+            confirmed.append(_confirmed(command, "ran", last))
+    for entry in listed_tests(verdict):
+        command = str(entry.get("command") or "").strip()
+        if ("tests", command) in seen or not command_was_run(command, commands):
+            continue
+        seen.add(("tests", command))
+        last, _ = exit_of_test(command, commands, test_command)
+        confirmed.append(_confirmed(command, "tests", last))
+    return confirmed
+
+
+def _confirmed(command: str, cited_as: str, ran: RanCommand | None) -> dict[str, Any]:
+    value: dict[str, Any] = {
+        "command": command,
+        "cited_as": cited_as,
+        "exit_code": ran.exit_code if ran is not None else None,
+        "failed": ran.failed if ran is not None else None,
+    }
+    if ran is not None and ran.command != command:
+        value["ran"] = ran.command
+    return value
+
+
+def report_claims(fields: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What a developer's report says that the engine reads (``report_words``), or None for another shape."""
+
+    criteria = fields.get("criteria")
+    if criteria is not None and not isinstance(criteria, list):
+        return None
+    listed = [
+        {
+            "criterion": str(entry.get("criterion") or "").strip(),
+            "verified": bool(entry.get("verified")),
+            "verification": str(entry.get("verification") or "").strip(),
+        }
+        for entry in criteria or []
+        if isinstance(entry, Mapping)
+    ]
+    not_verified = fields.get("not_verified")
+    return {
+        "kind": DEVELOPER_REPORT,
+        "summary": _text(fields.get("summary")),
+        "criteria": listed,
+        "not_verified": [str(item) for item in not_verified] if isinstance(not_verified, list) else [],
+    }
+
+
+def _text(value: Any) -> str | None:
+    text = str(value).strip() if value is not None else ""
+    return text or None
+
+
+__all__ = ["confirmed_commands", "facts_of_step", "report_claims", "review_commands"]

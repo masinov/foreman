@@ -270,6 +270,14 @@ All entities live in Postgres (`foreman/store/` is the only data-access layer).
   when, and for a route a condition chose the facts that held and the default
   route's step. A ledger: nothing deletes or changes one, and pruning leaves
   them. See [Every move is on record](#every-move-is-on-record).
+- **Fact** — one thing a step established (ADR-0053 decision 3): its name
+  from a closed registry (`tests.result`, `step.changes`, `review.verdict`,
+  `gate.decision`, `merge.landed`, `block.started`, ...), its value, **who
+  established it** (`engine_ran`, `engine_saw`, `agent_said`,
+  `person_said`), the actor, the subject (a commit, or an artefact's digest,
+  a dataset's snapshot, a job), the instance, step, visit and run, and when.
+  A ledger beside the transitions. See
+  [Every fact says who established it](#every-fact-says-who-established-it).
 - **Run** — one invocation: `role_id`, `role_digest` (the version of its
   role's definition it ran with; none for a built-in step), `workflow_step`,
   `agent_backend`, `status`, `outcome`, `outcome_detail`, `model`, `cost_usd`,
@@ -372,7 +380,7 @@ foreman task override <task-id> \
     [--notification none|attention|all] [--clear]
 
 foreman task list <project-id> [--sprint SPRINT_ID] [--rests-on PATH[#HEADING]]
-foreman task show <task-id>           # task + worktree + its moves (transitions) + recent runs + events
+foreman task show <task-id>           # task + worktree + its moves (transitions) + its facts + recent runs + events
 foreman task accept <task-id>         # triage → todo
 foreman task block <task-id> --reason "..."  # only a task that has not started; a started one is stopped or closed
 foreman task unblock <task-id> [--reset-visits]
@@ -1446,6 +1454,41 @@ to. Who made it is one of three:
 runs and events leaves them, and nothing deletes one. A task under way when
 this was built has its moves from then on. What each field holds, and how the
 engine keeps one writer of the step: `docs/guide/the-ledger-of-moves.md`.
+
+### Every fact says who established it
+
+What a step established is a **fact**, kept for good beside the moves
+(ADR-0053 decision 3): the tests' result, what an agent's step changed, a
+review's verdict, the criteria it lists, the tests it says it ran and the
+commands the engine saw it run with their exit codes, a developer's report's
+claims, a person's decision at a gate, a merge, a block and its end. Each
+fact says **who established it**:
+
+- `engine_ran`: the engine ran it and read the result (the tests, a merge,
+  a block the engine made);
+- `engine_saw`: the engine saw it in an agent's session (the commits the
+  step made and the files they changed, a command the review ran and its
+  exit code);
+- `agent_said`: an agent's statement or judgement (a review's verdict and
+  what its record lists, a developer's report, an agent's blocker or
+  question);
+- `person_said`: a named person's decision or statement (a gate's answer, a
+  Block, an Unblock, a hand merge).
+
+A name allows only some levels, and a fact written with another is refused:
+the tests' result is `engine_ran`, never an agent's word. A gate a setting
+answered (`merge_approval=auto`) has no `person_said` fact: its move says
+`policy`. Each fact also names its actor (the role, the person, or
+`foreman`), its subject (the commit, by default), and the step, visit and
+run it belongs to. Facts are written when the step ends, in the same
+transaction as the step's move.
+
+`foreman task show` lists them under **Facts**, by step and visit; `foreman
+task show --json` and `GET /api/v1/tasks/<id>` give them as `facts`, groups
+of `{"step", "visit", "facts"}`. Pruning old runs and events leaves them, and
+nothing deletes one. The merge's guard still reads the events (ADR-0018),
+and the ledger holds the same values. Every name, its levels and when it is
+written: `docs/guide/the-ledger-of-facts.md`.
 
 ### Workflow TOML anatomy
 

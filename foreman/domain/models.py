@@ -311,6 +311,10 @@ class Task:
     #: Moves made in memory and not yet written: the store writes them with
     #: the step, in one transaction, and empties the list (ADR-0053 decision 2).
     pending_moves: list[Any] = field(default_factory=list, compare=False, repr=False)
+    #: Facts of its steps recorded in memory and not yet written: the store
+    #: writes them with the task, in the transaction of its moves, and empties
+    #: the list (``domain/facts.py``, ADR-0053 decision 3).
+    pending_facts: list[Any] = field(default_factory=list, compare=False, repr=False)
     #: Whether this object was read from the store. One that was writes its
     #: step only with its moves; one made whole in memory (a new task, or a
     #: record written over whole) writes the step it holds.

@@ -1,0 +1,644 @@
+"""The facts of a task's steps, on record with who established them (ADR-0053 decision 3).
+
+A **fact** is one thing a step established: the tests' result, what an
+agent's step changed, a review's verdict and the commands confirmed for it,
+a person's decision at a gate, a merge, a block and its end. Each says:
+
+- the instance, the step, the visit and the run it belongs to;
+- its **name**, from :data:`REGISTRY` (a closed list: a name that is not in
+  it is refused);
+- its **value**, of the shape its entry gives;
+- its **level**, who established it: ``engine_ran`` (the engine ran it and
+  read the result), ``engine_saw`` (the engine saw it in an agent's
+  session), ``agent_said`` (an agent's statement or judgement) or
+  ``person_said`` (a named person's decision or statement). An entry names
+  the levels it may have, and a fact with another is refused: the tests'
+  result is ``engine_ran`` and is never written as said by an agent;
+- its **actor**: the role, the person, or ``foreman`` for the engine itself;
+- its **subject**, what it is about: a commit by default, or an artefact's
+  digest, a dataset's snapshot, a job, or several of them together;
+- when.
+
+Facts are written when their step ends (ADR-0038), queued on the task by
+:func:`record_fact` and written by the store with the task, in the same
+transaction as the step's move where there is one (``store/tasks.py``).
+A block's start and its end are written by the store itself, from the task's
+record before and after the write (:func:`block_facts`). The rows are a
+ledger: nothing deletes or changes one, and pruning old runs and events
+leaves them.
+
+The guide's topic ``docs/guide/the-ledger-of-facts.md`` lists every name,
+its levels and when it is written; ``tests/test_facts.py`` holds the two to
+the same list.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
+
+from .models import utc_now_text
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .blocks import Block
+    from .models import Task
+    from .transitions import Transition
+
+#: The engine ran it and read the result: a test command's exit code, a merge.
+ENGINE_RAN = "engine_ran"
+#: The engine saw it in an agent's session: the commits it made, a command it
+#: ran and its exit code.
+ENGINE_SAW = "engine_saw"
+#: An agent's statement or judgement: a review's verdict, a criterion marked
+#: covered, a report's claims.
+AGENT_SAID = "agent_said"
+#: A named person's decision or statement.
+PERSON_SAID = "person_said"
+
+#: Every level, from the strongest to the weakest; the table's check holds the same list.
+LEVELS: tuple[str, ...] = (ENGINE_RAN, ENGINE_SAW, AGENT_SAID, PERSON_SAID)
+
+#: The actor of a fact the engine established on its own account.
+ENGINE_ACTOR = "foreman"
+
+#: What a fact can be about.
+SUBJECT_KINDS: tuple[str, ...] = ("commit", "artefact", "dataset", "job")
+
+
+class FactError(ValueError):
+    """A fact that cannot be recorded as asked."""
+
+
+@dataclass(frozen=True, slots=True)
+class Subject:
+    """What a fact is about: a commit, an artefact's digest, a dataset's snapshot, a job, or several."""
+
+    commit: str | None = None
+    artefact: str | None = None
+    dataset: str | None = None
+    job: str | None = None
+
+    def as_dict(self) -> dict[str, str]:
+        return {
+            kind: value
+            for kind in SUBJECT_KINDS
+            if (value := getattr(self, kind))
+        }
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, Any] | None) -> "Subject":
+        data = data or {}
+        return cls(**{kind: str(data[kind]) for kind in SUBJECT_KINDS if data.get(kind)})
+
+    @property
+    def empty(self) -> bool:
+        return not self.as_dict()
+
+
+def subject_of(subject: "Subject | str | None") -> Subject:
+    """A subject from what a caller gives: a :class:`Subject`, a commit's sha, or nothing."""
+
+    if isinstance(subject, Subject):
+        return subject
+    return Subject(commit=subject or None)
+
+
+_NONE = type(None)
+_TEXT = (str,)
+_OPT_TEXT = (str, _NONE)
+_INT = (int,)
+_OPT_INT = (int, _NONE)
+_NUMBER = (int, float, _NONE)
+_BOOL = (bool,)
+_OPT_BOOL = (bool, _NONE)
+_LIST = (list, tuple)
+_OPT_MAP = (dict, _NONE)
+
+
+@dataclass(frozen=True, slots=True)
+class Shape:
+    """The shape of a fact's value: an object with named fields, or a list of such objects.
+
+    ``fields`` must be present, each of one of its types; ``optional`` may
+    be. A field of another name is refused: the registry says what a value
+    holds, and nothing is added to it unseen.
+    """
+
+    fields: Mapping[str, tuple[type, ...]] = field(default_factory=dict)
+    optional: Mapping[str, tuple[type, ...]] = field(default_factory=dict)
+    #: A list of objects of this shape, rather than one.
+    many: bool = False
+
+    def problem(self, value: Any) -> str | None:
+        """Why ``value`` does not have this shape, or None when it does."""
+
+        if self.many:
+            if not isinstance(value, _LIST):
+                return "a list was expected"
+            for number, item in enumerate(value, start=1):
+                problem = self._object_problem(item)
+                if problem is not None:
+                    return f"item {number}: {problem}"
+            return None
+        return self._object_problem(value)
+
+    def _object_problem(self, value: Any) -> str | None:
+        if not isinstance(value, Mapping):
+            return "an object was expected"
+        for name, types in self.fields.items():
+            if name not in value:
+                return f"{name!r} is missing"
+        for name, item in value.items():
+            types = self.fields.get(name) or self.optional.get(name)
+            if types is None:
+                return f"{name!r} is not a field of this fact"
+            # A bool is an int to Python: an integer field takes no bool.
+            if isinstance(item, bool) and bool not in types:
+                return f"{name!r} is {type(item).__name__}, not one of {_names(types)}"
+            if not isinstance(item, types):
+                return f"{name!r} is {type(item).__name__}, not one of {_names(types)}"
+        return None
+
+    def describe(self) -> dict[str, Any]:
+        """The shape as the guide and the API name it."""
+
+        return {
+            "many": self.many,
+            "fields": {name: _names(types) for name, types in self.fields.items()},
+            "optional": {name: _names(types) for name, types in self.optional.items()},
+        }
+
+
+def _names(types: tuple[type, ...]) -> str:
+    words = {
+        str: "text", int: "integer", float: "number", bool: "true or false",
+        list: "list", tuple: "list", dict: "object", _NONE: "null",
+    }
+    return " or ".join(dict.fromkeys(words.get(t, t.__name__) for t in types))
+
+
+@dataclass(frozen=True, slots=True)
+class FactEntry:
+    """One name of the registry: what it means, its value's shape, its levels, and when it is written."""
+
+    name: str
+    meaning: str
+    shape: Shape
+    levels: tuple[str, ...]
+    written: str
+
+
+_CHANGES = {
+    "files": _LIST,
+    "files_total": _INT,
+    "added": _INT,
+    "removed": _INT,
+}
+
+#: Every name a fact can have (ADR-0053 decision 3). Closed: a fact of a name
+#: not here is refused. The guide lists the same.
+REGISTRY: dict[str, FactEntry] = {
+    entry.name: entry
+    for entry in (
+        FactEntry(
+            "tests.result",
+            "What the test step ran and what came of it: the command, its exit code "
+            "(null when it timed out or could not be run), whether it timed out, how "
+            "long it took, where it ran and the counts read from its JUnit reports "
+            "(ADR-0035; null when it wrote none Foreman could read).",
+            Shape(
+                fields={"command": _TEXT, "exit_code": _OPT_INT, "timed_out": _BOOL},
+                optional={
+                    "duration_seconds": _NUMBER,
+                    "counts": _OPT_MAP,
+                    "on": _OPT_TEXT,
+                    "worker": _OPT_TEXT,
+                },
+            ),
+            (ENGINE_RAN,),
+            "when the test step ends; its subject is the commit tested",
+        ),
+        FactEntry(
+            "step.changes",
+            "What an agent's step changed on the task branch: the commit it started "
+            "from and the one it ended on, whether it started from the default branch, "
+            "and the files (at most 200) with the lines added and removed (ADR-0038).",
+            Shape(
+                fields={"from_sha": _TEXT, "to_sha": _TEXT, **_CHANGES},
+                optional={"from_default_branch": _OPT_BOOL},
+            ),
+            (ENGINE_SAW,),
+            "when an agent's step that moved the branch ends; its subject is the commit it ended on",
+        ),
+        FactEntry(
+            "review.verdict",
+            "A review's decision (approve, deny, steer, escalate) and the kind of "
+            "review its role declares (code, security, or none).",
+            Shape(fields={"outcome": _TEXT}, optional={"review_kind": _OPT_TEXT, "decision": _OPT_TEXT}),
+            (AGENT_SAID,),
+            "when a decision role's step ends with a decision; its subject is the branch head it decided on",
+        ),
+        FactEntry(
+            "review.criteria",
+            "The acceptance criteria as the review's verdict lists them, each with "
+            "the status the reviewer gave it (verified, judgement, or another).",
+            Shape(fields={"criterion": _TEXT, "status": _OPT_TEXT}, many=True),
+            (AGENT_SAID,),
+            "when a review whose verdict record lists criteria ends",
+        ),
+        FactEntry(
+            "review.tests",
+            "The test commands the review's verdict says it ran, each with the "
+            "result the reviewer gives it (passed, failed, could_not_run).",
+            Shape(fields={"command": _TEXT, "result": _OPT_TEXT}, optional={"detail": _OPT_TEXT}, many=True),
+            (AGENT_SAID,),
+            "when a review whose verdict record lists tests ends",
+        ),
+        FactEntry(
+            "review.command",
+            "A command the review's verdict cites (under a criterion's `ran`, or "
+            "under `tests`) that the engine saw the review run, with the exit code "
+            "the runner recorded for it (null when none was recorded).",
+            Shape(
+                fields={"command": _TEXT, "cited_as": _TEXT, "exit_code": _OPT_INT},
+                optional={"failed": _OPT_BOOL, "ran": _OPT_TEXT},
+            ),
+            (ENGINE_SAW,),
+            "when a review ends: one fact per cited command the review check confirms "
+            "(`foreman/engine/verdict.py`)",
+        ),
+        FactEntry(
+            "report.claims",
+            "What an agent's report says that the engine reads: for a developer's "
+            "report, each criterion with whether the developer says it is verified "
+            "and how, and what was not verified.",
+            Shape(
+                fields={"kind": _TEXT},
+                optional={"criteria": _LIST, "not_verified": _LIST, "summary": _OPT_TEXT},
+            ),
+            (AGENT_SAID,),
+            "when an agent's step that returns a developer's report ends",
+        ),
+        FactEntry(
+            "gate.decision",
+            "A person's decision at a human gate (approve or deny), with their note. "
+            "A gate a setting answered (`merge_approval=auto`) has none: its move "
+            "says `policy`.",
+            Shape(fields={"decision": _TEXT}, optional={"note": _OPT_TEXT, "policy": _OPT_TEXT}),
+            (PERSON_SAID,),
+            "when a person decides at a gate; its subject is the commit decided on",
+        ),
+        FactEntry(
+            "merge.landed",
+            "A merge onto the default branch: its commit, the target, the target's "
+            "commit before it, and what it brought (the commits, at most 50, and the "
+            "files with lines added and removed); for work another merge carried, "
+            "the carrying commit. A merge a person made outside the engine and "
+            "recorded with `foreman task done` is theirs.",
+            Shape(
+                fields={"sha": _TEXT, "target": _TEXT},
+                optional={
+                    "target_before": _OPT_TEXT,
+                    "branch": _OPT_TEXT,
+                    "branch_head": _OPT_TEXT,
+                    "commits": _LIST,
+                    "commits_total": _INT,
+                    "changes": _OPT_MAP,
+                    "carried_by": _OPT_TEXT,
+                },
+            ),
+            (ENGINE_RAN, PERSON_SAID),
+            "when the merge step lands the branch (`engine_ran`), or a person records "
+            "a hand merge (`person_said`); its subject is the merge commit",
+        ),
+        FactEntry(
+            "block.started",
+            "The task was blocked: the block's kind (`domain/blocks.py`), its scope, "
+            "the step Unblock resumes at, and the reason a person reads.",
+            Shape(
+                fields={"kind": _TEXT},
+                optional={"scope": _OPT_TEXT, "resume_at": _OPT_TEXT, "reason": _OPT_TEXT, "replaced": _OPT_TEXT},
+            ),
+            (ENGINE_RAN, AGENT_SAID, PERSON_SAID),
+            "when the task's record says blocked, in the write that says it: "
+            "`engine_ran` for a block the engine made, `agent_said` for an agent's "
+            "blocker or question, `person_said` for a person's Block",
+        ),
+        FactEntry(
+            "block.ended",
+            "The task's block ended: the block's kind and how it ended (the task's "
+            "status after it, and the move that ended it).",
+            Shape(fields={"kind": _TEXT, "status": _TEXT}, optional={"how": _OPT_TEXT}),
+            (ENGINE_RAN, PERSON_SAID),
+            "when the task's record leaves blocked, in the write that says it: "
+            "`person_said` when a person ended it (Unblock, a gate's answer, a "
+            "question answered, a cancel), else `engine_ran` (a setting that let a "
+            "gate go, the engine itself)",
+        ),
+    )
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Fact:
+    """One fact of a task's step, as the ledger keeps it."""
+
+    id: str
+    project_id: str
+    owner_kind: str
+    owner_id: str
+    name: str
+    value: Any
+    level: str
+    actor: str
+    at: str
+    step: str | None = None
+    visit: int | None = None
+    run_id: str | None = None
+    subject: Subject = field(default_factory=Subject)
+    #: The workflow instance; the store fills it in, in the transaction that writes the row.
+    instance_id: str | None = None
+    #: The order the ledger lists an owner's facts in; the store numbers it.
+    seq: int | None = field(default=None, compare=False)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "seq": self.seq,
+            "instance_id": self.instance_id,
+            "step": self.step,
+            "visit": self.visit,
+            "run_id": self.run_id,
+            "name": self.name,
+            "value": self.value,
+            "level": self.level,
+            "actor": self.actor,
+            "subject": self.subject.as_dict(),
+            "at": self.at,
+        }
+
+
+def check_fact(name: str, value: Any, level: str, actor: str | None) -> FactEntry:
+    """The registry's entry for ``name``, once ``value``, ``level`` and ``actor`` hold for it.
+
+    Raises :class:`FactError` for a name not in the registry, a level its
+    entry does not allow, a value of another shape, or no actor.
+    """
+
+    entry = REGISTRY.get(name)
+    if entry is None:
+        raise FactError(f"No fact is named {name!r}; the registry has: {', '.join(REGISTRY)}.")
+    if level not in LEVELS:
+        raise FactError(f"Who established a fact is one of {', '.join(LEVELS)}, not {level!r}.")
+    if level not in entry.levels:
+        raise FactError(
+            f"The fact {name!r} is established as {' or '.join(entry.levels)}; "
+            f"it cannot be written as {level}."
+        )
+    problem = entry.shape.problem(value)
+    if problem is not None:
+        raise FactError(f"The value of {name!r} does not have its shape: {problem}.")
+    if not (actor or "").strip():
+        raise FactError(f"The fact {name!r} names who established it (a role, a person, or foreman).")
+    return entry
+
+
+def make_fact(
+    *,
+    project_id: str,
+    owner_id: str,
+    name: str,
+    value: Any,
+    level: str,
+    actor: str,
+    step: str | None = None,
+    visit: int | None = None,
+    run_id: str | None = None,
+    subject: "Subject | str | None" = None,
+    at: str | None = None,
+    owner_kind: str = "task",
+) -> Fact:
+    """A fact, checked against the registry (:func:`check_fact`)."""
+
+    check_fact(name, value, level, actor)
+    return Fact(
+        id=f"fact-{uuid4().hex}",
+        project_id=project_id,
+        owner_kind=owner_kind,
+        owner_id=owner_id,
+        name=name,
+        value=_plain(value),
+        level=level,
+        actor=actor.strip(),
+        at=at or utc_now_text(),
+        step=step,
+        visit=visit,
+        run_id=run_id,
+        subject=subject_of(subject),
+    )
+
+
+def _plain(value: Any) -> Any:
+    """``value`` with tuples as lists, as JSON will give it back."""
+
+    if isinstance(value, Mapping):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    return value
+
+
+def record_fact(
+    task: "Task",
+    name: str,
+    value: Any,
+    *,
+    level: str,
+    actor: str,
+    step: str | None = None,
+    visit: int | None = None,
+    run_id: str | None = None,
+    subject: "Subject | str | None" = None,
+    at: str | None = None,
+) -> Fact:
+    """Queue a fact of ``task`` on it, for the store to write with the task.
+
+    The store writes the queued facts in the transaction that writes the
+    task, the step's move with them where there is one. ``visit`` defaults
+    to the step's visit as the task counts it.
+    """
+
+    if visit is None and step:
+        counted = task.step_visit_counts.get(step)
+        visit = int(counted) if counted else None
+    fact = make_fact(
+        project_id=task.project_id,
+        owner_id=task.id,
+        name=name,
+        value=value,
+        level=level,
+        actor=actor,
+        step=step,
+        visit=visit,
+        run_id=run_id,
+        subject=subject,
+        at=at,
+    )
+    task.pending_facts.append(fact)
+    return fact
+
+
+# --- A block's start and end, from the task's record before and after a write.
+
+#: Block kinds an agent's word caused: its blocker, its question.
+_AGENT_KINDS = frozenset({"agent_blocker", "question"})
+
+
+def _who_moved(moves: Sequence["Transition"]) -> "Transition | None":
+    """The last move of a write that a person (or a setting) made, if any."""
+
+    for move in reversed(moves):
+        if move.actor and move.made_by in ("override", "policy", "step"):
+            return move
+    return None
+
+
+def block_facts(
+    task: "Task",
+    *,
+    stored_status: str | None,
+    stored_block: "Block | None",
+    stored_step: str | None,
+    moves: Sequence["Transition"],
+    requested_by: str | None = None,
+    ended_by: str | None = None,
+    ended_by_person: bool = True,
+    how: str | None = None,
+) -> list[Fact]:
+    """The facts a write of ``task`` makes of its block: a block that starts, or one that ends.
+
+    ``stored_*`` are the task's record before the write, read in its
+    transaction; ``moves`` are the moves written with it, whose actor says
+    who acted. A block starts when the task becomes blocked, or stays
+    blocked with a block of another kind; it ends when the task leaves
+    blocked. ``requested_by`` names the person whose waiting Block is applied.
+    A write with no move says who ended a block with ``ended_by`` (a person,
+    or with ``ended_by_person`` false a setting) and ``how``.
+    """
+
+    facts: list[Fact] = []
+    blocked_now = task.status == "blocked"
+    was_blocked = stored_status == "blocked"
+    mover = _who_moved(moves)
+    if blocked_now and task.block is not None and (
+        not was_blocked or stored_block is None or stored_block.kind != task.block.kind
+    ):
+        block = task.block
+        if block.kind == "person":
+            level = PERSON_SAID
+            actor = requested_by or (mover.actor if mover is not None else None) or "unrecorded"
+        elif block.kind in _AGENT_KINDS:
+            level, actor = AGENT_SAID, task.assigned_role or "agent"
+        else:
+            level, actor = ENGINE_RAN, ENGINE_ACTOR
+        step = block.step or stored_step or task.workflow_current_step
+        value: dict[str, Any] = {
+            "kind": block.kind,
+            "scope": block.scope,
+            "resume_at": block.resume_at,
+            "reason": task.blocked_reason,
+        }
+        if was_blocked and stored_block is not None:
+            value["replaced"] = stored_block.kind
+        facts.append(
+            _block_fact(task, "block.started", value, level=level, actor=actor, step=step, moves=moves)
+        )
+    elif was_blocked and not blocked_now:
+        kind = stored_block.kind if stored_block is not None else "unrecorded"
+        if ended_by:
+            level, actor = (PERSON_SAID if ended_by_person else ENGINE_RAN), ended_by
+        elif mover is not None and mover.made_by != "policy":
+            level, actor, how = PERSON_SAID, mover.actor or "", how or mover.outcome
+        elif mover is not None:
+            level, actor, how = ENGINE_RAN, mover.actor or ENGINE_ACTOR, how or mover.outcome
+        else:
+            level, actor = ENGINE_RAN, ENGINE_ACTOR
+        step = (stored_block.step if stored_block is not None else None) or stored_step
+        facts.append(
+            _block_fact(
+                task,
+                "block.ended",
+                {"kind": kind, "status": task.status, "how": how},
+                level=level,
+                actor=actor,
+                step=step,
+                moves=moves,
+            )
+        )
+    return facts
+
+
+def _block_fact(
+    task: "Task",
+    name: str,
+    value: dict[str, Any],
+    *,
+    level: str,
+    actor: str,
+    step: str | None,
+    moves: Sequence["Transition"],
+) -> Fact:
+    run_id = next((move.run_id for move in reversed(moves) if move.run_id), None)
+    counted = task.step_visit_counts.get(step) if step else None
+    return make_fact(
+        project_id=task.project_id,
+        owner_id=task.id,
+        name=name,
+        value=value,
+        level=level,
+        actor=actor,
+        step=step,
+        visit=int(counted) if counted else None,
+        run_id=run_id,
+    )
+
+
+def by_step_and_visit(facts: Sequence[Fact]) -> list[dict[str, Any]]:
+    """A task's facts, grouped by step and visit in the order each was first reached.
+
+    Each group is ``{"step", "visit", "facts"}``; its facts are in the
+    ledger's order, each with who established it and its subject.
+    """
+
+    groups: dict[tuple[str | None, int | None], list[dict[str, Any]]] = {}
+    for fact in facts:
+        groups.setdefault((fact.step, fact.visit), []).append(fact.as_dict())
+    return [
+        {"step": step, "visit": visit, "facts": listed}
+        for (step, visit), listed in groups.items()
+    ]
+
+
+__all__ = [
+    "AGENT_SAID",
+    "ENGINE_ACTOR",
+    "ENGINE_RAN",
+    "ENGINE_SAW",
+    "Fact",
+    "FactEntry",
+    "FactError",
+    "LEVELS",
+    "PERSON_SAID",
+    "REGISTRY",
+    "SUBJECT_KINDS",
+    "Shape",
+    "Subject",
+    "block_facts",
+    "by_step_and_visit",
+    "check_fact",
+    "make_fact",
+    "record_fact",
+    "subject_of",
+]

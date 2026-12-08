@@ -34,6 +34,7 @@ from ..domain.gate_version import (
 from ..domain.models import HumanGateDecision, MergeWaiver, Project, Run, Task, utc_now_text
 from ..domain.policy import GATE_DECISIONS, PolicyDecision, PolicyMatrix
 from ..history.records import RunRecords, new_id
+from ..domain.facts import PERSON_SAID, record_fact
 from ..domain.transitions import STEP, move_task
 from ..history.routes import RouteChoice, record_route_taken, resolve_route, route_record
 from ..notifications.delivery import NotificationDispatcher
@@ -417,6 +418,18 @@ def record_gate_decision(
         again=True,
     )
     task.workflow_carried_output = carried_output if deferred else None
+    # The person's decision is a fact of the gate step, theirs, written with
+    # the move (ADR-0053 decision 3). A gate a setting answers writes none.
+    record_fact(
+        task,
+        "gate.decision",
+        {"decision": outcome, "note": note, "policy": gate_step.policy if gate_step else None},
+        level=PERSON_SAID,
+        actor=(decided_by or "").strip() or "human",
+        step=stop.paused_step,
+        run_id=run.id,
+        subject=version.branch_sha,
+    )
     save(task)
     return GateRecord(
         task=task, carried_output=carried_output, version=version, version_named=named
