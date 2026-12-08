@@ -559,3 +559,53 @@ def test_the_blocked_kinds_the_api_names_are_unchanged() -> None:
     for kind in BLOCK_KINDS:
         shown = Block(kind=kind).shown_kind
         assert shown == (kind if kind in ("gate", "question") else "engine")
+
+
+class TheMigrationLeavesBlocksToTheirFirstReadTests(OrchestratorTestCase):
+    """A task blocked at schema 63 is classified once, by the old rules, after migration 64."""
+
+    def test_a_task_blocked_before_the_migration_is_classified_once(self) -> None:
+        import tempfile
+
+        from foreman.store.base import _LEDGER_DDL
+        from foreman.store.postgres_migrations import POSTGRES_MIGRATIONS
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        store = ForemanStore(Path(temp.name) / "foreman.db")
+        self.addCleanup(store.close)
+        store._connection.executescript(_LEDGER_DDL)
+        store.migrate([m for m in POSTGRES_MIGRATIONS if m[0] < 64])
+        self.assertEqual(store.schema_version(), 63)
+        now = utc_now_text()
+        with store._connection:
+            store._connection.execute(
+                "INSERT INTO projects (id, name, repo_path, methodology, workflow_id, default_branch, "
+                "autonomy_level, settings_json, created_at, updated_at) VALUES "
+                "('proj', 'Old', %s, 'development', 'development', 'main', 'supervised', '{}', %s, %s)",
+                (temp.name, now, now),
+            )
+            store._connection.execute(
+                "INSERT INTO sprints (id, project_id, title, status, created_at) "
+                "VALUES ('s', 'proj', 'Sprint', 'active', %s)",
+                (now,),
+            )
+            for task_id, step, reason in (
+                ("waits", "merge_approval", "Awaiting human approval"),
+                ("asked", "develop", "Waiting for an answer to a question"),
+                ("held", None, "Hold it."),
+            ):
+                store._connection.execute(
+                    "INSERT INTO tasks (id, sprint_id, project_id, title, status, blocked_reason, "
+                    "workflow_current_step, created_at) VALUES (%s, 's', 'proj', %s, 'blocked', %s, %s, %s)",
+                    (task_id, task_id, reason, step, now),
+                )
+        self.assertEqual(store.migrate(), [64])
+        kinds = {}
+        for task_id in ("waits", "asked", "held"):
+            task = store.get_task(task_id)
+            self.assertIsNone(task.block, "the migration writes no record")
+            kinds[task_id] = blocked_kind(task, store)
+            self.assertIsNotNone(store.get_task(task_id).block, "the first read writes it")
+        self.assertEqual(kinds, {"waits": "gate", "asked": "question", "held": "engine"})
+        self.assertEqual(store.get_task("held").block.kind, "unrecorded")

@@ -325,11 +325,7 @@ class TaskMutations(MutationBase):
         past_choice: RouteChoice | None = None
         # A cap blocks only while its step still has one (the workflow may
         # have changed since): otherwise the workflow starts over.
-        capped = (
-            block.step
-            if block.kind == "step_cap" and block.step and step_cap(self.store, project, block.step) is not None
-            else None
-        )
+        capped = block.step if block.kind == "step_cap" and self._still_capped(project, block.step) else None
         unreadable = block.route if block.kind == "route_unreadable" and block.step else None
         # A limit or models-exhausted block kept its resume point: carry on from it.
         keeps_resume_point = block.kind in ("project_limit", "models_exhausted")
@@ -467,6 +463,16 @@ class TaskMutations(MutationBase):
                 **extra,
             )
         return task
+
+    def _still_capped(self, project: Any, step: str | None) -> bool:
+        """Whether ``step`` still has a cap in the project's workflow (one that will not load has none)."""
+
+        if not step:
+            return False
+        try:
+            return step_cap(self.store, project, step) is not None
+        except Exception:  # noqa: BLE001 - a broken definition must not break unblocking
+            return False
 
     def _past_cap(self, project: Any, task: Task, capped: str) -> PastCap:
         """What Unblock does at a step whose own cap blocks the task (``history/capped.py``)."""
