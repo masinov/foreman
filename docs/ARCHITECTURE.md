@@ -986,6 +986,17 @@ number of holders, a manager outside).
   (`merge_held_by_another`); a hold that lapsed meanwhile is a lost lease.
   `foreman/mutations/resources.py` refuses a resource elsewhere named
   `merge`, and the project's removal.
+- **A backend's steps at once (FOR-254, ADR-0051 decision 6).** The
+  host-level `max_parallel_steps` of a backend is the server's resource
+  `steps.<backend>` with a fixed id (`backend_steps_resource_id`), set by
+  `set_max_parallel_steps` in `foreman/mutations/resources.py` (`foreman
+  resource max-parallel-steps`); unlimited is no such resource. The
+  workflow runner passes an agent step's backend (`step_backend`, its
+  role's) to `StepResources.take`, and the pass to `still_waits`;
+  `plans_for_step` adds the cap to every plan of such a step, so it is
+  taken with the step's other resources and a step over it waits in its
+  place. A command's hold does not count the cap as a resource its task
+  holds (`refused_holding`): it is only taken at a step's start.
 - **A command's hold (FOR-250, R3).** `foreman resource hold NAME --
   COMMAND` (`foreman/cli/resource_hold.py`) runs inside an agent's step and
   has no database (FOR-101): it asks a loopback broker

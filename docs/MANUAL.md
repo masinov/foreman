@@ -765,6 +765,7 @@ foreman resource show <name> [--project P | --worker W] [--json]
 foreman resource remove <name> [--project P | --worker W]  # a project cannot remove the server's
 foreman resource use <name> --project P [--off]            # a project names a server's resource it may use
 foreman resource hold <name> [--wait-seconds S] [--limit-seconds S] -- <command>  # inside a step: hold it for one command
+foreman resource max-parallel-steps <backend> [N | unlimited]  # how many of a backend's steps run at once on this server (host-level)
 ```
 
 A resource is what tasks share and a project has a fixed amount of: a test
@@ -779,6 +780,16 @@ resources](#a-steps-resources-needs)); `foreman board` and `foreman task show`
 say what a waiting step waits for and who holds it. An agent holds one for
 a single command with `foreman resource hold` ([A command's
 hold](#a-commands-hold-foreman-resource-hold)).
+
+`foreman resource max-parallel-steps claude_code 2` lets at most two Claude
+Code steps run at once on this server, over every project (ADR-0051 decision
+6); without a number it says the cap in force, and `unlimited` (the default)
+lifts it. The cap is the server's resource `steps.claude_code`, which every
+agent step of that backend takes with its other resources: a step over it
+waits at its step, keeping its place, and `foreman board` says
+`waits_for_resources=steps.claude_code (Claude Code runs 2 steps at once
+here; held by FOR-40, FOR-41)`. Built-in steps and the other backend's steps
+do not take it. Host-level: set only at the server's terminal.
 
 A worker runs agents' steps for the server on its own machine
 (`docs/guide/workers.md`). It keeps its own clones and checkouts: the

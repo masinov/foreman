@@ -108,8 +108,10 @@ Each has a test in `tests/test_parallel_tasks.py`.
 - **Cost limits** are checked when a step starts: steps already running can
   together pass the sprint's limit.
 - **Machine load.** Several agent sessions, test runs and worktree builds at
-  once; `max_parallel_tasks` bounds it. A cap per backend
-  (`max_parallel_steps`) is a later task.
+  once; `max_parallel_tasks` bounds it, and `foreman resource
+  max-parallel-steps <backend> <N>` caps how many of one backend's steps
+  run at once on the server (a task over it waits in its place;
+  `docs/guide/resources.md`).
 - **The dashboard** still names one running task on its Work line; the board
   above lists them all. Showing several, and why a task waits, is ADR-0051
   build item 7.
