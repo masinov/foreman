@@ -256,6 +256,13 @@ def handle_task_edit(args: argparse.Namespace) -> int:
     if args.no_dependencies and args.depends_on:
         print("Give --depends-on or --no-dependencies, not both.", file=sys.stderr)
         return 1
+    if args.no_workflow and args.workflow is not None:
+        print("Give --workflow or --no-workflow, not both.", file=sys.stderr)
+        return 1
+    if args.no_workflow:
+        changes["workflow"] = None
+    elif args.workflow is not None:
+        changes["workflow"] = args.workflow
     if args.no_dependencies:
         changes["depends_on_task_ids"] = []
     elif args.depends_on:
@@ -274,6 +281,7 @@ def handle_task_edit(args: argparse.Namespace) -> int:
         print(
             "Nothing to change. Give --title, --type, --priority, --description, "
             "--criteria, --rests-on or --no-rests-on, --label or --remove-label, --restamp, --depends-on or --no-dependencies, "
+            "--workflow or --no-workflow, "
             "or --edit description|criteria.",
             file=sys.stderr,
         )
@@ -298,6 +306,7 @@ def handle_task_edit(args: argparse.Namespace) -> int:
             "depends_on_task_ids": list(task.depends_on_task_ids or []),
             "rests_on": [ref.as_dict() for ref in task.rests_on],
             "labels": list(task.labels),
+            "workflow": task.named_workflow,
         }
         if added_labels or removed_labels:
             missing = [name for name in removed_labels if name not in task.labels]
@@ -356,6 +365,7 @@ _CHANGE_LABELS = {
     "acceptance_criteria": "Acceptance criteria",
     "rests_on": "Documents",
     "labels": "Labels",
+    "workflow": "Workflow",
 }
 # Priority and what a task waits for are shown in full on the lines after.
 
@@ -393,6 +403,10 @@ def _describe_changes(before: dict[str, object], changed: dict[str, object]) -> 
             )
         elif field == "labels":
             lines.append(f"{label}: {', '.join(old) or 'none'} -> {', '.join(new) or 'none'}")
+        elif field == "workflow":
+            lines.append(
+                f"{label}: {old or 'none named'} -> {new or 'none named (the rules or the project choose)'}"
+            )
         elif field in ("description", "acceptance_criteria"):
             if not new:
                 lines.append(f"{label}: cleared")

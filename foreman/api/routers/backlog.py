@@ -45,6 +45,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 acceptance_criteria=body.acceptance_criteria,
                 rests_on=body.rests_on,
                 labels=body.labels,
+                workflow=body.workflow,
                 priority=body.priority,
                 accept=body.accept,
                 requested_by=body.requested_by,

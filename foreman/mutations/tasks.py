@@ -56,6 +56,9 @@ TASK_EDIT_FIELDS: tuple[str, ...] = (
     "priority",
     "depends_on_task_ids",
     "executor_overrides",
+    # The workflow the task names (ADR-0053 decision 1); None names none.
+    # Only before its first step starts: then its workflow is chosen.
+    "workflow",
 )
 
 
@@ -837,6 +840,23 @@ class TaskMutations(MutationBase):
             "dashboard). Only a task no step has started for is deleted."
         )
 
+    def _refuse_naming_after_start(self, task: Task, *, started: bool = False) -> None:
+        """Refuse a change of the workflow a task names once its instance exists (its first step started)."""
+
+        instance = self.store.workflow_instance("task", task.id)
+        if instance is None and not started:
+            return
+        name = task.task_key or task.id
+        which = (
+            f" It runs through {instance.workflow_id!r} ({instance.describe_choice()})."
+            if instance is not None
+            else ""
+        )
+        raise MutationError(
+            f"Task {name} has started: its workflow was chosen when its first step started, "
+            f"and it keeps it.{which}"
+        )
+
     def edit_task(
         self,
         task: Task,
@@ -919,6 +939,16 @@ class TaskMutations(MutationBase):
                     )
                 changed["depends_on_task_ids"] = wanted
                 task.depends_on_task_ids = wanted
+        named_workflow: list[str | None] = []
+        if "workflow" in changes:
+            wanted = self._check_named_workflow(
+                self.store.get_project(task.project_id), changes["workflow"]
+            )
+            if wanted != task.named_workflow:
+                self._refuse_naming_after_start(task)
+                changed["workflow"] = wanted
+                named_workflow.append(wanted)
+                task.named_workflow = wanted
         if "executor_overrides" in changes:
             try:
                 overrides = validate_executor_overrides(
@@ -929,7 +959,14 @@ class TaskMutations(MutationBase):
             if overrides != (task.executor_overrides or {}):
                 changed["executor_overrides"] = overrides
             task.executor_overrides = overrides
-        self.store.save_task(task)
+        with self._one_transaction():
+            self.store.save_task(task)
+            # Written apart: the task's save never writes it, so an engine's
+            # save of a task it read before cannot undo a person's name.
+            if named_workflow and not self.store.set_task_named_workflow(
+                task.id, named_workflow[0]
+            ):
+                self._refuse_naming_after_start(task, started=True)
         if changed and (task.status in _EDIT_AUDITED_STATUSES or self.proposal_id):
             self._audit(task, "human.task_edited", step="edit", changed_fields=changed)
         return changed

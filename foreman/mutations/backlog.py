@@ -54,6 +54,7 @@ class BacklogMutations(MutationBase):
         acceptance_criteria: str | None = None,
         rests_on: object = None,
         labels: object = None,
+        workflow: object = None,
         priority: int = 0,
         created_by: str | None = None,
         responsible: object = THE_FILER,
@@ -70,6 +71,10 @@ class BacklogMutations(MutationBase):
         leaves it filed (``triage``) and raises one attention turn; ``auto``
         accepts it (``todo``). It is never planned. ``accept`` files it
         already accepted, for a person whose filing is the decision.
+
+        ``workflow`` names the workflow the task is to run through
+        (ADR-0053 decision 1): one the project can use. Without one, the
+        project's ``workflow_rules`` or its workflow choose when it starts.
 
         ``into`` names a sprint instead of the backlog. Only the intake API
         uses it, because its callers could always name one (ADR-0013).
@@ -109,6 +114,7 @@ class BacklogMutations(MutationBase):
             acceptance_criteria=(acceptance_criteria or "").strip() or None,
             rests_on=self._name_documents(project, rests_on) if rests_on else [],
             labels=self._check_labels(project, labels),
+            named_workflow=self._check_named_workflow(project, workflow),
             priority=int(priority or 0),
             order_index=self.store.next_task_order_index(target.id),
             created_by=created_by or self.actor or self.role,
@@ -130,6 +136,7 @@ class BacklogMutations(MutationBase):
             created_by=task.created_by,
             responsible_id=task.responsible_id,
             status=task.status,
+            workflow=task.named_workflow,
             triage=triage.as_dict(),
             accepted_by_filer=True if triage.value == "human" and not filed else None,
             **dict(event_payload or {}),
