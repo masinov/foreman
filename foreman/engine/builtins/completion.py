@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 from ...definitions.layers import project_definitions
 from ...definitions.roles import REVIEW_KINDS, load_roles
+from ...definitions.task_workflow import task_workflow
 from ...definitions.workflows import load_workflows, review_kinds
 from ...domain.errors import ForemanError
 from ...domain.frozen import touched_text
@@ -238,7 +239,7 @@ class CompletionGuard(BuiltinExecutorBase):
             )
         # Gate on security review when the workflow declares one - require explicit approve
         if "security" in (
-            review_kinds if review_kinds is not None else self._workflow_review_kinds(project, store)
+            review_kinds if review_kinds is not None else self._workflow_review_kinds(project, task, store)
         ):
             if evidence.security_review_outcome != "approve":
                 return (
@@ -247,10 +248,13 @@ class CompletionGuard(BuiltinExecutorBase):
                 )
         return None
 
-    def _workflow_review_kinds(self, project: Project, store: ForemanStore | None) -> frozenset[str]:
-        """The reviews the project's workflow declares, read from its definitions.
+    def _workflow_review_kinds(
+        self, project: Project, task: Task, store: ForemanStore | None
+    ) -> frozenset[str]:
+        """The reviews the task's workflow declares, read from its definitions.
 
         For a guard the engine did not hand the running workflow's reviews.
+        The task's workflow is the one it started with (ADR-0053 decision 1).
         Decided by what the workflow's roles declare (``review_kind``), never
         by the workflow's id. When the project's definitions do not load, the
         careful answer is every review: the merge then needs an approval it
@@ -262,13 +266,22 @@ class CompletionGuard(BuiltinExecutorBase):
         try:
             if store is not None:
                 definitions = project_definitions(store, project.id)
-                roles, workflows = definitions.roles, definitions.workflows
+                roles = definitions.roles
+                workflow = task_workflow(
+                    store, task, roles=roles, workflows=definitions.workflows, project=project
+                )
             else:
+                # No database: no instance to read, only the shipped definitions.
                 roles = load_roles()
-                workflows = load_workflows(available_role_ids=roles)
+                workflow = task_workflow(
+                    None,
+                    task,
+                    roles=roles,
+                    workflows=load_workflows(available_role_ids=roles),
+                    project=project,
+                )
         except ForemanError:
             return frozenset(REVIEW_KINDS)
-        workflow = workflows.get(project.workflow_id)
         if workflow is None:
             return frozenset()
         return review_kinds(workflow, roles)

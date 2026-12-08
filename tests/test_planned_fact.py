@@ -79,17 +79,17 @@ class PlannedFactTests(routes._Repo):
 
         def answers():
             engine, _ = resolve_route(self.workflow, project, task, "gate", "completion:approve", store=store)
-            stop = find_gate_stop(store, task.id, "approve", lambda _p: self.workflow)
-            import foreman.manager.proposals as proposals
+            stop = find_gate_stop(store, task.id, "approve", lambda _p, _t: self.workflow)
+            import foreman.definitions.layers as layers
 
-            original = proposals.project_definitions
-            proposals.project_definitions = lambda *_a, **_k: type(
-                "D", (), {"workflows": {project.workflow_id: self.workflow}}
+            original = layers.project_definitions
+            layers.project_definitions = lambda *_a, **_k: type(
+                "D", (), {"workflows": {project.workflow_id: self.workflow}, "roles": {}}
             )()
             try:
                 card = _gate_of(store, project, task)
             finally:
-                proposals.project_definitions = original
+                layers.project_definitions = original
             return engine.to_step, stop.next_step.id, card["approve_to"]
 
         self.assertEqual(answers(), ("merge", "merge", "merge"))

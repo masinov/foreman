@@ -11,6 +11,7 @@ from dataclasses import asdict
 from typing import Any
 
 from ..definitions.gate_steps import blocked_kind, blocked_kind_counts
+from ..definitions.task_workflow import describe_task_workflow
 from ..domain.models import Event, Project, Run, Sprint, Task
 from ..domain.settings import places_in_force, settings_of
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_entry
@@ -335,6 +336,9 @@ class ReportService(Service):
                 # Its block's record: the kind, the step, what carrying on needs.
                 "block": task.block.as_dict() if kind is not None and task.block is not None else None,
                 "question": self._pending_question(task),
+                # The workflow it runs through: the one it started with, its
+                # digest, and whether the project's has changed since (ADR-0053).
+                "workflow": describe_task_workflow(self.store, task).as_dict(),
                 "workflow_current_step": task.workflow_current_step,
                 "executor_overrides": task.executor_overrides,
                 "step_visit_counts": dict(task.step_visit_counts),

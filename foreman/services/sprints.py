@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
+from ..definitions.task_workflow import open_task_instances
 from ..definitions.gate_steps import (
     blocked_kind,
 )
@@ -248,7 +249,8 @@ class SprintService(Service):
         }
         sprint = self.store.get_sprint(sprint_id)
         project = self.store.get_project(sprint.project_id) if sprint else None
-        gates = self._gate_steps(project)
+        definitions = self._project_definitions(project)
+        instances = open_task_instances(self.store, project.id) if project is not None else None
         run_next = (
             self.store.run_requested_task_ids(sprint.project_id) if sprint else set()
         )
@@ -265,6 +267,7 @@ class SprintService(Service):
         result = []
         for task in self.store.list_tasks(sprint_id=sprint_id):
             metrics = task_totals.get(task.id, {})
+            gates = self._gate_steps(task, definitions, instances, project)
             result.append(
                 {
                     "id": task.id,

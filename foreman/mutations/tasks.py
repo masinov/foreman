@@ -27,6 +27,7 @@ from ..repo import rests_on as rests_on_repo
 from ..repo.frozen import accept_frozen as accept_frozen_files, judge_touched
 from ..history.step_start import StartAccount, account_for_step_start, with_reason
 from ..definitions.layers import project_definitions
+from ..definitions.task_workflow import task_workflow
 from ..history.records import RunRecords
 from ..notifications.delivery import NotificationDispatcher
 from ..history.routes import RouteChoice, record_route_taken, resolve_route
@@ -361,7 +362,7 @@ class TaskMutations(MutationBase):
         past_choice: RouteChoice | None = None
         # A cap blocks only while its step still has one (the workflow may
         # have changed since): otherwise the workflow starts over.
-        capped = block.step if block.kind == "step_cap" and self._still_capped(project, block.step) else None
+        capped = block.step if block.kind == "step_cap" and self._still_capped(task, block.step) else None
         unreadable = block.route if block.kind == "route_unreadable" and block.step else None
         # A limit or models-exhausted block kept its resume point: carry on from it.
         keeps_resume_point = block.kind in ("project_limit", "models_exhausted")
@@ -438,7 +439,7 @@ class TaskMutations(MutationBase):
                 task.workflow_carried_output = settled_words(past.accepted)
             else:
                 # The step runs once more, with the text it was carrying.
-                cap = step_cap(self.store, project, capped) or 1
+                cap = step_cap(self.store, task, capped) or 1
                 task.step_visit_counts[capped] = cap - 1
         else:
             if keeps_resume_point:
@@ -500,13 +501,13 @@ class TaskMutations(MutationBase):
             )
         return task
 
-    def _still_capped(self, project: Any, step: str | None) -> bool:
-        """Whether ``step`` still has a cap in the project's workflow (one that will not load has none)."""
+    def _still_capped(self, task: Task, step: str | None) -> bool:
+        """Whether ``step`` still has a cap in the task's workflow (one that will not load has none)."""
 
         if not step:
             return False
         try:
-            return step_cap(self.store, project, step) is not None
+            return step_cap(self.store, task, step) is not None
         except Exception:  # noqa: BLE001 - a broken definition must not break unblocking
             return False
 
@@ -514,7 +515,9 @@ class TaskMutations(MutationBase):
         """What Unblock does at a step whose own cap blocks the task (``history/capped.py``)."""
 
         definitions = project_definitions(self.store, project.id)
-        workflow = definitions.workflows.get(project.workflow_id)
+        workflow = task_workflow(
+            self.store, task, roles=definitions.roles, workflows=definitions.workflows, project=project
+        )
         if workflow is None:
             return PastCap()
         return past_cap(
@@ -532,7 +535,7 @@ class TaskMutations(MutationBase):
         holds): the task then stays blocked.
         """
 
-        workflow = project_definitions(self.store, project.id).workflows.get(project.workflow_id)
+        workflow = task_workflow(self.store, task, project=project)
         if workflow is None:
             return "The workflow is not defined any more.", None
         step = str(block.step)

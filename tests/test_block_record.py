@@ -259,7 +259,7 @@ class BlockRecordTests(OrchestratorTestCase):
             event_type="workflow.step_cap", payload={"step": "review", "reason": "Step 'review' reached its cap."},
         )
         blocked = self._blocked(store, task.id, "step_cap")
-        with mock.patch("foreman.definitions.gate_steps.project_definitions", return_value=fake), \
+        with mock.patch("foreman.definitions.layers.project_definitions", return_value=fake), \
                 mock.patch("foreman.mutations.tasks.project_definitions", return_value=fake):
             TaskMutations(store, via="cli").unblock_task(blocked)
         resumed = store.get_task(task.id)

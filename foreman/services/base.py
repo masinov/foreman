@@ -8,6 +8,7 @@ the errors in ``errors``, which each surface translates.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from collections.abc import Mapping
 from typing import Any, Callable
 
 from ..definitions.gate_steps import (
@@ -22,7 +23,9 @@ from ..domain.models import (
     Sprint,
     Task,
 )
+from ..definitions.layers import ProjectDefinitions, project_definitions
 from ..domain.actors import person_actor
+from ..domain.workflow_instances import WorkflowInstance
 from ..domain.people import Person
 from ..mutations import Mutations
 from ..mutations import authority
@@ -137,10 +140,41 @@ class Service:
             decides_gates=not self.by_script,
         )
 
-    def _gate_steps(self, project: Project | None) -> WorkflowGateSteps:
-        """Resolve the human-gate steps of a project's workflow."""
+    def _gate_steps(
+        self,
+        task: Task | None,
+        definitions: ProjectDefinitions | None = None,
+        open_instances: Mapping[str, WorkflowInstance] | None = None,
+        project: Project | None = None,
+    ) -> WorkflowGateSteps:
+        """Resolve the human-gate steps of a task's workflow: the one it started with.
 
-        return resolve_gate_steps(self.store, project)
+        ``definitions`` and ``open_instances`` (``open_task_instances``) are
+        the project's, for a listing that has read them once.
+        """
+
+        if definitions is None:
+            return resolve_gate_steps(
+                self.store, task, open_instances=open_instances, project=project
+            )
+        return resolve_gate_steps(
+            self.store,
+            task,
+            roles=definitions.roles,
+            workflows=definitions.workflows,
+            open_instances=open_instances,
+            project=project,
+        )
+
+    def _project_definitions(self, project: Project | None) -> ProjectDefinitions | None:
+        """The project's definitions, or None when they do not load (each task's gates are then unknown)."""
+
+        if project is None:
+            return None
+        try:
+            return project_definitions(self.store, project.id)
+        except Exception:  # noqa: BLE001 - a broken definition must not hide tasks
+            return None
 
     def _blocked_kind_counts(self, project: Project) -> dict[str, int]:
         """Dead-letter counts for a project summary, keyed for the API payload."""

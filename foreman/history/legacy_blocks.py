@@ -24,7 +24,7 @@ from ..definitions.gate_steps import (
     STEP_TIMED_OUT_EVENT,
     resolve_gate_steps,
 )
-from ..definitions.layers import project_definitions
+from ..definitions.task_workflow import task_workflow
 from ..definitions.question import QUESTION_BLOCKED_REASON
 from ..domain.blocks import Block, resuming, write_scope_of
 from ..domain.models import Project, Task
@@ -56,7 +56,7 @@ def _classify(store: ForemanStore, task: Task) -> Block:
     if reason == QUESTION_BLOCKED_REASON:
         return Block(kind="question", step=step, resume_at=step)
     project = store.get_project(task.project_id)
-    gates = resolve_gate_steps(store, project)
+    gates = resolve_gate_steps(store, task)
     limit = _limit_block(store, task)
     if step and gates.step_ids is not None and step in gates.step_ids:
         if step in gates.gate_step_ids and limit is None:
@@ -86,10 +86,10 @@ def _capped_step_block(store: ForemanStore, project: Project | None, task: Task)
     """The step whose own cap blocks the task: its latest cap event names it and the reason."""
 
     step_id = task.workflow_current_step
-    if not step_id or project is None or not project.workflow_id:
+    if not step_id or project is None:
         return None
     try:
-        workflow = project_definitions(store, project.id).workflows.get(project.workflow_id)
+        workflow = task_workflow(store, task, project=project)
     except Exception:  # noqa: BLE001 - a broken definition must not break reading
         return None
     step = workflow.get_step(step_id) if workflow is not None else None

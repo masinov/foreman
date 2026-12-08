@@ -57,6 +57,26 @@ def describe_dependencies(dependencies: list[dict]) -> str:
     return "Waits for: " + ", ".join(named)
 
 
+def describe_workflow_line(workflow: dict) -> str:
+    """The workflow a task runs through, its digest, and whether the project's has changed since."""
+
+    name = workflow["workflow_id"] or "none"
+    digest = (workflow["digest"] or "")[:12] or "unknown"
+    if not workflow["pinned"]:
+        return f"Workflow: {name} (digest {digest}; the project's, pinned when its first step starts)"
+    since = f"since {workflow['started_at']}"
+    if workflow["project_changed"] is None:
+        return f"Workflow: {name} (digest {digest}, kept {since}; the project's cannot be read)"
+    if not workflow["project_changed"]:
+        return f"Workflow: {name} (digest {digest}, kept {since}; the project's is the same)"
+    now = workflow["project_workflow_id"] or "none"
+    now_digest = (workflow["project_digest"] or "")[:12] or "unknown"
+    return (
+        f"Workflow: {name} (digest {digest}, kept {since}; the project's has changed "
+        f"since: {now}, digest {now_digest})"
+    )
+
+
 def handle_task_show(args: argparse.Namespace) -> int:
     """Handle ``foreman task show``."""
 
@@ -119,6 +139,7 @@ def handle_task_show(args: argparse.Namespace) -> int:
         lines.append(f"Worktree: {task['worktree_path']}")
     if task["assigned_role"]:
         lines.append(f"Assigned role: {task['assigned_role']}")
+    lines.append(describe_workflow_line(task["workflow"]))
     if task["workflow_current_step"]:
         lines.append(f"Current step: {task['workflow_current_step']}")
     resource_wait = task.get("waits_for_resources")
@@ -199,6 +220,8 @@ def handle_task_show(args: argparse.Namespace) -> int:
             f"step={run['workflow_step']}",
             f"status={run['status']}",
         ]
+        if run.get("role_digest"):
+            parts.append(f"role_digest={run['role_digest'][:12]}")
         if run["outcome"]:
             parts.append(f"outcome={run['outcome']}")
         if run["outcome_detail"]:

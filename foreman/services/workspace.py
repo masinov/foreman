@@ -17,10 +17,14 @@ from datetime import datetime
 from typing import Any, Sequence
 
 from ..definitions.gate_steps import (
+    UNKNOWN_WORKFLOW,
     WorkflowGateSteps,
     blocked_kind,
     resolve_gate_steps,
 )
+from ..definitions.layers import ProjectDefinitions, project_definitions
+from ..definitions.task_workflow import open_task_instances
+from ..domain.workflow_instances import WorkflowInstance
 from ..domain.findings import UNDECIDED_STATES
 from ..domain.holds import LevelBlock
 from ..domain.models import DecisionGate, Project, Task, sprint_ready_to_finish
@@ -97,7 +101,8 @@ class WorkspaceReader:
         self._now = now
         #: Whose view this is: only their projects are read (ADR-0050 section 2).
         self._person = person
-        self._gates: dict[str, WorkflowGateSteps] = {}
+        self._definitions: dict[str, ProjectDefinitions | None] = {}
+        self._instances: dict[str, dict[str, WorkflowInstance]] = {}
 
     def _role_of(self, project_id: str) -> str | None:
         if self._person is None:
@@ -160,7 +165,7 @@ class WorkspaceReader:
                     _, newest, number = requests.get(project.id, (task.sprint_id, since, 0))
                     requests[project.id] = (task.sprint_id, max(newest, since), number + 1)
                 continue
-            gates = self._gate_steps(project)
+            gates = self._gate_steps(project, task)
             if blocked_kind(task, self.store) == "question":
                 kind = "answer_question"
             elif blocked_kind(task, self.store) == "gate":
@@ -450,7 +455,7 @@ class WorkspaceReader:
     def _gate_version(self, project: Project, task: Task) -> dict[str, str | None] | None:
         """The version at the gate a task waits at: its branch's head, or its plan."""
 
-        gates = self._gate_steps(project)
+        gates = self._gate_steps(project, task)
         step = task.workflow_current_step or ""
         version = current_gate_version(
             self.store,
@@ -461,12 +466,31 @@ class WorkspaceReader:
         )
         return version.to_dict() if version.kind else None
 
-    def _gate_steps(self, project: Project) -> WorkflowGateSteps:
-        # Resolving a workflow reads every role and workflow TOML, so each
-        # distinct workflow is resolved once per request.
-        if project.id not in self._gates:
-            self._gates[project.id] = resolve_gate_steps(self.store, project)
-        return self._gates[project.id]
+    def _gate_steps(self, project: Project, task: Task) -> WorkflowGateSteps:
+        """The human-gate steps of a task's workflow, the one it started with (ADR-0053).
+
+        Resolving a project's definitions reads every role and workflow TOML,
+        so each project's are read once per request.
+        """
+
+        if project.id not in self._definitions:
+            try:
+                self._definitions[project.id] = project_definitions(self.store, project.id)
+            except Exception:  # noqa: BLE001 - a broken definition must not hide tasks
+                self._definitions[project.id] = None
+        definitions = self._definitions[project.id]
+        if definitions is None:
+            return UNKNOWN_WORKFLOW
+        if project.id not in self._instances:
+            self._instances[project.id] = open_task_instances(self.store, project.id)
+        return resolve_gate_steps(
+            self.store,
+            task,
+            roles=definitions.roles,
+            workflows=definitions.workflows,
+            open_instances=self._instances[project.id],
+            project=project,
+        )
 
     def _sprint_titles(self, sprint_ids: set[str]) -> dict[str, str]:
         return self.store.sprint_titles(sorted(sprint_ids))

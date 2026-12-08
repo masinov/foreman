@@ -10,7 +10,7 @@ from typing import Any
 from ..definitions.gate_steps import (
     blocked_kind,
 )
-from ..definitions.layers import project_definitions
+from ..definitions.task_workflow import describe_task_workflow, task_workflow
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.guidance import guidance_notes
@@ -224,7 +224,7 @@ class TaskService(Service):
             raise NotFoundError(f"Task not found: {task_id}")
 
         project = self.store.get_project(task.project_id)
-        gates = self._gate_steps(project)
+        gates = self._gate_steps(task)
         events = self.store.list_events(task_id=task.id)
 
         # How many tests each test step ran, from its last test record (ADR-0035).
@@ -261,6 +261,8 @@ class TaskService(Service):
                     "branch_name": run.branch_name,
                     "commit_sha": run.commit_sha,
                     "record": run.record,
+                    # The version of its role's definition it ran with (ADR-0053).
+                    "role_digest": run.role_digest,
                     "tests": counts.model_dump() if counts is not None else None,
                 }
             )
@@ -309,6 +311,9 @@ class TaskService(Service):
             "frozen": self._frozen_payload(task, project),
             # Labels the project no longer names (or whose setting is unreadable).
             "unknown_labels": self._unknown_labels(task, project),
+            # The workflow it runs through: the one it started with, its digest,
+            # and whether the project's has changed since (ADR-0053 decision 1).
+            "workflow": describe_task_workflow(self.store, task).as_dict(),
             "workflow_current_step": task.workflow_current_step,
             "step_visit_counts": task.step_visit_counts or {},
             "depends_on_task_ids": task.depends_on_task_ids or [],
@@ -430,7 +435,7 @@ class TaskService(Service):
                 task,
                 updates,
                 valid_steps=(
-                    self._project_workflow_step_ids(task.project_id)
+                    self._task_workflow_step_ids(task)
                     if "executor_overrides" in updates
                     else None
                 ),
@@ -451,17 +456,13 @@ class TaskService(Service):
             raise InvalidRequestError(str(exc)) from exc
         return self.get_task(task_id)
 
-    def _project_workflow_step_ids(self, project_id: str) -> set[str] | None:
-        """Return the workflow step ids for a project, or ``None`` if unresolved."""
+    def _task_workflow_step_ids(self, task: Task) -> set[str] | None:
+        """Return the step ids of the task's workflow (the one it started with), or ``None`` if unresolved."""
 
-        project = self.store.get_project(project_id)
-        if project is None:
-            return None
         try:
-            workflows = project_definitions(self.store, project_id).workflows
+            workflow = task_workflow(self.store, task)
         except (RoleLoadError, WorkflowLoadError):
             return None
-        workflow = workflows.get(project.workflow_id)
         if workflow is None:
             return None
         return {step.id for step in workflow.steps}

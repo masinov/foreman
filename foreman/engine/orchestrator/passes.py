@@ -18,9 +18,6 @@ from collections.abc import Callable
 
 from ..review_findings import ReviewFindings
 from ...definitions.backends import next_step_backend
-from ...definitions.workflows import (
-    WorkflowDefinition,
-)
 from ...domain.errors import EngineCommandInterrupt, FencedWriteError, TaskStoppedInterrupt
 from ...domain.holds import Hold, cuts_running_step, task_hold
 from ...domain.models import (
@@ -63,9 +60,7 @@ def describe_hold(hold: Hold) -> str:
 class ProjectPass(PlacesPass):
     """Running a project pass."""
 
-    def _waits_for_backend(
-        self, workflow: WorkflowDefinition, spent: set[str]
-    ) -> Callable[[Task], bool] | None:
+    def _waits_for_backend(self, spent: set[str]) -> Callable[[Task], bool] | None:
         """The selector's test of a task: does its next step need a spent backend?
 
         None when no resident engine keeps waits (``backend_available``). The
@@ -73,11 +68,10 @@ class ProjectPass(PlacesPass):
         what the tasks left wait for.
         """
 
-        return self._waits_for_backend_in(workflow, self.backend_available, spent)
+        return self._waits_for_backend_in(self.backend_available, spent)
 
     def _waits_for_backend_in(
         self,
-        workflow: WorkflowDefinition,
         available: Callable[[str], bool] | None,
         spent: set[str],
     ) -> Callable[[Task], bool] | None:
@@ -87,6 +81,9 @@ class ProjectPass(PlacesPass):
             return None
 
         def waits(task: Task) -> bool:
+            workflow = self.task_workflow(task)
+            if workflow is None:
+                return False
             backend = next_step_backend(workflow, self.roles, task)
             if backend is None or available(backend):
                 return False
@@ -96,7 +93,7 @@ class ProjectPass(PlacesPass):
         return waits
 
     def _waits_for_resources(
-        self, project: Project, workflow: WorkflowDefinition, said: dict[str, str]
+        self, project: Project, said: dict[str, str]
     ) -> Callable[[Task], bool]:
         """The selector's test of a task part-way: does its step still wait for resources?
 
@@ -105,6 +102,9 @@ class ProjectPass(PlacesPass):
         """
 
         def waits(task: Task) -> bool:
+            workflow = self.task_workflow(task)
+            if workflow is None:
+                return False
             reason = self.runner.step_resources.still_waits(
                 project, task, workflow, backend_of=self.runner.step_backend
             )
@@ -155,7 +155,9 @@ class ProjectPass(PlacesPass):
         if project is None:
             raise OrchestratorError(f"Unknown project {project_id!r}.")
         settings = resolve_project_settings(project)
-        workflow = self._load_workflow_for_project(project)
+        # The project's workflow is checked before any task runs: it is the
+        # one a task's first step pins. Each task then runs through its own.
+        self._load_workflow_for_project(project)
         self.task_worktrees.preflight(project)
         if maintenance:
             # A merge whose review findings a restart left uncollected, before
@@ -199,7 +201,7 @@ class ProjectPass(PlacesPass):
             if places > 1:
                 # "Run next" takes the next free place, and waits for one
                 # (ADR-0051, amending ADR-0039 rule 5).
-                return self._run_in_places(project, workflow, places=places, requested=[task.id])
+                return self._run_in_places(project, places=places, requested=[task.id])
             # Acquire the lease before running; skip if task is already leased
             # by another orchestrator.
             if self.leases.acquire(task, project) is None:
@@ -207,7 +209,7 @@ class ProjectPass(PlacesPass):
                     f"Task {task_id!r} is already leased by another orchestrator."
                 )
             try:
-                completed = self._run_task_isolated(project, workflow, task)
+                completed = self._run_task_isolated(project, task)
             except QuotaPauseError as exc:
                 return quota_run_result(project, exc, executed_task_ids, blocked_task_ids)
             executed_task_ids.append(completed.id)
@@ -221,7 +223,7 @@ class ProjectPass(PlacesPass):
             )
 
         if places > 1:
-            return self._run_in_places(project, workflow, places=places)
+            return self._run_in_places(project, places=places)
 
         # A planned sprint waits for a user to start it, or for Foreman to
         # finish the sprint before it where the project lets Foreman finish
@@ -240,7 +242,7 @@ class ProjectPass(PlacesPass):
             ):
                 stop_reason = "yielded"
                 break
-            waiting = self._task_at_a_gate(project, workflow)
+            waiting = self._task_at_a_gate(project)
             if waiting is not None:
                 # One task at a time (ADR-0039): a task at a gate holds the
                 # one place, and nothing else starts until a user decides.
@@ -253,12 +255,12 @@ class ProjectPass(PlacesPass):
             resource_waits.clear()
             task = self.selector.select_next_task(
                 project,
-                waits_for_backend=self._waits_for_backend(workflow, spent_backends),
-                waits_for_resources=self._waits_for_resources(project, workflow, resource_waits),
+                waits_for_backend=self._waits_for_backend(spent_backends),
+                waits_for_resources=self._waits_for_resources(project, resource_waits),
             )
             if task is not None:
                 try:
-                    completed = self._run_task_isolated(project, workflow, task)
+                    completed = self._run_task_isolated(project, task)
                 except QuotaPauseError as exc:
                     return quota_run_result(
                         project, exc, executed_task_ids, blocked_task_ids
@@ -329,7 +331,7 @@ class ProjectPass(PlacesPass):
             return "waiting", ""
         return "idle", ""
 
-    def _task_at_a_gate(self, project: Project, workflow: WorkflowDefinition) -> Task | None:
+    def _task_at_a_gate(self, project: Project) -> Task | None:
         """The active sprint's task stopped at a gate for a user's decision, if any.
 
         With one place it holds the queue. A task that asked a question, or
@@ -339,13 +341,12 @@ class ProjectPass(PlacesPass):
         carries on when it is resumed.
         """
 
-        gates = self._tasks_at_gate(project, workflow)
+        gates = self._tasks_at_gate(project)
         return gates[0] if gates else None
 
     def _run_task_isolated(
         self,
         project: Project,
-        workflow: WorkflowDefinition,
         task: Task,
     ) -> Task:
         """Run one task, tagging any failure with the task it belongs to.
@@ -357,7 +358,7 @@ class ProjectPass(PlacesPass):
         """
 
         try:
-            return self.run_task(project, workflow, task)
+            return self.run_task(project, task)
         except (
             EngineCommandInterrupt,
             EngineShutdown,

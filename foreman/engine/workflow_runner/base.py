@@ -8,6 +8,7 @@ from typing import Any
 
 from ...definitions.roles import RoleDefinition
 from ...definitions.gate_steps import ROUTE_UNREADABLE_EVENT, engine_block
+from ...definitions.task_workflow import task_workflow
 from ...definitions.workflows import WorkflowDefinition, WorkflowStep
 from ...domain.blocks import ENGINE_SCOPE_SETTER, PROJECT_SCOPED_KINDS, Block
 from ...domain.errors import EngineCommandInterrupt
@@ -1138,7 +1139,7 @@ class WorkflowRunnerBase:
         project = self.store.get_project(task.project_id)
         parked_at = None if clear_resume_point else task.workflow_current_step
         block = engine_block(
-            self.workflows.get(project.workflow_id) if project is not None else None,
+            self._task_workflow_or_none(task),
             kind or BLOCK_KIND_OF_EVENT[event_type],
             step=step,
             parked_at=parked_at,
@@ -1180,6 +1181,14 @@ class WorkflowRunnerBase:
             task.workflow_current_step = None
             task.workflow_carried_output = None
         self.tasks.save(task)
+
+    def _task_workflow_or_none(self, task: Task) -> WorkflowDefinition | None:
+        """The task's workflow (the one it started with), or None when it cannot be read."""
+
+        try:
+            return task_workflow(self.store, task, roles=self.roles, workflows=self.workflows)
+        except Exception:  # noqa: BLE001 - a block's record then names no gate
+            return None
 
     def _settle_requested_block(self, project: Project, task: Task) -> None:
         """Check a cut-off step's range before a waiting Block is applied (never dropped unchecked)."""

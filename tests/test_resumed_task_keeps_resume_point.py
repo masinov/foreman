@@ -42,9 +42,18 @@ def _resumed_task(sprint, project, *, step="review", counts=None, **fields) -> T
     )
 
 
+def _projects_workflow_is(store, project, wf) -> None:
+    """The task runs through ``wf``: its first step pins the project's workflow (ADR-0053)."""
+
+    if project.workflow_id != wf.id:
+        project.workflow_id = wf.id
+        store.save_project(project)
+
+
 def _run(orch, project, wf, task, *, executed=None):
     """Lease the task and run it, answering each agent step with ``approve``."""
 
+    _projects_workflow_is(orch.store, project, wf)
     token = orch.leases.acquire(task, project)
     assert token is not None
 
@@ -54,7 +63,7 @@ def _run(orch, project, wf, task, *, executed=None):
         return AgentExecutionResult(outcome="approve", detail="ok", status="completed", events=())
 
     with patch.object(orch.runner.agent_steps, "execute_guarded", side_effect=fake_exec):
-        return orch.run_task(project, wf, task)
+        return orch.run_task(project, task)
 
 
 def _assert_kept(store, task_id: str, step: str = "review") -> Task:

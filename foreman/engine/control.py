@@ -40,6 +40,7 @@ from typing import Callable, Sequence
 from ..definitions.backends import next_step, next_step_backend
 from ..definitions.layers import project_definitions
 from ..definitions.roles import RoleLoadError
+from ..definitions.task_workflow import task_workflow
 from ..definitions.workflows import WorkflowLoadError
 from ..repo.context import context_directory
 from ..domain.models import (
@@ -199,12 +200,21 @@ def steps_waiting(
         definitions = project_definitions(store, project_id)
     except (RoleLoadError, WorkflowLoadError):
         return ()
-    workflow = definitions.workflows.get(project.workflow_id)
-    if workflow is None:
-        return ()
     found: list[WaitingStep] = []
     for task in store.list_tasks(sprint_id=sprint.id, statuses=("todo", "in_progress")):
         if task.paused_at:
+            continue
+        try:
+            workflow = task_workflow(
+                store,
+                task,
+                roles=definitions.roles,
+                workflows=definitions.workflows,
+                project=project,
+            )
+        except (RoleLoadError, WorkflowLoadError):
+            continue
+        if workflow is None:
             continue
         backend = next_step_backend(workflow, definitions.roles, task)
         if backend is None:

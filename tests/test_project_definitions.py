@@ -30,7 +30,7 @@ from foreman.definitions.layers import (
     save_workflow,
 )
 from foreman.definitions.gate_steps import resolve_gate_steps
-from foreman.domain.models import Project
+from foreman.domain.models import Project, Task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.definitions.roles import RoleLoadError, load_role_text, load_roles
 from foreman.definitions.workflows import load_workflow_text
@@ -339,7 +339,9 @@ class EngineTests(_Workspace):
         project.workflow_id = "careful"
         self.store.save_project(project)
 
-        gates = resolve_gate_steps(self.store, project)
+        # A task no step has started for has the project's workflow (ADR-0053).
+        task = Task(id="task-not-started", sprint_id="s1", project_id="p1", title="Not started")
+        gates = resolve_gate_steps(self.store, task)
 
         self.assertEqual(gates.gate_step_ids, frozenset({"merge_approval"}))
 

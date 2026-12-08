@@ -108,10 +108,12 @@ def test_label_added_mid_workflow_takes_security_route(tmp_path: Path) -> None:
             return AgentExecutionResult(outcome="approve", detail="ok", status="completed", events=())
 
         orch = ForemanOrchestrator(store, roles=defs.roles, workflows={"label-route": wf})
+        project.workflow_id = wf.id  # the task's first step pins it (ADR-0053)
+        store.save_project(project)
         token = orch.leases.acquire(task, project)
         assert token is not None
         with patch.object(orch.runner.agent_steps, "execute_guarded", side_effect=fake_exec):
-            orch.run_task(project, wf, task)
+            orch.run_task(project, task)
 
         assert "security_review" in visited, f"security_review was skipped! visited={visited}"
     finally:

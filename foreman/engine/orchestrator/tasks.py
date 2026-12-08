@@ -4,9 +4,6 @@
 from __future__ import annotations
 
 from ...definitions.gate_steps import blocked_kind, engine_block
-from ...definitions.workflows import (
-    WorkflowDefinition,
-)
 from ...domain.errors import FencedWriteError
 from ...domain.models import (
     Project,
@@ -77,7 +74,7 @@ class TaskRun(OrchestratorBase):
         try:
             if task.status not in {"done", "cancelled"}:
                 block = engine_block(
-                    self.workflows.get(project.workflow_id) if project is not None else None,
+                    self.task_workflow(task),
                     "engine_error",
                     step=task.workflow_current_step,
                     parked_at=task.workflow_current_step,
@@ -138,13 +135,30 @@ class TaskRun(OrchestratorBase):
             task.step_visit_counts = counts
             self.tasks.save(task)
 
+    def _refuse_blocked(self, task: Task) -> None:
+        """Refuse to run a blocked task, saying what resumes it."""
+
+        kind = blocked_kind(task, self.store)
+        if kind == "gate":
+            raise OrchestratorError(
+                f"Task {task.id!r} is paused at a human gate and must be resumed with "
+                f"`foreman approve` or `foreman deny`."
+            )
+        if kind == "question":
+            raise OrchestratorError(
+                f"Task {task.id!r} waits for an answer to its agent's question: answer it "
+                f"with `foreman task answer {task.task_key or task.id}` or on the task page."
+            )
+        raise OrchestratorError(
+            f"Task {task.id!r} is blocked and cannot be run until it is resumed or unblocked."
+        )
+
     def run_task(
         self,
         project: Project,
-        workflow: WorkflowDefinition,
         task: Task,
     ) -> Task:
-        """Run one task from the workflow entry step, heartbeating its lease throughout."""
+        """Run one task through its own workflow, heartbeating its lease throughout."""
 
         token = self.leases.token_for(task.id)
         if token is not None:
@@ -153,17 +167,21 @@ class TaskRun(OrchestratorBase):
             # Every process this task starts is keyed by it, so a Stop or a
             # steer ends this task's and no other's.
             with process.task_scope(task.id):
-                return self._run_leased_task(project, workflow, task)
+                return self._run_leased_task(project, task)
         finally:
             self.leases.stop_heartbeat(task.id)
 
     def _run_leased_task(
         self,
         project: Project,
-        workflow: WorkflowDefinition,
         task: Task,
     ) -> Task:
-        """Run one task from the workflow entry step."""
+        """Run one task from its entry step, or from the step it stopped at, through its workflow.
+
+        The workflow is the task's own: its first step pins the project's
+        as it is then, and every later step reads the pinned one
+        (ADR-0053 decision 1).
+        """
 
         current_task = self.store.get_task(task.id)
         if current_task is None:
@@ -196,25 +214,15 @@ class TaskRun(OrchestratorBase):
                 raise OrchestratorError(
                     f"Task {task.id!r} already has an active run and cannot be started again yet."
                 )
+        if current_task.status == "blocked":
+            self._refuse_blocked(current_task)
+        # A step starts: the task's workflow is the one it started with, and
+        # its first step (a task under way before instances were kept: its
+        # next one) pins the project's as it is now.
+        workflow = self._pin_task_workflow(project, current_task)
         resume_step = workflow.entry_step
         resume_carried_output: str | None = None
         is_resuming = current_task.workflow_current_step is not None
-
-        if current_task.status == "blocked":
-            kind = blocked_kind(current_task, self.store)
-            if kind == "gate":
-                raise OrchestratorError(
-                    f"Task {task.id!r} is paused at a human gate and must be resumed with "
-                    f"`foreman approve` or `foreman deny`."
-                )
-            if kind == "question":
-                raise OrchestratorError(
-                    f"Task {task.id!r} waits for an answer to its agent's question: answer it "
-                    f"with `foreman task answer {task.task_key or task.id}` or on the task page."
-                )
-            raise OrchestratorError(
-                f"Task {task.id!r} is blocked and cannot be run until it is resumed or unblocked."
-            )
 
         if is_resuming:
             persisted_step = workflow.get_step(current_task.workflow_current_step or "")
