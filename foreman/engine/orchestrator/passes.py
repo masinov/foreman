@@ -1,10 +1,12 @@
 """A project pass: the next task, one at a time, and the commands read between tasks.
 
-The engine runs one task at a time (ADR-0039). A task waiting for a user's
-decision at a gate holds the queue: no other task starts until it is
-decided, and then it is carried on before anything else. So every task
-starts from the default branch as the last one left it, and two tasks'
-branches never overlap in time.
+With one place (``parallel_tasks = 1``, the default) the engine runs one
+task at a time (ADR-0039). A task waiting for a user's decision at a gate
+holds the queue: no other task starts until it is decided, and then it is
+carried on before anything else. So every task starts from the default
+branch as the last one left it, and two tasks' branches never overlap in
+time. With several places the pass is ``places.PlacesPass``'s: a task at a
+gate holds its place, not the queue (ADR-0051, amending ADR-0039 rule 1).
 """
 
 from __future__ import annotations
@@ -40,7 +42,7 @@ from ..results import (
     ProjectRunResult,
     quota_run_result,
 )
-from .base import OrchestratorBase
+from .places import PlacesPass
 
 #: How long the agent's process group is given to die after a user's Stop.
 STOP_TERMINATE_GRACE_SECONDS = 2.0
@@ -73,7 +75,7 @@ def next_step_backend(
     return role.agent.backend if role is not None else None
 
 
-class ProjectPass(OrchestratorBase):
+class ProjectPass(PlacesPass):
     """Running a project pass."""
 
     def _waits_for_backend(
@@ -86,7 +88,16 @@ class ProjectPass(OrchestratorBase):
         what the tasks left wait for.
         """
 
-        available = self.backend_available
+        return self._waits_for_backend_in(workflow, self.backend_available, spent)
+
+    def _waits_for_backend_in(
+        self,
+        workflow: WorkflowDefinition,
+        available: Callable[[str], bool] | None,
+        spent: set[str],
+    ) -> Callable[[Task], bool] | None:
+        """``_waits_for_backend`` with the test of a backend given (a pass with places has its own)."""
+
         if available is None:
             return None
 
@@ -168,6 +179,7 @@ class ProjectPass(OrchestratorBase):
             self.recovery.recover_orphaned_tasks(project.id)
             self.task_worktrees.remove_stale_sandboxes(project)
 
+        places = self.places_for(project)
         executed_task_ids: list[str] = []
         blocked_task_ids: list[str] = []
         if task_id is not None:
@@ -197,6 +209,10 @@ class ProjectPass(OrchestratorBase):
                     stop_reason="waiting",
                     detail=f"{waits}; it starts once they are done.",
                 )
+            if places > 1:
+                # "Run next" takes the next free place, and waits for one
+                # (ADR-0051, amending ADR-0039 rule 5).
+                return self._run_in_places(project, workflow, places=places, requested=[task.id])
             # Acquire the lease before running; skip if task is already leased
             # by another orchestrator.
             if self.leases.acquire(task, project) is None:
@@ -216,6 +232,9 @@ class ProjectPass(OrchestratorBase):
                 blocked_task_ids=tuple(blocked_task_ids),
                 stop_reason="task_complete",
             )
+
+        if places > 1:
+            return self._run_in_places(project, workflow, places=places)
 
         # A planned sprint waits for a user to start it, or for Foreman to
         # finish the sprint before it where the project lets Foreman finish
@@ -261,43 +280,20 @@ class ProjectPass(OrchestratorBase):
                 continue
 
             # No runnable task — check sprint state.
-            sprint = self.store.get_active_sprint(project.id)
-            if sprint is not None and sprint_block_over(self.store, sprint) is not None:
-                # A blocked sprint, or workspace, holds what comes after it
-                # too: it is not finished and the next one does not start.
-                stop_reason = "held"
-            elif sprint is not None and self.sprints.fully_resolved(sprint):
-                result = self.sprints.resolve(project, sprint)
-                if result is None:
-                    # Autonomous mode: next sprint now active — keep looping.
-                    continue
-                stop_reason = result
-            else:
-                remaining = (
-                    self.store.list_tasks(sprint_id=sprint.id)
-                    if sprint is not None
-                    else []
+            ended = self._sprint_end_reason(project)
+            if ended is None:
+                # Autonomous mode: next sprint now active — keep looping.
+                continue
+            stop_reason = ended[0]
+            if stop_reason == "waiting" and spent_backends:
+                detail = (
+                    "The steps left need a backend whose usage window "
+                    f"is spent ({', '.join(sorted(spent_backends))}): "
+                    "they run when it resets."
                 )
-                if any(t.status == "blocked" for t in remaining):
-                    stop_reason = "blocked"
-                elif any(
-                    t.status in {"todo", "in_progress"} and task_hold(t) is not None
-                    for t in remaining
-                ):
-                    stop_reason = "held"
-                elif any(t.status in {"todo", "in_progress"} for t in remaining):
-                    stop_reason = "waiting"
-                    if spent_backends:
-                        detail = (
-                            "The steps left need a backend whose usage window "
-                            f"is spent ({', '.join(sorted(spent_backends))}): "
-                            "they run when it resets."
-                        )
-                else:
-                    stop_reason = "idle"
-                if resource_waits and stop_reason in {"waiting", "blocked"}:
-                    said = "; ".join(f"{key} waits for {why}" for key, why in resource_waits.items())
-                    detail = f"{detail} {said}.".strip() if detail else f"{said}."
+            if resource_waits and stop_reason in {"waiting", "blocked"}:
+                said = "; ".join(f"{key} waits for {why}" for key, why in resource_waits.items())
+                detail = f"{detail} {said}.".strip() if detail else f"{said}."
             break
 
         return ProjectRunResult(
@@ -307,6 +303,31 @@ class ProjectPass(OrchestratorBase):
             stop_reason=stop_reason,
             detail=detail,
         )
+
+    def _sprint_end_reason(self, project: Project) -> tuple[str, str] | None:
+        """Why a pass that can start nothing more ends, from the sprint's state.
+
+        Finishes a sprint whose tasks are all done or cancelled when the
+        project lets Foreman (``SprintFlow.resolve``), and returns None when
+        that started the next sprint: the pass goes on with it.
+        """
+
+        sprint = self.store.get_active_sprint(project.id)
+        if sprint is not None and sprint_block_over(self.store, sprint) is not None:
+            # A blocked sprint, or workspace, holds what comes after it
+            # too: it is not finished and the next one does not start.
+            return "held", ""
+        if sprint is not None and self.sprints.fully_resolved(sprint):
+            result = self.sprints.resolve(project, sprint)
+            return None if result is None else (result, "")
+        remaining = self.store.list_tasks(sprint_id=sprint.id) if sprint is not None else []
+        if any(t.status == "blocked" for t in remaining):
+            return "blocked", ""
+        if any(t.status in {"todo", "in_progress"} and task_hold(t) is not None for t in remaining):
+            return "held", ""
+        if any(t.status in {"todo", "in_progress"} for t in remaining):
+            return "waiting", ""
+        return "idle", ""
 
     def _task_waiting_for_a_decision(
         self, project: Project, workflow: WorkflowDefinition

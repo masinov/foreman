@@ -2564,6 +2564,8 @@ not name, is refused.
 |---|---|---|
 | `task_selection_mode` | `directed` | `directed` / `autonomous` task pickup |
 | `max_autonomous_tasks` | 5 | cap on autonomously selected tasks |
+| `parallel_tasks` | 1 | how many of the project's tasks may be under way at once (ADR-0051): each holds a place from its start until it is done, cancelled or blocked by a failure; a task at a gate keeps its place; "Run next" waits for a free place. Above 1, a value at or above `max_live_worktrees` is refused. `docs/guide/several-tasks-at-once.md` |
+| `max_parallel_tasks` | 3 | the ceiling on `parallel_tasks` on this server: a project's value above it is cut to it. Host-level |
 | `max_step_visits` | 5 | loop-limit per workflow step |
 | `max_filings_per_task` | 10 | the most findings and tasks one task's agents may file by signal, over all its runs (0 to 1000; 0 lets them file none; see "What agents may file") |
 | `test_command` | `""` | command run by `_builtin:run_tests`; while it is empty, the test step blocks the task for a person |
@@ -2812,7 +2814,7 @@ keep the stream alive when idle.
 
 ## 18. Monitoring & history
 
-- `foreman board [project]` — a terminal task board grouped by status.
+- `foreman board [project]` — a terminal task board grouped by status, with the places in force and every task whose step is running (`Places:`, `Running (n):`; ADR-0051).
 - `foreman watch <project|--sprint|--run>` — incremental live tail (shares the
   dashboard's persisted-event cursor model).
 - `foreman history <task-id>` — the run + event history for one task.

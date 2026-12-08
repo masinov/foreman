@@ -247,6 +247,21 @@ def handle_board(args: argparse.Namespace) -> int:
         ]
     )
 
+    # How many tasks run at once, and every one running now (ADR-0051).
+    places = board["places"]
+    lines.append(
+        f"Places: {places['in_force']} at once (parallel_tasks={places['parallel_tasks']}; "
+        f"up to {places['max_parallel_tasks']} on this server)"
+    )
+    running = board["running"]
+    lines.append(
+        f"Running ({len(running)}): "
+        + (
+            ", ".join(f"{item['task_key'] or item['task_id']} {item['step']}" for item in running)
+            if running
+            else "none"
+        )
+    )
     # The order rule, said where the order is shown (FOR-224).
     lines.append(
         "Order: the engine starts To do tasks top to bottom (higher priority number "

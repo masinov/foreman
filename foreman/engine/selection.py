@@ -57,6 +57,22 @@ class TaskChoice:
         return next((skip for skip in self.skipped if skip.task.id == task_id), None)
 
 
+@dataclass(frozen=True, slots=True)
+class PlaceChoice:
+    """What a pass with several places starts now (ADR-0051 decisions 2 and 3).
+
+    ``start`` are leased, in the order to start them: part-way tasks first
+    (they hold their place already), then new ones. ``holding`` are the
+    tasks that hold a place without running: at a gate, waiting for their
+    step's resources or for a backend, or marked under way with no step.
+    ``skipped`` are the tasks that could start and may not, with why.
+    """
+
+    start: tuple[Task, ...] = ()
+    holding: tuple[Task, ...] = ()
+    skipped: tuple[SkippedTask, ...] = ()
+
+
 def _dependency_closure(task: Task, known: Mapping[str, Task]) -> set[str]:
     """Every task ``task`` depends on, directly or through a chain of ``known`` tasks."""
 
@@ -416,6 +432,133 @@ class TaskSelector:
                 project, sprint, waits_for_backend=waits_for_backend
             )
         return None
+
+    def select_for_places(
+        self,
+        project: Project,
+        *,
+        places: int,
+        running_ids: Iterable[str] = (),
+        at_gate: Iterable[str] = (),
+        requested: Sequence[str] = (),
+        waits_for_backend: Callable[[Task], bool] | None = None,
+        waits_for_resources: Callable[[Task], bool] | None = None,
+    ) -> PlaceChoice:
+        """The tasks to start in the free places of ``places``, leased (ADR-0051).
+
+        ``running_ids`` are the tasks running in a place now, and ``at_gate``
+        those stopped at a gate or a question for a person: each holds its
+        place. A task part-way whose step waits for its resources or for a
+        spent backend holds its place too, and so does one marked under way
+        with no step yet. A paused task gives its place back, and so does
+        one blocked by a failure. A part-way task is started again first,
+        while a place is free for it; then the sprint's ``todo`` tasks in
+        their order (``requested`` first: "Run next" takes the next free
+        place and waits for one), each only when it conflicts with no task
+        under way (``choose_tasks``). In autonomous mode a place left free
+        takes the next backlog task, under the same rules.
+        """
+
+        selection_mode = resolve_project_settings(project).task_selection_mode
+        if selection_mode not in ("directed", "autonomous"):
+            raise OrchestratorError(
+                f"Task selection mode {selection_mode!r} is not implemented."
+            )
+        sprint = self.store.get_active_sprint(project.id)
+        if sprint is None or sprint_block_over(self.store, sprint) is not None:
+            return PlaceChoice()
+        self._apply_left_block_requests(sprint)
+        sprint_tasks = self.store.list_tasks(sprint_id=sprint.id)
+        running_set = set(running_ids)
+        gate_set = set(at_gate)
+        asked = {task_id: index for index, task_id in enumerate(requested)}
+
+        def in_turn(tasks: list[Task]) -> list[Task]:
+            # Asked for first, in the order asked; the rest as they are.
+            return sorted(tasks, key=lambda task: asked.get(task.id, len(asked)))
+
+        held = {task.id for task in sprint_tasks if task_hold(task) is not None}
+        running = [task for task in sprint_tasks if task.id in running_set]
+        holding: list[Task] = [
+            task
+            for task in sprint_tasks
+            if task.id in gate_set and task.id not in running_set and task.id not in held
+        ]
+        resumable: list[Task] = []
+        for task in sprint_tasks:
+            if task.id in running_set or task.id in held or task.status != "in_progress":
+                continue
+            if (
+                not task.workflow_current_step
+                or (waits_for_backend is not None and waits_for_backend(task))
+                or (waits_for_resources is not None and waits_for_resources(task))
+            ):
+                holding.append(task)
+                continue
+            resumable.append(task)
+
+        start: list[Task] = []
+        for task in in_turn(resumable):
+            # A part-way task holds its place already; it is not checked for
+            # conflicts again. Above the number of places (lowered since it
+            # started), it waits, holding its place.
+            if len(running) + len(start) >= places:
+                holding.append(task)
+                continue
+            if self.leases.acquire(task, project) is not None:
+                start.append(task)
+        free = places - len(running) - len(holding) - len(start)
+        if free <= 0:
+            return PlaceChoice(start=tuple(start), holding=tuple(holding))
+
+        tasks_by_id = {task.id: task for task in sprint_tasks}
+        candidates: list[Task] = []
+        for task in sprint_tasks:
+            if task.status != "todo" or task.id in held:
+                continue
+            if waits_for_backend is not None and waits_for_backend(task):
+                continue
+            cancelled = self.cancelled_dependencies(task, tasks_by_id)
+            if cancelled:
+                self.block_task_for_error(
+                    task.id,
+                    "Dependency cancelled: "
+                    + ", ".join(cancelled)
+                    + ". Re-plan the task, then `foreman task unblock` it or cancel it.",
+                    attention_trigger="dependency_cancelled",
+                )
+                continue
+            candidates.append(task)
+        candidates = in_turn(candidates)
+        under_way = [*running, *holding, *start]
+        known = known_tasks(self.store, sprint_tasks)
+        files = {
+            task.id: planned
+            for task in (*under_way, *candidates)
+            if (planned := planned_files(self.store, task))
+        } if candidates else {}
+        choice = choose_tasks(
+            candidates, under_way=under_way, places=free, known=known, expected_files=files
+        )
+        started_new = 0
+        for task in choice.start:
+            if self.leases.acquire(task, project) is not None:
+                start.append(task)
+                started_new += 1
+        free -= started_new
+        if (
+            free > 0
+            and selection_mode == "autonomous"
+            and not any(skip.reason == "places_taken" for skip in choice.skipped)
+        ):
+            pulled = self.pull_from_backlog(project, sprint, waits_for_backend=waits_for_backend)
+            if pulled is not None:
+                if choose_tasks([pulled], under_way=[*under_way, *start], places=1, known=known).start:
+                    start.append(pulled)
+                else:
+                    # In the sprint now, it starts in its turn.
+                    self.leases.release(pulled, project)
+        return PlaceChoice(start=tuple(start), holding=tuple(holding), skipped=choice.skipped)
 
     def _apply_left_block_requests(self, sprint: Sprint) -> None:
         """Block the tasks whose requested Block outlived the step it waited for.

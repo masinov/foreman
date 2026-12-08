@@ -262,6 +262,33 @@ class TaskLeases:
         self.store.fence_task(project.id, task.id, lease.fencing_token)
         return token
 
+    def hand_over(self, task_id: str, project_id: str, to: TaskLeases) -> bool:
+        """Give the lease held on a task to ``to``, a holder of the same engine.
+
+        The engine takes a task's lease and hands it to the place that runs
+        the task, which has its own store (ADR-0051 decision 5); the place
+        hands it back when it ends. The lease row does not change: only who
+        in this engine carries its token, and which store fences the task's
+        writes. Returns False when this one holds no lease on the task.
+        """
+
+        if to.holder_id != self.holder_id:
+            raise ValueError("A lease is handed over only within one engine.")
+        token = self.tokens.pop(task_id, None)
+        if token is None:
+            return False
+        self.stop_heartbeat(task_id)
+        fencing = self.fencing.pop(task_id, None)
+        self.store.unfence_task(task_id)
+        to.tokens[task_id] = token
+        if fencing is not None:
+            to.fencing[task_id] = fencing
+            to.store.fence_task(project_id, task_id, fencing)
+        resources = self.resource_tokens.pop(task_id, None)
+        if resources is not None:
+            to.resource_tokens[task_id] = resources
+        return True
+
     def start_heartbeat(self, task: Task, project: Project, token: str) -> None:
         """Renew the lease on a timer while this engine works on the task.
 

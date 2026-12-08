@@ -141,6 +141,9 @@ class OrchestratorBase:
         #: announce without a transport, and so a caller that has no business
         #: notifying anyone can pass one that does nothing.
         self.notifier = notifier if notifier is not None else NotificationDispatcher(store)
+        #: The notifier handed in, if any: a place (ADR-0051) shares it, and
+        #: otherwise builds its own on its own store.
+        self._given_notifier = notifier
         self.records = RunRecords(store, self.notifier)
         self.runner_sleep = runner_sleep
         self.utc_now = utc_now or (lambda: datetime.now(timezone.utc))

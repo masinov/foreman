@@ -119,10 +119,13 @@ state what they need. Alongside: the database out of the repository,
 migrations as a deploy step, a deployment guide. First case: a worker on
 Windows.
 
-Several tasks at once is proposed in
-`docs/proposals/2026-12-07-several-tasks-at-once.md` (draft decision
-`docs/adr/ADR-0051-several-tasks-at-once.md`, Status: Proposed, 2026-12-07); its
-open questions are the owner's.
+Several tasks at once is decided in
+`docs/adr/ADR-0051-several-tasks-at-once.md` (accepted 2026-12-07; the
+proposal `docs/proposals/2026-12-07-several-tasks-at-once.md`). The engine
+runs up to `parallel_tasks` tasks of a project at once since FOR-253, each in
+a place of its own (`docs/guide/several-tasks-at-once.md`); the dashboard's
+Work line showing them all, and why a task waits, is build item 7, and a cap
+on one backend's steps at once item 8.
 
 ### Stage 7 — a fleet of harnesses
 

@@ -27,6 +27,7 @@ from ..domain.settings import (
     ProjectSettings,
     SettingsError,
     changed_host_level_settings,
+    parallel_tasks_error,
 )
 from ..repo.scaffold import generate_project_id, new_project_settings
 from .base import MutationBase, MutationError
@@ -208,9 +209,15 @@ class ProjectMutations(MutationBase):
                 except SettingsError as exc:
                     raise SettingError(str(exc), field=key) from exc
             try:
-                ProjectSettings.from_raw(merged)
+                checked = ProjectSettings.from_raw(merged)
             except SettingsError as exc:
                 raise SettingError(f"Invalid settings: {exc}", detail=str(exc)) from exc
+            # Every running task keeps its worktree: the cap on trees must
+            # leave room for one more (ADR-0051 decision 1).
+            refused = parallel_tasks_error(checked)
+            if refused is not None:
+                field = "parallel_tasks" if "parallel_tasks" in settings else "max_live_worktrees"
+                raise SettingError(f"Invalid settings: {refused}", field=field, detail=refused)
 
         if "workflow_id" in fields:
             workflow_id = str(fields["workflow_id"])

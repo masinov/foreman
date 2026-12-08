@@ -11,10 +11,11 @@ from dataclasses import asdict
 from typing import Any
 
 from ..definitions.gate_steps import blocked_kind, blocked_kind_counts, resolve_gate_steps
-from ..domain.models import Event, Run, Task
+from ..domain.models import Event, Project, Run, Sprint, Task
+from ..domain.settings import places_in_force, settings_of
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_entry
 from ..engine.control import describe_engine
-from ..store import redacted_address
+from ..store import ForemanStore, redacted_address
 from .actors import PeopleShown
 from .base import Service
 from .errors import InvalidRequestError, NotFoundError
@@ -62,6 +63,38 @@ def event_from_payload(payload: dict[str, Any]) -> Event:
     """The event a payload of ``event_payload`` describes."""
 
     return Event(**payload)
+
+
+def places_of(project: Project) -> dict[str, int]:
+    """A project's places: what it asks for, the server's ceiling, and the number in force."""
+
+    settings = settings_of(project)
+    return {
+        "parallel_tasks": settings.parallel_tasks,
+        "max_parallel_tasks": settings.max_parallel_tasks,
+        "in_force": places_in_force(settings),
+    }
+
+
+def running_tasks(store: ForemanStore, sprint: Sprint) -> list[dict[str, Any]]:
+    """Every task of the sprint with a step running now, in the order its step started."""
+
+    tasks = {task.id: task for task in store.list_tasks(sprint_id=sprint.id)}
+    started: dict[str, Any] = {}
+    for run in store.list_runs(project_id=sprint.project_id, status="running"):
+        if run.task_id in tasks and run.task_id not in started:
+            started[run.task_id] = run
+    ordered = sorted(started.values(), key=lambda run: run.started_at or "")
+    return [
+        {
+            "task_id": run.task_id,
+            "task_key": tasks[run.task_id].task_key,
+            "title": tasks[run.task_id].title,
+            "step": run.workflow_step,
+            "started_at": run.started_at,
+        }
+        for run in ordered
+    ]
 
 
 class ReportService(Service):
@@ -273,12 +306,16 @@ class ReportService(Service):
             "project": {"id": project.id, "name": project.name},
             "sprint": None,
             "tasks": [],
+            # How many of its tasks run at once (ADR-0051 decision 1).
+            "places": places_of(project),
+            "running": [],
         }
         if active is None:
             return payload
         sprints = SprintService(self.store, now_factory=self._now)
         payload["sprint"] = sprints.get_sprint(active.id)
         payload["tasks"] = sprints.list_sprint_tasks(active.id)["tasks"]
+        payload["running"] = running_tasks(self.store, active)
         return payload
 
     def history(self, task_id: str) -> dict[str, Any]:

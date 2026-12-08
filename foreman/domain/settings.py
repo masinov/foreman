@@ -39,6 +39,9 @@ HOST_LEVEL_SETTINGS: frozenset[str] = frozenset(
         "sandboxed_steps_run_on",
         "tests_run_on",
         "worker_labels",
+        # How many tasks of a project this server runs at once, at most: the
+        # machine's capacity and the subscription's (ADR-0051 decision 1).
+        "max_parallel_tasks",
     }
 )
 
@@ -103,6 +106,15 @@ class ProjectSettings:
 
     task_selection_mode: str = "directed"
     max_autonomous_tasks: int = 5
+    # How many of the project's tasks may be under way at once (ADR-0051
+    # decision 1): each holds a place from its start until it is done,
+    # cancelled or blocked by a failure; one stopped at a gate keeps it. 1 is
+    # one task at a time (ADR-0039). ``places_in_force`` cuts it to the
+    # ceiling below.
+    parallel_tasks: int = 1
+    # The ceiling an operator sets on ``parallel_tasks``, host-level
+    # (ADR-0017): a project's value above it is cut to it.
+    max_parallel_tasks: int = 3
     max_step_visits: int = 5
     # The most findings and tasks one task's agents may file by signal,
     # over all its runs (ADR-0045 section 4). 0 lets them file none.
@@ -255,6 +267,8 @@ class ProjectSettings:
         return cls(
             task_selection_mode=_validate_task_selection_mode(raw.get("task_selection_mode")),
             max_autonomous_tasks=_validate_positive_int(raw.get("max_autonomous_tasks"), default=5),
+            parallel_tasks=_validate_positive_int(raw.get("parallel_tasks"), default=1),
+            max_parallel_tasks=_validate_positive_int(raw.get("max_parallel_tasks"), default=3),
             max_step_visits=_validate_positive_int(raw.get("max_step_visits"), default=5),
             max_filings_per_task=_validate_filing_limit(raw.get("max_filings_per_task")),
             test_command=str(raw.get("test_command", "") or ""),
@@ -341,6 +355,31 @@ class ProjectSettings:
                 raw.get("review_diff_max_chars"), default=16000
             ),
         )
+
+
+def places_in_force(settings: ProjectSettings) -> int:
+    """How many tasks of the project the engine runs at once: ``parallel_tasks``, cut to the ceiling."""
+
+    return max(1, min(settings.parallel_tasks, settings.max_parallel_tasks))
+
+
+def parallel_tasks_error(settings: ProjectSettings) -> str | None:
+    """Why these settings may not be saved with several places, or None.
+
+    A ``parallel_tasks`` above 1 must stay below ``max_live_worktrees`` (when
+    the cap is on), so that the worktree reclaim always has a tree that is
+    not a running task's to take (ADR-0051 decision 1). With one place the
+    cap is what it always was.
+    """
+
+    cap = settings.max_live_worktrees
+    if settings.parallel_tasks > 1 and cap and settings.parallel_tasks >= cap:
+        return (
+            f"parallel_tasks is {settings.parallel_tasks}, at or above max_live_worktrees "
+            f"({cap}): every running task keeps its worktree, so the cap must leave room "
+            f"for one more. Set parallel_tasks below {cap}, or raise max_live_worktrees."
+        )
+    return None
 
 
 def _validate_labels(value: Any) -> dict[str, str]:
