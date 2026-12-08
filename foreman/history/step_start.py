@@ -23,6 +23,7 @@ from pathlib import Path
 from ..definitions.layers import project_definitions
 from ..definitions.roles import RoleDefinition
 from ..definitions.workflows import WorkflowDefinition
+from ..domain.blocks import Block
 from ..domain.models import Project, Run, Task
 from ..history.records import RunRecords
 from ..store import ForemanStore
@@ -52,6 +53,19 @@ class StartAccount:
     recorded: tuple[FrozenChange, ...] = field(default_factory=tuple)
     #: True when a check could not run (the start is kept), not when it found something.
     unchecked: bool = False
+
+    @property
+    def violation(self) -> dict[str, object] | None:
+        """The write outside the role's scope the checks found, or None."""
+
+        return next((dict(payload) for kind, payload in self.events if kind == VIOLATION_EVENT), None)
+
+    def on(self, block: Block) -> Block:
+        """``block`` with what these checks found added to its record."""
+
+        if not self.unchecked and self.violation is None:
+            return block
+        return block.with_account(unchecked=self.unchecked, violation=self.violation)
 
 
 def account_for_step_start(

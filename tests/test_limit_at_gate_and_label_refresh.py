@@ -178,7 +178,7 @@ class TestARetryAfterAnAnswerFallsBackToTheWholeTask:
 
 import pytest
 
-from foreman.definitions.gate_steps import blocked_kind, resolve_gate_steps
+from foreman.definitions.gate_steps import blocked_kind
 from datetime import datetime, timezone
 
 from foreman.services.workspace import WorkspaceReader
@@ -208,8 +208,7 @@ def after_the_gate_decides(store, project, defs, wf, task_id, *, limit_raised) -
     """Unblock, run again, and see the gate ask a person, as it would have."""
 
     blocked = store.get_task(task_id)
-    gates = resolve_gate_steps(store, project)
-    assert blocked_kind(blocked, gates, store) == "engine"
+    assert blocked_kind(blocked, store) == "engine"
     assert needs_you_kinds(store) == ["unblock"]
     project.settings = {**project.settings, **limit_raised}
     store.save_project(project)
@@ -220,7 +219,7 @@ def after_the_gate_decides(store, project, defs, wf, task_id, *, limit_raised) -
     run_leased(orch, project, wf, store.get_task(task_id), lambda **_: pytest.fail("the gate runs no agent"))
     waiting = store.get_task(task_id)
     assert waiting.status == "blocked" and waiting.workflow_current_step == "merge_approval"
-    assert blocked_kind(waiting, gates, store) == "gate"
+    assert blocked_kind(waiting, store) == "gate"
     assert needs_you_kinds(store) == ["approve_merge"]
 
 
@@ -310,7 +309,6 @@ class TestEachLimitAtAGateStepIsAnEngineBlock:
             store.save_task(task)
             run_leased(ForemanOrchestrator(store, roles=defs.roles, workflows=defs.workflows), project, wf, task,
                        lambda **_: pytest.fail("the gate runs no agent"))
-            gates = resolve_gate_steps(store, project)
-            assert blocked_kind(store.get_task(task.id), gates, store) == "gate"
+            assert blocked_kind(store.get_task(task.id), store) == "gate"
         finally:
             store.close()

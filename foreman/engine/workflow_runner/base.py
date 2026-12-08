@@ -7,8 +7,9 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from ...definitions.roles import RoleDefinition
-from ...definitions.gate_steps import ROUTE_UNREADABLE_EVENT
+from ...definitions.gate_steps import ROUTE_UNREADABLE_EVENT, engine_block
 from ...definitions.workflows import WorkflowDefinition, WorkflowStep
+from ...domain.blocks import Block
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.models import CompletionEvidence, Project, Run, Task
 from ...domain.outcomes import (
@@ -65,6 +66,24 @@ from ...history.step_start import account_for_step_start, record_account, with_r
 from ..plan import PLAN_EVENT, apply_plan, plan_decision, plan_fields, plan_problems
 from ...history.write_scope import NO_WORKTREE_SCOPES, branch_head, check_write_scope, needs_check
 
+
+
+#: The kind of the block each event the engine blocks a task with stands for,
+#: when the caller names none (``domain/blocks.py``).
+BLOCK_KIND_OF_EVENT: dict[str, str] = {
+    "workflow.loop_limit": "project_limit",
+    "gate.cost_exceeded": "project_limit",
+    "gate.time_exceeded": "project_limit",
+    "workflow.models_exhausted": "models_exhausted",
+    STEP_CAP_EVENT: "step_cap",
+    RESOURCE_REFUSED_EVENT: "resource_refused",
+    "engine.write_scope_violation": "write_scope",
+    "engine.branch_violation": "branch",
+    "engine.plan_refused": "plan_refused",
+    ASKS_EXCEEDED_EVENT: "asks_exceeded",
+    ROUTE_UNREADABLE_EVENT: "route_unreadable",
+    "engine.merge_blocked": "no_route",
+}
 
 class WorkflowRunnerBase:
     """The loop: a check, the step, the record, the transition."""
@@ -211,6 +230,7 @@ class WorkflowRunnerBase:
         task.step_visit_counts = counts
         task.status = "blocked"
         task.blocked_reason = QUESTION_BLOCKED_REASON
+        task.block = Block(kind="question", step=step, resume_at=step)
         task.workflow_current_step = step
         task.workflow_carried_output = carried_output
         self.tasks.save(task)
@@ -452,6 +472,7 @@ class WorkflowRunnerBase:
                     current_task,
                     current_step,
                     detail=detail + " Review the new version and decide again.",
+                    kind="gate",
                     event_type="engine.merge_blocked",
                     payload=payload,
                 )
@@ -473,6 +494,7 @@ class WorkflowRunnerBase:
                         current_task,
                         current_step,
                         detail=problem,
+                        kind="branch",
                         event_type="engine.branch_violation",
                         payload={"branch": current_task.branch_name, "detail": problem},
                         clear_resume_point=True,
@@ -523,6 +545,7 @@ class WorkflowRunnerBase:
                     current_task,
                     current_step,
                     detail=reason,
+                    kind="step_cap",
                     event_type=STEP_CAP_EVENT,
                     payload={
                         "step": current_step,
@@ -547,6 +570,7 @@ class WorkflowRunnerBase:
                     current_task,
                     current_step,
                     detail=str(exc),
+                    kind="resource_refused",
                     event_type=RESOURCE_REFUSED_EVENT,
                     payload={"step": current_step, "reason": str(exc)},
                 )
@@ -572,12 +596,12 @@ class WorkflowRunnerBase:
                 extra_visits=self._ladder_visits(current_task, current_step, workflow),
             )
             if limit is not None:
-                self._block_at_step(current_task, current_step, **limit)
+                self._block_at_step(current_task, current_step, kind="project_limit", **limit)
                 break
 
             exhausted = self._models_exhausted(project, current_task, step_def, current_step)
             if exhausted is not None:
-                self._block_at_step(current_task, current_step, **exhausted)
+                self._block_at_step(current_task, current_step, kind="models_exhausted", **exhausted)
                 break
 
             branch_sync_event: tuple[str, dict[str, Any]] | None = None
@@ -684,6 +708,7 @@ class WorkflowRunnerBase:
                     current_task,
                     current_step,
                     detail=leak_detail,
+                    kind="branch",
                     event_type="engine.branch_violation",
                     payload={
                         "branch": default_branch,
@@ -715,9 +740,11 @@ class WorkflowRunnerBase:
                         current_task,
                         current_step,
                         detail=violation.reason,
+                        kind="write_scope",
                         event_type="engine.write_scope_violation",
                         payload=violation.payload,
                         start_checked=True,
+                        write_scope=violation.payload,
                     )
                     break
 
@@ -742,6 +769,7 @@ class WorkflowRunnerBase:
                         current_task,
                         current_step,
                         detail=reason,
+                        kind="plan_refused",
                         event_type="engine.plan_refused",
                         payload={"problems": problems, "plan_run_id": run.id},
                         step_ran=True,
@@ -765,6 +793,7 @@ class WorkflowRunnerBase:
                         current_task,
                         current_step,
                         detail=reason,
+                        kind="plan_refused",
                         event_type="engine.plan_refused",
                         payload={"problems": [str(exc)], "plan_run_id": run.id},
                         step_ran=True,
@@ -859,6 +888,7 @@ class WorkflowRunnerBase:
                         current_task,
                         current_step,
                         detail=reason,
+                        kind="asks_exceeded",
                         event_type=ASKS_EXCEEDED_EVENT,
                         payload={
                             "step": current_step,
@@ -888,6 +918,7 @@ class WorkflowRunnerBase:
                     current_task,
                     current_step,
                     detail=reason,
+                    kind="route_unreadable",
                     event_type=ROUTE_UNREADABLE_EVENT,
                     payload={
                         "step": current_step,
@@ -897,6 +928,7 @@ class WorkflowRunnerBase:
                         "carried_output": detail,
                     },
                     step_ran=True,
+                    route={"trigger": f"completion:{outcome}", "carried_output": detail},
                 )
                 break
             # The route chosen here is the one taken: it is not read again.
@@ -1065,6 +1097,7 @@ class WorkflowRunnerBase:
         task: Task,
         step: str,
         *,
+        kind: str | None = None,
         detail: str,
         event_type: str,
         payload: dict[str, Any],
@@ -1072,8 +1105,15 @@ class WorkflowRunnerBase:
         clear_resume_point: bool = False,
         start_checked: bool = False,
         step_ran: bool = False,
+        route: dict[str, Any] | None = None,
+        write_scope: dict[str, Any] | None = None,
     ) -> None:
         """Park a task as blocked at a step, with a system run saying why.
+
+        The block is written on the task: ``kind`` (``domain/blocks.py``;
+        by default the kind of the event it is recorded with), the step, and
+        what carrying on needs (``route``, ``write_scope``; the step to resume
+        at for a kind that resumes).
 
         ``clear_resume_point`` is for a state the task cannot simply be
         resumed from (its branch or worktree is wrong); a limit leaves the
@@ -1088,12 +1128,22 @@ class WorkflowRunnerBase:
         """
 
         account = None
+        project = self.store.get_project(task.project_id)
+        parked_at = None if clear_resume_point else task.workflow_current_step
+        block = engine_block(
+            self.workflows.get(project.workflow_id) if project is not None else None,
+            kind or BLOCK_KIND_OF_EVENT[event_type],
+            step=step,
+            parked_at=parked_at,
+            route=route,
+            write_scope=write_scope,
+        )
         if start_checked:
             task.clear_step_start()
         else:
             account = account_for_step_start(
                 self.store,
-                self.store.get_project(task.project_id),
+                project,
                 task,
                 roles=self.roles,
                 workflows=self.workflows,
@@ -1113,6 +1163,7 @@ class WorkflowRunnerBase:
             record_account(self.records, task, run, account, detail)
         task.status = "blocked"
         task.blocked_reason = detail
+        task.block = account.on(block) if account is not None else block
         if clear_resume_point:
             task.workflow_current_step = None
             task.workflow_carried_output = None
@@ -1132,7 +1183,9 @@ class WorkflowRunnerBase:
             return
         reason = with_reason(fresh.block_requested, account) or fresh.block_requested
         self.tasks.save(fresh)
-        self.store.request_task_block(fresh.id, reason=reason)
+        self.store.request_task_block(
+            fresh.id, reason=reason, block=account.on(fresh.requested_block or Block(kind="person"))
+        )
         run = self.records.create_system_run(
             fresh, workflow_step=step, outcome="blocked", detail=reason
         )

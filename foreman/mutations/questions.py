@@ -12,14 +12,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ..definitions.gate_steps import block_of
 from ..domain.models import Run, Task
+from ..store import ForemanStore
 from ..domain.outcomes import ASK
 from ..definitions.question import (
     ANSWER_BACKEND,
     ANSWER_KIND,
     ANSWER_ROLE,
     ANSWERED_EVENT,
-    QUESTION_BLOCKED_REASON,
     AnswerError,
     answer_words,
     question_of,
@@ -39,12 +40,16 @@ class QuestionAnswer:
     answer: dict[str, Any]
 
 
-def pending_question(task: Task, runs: list[Run]) -> tuple[Run, dict[str, Any]] | None:
-    """The run that asked the question a task waits on, and the question; None when it waits on none."""
+def pending_question(store: ForemanStore, task: Task) -> tuple[Run, dict[str, Any]] | None:
+    """The run that asked the question a task waits on, and the question; None when it waits on none.
 
-    if task.status != "blocked" or (task.blocked_reason or "") != QUESTION_BLOCKED_REASON:
+    Whether it waits on one is its block's record (``domain/blocks.py``).
+    """
+
+    block = block_of(store, task)
+    if block is None or block.kind != "question":
         return None
-    for run in reversed(runs):
+    for run in reversed(store.list_runs(task_id=task.id)):
         if run.outcome == ASK and (question := question_of(run.record)) is not None:
             return run, question
         if run.role_id == ANSWER_ROLE:
@@ -64,7 +69,7 @@ class QuestionMutations(MutationBase):
         run again with the answer.
         """
 
-        found = pending_question(task, self.store.list_runs(task_id=task.id))
+        found = pending_question(self.store, task)
         if found is None:
             raise MutationError(f"Task {task.id} waits for no answer to a question.")
         asked, question = found
@@ -72,7 +77,7 @@ class QuestionMutations(MutationBase):
             answer = resolve_answer(question, option=option, text=text)
         except AnswerError as exc:
             raise MutationError(str(exc)) from exc
-        if not self.store.claim_answered_question(task.id, QUESTION_BLOCKED_REASON):
+        if not self.store.claim_answered_question(task.id):
             raise MutationError(
                 f"Task {task.id}'s question was answered meanwhile, or the task no longer waits."
             )
@@ -101,6 +106,7 @@ class QuestionMutations(MutationBase):
         )
         task.status = "in_progress"
         task.blocked_reason = None
+        task.block = None
         task.workflow_current_step = step
         self.store.save_task(task)
         decided = self.store.get_task(task.id) or task

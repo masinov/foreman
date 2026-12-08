@@ -8,6 +8,7 @@ import re
 from dataclasses import asdict
 from typing import Any, Mapping
 
+from ..domain.blocks import Block
 from ..domain.rests_on import documents_from_json
 from ..domain.frozen import Frozen
 from ..domain.models import (
@@ -204,7 +205,20 @@ def _row_to_task(row: Row) -> Task:
         block_requested=(
             row["block_requested"] if "block_requested" in row.keys() else None
         ),
+        block=_block(row, "block_json"),
+        requested_block=_block(row, "block_requested_json"),
     )
+
+
+def _block(row: Row, column: str) -> Block | None:
+    """A task's block record (``domain/blocks.py``), or None."""
+
+    if column not in row.keys() or row[column] is None:
+        return None
+    data = row[column]
+    if isinstance(data, str):
+        data = _json_loads(data)
+    return Block.from_mapping(data) if isinstance(data, dict) else None
 
 
 def _token_usage_from_row(row: Row) -> dict[str, int]:

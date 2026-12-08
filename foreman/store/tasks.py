@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 from . import fragments
+from ..domain.blocks import Block
 from ..domain.frozen import Frozen
 from ..domain.models import (
     TASK_STATUSES,
@@ -28,6 +29,12 @@ def _dirty_json(snapshot: dict[str, str] | None) -> str | None:
     """A step's start snapshot as stored: ``None`` when there is none."""
 
     return None if snapshot is None else _json_dumps(snapshot)
+
+
+def _block_json(block: Block | None) -> str | None:
+    """A block record as its column holds it (``domain/blocks.py``)."""
+
+    return None if block is None else _json_dumps(block.as_dict())
 
 
 class TaskStore(StoreBase):
@@ -68,6 +75,7 @@ class TaskStore(StoreBase):
         assignments = [
             "status = %s",
             "blocked_reason = %s",
+            "block_json = %s",
             "branch_name = %s",
             "worktree_path = %s",
             "assigned_role = %s",
@@ -85,6 +93,7 @@ class TaskStore(StoreBase):
         values: list[Any] = [
             task.status,
             task.blocked_reason,
+            _block_json(task.block),
             task.branch_name,
             getattr(task, "worktree_path", None),
             task.assigned_role,
@@ -209,16 +218,17 @@ class TaskStore(StoreBase):
                 INSERT INTO tasks (
                     id, sprint_id, project_id, title, task_key, description, status, task_type,
                     priority, order_index, branch_name, worktree_path, assigned_role,
-                    acceptance_criteria, blocked_reason, created_by,
+                    acceptance_criteria, blocked_reason, block_json, created_by,
                     depends_on_task_ids, workflow_current_step,
                     workflow_carried_output, step_start_step, step_start_head, step_start_dirty,
                     step_visit_counts, step_failures, completion_evidence_json,
                     executor_overrides_json, rests_on_json, labels_json, frozen_json,
                     source_system, source_ref, source_url, reporter,
                     created_at, started_at, completed_at,
-                    paused_at, paused_by, pause_mode, block_requested, responsible_id
+                    paused_at, paused_by, pause_mode, block_requested, block_requested_json,
+                    responsible_id
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     sprint_id = excluded.sprint_id,
                     project_id = excluded.project_id,
@@ -233,6 +243,7 @@ class TaskStore(StoreBase):
                     assigned_role = excluded.assigned_role,
                     acceptance_criteria = excluded.acceptance_criteria,
                     blocked_reason = excluded.blocked_reason,
+                    block_json = excluded.block_json,
                     created_by = excluded.created_by,
                     depends_on_task_ids = excluded.depends_on_task_ids,
                     workflow_current_step = excluded.workflow_current_step,
@@ -270,6 +281,7 @@ class TaskStore(StoreBase):
                     task.assigned_role,
                     task.acceptance_criteria,
                     task.blocked_reason,
+                    _block_json(task.block),
                     task.created_by,
                     _json_dumps(task.depends_on_task_ids),
                     task.workflow_current_step,
@@ -299,6 +311,7 @@ class TaskStore(StoreBase):
                     task.paused_by,
                     task.pause_mode,
                     task.block_requested,
+                    _block_json(task.requested_block),
                     # As a pause: written with a new row, and changed only
                     # by set_task_responsible.
                     task.responsible_id,
@@ -406,22 +419,39 @@ class TaskStore(StoreBase):
         )
 
     @retried_on_lock
-    def claim_answered_question(self, task_id: str, waiting_reason: str) -> bool:
+    def claim_answered_question(self, task_id: str) -> bool:
         """Take a task off waiting for an answer, if it still waits; False when another answer got there first.
 
         One conditional write, so two answers sent at once (the dashboard and
         the CLI) cannot both be recorded: the second finds the task no longer
-        waiting.
+        waiting. Whether it waits for an answer is its block's record.
         """
 
         def _claim(connection: Any) -> int:
             return connection.execute(
                 "UPDATE tasks SET status = 'in_progress', blocked_reason = NULL "
-                "WHERE id = %s AND status = 'blocked' AND blocked_reason = %s",
-                (task_id, waiting_reason),
+                "WHERE id = %s AND status = 'blocked' AND block_json->>'kind' = 'question'",
+                (task_id,),
             ).rowcount
 
         return self._write(_claim) > 0
+
+    def record_task_block(self, task_id: str, block: Block) -> bool:
+        """Write the record of a block made before blocks were recorded, once.
+
+        Only on a task still blocked without one: a record written meanwhile
+        (by an engine, or by another first read) is kept. Returns whether it
+        was written.
+        """
+
+        def _write(connection: Any) -> int:
+            return connection.execute(
+                "UPDATE tasks SET block_json = %s "
+                "WHERE id = %s AND status = 'blocked' AND block_json IS NULL",
+                (_block_json(block), task_id),
+            ).rowcount
+
+        return self._write(_write) > 0
 
     def set_task_responsible(self, task_id: str, person_id: str | None) -> bool:
         """Name a task's responsible person, or nobody: its project's owners."""

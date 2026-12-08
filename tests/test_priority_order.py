@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from foreman.domain.models import Project, Sprint, Task
+from foreman.domain.models import Project, Sprint
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.selection import backlog_ready_for_foreman
 from foreman.store import ForemanStore
@@ -42,19 +42,14 @@ def _project(store: ForemanStore, repo_path: str, mode: str) -> Project:
 
 
 def _file(store: ForemanStore, sprint_id: str, *, status: str = "todo", rows=ROWS) -> None:
+    # Written as a task was at schema 58: later migrations add columns ``save_task`` writes.
     for index, (task_id, priority) in enumerate(rows):
-        store.save_task(
-            Task(
-                id=f"{sprint_id}-{task_id}",
-                sprint_id=sprint_id,
-                project_id="proj",
-                title=task_id,
-                status=status,
-                priority=priority,
-                order_index=index,
-                created_at=NOW,
+        with store._connection:
+            store._connection.execute(
+                "INSERT INTO tasks (id, sprint_id, project_id, title, status, priority, "
+                "order_index, created_at) VALUES (%s, %s, 'proj', %s, %s, %s, %s, %s)",
+                (f"{sprint_id}-{task_id}", sprint_id, task_id, status, priority, index, NOW),
             )
-        )
 
 
 def _names(tasks, sprint_id: str) -> list[str]:

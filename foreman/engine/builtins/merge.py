@@ -15,6 +15,8 @@ the merge, that no other task holds the merge.
 
 from __future__ import annotations
 
+from ...domain.blocks import Block
+
 from pathlib import Path
 from typing import Callable
 
@@ -557,6 +559,7 @@ class MergeStep(BuiltinExecutorBase):
             return None
         task.status = "blocked"
         task.blocked_reason = reason
+        task.block = Block(kind="no_route", step=task.workflow_current_step)
         task.workflow_current_step = None
         task.workflow_carried_output = None
         return BuiltinResult(
@@ -633,6 +636,7 @@ class MergeStep(BuiltinExecutorBase):
         if block_reason is not None:
             task.status = "blocked"
             task.blocked_reason = block_reason
+            task.block = Block(kind="no_route", step=task.workflow_current_step)
             task.workflow_current_step = None
             task.workflow_carried_output = None
             return BuiltinResult(

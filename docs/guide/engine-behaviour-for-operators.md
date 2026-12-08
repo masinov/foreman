@@ -27,6 +27,15 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   Brought in; Session works for every run. A path in Changed is text: the
   Changes tab cannot be opened at a file.
 
+## A block is on record, and Unblock reads it (FOR-267, 2026-12-08)
+
+- Every block is written on the task with its kind, its step and what
+  carrying on needs; Unblock does what the kind says, whatever was pruned
+  since. `foreman task show` prints it as `Block:`. What the record holds and
+  what Unblock does for each kind: `docs/guide/a-blocks-record.md`.
+- A task blocked before is given its record once, on its first read, by the
+  rules of that time; nothing changes in what it shows or what Unblock does.
+
 ## The dashboard shows a spent usage window and offers Try again (FOR-232, 2026-12-08)
 
 - The project page's Work row says, for each backend whose usage window the

@@ -13,6 +13,7 @@ from datetime import datetime
 
 import pytest
 
+from foreman.domain.blocks import Block
 from foreman.domain.frozen import Frozen
 from foreman.domain.models import Project, Sprint, Task
 from foreman.store import ForemanStore
@@ -342,9 +343,10 @@ def test_the_frozen_record_is_replaced_only_if_unchanged(seeded: ForemanStore) -
 
 
 def test_an_answer_is_claimed_once(seeded: ForemanStore) -> None:
-    make_task(seeded, "a", status="blocked", blocked_reason="Waiting for an answer")
-    assert seeded.claim_answered_question("a", "Waiting for an answer") is True
-    assert seeded.claim_answered_question("a", "Waiting for an answer") is False
+    make_task(seeded, "a", status="blocked", blocked_reason="Waiting for an answer",
+              block=Block(kind="question", step="develop", resume_at="develop"))
+    assert seeded.claim_answered_question("a") is True
+    assert seeded.claim_answered_question("a") is False
     got = seeded.get_task("a")
     assert got.status == "in_progress" and got.blocked_reason is None  # type: ignore[union-attr]
 

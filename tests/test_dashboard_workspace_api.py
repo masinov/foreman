@@ -9,6 +9,7 @@ import unittest
 
 import httpx
 
+from foreman.domain.blocks import Block
 from foreman.domain.models import (
     CompletionEvidence,
     DecisionGate,
@@ -90,13 +91,15 @@ class WorkspaceApiCase(unittest.TestCase):
             review_outcome="approved", reviewed_sha="abc123", proof_status="passed",
         )
         self.task("merge", "s1", "p1", "blocked", workflow_current_step="merge_approval",
-                  blocked_reason="Awaiting human approval", completion_evidence=evidence)
+                  blocked_reason="Awaiting human approval", completion_evidence=evidence,
+                  block=Block(kind="gate", step="merge_approval", resume_at="merge_approval"))
         self.add_run("r-merge", "merge", "p1", completed_at="2026-01-01T00:00:03Z")
         self.task("plan", "s2", "p2", "blocked", workflow_current_step="human_approval",
-                  blocked_reason="Awaiting human approval")
+                  blocked_reason="Awaiting human approval",
+                  block=Block(kind="gate", step="human_approval", resume_at="human_approval"))
         self.add_run("r-plan", "plan", "p2", completed_at="2026-01-01T00:00:02Z")
         self.task("stuck", "s2", "p2", "blocked", workflow_current_step="develop",
-                  blocked_reason="Loop limit")
+                  blocked_reason="Loop limit", block=Block(kind="project_limit", step="develop", resume_at="develop"))
         self.add_run("r-stuck", "stuck", "p2", completed_at="2026-01-01T00:00:04Z")
         self.task("fine", "s1", "p1", "todo")
         self.task("done", "s1", "p1", "done")
@@ -600,7 +603,8 @@ class WorkspaceTests(WorkspaceApiCase):
         small = self.count_queries("/api/v1/workspace")
         for i in range(25):
             self.sprint(f"x{i}", "p1", f"Extra {i}", "completed")
-            self.task(f"xt{i}", "s1", "p1", "blocked", workflow_current_step="develop")
+            self.task(f"xt{i}", "s1", "p1", "blocked", workflow_current_step="develop",
+                      block=Block(kind="person"))
             self.add_run(f"xr{i}", f"xt{i}", "p1", cost=1.0)
         self.assertEqual(self.count_queries("/api/v1/workspace"), small)
         # And it is a fixed number per project, not a number per task.

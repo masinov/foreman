@@ -9,10 +9,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from ..definitions.gate_steps import (
-    WorkflowGateSteps,
-    resolve_gate_steps,
-)
 from ..domain.models import (
     Project,
 )
@@ -84,15 +80,9 @@ class ProjectService(Service):
         """Return the project summary collection used by the dashboard landing screen."""
 
         result = []
-        # Resolving a workflow reads every role and workflow TOML, so the
-        # landing page resolves each distinct workflow once rather than once
-        # per project.
-        gates_by_workflow: dict[str, WorkflowGateSteps] = {}
         for project in self._visible_projects():
             active_sprint = self.store.get_active_sprint(project.id)
             engine = describe_engine(self.store, project.id, now=self._now())
-            if project.id not in gates_by_workflow:
-                gates_by_workflow[project.id] = resolve_gate_steps(self.store, project)
             result.append(
                 {
                     "id": project.id,
@@ -102,9 +92,7 @@ class ProjectService(Service):
                     "status": self.get_project_status(project.id),
                     "agent_running": engine.resident,
                     "engine": serialize_engine_state(engine),
-                    **self._blocked_kind_counts(
-                        project, gates_by_workflow[project.id]
-                    ),
+                    **self._blocked_kind_counts(project),
                     "active_sprint": (
                         {
                             "id": active_sprint.id,

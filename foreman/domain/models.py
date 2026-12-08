@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
 from typing import Any, Literal
 
+from .blocks import Block
 from .frozen import Frozen
 from .rests_on import DocumentRef
 from .policy import GATE_DECISIONS, POLICY_DECISIONS, POLICY_VALUES, is_valid_value
@@ -288,6 +289,10 @@ class Task:
     #: with its own change instead of writing it over. ``None``: never read.
     frozen_read: Frozen | None = field(default=None, compare=False, repr=False)
     blocked_reason: str | None = None
+    #: Why the task is blocked, on record (``domain/blocks.py``): written by
+    #: whoever blocks it, read by every reader; ``None`` when it is not
+    #: blocked (or was blocked before blocks were recorded).
+    block: Block | None = None
     created_by: str = "human"
     #: The person responsible for the task, or nothing: the project's owners
     #: (ADR-0050 section 3). Written when the task is made, and changed only
@@ -332,6 +337,9 @@ class Task:
     #: A user's Block of a task whose step was running: the reason, kept
     #: until the step ends and the engine blocks the task with it.
     block_requested: str | None = None
+    #: The record the waiting Block is applied with (a person's, with what the
+    #: checks of a cut-off step found).
+    requested_block: Block | None = None
 
     def clear_step_start(self) -> None:
         """Forget where the last scoped step began (its head and loose files).

@@ -170,7 +170,7 @@ def gate_waits(store: ForemanStore, project: Project) -> list[GateWait]:
     matrix = PolicyMatrix.for_project(project)
     waits: list[GateWait] = []
     for task in store.list_tasks(project_id=project.id, status="blocked"):
-        if blocked_kind(task, gates, store) != "gate" or not task.workflow_current_step:
+        if blocked_kind(task, store) != "gate" or not task.workflow_current_step:
             continue
         step = task.workflow_current_step
         policy = gates.gate_policies.get(step)
@@ -512,9 +512,7 @@ class GateMutations(MutationBase):
                 f"Task {task.id} is {task.status}, not waiting for a user; only a task "
                 "waiting at a gate or blocked can be sent back."
             )
-        project = self.store.get_project(task.project_id)
-        gates = resolve_gate_steps(self.store, project)
-        if blocked_kind(task, gates, self.store) == "gate":
+        if blocked_kind(task, self.store) == "gate":
             return self.decide_gate(task, "deny", clean).task
         unblocked = self.unblock_task(task)
         self.record_guidance(unblocked, clean)

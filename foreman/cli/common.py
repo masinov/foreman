@@ -241,6 +241,25 @@ def resolve_db_path_or_print(
 
 #: What each dead-letter kind means to the person reading it, and which command
 #: clears it.
+def describe_block(block: dict[str, Any]) -> str:
+    """One line for a block's record: its kind, its step and where Unblock carries on."""
+
+    parts = [f"Block: {block['kind']}"]
+    if block.get("step"):
+        parts.append(f"at step {block['step']}")
+    if block.get("resume_at"):
+        parts.append(f"resumes at {block['resume_at']}")
+    elif block.get("route"):
+        parts.append(f"chooses its route again ({block['route'].get('trigger')})")
+    elif block["kind"] not in ("gate", "question"):
+        parts.append("starts the workflow over")
+    if block.get("write_scope"):
+        parts.append(f"accepts {block['write_scope'].get('path_count') or 0} path(s) outside the role's scope")
+    if block.get("range_unchecked"):
+        parts.append("its range could not be checked")
+    return " | ".join(parts)
+
+
 BLOCKED_KIND_HINTS = {
     "gate": "waiting for `foreman approve` or `foreman deny`",
     "question": "an agent asked a question; answer it with `foreman task answer`",

@@ -2733,17 +2733,23 @@ show`, `foreman board`, and `foreman status` all name which one:
 | `question` | An agent asked a person a question and its step waits for the answer. | `foreman task answer`, or Answer on the task page |
 | `engine` | The engine's dead letter: loop limit, unhandled outcome, cost or time gate, branch violation, failure isolation, or a `stop_task`. | `foreman task unblock`, after fixing whatever stopped it |
 
-The kind is derived, not stored: the task's persisted `workflow_current_step`
-is looked up in the project's workflow, and a step run by
-`_builtin:human_gate` is a gate. A persisted step alone is not enough, because
-the engine also persists a resume point when it blocks a task after a failure.
+The kind is a mapping of the block's record (FOR-267): whoever blocks a task
+writes on it what kind of block it is, from a closed list, the step, and what
+carrying on needs (the step to resume at, the route to choose again, a write
+outside the role's scope to accept). A gate and a question are shown as
+themselves, every other kind as `engine`. Unblock does what the kind says;
+nothing reads the reason's words or the task's events to learn it.
+`foreman task show` prints it as a `Block:` line, and the task's API payload
+carries it as `block`. `docs/guide/a-blocks-record.md` lists every kind and
+what Unblock does for each; a task blocked before this was given its record
+once, on its first read, by the rules of that time.
 A step that ended for a reason that was not its work (its worker was lost
 after every retry, the backend failed after every retry, the tests could not
 be run on a worker, the project has no `test_command`), or a merge its trees refused (an `engine.merge_blocked`
 block: the task's worktree or the integration worktree has uncommitted changes,
 the integration worktree cannot be made, the task has no worktree to bring its
 branch up to date in, decision numbers clash), keeps its place: the block
-carries a `workflow.step_lost` event and Unblock runs that step again, not the
+is a `step_lost` block and Unblock runs that step again, not the
 workflow from its first step. A merge the completion guard refused
 (`engine.completion_guard`) still starts over, and so does one refused because
 the branch is gone or has nothing to merge (reasons `missing_source`,
@@ -2759,11 +2765,12 @@ the gate never ran, and Approve is not the way on. Needs you shows it as
 "Unblock", and the task page names the limit. Unblock puts the task back at the
 gate once the limit allows (raise it first, or the task is blocked again); the
 gate then decides as it would have, and a gate that waits for a person is a
-`gate` block from then on. The block is told by its own record: the latest run
-holds the limit event.
+`gate` block from then on. The block is told by its own record: its kind is
+`project_limit` or `models_exhausted`.
 
-A `question` is a task whose blocked reason is the engine's own "Waiting for an
-answer to a question" (set when the step asks, cleared by the answer).
+A `question` is a task whose block's kind is `question` (written when the step
+asks, cleared by the answer); its reason reads "Waiting for an answer to a
+question".
 Project summaries carry `blocked_gate`, `blocked_question` and `blocked_engine`
 counts; `foreman status` counts a question with the tasks waiting on a person.
 

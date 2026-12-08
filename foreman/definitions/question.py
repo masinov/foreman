@@ -31,8 +31,8 @@ ANSWER_KIND = "answer"
 ANSWER_ROLE = "_builtin:answer"
 ANSWER_BACKEND = "human"
 
-#: What a task waiting for an answer is blocked with. The task's page and
-#: ``blocked_kind`` read it; a person's answer clears it.
+#: The sentence a task waiting for an answer is blocked with, for a person to
+#: read; that it waits for one is its block's record (``domain/blocks.py``).
 QUESTION_BLOCKED_REASON = "Waiting for an answer to a question"
 
 #: Events: the question is on the run's record; these say who answered and

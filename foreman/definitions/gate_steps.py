@@ -1,11 +1,12 @@
-"""Which steps of a project's workflow are human gates, and why a task is blocked.
+"""Which steps of a project's workflow are human gates, and what kind a task's block is.
 
-A ``blocked`` task is either waiting at a human gate for a person's decision
-or was stopped by the engine (its dead-letter state). Telling the two apart
-needs the project's workflow: the steps whose role is ``_builtin:human_gate``.
-The CLI, the dashboard, the engine and the rules for a person's changes all
-ask this, so it is answered once, here, from the project's definitions
-(ADR-0024).
+A ``blocked`` task's block is on record (``domain/blocks.py``): its kind, its
+step and what carrying on needs, written by whoever blocked it. A person is
+shown three kinds, a mapping of the record: ``gate`` (waiting at a human gate
+for a decision), ``question`` (waiting for an answer) and ``engine`` (every
+other block). The human-gate steps of a project's workflow (the steps whose
+role is ``_builtin:human_gate``) are still answered here, once, for their
+policies and what each gate decides on (ADR-0024).
 """
 
 from __future__ import annotations
@@ -13,8 +14,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
+from ..domain.blocks import RESUMING_KINDS, SHOWN_KINDS, Block, write_scope_of
 from ..domain.models import Project, Task
-from ..definitions.question import QUESTION_BLOCKED_REASON
 from ..store import ForemanStore
 from .layers import project_definitions
 from .workflows import WorkflowDefinition
@@ -26,17 +27,17 @@ HUMAN_GATE_ROLE = "_builtin:human_gate"
 #: a tie-breaker when the workflow definition cannot answer.
 HUMAN_GATE_BLOCKED_REASON = "Awaiting human approval"
 
-#: The two ways a task ends up ``blocked``. ``gate`` is waiting for a person and
-#: is resolved with ``foreman approve``/``deny``; ``engine`` is the engine's
-#: dead-letter state (loop limit, unhandled outcome, cost or time gate, branch
-#: violation, failure isolation, a user's Block) and is resolved with
-#: ``foreman task unblock`` or by editing the task.
+#: The kinds of block a person is shown, a mapping of the block's record.
+#: ``gate`` is waiting for a person and is resolved with ``foreman
+#: approve``/``deny``; ``engine`` is every other block (a limit, an unhandled
+#: outcome, a branch violation, an engine error, a person's Block) and is
+#: resolved with ``foreman task unblock`` or by editing the task.
 #: ``question`` is an agent's question to a person (ADR-0041 section 4): the
 #: task waits for an answer, resolved with ``foreman task answer``.
-BLOCKED_KINDS: tuple[str, ...] = ("gate", "question", "engine")
+BLOCKED_KINDS: tuple[str, ...] = SHOWN_KINDS
 
 
-# ── Dead-letter classification ────────────────────────────────────────────────
+# ── The human-gate steps of a workflow ────────────────────────────────────────
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,9 +47,9 @@ class WorkflowGateSteps:
     ``step_ids`` is ``None`` when the workflow could not be loaded at all (a
     missing or broken TOML file, or a project pointing at a workflow that no
     longer exists). Keeping that distinct from "loaded, and has no gate steps"
-    is what lets :func:`blocked_kind` fall back to the gate builtin's own
-    blocked reason instead of silently calling every gated task an engine
-    failure.
+    is what lets the classification of a block made before blocks were
+    recorded fall back to the gate builtin's own blocked reason
+    (``history/legacy_blocks.py``).
     """
 
     step_ids: frozenset[str] | None
@@ -118,86 +119,92 @@ def steps_into(workflow: WorkflowDefinition, step_id: str) -> frozenset[str]:
     )
 
 
-def blocked_kind(
-    task: Task, gates: WorkflowGateSteps, store: ForemanStore | None = None
-) -> str | None:
-    """Classify why a task is blocked, or return None when it is not blocked.
+def block_of(store: ForemanStore | None, task: Task) -> Block | None:
+    """A blocked task's block record (``domain/blocks.py``), or None when it is not blocked.
 
-    The task's persisted step decides: a step the project's workflow runs with
-    ``_builtin:human_gate`` is a ``gate``, and anything else is the engine's
-    dead-letter state. A persisted step alone is not enough — the engine also
-    persists a resume point when it blocks a task after a failure — so the step
-    has to be looked up in the workflow rather than merely be present.
-
-    A block by a project limit, or for lack of a model, is the engine's wherever
-    the task stands, a human gate step included: the gate never ran, and only
-    Unblock carries on (it resumes at the gate once the limit allows). Told by
-    the block's own run, so it needs the ``store``; without one a task at a gate
-    step is a gate.
+    A task blocked before blocks were recorded (or by an engine of the
+    version before) has none: it is given one here, once, by the rules of
+    that time (``history/legacy_blocks.py``), and the record is written so
+    that it is read from then on. ``task`` carries it after the call.
     """
 
     if task.status != "blocked":
         return None
-    if (task.blocked_reason or "") == QUESTION_BLOCKED_REASON:
-        return "question"
-    step = task.workflow_current_step
-    if step and gates.step_ids is not None and step in gates.step_ids:
-        if step not in gates.gate_step_ids:
-            return "engine"
-        if store is not None and limit_block(store, task):
-            return "engine"
-        return "gate"
-    # No usable step: the gate builtin's own reason is the only signal left.
-    return "gate" if (task.blocked_reason or "") == HUMAN_GATE_BLOCKED_REASON else "engine"
+    if task.block is not None:
+        return task.block
+    if store is None:
+        return None
+    from ..history.legacy_blocks import classify_unrecorded_block
+
+    block = classify_unrecorded_block(store, task)
+    if not store.record_task_block(task.id, block):
+        # Written meanwhile: the stored record stands.
+        fresh = store.get_task(task.id)
+        if fresh is not None and fresh.status == "blocked" and fresh.block is not None:
+            block = fresh.block
+    task.block = block
+    return block
 
 
-def blocked_kind_counts(
-    tasks: Iterable[Task], gates: WorkflowGateSteps, store: ForemanStore | None = None
-) -> dict[str, int]:
+def blocked_kind(task: Task, store: ForemanStore | None) -> str | None:
+    """``gate``, ``question`` or ``engine`` for a blocked task, or None when it is not blocked.
+
+    A mapping of the task's block record: a gate and a question are shown as
+    themselves, every other kind as the engine's (``BLOCKED_KINDS``).
+    """
+
+    block = block_of(store, task)
+    if block is None:
+        return None if task.status != "blocked" else "engine"
+    return block.shown_kind
+
+
+def blocked_kind_counts(tasks: Iterable[Task], store: ForemanStore | None) -> dict[str, int]:
     """Count blocked tasks by kind. Keys are always present, even at zero."""
 
     counts = {kind: 0 for kind in BLOCKED_KINDS}
     for task in tasks:
-        kind = blocked_kind(task, gates, store)
+        kind = blocked_kind(task, store)
         if kind is not None:
             counts[kind] += 1
     return counts
 
 
-def capped_step_block(store: ForemanStore, project: Project | None, task: Task) -> str | None:
-    """The step whose own cap (``max_visits``) blocks a task, or None.
+def engine_block(
+    workflow: WorkflowDefinition | None,
+    kind: str,
+    *,
+    step: str | None,
+    parked_at: str | None,
+    route: Mapping[str, object] | None = None,
+    write_scope: Mapping[str, object] | None = None,
+) -> Block:
+    """The record of a block the engine makes, the task left at ``parked_at``.
 
-    Told by the block itself, not by the counts: the task's latest
-    ``workflow.step_cap`` event names this step and the reason the task is
-    blocked with. A cost or time limit, a step out of models or a person's
-    block can also leave a task at a capped step with its count at the cap,
-    and those are not a cap's (sprint 69 review).
+    A block that leaves the task at one of the workflow's human gates (a
+    merge whose branch moved, a gate's own cap, a route after a decision
+    that could not be read, an engine error at the gate) is that gate's: a
+    person decides it there, as they always have. A project limit or no
+    model left is the engine's wherever the task stands: the gate never
+    ran, and Unblock carries on at it.
     """
 
-    step_id = task.workflow_current_step
-    if task.status != "blocked" or not step_id or project is None or not project.workflow_id:
-        return None
-    try:
-        workflow = project_definitions(store, project.id).workflows.get(project.workflow_id)
-    except Exception:  # noqa: BLE001 - a broken definition must not break unblocking
-        return None
-    step = workflow.get_step(step_id) if workflow is not None else None
-    if step is None or step.max_visits is None:
-        return None
-    caps = [
-        event
-        for event in store.list_events(task_id=task.id)
-        if event.event_type == "workflow.step_cap"
-    ]
-    if not caps:
-        return None
-    latest = caps[-1].payload
-    # What the block's own checks found (a cut-off step's range, a git error
-    # at an unblock) is added to the cap's reason, never in front of it.
-    reason = str(latest.get("reason") or "")
-    if latest.get("step") != step_id or not reason or not (task.blocked_reason or "").startswith(reason):
-        return None
-    return step_id
+    if (
+        parked_at
+        and workflow is not None
+        and kind not in ("project_limit", "models_exhausted")
+        and (gate := workflow.get_step(parked_at)) is not None
+        and gate.role == HUMAN_GATE_ROLE
+    ):
+        return Block(kind="gate", step=parked_at, resume_at=parked_at)
+    resume_at = parked_at if kind in RESUMING_KINDS else None
+    return Block(
+        kind=kind,
+        step=step,
+        resume_at=resume_at,
+        route=route,
+        write_scope=write_scope_of(write_scope) if write_scope is not None else None,
+    )
 
 
 def step_cap(store: ForemanStore, project: Project | None, step_id: str) -> int | None:
@@ -214,59 +221,6 @@ def step_cap(store: ForemanStore, project: Project | None, step_id: str) -> int 
 ROUTE_UNREADABLE_EVENT = "workflow.route_unreadable"
 
 
-def unreadable_route_block(store: ForemanStore, task: Task) -> Mapping[str, object] | None:
-    """What a block for a route that could not be chosen recorded, or None.
-
-    Told by the block itself, as for a cap: the latest ``route_unreadable``
-    event names the step the task is parked at and the reason it is blocked
-    with. The step finished; unblocking chooses its route again instead of
-    running the step once more.
-    """
-
-    if task.status != "blocked" or not task.workflow_current_step:
-        return None
-    events = [e for e in store.list_events(task_id=task.id) if e.event_type == ROUTE_UNREADABLE_EVENT]
-    if not events:
-        return None
-    latest = events[-1].payload
-    # An unblock that found the route still unreadable adds to the reason.
-    reason = str(latest.get("reason") or "")
-    if latest.get("step") != task.workflow_current_step or not reason or not (task.blocked_reason or "").startswith(reason):
-        return None
-    return latest
-
-
-#: The events a project limit, or a step with no model left, blocks a task with.
-LIMIT_BLOCK_EVENTS = (
-    "workflow.loop_limit",
-    "gate.cost_exceeded",
-    "gate.time_exceeded",
-    "workflow.models_exhausted",
-)
-
-
-def limit_block(store: ForemanStore, task: Task) -> bool:
-    """Whether the task is blocked by a project limit or for lack of a model.
-
-    Told by the block itself: the latest run is the system run that recorded
-    the block, and it holds one of the limit events. Such a block keeps the
-    step the task was about to run and the text it carried (the engine's
-    ``_block_at_step``), so unblocking carries on from there, not from the
-    start.
-    """
-
-    if task.status != "blocked" or not task.workflow_current_step:
-        return False
-    latest = store.get_latest_run(task.id)
-    if latest is None:
-        return False
-    return any(
-        event.run_id == latest.id
-        for kind in LIMIT_BLOCK_EVENTS
-        if (event := store.latest_task_event(task.id, kind)) is not None
-    )
-
-
 #: The event a task's block carries when the time limit stopped a step that
 #: changed nothing on the branch (a review).
 STEP_TIMED_OUT_EVENT = "workflow.step_timed_out"
@@ -275,28 +229,3 @@ STEP_TIMED_OUT_EVENT = "workflow.step_timed_out"
 #: not its work: its worker was lost and the retries ran out, or the tests
 #: could not be run at all. The steps before it stand.
 STEP_LOST_EVENT = "workflow.step_lost"
-
-
-def timed_out_step_block(store: ForemanStore, task: Task) -> str | None:
-    """The step the time limit stopped and that Unblock runs again, or None.
-
-    Told by the block itself, as for a cap: the latest ``step_timed_out``
-    event names the step the task is parked at and the reason it is blocked
-    with. The step changed nothing on the branch, so unblocking resumes at it
-    and repeats no earlier step.
-
-    A step lost to the infrastructure (``step_lost``) is parked and resumed
-    the same way: nothing was wrong with the steps before it.
-    """
-
-    if task.status != "blocked" or not task.workflow_current_step:
-        return None
-    kinds = (STEP_TIMED_OUT_EVENT, STEP_LOST_EVENT)
-    events = [e for e in store.list_events(task_id=task.id) if e.event_type in kinds]
-    if not events:
-        return None
-    latest = events[-1].payload
-    reason = str(latest.get("reason") or "")
-    if latest.get("step") != task.workflow_current_step or not reason or not (task.blocked_reason or "").startswith(reason):
-        return None
-    return task.workflow_current_step

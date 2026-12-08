@@ -12,6 +12,7 @@ import json
 import logging
 from collections.abc import Mapping
 
+from ..domain.blocks import Block
 from ..domain.errors import FencedWriteError
 from ..domain.models import TASK_TYPES, Event, Project, Run, Task
 from ..mutations import Mutations, MutationError
@@ -197,6 +198,7 @@ class SignalHandler:
             if message:
                 task.status = "blocked"
                 task.blocked_reason = message
+                task.block = Block(kind="agent_blocker", step=task.workflow_current_step)
                 self.tasks.save(task)
                 self.leases.release(task, project)
                 self.records.emit_attention_needed(

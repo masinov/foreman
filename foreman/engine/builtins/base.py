@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from ...domain.blocks import Block
 from ...domain.models import CompletionEvidence, Project, Task
 from ...repo.context import (
     context_directory,
@@ -182,6 +183,7 @@ class BuiltinExecutorBase:
         task.workflow_carried_output = carried_output
         task.status = "blocked"
         task.blocked_reason = "Awaiting human approval"
+        task.block = Block(kind="gate", step=step_id, resume_at=step_id)
         return BuiltinResult(
             outcome="paused",
             detail=task.blocked_reason,
@@ -228,6 +230,9 @@ class BuiltinExecutorBase:
     ) -> BuiltinResult:
         task.status = "blocked"
         task.blocked_reason = detail
+        # A built-in step refused to go on: the step ends ``blocked``, and the
+        # workflow's routes decide from there (no route: the runner's block).
+        task.block = Block(kind="no_route", step=task.workflow_current_step)
         task.workflow_current_step = None
         task.workflow_carried_output = None
         return BuiltinResult(

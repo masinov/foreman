@@ -13,8 +13,10 @@ from typing import Any
 
 from collections.abc import Iterable
 
+from ..domain.blocks import Block
 from ..domain.holds import PAUSABLE_TASK_STATUSES, WORKSPACE_SCOPE_ID, LevelBlock
 from .base import StoreBase
+from .rows import _json_dumps
 
 
 def _block_from_row(row: Any) -> LevelBlock:
@@ -126,17 +128,20 @@ class HoldStore(StoreBase):
             )
         )
 
-    def request_task_block(self, task_id: str, *, reason: str) -> None:
+    def request_task_block(self, task_id: str, *, reason: str, block: Block | None = None) -> None:
         """Hold a task the engine is on, and block it with ``reason`` once its step ends.
 
         The request is a hold of its own; a user's pause, if any, is left as
-        it is, and stays after the block is applied or withdrawn.
+        it is, and stays after the block is applied or withdrawn. ``block`` is
+        the record it is applied with: a person's block, and what the checks
+        of a cut-off step found.
         """
 
+        record = block or Block(kind="person")
         self._write(
             lambda connection: connection.execute(
-                "UPDATE tasks SET block_requested = %s WHERE id = %s",
-                (reason, task_id),
+                "UPDATE tasks SET block_requested = %s, block_requested_json = %s WHERE id = %s",
+                (reason, _json_dumps(record.as_dict()), task_id),
             )
         )
 
@@ -175,13 +180,16 @@ class HoldStore(StoreBase):
                 """
                 UPDATE tasks
                 SET status = 'blocked', blocked_reason = block_requested,
+                    -- A request an engine of the version before made has no
+                    -- record: it is a person's block all the same.
+                    block_json = COALESCE(block_requested_json, %s),
                     block_requested = NULL,
                     -- Unblock starts the workflow over; a step left here could
                     -- read as a gate waiting for a decision.
                     workflow_current_step = NULL, workflow_carried_output = NULL
                 WHERE id = %s
                 """,
-                (task_id,),
+                (_json_dumps(Block(kind="person").as_dict()), task_id),
             )
             return str(row["block_requested"])
 

@@ -46,7 +46,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from ...definitions.gate_steps import blocked_kind, workflow_gate_steps
+from ...definitions.gate_steps import blocked_kind
 from ...definitions.workflows import WorkflowDefinition
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.holds import task_hold
@@ -176,11 +176,10 @@ class PlacesPass(OrchestratorBase):
         sprint = self.store.get_active_sprint(project.id)
         if sprint is None:
             return []
-        gates = workflow_gate_steps(workflow)
         return [
             task
             for task in self.store.list_tasks(sprint_id=sprint.id, status="blocked")
-            if blocked_kind(task, gates, self.store) in ("gate", "question")
+            if blocked_kind(task, self.store) in ("gate", "question")
             and task_hold(task) is None
         ]
 

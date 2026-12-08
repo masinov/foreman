@@ -9,6 +9,7 @@ from ...domain.models import Project, Run, Task
 from ...domain.outcomes import DENY, ERROR, FAILURE, KILLED, STEER
 from ...domain.settings import ProjectSettings
 from ...definitions.gate_steps import STEP_LOST_EVENT, STEP_TIMED_OUT_EVENT
+from ...domain.blocks import Block, resuming
 from ..gates import blocked_reason_for_unhandled_outcome
 from ..model_selection import resolve_step_model_selection
 from ..step_failures import (
@@ -358,11 +359,15 @@ class Transitions(WorkflowRunnerBase):
                     outcome=outcome,
                     detail=detail,
                 )
+                # No route for this end: the workflow starts over on Unblock,
+                # unless one of the two below keeps the step.
+                task.block = Block(kind="no_route", step=step)
                 if self._stopped_by_time_limit_without_changes(run, workflow.get_step(step)):
                     # A review the time limit stopped changed nothing on the
                     # branch: the task stays at the step, and Unblock runs it
                     # again instead of starting the workflow over (FOR-134).
                     # No automatic rerun: the person sees the block first.
+                    task.block = resuming("step_timed_out", step)
                     self.records.emit_event(
                         run,
                         STEP_TIMED_OUT_EVENT,
@@ -380,6 +385,7 @@ class Transitions(WorkflowRunnerBase):
                     # A built-in step that blocked the task itself (the
                     # merge) cleared its step: the task is put back at it.
                     task.workflow_current_step = step
+                    task.block = resuming("step_lost", step)
                     self.records.emit_event(
                         run,
                         STEP_LOST_EVENT,

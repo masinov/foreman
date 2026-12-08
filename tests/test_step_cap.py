@@ -207,7 +207,13 @@ class CapReviewFixTests(_CapCase):
         self.assertEqual(resumed.step_visit_counts["review"], 1)
 
     def test_another_block_at_a_capped_step_is_not_taken_for_the_cap(self) -> None:
-        from foreman.definitions.gate_steps import capped_step_block
+        from foreman.definitions.gate_steps import block_of
+        from foreman.domain.blocks import Block
+
+        def capped_step_block(store, project, task):
+            # The step a cap blocks the task at, as its block's record says.
+            block = block_of(store, task)
+            return block.step if block is not None and block.kind == "step_cap" else None
 
         store, project, task = self._start(cap=2)
         other = store.get_task(task.id)
@@ -217,7 +223,8 @@ class CapReviewFixTests(_CapCase):
         other.step_visit_counts = {"review": 2}
         store.save_task(other)
         fake = SimpleNamespace(workflows=self.workflow_map)
-        with mock.patch("foreman.definitions.gate_steps.project_definitions", return_value=fake):
+        with mock.patch("foreman.definitions.gate_steps.project_definitions", return_value=fake), \
+                mock.patch("foreman.history.legacy_blocks.project_definitions", return_value=fake):
             self.assertIsNone(capped_step_block(store, project, store.get_task(task.id)))
             # Capped for real, it is the cap's; blocked again for another
             # reason afterwards, it is not.
@@ -225,6 +232,7 @@ class CapReviewFixTests(_CapCase):
             capped = store.get_task(task.id)
             self.assertEqual(capped_step_block(store, project, capped), "review")
             capped.blocked_reason = "Blocked by a person."
+            capped.block = Block(kind="person")
             store.save_task(capped)
             self.assertIsNone(capped_step_block(store, project, store.get_task(task.id)))
 
