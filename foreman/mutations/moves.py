@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..definitions.task_workflow import task_workflow
+from ..domain.actors import person_actor
 from ..domain.errors import ForemanError
 from ..domain.hand_merge import MERGE_ROLE
 from ..domain.merge_checks import (
@@ -81,6 +82,11 @@ class MoveMutations(MutationBase):
         own = self.person is not None and current.responsible_id == self.person.id
         if not own:
             self._require(task.project_id, authority.OWNER, to=to)
+
+    def _person_who_moves(self) -> str:
+        """Who an override names: the signed-in person, else who acts or the surface."""
+
+        return person_actor(self.person.id) if self.person is not None else self._who()
 
     # ── where the last outcome led ───────────────────────────────────────
 
@@ -177,7 +183,7 @@ class MoveMutations(MutationBase):
                 target,
                 made_by=OVERRIDE,
                 outcome="move",
-                actor=self._who(),
+                actor=self._person_who_moves(),
                 reason=clean_reason,
                 subject=subject,
                 led_to=led_to,
@@ -348,7 +354,11 @@ class MoveMutations(MutationBase):
             raise MutationError(f"Project not found: {current.project_id}")
         # The branch of the task in hand, as the waiver command names it.
         branch, commit, base = self._branch_commits(project, task)
-        actor = self._who() if self.person is not None else ((approved_by or "").strip() or self._who())
+        actor = (
+            self._person_who_moves()
+            if self.person is not None
+            else ((approved_by or "").strip() or self._who())
+        )
         move = move_task(
             current,
             current.workflow_current_step,
@@ -384,7 +394,7 @@ class MoveMutations(MutationBase):
         else:
             self._require(move.project_id, authority.OWNER, to="revoke a waiver")
         if not self.store.revoke_override(
-            move, revoked_by=self._who(), revoked_at=self._now().isoformat()
+            move, revoked_by=self._person_who_moves(), revoked_at=self._now().isoformat()
         ):
             raise MutationError(f"Waiver already revoked: {transition_id}")
         return move

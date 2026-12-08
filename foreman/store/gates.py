@@ -146,4 +146,3 @@ class GateStore(StoreBase):
             list(run_ids),
         ).fetchall()
         return {row["run_id"]: _row_to_human_gate_decision(row) for row in rows}
-
