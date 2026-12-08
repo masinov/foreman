@@ -17,6 +17,7 @@ from ..domain.childenv import run_clean
 from ..domain.models import CompletionEvidence, Event, Project, Run, Task
 from ..definitions.roles import RoleDefinition
 from ..store import ForemanStore
+from .step_facts import is_engine_run
 
 
 #: A criterion an approving code review of the branch head covers.
@@ -165,7 +166,10 @@ class EvidenceBuilder:
         events = self.store.list_events(task_id=task.id)
         git = _git_position(project, task)
         changed_files, diff_context_lines, branch_diff_stat = _branch_changes(project, task)
-        tests = _test_facts(events, git.head)
+        # What the tests did is read from the test step's own runs: an
+        # ``engine.test_run`` on an agent's run is not the engine's (FOR-F121).
+        engine_runs = {run.id for run in runs if is_engine_run(run)}
+        tests = _test_facts([event for event in events if event.run_id in engine_runs], git.head)
         review = self._review_facts(runs, events)
 
         failure_reasons: list[str] = []

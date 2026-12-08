@@ -31,6 +31,8 @@ from ..limits import step_time_limit
 from ..model_selection import ModelSelection, resolve_step_model_selection
 from ..results import AgentExecutionResult
 from ..step_given import Handover, step_given_writer
+from ..step_facts import facts_of_changes, facts_of_report, facts_of_review
+from ..limits import resolve_project_settings
 from ...repo.facts import step_changes_payload
 from ...domain.step_reads import STEP_READS_EVENT, reads_before_first_change
 from ..output_contract import (
@@ -249,7 +251,11 @@ class AgentSteps(WorkflowRunnerBase):
             )
         if role.agent.session_persistence and result.session_id:
             session_ids[session_key] = result.session_id
-        return run, self._settled_outcome(role, project, task, run, result), result.detail
+        return (
+            run,
+            self._settled_outcome(role, project, task, run, result, visit=visit_count),
+            result.detail,
+        )
 
     def _prompt_with_answer(
         self,
@@ -557,8 +563,12 @@ class AgentSteps(WorkflowRunnerBase):
             commit_sha=head_after,
             record=result.record,
             verdict_refused=refused,
+            # What a developer's report claims is written with the run that holds it.
+            facts=lambda completed: facts_of_report(
+                task, completed, step=attempt.step, visit=attempt.visit
+            ),
         )
-        self._record_step_changes(run, project, head_before, head_after)
+        self._record_step_changes(run, project, head_before, head_after, task=task, visit=attempt.visit)
         self._record_step_reads(run)
         return result
 
@@ -570,15 +580,29 @@ class AgentSteps(WorkflowRunnerBase):
         self.records.emit_event(run, STEP_READS_EVENT, reads.payload())
 
     def _record_step_changes(
-        self, run: Run, project: Project, head_before: str | None, head_after: str | None
+        self,
+        run: Run,
+        project: Project,
+        head_before: str | None,
+        head_after: str | None,
+        *,
+        task: Task,
+        visit: int | None,
     ) -> None:
-        """When the step moved the branch, record what it changed (ADR-0038)."""
+        """When the step moved the branch, record what it changed (ADR-0038), and its fact with it."""
 
         payload = step_changes_payload(
             project.repo_path, project.default_branch, head_before, head_after
         )
         if payload is not None:
-            self.records.emit_event(run, "engine.step_changes", payload)
+            self.records.emit_event(
+                run,
+                "engine.step_changes",
+                payload,
+                facts=lambda event: facts_of_changes(
+                    task, run, event, step=run.workflow_step or "", visit=visit
+                ),
+            )
 
     def _corrective_retry(
         self,
@@ -688,8 +712,14 @@ class AgentSteps(WorkflowRunnerBase):
         task: Task,
         run: Run,
         result: AgentExecutionResult,
+        *,
+        visit: int | None = None,
     ) -> str:
-        """The step's outcome in the workflow's words; a decision records its commit."""
+        """The step's outcome in the workflow's words; a decision records its commit.
+
+        The review's facts (its verdict, what its record says, the commands
+        the engine saw it run) are written with the decision's record.
+        """
 
         if result.outcome == ASK:
             # A question is no verdict: nothing is recorded as a review.
@@ -709,5 +739,14 @@ class AgentSteps(WorkflowRunnerBase):
                 "outcome": outcome,
                 "head_sha": self.evidence.branch_head(project, task),
             },
+            facts=lambda event: facts_of_review(
+                self.store,
+                task,
+                run,
+                event,
+                step=run.workflow_step or "",
+                visit=visit,
+                test_command=resolve_project_settings(project).test_command,
+            ),
         )
         return outcome

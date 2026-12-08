@@ -1,18 +1,23 @@
-"""The ledger of facts (``domain/facts.py``): written with the task, never deleted.
+"""The ledger of facts (``domain/facts.py``): written with what each records, never deleted.
 
-A task's facts are written in the transaction that writes the task, its
-moves with them (:meth:`FactStore.write_facts`, called by ``store/tasks.py``
-and ``store/holds.py``). There is no delete and no update here, and the table
-refuses both (migration 69): pruning old runs and events, deleting a task or
-a sprint, leave the rows.
+A fact is written in the transaction that writes the record of what it
+records (:meth:`FactStore.write_facts`): a step's facts with the event or the
+run the engine recorded it on (:meth:`FactStore.save_event_with_facts`,
+:meth:`FactStore.save_run_with_facts`), a block's start and end and a
+person's decision with the task (``store/tasks.py``, ``store/holds.py``).
+There is no delete and no update here, and the table refuses both
+(migration 69): pruning old runs and events, deleting a task or a sprint,
+leave the rows.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import Any
 
 from ..domain.facts import Fact, Subject, check_fact
+from ..domain.models import Event, Run
 from .base import StoreBase
 from .rows import _json_dumps
 
@@ -101,10 +106,39 @@ class FactStore(StoreBase):
             )
 
     def record_facts(self, facts: list[Fact]) -> None:
-        """Write ``facts`` in a transaction of their own (a record with no task write of its own)."""
+        """Write ``facts`` in a transaction of their own (a record with no task write of its own).
+
+        Inside an enclosing ``atomic`` block it joins that transaction, as
+        every store write does.
+        """
 
         if facts:
             self._write(lambda connection: self.write_facts(connection, facts))
+
+    def save_event_with_facts(self, event: Event, facts: Sequence[Fact]) -> Event:
+        """Save ``event`` and write ``facts`` in one transaction: the facts it is the record of.
+
+        Joins an enclosing ``atomic`` block; otherwise both commit together
+        or neither does, so a fact is never without its event, nor an event
+        the engine wrote without its fact.
+        """
+
+        def _write(connection: Any) -> None:
+            self.save_event(event)
+            self.write_facts(connection, list(facts))
+
+        self._write_immediate(_write)
+        return event
+
+    def save_run_with_facts(self, run: Run, facts: Sequence[Fact]) -> Run:
+        """Save ``run`` and write ``facts`` in one transaction: the facts its record holds."""
+
+        def _write(connection: Any) -> None:
+            self.save_run(run)
+            self.write_facts(connection, list(facts))
+
+        self._write_immediate(_write)
+        return run
 
     def facts(self, owner_id: str, *, owner_kind: str = "task") -> list[Fact]:
         """An owner's facts, in the order they were written."""

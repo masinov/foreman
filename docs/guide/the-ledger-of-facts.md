@@ -40,16 +40,16 @@ result is `engine_ran`, and can never be written as said by an agent.
 
 | Name | Levels | When it is written | Value | Subject |
 |---|---|---|---|---|
-| `tests.result` | `engine_ran` | When the test step ends (`_builtin:run_tests`), one per test run. | `command`, `exit_code` (null when it timed out or could not run), `timed_out`, `duration_seconds`, `counts` read from the JUnit reports (ADR-0035; null when none could be read), `on` and `worker` for a run on a worker. | The commit tested. |
+| `tests.result` | `engine_ran` | With each test run's `engine.test_run` event, on the test step's own run (`_builtin:run_tests`). | `command`, `exit_code` (null when it timed out or could not run), `timed_out`, `duration_seconds`, `counts` read from the JUnit reports (ADR-0035; null when none could be read), `on` and `worker` for a run on a worker. | The commit tested. |
 | `step.given` | `engine_ran` | **When the step's prompt is handed over** (to the backend on the server, or into the queue for a worker), not when the step ends; one per run of an agent step, a corrective retry's run included. See "What a step was given" below. | `digest` and `size` of the whole prompt; `parts`, in order, each with `name`, `digest`, `size` and, where it came from a record, `records`; `files` written for it to read, each with `path`, `digest` and `size`; `resumes_session`; `fallback` for a step that resumes a session. | The commit the step starts from and the prompt's digest (`artefact`). |
-| `step.changes` | `engine_saw` | When an agent's step that moved the task branch ends (ADR-0038). | `from_sha`, `to_sha`, `from_default_branch`, `files` (at most 200, each with lines added and removed), `files_total`, `added`, `removed`. | The commit it ended on. |
-| `report.claims` | `agent_said` | When an agent's step that returns a developer's report ends. | The claims the engine reads (`engine/report_words.py`): `summary`, each criterion with `verified` and `verification`, and `not_verified`. | The run's commit. |
-| `review.verdict` | `agent_said` | When a decision role's step ends with a decision (`engine.review_recorded`). | `outcome` (the run's, as the guard's evidence reads it), `decision`, `review_kind` (`code`, `security`, or none). | The branch head it decided on. |
+| `step.changes` | `engine_saw` | With the `engine.step_changes` event, when an agent's run moved the task branch (ADR-0038). | `from_sha`, `to_sha`, `from_default_branch`, `files` (at most 200, each with lines added and removed), `files_total`, `added`, `removed`. | The commit it ended on. |
+| `report.claims` | `agent_said` | With the completed run of an agent's step that returns a developer's report. | The claims the engine reads (`engine/report_words.py`): `summary`, each criterion with `verified` and `verification`, and `not_verified`. | The run's commit. |
+| `review.verdict` | `agent_said` | With the `engine.review_recorded` event, when a decision role's run ends with a decision. | `outcome` (the run's, as the guard's evidence reads it), `decision`, `review_kind` (`code`, `security`, or none). | The branch head it decided on. |
 | `review.criteria` | `agent_said` | With the verdict, when its record lists criteria. | Each criterion with the `status` the reviewer gave it (`verified`, `judgement`, ...). | As the verdict. |
 | `review.tests` | `agent_said` | With the verdict, when its record lists tests. | Each test command with the `result` the reviewer gives it (`passed`, `failed`, `could_not_run`) and its `detail`. | As the verdict. |
 | `review.command` | `engine_saw` | With the verdict: one per command its record cites (a criterion's `ran`, or `tests`) that the review check confirms the review ran (`engine/verdict.py`). | `command`, `cited_as` (`ran` or `tests`), `exit_code` and `failed` as the runner recorded them (null when it recorded none; a test's is the run that gives its result, `exit_of_test`), and `ran` when the line run differs. | As the verdict. |
 | `gate.decision` | `person_said` | When a person decides at a human gate (`foreman approve`, `foreman deny`, the dashboard's decision or Send back). A gate a setting answers (`merge_approval=auto`) writes none: its move says `policy`. | `decision`, `note`, `policy`. | The commit decided on. |
-| `merge.landed` | `engine_ran`, `person_said` | When the merge step lands the branch, or names the merge that carried its work (`engine_ran`); when a person records a merge they made outside the engine with `foreman task done --merged` (`person_said`). | `sha`, `target`, `target_before`, `branch`, `branch_head`, `commits` (at most 50) and `commits_total`, `changes`, and `carried_by` for work another merge carried. | The merge commit. |
+| `merge.landed` | `engine_ran`, `person_said` | With the `engine.merge` event, when the merge step lands the branch or names the merge that carried its work (`engine_ran`); when a person records a merge they made outside the engine with `foreman task done --merged` (`person_said`). | `sha`, `target`, `target_before`, `branch`, `branch_head`, `commits` (at most 50) and `commits_total`, `changes`, and `carried_by` for work another merge carried. | The merge commit. |
 | `block.started` | `engine_ran`, `agent_said`, `person_said` | In the write that blocks the task, or that replaces its block with one of another kind: `person_said` for a person's Block (named, also when it waited for the step to end), `agent_said` for an agent's blocker or question (the role), else `engine_ran` (`foreman`). | `kind` (`domain/blocks.py`), `scope`, `resume_at`, `reason`, and `replaced` (the kind before) for a replacement. | None. |
 | `block.ended` | `engine_ran`, `person_said` | In the write that takes the task out of blocked: `person_said` when a person ended it (Unblock, a gate's answer, a question answered, a cancel, a close by hand), named; `engine_ran` when a setting let a gate's wait go (the setting named) or the engine itself did. | `kind` of the block that ended, `status` after it, `how` (the move's outcome: `unblock`, `approve`, `answered`, `released`, ...). | None. |
 
@@ -121,22 +121,48 @@ whole prompt has the same `digest`, which is also the fact's subject.
 
 ## When a fact is written
 
-**When its step ends** (ADR-0038), but `step.given`, which is written when
-the prompt is handed over (above); in the same transaction as the step's
-move where there is one. The runner (`workflow_runner/base.py`) notes the
-runs a step starts with, and when the step has ended reads the runs it made
-(`engine/step_facts.py` `facts_of_step`: the events and records listed
-above). It queues the facts on the task right before the write that ends
-the step: the move it follows, the block it ends in, or the wait for a
-person's answer. No save before that writes them. `record_fact`
-(`domain/facts.py`) queues a fact on a task, and `update_task_engine_state`
-and `save_task` (`store/tasks.py`) write the queued facts with the task and
-its moves, in one transaction. A write refused because the task was
-cancelled drops them, as it drops its moves.
+**With the record of what it records** (since FOR-290), in the same
+transaction, as the step makes it: `step.given` when the prompt is handed
+over (above); `tests.result` with each `engine.test_run` event, and
+`merge.landed` with the `engine.merge` event, of a built-in step's run
+(`workflow_runner/builtin_steps.py` `persist_builtin_event`); `step.changes`
+with the `engine.step_changes` event, and `report.claims` with the agent's
+completed run that holds the report (`workflow_runner/agent_steps.py`
+`_execute_and_record`); the review's facts with the `engine.review_recorded`
+event (`_settled_outcome`). `engine/step_facts.py` builds the facts of one
+record, and `RunRecords.emit_event` and `complete_run` take them (`facts=`)
+and write them through `store.save_event_with_facts` and
+`save_run_with_facts`: the record and its facts commit together or neither
+does.
 
+Before FOR-290 a step's facts were read from its runs once the step had
+ended and queued on the task for the step's closing write. Between the two
+they were only in memory: an engine that stopped after a merge landed, an
+error after the step (a `GitError` in a check before the route), or a
+person's cancel in that window lost them, and nothing rebuilt them
+(FOR-F114, FOR-F119). Now a merge that landed is in the ledger even when the
+engine stops before the task's move, and the task's later writes have
+nothing of the step's to carry. A fact is still about its step and its
+visit, and names its run.
+
+**Who established it comes from who wrote the record** (FOR-F121): a fact
+the engine ran (`tests.result`, `merge.landed`) is built only from an event
+on a run the engine itself made, a built-in step's (`step_facts.is_engine_run`:
+backend `builtin`, role `_builtin:...`), and the merge's evidence reads the
+tests' result from those runs only (`engine/evidence.py`). An agent's run is
+never read for an `engine.*` event, and a worker may not post one: the
+server refuses a batch of a step's events that carries an `engine.*` type
+(`mutations/workers.py` `record_step_events`).
+
+`record_fact` (`domain/facts.py`) queues a fact on a task, and
+`update_task_engine_state` and `save_task` (`store/tasks.py`) write the
+queued facts with the task and its moves, in one transaction. A write
+refused because the task was cancelled drops them, as it drops its moves.
 A person's decision at a gate is queued in `mutations/gates.py` and written
-with the gate's move. A hand merge's fact is written in the transaction that
-records the merge (`mutations/merges.py`).
+with the gate's move. A hand merge's fact is written with the merge's
+`engine.merge` event (`store.save_event_with_facts`), inside the transaction
+that records the merge, its run and the task's close
+(`mutations/merges.py`).
 
 **A block and its end** are written by the store itself, from the task's
 record before and after the write (`domain/facts.py` `block_facts`, read

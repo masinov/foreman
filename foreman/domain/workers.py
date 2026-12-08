@@ -39,6 +39,8 @@ POLL_SECONDS = 50.0
 WORKER_SEEN_EVERY = timedelta(seconds=10)
 #: The most events one batch carries.
 MAX_EVENTS_PER_BATCH = 500
+#: The event types the engine alone writes; a worker's stream may not carry one (FOR-F121).
+ENGINE_EVENT_PREFIX = "engine."
 
 STEP_STATES: tuple[str, ...] = ("queued", "running", "finished", "lost", "cancelled")
 

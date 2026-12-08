@@ -377,6 +377,10 @@ Its limits:
 - **Retries stay on the server.** The worker runs one attempt and reports how
   it failed; the server decides to retry, to wait for a usage limit, or to
   give up, as it does for a harness it starts itself.
+- **A worker posts no engine's events.** A batch of a step's events that
+  carries an `engine.*` type is refused (FOR-F121): those are what the engine
+  itself ran or saw, and a fact the engine ran is read only from a run the
+  engine made (`docs/guide/the-ledger-of-facts.md`).
 - **What a step ran with is not kept.** When the server has read a step's
   events they are its own records, and the step's row keeps only who ran it
   and how it ended.

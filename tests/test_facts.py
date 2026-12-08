@@ -217,7 +217,7 @@ class StepFacts(gates_tests.MergeGateFlowTests):
                 self.assertEqual(fact.instance_id, instance.id)
                 self.assertEqual(fact.visit, 1)
                 self.assertEqual(runs[fact.run_id].workflow_step, fact.step)
-                # Written in the transaction of the step's move: right before it in the ledger.
+                # Written with the record of the run the step's move names.
                 move = next(m for m in moves if m.from_step == fact.step)
                 self.assertEqual(move.run_id, fact.run_id)
 
@@ -472,14 +472,18 @@ def test_task_show_json_and_the_api_list_the_facts_by_step_and_visit(database: s
     assert response.json()["facts"] == expected
 
 
-def test_the_store_writes_facts_only_in_the_task_writes_the_hand_merge_and_the_handover() -> None:
+def test_facts_are_written_only_with_the_records_they_record() -> None:
     writers = {
         path.relative_to(PACKAGE).as_posix()
         for path in PACKAGE.rglob("*.py")
-        if re.search(r"\b(write_facts|record_facts)\(", path.read_text(encoding="utf-8"))
+        if re.search(r"\b(write_facts|record_facts|save_event_with_facts|save_run_with_facts)\(", path.read_text(encoding="utf-8"))
     }
-    # And what a step was given, when its prompt is handed over (FOR-274).
+    # With the task (a block, a gate's decision), with the event or the run
+    # the engine records a step's work on (FOR-F119), with a hand merge's
+    # event (FOR-F113), and what a step was given when its prompt is handed
+    # over (FOR-274).
     assert writers == {
-        "store/facts.py", "store/tasks.py", "store/holds.py", "mutations/merges.py", "engine/step_given.py",
+        "store/facts.py", "store/tasks.py", "store/holds.py", "history/records.py",
+        "mutations/merges.py", "engine/step_given.py",
     }
     assert FactStore.write_facts.__doc__

@@ -17,7 +17,7 @@ from unittest import mock
 import test_workflow_gates as gates_tests
 from foreman.engine.errors import TaskExecutionError
 from foreman.engine.orchestrator import ForemanOrchestrator
-from foreman.engine.workflow_runner import base as runner_base
+from foreman.engine.workflow_runner import WorkflowRunner
 from foreman.mutations import Mutations
 from foreman.repo.git import GitMergeResult
 from foreman.store import ForemanStore
@@ -122,14 +122,14 @@ class BuiltinStatusAndMoveAreOneWrite(_Flow):
     """FOR-F116: an error between a built-in step's result and its move."""
 
     def _fails_after(self, step: str):
-        real = runner_base.facts_of_step
+        real = WorkflowRunner._record_step_completed
 
-        def facts_of_step(*args, **kwargs):
-            if kwargs.get("step") == step:
+        def record_step_completed(runner, run, project, task, step_def, current, *args, **kwargs):
+            if current == step:
                 raise RuntimeError(f"lost after the {step} step's result")
-            return real(*args, **kwargs)
+            return real(runner, run, project, task, step_def, current, *args, **kwargs)
 
-        return mock.patch.object(runner_base, "facts_of_step", side_effect=facts_of_step)
+        return mock.patch.object(WorkflowRunner, "_record_step_completed", record_step_completed)
 
     def _crash_after(self, step: str, *, merge: GitMergeResult | None = None):
         repo, db_path = self._workspace()

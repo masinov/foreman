@@ -49,7 +49,6 @@ from ..errors import (
     TaskCancelledError,
 )
 from ..evidence import EvidenceBuilder
-from ..step_facts import facts_of_step
 from ...domain.given import GivenFile, files_written
 from ..holds import hold_of
 from ..leasing import TaskLeases
@@ -678,9 +677,6 @@ class WorkflowRunnerBase:
                 current_task.clear_step_start()
                 self.tasks.save(current_task)
 
-            # The runs this step makes are the ones not there now: their
-            # records are the step's facts once it ends (ADR-0053 decision 3).
-            runs_before = {run.id for run in self.store.list_runs(task_id=current_task.id)}
             if step_def.role == "_builtin:human_gate":
                 executed = self._run_human_gate_step(
                     project,
@@ -722,25 +718,11 @@ class WorkflowRunnerBase:
             self._record_step_completed(
                 run, project, current_task, step_def, current_step, outcome, settings
             )
-            # What the step established, read from its runs now that it has
-            # ended. Queued on the task right before the write that ends the
-            # step (its move, where there is one), never by a save before it.
-            step_facts = facts_of_step(
-                self.store,
-                current_task,
-                [
-                    made
-                    for made in self.store.list_runs(task_id=current_task.id)
-                    if made.id not in runs_before and made.workflow_step == current_step
-                ],
-                step=current_step,
-                visit=visit_count,
-                test_command=settings.test_command,
-            )
-
-            def step_ended() -> None:
-                current_task.pending_facts.extend(step_facts)
-                step_facts.clear()
+            # What the step established is already in the ledger: each fact was
+            # written with the record of what it records, as the step made it
+            # (``step_facts.py``, ADR-0053 decision 3). Nothing waits in memory
+            # for the step's closing write, so an error or a stop from here on,
+            # or a cancel, loses none (FOR-F114, FOR-F119).
 
             # After every step: the task's own work must not be on the default
             # branch before the merge step puts it there. The default branch
@@ -762,7 +744,6 @@ class WorkflowRunnerBase:
                     f"merge step (first: {leaked_commits[0][:12]}). The task's work must "
                     "reach the default branch only through the workflow's merge."
                 )
-                step_ended()
                 self._block_at_step(
                     current_task,
                     current_step,
@@ -795,7 +776,6 @@ class WorkflowRunnerBase:
                     # Unblocking accepts the commits and files and starts the
                     # workflow over, as for other blocks (the start head is
                     # dropped then, see Mutations.unblock_task).
-                    step_ended()
                     self._block_at_step(
                         current_task,
                         current_step,
@@ -825,7 +805,6 @@ class WorkflowRunnerBase:
                 if problems:
                     # Not applied, so it is not "the plan" for any prompt or page.
                     reason = "The plan was refused, and the task blocked: " + "; ".join(problems)
-                    step_ended()
                     self._block_at_step(
                         current_task,
                         current_step,
@@ -850,7 +829,6 @@ class WorkflowRunnerBase:
                     )
                 except (ValueError, GitError) as exc:
                     reason = f"The plan was refused, and the task blocked: it accepts frozen files, but {exc}"
-                    step_ended()
                     self._block_at_step(
                         current_task,
                         current_step,
@@ -934,7 +912,6 @@ class WorkflowRunnerBase:
                 self.tasks.save(current_task)
 
             if outcome == ASK:
-                step_ended()
                 # The step asked a person: the task waits, and the step runs
                 # again with the answer (ADR-0041 section 4). Only after the
                 # branch-leak check: a step that asked is checked like any other,
@@ -977,7 +954,6 @@ class WorkflowRunnerBase:
                 )
             except GitError as exc:
                 reason = f"The route after step {current_step!r} could not be chosen: {exc}"
-                step_ended()
                 self._block_at_step(
                     current_task,
                     current_step,
@@ -1001,7 +977,6 @@ class WorkflowRunnerBase:
             )
             # A gate that ended without a person was answered by its setting.
             answered_by_policy = step_def.role == "_builtin:human_gate"
-            step_ended()
             current_step, carried_output = self._follow_transition(
                 project,
                 workflow,

@@ -320,14 +320,19 @@ Foreman now has:
   allows; `make_fact` and `FactStore.write_facts` refuse any other.
   `record_fact` queues a fact on the task (`Task.pending_facts`), and
   `TaskStore.update_task_engine_state` and `save_task` write the queued facts
-  with the task and its moves, in one transaction. A step's facts are read
-  from the runs it made, once it has ended (`engine/step_facts.py`
-  `facts_of_step`: `engine.test_run`, `engine.step_changes`,
-  `engine.review_recorded` with the run's verdict record and the commands the
-  review check confirms, `engine.merge`, a developer's report), and queued by
-  `workflow_runner/base.py` right before the write that ends the step. A
+  with the task and its moves, in one transaction. A step's facts are
+  written with the record of what each records, as the step makes it
+  (`engine/step_facts.py` builds them; `RunRecords.emit_event` and
+  `complete_run` take them as `facts=` and the store writes them with the
+  event or the run, `save_event_with_facts`, `save_run_with_facts`):
+  `tests.result` with `engine.test_run` and `merge.landed` with
+  `engine.merge` on a built-in step's own run (`is_engine_run`; never from an
+  agent's run, and a worker may not post an `engine.*` event),
+  `step.changes` with `engine.step_changes`, the review's with
+  `engine.review_recorded`, a developer's report with its run. Nothing waits
+  in memory for the step's closing write (FOR-290). A
   person's gate decision is queued in `mutations/gates.py`; a hand merge's
-  fact is written by `mutations/merges.py`. A block's start and end are
+  fact is written with its `engine.merge` event by `mutations/merges.py`. A block's start and end are
   derived by the store from the row before and after each task write
   (`block_facts`, under the row's lock), with who acted taken from the moves
   of the same write; `HoldStore.apply_requested_block`,

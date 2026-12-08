@@ -1,17 +1,22 @@
-"""The facts a step established, read from its runs when it ends (ADR-0053 decision 3, ADR-0038).
+"""The facts a step established, each written with the record of what it records (ADR-0053 decision 3, ADR-0038).
 
-When a step ends, the engine has recorded what it did on the step's runs:
-the tests' run (``engine.test_run``), what an agent's step changed
-(``engine.step_changes``), a review's decision and the commit it was of
-(``engine.review_recorded``) with its verdict record, a developer's report,
-a merge (``engine.merge``). :func:`facts_of_step` turns those records into
-the facts of the ledger (``domain/facts.py``), each with the level the
-registry gives it, for the engine to queue on the task and write with the
-step's move.
+The engine records what a step did on the step's runs: the tests' run
+(``engine.test_run``) and a merge (``engine.merge``) on a built-in step's
+run, what an agent's step changed (``engine.step_changes``), a review's
+decision and the commit it was of (``engine.review_recorded``) with its
+verdict record, a developer's report. The functions here turn one such
+record into the facts of the ledger (``domain/facts.py``), each with the
+level the registry gives it, and the engine writes them in the transaction
+that writes the record (``RunRecords.emit_event`` and ``complete_run`` with
+``facts``): a fact of something that happened is never only in memory,
+waiting for the step's closing write (FOR-F114, FOR-F119).
 
-Nothing here reads git or a model: only the step's own records, which are
-written before the step's move, so the facts are those records as they
-were when the step ended.
+Who established a fact comes from who wrote the record: a fact the engine
+ran (``tests.result``, ``merge.landed``) is read only from an event on a run
+the engine itself made, a built-in step's (:func:`is_engine_run`), never
+from an agent's run, whatever its events say (FOR-F121).
+
+Nothing here reads git or a model: only the step's own records.
 """
 
 from __future__ import annotations
@@ -21,7 +26,7 @@ from typing import Any
 
 from ..domain.facts import AGENT_SAID, ENGINE_RAN, ENGINE_SAW, Fact, make_fact
 from ..domain.hand_merge import MERGE_EVENT, is_hand_merge_payload
-from ..domain.models import Run, Task
+from ..domain.models import Event, Run, Task
 from .report_words import DEVELOPER_REPORT
 from .verdict import (
     REVIEW_VERDICT,
@@ -36,6 +41,10 @@ from .verdict import (
 TEST_RUN_EVENT = "engine.test_run"
 STEP_CHANGES_EVENT = "engine.step_changes"
 REVIEW_RECORDED_EVENT = "engine.review_recorded"
+#: The backend of a run the engine itself made: a built-in step's.
+ENGINE_BACKEND = "builtin"
+#: The role prefix of a built-in step.
+BUILTIN_PREFIX = "_builtin:"
 
 #: The fields of a merge's event that its fact keeps.
 _MERGE_FIELDS = (
@@ -53,6 +62,12 @@ _MERGE_FIELDS = (
 _CHANGES_FIELDS = ("from_sha", "to_sha", "from_default_branch", "files", "files_total", "added", "removed")
 
 
+def is_engine_run(run: Run) -> bool:
+    """Whether the engine itself made ``run``: a built-in step's run, not an agent's or a person's."""
+
+    return run.agent_backend == ENGINE_BACKEND and (run.role_id or "").startswith(BUILTIN_PREFIX)
+
+
 def _fields(payload: Mapping[str, Any], names: Iterable[str]) -> dict[str, Any]:
     return {name: payload[name] for name in names if name in payload}
 
@@ -66,7 +81,7 @@ def _record_fields(run: Run, kind: str) -> Mapping[str, Any] | None:
 
 
 class _StepFacts:
-    """The facts of one step's visit, collected run by run."""
+    """The facts of one record of a step's visit."""
 
     def __init__(self, task: Task, *, step: str, visit: int | None) -> None:
         self.task = task
@@ -102,54 +117,83 @@ class _StepFacts:
         )
 
 
-def facts_of_step(
+def facts_of_engine_event(task: Task, run: Run, event: Event, *, step: str, visit: int | None) -> list[Fact]:
+    """What an event a built-in step recorded on its own run establishes: the tests' result, a merge.
+
+    None for an event on any other run (an agent's, a person's hand merge),
+    or of another type.
+    """
+
+    if not is_engine_run(run) or event.run_id != run.id:
+        return []
+    found = _StepFacts(task, step=step, visit=visit)
+    payload = event.payload or {}
+    if event.event_type == TEST_RUN_EVENT and str(payload.get("command") or ""):
+        _tests_result(found, run, payload, event.timestamp)
+    elif event.event_type == MERGE_EVENT and not is_hand_merge_payload(payload) and payload.get("sha"):
+        found.add(
+            run,
+            "merge.landed",
+            _fields(payload, _MERGE_FIELDS),
+            level=ENGINE_RAN,
+            subject=str(payload.get("sha")),
+            at=event.timestamp,
+        )
+    return found.facts
+
+
+def facts_of_changes(task: Task, run: Run, event: Event, *, step: str, visit: int | None) -> list[Fact]:
+    """What an agent's step changed, from the ``engine.step_changes`` the engine read from git."""
+
+    if event.event_type != STEP_CHANGES_EVENT:
+        return []
+    payload = event.payload or {}
+    found = _StepFacts(task, step=step, visit=visit)
+    found.add(
+        run,
+        "step.changes",
+        _fields(payload, _CHANGES_FIELDS),
+        level=ENGINE_SAW,
+        subject=str(payload.get("to_sha") or "") or None,
+        at=event.timestamp,
+    )
+    return found.facts
+
+
+def facts_of_report(task: Task, run: Run, *, step: str, visit: int | None) -> list[Fact]:
+    """What a developer's report on the completed ``run`` claims; none for a run without one."""
+
+    report = _record_fields(run, DEVELOPER_REPORT)
+    claims = report_claims(report) if report is not None else None
+    if claims is None:
+        return []
+    found = _StepFacts(task, step=step, visit=visit)
+    found.add(run, "report.claims", claims, level=AGENT_SAID, subject=run.commit_sha)
+    return found.facts
+
+
+def facts_of_review(
     store: Any,
     task: Task,
-    runs: Sequence[Run],
+    run: Run,
+    event: Event,
     *,
     step: str,
     visit: int | None,
     test_command: str = "",
 ) -> list[Fact]:
-    """The facts the step's ``runs`` established, oldest first.
+    """A review's verdict, what its record says, and the commands the engine saw it run.
 
-    ``runs`` are the runs the step made in this visit (an agent's step and
-    its corrective retry, a built-in step's run). ``test_command`` is the
-    project's, which tells a test run among a review's commands.
+    ``event`` is the ``engine.review_recorded`` the engine writes on the
+    completed review's run; ``test_command`` is the project's, which tells a
+    test run among the review's commands.
     """
 
+    if event.event_type != REVIEW_RECORDED_EVENT:
+        return []
     found = _StepFacts(task, step=step, visit=visit)
-    for run in runs:
-        events = store.list_events(run_id=run.id)
-        for event in events:
-            payload = event.payload or {}
-            if event.event_type == TEST_RUN_EVENT and str(payload.get("command") or ""):
-                _tests_result(found, run, payload, event.timestamp)
-            elif event.event_type == STEP_CHANGES_EVENT:
-                found.add(
-                    run,
-                    "step.changes",
-                    _fields(payload, _CHANGES_FIELDS),
-                    level=ENGINE_SAW,
-                    subject=str(payload.get("to_sha") or "") or None,
-                    at=event.timestamp,
-                )
-            elif event.event_type == REVIEW_RECORDED_EVENT:
-                _review(store, found, run, payload, events, test_command=test_command, at=event.timestamp)
-            elif event.event_type == MERGE_EVENT and not is_hand_merge_payload(payload) and payload.get("sha"):
-                found.add(
-                    run,
-                    "merge.landed",
-                    _fields(payload, _MERGE_FIELDS),
-                    level=ENGINE_RAN,
-                    subject=str(payload.get("sha")),
-                    at=event.timestamp,
-                )
-        report = _record_fields(run, DEVELOPER_REPORT)
-        if report is not None:
-            claims = report_claims(report)
-            if claims is not None:
-                found.add(run, "report.claims", claims, level=AGENT_SAID, subject=run.commit_sha)
+    events = store.list_events(run_id=run.id)
+    _review(store, found, run, event.payload or {}, events, test_command=test_command, at=event.timestamp)
     return found.facts
 
 
@@ -322,4 +366,13 @@ def _text(value: Any) -> str | None:
     return text or None
 
 
-__all__ = ["confirmed_commands", "facts_of_step", "report_claims", "review_commands"]
+__all__ = [
+    "confirmed_commands",
+    "facts_of_changes",
+    "facts_of_engine_event",
+    "facts_of_report",
+    "facts_of_review",
+    "is_engine_run",
+    "report_claims",
+    "review_commands",
+]
