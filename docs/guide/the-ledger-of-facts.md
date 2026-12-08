@@ -41,7 +41,8 @@ result is `engine_ran`, and can never be written as said by an agent.
 | Name | Levels | When it is written | Value | Subject |
 |---|---|---|---|---|
 | `tests.result` | `engine_ran` | With each test run's `engine.test_run` event, on the test step's own run (`_builtin:run_tests`). | `command`, `exit_code` (null when it timed out or could not run), `timed_out`, `duration_seconds`, `counts` read from the JUnit reports (ADR-0035; null when none could be read), `on` and `worker` for a run on a worker. | The commit tested. |
-| `step.given` | `engine_ran` | **When the step's prompt is handed over** (to the backend on the server, or into the queue for a worker), not when the step ends; one per run of an agent step, a corrective retry's run included. See "What a step was given" below. | `digest` and `size` of the whole prompt; `parts`, in order, each with `name`, `digest`, `size` and, where it came from a record, `records`; `files` written for it to read, each with `path`, `digest` and `size`; `resumes_session`; `fallback` for a step that resumes a session. | The commit the step starts from and the prompt's digest (`artefact`). |
+| `step.given` | `engine_ran` | **When the step's prompt is handed over** (to the backend on the server, or into the queue for a worker), not when the step ends; one per run of an agent step, a corrective retry's run included. See "What a step was given" below. | `digest` and `size` of the whole prompt; `parts`, in order, each with `name`, `place` (`template`, `field`, `section`, `message`), `digest`, `size` and, where it came from a record, `records`; `files` written for it to read, each with `path`, `digest` and `size`; `resumes_session`; `fallback` for a step that resumes a session. | The commit the step starts from and the prompt's digest (`artefact`). |
+| `step.sent` | `engine_ran` | **When the run's agent ends**, however it ends, and only when an attempt was sent anything but the prompt as it was handed over: the runner's message to go on in the session after a failure of its own, the fallback when the backend refused the session, or a part a worker added. Written by the server from what the run's stream reported (`engine/step_given.py` `SentLog`), never from an event read back. See "What a step was given" below. | `attempts`, in order, each with `attempt` (from 1), `sends` (`prompt`, `fallback`, `resume_message`), `digest` and `size` of the whole text sent, and `added`: each part added after the hand-over, with `name`, `place`, `digest`, `size` and `by` (`worker`). | The commit the step starts from and the first attempt's digest (`artefact`). |
 | `step.changes` | `engine_saw` | With the `engine.step_changes` event, when an agent's run moved the task branch (ADR-0038). | `from_sha`, `to_sha`, `from_default_branch`, `files` (at most 200, each with lines added and removed), `files_total`, `added`, `removed`. | The commit it ended on. |
 | `report.claims` | `agent_said` | With the completed run of an agent's step that returns a developer's report. | The claims the engine reads (`engine/report_words.py`): `summary`, each criterion with `verified` and `verification`, and `not_verified`. | The run's commit. |
 | `review.verdict` | `agent_said` | With the `engine.review_recorded` event, when a decision role's run ends with a decision. | `outcome` (the run's, as the guard's evidence reads it), `decision`, `review_kind` (`code`, `security`, or none). | The branch head it decided on. |
@@ -63,11 +64,85 @@ an agent step's prompt is assembled as named parts
 (`foreman/engine/agent_step.py` `_execute_in`, through
 `foreman/engine/step_given.py`). It is written before the agent starts, in
 a transaction of its own, so a step that is lost (the engine stopped, its
-lease or its worker gone) has it. The run keeps the text, as before
-(`runs.prompt_text`, and the `agent.prompt` event); the fact is kept when
-the run is pruned. The prompt's text is unchanged by this:
-`tests/test_step_given.py` compares it, for fixed inputs, with the text the
-engine rendered before (`tests/data/prompts_before/`).
+lease or its worker gone) has it. The fact is kept when the run is pruned.
+The prompt's text is unchanged by this: `tests/test_step_given.py` compares
+it, for fixed inputs, with the text the engine rendered before
+(`tests/data/prompts_before/`).
+
+**One function makes the text** (since FOR-296). The text an agent is sent
+is made from its parts by `compose` (`foreman/domain/given.py`), and by
+nothing else: `AssembledPrompt.text` is what its parts make, never a string
+given beside them. Each part has a `place`, and the separators are the
+function's, not the part's:
+
+- `template`: the role's template, the first part; its placeholders are
+  filled with the `field` parts of the same names;
+- `field`: a placeholder's value, as the template puts it;
+- `section`: after the text before it, with that text's trailing white
+  space off, a blank line, the part, and a newline (the notes, the
+  documents and the frozen files' changes added after the template);
+- `message`: after the text before it and a blank line, or alone at the
+  start (an answer, a note, a correction, a resumed session's message).
+
+So a part's text is its own words only, and the same words have the same
+digest wherever they are placed (FOR-F140 item 1: `frozen_changes` added
+after a template used to carry the newline that closed it, and its digest
+differed from the same text as a placeholder's). With the recorded parts'
+places and their texts, `rebuild` makes the text again, by the same
+function, and refuses one whose parts it lacks or whose digest is not the
+record's.
+
+**A text the parts do not make is refused, not recorded as a remainder.**
+`AgentStepRunner.execute` checks the texts it is handed against the
+handover's parts (`Handover.accounts_for`); a text changed beside them
+(something appended as a string) is never handed to the backend, no
+`step.given` is written, and the step ends as an error (`preflight`, its
+`agent.error` event marked `unaccounted_text`). A remainder would record a
+digest of words nobody named, and the record would no longer say what the
+agent got; a refusal makes the rule hold, and a test that hands over such a
+text fails at once.
+
+**Who adds what, and where it is recorded.**
+
+| Added by | What | When the server knows it | Recorded in |
+|---|---|---|---|
+| The engine (`engine/prompts.py`, `workflow_runner/agent_steps.py`) | Everything assembled before the run opens: the template, its fields, the sections and messages below. | Before the hand-over. | `step.given`'s `parts`. |
+| The engine (`engine/agent_step.py`) | `postgres_note` (a Codex step that cannot reach the project's Postgres), `database_note` (a sandboxed review whose database copy could not be made): added to the prompt and to the fallback, as parts of their own (`Handover.noted`). | Before the hand-over. | `step.given`'s `parts`, and its `fallback`'s. |
+| The runner (`runner/base.py` `run_with_retry`) | On a failure of its own, the next attempt is sent the message to go on in the session (`RESUME_AFTER_INFRA_ERROR_PROMPT`, the part `resume_after_infra_error`), the fallback when the backend refused the session, or the same text again. The `agent.infra_error` event says which (`next_sends`). | During the run, from the stream. | `step.sent`, an attempt each. |
+| A worker (`worker/checkouts.py`, `worker/program.py`) | `worker_conflict_note`: files its checkout left with conflict markers, after the text it was sent. It reports the part (`agent.given_part`: name, text, place, `by`), placed by the same function. | During the run, from the stream. | `step.sent`'s `added`. |
+
+The server writes `step.sent` from what the stream told it, when the run's
+agent ends (in `_execute_in`, however the agent ends; a lost lease leaves
+it unwritten). It does not read the events back, so pruning them takes
+nothing from the record. A run whose every attempt was sent the prompt as it
+was handed over has no `step.sent`.
+
+**The texts a run keeps, and which digest each is checked against.**
+`runs.prompt_text` is written with `step.given`, in the same transaction,
+after the engine's notes: it is the text the first attempt was sent. When a
+worker added a part to the first attempt, it is replaced, when the agent
+ends, by that text as sent. So `sha256(runs.prompt_text)` is
+`step.sent`'s first attempt's `digest` when there is a `step.sent`, and
+`step.given`'s `digest` otherwise (the two are equal when nothing was added
+to the first attempt). `runs.fallback_text` (migration 71) is the fallback
+as handed over, written with `step.given`: `sha256(runs.fallback_text)` is
+`step.given`'s `fallback.digest`. Pruning old prompts nulls both.
+
+What is not kept as text, and why: the message an attempt is sent to go on
+after a failure is the same constant every time (its text is in the code,
+and its digest is `step.sent`'s for that attempt); a worker's note on an
+attempt after the first is kept only as its part's digest in `step.sent`
+(the note names the same files as the first attempt's in practice, and a
+run's text is kept once). The `agent.prompt` event still carries the text
+the run was opened with, before the engine's notes; it is pruned with the
+run's events, and no digest is checked against it.
+
+**The cost.** A run of a step that resumes a session now keeps a second
+text, its fallback: the whole prompt, about as large as the run's first
+prompt (most are 10 to 40 KB). Only a run that resumes a session with a
+message has one (a person's answer, a corrective retry); every other run
+stores what it stored before, its text now with the notes the engine added.
+`step.sent` is a few hundred bytes, for the few runs that need it.
 
 **The parts, in order.** First the role's template as rendered
 (`template`: the role's own words; a project's copy of the role has its own
@@ -80,25 +155,24 @@ first names it, with the text the prompt carries for it (`task_title`,
 `completion_evidence`, `completion_diff`, `plan`, `task_documents`, the
 role's own `signal_format`, `record_format`, `ask_format`,
 `completion_marker` ...: whatever the template names). A placeholder with
-nothing to give is listed with size 0. Then each section added after the
-template, in the order it is added:
+nothing to give is listed with size 0. Then each section or message added
+after the template, in the order it is added:
 
-| Part | What it is | Records |
-|---|---|---|
-| `frozen_changes`, `task_documents` | Added after a project's own template that does not place them. | The documents, as below. |
-| `guidance` | A person's notes to the step (`## Guidance from a user`). | Each note, `note` and its event's id. |
-| `notes_to_the_developer` | The notes a reviewer is shown as context. | As above. |
-| `earlier_answers` | The questions a person answered on the task, as context. | Each answer's run. |
-| `answer` | The answer to the step's own question. | The answer's run. |
-| `carried_while_waiting` | What the task carried while the step waited, for a session it resumes. | None. |
-| `retry_instruction` | The correction of a corrective retry. | None. |
-| `postgres_note`, `database_note` | The notes the step is told when its backend cannot reach the Postgres the project gives, or its sandbox was given no database. | None. |
+| Part | Place | What it is | Records |
+|---|---|---|---|
+| `frozen_changes`, `task_documents` | `section` | Added after a project's own template that does not place them. | The documents, as below. |
+| `guidance` | `section` | A person's notes to the step (`## Guidance from a user`). | Each note, `note` and its event's id. |
+| `notes_to_the_developer` | `section` | The notes a reviewer is shown as context. | As above. |
+| `earlier_answers` | `message` | The questions a person answered on the task, as context. | Each answer's run. |
+| `answer` | `message` | The answer to the step's own question. | The answer's run. |
+| `carried_while_waiting` | `message` | What the task carried while the step waited, for a session it resumes. | None. |
+| `retry_instruction` | `message` | The correction of a corrective retry (`### Output Correction`). | None. |
+| `postgres_note`, `database_note` | `message` | The notes the step is told when its backend cannot reach the Postgres the project gives, or its sandbox was given no database. | None. |
 
-A part's text is what the prompt carries for it; a section's is without the
-blank lines that separate it. For a session the step resumes, the prompt is
-what is sent as its next message (the answer, a retry's correction), and
-`fallback` describes the whole prompt the step starts with instead if the
-backend refuses the session.
+For a session the step resumes, the prompt is what is sent as its next
+message (the answer, a retry's correction): its parts are messages from the
+start, and `fallback` describes the whole prompt the step starts with
+instead if the backend refuses the session.
 
 **The records a part came from** (`records`, a list of `{"kind", "id"}`):
 `role` for the template (the role's id; the run's `role_digest` is its

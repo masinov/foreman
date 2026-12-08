@@ -28,6 +28,7 @@ from ..domain.gateway import (
 from ..domain.workers import MAX_EVENTS_PER_BATCH, POLL_SECONDS, STEP_RENEW_SECONDS
 from ..runner import AgentEvent, AgentRunConfig, AgentRunner, ClaudeCodeRunner, CodexRunner
 from ..runner import wire
+from ..runner.base import GIVEN_PART_EVENT
 from ..runner.command import COMMAND_BACKEND, CommandRunner
 from ..runner import sandbox
 from ..runner.hold_broker import HoldBroker
@@ -489,6 +490,14 @@ class Worker:
             config = self.with_machine_env(config)
             if checkout is not None:
                 config = checkout.configure(config)
+                for part in getattr(checkout, "added", ()):
+                    # What was added to the text after the server recorded it.
+                    channel.add(
+                        AgentEvent(
+                            GIVEN_PART_EVENT,
+                            {"name": part.name, "text": part.text, "place": part.place, "by": "worker"},
+                        )
+                    )
             unsandboxed = self.without_sandbox(config)
             if unsandboxed is not None:
                 config = unsandboxed

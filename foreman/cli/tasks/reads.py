@@ -151,6 +151,17 @@ def _fact_words(value: Any, name: str | None = None) -> str:
         text += " resumes its session;" if value.get("resumes_session") else ";"
         text += f" {files} file{'s' if files != 1 else ''}; parts: {parts}"
         return text if len(text) <= 240 else text[:237] + "..."
+    if name == "step.sent" and isinstance(value, dict):
+        # What each attempt was sent, and what was added to it after the hand-over.
+        attempts = []
+        for attempt in value.get("attempts") or []:
+            added = ", ".join(f"{part.get('name')} by {part.get('by')}" for part in attempt.get("added") or [])
+            attempts.append(
+                f"{attempt.get('attempt')}: {attempt.get('sends')} {str(attempt.get('digest'))[:12]}"
+                + (f" + {added}" if added else "")
+            )
+        text = "attempts " + "; ".join(attempts)
+        return text if len(text) <= 240 else text[:237] + "..."
     text = json.dumps(value, sort_keys=True, default=str)
     return text if len(text) <= 160 else text[:157] + "..."
 

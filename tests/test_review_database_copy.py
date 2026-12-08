@@ -26,6 +26,7 @@ from unittest import mock
 import pytest
 
 from foreman.domain.models import Event, NotificationDestination, Project, Sprint, Task
+from foreman.engine.step_given import Handover
 from foreman.engine.agent_step import AgentStepRunner
 from foreman.store import ForemanStore
 from foreman.store.addresses import is_database_address
@@ -341,8 +342,9 @@ def test_the_copy_is_removed_when_the_step_ends_also_when_it_fails(
         return_value=SimpleNamespace(sandbox_database_copy=True),
     ), mock.patch.object(runner, "_execute_in", side_effect=execute_in):
         manager.return_value.sandbox = sandbox
-        kwargs = dict(role=mock.Mock(), project=project, task=task, workflow_step="review", prompt="p",
-                      session_id=None, carried_output=None, model=None, event_recorder=None)
+        kwargs = dict(role=mock.Mock(), project=project, task=task, workflow_step="review",
+                      session_id=None, carried_output=None, model=None, event_recorder=None,
+                      handover=Handover.unrecorded("p", None))
         if fails:
             with pytest.raises(RuntimeError):
                 runner._execute_sandboxed(**kwargs)
@@ -734,10 +736,13 @@ def _sandboxed_step(tmp_path: Path, store, *, after_copy):
     ):
         manager.return_value.sandbox = sandbox
         runner._execute_sandboxed(
-            role=mock.Mock(), project=project, task=task, workflow_step="review", prompt="Review it.",
-            session_id=None, carried_output=None, model=None, event_recorder=None, fallback_prompt="Whole prompt.",
+            role=mock.Mock(), project=project, task=task, workflow_step="review",
+            session_id=None, carried_output=None, model=None, event_recorder=None,
+            handover=Handover.unrecorded("Review it.", "Whole prompt."),
         )
     seen["swept"] = swept
+    seen["prompt"] = seen["handover"].prompt_text
+    seen["fallback_prompt"] = seen["handover"].fallback_text
     return seen
 
 

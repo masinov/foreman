@@ -19,6 +19,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
 from .models import Event
+from .given import section_after
 
 GUIDANCE_EVENT = "human.message"
 GUIDANCE_DELIVERED_EVENT = "human.message_delivered"
@@ -85,8 +86,15 @@ def pending_guidance(events: Iterable[Event], *, void_runs: Collection[str] = ()
 def prompt_with_guidance(prompt: str, notes: list[GuidanceNote]) -> str:
     """Append undelivered notes to an agent prompt, where they are read last."""
 
+    section = guidance_section(notes)
+    return section_after(prompt, section) if section else prompt
+
+
+def guidance_section(notes: list[GuidanceNote]) -> str:
+    """The section of a prompt that delivers undelivered notes, or nothing when there are none."""
+
     if not notes:
-        return prompt
+        return ""
     lines = [
         "## Guidance from a user",
         "",
@@ -99,7 +107,7 @@ def prompt_with_guidance(prompt: str, notes: list[GuidanceNote]) -> str:
     for note in notes:
         body = note.text.replace("\n", "\n  ")
         lines.append(f"- ({note.recorded_at}) {body}")
-    return f"{prompt.rstrip()}\n\n" + "\n".join(lines) + "\n"
+    return "\n".join(lines)
 
 
 def prompt_with_guidance_as_context(prompt: str, notes: list[GuidanceNote]) -> str:
@@ -109,8 +117,15 @@ def prompt_with_guidance_as_context(prompt: str, notes: list[GuidanceNote]) -> s
     the review, not instructions to the reviewer.
     """
 
+    section = guidance_context_section(notes)
+    return section_after(prompt, section) if section else prompt
+
+
+def guidance_context_section(notes: list[GuidanceNote]) -> str:
+    """The section of a reviewer's prompt with a task's notes, or nothing when there are none."""
+
     if not notes:
-        return prompt
+        return ""
     lines = [
         "## What a user told the developer",
         "",
@@ -124,4 +139,4 @@ def prompt_with_guidance_as_context(prompt: str, notes: list[GuidanceNote]) -> s
         body = note.text.replace("\n", "\n  ")
         state = "given to the developer" if note.delivered else "not given to the developer yet"
         lines.append(f"- ({note.recorded_at}, {state}) {body}")
-    return f"{prompt.rstrip()}\n\n" + "\n".join(lines) + "\n"
+    return "\n".join(lines)

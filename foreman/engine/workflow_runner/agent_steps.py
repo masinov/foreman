@@ -11,9 +11,9 @@ from ...definitions.workflows import WorkflowStep
 from ...domain.guidance import (
     GUIDANCE_DELIVERED_EVENT,
     guidance_notes,
+    guidance_context_section,
+    guidance_section,
     pending_guidance,
-    prompt_with_guidance,
-    prompt_with_guidance_as_context,
 )
 from ...domain.given import AssembledPrompt, GivenFile, PromptPart, Source
 from ...domain.models import Project, Run, Task
@@ -39,7 +39,7 @@ from ..output_contract import (
     UNREAD_APPROVAL_DETAIL,
     approved_without_reading,
     contract_retry_reason,
-    with_retry_instruction,
+    retry_correction,
 )
 from .base import WorkflowRunnerBase
 
@@ -300,9 +300,10 @@ class AgentSteps(WorkflowRunnerBase):
             others = earlier_answers_section([fields for _, fields in other_runs])
             if others:
                 parts.append(PromptPart("earlier_answers", others, _answer_sources(other_runs)))
-            joined = AssembledPrompt.of(parts, "\n\n".join(part.text for part in parts))
-            return joined.then("guidance", prompt_with_guidance(joined.text, guidance), _note_sources(guidance))
-        return prompt.then("answer", f"{prompt.text}\n\n{message}", answered)
+            return AssembledPrompt.of(parts).section(
+                "guidance", guidance_section(guidance), _note_sources(guidance)
+            )
+        return prompt.message("answer", message, answered)
 
     def _prompt_with_earlier_answers(
         self, prompt: AssembledPrompt, runs: list[Run], step: str
@@ -318,7 +319,7 @@ class AgentSteps(WorkflowRunnerBase):
         section = earlier_answers_section([fields for _, fields in answers])
         if not section:
             return prompt
-        return prompt.then("earlier_answers", f"{prompt.text}\n\n{section}", _answer_sources(answers))
+        return prompt.message("earlier_answers", section, _answer_sources(answers))
 
     def _prompt_with_notes(
         self,
@@ -353,15 +354,13 @@ class AgentSteps(WorkflowRunnerBase):
         if role.completion.output.extract_decision:
             notes = guidance_notes(task_events, void_runs=killed)
             return (
-                prompt.then(
-                    "notes_to_the_developer",
-                    prompt_with_guidance_as_context(prompt.text, notes),
-                    _note_sources(notes),
+                prompt.section(
+                    "notes_to_the_developer", guidance_context_section(notes), _note_sources(notes)
                 ),
                 [],
             )
         guidance = pending_guidance(task_events, void_runs=killed)
-        return prompt.then("guidance", prompt_with_guidance(prompt.text, guidance), _note_sources(guidance)), guidance
+        return prompt.section("guidance", guidance_section(guidance), _note_sources(guidance)), guidance
 
     def _open_agent_run(
         self,
@@ -502,19 +501,18 @@ class AgentSteps(WorkflowRunnerBase):
         # Any sync of the branch with the default branch is done before the
         # step opens, so this is the head the agent starts from.
         head_before = self._branch_commit(project, task)
+        write_given, write_sent = step_given_writer(
+            self.store,
+            task,
+            run,
+            step=attempt.step,
+            visit=attempt.visit,
+            files=files or [],
+            resumes_session=bool(session_id),
+            commit=head_before,
+        )
         handover = Handover(
-            prompt=assembled,
-            fallback=fallback_prompt,
-            write=step_given_writer(
-                self.store,
-                task,
-                run,
-                step=attempt.step,
-                visit=attempt.visit,
-                files=files or [],
-                resumes_session=bool(session_id),
-                commit=head_before,
-            ),
+            prompt=assembled, fallback=fallback_prompt, write=write_given, write_sent=write_sent
         )
         result = self.agent_steps.execute_guarded(
             run=run,
@@ -647,26 +645,17 @@ class AgentSteps(WorkflowRunnerBase):
         # The guard's reason goes into the retry's prompt: the review is done
         # again knowing what was refused, and blocks only if refused again.
         refusal = result.detail if retry_reason == "verdict_agreement" else None
-        retry_prompt = prompt.then(
-            "retry_instruction",
-            with_retry_instruction(
-                prompt.text,
-                role,
-                retry_reason,
-                resumes_session=bool(retry_session_id),
-                refusal=refusal,
-            ),
+        correction = retry_correction(role, retry_reason, refusal=refusal) or ""
+        # A retry that resumes the session sends the correction alone: the
+        # session holds the first prompt and the work done on it.
+        retry_prompt = (
+            AssembledPrompt().message("retry_instruction", correction)
+            if retry_session_id and correction
+            else prompt.message("retry_instruction", correction)
         )
         whole = full_prompt or prompt
         retry_fallback = (
-            whole.then(
-                "retry_instruction",
-                with_retry_instruction(
-                    whole.text, role, retry_reason, resumes_session=False, refusal=refusal
-                ),
-            )
-            if retry_session_id
-            else None
+            whole.message("retry_instruction", correction) if retry_session_id else None
         )
         retry_run = self.records.create_running_run(
             attempt.task,

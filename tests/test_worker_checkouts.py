@@ -28,7 +28,8 @@ from foreman.runner.base import AgentEvent, InfrastructureError
 from foreman.runner.worker_steps import WorkerStepRunner
 from foreman.store import ForemanStore
 from foreman.worker import ServerRefused, Worker, read_worker_state
-from foreman.worker.checkouts import CheckoutError, Checkouts, StepKey
+from foreman.domain.given import MESSAGE, PromptPart, compose
+from foreman.worker.checkouts import CONFLICT_NOTE_PART, CheckoutError, Checkouts, StepKey
 
 from test_workers import BASE, _Runner, _call_through, _config, _enrolled, _project_and_task
 
@@ -871,9 +872,15 @@ def test_a_checkout_alone_carries_a_stopped_steps_uncommitted_work_when_the_bran
     assert "<<<<<<<" in shared and "the step's two" in shared and "the server's two" in shared
     assert _git(work, "diff", "--name-only", "--diff-filter=U") == ""
     assert "uncommitted work of an earlier step" in _git(work, "stash", "list")
-    prompt = second.configure(_config(working_dir=checkout)).prompt
+    given = _config(working_dir=checkout)
+    prompt = second.configure(given).prompt
     note = prompt.split("Note from the worker's machine")[1]
     assert "shared.txt" in note and "other.txt" not in note
+    # The note is a part the worker reports back, placed by the function every
+    # prompt is built by: the text is the prompt and the part, nothing else (FOR-296).
+    [part] = second.added
+    assert (part.name, part.place) == (CONFLICT_NOTE_PART, MESSAGE)
+    assert prompt == compose([PromptPart("prompt", given.prompt), part])
 
 
 def test_a_checkout_alone_carries_work_that_does_not_collide_without_a_word(
@@ -895,6 +902,7 @@ def test_a_checkout_alone_carries_work_that_does_not_collide_without_a_word(
     assert _read(second.path / "shared.txt") == "the step's one\ntwo\nthe server's three\n"
     assert _git(second.path, "stash", "list") == ""
     assert "Note from the worker" not in second.configure(_config(working_dir=checkout)).prompt
+    assert second.added == ()
 
 
 def test_a_checkout_alone_refuses_to_move_over_a_file_git_does_not_track_and_loses_nothing(

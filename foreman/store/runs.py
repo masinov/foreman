@@ -59,8 +59,9 @@ class RunStore(StoreBase):
                     prompt_text, cost_usd, token_count, duration_ms, retry_count,
                     failure_type, started_at, completed_at, created_at,
                     input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
-                    commit_sha, session_cost_usd, record_json, verdict_refused, role_digest
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    commit_sha, session_cost_usd, record_json, verdict_refused, role_digest,
+                    fallback_text
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     task_id = excluded.task_id,
                     project_id = excluded.project_id,
@@ -90,7 +91,8 @@ class RunStore(StoreBase):
                     session_cost_usd = excluded.session_cost_usd,
                     record_json = excluded.record_json,
                     verdict_refused = excluded.verdict_refused,
-                    role_digest = excluded.role_digest
+                    role_digest = excluded.role_digest,
+                    fallback_text = excluded.fallback_text
                 """,
                 (
                     run.id,
@@ -123,6 +125,7 @@ class RunStore(StoreBase):
                     json.dumps(run.record) if run.record is not None else None,
                     bool(run.verdict_refused),
                     run.role_digest,
+                    run.fallback_text,
                 ),
             )
 
@@ -494,7 +497,7 @@ class RunStore(StoreBase):
         project_id: str,
         older_than: str,
     ) -> int:
-        """Null out prompt_text on terminal runs older than one cutoff.
+        """Null out prompt_text and fallback_text on terminal runs older than one cutoff.
 
         The run record, telemetry, and status are preserved; only the stored
         prompt text is removed to reduce storage.  Active-work protection is not
@@ -507,10 +510,10 @@ class RunStore(StoreBase):
             cursor = self._connection.execute(
                 """
                 UPDATE runs
-                SET prompt_text = NULL
+                SET prompt_text = NULL, fallback_text = NULL
                 WHERE project_id = %s
                   AND completed_at < %s
-                  AND prompt_text IS NOT NULL
+                  AND (prompt_text IS NOT NULL OR fallback_text IS NOT NULL)
                   AND status IN ({statuses})
                 """.format(
                     statuses=", ".join("%s" for _ in self._PRUNE_TERMINAL_RUN_STATUSES)

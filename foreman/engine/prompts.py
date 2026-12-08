@@ -10,7 +10,7 @@ from pathlib import Path
 from ..repo.context import ProjectContextProjection, build_project_context
 from ..repo.frozen import frozen_changes_text
 from ..repo.git import GitError, changed_files, recent_commits, status_text
-from ..domain.given import AssembledPrompt, PromptPart, Source
+from ..domain.given import FIELD, TEMPLATE, AssembledPrompt, PromptPart, Source
 from ..domain.models import CompletionEvidence, Project, Run, Task
 from ..domain.rests_on import pointers_text
 from .document_changes import changes_by_document
@@ -415,16 +415,18 @@ class PromptBuilder:
             "plan": (Source("run", found[0].id),) if plan and found else (),
         }
         prompt = AssembledPrompt.of(
-            [PromptPart(name, text, sources.get(name, ())) for name, text in named], rendered
+            PromptPart(name, text, sources.get(name, ()), TEMPLATE if number == 0 else FIELD)
+            for number, (name, text) in enumerate(named)
         )
+        # The parts make the text the template rendered, by the one function
+        # every prompt is built by (``domain/given.compose``).
+        prompt.accounts_for(rendered)
         if frozen_changes and "{frozen_changes}" not in role.prompt_template:
             # A project's own copy of the role gets it too.
-            rendered = f"{rendered.rstrip()}\n\n{frozen_changes}\n"
-            prompt = prompt.then("frozen_changes", rendered)
+            prompt = prompt.section("frozen_changes", frozen_changes)
         if documents and "{task_documents}" not in role.prompt_template:
             # Every role is given them, a project's own template included.
-            rendered = f"{rendered.rstrip()}\n\n{documents}\n"
-            prompt = prompt.then("task_documents", rendered, sources["task_documents"])
+            prompt = prompt.section("task_documents", documents, sources["task_documents"])
         return prompt
 
 

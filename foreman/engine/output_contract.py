@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ..domain.given import message_after
 from ..domain.outcomes import APPROVE, ASK, DONE, ERROR
 from ..domain.text import without_lone_surrogates
 from ..definitions.question import QUESTION_KIND, QUESTION_PROBLEM_PREFIX, question_instructions, read_question
@@ -362,7 +363,23 @@ def with_retry_instruction(
     resumes_session: bool = False,
     refusal: str | None = None,
 ) -> str:
-    """The prompt of one corrective retry.
+    """The prompt of one corrective retry (:func:`retry_correction` after ``prompt``).
+
+    A retry that resumes the agent's session sends the correction alone: the
+    session already holds the first prompt and the work done on it, and
+    sending that prompt again had the agent start the task over. A retry
+    with no session to resume sends the first prompt with the correction
+    after it.
+    """
+
+    correction = retry_correction(role, reason, refusal=refusal)
+    if correction is None:
+        return prompt
+    return correction if resumes_session else message_after(prompt, correction)
+
+
+def retry_correction(role: RoleDefinition, reason: str, *, refusal: str | None = None) -> str | None:
+    """What one corrective retry is told, as a message of its own; None for a reason it has no words for.
 
     ``refusal`` is why a review guard refused the answer (a verdict that
     disagrees with its decision, cites a command it did not run, or approves
@@ -371,12 +388,6 @@ def with_retry_instruction(
     done. Told only "do not do more review work", a reviewer that had not run
     a command it cited returned the same verdict and the task blocked for a
     person (seen on 2026-12-05 and 2026-12-06).
-
-    A retry that resumes the agent's session sends the correction alone: the
-    session already holds the first prompt and the work done on it, and
-    sending that prompt again had the agent start the task over. A retry
-    with no session to resume sends the first prompt with the correction
-    after it.
     """
 
     options = "\n".join(decision_option_lines(role.completion.outcomes))
@@ -465,7 +476,5 @@ def with_retry_instruction(
             + options
         )
     else:
-        return prompt
-    if resumes_session:
-        return f"### Output Correction\n{correction}"
-    return f"{prompt}\n\n### Output Correction\n{correction}"
+        return None
+    return f"### Output Correction\n{correction}"
