@@ -34,11 +34,12 @@ def _dirty_json(snapshot: dict[str, str] | None) -> str | None:
     return None if snapshot is None else _json_dumps(snapshot)
 
 
-def _written(task: Task, moves: list[Any], facts: list[Any] = ()) -> None:
-    """Take the moves and facts a write carried (or dropped) off the task's queues."""
+def _written(task: Task, moves: list[Any], facts: list[Any] = (), events: list[Any] = ()) -> None:
+    """Take the moves, facts and events a write carried (or dropped) off the task's queues."""
 
     task.pending_moves[:] = [move for move in task.pending_moves if move not in moves]
     task.pending_facts[:] = [fact for fact in task.pending_facts if fact not in facts]
+    task.pending_events[:] = [event for event in task.pending_events if event not in events]
     task.read_from_store = True
 
 
@@ -137,6 +138,7 @@ class TaskStore(StoreBase):
 
         moves = list(task.pending_moves)
         facts = list(task.pending_facts)
+        events = list(task.pending_events)
         assignments = [
             "status = %s",
             "blocked_reason = %s",
@@ -207,15 +209,18 @@ class TaskStore(StoreBase):
                 written_frozen.append(frozen)
                 TransitionStore.write_moves(connection, moves)
                 FactStore.write_facts(connection, _with_block_facts(connection, task, stored, moves, facts))
+                for event in events:
+                    self.save_event(event)
             return cursor.rowcount
 
         if self._write_immediate(_write) > 0:
             task.frozen = task.frozen_read = written_frozen[0]
-            _written(task, moves, facts)
+            _written(task, moves, facts, events)
             return True
         # Not written (cancelled, or no such task): the moves were not made,
-        # and the facts of a step whose task was cancelled are not kept.
-        _written(task, moves, facts)
+        # the facts of a step whose task was cancelled are not kept, and what
+        # would have announced the write is not said.
+        _written(task, moves, facts, events)
         return False if self.get_task(task.id) is not None else None
 
     def release_gate_wait(
@@ -306,6 +311,7 @@ class TaskStore(StoreBase):
         is_new = not task.task_key and self.get_task(task.id) is None
         moves = list(task.pending_moves)
         facts = list(task.pending_facts)
+        events = list(task.pending_events)
         # The step a stored task is at changes only with its moves.
         step_update = (
             "workflow_current_step = excluded.workflow_current_step,\n                    "
@@ -428,10 +434,12 @@ class TaskStore(StoreBase):
             )
             TransitionStore.write_moves(connection, moves)
             FactStore.write_facts(connection, _with_block_facts(connection, task, stored, moves, facts))
+            for event in events:
+                self.save_event(event)
             return task_key
 
         task.task_key = self._write_immediate(_write_task)
-        _written(task, moves, facts)
+        _written(task, moves, facts, events)
         return task
 
     def _ensure_project_key_prefix(self, project_id: str) -> str:

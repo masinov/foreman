@@ -71,6 +71,56 @@ the task still at the step, and recovery runs the step again. Saved first,
 it left a finished task with no closing move, which nothing wrote later.
 `tests/test_moves_ledger_whole.py` fails a step between the two and checks.
 
+## An interrupted built-in step is finished from its record
+
+A built-in step may change something outside the database (the merge lands a
+commit on the default branch; `done` removes the task's worktree), and that
+change cannot be in the transaction of the task's closing write. An engine
+that stops, a lease that lapses, an error or a cancel can come between the
+two. Since FOR-297, two rules hold for every built-in step:
+
+1. **What a step has done is recognised, and not done again.** It is read
+   from the step's record, or from git when the record was never written.
+   For the merge step this is one function, `merge_already_landed`
+   (`foreman/engine/builtins/merge.py`), asked first where the step decides
+   its result, however the task came to be at the step again: the merge
+   commit on the default branch's first-parent line whose second parent is
+   the head the task branch is at now (`merge_of`, `foreman/repo/git.py`),
+   either in the task's merges (its `engine.merge` was written) or, when it
+   was not, the commit the merge step made for this task (its subject names
+   the task's key). The step then takes its success route with that merge as
+   its result: on record, nothing is written again; not on record, its
+   `engine.merge` (with `recovered: true`) and its `merge.landed` are
+   written now, the person's checkout is brought along and the push made as
+   for a merge that just landed. One merge commit, one `engine.merge`, one
+   `merge.landed`, one move out of `merge`, whose subject is the branch head
+   the merge holds. The match is by the branch head, never by the task
+   alone: a branch brought up to date or given commits since has another
+   head and is merged, or tested again, as any branch is. Every
+   `engine.merge` the step writes names that head (`branch_head`).
+2. **What a step announces or removes follows its closing write.** An
+   announcement is written in the transaction of the task's status and move:
+   a step's `closing_events` (the `done` step's `task.completed`) are queued
+   on the task (`Task.pending_events`) and the store writes them with it, or
+   drops them when the write is not made (the task was cancelled); they are
+   logged and offered to the notifier only once committed. A gate's
+   `workflow.paused` is written the same way, with the task's wait at the
+   gate. A removal runs only after the closing write succeeded (the `done`
+   step's `after_close`: the worktree and the frozen refs). A removal that
+   then fails is recorded (`engine.worktree_remove_failed`), the path stays
+   on the task, and the tree is reclaimed as any finished task's is: first
+   when a new tree needs room under `max_live_worktrees`
+   (`enforce_worktree_limit`), or by `foreman worktree prune`.
+
+So a task cancelled while its `done` step works is not announced as completed
+and keeps its worktree, and a `done` step run again after an error announces
+once. The other built-in steps change nothing outside the database that a
+second run would repeat harmfully: the test step runs the tests again on the
+same commit and records a second result (the latest is read); a gate answered
+by its setting records a second approval of the same commit; a routing step
+does nothing. `tests/test_interrupted_builtin_steps.py` stops each step at
+these moments and checks.
+
 ## Kept for good
 
 Nothing deletes a transition or changes one: the table refuses both

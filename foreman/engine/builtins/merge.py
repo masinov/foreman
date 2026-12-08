@@ -15,10 +15,12 @@ the merge, that no other task holds the merge.
 
 from __future__ import annotations
 
-from ...domain.blocks import Block
-
+from dataclasses import dataclass
 from pathlib import Path
+
 from typing import Callable
+
+from ...domain.blocks import Block
 
 from ...domain.errors import FencedWriteError
 from ...domain.hand_merge import DEFAULT_MERGE_STEP, MERGE_ROLE
@@ -30,12 +32,14 @@ from ...repo.git import (
     CheckoutFollow,
     GitError,
     GitMergeResult,
+    MergeOf,
     carried_by_merge,
     commits_behind,
     follow_branch_in_checkout,
     head_sha,
     is_worktree_clean,
     merge_branch,
+    merge_of,
     merge_preflight,
     push_branch,
     read_file_at,
@@ -135,12 +139,127 @@ def _merge_message(project: Project, task: Task, *, commit: str | None = None) -
     the first line only.
     """
 
-    key = task.task_key or (task.branch_name or "").replace("/", "-")
+    key = _merge_key(task)
     subject = f"Merge {key}: {task.title}".strip() if key else f"Merge {task.title}".strip()
     ref = commit or task.branch_name or ""
     change = read_file_at(project.repo_path, ref, f"changes/{key}.md") if key and ref else None
     body = (change or "").strip()
     return f"{subject}\n\n{body}" if body else subject
+
+
+def _merge_key(task: Task) -> str:
+    """What the merge commit's subject names the task by: its key, else its branch's name."""
+
+    return task.task_key or (task.branch_name or "").replace("/", "-")
+
+
+def _is_our_merge_of(task: Task, subject: str) -> bool:
+    """Whether a merge commit's subject is the one the merge step writes for ``task``.
+
+    Read by the task's key alone (``Merge <key>: ...``): its title may have
+    been edited since.
+    """
+
+    key = _merge_key(task)
+    if key:
+        return subject.startswith(f"Merge {key}: ") or subject == f"Merge {key}:"
+    return subject == f"Merge {task.title}".strip()
+
+
+@dataclass(frozen=True, slots=True)
+class LandedMerge:
+    """A merge of the task branch's head that is already on the default branch."""
+
+    merge: MergeOf
+    #: The branch head it merged: the head the branch is at now.
+    branch_head: str
+    #: Whether it is on record (in the task's merges, from its ``engine.merge``).
+    recorded: bool
+
+
+def merge_already_landed(
+    store: ForemanStore | None, project: Project, task: Task
+) -> LandedMerge | None:
+    """The merge of this task's branch head already on the default branch, or None.
+
+    The one way the merge step knows it has nothing left to land (FOR-F134,
+    FOR-F142): the merge commit on the default branch's first-parent line
+    whose second parent is the head the branch is at now (``merge_of``), that
+    is either on record as one of the task's merges (its ``engine.merge``) or,
+    when the record was never written, the commit the merge step made for
+    this task (its subject names the task's key). It is matched by the branch
+    head, never by the task alone: a branch brought up to date or given new
+    commits since has another head, and is merged as any branch is.
+    """
+
+    if not task.branch_name:
+        return None
+    head = _read_head(project.repo_path, f"refs/heads/{task.branch_name}")
+    if not head:
+        return None
+    found = merge_of(project.repo_path, head, project.default_branch)
+    if found is None:
+        return None
+    if _is_recorded_merge(store, project, task, found.merge_sha):
+        return LandedMerge(merge=found, branch_head=head, recorded=True)
+    if _is_our_merge_of(task, found.subject):
+        return LandedMerge(merge=found, branch_head=head, recorded=False)
+    return None
+
+
+def _finished(project: Project, task: Task, landed: LandedMerge) -> BuiltinResult:
+    """The merge step's result when its merge already landed: that merge, recorded once.
+
+    On record, nothing is written again: its ``engine.merge`` and its
+    ``merge.landed`` are there, and the step's move names the branch head it
+    merged (the head the branch is at). Not on record (the engine stopped
+    between git landing it and the event), what the landing would have
+    recorded is recorded now, as :func:`_landed` does for a merge it made:
+    the person's checkout is brought along and the default branch pushed
+    where the project asks; nothing is merged.
+    """
+
+    short = landed.merge.merge_sha[:7]
+    if landed.recorded:
+        return BuiltinResult(
+            outcome="success",
+            detail=(
+                f"Branch {task.branch_name!r} at {landed.branch_head[:7]} is already merged "
+                f"into {project.default_branch!r} as {short}, on record."
+            ),
+        )
+    try:
+        integration_path = WorktreeManager(project).ensure_integration()
+    except WorktreeError:
+        # Only a push reads it; the repository's refs are the same.
+        integration_path = Path(project.repo_path)
+    result = _landed(
+        project,
+        task,
+        integration_path,
+        GitMergeResult(
+            success=True,
+            detail=(
+                f"Branch {task.branch_name!r} at {landed.branch_head[:7]} was merged into "
+                f"{project.default_branch!r} as {short} before the engine stopped; "
+                "the merge is recorded now."
+            ),
+            sha=landed.merge.merge_sha,
+        ),
+        target_before=landed.merge.target_before,
+        branch_head=landed.branch_head,
+    )
+    events = tuple(
+        BuiltinEventRecord(
+            event_type=event.event_type,
+            payload={**event.payload, "recovered": True},
+            schema_version=event.schema_version,
+        )
+        if event.event_type == "engine.merge"
+        else event
+        for event in result.events
+    )
+    return BuiltinResult(outcome=result.outcome, detail=result.detail, events=events)
 
 
 def _landed(
@@ -170,6 +289,9 @@ def _landed(
                 "target": project.default_branch,
                 "worktree": str(integration_path),
                 "sha": result.sha,
+                # The branch's commit it merged: what the step's move is about,
+                # and what a merge that already landed is matched by.
+                **({"branch_head": branch_head} if branch_head else {}),
                 **merge_facts(project.repo_path, target_before, branch_head, result.sha),
                 **adr_facts,
             },
@@ -348,6 +470,14 @@ class MergeStep(BuiltinExecutorBase):
         if store is not None:
             store.assert_task_fence(task.id)
         _assert_merge_is_ours(store, project, task)
+
+        # A merge of the branch's head that already landed is this step's
+        # result, however the task came to be here again (the engine stopped
+        # after git landed it, before the event or before the move): it is
+        # recorded where it is not, and nothing is merged again.
+        already = merge_already_landed(store, project, task)
+        if already is not None:
+            return _finished(project, task, already)
 
         # Work the developer left uncommitted in the task's own tree is not on
         # the branch, so merging would silently drop it. Refuse instead.

@@ -315,6 +315,11 @@ class Task:
     #: writes them with the task, in the transaction of its moves, and empties
     #: the list (``domain/facts.py``, ADR-0053 decision 3).
     pending_facts: list[Any] = field(default_factory=list, compare=False, repr=False)
+    #: Events that announce what the task's next write makes so (a task
+    #: done): the store writes them with the task, in the transaction of its
+    #: status and moves, or not at all when that write is not made (the task
+    #: was cancelled), and empties the list.
+    pending_events: list[Any] = field(default_factory=list, compare=False, repr=False)
     #: Whether this object was read from the store. One that was writes its
     #: step only with its moves; one made whole in memory (a new task, or a
     #: record written over whole) writes the step it holds.

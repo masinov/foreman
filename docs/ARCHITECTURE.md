@@ -320,9 +320,11 @@ Foreman now has:
   the subject as `Subject` (a commit, an artefact's digest, a dataset's
   snapshot, a job, or several) and the time). An entry names the levels it
   allows; `make_fact` and `FactStore.write_facts` refuse any other.
-  `record_fact` queues a fact on the task (`Task.pending_facts`), and
+  `record_fact` queues a fact on the task (`Task.pending_facts`), as a
+  built-in step queues what announces its closing write (`task.completed`,
+  a gate's `workflow.paused`) as `Task.pending_events` (FOR-297), and
   `TaskStore.update_task_engine_state` and `save_task` write the queued facts
-  with the task and its moves, in one transaction. A step's facts are
+  and events with the task and its moves, in one transaction. A step's facts are
   written with the record of what each records, as the step makes it
   (`engine/step_facts.py` builds them; `RunRecords.emit_event` and
   `complete_run` take them as `facts=` and the store writes them with the
@@ -937,7 +939,9 @@ where a paused task's work lives.
 
 Lifetime is tied to task state, not to a run: a worktree survives human gates,
 quota pauses, review rounds, and engine restarts, and is removed by
-`_builtin:mark_done`, by cancel and delete, and by `foreman worktree prune`.
+`_builtin:mark_done` (once the task's done status and closing move are
+written, never before: FOR-297), by cancel and delete, and by `foreman
+worktree prune`.
 
 The boundary is enforced at run start: `run_project` calls `preflight()` before
 leasing any task, so a repository whose worktree root is not ignored, or whose

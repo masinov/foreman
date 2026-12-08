@@ -126,26 +126,35 @@ class MarkDoneStep(BuiltinExecutorBase):
     def _done(
         self, project: Project, task: Task, *, ended: BuiltinEventRecord | None = None
     ) -> BuiltinResult:
-        """The task done, its worktree removed; ``ended`` records that it ended without a merge."""
+        """The task done; ``ended`` records that it ended without a merge.
+
+        Nothing outside the task's record changes here. ``task.completed`` is
+        written with the task's status and its move (``closing_events``), and
+        the worktree and the frozen refs go once that write is made
+        (``after_close``): a task cancelled while this step works is not
+        announced and keeps its tree, and a step run again after an error
+        announces once.
+        """
 
         task.status = "done"
         task.blocked_reason = None
         # The step stays: the runner moves the task on from it (``move_task``).
         task.workflow_carried_output = None
         task.completed_at = task.completed_at or utc_now_text()
-        if task.frozen:
-            forget_frozen(project.repo_path, task)
-        # The worktree goes as any finished task's does; the branch is never
-        # deleted, so a task that ended without a merge keeps what it produced.
-        removal_events = self._remove_task_worktree(project, task)
+
+        def after_close() -> tuple[BuiltinEventRecord, ...]:
+            if task.frozen:
+                forget_frozen(project.repo_path, task)
+            # The worktree goes as any finished task's does; the branch is never
+            # deleted, so a task that ended without a merge keeps what it produced.
+            return self._remove_task_worktree(project, task)
+
         return BuiltinResult(
             outcome="success",
             detail="Task marked done." if ended is None else "Task marked done without a merge.",
-            events=(
-                *((ended,) if ended is not None else ()),
-                self._task_completed_event(project, task),
-                *removal_events,
-            ),
+            events=(ended,) if ended is not None else (),
+            closing_events=(self._task_completed_event(project, task),),
+            after_close=after_close,
         )
 
     @staticmethod
@@ -197,7 +206,11 @@ class MarkDoneStep(BuiltinExecutorBase):
         """Delete the finished task's worktree and forget its path.
 
         A done task has nothing left to edit, and leaving its tree behind
-        would accumulate one full checkout per completed task.
+        would accumulate one full checkout per completed task. A removal that
+        fails is recorded (``engine.worktree_remove_failed``) and the path is
+        kept on the task: the tree is then reclaimed as any finished task's
+        is, first when a new tree needs room under ``max_live_worktrees``
+        (``enforce_worktree_limit``), or by ``foreman worktree prune``.
         """
 
         recorded = task.worktree_path

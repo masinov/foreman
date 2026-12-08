@@ -35,7 +35,18 @@ class BuiltinResult:
 
     outcome: str
     detail: str
+    #: What the step did, recorded as it ends, before its move.
     events: tuple[BuiltinEventRecord, ...] = ()
+    #: What announces the task's closing write (``task.completed``): written
+    #: in its transaction, with the task's status and its move, so a task
+    #: cancelled meanwhile, or a step that fails before that write, announces
+    #: nothing; a step run again announces once.
+    closing_events: tuple[BuiltinEventRecord, ...] = ()
+    #: What follows the closing write once it has been made (the worktree of a
+    #: task done removed): never before it, so a step cut off before the write
+    #: has changed nothing outside the database. It returns the events that
+    #: record what it did, and may set the task's fields it changed.
+    after_close: Callable[[], tuple[BuiltinEventRecord, ...]] | None = None
 
 
 def _task_dir(project: Project, task: Task) -> Path:

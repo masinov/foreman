@@ -133,6 +133,10 @@ class WorkflowRunnerBase:
         #: Takes a step's resources before it starts and gives them back
         #: when it ends (ADR-0051 decision 9).
         self.step_resources = StepResources(store, leases=leases, records=records)
+        #: A built-in step's result whose announcement and clean-up wait for
+        #: the task's closing write, by task, with the run it is of
+        #: (``BuiltinSteps._closing_work``).
+        self._closing: dict[str, tuple[str, Any]] = {}
 
     def pause_for_quota(
         self,
@@ -980,6 +984,9 @@ class WorkflowRunnerBase:
             )
             # A gate that ended without a person was answered by its setting.
             answered_by_policy = step_def.role == "_builtin:human_gate"
+            # What a built-in step announces is written with the move out of
+            # it; what it removes goes once that write is made.
+            after_close = self._closing_work(run, current_task)
             current_step, carried_output = self._follow_transition(
                 project,
                 workflow,
@@ -993,6 +1000,7 @@ class WorkflowRunnerBase:
                 made_by=POLICY if answered_by_policy else STEP,
                 actor=f"{step_def.policy}=auto" if answered_by_policy else None,
             )
+            self._after_closing_write(run, current_task, after_close)
 
             # Renew lease after each step (heartbeat during workflow execution).
             if current_step is not None:
