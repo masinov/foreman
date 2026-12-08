@@ -12,6 +12,7 @@ from ..history.blocks import blocked_kind
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.facts import by_step_and_visit
+from ..domain.given import given_by_run
 from ..domain.guidance import guidance_notes
 from ..domain.gate_version import PLAN_APPROVAL, GateVersion
 from ..domain.models import (
@@ -236,6 +237,8 @@ class TaskService(Service):
         runs = self.store.list_runs(task_id=task_id)
         # Who did a run a person did: the gate's decider, the hand merge's merger.
         actors = run_actors(self.store, runs)
+        facts = self.store.facts(task.id)
+        given = given_by_run(facts)
         for run in runs:
             counts = test_counts(reports.get(run.id))
             runs_data.append(
@@ -263,6 +266,9 @@ class TaskService(Service):
                     # The version of its role's definition it ran with (ADR-0053).
                     "role_digest": run.role_digest,
                     "tests": counts.model_dump() if counts is not None else None,
+                    # What it was given: its prompt's parts, each with its
+                    # digest, and the files written for it (ADR-0053 decision 3).
+                    "given": given.get(run.id),
                 }
             )
 
@@ -319,7 +325,7 @@ class TaskService(Service):
             "transitions": [move.as_dict() for move in self.store.transitions(task.id)],
             # Every fact its steps established, by step and visit, each with who
             # established it and what it is about (ADR-0053 decision 3): the ledger.
-            "facts": by_step_and_visit(self.store.facts(task.id)),
+            "facts": by_step_and_visit(facts),
             "step_visit_counts": task.step_visit_counts or {},
             "depends_on_task_ids": task.depends_on_task_ids or [],
             "dependencies": self._dependencies(task),

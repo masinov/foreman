@@ -73,7 +73,7 @@ def test_the_table_has_the_fields_named_and_the_levels_are_a_closed_list(store: 
 
 def test_every_entry_has_a_shape_and_levels_of_the_list() -> None:
     assert set(REGISTRY) == {
-        "tests.result", "step.changes", "review.verdict", "review.criteria", "review.tests",
+        "tests.result", "step.given", "step.changes", "review.verdict", "review.criteria", "review.tests",
         "review.command", "report.claims", "gate.decision", "merge.landed", "block.started",
         "block.ended",
     }
@@ -196,6 +196,8 @@ class StepFacts(gates_tests.MergeGateFlowTests):
             self.assertEqual(
                 levels,
                 {
+                    ("develop", "step.given", ENGINE_RAN),
+                    ("review", "step.given", ENGINE_RAN),
                     ("develop", "step.changes", ENGINE_SAW),
                     ("develop", "report.claims", AGENT_SAID),
                     ("test", "tests.result", ENGINE_RAN),
@@ -470,11 +472,14 @@ def test_task_show_json_and_the_api_list_the_facts_by_step_and_visit(database: s
     assert response.json()["facts"] == expected
 
 
-def test_the_store_writes_facts_only_in_the_task_writes_and_the_hand_merge() -> None:
+def test_the_store_writes_facts_only_in_the_task_writes_the_hand_merge_and_the_handover() -> None:
     writers = {
         path.relative_to(PACKAGE).as_posix()
         for path in PACKAGE.rglob("*.py")
         if re.search(r"\b(write_facts|record_facts)\(", path.read_text(encoding="utf-8"))
     }
-    assert writers == {"store/facts.py", "store/tasks.py", "store/holds.py", "mutations/merges.py"}
+    # And what a step was given, when its prompt is handed over (FOR-274).
+    assert writers == {
+        "store/facts.py", "store/tasks.py", "store/holds.py", "mutations/merges.py", "engine/step_given.py",
+    }
     assert FactStore.write_facts.__doc__

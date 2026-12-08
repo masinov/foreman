@@ -135,14 +135,22 @@ def describe_facts(groups: list[dict[str, Any]]) -> list[str]:
             lines.append(
                 f"    {fact['name']} [{fact['level']} by {fact['actor']}]"
                 + (f" about {about}" if about else "")
-                + f": {_fact_words(fact['value'])}"
+                + f": {_fact_words(fact['value'], fact['name'])}"
             )
     return lines
 
 
-def _fact_words(value: Any) -> str:
+def _fact_words(value: Any, name: str | None = None) -> str:
     """A fact's value on one line, cut to fit."""
 
+    if name == "step.given" and isinstance(value, dict):
+        # What a step was given: its parts by name, the files, the prompt's digest.
+        parts = ", ".join(str(part.get("name")) for part in value.get("parts") or [] if part.get("size"))
+        files = len(value.get("files") or [])
+        text = f"prompt {str(value.get('digest'))[:12]} ({value.get('size')} bytes)"
+        text += " resumes its session;" if value.get("resumes_session") else ";"
+        text += f" {files} file{'s' if files != 1 else ''}; parts: {parts}"
+        return text if len(text) <= 240 else text[:237] + "..."
     text = json.dumps(value, sort_keys=True, default=str)
     return text if len(text) <= 160 else text[:157] + "..."
 

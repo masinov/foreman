@@ -10,10 +10,11 @@ from pathlib import Path
 from ..repo.context import ProjectContextProjection, build_project_context
 from ..repo.frozen import frozen_changes_text
 from ..repo.git import GitError, changed_files, recent_commits, status_text
+from ..domain.given import AssembledPrompt, PromptPart, Source
 from ..domain.models import CompletionEvidence, Project, Run, Task
 from ..domain.rests_on import pointers_text
 from .document_changes import changes_by_document
-from ..definitions.roles import RoleDefinition
+from ..definitions.roles import RoleDefinition, render_prompt_parts
 from ..store import ForemanStore
 from .branch_sync import task_working_dir
 from .evidence import EvidenceBuilder, branch_diff_content
@@ -217,12 +218,19 @@ class PromptBuilder:
         newest on the task); otherwise the step's free text, as before.
         """
 
+        return self._developer_report(task_id, previous_output, None)[0]
+
+    def _developer_report(
+        self, task_id: str, previous_output: str, previous_run: Run | None
+    ) -> tuple[str, Run | None]:
+        """The developer's report (``developer_report``) and the run it is from."""
+
         for run in reversed(self.store.list_runs(task_id=task_id)):
             if run.status == "completed" and run.record:
                 text = record_text(run.record)
                 if text:
-                    return text
-        return previous_output
+                    return text, run
+        return previous_output, previous_run if previous_output else None
 
     def build(
         self,
@@ -236,9 +244,35 @@ class PromptBuilder:
     ) -> str:
         """The prompt of one agent step; ``freezes`` is whether the step sets ``freeze``."""
 
+        return self.assemble(
+            role,
+            project,
+            task,
+            carried_output,
+            context_projection=context_projection,
+            freezes=freezes,
+        ).text
+
+    def assemble(
+        self,
+        role: RoleDefinition,
+        project: Project,
+        task: Task,
+        carried_output: str | None,
+        *,
+        context_projection: ProjectContextProjection | None = None,
+        freezes: bool = False,
+    ) -> AssembledPrompt:
+        """The prompt of one agent step and its named parts, in order (ADR-0053 decision 3).
+
+        ``build`` is its text. A part that comes from a record names it: the
+        role, the documents the task rests on (each at its commit), the run
+        whose words it carries, the plan's run.
+        """
+
         latest_run = self.latest_agent_run(task.id)
         previous_output = latest_run.outcome_detail if latest_run else ""
-        developer_report = self.developer_report(task.id, previous_output)
+        developer_report, report_run = self._developer_report(task.id, previous_output, latest_run)
         if context_projection is None:
             context_projection = build_project_context(
                 self.store,
@@ -333,6 +367,7 @@ class PromptBuilder:
         # planner itself.
         record = role.completion.record
         plan = ""
+        found = None
         if record is None or record.kind != PLAN_KIND:
             found = latest_plan(
                 self.store.list_runs(task_id=task.id), self.store.list_events(task_id=task.id)
@@ -362,11 +397,50 @@ class PromptBuilder:
             # A project's own copy of a role gets it too, before the
             # instructions for finishing, which are what the agent reads last.
             role = replace(role, prompt_template=_with_plan_before_completion(role.prompt_template))
-        rendered = role.render_prompt(context)
+        rendered, named = render_prompt_parts(role, context)
+        # The records each part came from, where it came from one.
+        sources: dict[str, tuple[Source, ...]] = {
+            "template": (Source("role", role.id),),
+            "task_documents": tuple(
+                Source("document", f"{ref.label()}@{ref.commit}" if ref.commit else ref.label())
+                for ref in task.rests_on
+            ),
+            "previous_feedback": _runs_carried(self.store.list_runs(task_id=task.id), carried_output),
+            "developer_report": (Source("run", report_run.id),) if report_run and developer_report else (),
+            "previous_output": (
+                (Source("run", report_run.id),) if report_run and developer_report else ()
+            )
+            if role.completion.output.extract_decision
+            else ((Source("run", latest_run.id),) if latest_run and previous_output else ()),
+            "plan": (Source("run", found[0].id),) if plan and found else (),
+        }
+        prompt = AssembledPrompt.of(
+            [PromptPart(name, text, sources.get(name, ())) for name, text in named], rendered
+        )
         if frozen_changes and "{frozen_changes}" not in role.prompt_template:
             # A project's own copy of the role gets it too.
             rendered = f"{rendered.rstrip()}\n\n{frozen_changes}\n"
+            prompt = prompt.then("frozen_changes", rendered)
         if documents and "{task_documents}" not in role.prompt_template:
             # Every role is given them, a project's own template included.
             rendered = f"{rendered.rstrip()}\n\n{documents}\n"
-        return rendered
+            prompt = prompt.then("task_documents", rendered, sources["task_documents"])
+        return prompt
+
+
+def _runs_carried(runs: list[Run], carried_output: str | None) -> tuple[Source, ...]:
+    """The run whose words the feedback carried to a step holds: the newest whose result is in it.
+
+    The feedback is the result of the step before (``carry_output``), with,
+    for a step run again, why its last attempt ended; the newest run whose
+    words it holds is the one it was carried from.
+    """
+
+    carried = (carried_output or "").strip()
+    if not carried:
+        return ()
+    for run in reversed(runs):
+        detail = (run.outcome_detail or "").strip()
+        if detail and detail in carried:
+            return (Source("run", run.id),)
+    return ()

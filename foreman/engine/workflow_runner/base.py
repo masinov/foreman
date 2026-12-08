@@ -50,6 +50,7 @@ from ..errors import (
 )
 from ..evidence import EvidenceBuilder
 from ..step_facts import facts_of_step
+from ...domain.given import GivenFile, files_written
 from ..holds import hold_of
 from ..leasing import TaskLeases
 from ..limits import resolve_project_settings
@@ -1300,7 +1301,9 @@ class WorkflowRunnerBase:
         project: Project,
         *,
         context_projection: ProjectContextProjection,
-    ) -> None:
+    ) -> list[GivenFile]:
+        """Write the files a step reads under the context directory; each with its digest, as written."""
+
         context_projection.write()
         for path in context_projection.written_paths:
             self.records.emit_event(
@@ -1308,3 +1311,7 @@ class WorkflowRunnerBase:
                 "engine.context_write",
                 {"path": relative_project_path(project, path)},
             )
+        return files_written(
+            context_projection.written_paths,
+            name_of=lambda path: relative_project_path(project, path),
+        )

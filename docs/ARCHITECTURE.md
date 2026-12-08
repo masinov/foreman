@@ -338,6 +338,24 @@ Foreman now has:
   holds the same values. The history payload and `GET /api/v1/tasks/<id>`
   carry `facts`, grouped by step and visit. Guide:
   `docs/guide/the-ledger-of-facts.md`.
+- what a step was given (ADR-0053 decision 3, FOR-274): an agent step's
+  prompt is assembled as named parts (`domain/given.py` `AssembledPrompt`,
+  `PromptPart`, `Source`): `PromptBuilder.assemble` (`engine/prompts.py`;
+  `build` is its text) takes the template's parts from
+  `definitions/roles.py` `render_prompt_parts` (the template as rendered,
+  then each placeholder it fills, in order) and names the records a part
+  came from; `workflow_runner/agent_steps.py` adds the sections it appends
+  (notes, earlier answers, the answer, a retry's correction) with
+  `AssembledPrompt.then`, and `write_runtime_context` returns the files it
+  wrote with their digests. A `Handover` (`engine/step_given.py`) carries
+  the parts to `AgentStepRunner._execute_in` (`engine/agent_step.py`), which
+  adds the notes the runner appends and writes the run's `step.given` fact
+  (`engine_ran`, in a transaction of its own, `FactStore.record_facts`)
+  before the prompt goes to the backend or into a worker's queue. The text
+  handed over is unchanged: `tests/test_step_given.py` compares it with the
+  text rendered before, for fixed inputs (`tests/prompt_scenarios.py`,
+  `tests/data/prompts_before/`). The history payload and
+  `GET /api/v1/tasks/<id>` carry each run's as `given`.
 - a task's own workflow (ADR-0053 decision 1, FOR-269): a task's first step
   pins its workflow in a *workflow instance* (`domain/workflow_instances.py`,
   `store/workflow_instances.py`, table `workflow_instances`: owner kind and
