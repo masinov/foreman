@@ -8,9 +8,11 @@ blocked raises one attention turn.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from typing import Any
 from uuid import uuid4
 
+from ..domain.facts import Fact
 from ..domain.models import Event, Project, Run, Sprint, Task, TokenUsage, utc_now_text
 from ..notifications.delivery import NotificationDispatcher
 from ..notifications.policy import resolve_notification_policy
@@ -196,7 +198,14 @@ class RunRecords:
         session_cost_usd: float | None = None,
         record: dict[str, Any] | None = None,
         verdict_refused: bool = False,
+        facts: Callable[[Run], Sequence[Fact]] | None = None,
     ) -> None:
+        """Complete ``run`` with how it ended.
+
+        ``facts`` gives the facts the completed run's record holds (a
+        developer's report): written in the transaction that saves the run.
+        """
+
         run.status = status
         run.outcome = outcome
         run.outcome_detail = detail
@@ -221,7 +230,10 @@ class RunRecords:
         run.verdict_refused = verdict_refused
         run.duration_ms = duration_ms
         run.completed_at = utc_now_text()
-        self.store.save_run(run)
+        if facts is None:
+            self.store.save_run(run)
+        else:
+            self.store.save_run_with_facts(run, facts(run))
 
     def emit_event(
         self,
@@ -231,11 +243,20 @@ class RunRecords:
         *,
         role_id: str | None = None,
         timestamp: str | None = None,
+        facts: Callable[[Event], Sequence[Fact]] | None = None,
     ) -> Event:
-        """Record one event of a run of a task."""
+        """Record one event of a run of a task.
+
+        ``facts`` gives the facts the event is the record of: written in the
+        transaction that saves it (ADR-0053 decision 3), so neither is kept
+        without the other.
+        """
 
         event = self.run_event(run, event_type, payload, role_id=role_id, timestamp=timestamp)
-        return self._keep(event, step=run.workflow_step)
+        if facts is None:
+            return self._keep(event, step=run.workflow_step)
+        self.store.save_event_with_facts(event, facts(event))
+        return self.announce(event, step=run.workflow_step)
 
     def run_event(
         self,

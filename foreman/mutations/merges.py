@@ -314,15 +314,16 @@ class MergeMutations(MutationBase):
             role_id=self.role,
             timestamp=merge.at,
         )
-        self.store.save_event(event)
         # The person's word that this commit is the task's merge: a fact of
-        # the merge step, theirs (ADR-0053 decision 3), in the same transaction.
+        # the merge step, theirs (ADR-0053 decision 3), written with the merge's
+        # event in one transaction (the caller's, which holds the run too).
         landed = {
             key: event.payload[key]
             for key in ("sha", "target", "target_before", "branch", "branch_head", "commits", "commits_total", "changes")
             if key in event.payload
         }
-        self.store.record_facts(
+        self.store.save_event_with_facts(
+            event,
             [
                 make_fact(
                     project_id=task.project_id,
@@ -336,7 +337,7 @@ class MergeMutations(MutationBase):
                     subject=merge.sha,
                     at=merge.at,
                 )
-            ]
+            ],
         )
         return event
 

@@ -23,6 +23,7 @@ from ..domain.resources import Resource
 from ..domain.workers import (
     ENROL_LIFETIME,
     ENROL_TOKEN_PREFIX,
+    ENGINE_EVENT_PREFIX,
     MAX_EVENTS_PER_BATCH,
     STEP_LEASE_SECONDS,
     STEP_TOKEN_PREFIX,
@@ -409,6 +410,14 @@ def record_step_events(
         ):
             raise MutationError(
                 "An event carries `seq` (a number from 1), `event_type` and a `payload` object."
+            )
+        if event_type.startswith(ENGINE_EVENT_PREFIX):
+            # What the engine records is the engine's: a worker's stream is an
+            # agent's or a command's, and an engine's type on it would read as
+            # something the engine ran or saw (FOR-F121).
+            raise MutationError(
+                f"A worker may not post an event of the engine's type {event_type!r}: "
+                f"`{ENGINE_EVENT_PREFIX}*` types are written by the engine alone."
             )
         event = WorkerStepEvent(seq=seq, event_type=event_type, payload=dict(payload))
         if isinstance(item.get("timestamp"), str) and item["timestamp"]:

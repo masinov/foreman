@@ -23,7 +23,7 @@ from ...mutations.gates import current_gate_version
 from ..branch_sync import task_working_dir
 from ..builtins.base import BuiltinEventRecord
 from ...domain.hand_merge import MERGE_EVENT
-from ..step_facts import TEST_RUN_EVENT
+from ..step_facts import TEST_RUN_EVENT, facts_of_engine_event
 from ..document_changes import note_document_changes
 from ..gates import gate_policy_decision
 from ...history.logs import get_logger
@@ -145,7 +145,9 @@ class BuiltinSteps(WorkflowRunnerBase):
                 # Saved as they happen, so each record carries its own time:
                 # the tests' start is when they started, and their output can
                 # be followed while they run.
-                event_recorder=lambda event_record: self.persist_builtin_event(run, event_record),
+                event_recorder=lambda event_record: self.persist_builtin_event(
+                    run, event_record, task=task, visit=visit_count
+                ),
                 evidence_builder=self.build_completion_evidence,
                 working_dir=task_working_dir(project, task),
                 # A merge lands the commit its gate approved, not the branch's
@@ -200,7 +202,10 @@ class BuiltinSteps(WorkflowRunnerBase):
             # What the step's move and facts are about (ADR-0053 decision 3).
             commit_sha=self._builtin_subject(project, task, run, result.events),
         )
-        self.emit_builtin_events(run, result.events)
+        # A merge's fact is written with its ``engine.merge`` event, so a merge
+        # that landed is in the ledger even if the engine stops before the
+        # step's move (FOR-F119).
+        self.emit_builtin_events(run, result.events, task=task, visit=visit_count)
         if step_def.role == "_builtin:merge" and result.outcome == "success":
             self._note_document_changes(project, task, result.events)
             # The merge is done whatever happens here: a failure is recorded
@@ -400,19 +405,35 @@ class BuiltinSteps(WorkflowRunnerBase):
         self,
         run: Run,
         events: tuple[BuiltinEventRecord, ...],
+        *,
+        task: Task | None = None,
+        visit: int | None = None,
     ) -> None:
         for event_record in events:
-            payload = dict(event_record.payload)
-            payload["schema_version"] = event_record.schema_version
-            self.records.emit_event(run, event_record.event_type, payload)
+            self.persist_builtin_event(run, event_record, task=task, visit=visit)
 
     def persist_builtin_event(
         self,
         run: Run,
         event_record: BuiltinEventRecord,
+        *,
+        task: Task | None = None,
+        visit: int | None = None,
     ) -> None:
-        """Persist one builtin event immediately while the builtin step is active."""
+        """Persist one builtin event, with the fact it records when ``task`` is given.
+
+        The tests' result and a merge are facts the engine ran (ADR-0053
+        decision 3): written in the transaction that saves their event
+        (``step_facts.facts_of_engine_event``), never later.
+        """
 
         payload = dict(event_record.payload)
         payload["schema_version"] = event_record.schema_version
-        self.records.emit_event(run, event_record.event_type, payload)
+        facts = (
+            None
+            if task is None
+            else lambda event: facts_of_engine_event(
+                task, run, event, step=run.workflow_step or "", visit=visit
+            )
+        )
+        self.records.emit_event(run, event_record.event_type, payload, facts=facts)
