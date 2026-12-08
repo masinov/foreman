@@ -387,6 +387,8 @@ foreman task block <task-id> --reason "..."  # only a task that has not started;
 foreman task unblock <task-id> [--reset-visits]
 foreman task done <task-id> --reason "..."   # finished outside the engine; nothing is checked
 foreman task done <task-id> --merged COMMIT --reason "..."  # merged by hand: checked, recorded as the task's merge
+foreman task move <task-id> --to STEP --reason "..." [--pass-over CHECK ...]
+                                      # a person's move to a step of the task's workflow (§14)
 foreman task reopen <task-id>         # done or cancelled → todo, workflow from the start; never a merged task
 foreman task edit <task-id> [--title T] [--type TYPE] [--priority N]
                             [--description TEXT | --description-file PATH|-]
@@ -782,8 +784,9 @@ stops for `pause`, `shutdown` and `stop-task` and refuses `run-task`. See
 ```bash
 foreman approve <task-id> [--note NOTE]
 foreman deny <task-id> [--note NOTE]
-foreman waive-merge <task-id> [...]   # allow a merge despite a weak proof gate
-foreman revoke-waiver <task-id>
+foreman task move <task-id> --to STEP --reason "..." [--pass-over CHECK ...]  # a person's override
+foreman waive-merge <task-id> --project P --type CHECK --reason "..."  # pass over one check, in place
+foreman revoke-waiver <waiver-id>
 ```
 
 ### Worktrees
@@ -1447,8 +1450,10 @@ to. Who made it is one of three:
   `merge_approval=auto` (named as the actor);
 - `override`: a person moved the task by another road: a block, an unblock
   (starting the workflow over or resuming at a step), a close by hand
-  (`foreman task done`), a cancel, a reopen. It names the person and the
-  reason they gave, or the action's name.
+  (`foreman task done`), a cancel, a reopen, a move to a step (`foreman task
+  move`), a merge waiver. It names the person and the reason they gave, or
+  the action's name; a move to a step and a waiver also where the task's last
+  outcome had led and each check passed over (§14).
 
 `foreman task show` lists them under **Moves**, and `foreman task show
 --json` and `GET /api/v1/tasks/<id>` as `transitions`, in order. Pruning old
@@ -2502,8 +2507,9 @@ refuses to merge an implementation task (`feature`/`fix`/`refactor`) when:
 
 A blocked guard emits `engine.completion_guard` and raises an
 `engine.attention_needed` supervision turn tagged `evidence_failed` (when the
-proof gate failed) or `task_blocked`. A human can override criteria-based blocks
-with `foreman waive-merge` (but not test-failure or reviewer-denial blocks).
+proof gate failed) or `task_blocked`. A person can pass over a criteria-based block
+with `foreman waive-merge`, and any of the guard's checks, by its name, with
+`foreman task move --to merge --pass-over CHECK` (§14).
 
 ### Acceptance criteria
 
@@ -2828,29 +2834,81 @@ dashboard says the task waits at its step until the engine is started. See ADR-0
 The dashboard exposes the same via `POST /api/tasks/{id}/approve|deny` and the
 gates endpoints.
 
-**Merge waivers** let a human override a *criteria-based* completion-guard block
-(missing/incomplete criteria, docs-only-on-impl-task, or no code delta), or a
-merge refused for a frozen file a later step changed (`--type frozen_files_touched`;
-for frozen files `foreman task accept-frozen` is the documented way), but never a
-test-failure or reviewer-denial block.
+### Moving a task: a person's override (ADR-0053 decision 2)
 
-A waiver is an owner's (or an administrator's), given signed in: it lets a task
-merge past a check, so it asks for more than approving the merge, which the
-task's responsible member may also do. A member, the task's own responsible
-person included, and a script's token are refused (ADR-0050 section 2).
-
-A waiver covers the task branch's diff against the default branch for that
-specific waiver type. It continues to hold after `foreman task unblock` even if
-the default branch moves and is merged into (or rebased under) the task branch,
-as long as the branch's own diff against the default branch stays the same. Any
-change to the branch's own content (or a conflict resolution that alters its diff
-against the default branch), or revoking or expiring the waiver, requires a new
-waiver:
+A person moves a task where its last outcome did not lead, or past a check
+of the merge that refused:
 
 ```bash
-foreman waive-merge <task-id>
-foreman revoke-waiver <task-id>
+foreman task move <task-id> --to STEP --reason "..." [--pass-over CHECK ...]
 ```
+
+or `POST /api/v1/tasks/<id>/move` with `{"to_step", "reason", "pass_over"}`.
+The task goes to `STEP` of its own workflow (the one it started with),
+queued for the engine, its block cleared and its visit counts and models
+started over, as an unblock starts them. The move is recorded in the task's
+ledger of moves as an `override`: you, your reason, where the task's last
+outcome had led, and each check you passed over (`foreman task show`).
+
+- **Who may**: the task's responsible person, or an owner of the project
+  (or an administrator), signed in. Another member and a script's token are
+  refused.
+- **Refused**: without a reason; while a step of the task runs (stop it
+  first); a task that is done, cancelled or in the backlog; a task waiting
+  for an answer to its question (answer it); a step that is not in the
+  task's workflow (the refusal lists its steps).
+- **To the merge step**, the merge's checks still apply. Each check that
+  refuses the merge now must be named with `--pass-over CHECK` in the same
+  command, or the move is refused with each check's name and reason. A name
+  that is not a check, or a check that does not refuse, is refused, and
+  checks are passed over only on a move to the merge step. Each check passed
+  over is recorded with you and the branch's commit, and the merge step lets
+  the merge past it at that commit (by the rule waivers have, below).
+- **To the step that ends the workflow** (`done` in the shipped workflows):
+  the task is closed by hand, as `foreman task done` closes one, and its
+  work is not merged by Foreman. In a workflow with a merge step, for a task
+  whose merge is not recorded, the move is recorded as passing over the
+  merge.
+
+The merge's checks, by name (`foreman task move --help` lists them), in the
+order the guard reads them:
+
+| Check | The merge is refused when |
+|---|---|
+| `frozen_files_touched` | a file an earlier step froze was changed after the freeze (every kind of task, whatever the completion guard's setting) |
+| `no_code_delta` | the task branch has no file changes (feature, fix and refactor tasks) |
+| `docs_only_impl_task` | only documentation or tests changed, for a feature, fix or refactor task |
+| `missing_acceptance_criteria` | the task has no acceptance criteria, and that is all its proof lacks |
+| `proof` | the proof is not passed on the branch's head: the tests failed or did not run on it, or no code review approved it |
+| `code_review` | the code review's outcome is not an approval |
+| `security_review` | the workflow declares a security review, and its outcome is not an approval |
+
+A branch whose tests and review are only out of date is not refused: the
+merge step sends it to be tested and reviewed again. With the completion
+guard off, only `frozen_files_touched` applies.
+
+**Merge waivers** are the same override for one check, given without moving
+the task: `foreman waive-merge <task-id> --project P --type CHECK --reason
+"..."` passes over `frozen_files_touched`, `no_code_delta`,
+`docs_only_impl_task` or `missing_acceptance_criteria` at the branch's
+current commit (for frozen files `foreman task accept-frozen` is the
+documented way). It is recorded as an `override` move of the task to the step
+it is at, and the task stays where it is: unblock it after. A waiver asks
+what a move asks: the task's responsible person or an owner, signed in.
+(Before ADR-0053 it was an owner's alone; see
+`docs/guide/conflicts-spec-design-code.md`.)
+
+A check passed over, by a waiver or a move, covers the task branch's diff
+against the default branch at the commit it was given at. It continues to
+hold after `foreman task unblock` even if the default branch moves and is
+merged into (or rebased under) the task branch, as long as the branch's own
+diff against the default branch stays the same. Any change to the branch's
+own content (or a conflict resolution that alters its diff against the
+default branch), or revoking it, requires a new one. `foreman revoke-waiver
+<waiver-id>` (the waiver's id is its move's id: `foreman task show --json`)
+revokes what a waiver or a move passed over; the move stays on record. The
+waivers given before this release were copied into the ledger by migration 72
+and still hold. How it is recorded: `docs/guide/the-ledger-of-moves.md`.
 
 ---
 
