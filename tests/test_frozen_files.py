@@ -534,7 +534,13 @@ class MergeRefusalTests(_Engine):
         Mutations(self.store, via="cli", actor="mario").waive_merge(
             task, waiver_type="frozen_files_touched", reason="The change to the plan is right."
         )
-        self.assertIsNone(guard._completion_guard_block_reason(task, evidence, self.project, self.store))
+        # The reviews the engine hands the guard: the task's workflow (pinned
+        # with this test's roles, ADR-0053) declares none.
+        self.assertIsNone(
+            guard._completion_guard_block_reason(
+                task, evidence, self.project, self.store, review_kinds=frozenset()
+            )
+        )
 
         # The waiver names the commit: a new commit is not covered.
         self.commit(task, {"src/new.py": "z\n"})

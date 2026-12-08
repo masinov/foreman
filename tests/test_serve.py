@@ -700,7 +700,7 @@ class ResidentEngineIsolationTests(unittest.TestCase):
             runner or executor is reached.
             """
 
-            def run_task(self, project, workflow, task):  # type: ignore[override]
+            def run_task(self, project, task):  # type: ignore[override]
                 outer.attempted.append(task.id)
                 raise error
 
@@ -793,7 +793,7 @@ class ResidentEngineIsolationTests(unittest.TestCase):
         ran: list[str] = []
 
         class _Orchestrator(ForemanOrchestrator):
-            def run_task(self, project, workflow, task):  # type: ignore[override]
+            def run_task(self, project, task):  # type: ignore[override]
                 ran.append(task.id)
                 if task.id == "task-1":
                     # Someone asks for task-3 while task-1 is running; the
@@ -841,7 +841,7 @@ class ResidentEngineIsolationTests(unittest.TestCase):
         outer = self
 
         class _Orchestrator(ForemanOrchestrator):
-            def run_task(self, project, workflow, task):  # type: ignore[override]
+            def run_task(self, project, task):  # type: ignore[override]
                 ran.append(task.id)
                 if task.id == "task-1":
                     outer.requested = outer.store.enqueue_engine_command(
@@ -893,7 +893,7 @@ class ResidentEngineIsolationTests(unittest.TestCase):
         outer = self
 
         class _Orchestrator(ForemanOrchestrator):
-            def run_task(self, project, workflow, task):  # type: ignore[override]
+            def run_task(self, project, task):  # type: ignore[override]
                 ran.append(task.id)
                 if task.id == "task-1":
                     outer.store.enqueue_engine_command(
