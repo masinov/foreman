@@ -1,4 +1,4 @@
-"""Human decisions: approve, deny, and merge waivers."""
+"""Human decisions: approve, deny, and merge waivers (a person's override, ADR-0053)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import sys
 from ..engine.errors import OrchestratorError
 from ..engine.orchestrator import ForemanOrchestrator
 from ..mutations import MutationError
-from ..mutations.gates import MERGE_WAIVER_TYPES
+from ..domain.merge_checks import WAIVER_CHECKS
 from ..store import ForemanStore, redacted_address
 from .acting import acting_name, acting_person
 from .common import (
@@ -42,10 +42,10 @@ def handle_waive_merge(args: argparse.Namespace) -> int:
         return 1
 
 
-    if args.waiver_type not in MERGE_WAIVER_TYPES:
+    if args.waiver_type not in WAIVER_CHECKS:
         print(
             f"Invalid waiver type {args.waiver_type!r}. "
-            f"Must be one of: {', '.join(sorted(MERGE_WAIVER_TYPES))}",
+            f"Must be one of: {', '.join(sorted(WAIVER_CHECKS))}",
             file=sys.stderr,
         )
         return 1
@@ -66,7 +66,7 @@ def handle_waive_merge(args: argparse.Namespace) -> int:
             print(f"Project not found: {args.project_id}", file=sys.stderr)
             return 1
         try:
-            waiver = cli_mutations(store).waive_merge(
+            move = cli_mutations(store).waive_merge(
                 task,
                 waiver_type=args.waiver_type,
                 reason=args.reason,
@@ -75,17 +75,17 @@ def handle_waive_merge(args: argparse.Namespace) -> int:
         except MutationError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-        branch_name, head_sha_val = waiver.branch_name, waiver.head_sha
 
+    passed = (move.passed_over or ({},))[0]
     print_lines(
         "Waiver created",
         f"Database: {redacted_address(str(db_path))}",
         f"Task ID: {task.id}",
-        f"Type: {waiver.waiver_type}",
-        f"Reason: {args.reason}",
-        f"Approved by: {waiver.approved_by}",
-        f"Branch: {branch_name} ({head_sha_val[:8]})",
-        f"Waiver ID: {waiver.id}",
+        f"Type: {args.waiver_type}",
+        f"Reason: {move.reason}",
+        f"Approved by: {move.actor}",
+        f"Branch: {passed.get('branch')} ({str(passed.get('commit') or '')[:8]})",
+        f"Waiver ID: {move.id}",
     )
     return 0
 
@@ -99,21 +99,17 @@ def handle_revoke_waiver(args: argparse.Namespace) -> int:
 
     with ForemanStore(db_path) as store:
         store.initialize()
-        waiver = store.get_merge_waiver(args.waiver_id)
-        if waiver is None:
-            print(f"Waiver not found: {args.waiver_id}", file=sys.stderr)
-            return 1
-
-        revoked = store.revoke_merge_waiver(args.waiver_id)
-        if not revoked:
-            print(f"Waiver already revoked: {args.waiver_id}", file=sys.stderr)
+        try:
+            move = cli_mutations(store).revoke_waiver(args.waiver_id)
+        except MutationError as exc:
+            print(str(exc), file=sys.stderr)
             return 1
 
     print_lines(
         "Waiver revoked",
         f"Database: {redacted_address(str(db_path))}",
         f"Waiver ID: {args.waiver_id}",
-        f"Task ID: {waiver.task_id}",
+        f"Task ID: {move.owner_id}",
     )
     return 0
 
@@ -239,7 +235,10 @@ def register_waive_merge(subparsers: argparse._SubParsersAction) -> None:
 
     waive_parser = subparsers.add_parser(
         "waive-merge",
-        help="Issue a human waiver allowing a task to merge despite proof deficiency.",
+        help=(
+            "Let a task merge past one check of the merge, at its branch's current commit: "
+            "a person's override, recorded as a move of the task (see `foreman task move`)."
+        ),
     )
     waive_parser.add_argument("task_id", help="Task id or key (FOR-56).")
     waive_parser.add_argument(
@@ -252,7 +251,7 @@ def register_waive_merge(subparsers: argparse._SubParsersAction) -> None:
         "--type",
         dest="waiver_type",
         required=True,
-        choices=sorted(MERGE_WAIVER_TYPES),
+        choices=sorted(WAIVER_CHECKS),
         help="Type of proof deficiency being waived.",
     )
     waive_parser.add_argument(
@@ -263,8 +262,8 @@ def register_waive_merge(subparsers: argparse._SubParsersAction) -> None:
     waive_parser.add_argument(
         "--by",
         dest="approved_by",
-        default="human",
-        help="Who approved the waiver (default: human).",
+        default=None,
+        help="Who approved the waiver, when nobody is signed in (default: you).",
     )
     add_db_option(
         waive_parser,
@@ -279,9 +278,11 @@ def register_revoke_waiver(subparsers: argparse._SubParsersAction) -> None:
 
     revoke_parser = subparsers.add_parser(
         "revoke-waiver",
-        help="Revoke a previously issued merge waiver.",
+        help="Revoke a merge waiver, or the checks a move passed over: the move stays on record.",
     )
-    revoke_parser.add_argument("waiver_id", help="Waiver identifier.")
+    revoke_parser.add_argument(
+        "waiver_id", help="The waiver's id, which is its move's id (`foreman task show --json`)."
+    )
     add_db_option(
         revoke_parser,
         help_text=f"The database containing the waiver. {DB_OPTION_NOTE}",

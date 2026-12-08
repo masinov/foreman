@@ -377,13 +377,13 @@ def test_the_terminal_names_the_responsible_person(database: str, capsys) -> Non
         assert Services(store).tasks.get_task(task.id)["responsible"]["login"] == "olga"
 
 
-def test_letting_a_task_merge_past_a_check_needs_at_least_what_its_approval_needs(
+def test_letting_a_task_merge_past_a_check_needs_what_its_approval_needs(
     store: ForemanStore, tmp_path
 ) -> None:
-    """FOR-F60: a waiver lets a task merge past an evidence check, so whoever
-    may not approve the task's merge may not waive one of its checks either.
-    It is an owner's: even the task's own responsible member, who may approve
-    its merge, is refused, and so is a script's token."""
+    """A waiver is an override (ADR-0053 decision 2): it needs the authority
+    the decision it replaces needs, the task's responsible person or an owner
+    (ADR-0050), signed in. Another member and a script's token are refused.
+    (Before ADR-0053 it was an owner's alone, FOR-F60.)"""
 
     import subprocess
 
@@ -400,14 +400,20 @@ def test_letting_a_task_merge_past_a_check_needs_at_least_what_its_approval_need
     project = store.save_project(project)
     sprint = _as(store, olga).create_sprint(project, title="First")
     mias = _at_the_merge_gate(store, _as(store, mia).add_task(sprint, title="Mia's"))
+    subprocess.run(["git", "-C", str(repo), "branch", mias.branch_name or "feat/mias"], check=True)
+    if not mias.branch_name:
+        mias.branch_name = "feat/mias"
+        mias = store.save_task(mias)
 
-    for member in (max_, mia):
-        with pytest.raises(NotAllowed):
-            _as(store, member).waive_merge(mias, waiver_type="no_code_delta", reason="r")
+    with pytest.raises(NotAllowed):
+        _as(store, max_).waive_merge(mias, waiver_type="no_code_delta", reason="r")
     token = Mutations(store, via="api", person=olga, decides_gates=False)
     with pytest.raises(NotAllowed, match="signed in"):
         token.waive_merge(mias, waiver_type="no_code_delta", reason="r")
-    assert store.list_active_merge_waivers(mias.id, mias.branch_name or "unknown") == []
+    assert store.pass_overs(mias.id) == []
 
-    waiver = _as(store, olga).waive_merge(mias, waiver_type="no_code_delta", reason="r")
-    assert waiver.task_id == mias.id
+    own = _as(store, mia).waive_merge(mias, waiver_type="no_code_delta", reason="r")
+    assert own.owner_id == mias.id and own.made_by == "override"
+    owners = _as(store, olga).waive_merge(mias, waiver_type="docs_only_impl_task", reason="r")
+    assert owners.owner_id == mias.id
+    assert sorted(p.check for p in store.pass_overs(mias.id)) == ["docs_only_impl_task", "no_code_delta"]

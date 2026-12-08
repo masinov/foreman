@@ -5,7 +5,7 @@ surface which may import the store must not write rows with it. That is how
 the CLI and the dashboard came to have their own copies of the same change
 (adding a task, creating a sprint, changing a setting), with rules that had
 drifted apart. Every change to a project, sprint, task, decision gate or
-merge waiver goes through ``foreman.mutations``, and these tests hold that
+a person's move (a merge waiver among them) goes through ``foreman.mutations``, and these tests hold that
 for the CLI, the HTTP API and the services.
 """
 
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent / "foreman"
 SURFACES = ("cli", "api", "services")
 
 #: Rows only ``foreman.mutations`` creates.
-RECORDS = frozenset({"Project", "Sprint", "Task", "DecisionGate", "MergeWaiver", "Finding"})
+RECORDS = frozenset({"Project", "Sprint", "Task", "DecisionGate", "Transition", "Finding"})
 
 
 def _surface_modules():

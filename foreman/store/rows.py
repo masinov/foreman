@@ -20,7 +20,6 @@ from ..domain.models import (
     Event,
     HumanGateDecision,
     Lease,
-    MergeWaiver,
     NotificationDelivery,
     NotificationDestination,
     Project,
@@ -436,21 +435,4 @@ def _row_to_human_gate_decision(row: Row) -> HumanGateDecision:
         plan_fingerprint=row["plan_fingerprint"],
         plan_run_id=row["plan_run_id"],
         version_named=bool(row["version_named"]),
-    )
-
-
-def _row_to_merge_waiver(row: Row) -> MergeWaiver:
-    return MergeWaiver(
-        id=row["id"],
-        task_id=row["task_id"],
-        project_id=row["project_id"],
-        waiver_type=row["waiver_type"],
-        reason=row["reason"],
-        approved_by=row["approved_by"],
-        approved_at=row["approved_at"],
-        branch_name=row["branch_name"],
-        head_sha=row["head_sha"],
-        base_sha=row["base_sha"],
-        expires_at=row["expires_at"],
-        revoked_at=row["revoked_at"],
     )

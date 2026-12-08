@@ -24,6 +24,7 @@ from ..domain.labels import unknown_labels
 from ..domain.policy import PolicyMatrix, describe_resolution
 from ..domain.rests_on import RestsOnError
 from ..domain.settings import SettingsError, settings_of
+from ..engine.builtins.completion import merge_refusals
 from ..engine.document_changes import changes_by_document
 from ..engine.plan import plan_payload
 from ..mutations import THE_FILER, MutationError
@@ -549,6 +550,35 @@ class TaskService(Service):
         if note and note.strip():
             self.create_human_message(task.id, text=note)
         return self.get_task(task.id)
+
+    def move_task(
+        self,
+        task_id: str,
+        *,
+        to_step: str,
+        reason: str,
+        pass_over: list[str] | None = None,
+        requested_by: str | None = None,
+    ) -> dict[str, Any]:
+        """Move a task to a step of its workflow, with a reason (see ``Mutations.move_task_to_step``).
+
+        The task as it is after, with the move recorded (``transition``).
+        """
+
+        task = self._require_task(task_id)
+        if not (reason or "").strip():
+            raise InvalidRequestError("Say why the task is moved: a reason is required.")
+        try:
+            moved = self._mutations(requested_by).move_task_to_step(
+                task,
+                to_step,
+                reason=reason,
+                pass_over=pass_over or (),
+                merge_refusals=lambda project, judged: merge_refusals(self.store, project, judged),
+            )
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return {**self.get_task(task.id), "transition": moved.transition.as_dict()}
 
     def set_block_scope(
         self, task_id: str, *, scope: str, requested_by: str | None = None

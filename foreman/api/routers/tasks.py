@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskBlockScope, TaskDenial, TaskResponsible, TaskUnblock, body_as
+from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskBlockScope, TaskDenial, TaskMove, TaskResponsible, TaskUnblock, body_as
 from ...services.task_reads import TaskReads
 from ...services.task_models import FileDiff, RunOutput, TaskDocument, TaskDocumentChange, TaskChanges, TaskChecks, TaskRuns
 from ..context import (
@@ -52,6 +52,20 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 task_id,
                 note=body.note,
                 reset_visits=body.reset_visits,
+                requested_by=body.requested_by,
+            )
+        )
+
+    @router.post("/tasks/{task_id}/move")
+    def move_task(task_id: str, body: TaskMove = Depends(body_as(TaskMove))) -> dict[str, Any]:
+        """Move a task to a step of its workflow, with a reason: a person's override (ADR-0053)."""
+
+        return with_api(
+            lambda api: api.tasks.move_task(
+                task_id,
+                to_step=body.to_step,
+                reason=body.reason,
+                pass_over=body.pass_over,
                 requested_by=body.requested_by,
             )
         )
