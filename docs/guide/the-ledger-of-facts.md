@@ -27,7 +27,7 @@ guard's requirements from the ledger is a later task (ADR-0053 decision 3,
 | `value_json` | The value, of the shape the name's entry gives. A field the entry does not name is refused. |
 | `level` | **Who established it**, one of four, held by the table's check too: `engine_ran` (the engine ran it and read the result), `engine_saw` (the engine saw it in an agent's session), `agent_said` (an agent's statement or judgement), `person_said` (a named person's decision or statement). |
 | `actor` | The role (`developer`, `code_reviewer`, `_builtin:run_tests`, ...), the person, the setting with its value, or `foreman` for the engine itself. |
-| `subject_json` | What the fact is about: `{"commit": ...}` in the common case; the shape also holds `artefact` (a digest), `dataset` (a snapshot) and `job`, several together. Empty when a fact is about none (a block). |
+| `subject_json` | What the fact is about: `{"commit": ...}` in the common case; the shape also holds `artefact` (a digest), `dataset` (a snapshot) and `job`, several together. A block's start and end are about the commit the move written with them names, or else the last one the task's moves named. |
 | `at`, `seq` | When it was established, and the order the ledger lists a task's facts in. |
 
 ## The registry: every fact, its levels, and when it is written
