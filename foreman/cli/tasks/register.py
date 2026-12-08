@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 
+from ...domain.merge_checks import MERGE_CHECKS, check_names_text
 from ...domain.models import TASK_TYPES
 from ..common import (
     DB_OPTION_NOTE,
@@ -21,6 +22,7 @@ from .lifecycle import (
     handle_task_block,
     handle_task_cancel,
     handle_task_done,
+    handle_task_move,
     handle_task_reopen,
     handle_task_responsible,
     handle_task_scope,
@@ -52,6 +54,7 @@ def register_task(subparsers: argparse._SubParsersAction) -> None:
     _register_answer(task_commands)
     _register_accept(task_commands)
     _register_done(task_commands)
+    _register_move(task_commands)
     _register_reopen(task_commands)
     _register_responsible(task_commands)
     _register_edit(task_commands)
@@ -367,6 +370,53 @@ def _register_done(task_commands: argparse._SubParsersAction) -> None:
         help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_done, handle_task_done, "task done")
+
+
+def _register_move(task_commands: argparse._SubParsersAction) -> None:
+    """`foreman task move`."""
+
+    task_move = task_commands.add_parser(
+        "move",
+        help=(
+            "Move a task with no step running to a step of its own workflow, with a reason: "
+            "a person's override, on record."
+        ),
+        description=(
+            "Move a task with no step running to a step of its own workflow. The move is "
+            "recorded as yours (an override, ADR-0053): the reason, where the task's last "
+            "outcome had led, and each check of the merge you passed over. Only the task's "
+            "responsible person or an owner of the project may move it. A move to the merge "
+            "step still meets the merge's checks: each that refuses must be passed over by its "
+            "name with --pass-over, at the branch's current commit. A move to the step that "
+            "ends the workflow closes the task by hand, as `foreman task done` does; in a "
+            "workflow with a merge it is recorded as passing over the merge."
+        ),
+        epilog="The merge's checks, by name:\n" + check_names_text(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    task_move.add_argument("task_id", help="Task id or key (FOR-56).")
+    task_move.add_argument(
+        "--to", dest="to_step", required=True, metavar="STEP", help="A step of the task's workflow."
+    )
+    task_move.add_argument(
+        "--reason", required=True, help="Why you move it; recorded with the move."
+    )
+    task_move.add_argument(
+        "--pass-over",
+        dest="pass_over",
+        action="append",
+        choices=list(MERGE_CHECKS),
+        metavar="CHECK",
+        help=(
+            "A check of the merge to pass over, by name (repeat for several); only on a move "
+            f"to the merge step. One of: {', '.join(MERGE_CHECKS)}."
+        ),
+    )
+    add_db_option(
+        task_move,
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
+    )
+    set_handler(task_move, handle_task_move, "task move")
 
 
 def _register_reopen(task_commands: argparse._SubParsersAction) -> None:

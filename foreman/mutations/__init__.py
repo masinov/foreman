@@ -16,7 +16,8 @@ how to present the result. Nothing here prints or knows about HTTP.
 
 The rules are kept in a part per area, like the store's: ``projects``,
 ``tasks``, ``merges`` (a merge a person made, recorded as the task's),
-``gates`` (a gate decision, a merge waiver), ``questions`` (an
+``gates`` (a gate decision), ``moves`` (a person's move of a task to a
+step, and a merge waiver, both overrides; ADR-0053), ``questions`` (an
 answer to an agent's question), ``backlog``,
 ``sprints``, ``decision_gates``, ``holds`` (Pause, Stop, Resume, Block;
 ADR-0043) and ``findings`` (reporting a finding and a person's decisions on
@@ -38,6 +39,7 @@ from .gates import GateMutations
 from .holds import HoldMutations
 from .members import MemberMutations
 from .merges import MergeMutations
+from .moves import MoveMutations
 from .projects import ProjectMutations
 from .questions import QuestionMutations
 from .sprints import SprintMutations
@@ -53,6 +55,7 @@ class Mutations(
     TaskMutations,
     MergeMutations,
     GateMutations,
+    MoveMutations,
     QuestionMutations,
     BacklogMutations,
     SprintMutations,

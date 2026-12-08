@@ -303,9 +303,23 @@ Foreman now has:
   gate a setting answered), starts or parks a step and blocks
   (`workflow_runner/base.py`); built-in steps no longer clear the step
   themselves, the runner moves the task from them. A person's moves are made
-  in `mutations/gates.py` (a gate's answer: `step` with the person) and
+  in `mutations/gates.py` (a gate's answer: `step` with the person),
   `mutations/tasks.py` (block, unblock, complete, cancel, reopen:
-  `override`, `MutationBase._move_by_person`). `RouteChoice.record()` in
+  `override`, `MutationBase._move_by_person`) and `mutations/moves.py`
+  (FOR-275: `move_task_to_step`, `foreman task move` and
+  `POST /api/v1/tasks/<id>/move`, a person's move to a step of the task's
+  workflow; and `waive_merge`, a merge waiver, which is an override that
+  leaves the task where it is; both by the task's responsible person or an
+  owner). An override of these records where the task's last outcome had led
+  (`led_to_json`) and each check of the merge passed over, by name, with the
+  commit (`passed_over_json`, migration 72; the names are
+  `domain/merge_checks.py` `MERGE_CHECKS`). The completion guard
+  (`engine/builtins/completion.py` `refused_checks`) reads the checks by
+  name and lets one pass that an unrevoked override passed over
+  (`TransitionStore.pass_overs`, `override_revocations`); a move to the
+  merge step reads them first through `merge_refusals`, handed in by the
+  surface since `mutations` is below `engine`. `merge_waivers` is copied
+  into the ledger by migration 72 and no longer read or written. `RouteChoice.record()` in
   `history/routes.py` gives a move its facts. The table has no reference to
   tasks, runs or instances and refuses delete and update (trigger
   `transitions_kept`): pruning and deletion leave it. The task's history
@@ -1049,7 +1063,7 @@ their session. `docs/guide/signing-in.md` is the operator's page.
   place of a session and asks it for no CSRF header. `ACTING_BY_SCRIPT` marks
   a `personal` token's request: `Services(by_script=True)` makes
   `Mutations(decides_gates=False)`, and `authorize_gate_decision`,
-  `waive_merge` and `resolve_decision_gate` refuse. `person_in_a_browser`
+  `waive_merge`, `move_task_to_step` and `resolve_decision_gate` refuse. `person_in_a_browser`
   guards what a token never does (making a token, approving a device code).
 - `cli/session.py`: `foreman login|logout|whoami` over HTTP;
   `domain/credentials.py` keeps the sign-in (`credentials.toml`, `0600`).

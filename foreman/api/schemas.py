@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import Any, TypeVar
 
 from fastapi import Request
-from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from ..mutations import THE_FILER
 from ..services.errors import InvalidRequestError
@@ -243,6 +243,16 @@ class TaskUnblock(_Body):
     note: str | None = None
     #: For a task blocked by a step's cap: start every visit count over.
     reset_visits: bool = False
+    requested_by: str | None = None
+
+
+class TaskMove(_Body):
+    #: A step of the task's own workflow (ADR-0053 decision 2).
+    to_step: str
+    #: Why the person moves it; required, recorded with the move.
+    reason: str
+    #: The merge's checks passed over, by name (``domain/merge_checks.py``).
+    pass_over: list[str] = Field(default_factory=list)
     requested_by: str | None = None
 
 

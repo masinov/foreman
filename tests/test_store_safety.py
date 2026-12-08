@@ -20,7 +20,6 @@ from foreman.domain.models import (
     DecisionGate,
     Event,
     HumanGateDecision,
-    MergeWaiver,
     Project,
     Run,
     Sprint,
@@ -233,19 +232,6 @@ class DependentDeleteTests(unittest.TestCase):
             _, _, task = _seed(store)
             run = _old_run(store, task)
             _decision(store, task, run)
-            store.save_merge_waiver(
-                MergeWaiver(
-                    id="waiver-1",
-                    task_id=task.id,
-                    project_id=task.project_id,
-                    waiver_type="incomplete_criteria",
-                    reason="ok",
-                    approved_by="human",
-                    branch_name="feat/x",
-                    head_sha="abc",
-                    base_sha="def",
-                )
-            )
             self.assertIsNotNone(
                 store.acquire_lease(
                     project_id=task.project_id,
@@ -259,7 +245,7 @@ class DependentDeleteTests(unittest.TestCase):
             store.delete_task(task.id)
 
             self.assertIsNone(store.get_task(task.id))
-            for table in ("runs", "events", "human_gate_decisions", "merge_waivers"):
+            for table in ("runs", "events", "human_gate_decisions"):
                 self.assertEqual(_count(store, table), 0, table)
             self.assertEqual(
                 _count(store, "leases", "resource_type = 'task' AND resource_id = %s", (task.id,)),

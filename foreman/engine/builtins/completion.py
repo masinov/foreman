@@ -1,11 +1,15 @@
 """The completion guard: whether the evidence lets a task merge (ADR-0018).
 
-A waiver a person gave for one check (``foreman waive-merge``) lets the
-merge past it, at the commit it was given for.
+Each check has a name (``domain/merge_checks.py``). A person passes over
+one by its name (``foreman task move --pass-over``, or a merge waiver,
+``foreman waive-merge``): the pass-over is an override move in the ledger,
+and lets the merge past that check at the commit it was given for.
 """
 
 from __future__ import annotations
 
+import copy
+from datetime import datetime, timezone
 from pathlib import Path
 from collections.abc import Mapping
 from typing import Any, Callable
@@ -16,6 +20,7 @@ from ...definitions.task_workflow import task_workflow
 from ...definitions.workflows import WorkflowDefinition, load_workflows, review_kinds
 from ...domain.errors import ForemanError
 from ...domain.frozen import touched_text
+from ...domain.settings import settings_of
 from ...domain.models import CompletionEvidence, Project, Task
 from ...repo.frozen import refresh_touched
 from ...repo.git import same_branch_diff
@@ -134,6 +139,20 @@ def frozen_refusal_text(task: Task) -> str:
     )
 
 
+def _ended(expires_at: str | None, now: datetime) -> bool:
+    """Whether an end a pass-over had has passed (one that cannot be read has)."""
+
+    if not expires_at:
+        return False
+    try:
+        end = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    return end <= now
+
+
 def _completion_guard_payload(evidence: CompletionEvidence) -> dict[str, Any]:
     """Return the facts a blocked merge is recorded with."""
 
@@ -191,63 +210,78 @@ class CompletionGuard(BuiltinExecutorBase):
 
         ``merge_commit`` is the commit a merge is about to land when a gate
         approved one: the frozen files are judged as that commit holds them.
-
-        A MergeWaiver can override blocks due to missing/incomplete acceptance criteria
-        or docs-only-on-impl-task, but not blocks due to test failures,
-        reviewer denial, or security reviewer denial.
+        The reason is the first check that refuses (:meth:`refused_checks`);
+        a check a person passed over, by its name, does not refuse.
         """
 
+        refused = self.refused_checks(
+            task, evidence, project, store, merge_commit, review_kinds=review_kinds
+        )
+        return refused[0][1] if refused else None
+
+    def refused_checks(
+        self,
+        task: Task,
+        evidence: CompletionEvidence,
+        project: Project,
+        store: ForemanStore | None = None,
+        merge_commit: str | None = None,
+        *,
+        review_kinds: frozenset[str] | None = None,
+        frozen_only: bool = False,
+    ) -> list[tuple[str, str]]:
+        """The guard's checks that refuse this merge, by name, each with its reason, in order.
+
+        The names are ``domain/merge_checks.py``'s. A check a person passed
+        over (an override move that names it, a merge waiver among them)
+        does not refuse while the pass-over holds for the branch's head.
+        ``frozen_only`` reads only the frozen files, as a merge does when the
+        completion guard is switched off.
+        """
+
+        refused: list[tuple[str, str]] = []
         # A frozen file whose content changed: refused as a lack of proof is, for
         # every kind of task. A person accepts the change (ADR-0041 section 3).
         frozen = self._frozen_block_reason(project, task, store, evidence.head_sha, merge_commit)
         if frozen is not None:
-            return frozen
+            refused.append(("frozen_files_touched", frozen))
+        if frozen_only or task.task_type not in {"feature", "fix", "refactor"}:
+            return refused
 
-        if task.task_type not in {"feature", "fix", "refactor"}:
-            return None
+        def check(name: str, reason: str) -> None:
+            if not self._waiver_applies(store, task, evidence.head_sha, name, project=project):
+                refused.append((name, reason))
 
         if not evidence.changed_files:
-            block_reason = "Blocking merge because the task branch has no file changes."
-            if not self._active_waiver_applies(
-                store, task, evidence, "no_code_delta", project=project
-            ):
-                return block_reason
+            check("no_code_delta", "Blocking merge because the task branch has no file changes.")
         if self._changes_are_docs_or_tests_only(evidence.changed_files):
-            block_reason = (
-                "Blocking merge because only docs or tests changed for an implementation task."
+            check(
+                "docs_only_impl_task",
+                "Blocking merge because only docs or tests changed for an implementation task.",
             )
-            if not self._active_waiver_applies(
-                store, task, evidence, "docs_only_impl_task", project=project
-            ):
-                return block_reason
-        # Gate on proof status - require explicit "passed"
+        # Gate on proof status - require explicit "passed". When all it lacks
+        # is acceptance criteria, that is a check of its own.
         if evidence.proof_status != "passed":
-            block_reason = proof_refusal_text(evidence)
-            # A waiver can cover missing or unmet criteria, never tests or review.
-            waiver_type = self._waiver_type_for_proof_failure(evidence.failure_reasons)
-            if waiver_type:
-                if not self._active_waiver_applies(
-                    store, task, evidence, waiver_type, project=project
-                ):
-                    return block_reason
-            else:
-                return block_reason
+            name = self._waiver_type_for_proof_failure(evidence.failure_reasons) or "proof"
+            check(name, proof_refusal_text(evidence))
         # Gate on code review approval - require explicit approve
         if evidence.review_outcome != "approve":
-            return (
+            check(
+                "code_review",
                 f"Code review not approved (outcome: {evidence.review_outcome!r}). "
-                "Blocking merge until code review approves."
+                "Blocking merge until code review approves.",
             )
         # Gate on security review when the workflow declares one - require explicit approve
         if "security" in (
             review_kinds if review_kinds is not None else self._workflow_review_kinds(project, task, store)
         ):
             if evidence.security_review_outcome != "approve":
-                return (
+                check(
+                    "security_review",
                     f"Security review not approved (outcome: {evidence.security_review_outcome!r}). "
-                    "Blocking merge until security review approves."
+                    "Blocking merge until security review approves.",
                 )
-        return None
+        return refused
 
     def _task_workflow_and_roles(
         self, project: Project, task: Task, store: ForemanStore | None
@@ -327,8 +361,8 @@ class CompletionGuard(BuiltinExecutorBase):
         """Why the merge is refused for a frozen file changed after the freeze, or ``None``.
 
         Judged now, by content (``repo/frozen.py``), whatever the guard's
-        setting says, and as the commit a merge lands holds them. An older waiver of this kind for this very commit still
-        clears it.
+        setting says, and as the commit a merge lands holds them. A pass-over
+        of ``frozen_files_touched`` for this very commit still clears it.
         """
 
         if not task.frozen:
@@ -343,11 +377,11 @@ class CompletionGuard(BuiltinExecutorBase):
         return frozen_refusal_text(task)
 
     def _waiver_type_for_proof_failure(self, failure_reasons: tuple[str, ...]) -> str | None:
-        """Determine the waiver type that could apply given failure reasons.
+        """The check a proof that is not passed is refused by, when it is not ``proof``.
 
-        Returns a waiver type only if ALL failures are waiveable proof deficiencies
-        (missing criteria). Never returns a waiver type if any failure
-        involves tests, reviewer, or security.
+        ``missing_acceptance_criteria`` only when every failure is that the
+        task has no acceptance criteria; never when a failure involves the
+        tests, a review or the security review.
         """
         non_waivable_markers = (
             "tests failed",
@@ -358,12 +392,10 @@ class CompletionGuard(BuiltinExecutorBase):
         )
         reasons_lower = [r.lower() for r in failure_reasons]
 
-        # If there are any non-waivable failures, no waiver can apply
         for reason in reasons_lower:
             if any(marker in reason for marker in non_waivable_markers):
                 return None
 
-        # All failures are proof-related — determine waiver type
         if not reasons_lower:
             return None
 
@@ -372,49 +404,44 @@ class CompletionGuard(BuiltinExecutorBase):
 
         return None
 
-    def _active_waiver_applies(
-        self,
-        store: ForemanStore | None,
-        task: Task,
-        evidence: CompletionEvidence,
-        waiver_type: str,
-        *,
-        project: Project | None = None,
-    ) -> bool:
-        """Return True if an active waiver of the given type exists for the task/branch."""
-        return self._waiver_applies(
-            store, task, evidence.head_sha, waiver_type, project=project
-        )
-
     def _waiver_applies(
         self,
         store: ForemanStore | None,
         task: Task,
         head_sha: str | None,
-        waiver_type: str,
+        check: str,
         *,
         project: Project | None = None,
     ) -> bool:
+        """Whether a person passed over ``check`` for this task's branch at ``head_sha``.
+
+        Read from the ledger of moves (``TransitionStore.pass_overs``). A
+        pass-over holds for the commit it was given at, and for a later one
+        whose own diff against the default branch is the same, until it is
+        revoked or its end, if it had one, has passed (``domain/merge_checks.py``).
+        """
+
         if not store or not task.branch_name or not head_sha:
             return False
-        # Of its own type: another waiver on the same commit must not hide it.
-        if (
-            store.get_active_merge_waiver(
-                task.id, task.branch_name, head_sha, waiver_type
-            )
-            is not None
-        ):
+        now = datetime.now(timezone.utc)
+        held = [
+            passed
+            for passed in store.pass_overs(task.id, check)
+            if passed.branch == task.branch_name
+            and passed.commit
+            and not _ended(passed.expires_at, now)
+        ]
+        # Of its own check: another check passed over on the same commit must not hide it.
+        if any(passed.commit == head_sha for passed in held):
             return True
         if project is None or not project.repo_path:
             return False
         default_ref = f"refs/heads/{project.default_branch}"
-        for waiver in store.list_active_merge_waivers(
-            task.id, task.branch_name, waiver_type
-        ):
+        for passed in held:
             if same_branch_diff(
                 project.repo_path,
-                waiver_base=waiver.base_sha or default_ref,
-                waiver_head=waiver.head_sha,
+                waiver_base=passed.base or default_ref,
+                waiver_head=str(passed.commit),
                 current_base=default_ref,
                 current_head=head_sha,
             ):
@@ -444,3 +471,31 @@ class CompletionGuard(BuiltinExecutorBase):
         if name.startswith("test_") or name.endswith("_test.py"):
             return True
         return False
+
+
+def merge_refusals(store: ForemanStore, project: Project, task: Task) -> list[tuple[str, str]]:
+    """The merge's checks that refuse ``task`` now, by name, each with its reason.
+
+    What the merge step's guard would read if it ran now (``refused_checks``),
+    for a person's move to the merge step (``mutations/moves.py``): a check a
+    person already passed over, and that still holds, does not refuse. A
+    branch whose tests and review are only out of date refuses nothing: the
+    merge step sends it to be tested and reviewed again. With the completion
+    guard switched off only the frozen files are read, as the merge does.
+    Raises :class:`ForemanError` when the evidence cannot be built.
+    """
+
+    guard = CompletionGuard()
+    judged = copy.deepcopy(task)
+    evidence = guard._build_completion_evidence(project=project, task=judged, store=store)
+    if evidence is None:
+        raise ForemanError("the completion evidence could not be built")
+    if only_stale(evidence):
+        return []
+    return guard.refused_checks(
+        judged,
+        evidence,
+        project,
+        store,
+        frozen_only=not settings_of(project).completion_guard_enabled,
+    )

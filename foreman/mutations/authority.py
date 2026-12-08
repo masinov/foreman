@@ -71,12 +71,16 @@ REQUIRED: dict[str, str] = {
     "set_responsible": MEMBER,
     "record_merge_of_done_task": MEMBER,
     "answer_question": MEMBER,
-    # Gates. Approving a merge asks for more inside ``decide_gate``; letting a
-    # task merge past a check is an approval of its merge.
+    # Gates. Approving a merge asks for more inside ``decide_gate``.
     "authorize_gate_decision": MEMBER,
     "decide_gate": MEMBER,
     "send_back": MEMBER,
-    "waive_merge": OWNER,
+    # A person's override (ADR-0053 decision 2): a move of a task to a step,
+    # a merge waiver, revoking one. Each asks for more inside: the task's
+    # responsible person or an owner, as approving its merge does.
+    "move_task_to_step": MEMBER,
+    "waive_merge": MEMBER,
+    "revoke_waiver": ANYONE,
     "raise_decision_gate": MEMBER,
     "resolve_decision_gate": MEMBER,
     # The backlog and sprints.
@@ -129,7 +133,6 @@ _TO = {
     "add_member": "add a person to the project",
     "set_member_role": "change a person's role in the project",
     "remove_member": "remove a person from the project",
-    "waive_merge": "let a task merge past a check",
     "pause_all": "pause or stop every project",
     "resume_all": "resume every project",
     "block_all": "block every project",

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -677,7 +677,14 @@ class TaskMutations(MutationBase):
             warning=_join_warnings(warning, frozen_warning),
         )
 
-    def complete_task(self, task: Task, reason: str, *, merged: str | None = None) -> Task:
+    def complete_task(
+        self,
+        task: Task,
+        reason: str,
+        *,
+        merged: str | None = None,
+        mover: Callable[[Task, str | None], None] | None = None,
+    ) -> Task:
         """Mark a task done on a person's word, without running its workflow.
 
         For work that was finished outside the engine (merged by hand, done
@@ -697,6 +704,10 @@ class TaskMutations(MutationBase):
         commit must be on the default branch, and must hold the task
         branch's head when the task has a branch. It stays in the backlog,
         done.
+
+        ``mover`` writes the person's move instead of the close's own (a move
+        to the step that ends the workflow, ``moves.py``, which records what
+        it passed over).
         """
 
         if merged is not None and task.status == "done":
@@ -735,7 +746,10 @@ class TaskMutations(MutationBase):
         from_step = task.workflow_current_step
         task.status = "done"
         task.blocked_reason = None
-        self._move_by_person(task, None, action="complete", reason=reason)
+        if mover is not None:
+            mover(task, None)
+        else:
+            self._move_by_person(task, None, action="complete", reason=reason)
         task.workflow_carried_output = None
         task.completed_at = self._now().isoformat()
         merge_event = None

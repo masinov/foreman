@@ -797,7 +797,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertEqual(cleared.returncode, 0, cleared.stderr)
         self.assertEqual(store.get_task(task_id).executor_overrides, {})
 
-    def test_waive_merge_creates_active_waiver(self) -> None:
+    def test_waive_merge_writes_an_override_that_passes_over_the_check(self) -> None:
         store, db_path = self.create_store()
         repo_path = self.create_repo_path()
         self.git(repo_path, "init")
@@ -852,15 +852,13 @@ class ForemanCLISmokeTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         head = self.git(repo_path, "rev-parse", "refs/heads/feature/waiver").stdout.strip()
-        waiver = store.get_active_merge_waiver(
-            task.id,
-            "feature/waiver",
-            head,
-            waiver_type="no_code_delta",
-        )
-        self.assertIsNotNone(waiver)
-        assert waiver is not None
-        self.assertEqual(waiver.reason, "Human reviewed the exceptional case.")
+        # The waiver is a person's override, in the ledger of moves (ADR-0053).
+        [passed] = store.pass_overs(task.id, "no_code_delta")
+        self.assertEqual((passed.branch, passed.commit), ("feature/waiver", head))
+        move = store.get_transition(passed.transition_id)
+        assert move is not None
+        self.assertEqual(move.made_by, "override")
+        self.assertEqual(move.reason, "Human reviewed the exceptional case.")
 
     def _seed_blocked_pair(self, store):
         """One task blocked at a human gate, one blocked by the engine."""

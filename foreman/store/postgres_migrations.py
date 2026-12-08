@@ -1125,4 +1125,58 @@ WHERE t.id = numbered.owner_id;
 ALTER TABLE runs ADD COLUMN fallback_text TEXT;
 """,
     ),
+    (
+        72,
+        "a person's move names where the task's last outcome had led and each check it passed "
+        "over (transitions.led_to_json, transitions.passed_over_json); a merge waiver is such a "
+        "move, the waivers given before are copied into the ledger, and a revocation is a row "
+        "of its own (override_revocations) (ADR-0053 decision 2)",
+        """
+-- Where the task's last outcome had led, and each check the person passed
+-- over, on a person's move (made_by 'override'). Null on every other move. An
+-- engine of the version before writes neither, and reads nothing new.
+ALTER TABLE transitions ADD COLUMN led_to_json JSONB;
+ALTER TABLE transitions ADD COLUMN passed_over_json JSONB;
+-- A person withdrawing what an override passed over: the move stays as it was
+-- (the ledger is not changed), and this row says it no longer holds.
+CREATE TABLE override_revocations (
+    transition_id  TEXT PRIMARY KEY,
+    project_id     TEXT NOT NULL,
+    owner_kind     TEXT NOT NULL,
+    owner_id       TEXT NOT NULL,
+    revoked_by     TEXT NOT NULL,
+    revoked_at     TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX idx_override_revocations_owner ON override_revocations (owner_kind, owner_id);
+-- Every merge waiver given before is an override move of its task, under its
+-- own id, with the check, the branch and the commits it was given at, so it
+-- holds as it held. The step it was given at was not recorded: the move names
+-- none. merge_waivers stays, unread, for a later migration to drop; an engine
+-- of the version before still writes and reads it.
+INSERT INTO transitions (
+    id, project_id, owner_kind, owner_id, instance_id, from_step, to_step,
+    outcome, made_by, actor, reason, subject, passed_over_json, at
+)
+SELECT
+    w.id, w.project_id, 'task', w.task_id,
+    (SELECT i.id FROM workflow_instances AS i WHERE i.owner_kind = 'task' AND i.owner_id = w.task_id),
+    NULL, NULL, 'waive', 'override', w.approved_by, w.reason, NULLIF(w.head_sha, ''),
+    jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
+        'check', w.waiver_type,
+        'branch', w.branch_name,
+        'commit', NULLIF(w.head_sha, ''),
+        'base', NULLIF(w.base_sha, ''),
+        'expires_at', to_char(w.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"')
+    ))),
+    w.approved_at
+FROM merge_waivers AS w
+ORDER BY w.approved_at, w.id
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO override_revocations (transition_id, project_id, owner_kind, owner_id, revoked_by, revoked_at)
+SELECT w.id, w.project_id, 'task', w.task_id, 'unrecorded', w.revoked_at
+FROM merge_waivers AS w
+WHERE w.revoked_at IS NOT NULL
+ON CONFLICT (transition_id) DO NOTHING;
+""",
+    ),
 ]

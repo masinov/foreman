@@ -13,7 +13,7 @@ was not kept.
 |---|---|
 | `instance_id` | The task's workflow instance (`workflow_instances`, ADR-0053 decision 1). Empty for a move made before the task's first step pinned one (a task closed or cancelled before it ran). |
 | `from_step`, `to_step` | The step the task was at and the step it is at after. Empty means **no step**: before the first step, after the end, or blocked to start the workflow over. |
-| `outcome` | What fired it: the step's outcome (`done`, `success`, `approve`, `deny`, `failure`, `ask`, `updated`, `blocked`, ...), `start` for the step a task begins at, or, for a person's move, the action (`block`, `unblock`, `complete`, `cancel`, `reopen`). |
+| `outcome` | What fired it: the step's outcome (`done`, `success`, `approve`, `deny`, `failure`, `ask`, `updated`, `blocked`, ...), `start` for the step a task begins at, or, for a person's move, the action (`block`, `unblock`, `complete`, `cancel`, `reopen`, `move` for `foreman task move`, `waive` for a merge waiver). |
 | `made_by` | **Who made it**, one of a closed list the database holds: `step`, `policy`, `override` (below). |
 | `actor` | The person, for a gate's answer and an override; the setting and its value for a policy (`merge_approval=auto`). Empty for a step's own outcome. |
 | `reason` | For an override: the reason the person gave, or else the action's name. For a gate's answer, the person's note. |
@@ -21,6 +21,8 @@ was not kept.
 | `run_id` | The run whose outcome it was. Kept when the run is pruned: there is no reference to `runs`. |
 | `visit` | The number of the visit of the step left (`tasks.step_visit_numbers`, never given back nor set back; FOR-F120), not the cap's count. A move written before migration 70 holds the count. |
 | `facts_json`, `default_step` | For a route a condition chose (ADR-0041 `when`): the trigger, the facts tried and which held, each fact's value as it was read (a count for `visits:`, else whether it held), what the change facts were read from (the branch head, its merge base, the path groups' patterns, the paths that matched), and the step the default route would have gone to. Empty when no condition chose. |
+| `led_to_json` | For `foreman task move` and a merge waiver: where the task's last outcome had led (`step`, the outcome that led there, and the task's `status` when the person moved it), read from its latest `step` or `policy` move. Empty on every other move (migration 72). |
+| `passed_over_json` | For `foreman task move` and a merge waiver: each check of the merge the person passed over, by its name, with the branch, its head (`commit`) and the default branch's head (`base`) it was passed over at; or `{"check": "merge", "step": ...}` for a move that ended the task past its workflow's merge. Empty on every other move (migration 72). |
 | `at`, `seq` | When, and the order the ledger lists a task's moves in. |
 
 ## Who can make a move
@@ -44,7 +46,90 @@ was not kept.
   the dashboard's Send back of a blocked task (the guidance is its reason).
   A person's move is recorded even when the step stays the same: an unblock
   that starts the workflow over goes from no step to no step, as its block
-  left it.
+  left it. `foreman task move` and a merge waiver are overrides too (below).
+
+## A person moves a task, and passes over a check
+
+Since FOR-275 (ADR-0053 decision 2: "a waiver is an override"), a person
+moves a task where its outcome did not lead, or past a check that refused,
+with one command:
+
+    foreman task move <task> --to <step> --reason TEXT [--pass-over CHECK ...]
+
+and `POST /api/v1/tasks/<id>/move` (`{"to_step", "reason", "pass_over"}`).
+It is `MoveMutations.move_task_to_step` (`foreman/mutations/moves.py`):
+
+- **Who may**: the task's responsible person or an owner of the project
+  (ADR-0050), signed in; another member and a script's token are refused.
+- **What is refused**: a move without a reason; a task that is done,
+  cancelled or still in the backlog; a task with a step running or held
+  (`task_ids_in_use`: a live lease or a running run); a task waiting for an
+  answer to its question (answer it); a step that is not in the task's own
+  workflow (the one it started with).
+- **What it writes**: the task at the step, queued (`todo`), its block
+  cleared, its visit counts and models started over as an unblock starts
+  them; and one `override` transition, outcome `move`, naming the person,
+  the reason, where the last outcome had led (`led_to_json`) and each check
+  passed over (`passed_over_json`); an event `human.task_moved`.
+- **To the merge step**, the merge's checks are read as the merge step
+  would read them now (`merge_refusals`, `foreman/engine/builtins/completion.py`).
+  Each check that refuses must be named with `--pass-over`, or the move is
+  refused with each check's name and reason; a name that is not a check,
+  or a check that does not refuse, is refused too, and checks are passed
+  over only on a move to the merge step. What is passed over is recorded
+  with the branch's head, and the merge step reads it there.
+- **To the step that ends the workflow** (`_builtin:mark_done`): the task is
+  closed by hand, as `foreman task done` closes one (the same checks of a
+  cut-off step, its `human.task_completed`, no merge). In a workflow with a
+  merge, for a task whose merge is not recorded, the move records
+  `{"check": "merge", "step": <the merge step>}`: the merge was passed over.
+
+### The merge's checks, by name
+
+The names are the completion guard's checks (`foreman/domain/merge_checks.py`
+`MERGE_CHECKS`, in the order the guard reads them; `foreman task move --help`
+lists them):
+
+| Check | Refuses when |
+|---|---|
+| `frozen_files_touched` | a file an earlier step froze was changed after the freeze (every kind of task, whatever the completion guard's setting) |
+| `no_code_delta` | the task branch has no file changes (feature, fix, refactor) |
+| `docs_only_impl_task` | only documentation or tests changed, for a feature, fix or refactor |
+| `missing_acceptance_criteria` | the task has no acceptance criteria, and that is all its proof lacks |
+| `proof` | the proof is not passed on the branch's head: the tests failed or did not run on it, or no review approved it |
+| `code_review` | the code review's outcome is not an approval |
+| `security_review` | the workflow declares a security review, and its outcome is not an approval |
+
+A branch whose tests and review are only out of date refuses nothing: the
+merge step sends it to be tested and reviewed again, as before. With the
+completion guard switched off, only `frozen_files_touched` is read.
+
+### A merge waiver is such a move
+
+`foreman waive-merge <task> --type CHECK --reason TEXT` passes over one of
+four of the checks (`WAIVER_CHECKS`: `frozen_files_touched`,
+`no_code_delta`, `docs_only_impl_task`, `missing_acceptance_criteria`) at
+the branch's current commit, and leaves the task where it is: an `override`
+transition from its step to the same step, outcome `waive`, with the same
+fields as a move. It asks the same authority as a move. The guard reads
+every override's pass-overs (`TransitionStore.pass_overs`) by the rule a
+waiver had: one holds for the commit it was given at, and for a later one
+whose own diff against the default branch is the same (the default branch
+moved and was merged in or rebased under it), until it is revoked. A change
+of the branch's own content needs a new one.
+
+`foreman revoke-waiver <id>` (the move's id) withdraws what a waiver or a
+move passed over: the move stays as it was, and a row of
+`override_revocations` says it no longer holds.
+
+The waivers given before FOR-275 were rows of `merge_waivers`. Migration 72
+copies each into `transitions` under its own id (outcome `waive`, made by
+`override`, the person who approved it as actor, no step: the step was not
+recorded), with its end if it had one, and its revocation into
+`override_revocations`; a waiver given before still holds. Nothing reads or
+writes `merge_waivers` now; the table stays for a later migration to drop.
+An engine of the version before still reads and writes it, and a waiver it
+gives is not seen by the new code.
 
 The engine putting a task back at the step it is already at (a wait for a
 usage window, for resources, a question asked) is no move, and leaves no

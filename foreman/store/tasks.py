@@ -839,7 +839,7 @@ class TaskStore(StoreBase):
     ) -> None:
         """Delete rows that reference the tasks selected by ``task_ids_sql``.
 
-        Covers events, runs, human gate decisions, merge waivers, and task
+        Covers events, runs, human gate decisions, and task
         leases. Ordered so every foreign key is satisfied even on databases
         whose gate tables predate the ON DELETE rules from migration 14.
         """
@@ -851,10 +851,6 @@ class TaskStore(StoreBase):
         )
         connection.execute(
             f"DELETE FROM human_gate_decisions WHERE task_id IN ({task_ids_sql})",
-            params,
-        )
-        connection.execute(
-            f"DELETE FROM merge_waivers WHERE task_id IN ({task_ids_sql})",
             params,
         )
         connection.execute(

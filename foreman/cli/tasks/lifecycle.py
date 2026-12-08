@@ -386,3 +386,52 @@ def handle_task_cancel(args: argparse.Namespace) -> int:
         *([f"Removed worktree: {removed_worktree}"] if removed_worktree else []),
     )
     return 0
+
+
+def handle_task_move(args: argparse.Namespace) -> int:
+    """Handle ``foreman task move``: a person's move of a task to a step of its workflow."""
+
+    from ...engine.builtins.completion import merge_refusals
+
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+    reason = (args.reason or "").strip()
+    if not reason:
+        print("Say why the task is moved with --reason.", file=sys.stderr)
+        return 1
+
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        task = resolve_task_or_print(store, args.task_id)
+        if task is None:
+            return 1
+        try:
+            moved = cli_mutations(store).move_task_to_step(
+                task,
+                args.to_step,
+                reason=reason,
+                pass_over=args.pass_over or (),
+                merge_refusals=lambda project, judged: merge_refusals(store, project, judged),
+            )
+        except MutationError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        db_path = store.db_path
+
+    move = moved.transition
+    led = move.led_to or {}
+    passed = [entry.get("check") for entry in move.passed_over or ()]
+    print_lines(
+        "Closed the task by hand" if moved.closed else f"Moved the task to {args.to_step}",
+        f"Database: {redacted_address(str(db_path))}",
+        f"Task: {moved.task.task_key or moved.task.id} | {moved.task.title}",
+        f"Status: {moved.task.status}",
+        f"From step: {move.from_step or '(none)'}",
+        f"Its last outcome had led to: {led.get('step') or '(no step)'}"
+        + (f" ({led['outcome']})" if led.get("outcome") else ""),
+        f"Passed over: {', '.join(str(name) for name in passed) if passed else '(nothing)'}",
+        f"By: {move.actor}",
+        f"Reason: {move.reason}",
+    )
+    return 0

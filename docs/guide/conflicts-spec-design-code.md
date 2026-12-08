@@ -223,3 +223,12 @@ were then.
   shown and the refusal comes back as their error; nothing under `frontend/`
   changed. Decided by ADR-0053 and the task's description; the views are to
   be redrawn in `docs/design/navigation-draft/`.
+- 2026-12-09, FOR-275: who may give a merge waiver. The code since FOR-260
+  (FOR-F60) let only an owner give one, and a test held that the task's own
+  responsible member is refused. ADR-0053 decision 2 says a waiver is an
+  override, and an override needs the authority of the decision it replaces:
+  the task's responsible person or an owner of the project (ADR-0050); the
+  task's description says the same for a move. Built as ADR-0053 and the
+  task say: a waiver, a move of a task and revoking a waiver ask for the
+  task's responsible person or an owner, signed in. Decided by ADR-0053 and
+  FOR-275's description; the FOR-260 test was changed to hold the new rule.

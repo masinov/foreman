@@ -42,8 +42,10 @@ STEP = "step"
 POLICY = "policy"
 #: A person moved the task where no step's outcome led: a block, an unblock
 #: that starts the workflow over or resumes elsewhere, a close by hand, a
-#: cancel, a reopen. It names the person and the reason given, or the
-#: action's name.
+#: cancel, a reopen, a move to a step (``foreman task move``), a merge waiver.
+#: It names the person and the reason given, or the action's name; a move to
+#: a step and a waiver also where the task's last outcome had led and each
+#: check passed over (``domain/merge_checks.py``).
 OVERRIDE = "override"
 
 #: Who can make a move: a closed list, held by the table's check too.
@@ -80,6 +82,12 @@ class Transition:
     facts: Mapping[str, Any] | None = None
     #: For a route a condition chose: where the default route would have gone.
     default_step: str | None = None
+    #: For a person's move to a step or a waiver: where the task's last
+    #: outcome had led (``step``, ``outcome``, and the task's ``status``).
+    led_to: Mapping[str, Any] | None = None
+    #: For a person's move to a step or a waiver: each check passed over,
+    #: as ``PassOver.as_dict`` records it (``domain/merge_checks.py``).
+    passed_over: tuple[Mapping[str, Any], ...] | None = None
     #: The workflow instance the move belongs to; the store fills it in, in
     #: the transaction that writes the row (none before the task's first step).
     instance_id: str | None = None
@@ -102,6 +110,10 @@ class Transition:
             "visit": self.visit,
             "facts": dict(self.facts) if self.facts is not None else None,
             "default_step": self.default_step,
+            "led_to": dict(self.led_to) if self.led_to is not None else None,
+            "passed_over": (
+                [dict(entry) for entry in self.passed_over] if self.passed_over is not None else None
+            ),
             "at": self.at,
         }
 
@@ -126,6 +138,8 @@ def move_task(
     run_id: str | None = None,
     route: RouteRecord | None = None,
     again: bool = False,
+    led_to: Mapping[str, Any] | None = None,
+    passed_over: tuple[Mapping[str, Any], ...] | None = None,
 ) -> Transition | None:
     """Move ``task`` to ``to_step`` and queue the move's transition on it.
 
@@ -139,6 +153,8 @@ def move_task(
 
     ``actor`` names the person for a gate's answer and an override, and the
     setting with its value for a policy (``merge_approval=auto``).
+    ``led_to`` and ``passed_over`` are an override's: where the task's last
+    outcome had led, and the checks the person passed over.
     """
 
     if made_by not in MADE_BY:
@@ -150,6 +166,8 @@ def move_task(
     from_step = task.workflow_current_step
     if made_by == STEP and from_step == to_step and not again:
         return None
+    if (led_to is not None or passed_over) and made_by != OVERRIDE:
+        raise TransitionError("Only a person's move records where the outcome led and what it passed over.")
     transition = Transition(
         id=f"tr-{uuid4().hex}",
         project_id=task.project_id,
@@ -168,6 +186,8 @@ def move_task(
         visit=task.visit_number(from_step),
         facts=route.facts if route is not None else None,
         default_step=route.default_step if route is not None else None,
+        led_to=dict(led_to) if led_to is not None else None,
+        passed_over=tuple(dict(entry) for entry in passed_over) if passed_over else None,
     )
     task.workflow_current_step = to_step
     task.pending_moves.append(transition)

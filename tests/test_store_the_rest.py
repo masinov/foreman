@@ -10,13 +10,13 @@ optional parameter, case-blind search, and what the store hands outside.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
 from foreman.domain.findings import Finding, match_key
 from foreman.domain.models import (
     Event,
-    MergeWaiver,
     NotificationDestination,
     Project,
     Proposal,
@@ -24,6 +24,7 @@ from foreman.domain.models import (
     Sprint,
     Task,
 )
+from foreman.domain.transitions import Transition, move_task
 from foreman.store import DATABASE_ERRORS, INTEGRITY_ERRORS, ForemanStore
 from foreman.store.postgres import clean_json_escapes, clean_parameter
 
@@ -153,25 +154,29 @@ def test_an_agents_signal_is_found_by_the_digest_in_its_event(store: ForemanStor
 # --- gates and waivers --------------------------------------------------------
 
 
-def waiver(n: int, waiver_type: str) -> MergeWaiver:
-    return MergeWaiver(
-        id=f"w{n}", task_id="t-p1", project_id="p1", waiver_type=waiver_type, reason="r",
-        approved_by="ada", branch_name="b", head_sha="h", base_sha="s",
-        approved_at=f"2026-03-30T10:0{n}:00Z",
+def _waiver(task: Task, n: int, check: str) -> Transition:
+    move = move_task(
+        task, task.workflow_current_step, made_by="override", outcome="waive", actor="ada",
+        reason="r", subject="h",
+        passed_over=({"check": check, "branch": "b", "commit": "h", "base": "s"},),
     )
+    return replace(move, id=f"w{n}")
 
 
-def test_a_waiver_is_found_with_or_without_its_type(store: ForemanStore) -> None:
-    seed(store)
-    store.save_merge_waiver(waiver(1, "no_code_delta"))
-    store.save_merge_waiver(waiver(2, "other"))
-    assert store.get_active_merge_waiver("t-p1", "b", "h").id == "w2"
-    assert store.get_active_merge_waiver("t-p1", "b", "h", "no_code_delta").id == "w1"
-    assert store.get_active_merge_waiver("t-p1", "b", "h", "none") is None
-    assert [w.id for w in store.list_active_merge_waivers("t-p1", "b")] == ["w2", "w1"]
-    assert [w.id for w in store.list_active_merge_waivers("t-p1", "b", "other")] == ["w2"]
-    assert store.revoke_merge_waiver("w2")
-    assert store.get_active_merge_waiver("t-p1", "b", "h").id == "w1"
+def test_a_pass_over_is_found_with_or_without_its_check_and_a_revoked_one_is_not(
+    store: ForemanStore,
+) -> None:
+    task = seed(store)
+    store.write_moves_alone([_waiver(task, 1, "no_code_delta"), _waiver(task, 2, "other")])
+    task.pending_moves.clear()
+    assert [p.transition_id for p in store.pass_overs(task.id)] == ["w2", "w1"]
+    assert [p.transition_id for p in store.pass_overs(task.id, "no_code_delta")] == ["w1"]
+    assert store.pass_overs(task.id, "none") == []
+    assert store.revoke_override(store.get_transition("w2"), revoked_by="ada", revoked_at="2026-03-30T10:00:00Z")
+    assert not store.revoke_override(store.get_transition("w2"), revoked_by="ada", revoked_at="2026-03-30T10:00:00Z")
+    assert [p.transition_id for p in store.pass_overs(task.id)] == ["w1"]
+    # The move itself stays as it was.
+    assert store.get_transition("w2").passed_over[0]["check"] == "other"
 
 
 # --- notifications, tokens, proposals, definitions, the manager ---------------

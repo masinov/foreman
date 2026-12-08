@@ -211,7 +211,7 @@ class MergeWaiverAfterUnblockTests(RepoTestCase):
         self.assertIsNone(guard._completion_guard_block_reason(task, evidence, project, store))
 
         # Revoking the waiver blocks again.
-        store.revoke_merge_waiver(waiver.id)
+        mutations.revoke_waiver(waiver.id)
         refused = guard._completion_guard_block_reason(task, evidence, project, store)
         self.assertIn("no file changes", refused or "")
 
