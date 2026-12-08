@@ -1452,6 +1452,17 @@ state (Run next, Stop, Reopen), Close (`CloseTaskDialog.jsx`: cancel or mark
 done), and a More menu for what is rare (Block, Split, Delete).
 `actionsFor(task, engine)` is the one place that says which exist.
 
+Finished work is not rewritten (ADR-0053 decision 5), and the mutation
+(`foreman/mutations/tasks.py`) is where it is enforced, so the command line,
+the API and these buttons get the same refusal: `reopen_task` refuses a task
+with an `engine.merge` event, naming the two ways on (a new task that
+`--depends-on` it, a finding against it), and `delete_task` refuses a task
+with a `workflow.step_started` or `engine.merge` event, pointing to cancel.
+The runs and events a person's filing, accepting or planning writes
+(`MutationBase._audit`) are not a step. The page still offers Reopen and
+Delete on such tasks; the refusal is its toast until the views are redrawn
+(`docs/guide/conflicts-spec-design-code.md`).
+
 Two writes serve the task page's More menu and decision, in
 `foreman/api/routers/tasks.py` over the shared mutation service:
 `POST /tasks/{id}/block` (`reason`, required) parks a task, and

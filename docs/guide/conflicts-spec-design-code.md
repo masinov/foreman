@@ -214,3 +214,12 @@ were then.
   when it ends (Claude Code: the Bash tool's result; Codex: the finished
   `commandExecution` item). The review guard reads it (ADR-0052, decision 2).
   Decided by the finding's report, which asked for the exit code to be read.
+- Design v7 offers Reopen on every done or cancelled task and Delete in every
+  task's More menu (`legacy-capabilities.md`: "Delete a task"). Since
+  2026-12-08 (FOR-266, ADR-0053 decision 5) reopening a task whose merge is
+  recorded is refused, saying to file a new task that depends on it or a
+  finding against it, and deleting a task a step has started for (or whose
+  merge is recorded) is refused, saying to cancel it. The buttons are still
+  shown and the refusal comes back as their error; nothing under `frontend/`
+  changed. Decided by ADR-0053 and the task's description; the views are to
+  be redrawn in `docs/design/navigation-draft/`.
