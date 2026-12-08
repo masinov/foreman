@@ -120,7 +120,9 @@ class ProjectPass(PlacesPass):
         """
 
         def waits(task: Task) -> bool:
-            reason = self.runner.step_resources.still_waits(project, task, workflow)
+            reason = self.runner.step_resources.still_waits(
+                project, task, workflow, backend_of=self.runner.step_backend
+            )
             if reason is None:
                 return False
             said[task.task_key or task.id] = reason

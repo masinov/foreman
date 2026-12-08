@@ -10,7 +10,13 @@ from __future__ import annotations
 from typing import Any
 
 from ..domain.models import Lease
-from ..domain.resources import PLACE_SERVER, Resource, is_merge_resource
+from ..domain.resources import (
+    PLACE_SERVER,
+    Resource,
+    backend_of_steps_resource,
+    backend_steps_words,
+    is_merge_resource,
+)
 from ..store import ForemanStore
 from .errors import NotFoundError
 
@@ -56,8 +62,11 @@ def resource_payload(
         "held_by": [_holder_payload(lease, task_keys) for lease in holders or []],
         #: A project's merge (ADR-0051 decision 4): made with the project, never removed.
         "built_in": is_merge_resource(resource),
+        #: The backend whose steps it caps (``max_parallel_steps``), for the
+        #: server's ``steps.<backend>``: every project's steps of it take it.
+        "caps_backend": backend_of_steps_resource(resource),
     }
-    if resource.place == PLACE_SERVER:
+    if resource.place == PLACE_SERVER and payload["caps_backend"] is None:
         payload["used_by_projects"] = list(used_by or [])
     return payload
 
@@ -227,19 +236,30 @@ def resource_waits(store: ForemanStore, *, project_id: str) -> dict[str, dict[st
         for resource_id in wait.blocking_ids:
             resource = resources.get(resource_id)
             held_by = [holder_words(lease) for lease in holders.get(resource_id, [])]
+            backend = backend_of_steps_resource(resource) if resource else None
             waits_for.append(
                 {
                     "name": resource.name if resource else resource_id,
                     "place": resource.place if resource else None,
                     "held_by": held_by,
+                    # A backend's cap: "Claude Code runs 1 step at once here".
+                    "cap": backend_steps_words(backend, resource.holders)
+                    if backend and resource
+                    else None,
                 }
             )
-        words = "; ".join(
-            f"{item['name']} (held by {', '.join(item['held_by'])})"
-            if item["held_by"]
-            else f"{item['name']} (its turn has not come)"
-            for item in waits_for
-        )
+
+        def said(item: dict[str, Any]) -> str:
+            why = (
+                f"held by {', '.join(item['held_by'])}"
+                if item["held_by"]
+                else "its turn has not come"
+            )
+            if item["cap"]:
+                why = f"{item['cap']}; {why}"
+            return f"{item['name']} ({why})"
+
+        words = "; ".join(said(item) for item in waits_for)
         found[wait.task_id] = {
             "step": wait.step,
             "asked_at": wait.asked_at,

@@ -24,6 +24,13 @@ Every project has one resource of its own that nobody adds: its merge
 (``MERGE_RESOURCE``), one holder, which the merge step holds from its
 preflight to the landed commit (ADR-0051 decision 4). It is made with the
 project and cannot be removed, nor a resource elsewhere take its name.
+
+The server has one resource for each backend whose steps an operator caps
+(``max_parallel_steps``, ADR-0051 decision 6): ``steps.<backend>``, Foreman
+counting the number set. Every agent step of that backend, of any project
+on the server, takes it with the step's other resources; a backend without
+one is unlimited. It is set with ``foreman resource max-parallel-steps``,
+never added, used or removed by name.
 """
 
 from __future__ import annotations
@@ -78,6 +85,64 @@ MERGE_RESOURCE = "merge"
 #: The workflow role that holds it.
 MERGE_ROLE = "_builtin:merge"
 MERGE_DESCRIPTION = "The project's merge: one merge at a time (built in)"
+
+
+#: The names of the server's resources that cap a backend's steps begin so.
+BACKEND_STEPS_PREFIX = "steps."
+#: The backends a cap may be set for, with the names a person knows them by.
+BACKEND_WORDS: dict[str, str] = {"claude_code": "Claude Code", "codex": "Codex"}
+
+
+def backend_steps_name(backend: str) -> str:
+    """The name of the server's resource that caps a backend's steps: ``steps.claude_code``."""
+
+    return f"{BACKEND_STEPS_PREFIX}{backend}"
+
+
+def backend_steps_resource_id(backend: str) -> str:
+    """Its id: fixed, so a cap set again counts the holds of the steps still running."""
+
+    return f"{_BACKEND_STEPS_ID_PREFIX}{backend}"
+
+
+_BACKEND_STEPS_ID_PREFIX = "resource-steps-"
+#: The ids of every backend's cap, as a SQL ``LIKE`` pattern.
+BACKEND_STEPS_ID_PATTERN = f"{_BACKEND_STEPS_ID_PREFIX}%"
+
+
+def backend_of_steps_resource(resource: "Resource") -> str | None:
+    """The backend whose steps ``resource`` caps, or None for any other resource."""
+
+    if resource.place != PLACE_SERVER or not resource.name.startswith(BACKEND_STEPS_PREFIX):
+        return None
+    backend = resource.name[len(BACKEND_STEPS_PREFIX):]
+    return backend if backend in BACKEND_WORDS else None
+
+
+def backend_steps_words(backend: str, holders: int | None) -> str:
+    """"Claude Code runs 2 steps at once here"."""
+
+    name = BACKEND_WORDS.get(backend, backend)
+    if holders is None:
+        return f"{name} runs any number of steps at once here"
+    return f"{name} runs {holders} step{'s' if holders != 1 else ''} at once here"
+
+
+def backend_steps_resource(
+    backend: str, holders: int, *, created_by: str = "", created_at: str | None = None
+) -> "Resource":
+    """The server's resource that lets ``holders`` steps of ``backend`` run at once."""
+
+    return Resource(
+        id=backend_steps_resource_id(backend),
+        name=backend_steps_name(backend),
+        place=PLACE_SERVER,
+        decided_by=DECIDED_BY_FOREMAN,
+        holders=holders,
+        description=f"How many {BACKEND_WORDS.get(backend, backend)} steps run at once on this server (max_parallel_steps)",
+        created_by=created_by,
+        created_at=created_at or utc_now_text(),
+    )
 
 
 def merge_resource_id(project_id: str) -> str:

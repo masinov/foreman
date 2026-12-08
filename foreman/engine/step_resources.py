@@ -17,13 +17,14 @@ it takes them (``engine.resource_waited``).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..definitions.needs import StepPlans, plans_for_step
 from ..definitions.workflows import WorkflowDefinition, WorkflowStep
 from ..domain.leases import generate_lease_token
 from ..domain.models import Lease, Project, Task
-from ..domain.resources import ResourceTake
+from ..domain.resources import ResourceTake, backend_of_steps_resource, backend_steps_words
 from ..history.records import RunRecords
 from ..store import ForemanStore
 from .leasing import TaskLeases
@@ -72,6 +73,10 @@ def wait_words(store: ForemanStore, take: ResourceTake, plans: StepPlans, projec
         if resource is not None and resource.place == "worker" and len(plans.plans) > 1:
             worker = store.get_worker(resource.worker_id) if resource.worker_id else None
             name = f"{name} ({worker.name if worker else resource.worker_id})"
+        backend = backend_of_steps_resource(resource) if resource is not None else None
+        if backend is not None:
+            # A backend's cap (max_parallel_steps): "Claude Code runs 1 step at once here".
+            name = f"{name} ({backend_steps_words(backend, resource.holders)})"
         holders = take.holders.get(resource_id, [])
         ahead = take.ahead.get(resource_id, 0)
         said = []
@@ -91,16 +96,24 @@ class StepResources:
         self.leases = leases
         self.records = records
 
-    def take(self, project: Project, task: Task, step: WorkflowStep) -> StepHold:
+    def take(
+        self, project: Project, task: Task, step: WorkflowStep, *, backend: str | None = None
+    ) -> StepHold:
         """Take every resource the task's step needs, or say what it waits for.
+
+        ``backend`` is an agent step's (its role's): where the server caps
+        that backend's steps (``max_parallel_steps``), the step takes the cap
+        with its other resources.
 
         Raises ``StepResourcesError`` for a resource the project can no
         longer have (removed, or no longer used since the workflow loaded).
         """
 
         settings = resolve_project_settings(project)
-        plans = plans_for_step(self.store, project, task, step, settings)
+        plans = plans_for_step(self.store, project, task, step, settings, backend=backend)
         if not plans.needs:
+            # Nothing to wait for: a wait left from a cap since lifted ends.
+            self.store.leave_resource_wait(task.id)
             return StepHold(ready=True)
         if plans.unknown:
             raise StepResourcesError(
@@ -138,8 +151,18 @@ class StepResources:
             self._record_wait(task, step, take, plans, reason)
         return StepHold(ready=False, reason=reason)
 
-    def still_waits(self, project: Project, task: Task, workflow: WorkflowDefinition) -> str | None:
+    def still_waits(
+        self,
+        project: Project,
+        task: Task,
+        workflow: WorkflowDefinition,
+        *,
+        backend_of: Callable[[WorkflowStep], str | None] | None = None,
+    ) -> str | None:
         """Why a task part-way still waits for its step's resources, or None when it does not.
+
+        ``backend_of`` gives an agent step's backend, for the server's cap on
+        that backend's steps.
 
         Asked by the task choice at every pass: it keeps the task's wait
         alive, and a task whose resources can be taken now (in its turn) is
@@ -155,7 +178,8 @@ class StepResources:
             self.store.leave_resource_wait(task.id)
             return None
         settings = resolve_project_settings(project)
-        plans = plans_for_step(self.store, project, task, step, settings)
+        backend = backend_of(step) if backend_of is not None else None
+        plans = plans_for_step(self.store, project, task, step, settings, backend=backend)
         if not plans.holds_anything or plans.unknown:
             # The runner says what is wrong when it asks.
             return None

@@ -13,7 +13,8 @@ their number and who holds them, and removed (FOR-248). A workflow step
 declares what it needs, and the engine holds it for the step (FOR-249,
 below), and a project's merges are taken one at a time as its built-in
 `merge` resource (FOR-251, below), and an agent holds one for a single
-command (FOR-250, below). Not yet: a backend's steps and a worker's one step as resources (R4),
+command (FOR-250, below), and a backend's steps are capped as a resource
+of the server (FOR-254, below). Not yet: a worker's one step as a resource (R4),
 the waits on the dashboard (R5), and a job submitted to a manager outside
 (R6).
 
@@ -189,6 +190,47 @@ server, a project or a worker can be added with that name.
 - **Seen.** `foreman resource list` shows it at the project with its holder,
   the task by its key and the engine that runs it:
   `- merge | project alpha | Foreman counts it: 1 holder at once, held by 1: FOR-40 (engine …)`.
+
+## A backend's steps at once: `max_parallel_steps`
+
+A subscription's usage window is spent faster by three sessions than by
+one; the operator who pays for it says how many of a backend's steps run at
+once on this server (ADR-0051 decision 6, the proposal's section 4). The
+default is unlimited.
+
+```bash
+foreman resource max-parallel-steps claude_code 2          # at most two Claude Code steps at once
+foreman resource max-parallel-steps claude_code            # the cap in force
+foreman resource max-parallel-steps claude_code unlimited  # no cap (the default)
+```
+
+- **A resource of the server.** The cap is the server's resource
+  `steps.<backend>` (`steps.claude_code`, `steps.codex`), Foreman counting
+  the number set, with a fixed id. It is never added, used or removed by
+  name: `foreman resource add` refuses a name beginning `steps.`, `use` and
+  `remove` on it say to use `max-parallel-steps`. Host-level (ADR-0017):
+  only at the server's terminal, by an administrator when signed in.
+- **Every agent step of the backend takes it**, of every project on the
+  server, whatever its workflow says: the backend is the step's role's
+  (`agent.backend`), and the step takes the cap with its other `needs`,
+  together, before it is counted, and gives it back when it ends. A step
+  sent to a worker counts too. Built-in steps (tests, merge, gates) and the
+  other backend's steps take nothing.
+- **A step over the cap waits**, at its step, keeping its place, as for any
+  resource, in the order the steps asked. `foreman board` says
+  `waits_for_resources=steps.claude_code (Claude Code runs 1 step at once
+  here; held by FOR-40)`; the task's `engine.resource_wait` says the same,
+  and `engine.resource_waited` the seconds it waited.
+- **Changing it** stops no step that runs. A lower number holds the next
+  steps until fewer run; `unlimited` lets the waiting steps go at the next
+  pass. A cap set again counts the holds of the steps still running.
+- **A command's hold is not refused for it.** A step holding its backend's
+  cap may still wait for a resource for one command (`foreman resource
+  hold`): the cap is only ever taken at a step's start, holding nothing
+  else, so no task waits for it while holding what this one waits for.
+- **Not the usage window.** A spent usage window is a time to wait for, not
+  a number of holders: it stays its own wait
+  (`docs/guide/engine-behaviour-for-operators.md`).
 
 ## A command's hold: `foreman resource hold`
 

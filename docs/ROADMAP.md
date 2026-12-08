@@ -124,8 +124,9 @@ Several tasks at once is decided in
 proposal `docs/proposals/2026-12-07-several-tasks-at-once.md`). The engine
 runs up to `parallel_tasks` tasks of a project at once since FOR-253, each in
 a place of its own (`docs/guide/several-tasks-at-once.md`); the dashboard's
-Work line showing them all, and why a task waits, is build item 7, and a cap
-on one backend's steps at once item 8.
+Work line showing them all, and why a task waits, is build item 7. A cap on
+one backend's steps at once (item 8) is the server's resource
+`steps.<backend>` since FOR-254 (`foreman resource max-parallel-steps`).
 
 ### Stage 7 — a fleet of harnesses
 
