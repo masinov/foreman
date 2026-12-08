@@ -430,25 +430,29 @@ def exit_of_test(
 ) -> tuple[RanCommand | None, str]:
     """The run of a cited test command whose exit status gives its result, or why none does.
 
-    The last such run counts (a test run again after a flaky failure). With
-    none, the reason is what a person reading the review is told: the
-    command's exit was not recorded, or the line it ran in ends with another
-    command's status.
+    The last run of the command decides (a test run again after a flaky
+    failure), and the runs of its exact line come before those with other
+    option flags: ``pytest x -q --ignore=y`` is not ``pytest x -q`` when that
+    line itself ran, and stands for it only when it did not. When the last
+    run's exit cannot be read, nothing does (FOR-F81): an older run's exit is
+    not this one's. The reason is then what a person reading the review is
+    told: the command's exit was not recorded, or the line it ran in ends
+    with another command's status.
     """
 
     cited = command_parts(command)
     configured = command_parts(test_command) if test_command.strip() else []
-    tests = [part for part in cited if runs_tests(part, configured)]
+    wanted = [part for part in cited if runs_tests(part, configured)] or cited
     matching = [ran for ran in _runs(run) if ran_as_test(command, [ran.command], test_command)]
     if not matching:
         return None, "it ran over several command lines, whose statuses are not its own"
-    speaking = [ran for ran in matching if _exit_speaks_for(ran.command, tests or cited)]
-    if not speaking:
+    exact = [ran for ran in matching if any(part in wanted for part in command_parts(ran.command))]
+    last = (exact or matching)[-1]
+    if not _exit_speaks_for(last.command, wanted):
         return None, "it ran piped into, or followed by, another command, whose exit status the line ends with"
-    recorded = [ran for ran in speaking if ran.failed is not None]
-    if not recorded:
+    if last.failed is None:
         return None, "the runner recorded no exit status for it"
-    return recorded[-1], ""
+    return last, ""
 
 
 def exit_contradicts(
