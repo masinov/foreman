@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The project's workflow as a graph · navigation draft</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="draft.css">
+</head>
+<body class="">
+<!-- Navigation draft (FOR-255, views of ADR-0053 added by FOR-264): a drawing for the owner to correct. Read README.md beside it. -->
+<div class="app">
+<nav class="nav" aria-label="Foreman">
+<div class="nav-head"><a href="07-workspace-machines.html" style="display:flex;align-items:center;gap:8px"><span class="word">Foreman</span></a><button type="button" class="btn quietbtn close wide-x" aria-label="Hide the bar"><svg aria-hidden="true" width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="#a3a19c" stroke-width="1.2"><rect x="0.6" y="0.6" width="10.8" height="8.8" rx="1"></rect><path d="M4.5 0.6v8.8"></path></svg></button><button type="button" class="btn quietbtn close phone-x" aria-label="Close the menu"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#a3a19c" stroke-width="1.4"><path d="M1 1l8 8M9 1l-8 8"></path></svg></button></div>
+<div class="nav-scroll">
+<div class="group-label">Workspace</div><ul class="tree">
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Projects</span><span class="count gold">4</span></a></li>
+<li><a class="node " href="07-workspace-machines.html" style="--depth:0"><span class="chev"></span><span class="label">Machines and workers</span><span class="count">3</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Roles and workflows</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">People</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Settings</span></a></li>
+</ul>
+<button type="button" class="switcher" aria-haspopup="menu" aria-label="Project: Foreman. Change project"><span class="label">Foreman</span><svg aria-hidden="true" width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="#85837e" stroke-width="1.3"><path d="M1.5 4.5L4 2l2.5 2.5M1.5 7.5L4 10l2.5-2.5"></path></svg></button>
+<ul class="tree">
+<li><a class="node " href="01-project-with-path.html" style="--depth:0" aria-expanded="true"><span class="chev"><svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke-width="1.3"><path d="M1 2.5l3 3 3-3"></path></svg></span><span class="label">Sprints</span></a>
+<ul>
+<li><a class="node " href="08-sprint-several-running.html" style="--depth:1" aria-expanded="true"><span class="chev"><svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke-width="1.3"><path d="M1 2.5l3 3 3-3"></path></svg></span><span class="dot run"></span><span class="label">Sprint 58: Several tasks at once</span></a>
+<ul>
+<li><a class="node " href="#" style="--depth:2"><span class="chev"></span><span class="dot run"></span><span class="key">FOR-257</span><span class="label">Registry of resources</span></a></li>
+<li><a class="node " href="#" style="--depth:2"><span class="chev"></span><span class="dot run"></span><span class="key">FOR-258</span><span class="label">Merges one at a time</span></a></li>
+<li><a class="node " href="#" style="--depth:2"><span class="chev"></span><span class="dot run"></span><span class="key">FOR-259</span><span class="label">Priority sorts one way</span></a></li>
+<li><a class="node " href="04-task-with-path.html" style="--depth:2"><span class="chev"></span><span class="dot "></span><span class="key">FOR-260</span><span class="label">A cap on a backend's steps</span></a></li>
+<li><a class="node " href="#" style="--depth:2"><span class="chev"></span><span class="dot need"></span><span class="key">FOR-255</span><span class="label">Navigation design reference</span></a></li>
+<li><a class="node more" href="08-sprint-several-running.html" style="--depth:2"><span class="chev"></span><span class="label">All 12 tasks</span></a></li>
+</ul></li>
+<li><a class="node " href="#" style="--depth:1" aria-expanded="false"><span class="chev"><svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke-width="1.3"><path d="M2.5 1l3 3-3 3"></path></svg></span><span class="label">Sprint 59: Resources held by steps</span></a></li>
+<li><a class="node more" href="#" style="--depth:1"><span class="chev"></span><span class="label">Finished sprints</span><span class="count">57</span></a></li>
+</ul></li>
+<li><a class="node " href="12-project-notes.html" style="--depth:0"><span class="chev"></span><span class="label">Backlog</span><span class="count gold">2</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Activity</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Tests</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Docs</span></a></li>
+<li><a class="node " href="06-project-resources.html" style="--depth:0"><span class="chev"></span><span class="label">Resources</span><span class="count">1 waiting</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Statistics</span></a></li>
+<li><a class="node " href="10-workflow-graph.html" style="--depth:0" aria-current="page"><span class="chev"></span><span class="label">Settings</span></a></li>
+<li><a class="node open-q" href="#" style="--depth:0"><span class="chev"></span><span class="label">Code</span></a></li>
+<li><a class="node open-q" href="#" style="--depth:0"><span class="chev"></span><span class="label">History</span></a></li>
+</ul></div>
+<div class="nav-foot"><button type="button" class="btn quietbtn" aria-haspopup="menu" aria-label="You: who you are signed in as, sign out">[your name] <svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="#85837e" stroke-width="1.3"><path d="M1 2.5l3 3 3-3"></path></svg></button></div>
+</nav>
+<div class="scrim" aria-hidden="true"></div>
+<div class="col">
+<div class="strip">
+<button type="button" class="btn quietbtn phone-only" aria-label="Open the menu" aria-expanded="false"><svg aria-hidden="true" width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="#a3a19c" stroke-width="1.4"><path d="M1 1h14M1 6h14M1 11h14"></path></svg></button>
+<span class="phone-only word">Foreman</span>
+<nav class="path" aria-label="Where you are"><a href="01-project-with-path.html">Foreman</a><span aria-hidden="true">/</span><span class="here" aria-current="page">Settings</span></nav>
+<div class="right">
+<button type="button" class="work" aria-haspopup="menu" aria-label="Work: Working · FOR-257, FOR-258, FOR-259 · 1 waiting. Pause, stop or resume"><span class="dot run"></span><span class="wide-only">Working · FOR-257, FOR-258, FOR-259 · 1 waiting</span>&nbsp;<svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="#85837e" stroke-width="1.3"><path d="M1 2.5l3 3 3-3"></path></svg></button>
+<button type="button" class="btn quietbtn" aria-pressed="false" style="height:24px"><svg aria-hidden="true" width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="#a3a19c" stroke-width="1.2"><rect x="0.6" y="0.6" width="10.8" height="8.8" rx="1"></rect><path d="M7.5 0.6v8.8"></path></svg><span class="wide-only">Manager</span></button>
+</div>
+</div>
+<div class="body">
+<main class="page">
+<p class="draft-note">Draft: a workflow as a graph (ADR-0053, decisions 1, 2 and 4). Each step is a node with its kind; each edge its outcome and any condition; the caps and what the merge requires are beside it. One task's path is laid over it, here FOR-246's (its timeline is 09).</p>
+<div class="titlerow"><div class="t"><h1>Settings</h1>
+<p class="sub">The project's workflow: what its tasks go through. A task keeps the version it started with.</p></div></div>
+
+<div class="tabs" role="tablist" aria-label="Settings"><a href="#" role="tab" aria-selected="false">General</a><a href="10-workflow-graph.html" role="tab" aria-selected="true">Workflow</a><a href="#" role="tab" aria-selected="false">Roles</a><a href="#" role="tab" aria-selected="false">People</a></div>
+
+<dl class="facts">
+<div><dt>Tasks' workflow</dt><dd>development · version 7 <span class="quiet">· 2 running tasks are on version 6</span></dd></div>
+<div><dt>Chosen by</dt><dd class="second">type fix, feature, refactor → development · type docs → docs</dd></div>
+<div><dt>Sprints' workflow</dt><dd><a href="11-sprint-workflow.html">sprint · version 2</a></dd></div>
+</dl>
+
+<section class="section" aria-labelledby="g">
+<div class="section-head"><h2 id="g">development</h2><span class="note">version 7 · since 3 Dec</span>
+<span class="tab-tools" style="margin-left:auto;display:flex;gap:10px;align-items:center;font-size:12px"><label for="lay" class="quiet">Lay a task's path over it</label>
+<select id="lay" class="btn" style="height:24px"><option>FOR-246 · done</option><option>None</option></select><a href="#" class="second">Edit as TOML</a></span></div>
+<div class="graph"><svg width="1156" height="372" viewBox="0 0 1156 372" style="width:100%;min-width:980px;height:auto" role="img" aria-label="The development workflow as a graph, with FOR-246's path laid over it">
+<defs><marker id="q" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="#34343a"></path></marker>
+<marker id="g" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="#c9a55a"></path></marker></defs>
+<path class="e taken" d="M170 190 H226" marker-end="url(#g)"></path><text class="elabel " x="199" y="182" text-anchor="middle">done</text>
+<path class="e taken" d="M378 190 H434" marker-end="url(#g)"></path><text class="elabel " x="407" y="182" text-anchor="middle">passed</text>
+<path class="e override" d="M586 190 H642" marker-end="url(#g)"></path><text class="elabel " x="615" y="182" text-anchor="middle">approved</text><text class="elabel cond" x="615" y="212" text-anchor="middle">override</text>
+<path class="e taken" d="M794 190 H850" marker-end="url(#g)"></path><text class="elabel " x="823" y="182" text-anchor="middle">approved</text>
+<path class="e taken" d="M1002 196 H1058" marker-end="url(#g)"></path><text class="elabel " x="1031" y="188" text-anchor="middle">merged</text>
+<path class="e " d="M333 170 C333 110, 396 76, 434 76" marker-end="url(#q)"></path><text class="elabel cond" x="325" y="118" text-anchor="end">passed, when the changed paths</text><text class="elabel cond" x="325" y="131" text-anchor="end">match the group security</text>
+<path class="e " d="M511 102 V168" marker-end="url(#q)"></path><text class="elabel " x="517" y="140" text-anchor="start">approved</text>
+<path class="e " d="M436 62 C256 18, 115 30, 115 168" marker-end="url(#q)"></path><text class="elabel " x="266" y="32" text-anchor="middle">changes requested</text>
+<path class="e taken" d="M303 222 C303 262, 125 262, 125 224" marker-end="url(#g)"></path><text class="elabel " x="214" y="266" text-anchor="middle">failed</text>
+<path class="e " d="M511 222 C511 304, 95 304, 95 224" marker-end="url(#q)"></path><text class="elabel " x="303" y="298" text-anchor="middle">changes requested</text>
+<path class="e " d="M719 222 C719 352, 65 352, 65 224" marker-end="url(#q)"></path><text class="elabel " x="392" y="334" text-anchor="middle">rejected</text>
+<g class="n taken"><rect x="20" y="170" width="150" height="52" rx="3"></rect><text x="30" y="191">Develop</text><text class="kind" x="30" y="209">agent · developer</text><text class="count" x="162" y="186" text-anchor="end">2</text></g>
+<g class="n taken"><rect x="228" y="170" width="150" height="52" rx="3"></rect><text x="238" y="191">Test</text><text class="kind" x="238" y="209">command · tests</text><text class="count" x="370" y="186" text-anchor="end">2</text></g>
+<g class="n over"><rect x="436" y="50" width="180" height="52" rx="3"></rect><text x="446" y="71">Security review</text><text class="kind" x="446" y="89">agent · security reviewer</text></g>
+<text class="elabel" x="616" y="44" text-anchor="end">passed over</text>
+<g class="n taken"><rect x="436" y="170" width="150" height="52" rx="3"></rect><text x="446" y="191">Review</text><text class="kind" x="446" y="209">agent · code reviewer</text><text class="count" x="578" y="186" text-anchor="end">1</text></g>
+<g class="n taken"><rect x="644" y="170" width="150" height="52" rx="3"></rect><text x="654" y="191">Merge approval</text><text class="kind" x="654" y="209">gate · merge_approval</text><text class="count" x="786" y="186" text-anchor="end">1</text></g>
+<g class="n taken"><rect x="852" y="170" width="150" height="52" rx="3"></rect><text x="862" y="191">Merge</text><text class="kind" x="862" y="209">merge · 3 requirements</text><text class="count" x="994" y="186" text-anchor="end">1</text></g>
+<g class="n end taken"><rect x="1060" y="180" width="76" height="32" rx="3"></rect><text x="1072" y="201">Done</text></g>
+</svg></div>
+<div class="legend"><span><span style="color:var(--gold)">——</span> the path FOR-246 took · <span class="mono gold">2</span> its visits</span><span><span style="color:var(--gold)">- - -</span> a move made by an override</span><span>a dashed step: passed over on a condition</span><span>an italic label: a condition, read from recorded facts</span></div>
+</section>
+
+<section class="section" aria-labelledby="steps">
+<h2 id="steps">Its steps</h2>
+<div class="scroll-x"><table style="min-width:820px"><thead><tr><th>Step</th><th>Kind</th><th>Leaves on</th><th>Caps</th><th>Holds</th></tr></thead><tbody><tr><td class="nowrap">Develop</td><td class="second">agent · developer</td><td><span class="mono">done</span> → Test</td><td class="second">at most 4 visits</td><td class="second"></td></tr><tr><td class="nowrap">Test</td><td class="second">command · <span class="mono">pytest -n auto -q</span></td><td><span class="mono">passed</span> → Security review, <em class="quiet">when the changed paths match the group security</em>; otherwise → Review<br><span class="mono">failed</span> → Develop</td><td class="second">at most 4 visits</td><td class="second">staging environment</td></tr><tr><td class="nowrap">Security review</td><td class="second">agent · security reviewer</td><td><span class="mono">approved</span> → Review<br><span class="mono">changes_requested</span> → Develop</td><td class="second">at most 2 visits</td><td class="second"></td></tr><tr><td class="nowrap">Review</td><td class="second">agent · code reviewer</td><td><span class="mono">approved</span> → Merge approval<br><span class="mono">changes_requested</span> → Develop</td><td class="second">at most 3 visits</td><td class="second"></td></tr><tr><td class="nowrap">Merge approval</td><td class="second">gate</td><td><span class="mono">approved</span> → Merge<br><span class="mono">rejected</span> → Develop</td><td class="second">answered by <span class="mono">merge_approval</span>: ask, or auto</td><td class="second"></td></tr><tr><td class="nowrap">Merge</td><td class="second">merge</td><td><span class="mono">merged</span> → Done</td><td class="second"></td><td class="second">the merge of Foreman</td></tr></tbody></table></div>
+</section>
+
+<section class="section" aria-labelledby="req">
+<h2 id="req">What the merge requires</h2>
+<div class="panel scroll-x" style="padding:3px 14px"><table style="min-width:560px"><thead><tr><th>A fact</th><th>Established at least as</th><th>Since</th></tr></thead><tbody>
+<tr><td>The tests passed</td><td><span class="lvl ran">Engine ran</span></td><td class="second">the last step that may have changed the code</td></tr>
+<tr><td>The review approved</td><td><span class="lvl">Agent said</span> <span class="quiet">a judgement, shown as one</span></td><td class="second">the same commit</td></tr>
+<tr><td>The merge approved</td><td><span class="lvl">Person said</span> <span class="quiet">or the policy merge_approval</span></td><td class="second">the same commit</td></tr>
+</tbody></table></div>
+<p class="note" style="margin:0">A person may pass over a requirement by an override, with a reason; the timeline shows it as passed over, never as met.</p>
+</section>
+</main>
+</div>
+</div>
+</div>
+</body>
+</html>

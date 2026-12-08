@@ -199,3 +199,71 @@ tbody tr + tr { border-top: 1px solid var(--line-row); }
 /* The project's name follows the workspace's entries after a line. */
 .tree + .switcher { margin-top: 10px; position: relative; }
 .nav-scroll > .switcher::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; border-top: 1px solid var(--line); }
+
+/* The views of ADR-0053 (FOR-264): a task's timeline, a workflow as a graph, a sprint's workflow, notes. */
+/* Who established a fact: a small word before it, never a colour alone. */
+.lvl { display: inline-block; min-width: 76px; font-family: var(--mono); font-size: 10.5px; color: var(--quiet); }
+.lvl.ran, .lvl.saw { color: var(--text-2); }
+.dot.hollow { background: transparent; box-shadow: inset 0 0 0 1px var(--text-2); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: var(--quiet); }
+
+.visits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.visit { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 8px 20px; padding: 14px 0; border-top: 1px solid var(--line-row); }
+.visit:first-child { border-top: 0; }
+.visit .at { display: flex; flex-direction: column; gap: 2px; }
+.visit .at h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.visit .at .note { font-size: 11.5px; }
+.visit .what { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.visit.over .at h3 { color: var(--text-2); font-weight: 500; }
+.visit.over .what { padding: 8px 12px; border: 1px dashed var(--control); border-radius: 3px; }
+.visit.now .at h3::after { content: " · now"; color: var(--blue); font-weight: 400; font-size: 12px; }
+.move { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.move .to { font-weight: 500; }
+.move .by { color: var(--text-2); }
+.move.override { padding: 7px 10px; border-left: 2px solid var(--control); background: var(--bar); }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.split > div { padding: 8px 12px; border-radius: 3px; background: var(--panel); display: flex; flex-direction: column; gap: 4px; }
+.split h4, .given h4 { margin: 0 0 2px; font-size: 11px; font-weight: 500; color: var(--quiet); }
+.split p { margin: 0; font-size: 12.5px; }
+.given { padding: 8px 12px; border-radius: 3px; background: var(--bar); }
+.given table td { padding: 4px 12px; font-size: 12.5px; }
+.given summary { cursor: pointer; font-size: 12px; color: var(--text-2); }
+.out { margin: 4px 0 0; padding: 6px 8px; border-radius: 3px; background: var(--ground); font-family: var(--mono); font-size: 11px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* A workflow drawn as a graph: a node a panel, an edge a quiet line; a task's path laid over it in gold. */
+.graph { overflow-x: auto; padding: 8px 0; border-radius: 3px; background: var(--bar); }
+.graph svg { display: block; margin: 0 auto; }
+.graph text { font-family: var(--sans); font-size: 12px; fill: var(--text); }
+.graph .kind { font-size: 10px; fill: var(--quiet); font-family: var(--mono); }
+.graph .elabel { font-size: 10.5px; fill: var(--text-2); }
+.graph .elabel.cond { fill: var(--quiet); font-style: italic; }
+.graph .n rect { fill: var(--panel); stroke: var(--control); }
+.graph .n.taken rect { stroke: var(--gold); }
+.graph .n.over rect { stroke-dasharray: 4 3; fill: var(--bar); }
+.graph .n.here rect { stroke: var(--blue); stroke-width: 1.5; }
+.graph .n.end rect { fill: var(--bar); }
+.graph .e { fill: none; stroke: var(--control); stroke-width: 1.2; }
+.graph .e.taken { stroke: var(--gold); stroke-width: 1.6; }
+.graph .e.override { stroke: var(--gold); stroke-width: 1.6; stroke-dasharray: 5 3; }
+.graph .count { font-family: var(--mono); font-size: 10.5px; fill: var(--gold); }
+.graph .heretext { font-size: 10.5px; fill: var(--blue); }
+
+/* Notes: a reported one (an agent's, not kept) and a kept one are told apart by word and mark. */
+.notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.notes > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 20px; padding: 10px 0; border-top: 1px solid var(--line-row); }
+.notes > li:first-child { border-top: 0; }
+.notes .text { margin: 0; }
+.notes .text.reported { color: var(--text-2); }
+.notes .meta { font-size: 12px; color: var(--quiet); }
+.notes .acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; justify-content: flex-end; }
+.mark { font-size: 11.5px; white-space: nowrap; }
+.mark.reported { color: var(--text-2); }
+.mark.kept { color: var(--text); }
+
+@media (max-width: 760px) {
+  .visit { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .visit .at { flex-direction: row; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .notes > li { grid-template-columns: minmax(0, 1fr); }
+  .notes .acts { justify-content: flex-start; }
+}
