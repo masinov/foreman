@@ -1078,4 +1078,39 @@ CREATE TRIGGER facts_kept BEFORE UPDATE OR DELETE ON facts
     FOR EACH ROW EXECUTE FUNCTION facts_kept();
 """,
     ),
+    (
+        70,
+        "a visit of a step has a number of its own, apart from the cap's count: "
+        "tasks.step_visit_numbers, never given back nor set back (FOR-F120)",
+        """
+-- The number of each step's latest visit, by step. The cap's count
+-- (step_visit_counts) is given back and set back; this is not, so a step's
+-- moves and facts are written under a number no other visit has. It starts
+-- from the highest number a step already has: its count, or a visit its
+-- moves or facts were written under. An engine of the version before
+-- neither writes nor reads it.
+ALTER TABLE tasks ADD COLUMN step_visit_numbers JSON NOT NULL DEFAULT '{}';
+UPDATE tasks AS t SET step_visit_numbers = numbered.numbers
+FROM (
+    SELECT owner_id, json_object_agg(step, number) AS numbers
+    FROM (
+        SELECT owner_id, step, MAX(number) AS number
+        FROM (
+            SELECT tasks.id AS owner_id, counted.key AS step, counted.value::integer AS number
+            FROM tasks, json_each_text(tasks.step_visit_counts) AS counted
+            UNION ALL
+            SELECT owner_id, from_step, visit FROM transitions
+            WHERE owner_kind = 'task' AND from_step IS NOT NULL AND visit IS NOT NULL
+            UNION ALL
+            SELECT owner_id, step, visit FROM facts
+            WHERE owner_kind = 'task' AND step IS NOT NULL AND visit IS NOT NULL
+        ) AS known
+        GROUP BY owner_id, step
+        HAVING MAX(number) > 0
+    ) AS highest
+    GROUP BY owner_id
+) AS numbered
+WHERE t.id = numbered.owner_id;
+""",
+    ),
 ]

@@ -219,7 +219,7 @@ class AgentSteps(WorkflowRunnerBase):
             step=step,
             carried_output=carried_output,
             model=model_selection.model,
-            visit=visit_count,
+            visit=task.visit_number(step),
         )
         result = self._execute_and_record(
             attempt, run, prompt, session_id, fallback_prompt=fallback_prompt, files=files
@@ -253,7 +253,7 @@ class AgentSteps(WorkflowRunnerBase):
             session_ids[session_key] = result.session_id
         return (
             run,
-            self._settled_outcome(role, project, task, run, result, visit=visit_count),
+            self._settled_outcome(role, project, task, run, result, visit=task.visit_number(step)),
             result.detail,
         )
 
@@ -442,6 +442,7 @@ class AgentSteps(WorkflowRunnerBase):
             {
                 "step": step,
                 "visit_count": visit_count,
+                "visit": task.visit_number(step),
                 # The limit the step runs with and where it came from (FOR-223).
                 **step_time_limit(
                     project, role_timeout_minutes=role.completion.timeout_minutes
@@ -688,6 +689,7 @@ class AgentSteps(WorkflowRunnerBase):
             {
                 "step": attempt.step,
                 "visit_count": visit_count,
+                "visit": attempt.visit,
                 "retry_attempt": 1,
                 **step_time_limit(
                     attempt.project, role_timeout_minutes=role.completion.timeout_minutes

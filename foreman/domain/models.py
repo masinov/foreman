@@ -327,7 +327,16 @@ class Task:
     step_start_head: str | None = None
     #: The uncommitted files (path to content hash) the worktree held when that step began.
     step_start_dirty: dict[str, str] | None = None
+    #: The cap's count of each step: how many of its visits count against
+    #: ``max_visits`` and ``max_step_visits``. Given back (a question, a
+    #: quota, an interrupt on request) and set back (an unblock after a cap,
+    #: ``--reset-visits``, a restart), so it is not what a visit is known by.
     step_visit_counts: dict[str, int] = field(default_factory=dict)
+    #: The number of each step's latest visit (FOR-F120): one more each time
+    #: the engine enters the step, never given back, set back or reused, so
+    #: ``(step, visit)`` names one visit for the task's whole life. The
+    #: number its moves and facts are written under (``visit_number``).
+    step_visit_numbers: dict[str, int] = field(default_factory=dict)
     #: Failures of a step's own work, per step and model:
     #: ``{"develop": {"claude-sonnet-5-5": 2}}``. Decides when the step moves
     #: up its role's models (ADR-0041); unlike the visit counts it is not
@@ -358,6 +367,19 @@ class Task:
     #: The record the waiting Block is applied with (a person's, with what the
     #: checks of a cut-off step found).
     requested_block: Block | None = None
+
+    def visit_number(self, step: str | None) -> int | None:
+        """The number of ``step``'s latest visit, or None before its first."""
+
+        number = self.step_visit_numbers.get(step) if step else None
+        return int(number) if number else None
+
+    def start_visit(self, step: str) -> int:
+        """Number a new visit of ``step``: one more than any before it."""
+
+        number = (self.visit_number(step) or 0) + 1
+        self.step_visit_numbers = {**self.step_visit_numbers, step: number}
+        return number
 
     def clear_step_start(self) -> None:
         """Forget where the last scoped step began (its head and loose files).

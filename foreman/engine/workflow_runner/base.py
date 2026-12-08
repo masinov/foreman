@@ -608,6 +608,9 @@ class WorkflowRunnerBase:
 
             visit_count = prior_visits + 1
             current_task.step_visit_counts[current_step] = visit_count
+            # The visit's own number, apart from the cap's count: its moves
+            # and facts are written under it (FOR-F120).
+            current_task.start_visit(current_step)
             self.tasks.save(current_task)
 
             settings = resolve_project_settings(project)
