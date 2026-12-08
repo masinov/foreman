@@ -890,4 +890,32 @@ CREATE UNIQUE INDEX idx_resource_waits_open_task ON resource_waits (task_id, kin
     WHERE ended_at IS NULL;
 """,
     ),
+    (
+        64,
+        "a task's block is on record: its kind, its step and what carrying on needs "
+        "(tasks.block_json), and a Block waiting for a step's end carries its own "
+        "(tasks.block_requested_json); a task that is not blocked holds none (ADR-0053 decision 6)",
+        """
+ALTER TABLE tasks ADD COLUMN block_json JSONB
+    CHECK (block_json IS NULL OR block_json->>'kind' IN ('gate', 'question', 'step_cap', 'step_lost', 'step_timed_out', 'project_limit', 'models_exhausted', 'write_scope', 'route_unreadable', 'step_start', 'person', 'engine_error', 'branch', 'plan_refused', 'asks_exceeded', 'resource_refused', 'no_route', 'agent_blocker', 'unrecorded'));
+ALTER TABLE tasks ADD COLUMN block_requested_json JSONB
+    CHECK (block_requested_json IS NULL OR block_requested_json->>'kind' IN ('gate', 'question', 'step_cap', 'step_lost', 'step_timed_out', 'project_limit', 'models_exhausted', 'write_scope', 'route_unreadable', 'step_start', 'person', 'engine_error', 'branch', 'plan_refused', 'asks_exceeded', 'resource_refused', 'no_route', 'agent_blocker', 'unrecorded'));
+-- An engine of the version before writes neither: whatever unblocks a task,
+-- or withdraws a waiting Block, leaves no record of it behind, so a block it
+-- makes later is never read with an older block's record.
+CREATE FUNCTION tasks_block_record_cleared() RETURNS trigger LANGUAGE plpgsql AS $body$
+BEGIN
+    IF NEW.status <> 'blocked' THEN
+        NEW.block_json := NULL;
+    END IF;
+    IF NEW.block_requested IS NULL THEN
+        NEW.block_requested_json := NULL;
+    END IF;
+    RETURN NEW;
+END
+$body$;
+CREATE TRIGGER tasks_block_record_cleared BEFORE INSERT OR UPDATE ON tasks
+    FOR EACH ROW EXECUTE FUNCTION tasks_block_record_cleared();
+""",
+    ),
 ]

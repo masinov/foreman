@@ -161,9 +161,9 @@ class WorkspaceReader:
                     requests[project.id] = (task.sprint_id, max(newest, since), number + 1)
                 continue
             gates = self._gate_steps(project)
-            if blocked_kind(task, gates, self.store) == "question":
+            if blocked_kind(task, self.store) == "question":
                 kind = "answer_question"
-            elif blocked_kind(task, gates, self.store) == "gate":
+            elif blocked_kind(task, self.store) == "gate":
                 policy = gates.gate_policies.get(task.workflow_current_step or "")
                 kind = "approve_plan" if policy == PLAN_APPROVAL_POLICY else "approve_merge"
             else:
@@ -307,7 +307,7 @@ class WorkspaceReader:
             entry["gate_version"] = self._gate_version(projects[item.project_id], task)
         if item.kind == "answer_question" and task is not None:
             # The question itself: what a person weighs, and answers on the row's page.
-            found = pending_question(task, self.store.list_runs(task_id=task.id))
+            found = pending_question(self.store, task)
             if found is not None:
                 entry["question"] = {**found[1], "step": found[0].workflow_step}
         if item.kind == "unblock" and task is not None:

@@ -6,7 +6,7 @@ import json
 import unittest
 from dataclasses import replace
 from foreman.definitions.roles import load_roles, load_role_text, render_prompt
-from foreman.definitions.gate_steps import blocked_kind, resolve_gate_steps
+from foreman.definitions.gate_steps import blocked_kind
 from foreman.definitions.question import (
     QUESTION_BLOCKED_REASON,
     check_question,
@@ -181,7 +181,7 @@ class AskedAndAnsweredTests(OrchestratorTestCase):
         self.assertEqual(waiting.status, "blocked")
         self.assertEqual(waiting.blocked_reason, QUESTION_BLOCKED_REASON)
         self.assertEqual(waiting.workflow_current_step, "develop")
-        self.assertEqual(blocked_kind(waiting, resolve_gate_steps(store, project)), "question")
+        self.assertEqual(blocked_kind(waiting, store), "question")
         asked = [r for r in store.list_runs(task_id=task.id) if r.outcome == "ask"]
         self.assertEqual(len(asked), 1)
         self.assertEqual(asked[0].record["fields"]["recommendation"]["option"], 1)

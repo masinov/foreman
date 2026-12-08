@@ -320,7 +320,9 @@ class TaskService(Service):
             "gate_policy": self._gate_policy(task, gates),
             # What a person at the gate is looking at, to name in the decision.
             "gate_version": self._gate_version(task, project, gates),
-            "blocked_kind": blocked_kind(task, gates, self.store),
+            "blocked_kind": blocked_kind(task, self.store),
+            # Its block's record: the kind, the step, what carrying on needs.
+            "block": task.block.as_dict() if task.status == "blocked" and task.block is not None else None,
             # The question an agent asked, while the task waits for the answer.
             "question": self._pending_question(task),
             "completion_evidence": _serialize_completion_evidence(task.completion_evidence),

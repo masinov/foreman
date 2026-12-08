@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
+from ...domain.blocks import Block
 from ...domain.models import CompletionEvidence, Project, Task, utc_now_text
 from ...domain.settings import settings_of
 from ...notifications.policy import resolve_notification_policy
@@ -88,6 +89,7 @@ class MarkDoneStep(BuiltinExecutorBase):
                         if block_reason is not None:
                             task.status = "blocked"
                             task.blocked_reason = block_reason
+                            task.block = Block(kind="no_route", step=task.workflow_current_step)
                             task.workflow_current_step = None
                             task.workflow_carried_output = None
                             return BuiltinResult(

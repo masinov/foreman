@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from ...definitions.question import QUESTION_BLOCKED_REASON
+from ...definitions.gate_steps import blocked_kind, engine_block
 from ...definitions.workflows import (
     WorkflowDefinition,
 )
@@ -76,8 +76,15 @@ class TaskRun(OrchestratorBase):
         # this engine walks away without touching it (``LeaseLostError``).
         try:
             if task.status not in {"done", "cancelled"}:
+                block = engine_block(
+                    self.workflows.get(project.workflow_id) if project is not None else None,
+                    "engine_error",
+                    step=task.workflow_current_step,
+                    parked_at=task.workflow_current_step,
+                )
                 task.status = "blocked"
                 task.blocked_reason = reason
+                task.block = account.on(block) if account is not None else block
                 self.tasks.save(task)
             run = self.records.create_system_run(
                 task,
@@ -194,14 +201,13 @@ class TaskRun(OrchestratorBase):
         is_resuming = current_task.workflow_current_step is not None
 
         if current_task.status == "blocked":
-            if current_task.workflow_current_step:
-                paused_step = workflow.get_step(current_task.workflow_current_step)
-                if paused_step is not None and paused_step.role == "_builtin:human_gate":
-                    raise OrchestratorError(
-                        f"Task {task.id!r} is paused at a human gate and must be resumed with "
-                        f"`foreman approve` or `foreman deny`."
-                    )
-            if current_task.blocked_reason == QUESTION_BLOCKED_REASON:
+            kind = blocked_kind(current_task, self.store)
+            if kind == "gate":
+                raise OrchestratorError(
+                    f"Task {task.id!r} is paused at a human gate and must be resumed with "
+                    f"`foreman approve` or `foreman deny`."
+                )
+            if kind == "question":
                 raise OrchestratorError(
                     f"Task {task.id!r} waits for an answer to its agent's question: answer it "
                     f"with `foreman task answer {task.task_key or task.id}` or on the task page."

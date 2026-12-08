@@ -15,7 +15,7 @@ from collections.abc import Callable
 
 from ..review_findings import ReviewFindings
 from ...definitions.backends import next_step_backend
-from ...definitions.gate_steps import blocked_kind, workflow_gate_steps
+from ...definitions.gate_steps import blocked_kind
 from ...definitions.workflows import (
     WorkflowDefinition,
 )
@@ -326,11 +326,10 @@ class ProjectPass(PlacesPass):
         sprint = self.store.get_active_sprint(project.id)
         if sprint is None:
             return None
-        gates = workflow_gate_steps(workflow)
         for task in self.store.list_tasks(sprint_id=sprint.id, status="blocked"):
             # A user's pause releases the queue (ADR-0043): the decision is
             # still recorded, and the task carries on when it is resumed.
-            if blocked_kind(task, gates, self.store) in ("gate", "question") and task_hold(task) is None:
+            if blocked_kind(task, self.store) in ("gate", "question") and task_hold(task) is None:
                 return task
         return None
 

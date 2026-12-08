@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from ..definitions.gate_steps import blocked_kind, blocked_kind_counts, resolve_gate_steps
+from ..definitions.gate_steps import blocked_kind, blocked_kind_counts
 from ..domain.models import Event, Project, Run, Sprint, Task
 from ..domain.settings import places_in_force, settings_of
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_entry
@@ -273,9 +273,8 @@ class ReportService(Service):
         # dead letters" is.
         blocked = {"gate": 0, "engine": 0}
         for project in self.store.list_projects():
-            gates = resolve_gate_steps(self.store, project)
             counts = blocked_kind_counts(
-                self.store.list_tasks(project_id=project.id, status="blocked"), gates, self.store
+                self.store.list_tasks(project_id=project.id, status="blocked"), self.store
             )
             for kind, value in counts.items():
                 # A question waits for a person, as a gate does.
@@ -318,7 +317,7 @@ class ReportService(Service):
             raise NotFoundError(f"Unknown task: {task_id}")
         project = self.store.get_project(task.project_id)
         sprint = self.store.get_sprint(task.sprint_id) if task.sprint_id else None
-        kind = blocked_kind(task, resolve_gate_steps(self.store, project), self.store) if project else None
+        kind = blocked_kind(task, self.store) if project else None
         return {
             "database": redacted_address(str(self.store.db_path)),
             "task": {
@@ -333,6 +332,8 @@ class ReportService(Service):
                 "assigned_role": task.assigned_role,
                 "blocked_reason": task.blocked_reason,
                 "blocked_kind": kind,
+                # Its block's record: the kind, the step, what carrying on needs.
+                "block": task.block.as_dict() if kind is not None and task.block is not None else None,
                 "question": self._pending_question(task),
                 "workflow_current_step": task.workflow_current_step,
                 "executor_overrides": task.executor_overrides,

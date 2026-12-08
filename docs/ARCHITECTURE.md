@@ -661,11 +661,11 @@ is also the audit trail: who asked, when, and what the engine did about it.
   - `describe_engine()` assembles residency, heartbeat age, lease expiry, the
     task with a running run, and the recent command log (whether the work may
     go on is a user's holds, below, not the engine's state);
-  - `resolve_gate_steps()` and `blocked_kind()` classify a blocked task as a
-    `gate` (parked at a `_builtin:human_gate` step) or an `engine` dead letter
-    (loop limit, unhandled outcome, cost or time gate, branch violation,
-    failure isolation, a user's Block), deriving the answer from the workflow
-    definition rather than a new column;
+  - `blocked_kind()` (`definitions/gate_steps.py`) maps a blocked task's
+    block record (`domain/blocks.py`, `tasks.block_json`, FOR-267) to the
+    kind a person is shown: a `gate`, a `question`, or an `engine` dead
+    letter; `resolve_gate_steps()` names a workflow's gate steps and their
+    policies;
   - `spawn_serve()` starts a detached `foreman serve` writing to
     `.foreman/serve.log`, injected as `ServeSpawner` so callers can substitute
     it.
@@ -1271,6 +1271,30 @@ task key). Only the decision is stored; the state is worked out.
   change what the task's Activity says.
 - `_builtin:route` (`engine/builtins/base.py`) does nothing and ends `go`.
 
+### A block's record (ADR-0053 decision 6, FOR-267)
+
+- Whoever blocks a task writes the block on it: `Task.block`
+  (`domain/blocks.py`), stored in `tasks.block_json` (migration 64). It holds
+  the kind (a closed list, checked by the class and by the column's
+  constraint), the step, and what carrying on needs: `resume_at`, `route`
+  (trigger and carried text), `write_scope` (the write Unblock accepts) and
+  `range_unchecked`. A Block waiting for a step's end carries its own
+  (`tasks.block_requested_json`), applied with it.
+- The writers: the engine's `_block_at_step` (by kind, or by the kind of the
+  event it records; `engine_block` makes a block that leaves the task at a
+  human gate the gate's, except a limit or no model), the question wait, the
+  gate builtin, the transitions' no-route, timed-out and lost blocks, a
+  built-in's refusal, the blocker signal, `block_task_for_error`, and a
+  person's Block, requested Block and refused mark-done or reopen.
+- The readers: `block_of()` and `blocked_kind()` (`definitions/gate_steps.py`),
+  `unblock_task`, `pending_question` and `claim_answered_question`. A task
+  without a record (blocked before migration 64, or by an engine of the
+  version before) is classified once on its first read by the old rules
+  (`history/legacy_blocks.py`, the one module that still reads a reason's
+  words or events for it) and the record is written. A trigger clears both
+  records when a task stops being blocked or its waiting Block goes, so an
+  engine of the version before never leaves a stale one.
+
 ### A question to a person (ADR-0041 section 4)
 
 - `definitions/question.py` — the question record (`outcome: "ask"`, question,
@@ -1279,7 +1303,7 @@ task key). Only the decision is stored; the state is worked out.
   role that declares `ask`; a malformed one is an error with a retry.
 - The step's outcome `ask` is handled in the step loop, not routed:
   `WorkflowRunnerBase._wait_for_answer` blocks the task at the step with the
-  reason `QUESTION_BLOCKED_REASON` (kind `question` in `blocked_kind`), gives the
+  reason `QUESTION_BLOCKED_REASON` and a block record of kind `question`, gives the
   visit back and releases the lease; the sprint's queue treats it like a gate.
 - `mutations/questions.py` records the answer as a run (`_builtin:answer`,
   backend `human`) with who and when, and leaves the task at the step.

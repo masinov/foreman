@@ -142,15 +142,11 @@ class Service:
 
         return resolve_gate_steps(self.store, project)
 
-    def _blocked_kind_counts(
-        self, project: Project, gates: WorkflowGateSteps | None = None
-    ) -> dict[str, int]:
+    def _blocked_kind_counts(self, project: Project) -> dict[str, int]:
         """Dead-letter counts for a project summary, keyed for the API payload."""
 
         counts = blocked_kind_counts(
-            self.store.list_tasks(project_id=project.id, status="blocked"),
-            gates if gates is not None else self._gate_steps(project),
-            self.store,
+            self.store.list_tasks(project_id=project.id, status="blocked"), self.store
         )
         return {
             "blocked_gate": counts["gate"],
@@ -164,7 +160,7 @@ class Service:
         ``None`` when the task is not at a human gate, or the gate names no policy.
         """
 
-        if blocked_kind(task, gates, self.store) != "gate":
+        if blocked_kind(task, self.store) != "gate":
             return None
         return gates.gate_policies.get(task.workflow_current_step or "")
 
@@ -196,7 +192,7 @@ class Service:
         agent that asked it, and since when.
         """
 
-        found = pending_question(task, self.store.list_runs(task_id=task.id))
+        found = pending_question(self.store, task)
         if found is None:
             return None
         run, question = found
@@ -211,7 +207,7 @@ class Service:
     def _at_human_gate(self, task: Task, gates: WorkflowGateSteps) -> bool:
         """True when a blocked task is waiting for Approve/Deny rather than a fix."""
 
-        return blocked_kind(task, gates, self.store) == "gate"
+        return blocked_kind(task, self.store) == "gate"
 
     @staticmethod
     def _serialize_event(event: Event) -> dict[str, Any]:

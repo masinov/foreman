@@ -15,6 +15,7 @@ from ...store import ForemanStore, redacted_address
 from ..common import (
     read_or_print,
     BLOCKED_KIND_HINTS,
+    describe_block,
     format_step_visits,
     format_usd,
     print_json,
@@ -132,6 +133,9 @@ def handle_task_show(args: argparse.Namespace) -> int:
         )
     if kind is not None:
         lines.append(f"Blocked kind: {kind} ({BLOCKED_KIND_HINTS[kind]})")
+    block = task.get("block")
+    if block:
+        lines.append(describe_block(block))
     if task["blocked_reason"]:
         lines.append(f"Blocked reason: {task['blocked_reason']}")
     asked = task.get("question")

@@ -10,15 +10,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ..definitions.gate_steps import (
-    blocked_kind,
-    capped_step_block,
-    resolve_gate_steps,
-    limit_block,
-    step_cap,
-    timed_out_step_block,
-    unreadable_route_block,
-)
+from ..definitions.gate_steps import block_of, step_cap
+from ..domain.blocks import Block
 from ..domain.rests_on import RestsOnError, parse_entry
 from ..domain.models import (
     TASK_TYPES,
@@ -32,7 +25,7 @@ from ..domain.hand_merge import MERGE_EVENT
 from ..domain.outcome_numbers import STEP_STARTED
 from ..repo import rests_on as rests_on_repo
 from ..repo.frozen import accept_frozen as accept_frozen_files, judge_touched
-from ..history.step_start import UNCHECKED_WORDS, StartAccount, account_for_step_start, with_reason
+from ..history.step_start import StartAccount, account_for_step_start, with_reason
 from ..definitions.layers import project_definitions
 from ..history.records import RunRecords
 from ..notifications.delivery import NotificationDispatcher
@@ -139,7 +132,7 @@ class TaskMutations(MutationBase):
             # The engine owns the task's status while it works on it, and its
             # next write would undo a block made now: the Block waits on the
             # task, holds it, and is applied when the engine lets it go.
-            self.store.request_task_block(task.id, reason=reason)
+            self.store.request_task_block(task.id, reason=reason, block=Block(kind="person"))
             fresh = self.store.get_task(task.id) or task
             self._audit(
                 fresh,
@@ -153,26 +146,22 @@ class TaskMutations(MutationBase):
         from_status = task.status
         task.status = "blocked"
         task.blocked_reason = reason
+        task.block = Block(kind="person", step=task.workflow_current_step)
         task.completed_at = None
         # Unblock starts the workflow over; a resume step left here could
         # read as a gate waiting for a decision.
         task.workflow_current_step = None
         task.workflow_carried_output = None
         # What a cut-off step did is checked before its start goes; what the
-        # check finds is added to the person's reason.
-        found = self._account_step_start(task)
+        # check finds is added to the person's reason, and to its record.
+        found = self._account_step_start_full(task)
         if found is not None:
-            task.blocked_reason = reason = f"{reason} {found}"
+            task.blocked_reason = reason = f"{reason} {found.reason}"
+            task.block = found.on(task.block)
         self.store.save_task(task)
         self.store.clear_task_hold(task.id)
         self._audit(task, "human.task_blocked", step="block", from_status=from_status, reason=reason)
         return self.store.get_task(task.id) or task
-
-    def _account_step_start(self, task: Task) -> str | None:
-        """What the checks of a cut-off step's range found, as a reason (see below)."""
-
-        account = self._account_step_start_full(task)
-        return account.reason if account is not None else None
 
     def _accept_unchecked(self, task: Task, account: StartAccount | None) -> dict[str, object]:
         """Drop a start whose range could not be checked, on a person's word.
@@ -232,11 +221,20 @@ class TaskMutations(MutationBase):
                 task, change.event_type, step=step, extra={**change.payload, "reason": change.line}
             )
 
-    def _refuse_unchecked_start(self, task: Task, reason: str, verb: str) -> None:
-        """Block the task with what the check of its cut-off step found, and refuse ``verb``."""
+    def _refuse_unchecked_start(
+        self, task: Task, account: StartAccount, step: str | None, verb: str
+    ) -> None:
+        """Block the task with what the check of its cut-off step found, and refuse ``verb``.
 
+        A task blocked already keeps its block's kind, with what the checks
+        found added to it.
+        """
+
+        reason = account.reason or ""
+        block = block_of(self.store, task) or Block(kind="step_start", step=step)
         task.status = "blocked"
         task.blocked_reason = with_reason(task.blocked_reason, StartAccount(reason=reason))
+        task.block = account.on(block)
         task.completed_at = None
         task.workflow_current_step = None
         task.workflow_carried_output = None
@@ -254,36 +252,16 @@ class TaskMutations(MutationBase):
         if fresh is None or not fresh.block_requested or fresh.step_start_step is None:
             # No start to check: nothing changes, and nothing is written.
             return
-        reason = self._account_step_start(fresh)
-        if fresh.step_start_step is None or reason is not None:
+        account = self._account_step_start_full(fresh)
+        if fresh.step_start_step is None or account is not None:
             self.store.save_task(fresh)
-        if reason is not None:
+        if account is not None:
             self.store.request_task_block(
-                fresh.id, reason=with_reason(fresh.block_requested, StartAccount(reason=reason)) or reason
+                fresh.id,
+                reason=with_reason(fresh.block_requested, StartAccount(reason=account.reason))
+                or str(account.reason),
+                block=account.on(fresh.requested_block or Block(kind="person")),
             )
-
-    def _write_scope_block(self, task: Task) -> dict[str, object] | None:
-        """The payload of the write-scope violation that blocks a task, or None.
-
-        Told by the block's events, not by the exact text of its reason (words
-        are added to a reason: what a check found, a git error): the task's
-        latest ``engine.write_scope_violation`` event is the block's when no
-        Unblock came after it and its reason is part of the task's. A person's
-        block or any other limit is not a write-scope block.
-        """
-
-        if task.status != "blocked" or not task.blocked_reason:
-            return None
-        event = self.store.latest_task_event(task.id, "engine.write_scope_violation")
-        if event is None:
-            return None
-        detail = str(event.payload.get("detail") or "")
-        if not detail or detail not in task.blocked_reason:
-            return None
-        later = self.store.latest_task_event(task.id, "human.task_unblocked")
-        if later is not None and (later.timestamp, later.id) > (event.timestamp, event.id):
-            return None
-        return event.payload
 
     def unblock_task(self, task: Task, *, reset_visits: bool = False) -> Task:
         """Return a blocked task to the queue, starting its workflow over.
@@ -295,14 +273,17 @@ class TaskMutations(MutationBase):
         over: all of them reset, and the task resumes at the step.
 
         A step that ended for a reason that was not its work (a lost worker,
-        tests that could not be run, a merge its trees refused: the block's
-        ``workflow.step_lost`` event) resumes at that step, as one the time
-        limit stopped does; no earlier step is repeated (FOR-F3).
+        tests that could not be run, a merge its trees refused: a block of
+        kind ``step_lost``) resumes at that step, as one the time limit
+        stopped does; no earlier step is repeated (FOR-F3).
 
         Unblocking a write-scope block (a step committed, or left uncommitted,
         paths outside its role's scope) accepts those commits and files: the
         event records them in ``accepted_write_scope`` and the workflow starts
         over as for any other block.
+
+        What the block is, and what carrying on needs, is the block's record
+        (``domain/blocks.py``): never the reason's words or the task's events.
 
         A Block still waiting for the task's step to end is withdrawn
         instead, and the task carries on where it is.
@@ -325,13 +306,15 @@ class TaskMutations(MutationBase):
         if task.status != "blocked":
             raise MutationError(f"Task {task.id} is not blocked.")
         project = self.store.get_project(task.project_id)
-        gates = resolve_gate_steps(self.store, project)
-        if blocked_kind(task, gates, self.store) == "gate":
+        # What the block is and what carrying on needs: its record, never
+        # its reason's words or its events (``domain/blocks.py``).
+        block = block_of(self.store, task) or Block(kind="unrecorded")
+        if block.kind == "gate":
             raise MutationError(
                 f"Task {task.id} is paused at a workflow gate; use `foreman approve` "
                 "or `foreman deny` instead."
             )
-        if blocked_kind(task, gates, self.store) == "question":
+        if block.kind == "question":
             raise MutationError(
                 f"Task {task.id} waits for an answer to a question; use "
                 "`foreman task answer` instead."
@@ -340,14 +323,14 @@ class TaskMutations(MutationBase):
         resumed_after: str | None = None
         accepted_past: tuple[str, ...] = ()
         past_choice: RouteChoice | None = None
-        capped = capped_step_block(self.store, project, task)
-        unreadable = unreadable_route_block(self.store, task)
+        # A cap blocks only while its step still has one (the workflow may
+        # have changed since): otherwise the workflow starts over.
+        capped = block.step if block.kind == "step_cap" and self._still_capped(project, block.step) else None
+        unreadable = block.route if block.kind == "route_unreadable" and block.step else None
         # A limit or models-exhausted block kept its resume point: carry on from it.
-        keeps_resume_point = limit_block(self.store, task)
-
-
-        timed_out = timed_out_step_block(self.store, task) if capped is None and unreadable is None else None
-        accepted = self._write_scope_block(task)
+        keeps_resume_point = block.kind in ("project_limit", "models_exhausted")
+        timed_out = block.resume_at if block.kind in ("step_timed_out", "step_lost") else None
+        accepted = block.write_scope
         # Every decision that git can fail is made first, on the task in
         # memory: an error leaves the task, its step start and its records as
         # they were, and only the reason says what could not be read. What
@@ -364,7 +347,7 @@ class TaskMutations(MutationBase):
         start_step = task.step_start_step
         account = self._check_step_start(task)
         unchecked: dict[str, object] = {}
-        if account is not None and account.unchecked and UNCHECKED_WORDS in (reason or ""):
+        if account is not None and account.unchecked and block.range_unchecked:
             # The check could not run before, and could not now: this unblock
             # accepts the range unchecked, as the reason said it would.
             task.clear_step_start()
@@ -375,6 +358,7 @@ class TaskMutations(MutationBase):
             # unblocking again accepts it.
             self._record_step_start(task, start_step, account)
             task.blocked_reason = with_reason(reason, StartAccount(reason=account.reason))
+            task.block = account.on(block)
             self.store.save_task(task)
             return self.store.get_task(task.id) or task
         past: PastCap | None = None
@@ -384,11 +368,12 @@ class TaskMutations(MutationBase):
                 return stays_blocked(past.blocked)
         route_choice: RouteChoice | None = None
         if unreadable is not None:
-            resumed, route_choice = self._resume_at_route(project, task, unreadable)
+            resumed, route_choice = self._resume_at_route(project, task, block)
             if resumed is not None:
                 return stays_blocked(resumed)
         task.status = "todo"
         task.blocked_reason = None
+        task.block = None
         if unreadable is not None:
             # The step finished: resume at the step its route chose, counts kept.
             task.step_failures = {}
@@ -396,10 +381,12 @@ class TaskMutations(MutationBase):
             # The time limit stopped a step that changed nothing: it runs
             # again with what it was given, counts kept, and no earlier step
             # is repeated (FOR-134).
+            task.workflow_current_step = timed_out
             if reset_visits:
                 task.step_visit_counts = {}
         elif capped is not None:
             # Resume at the capped step; its count is kept (see above).
+            task.workflow_current_step = capped
             if reset_visits:
                 task.step_visit_counts = {}
             elif past is not None and past.to_step is not None:
@@ -418,7 +405,9 @@ class TaskMutations(MutationBase):
                 cap = step_cap(self.store, project, capped) or 1
                 task.step_visit_counts[capped] = cap - 1
         else:
-            if not keeps_resume_point:
+            if keeps_resume_point:
+                task.workflow_current_step = block.resume_at
+            else:
                 task.workflow_current_step = None
                 task.workflow_carried_output = None
             # A limit or models-exhausted block keeps the step it was about to
@@ -462,7 +451,7 @@ class TaskMutations(MutationBase):
                 record_route_taken(
                     RunRecords(self.store, NotificationDispatcher(self.store)),
                     task,
-                    str(unreadable.get("step")),
+                    str(block.step),
                     route_choice,
                 )
             self._audit(
@@ -474,6 +463,16 @@ class TaskMutations(MutationBase):
                 **extra,
             )
         return task
+
+    def _still_capped(self, project: Any, step: str | None) -> bool:
+        """Whether ``step`` still has a cap in the project's workflow (one that will not load has none)."""
+
+        if not step:
+            return False
+        try:
+            return step_cap(self.store, project, step) is not None
+        except Exception:  # noqa: BLE001 - a broken definition must not break unblocking
+            return False
 
     def _past_cap(self, project: Any, task: Task, capped: str) -> PastCap:
         """What Unblock does at a step whose own cap blocks the task (``history/capped.py``)."""
@@ -487,7 +486,7 @@ class TaskMutations(MutationBase):
         )
 
     def _resume_at_route(
-        self, project: Any, task: Task, recorded: Mapping[str, object]
+        self, project: Any, task: Task, block: Block
     ) -> tuple[str | None, RouteChoice | None]:
         """Choose again the route git could not read, and set the task to resume at its step.
 
@@ -500,7 +499,8 @@ class TaskMutations(MutationBase):
         workflow = project_definitions(self.store, project.id).workflows.get(project.workflow_id)
         if workflow is None:
             return "The workflow is not defined any more.", None
-        step = str(recorded.get("step"))
+        step = str(block.step)
+        recorded = block.route or {}
         try:
             transition, choice = resolve_route(
                 workflow, project, task, step, str(recorded.get("trigger")), store=self.store
@@ -658,10 +658,11 @@ class TaskMutations(MutationBase):
             self._refuse_second_merge(task)
             project = self._hand_merge_project(task)
             hand_merge = (project, self._check_hand_merge(task, project, merged))
+        start_step = task.step_start_step
         account = self._account_step_start_full(task)
         unchecked = self._accept_unchecked(task, account)
         if account is not None and not unchecked:
-            self._refuse_unchecked_start(task, account.reason or "", "marked done")
+            self._refuse_unchecked_start(task, account, start_step, "marked done")
         from_status = task.status
         from_step = task.workflow_current_step
         task.status = "done"
@@ -714,10 +715,11 @@ class TaskMutations(MutationBase):
                 f"Sprint '{sprint.title}' is {sprint.status}, so nothing in it runs "
                 "again. File a new task for the remaining work."
             )
+        start_step = task.step_start_step
         account = self._account_step_start_full(task)
         unchecked = self._accept_unchecked(task, account)
         if account is not None and not unchecked:
-            self._refuse_unchecked_start(task, account.reason or "", "reopened")
+            self._refuse_unchecked_start(task, account, start_step, "reopened")
         from_status = task.status
         task.status = "todo"
         task.blocked_reason = None
