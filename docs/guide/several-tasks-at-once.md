@@ -13,7 +13,9 @@ foreman config <project> --set parallel_tasks=2
 
 - `parallel_tasks` (default 1) is how many of the project's tasks may be
   under way at once. With 1 the engine is the one ADR-0039 describes: one
-  task, and a task at a gate holds the queue.
+  task, and a task at a gate holds the queue. A task that asked a question,
+  or is blocked, does not: it gives the place back and holds only what
+  conflicts with it (below, "A task waiting for a person").
 - `max_parallel_tasks` (default 3) is the operator's ceiling on it: a
   project's `parallel_tasks` above it is cut to it. It is a host-level
   setting (ADR-0017): only `foreman config` at a terminal changes it, since
@@ -37,18 +39,20 @@ Running (2): FOR-65 develop, FOR-66 test
 
 ## Places
 
-A task holds a place from its start until it is done, cancelled or blocked
-by a failure.
+A task holds a place from its start until it is done, cancelled, blocked or
+waiting for an answer to its agent's question.
 
-- **A task at a gate keeps its place** (a merge approval, a plan approval,
-  an agent's question): ADR-0039's rule 1 becomes "it holds its place, not
-  the queue". The other places go on. Its branch ages while it waits; the
-  next merges bring it up to date and send it round test and review again.
+- **A task at a gate keeps its place** (a merge approval, a plan approval):
+  ADR-0039's rule 1 becomes "it holds its place, not the queue". What a
+  person approves there is a commit, and work that lands ahead of it changes
+  what would merge. The other places go on. Its branch ages while it waits;
+  the next merges bring it up to date and send it round test and review
+  again.
 - **A task whose step waits for a resource** (`needs`, `docs/guide/resources.md`)
   or for a backend whose usage window is spent keeps its place, and starts
   again when it may.
-- **A paused task gives its place back** (ADR-0043), and so does one blocked
-  by a failure.
+- **A paused task gives its place back** (ADR-0043), and so do one blocked
+  and one waiting for an answer (below).
 - **"Run next" takes the next free place, and waits for one**: it never
   starts a task beyond `parallel_tasks` (ADR-0039 rule 5 amended).
 
@@ -64,7 +68,53 @@ decision 3; `foreman/engine/selection.py`, `choose_tasks`):
   upgrade, a rename across the repository).
 
 A task without a plan has no expected files: it runs beside others, and a
-collision is found at merge. Sprint order is the order tasks start in, not
+collision is found at merge.
+
+## A task waiting for a person
+
+ADR-0053 decision 6 (FOR-268), amending ADR-0051 decisions 2 and 3: a task
+that asked a question, or is blocked (by a failure, a limit, a person's
+Block), **holds no place and still counts in what conflicts**. A task that
+depends on it, whose expected files overlap its own, or that meets it on
+the `alone` label does not start; every other task goes on. Before, a
+question held a place as a gate does (so with one place it stopped the
+project), and a task blocked by a failure counted in nothing, so a task
+overlapping it could start.
+
+- **When the person has answered or unblocked it**, it is part-way again and
+  takes the next free place before any task that has not started.
+- **A block's scope.** A block holds its task (`task`, the default) or the
+  project's queue (`project`): then nothing new starts until it ends, and
+  tasks part-way go on. A question may ask for the project's scope
+  (`"scope": "project"` in its record) when its answer concerns every task;
+  the engine gives it to a `resource_refused` block (a resource a workflow
+  step needs that the project can no longer have, which every task reaching
+  the step would meet); every other block the engine makes is the task's.
+  A person changes it with `foreman task scope <task> task|project` or
+  `POST /api/tasks/{id}/block-scope`; who set it and when is on the block's
+  record (`docs/guide/a-blocks-record.md`). A paused task's block holds
+  nothing.
+- **The old behaviour**, a question that stops the project, is a question
+  of the project's scope: ask for it, or set it.
+
+## Why a task waits
+
+Each time the engine chooses what to start it records, for every To do task
+it passed over, why, in `task_start_waits`: `places_taken` (every place is
+taken, by the tasks named), `depends_on`, `overlaps` (with the paths),
+`alone`, or `queue_held` (a block of the project's scope, or, with one place,
+a task at a gate, holds the queue). A conflict is named before a full place.
+The record changes only when the reason does, so its `since` is when the task
+began to wait for it, and an unchanged choice writes nothing (a write wakes
+every resident engine). `foreman board` prints it:
+
+```
+- task-c | feature | Task c | waits=depends on FOR-1, not done, or is in a dependency chain with it (since ...)
+- task-d | feature | Task d | waits=its expected files overlap those of FOR-1 (foreman/shared.py) (since ...)
+```
+
+and `foreman board --json` and the task's API payload carry it as
+`start_wait`. Sprint order is the order tasks start in, not
 a dependency. Merges are taken one at a time, as the project's `merge`
 resource (FOR-251), in the order tasks reach the merge step.
 
@@ -113,5 +163,6 @@ Each has a test in `tests/test_parallel_tasks.py`.
   run at once on the server (a task over it waits in its place;
   `docs/guide/resources.md`).
 - **The dashboard** still names one running task on its Work line; the board
-  above lists them all. Showing several, and why a task waits, is ADR-0051
-  build item 7.
+  above lists them all, and why each To do task waits. Showing several, and
+  why a task waits, on the dashboard is ADR-0051 build item 7 (the views are
+  drawn first, `docs/design/navigation-draft/`).
