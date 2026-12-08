@@ -680,13 +680,17 @@ class TaskSelector:
         """
 
         waiting = waiting_tasks(sprint_tasks, holding=[task.id for task in under_way])
+        # Only a waiting task's plan is read here: this runs on every fill
+        # while the places are full, and a running task's plan would cost a
+        # read of all its runs and events each time. A task that overlaps
+        # one under way says the places are taken, which is as true.
         files = (
             {
                 task.id: planned
-                for task in (*under_way, *waiting, *todo)
+                for task in (*waiting, *todo)
                 if (planned := planned_files(self.store, task))
             }
-            if todo and (under_way or waiting)
+            if todo and waiting
             else {}
         )
         choice = choose_tasks(
