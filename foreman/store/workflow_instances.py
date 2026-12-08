@@ -4,8 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..domain.errors import ForemanError
 from ..domain.workflow_instances import WorkflowInstance
 from .base import StoreBase
+
+
+class NamedWorkflowChanged(ForemanError):
+    """A task's named workflow changed between the choice of its workflow and its instance's start."""
 
 
 def _text(value: Any) -> str | None:
@@ -28,6 +33,8 @@ def _row_to_instance(row: Any) -> WorkflowInstance:
         chosen_by=row["chosen_by"],
         started_at=_text(row["started_at"]) or "",
         ended_at=_text(row["ended_at"]),
+        rule_position=row["rule_position"] if "rule_position" in row.keys() else None,
+        rule_text=row["rule_text"] if "rule_text" in row.keys() else None,
     )
 
 
@@ -56,22 +63,39 @@ class WorkflowInstanceStore(StoreBase):
         ).fetchall()
         return [_row_to_instance(row) for row in rows]
 
-    def start_workflow_instance(self, instance: WorkflowInstance) -> WorkflowInstance:
+    def start_workflow_instance(
+        self, instance: WorkflowInstance, *, named: str | None = None
+    ) -> WorkflowInstance:
         """Record ``instance`` unless its owner has one; return the one that stands.
 
         An owner has one instance. Two engines starting the same owner at
         once (a takeover) write one: the second gets the first's.
+
+        For a task, ``named`` is the workflow the task named when its
+        workflow was chosen: if a person changed it since, nothing is
+        written and :class:`NamedWorkflowChanged` is raised, for the caller
+        to choose again. Writers hold one lock, so a change of the name
+        either comes before this (and is seen) or after (and is refused).
         """
 
         def _start(connection: Any) -> None:
             if instance.owner_kind == "task":
                 self.check_task_fence(connection, instance.owner_id)
+                row = connection.execute(
+                    "SELECT named_workflow_id FROM tasks WHERE id = %s", (instance.owner_id,)
+                ).fetchone()
+                now_named = row["named_workflow_id"] if row is not None else None
+                if (now_named or None) != (named or None):
+                    raise NamedWorkflowChanged(
+                        f"Task {instance.owner_id!r} now names workflow {now_named!r}."
+                    )
             connection.execute(
                 """
                 INSERT INTO workflow_instances (
                     id, owner_kind, owner_id, project_id, workflow_id,
-                    definition_text, definition_digest, chosen_by, started_at, ended_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    definition_text, definition_digest, chosen_by, started_at, ended_at,
+                    rule_position, rule_text
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (owner_kind, owner_id) DO NOTHING
                 """,
                 (
@@ -85,6 +109,8 @@ class WorkflowInstanceStore(StoreBase):
                     instance.chosen_by,
                     instance.started_at,
                     instance.ended_at,
+                    instance.rule_position,
+                    instance.rule_text,
                 ),
             )
 

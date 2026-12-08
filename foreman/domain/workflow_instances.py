@@ -8,7 +8,10 @@ task, and every reader of its workflow, reads that definition
 instance is kept for good: nothing deletes one, not even the task's own
 deletion, so the record of what a task ran through outlives it.
 
-Only a task owns one for now; a sprint's instance (``owner_kind`` ``sprint``)
+A task's workflow is chosen when its instance is created: the one it
+names, else the first of the project's ``workflow_rules`` that matches it,
+else the project's; the instance records which chose, and for a rule its
+position and text. Only a task owns one for now; a sprint's instance (``owner_kind`` ``sprint``)
 is a later task of ADR-0053. The task's place in its workflow (its step and
 its visits) stays on the task until it moves here ("one mechanism in the
 end").
@@ -18,13 +21,27 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .workflow_rules import (
+    CHOSEN_BY,
+    CHOSEN_BY_PROJECT,
+    CHOSEN_BY_RULE,
+    CHOSEN_BY_TASK,
+    WorkflowChoice,
+)
+
 #: Who may own an instance.
 OWNER_KINDS: tuple[str, ...] = ("task", "sprint")
 
-#: How an instance's workflow was chosen: the project's, the only way for now.
-#: A task naming its own and a project's rules are the next task of ADR-0053.
-CHOSEN_BY_PROJECT = "project"
-CHOSEN_BY: tuple[str, ...] = (CHOSEN_BY_PROJECT,)
+#: How an instance's workflow was chosen (``domain/workflow_rules.py``): the
+#: task named it, a project's rule chose it, or it is the project's.
+__all__ = [
+    "CHOSEN_BY",
+    "CHOSEN_BY_PROJECT",
+    "CHOSEN_BY_RULE",
+    "CHOSEN_BY_TASK",
+    "OWNER_KINDS",
+    "WorkflowInstance",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +62,25 @@ class WorkflowInstance:
     started_at: str
     #: When its owner ended (a task done or cancelled); None while it goes on.
     ended_at: str | None = None
+    #: For a workflow a project's rule chose: the rule's position in
+    #: ``workflow_rules`` (from 1) and its text, as they were then.
+    rule_position: int | None = None
+    rule_text: str | None = None
+
+    def describe_choice(self) -> str:
+        """How its workflow was chosen, for a person."""
+
+        return self.choice().describe()
+
+    def choice(self) -> WorkflowChoice:
+        """What chose its workflow, as it was recorded."""
+
+        return WorkflowChoice(
+            workflow_id=self.workflow_id,
+            chosen_by=self.chosen_by,
+            rule_position=self.rule_position,
+            rule_text=self.rule_text,
+        )
 
     def as_dict(self) -> dict[str, object]:
         """What a reader is shown of it (the text is long: it is left out)."""
@@ -56,6 +92,8 @@ class WorkflowInstance:
             "workflow_id": self.workflow_id,
             "digest": self.definition_digest,
             "chosen_by": self.chosen_by,
+            "rule_position": self.rule_position,
+            "rule_text": self.rule_text,
             "started_at": self.started_at,
             "ended_at": self.ended_at,
         }

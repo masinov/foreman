@@ -172,6 +172,9 @@ def _row_to_task(row: Row) -> Task:
         blocked_reason=row["blocked_reason"],
         created_by=row["created_by"],
         responsible_id=row["responsible_id"] if "responsible_id" in row.keys() else None,
+        named_workflow=(
+            row["named_workflow_id"] if "named_workflow_id" in row.keys() else None
+        ),
         depends_on_task_ids=_load_json_list(row["depends_on_task_ids"]),
         workflow_current_step=row["workflow_current_step"],
         workflow_carried_output=row["workflow_carried_output"],

@@ -28,6 +28,8 @@ EDITED_FIELDS = (
     "depends_on_task_ids",
     "executor_overrides",
     "sprint_id",
+    # The workflow the task names: changed only before its instance exists.
+    "named_workflow",
 )
 #: A person's acceptance of a change to frozen files is written to the store
 #: alone; the engine's next save must not write it over.

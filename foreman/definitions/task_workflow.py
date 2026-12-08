@@ -3,17 +3,26 @@
 A task keeps the workflow it started with. :func:`pin_task_workflow` is
 called when a step of the task starts: the first time, it records the task's
 workflow instance (``domain/workflow_instances.py``) with the definition of
-the project's workflow as it is then; a task already under way when this
-was built gets its instance at its next step, the same way. From then on,
+its workflow as it is then; a task already under way when this was built
+gets its instance at its next step, the same way. From then on,
 :func:`task_workflow` returns the pinned definition, whatever the project's
 workflow becomes.
+
+**Which workflow** (``domain/workflow_rules.py``): the one the task names,
+else the first of the project's ``workflow_rules`` that matches its type and
+labels, else the project's. The instance records which chose, and for a
+rule its position and its text. The chosen workflow must still be one the
+project can use when the instance is created
+(``definitions/workflow_choice.py``); if it is not, the step does not start
+and the engine blocks the task with the reason.
 
 **Every reader of a task's workflow goes through** :func:`task_workflow`:
 the engine's steps, the gate steps, a step's cap, its routes, the merge's
 guard, what is shown of the task. Nothing reads ``project.workflow_id`` for
 a task; ``tests/test_task_workflow_reads.py`` guards it. A task with no
-instance yet (one no step has started for) has the project's: that is the
-one its first step will pin.
+instance yet (one no step has started for) has the one that would be chosen
+now: that is the one its first step will pin, unless the task, its labels or
+the project's rules change before.
 
 Roles are not pinned: a corrected role reaches the next step. The pinned
 text is loaded with the project's roles of the moment, and a run records
@@ -29,8 +38,12 @@ from dataclasses import dataclass
 
 from ..domain.errors import ForemanError
 from ..domain.models import Project, Task, utc_now_text
-from ..domain.workflow_instances import CHOSEN_BY_PROJECT, WorkflowInstance
+from ..domain.settings import SettingsError, settings_of
+from ..domain.workflow_instances import WorkflowInstance
+from ..domain.workflow_rules import CHOSEN_BY_PROJECT, WorkflowChoice, choose_workflow
 from ..store import ForemanStore
+from ..store.workflow_instances import NamedWorkflowChanged
+from .workflow_choice import workflow_use_errors
 from .roles import RoleDefinition, branch_role_ids, ladder_room_of, role_digest, write_scopes_of
 from .workflows import (
     WorkflowDefinition,
@@ -45,7 +58,7 @@ TASK = "task"
 
 
 class TaskWorkflowError(ForemanError):
-    """A task's workflow that cannot be found: the project's names one that does not exist."""
+    """A task's workflow that cannot be found or used: the one chosen does not exist, or the project cannot run it."""
 
 
 Definitions = tuple[Mapping[str, RoleDefinition], Mapping[str, WorkflowDefinition]]
@@ -121,14 +134,42 @@ def _resolve(
     return _load_pinned(instance, roles)
 
 
-def _project_workflow(
-    project: Project | None, workflows: Mapping[str, WorkflowDefinition]
-) -> WorkflowDefinition | None:
-    """The project's workflow: what a task's first step pins (only this module reads it for a task)."""
+def choose_task_workflow(task: Task, project: Project | None) -> WorkflowChoice | None:
+    """Which workflow ``task`` would get if its instance were created now, and what chose it.
 
-    if project is None or not project.workflow_id:
+    The one it names, else the first matching rule's, else the project's
+    (only this module reads the project's workflow for a task). None when
+    the task's project is gone or names no workflow and nothing else
+    chooses one. Raises :class:`TaskWorkflowError` when the project's
+    settings do not validate.
+    """
+
+    if project is None:
         return None
-    return workflows.get(project.workflow_id)
+    try:
+        rules = settings_of(project).workflow_rules
+    except SettingsError as exc:
+        raise TaskWorkflowError(
+            f"Project {project.id!r}: its settings are not valid, so the workflow of task "
+            f"{task.task_key or task.id} cannot be chosen: {exc}"
+        ) from exc
+    choice = choose_workflow(
+        named=task.named_workflow,
+        task_type=task.task_type,
+        labels=task.labels,
+        rules=rules,
+        project_workflow_id=project.workflow_id or "",
+    )
+    return choice if choice.workflow_id else None
+
+
+def _chosen_workflow(
+    task: Task, project: Project | None, workflows: Mapping[str, WorkflowDefinition]
+) -> WorkflowDefinition | None:
+    """The definition of the workflow ``task`` would get now; None when it has none."""
+
+    choice = choose_task_workflow(task, project)
+    return workflows.get(choice.workflow_id) if choice is not None else None
 
 
 def task_workflow(
@@ -143,9 +184,10 @@ def task_workflow(
     """The workflow ``task`` runs through: the one it started with.
 
     The definition its instance pinned, loaded with the roles of the moment;
-    for a task no step has started for, the project's (the one its first
-    step will pin). None when it has no instance and the project names no
-    workflow it has. ``roles`` and ``workflows`` are the definitions the
+    for a task no step has started for, the one that would be chosen now
+    (the one its first step will pin, :func:`choose_task_workflow`). None
+    when it has no instance and the workflow chosen is not among the
+    definitions. ``roles`` and ``workflows`` are the definitions the
     caller runs with (an engine's); without them the project's are loaded.
 
     ``open_instances`` is the project's instances that have not ended, by
@@ -154,7 +196,7 @@ def task_workflow(
 
     Without a database (``store`` None: a guard run on its own) there is no
     instance to read, and ``roles``, ``workflows`` and ``project`` must be
-    given: the task has the project's.
+    given: the task has the one chosen now.
 
     Raises :class:`WorkflowLoadError` when the pinned text no longer loads
     with the project's roles, and what loading the project's definitions
@@ -164,7 +206,7 @@ def task_workflow(
     if store is None:
         if roles is None or workflows is None or project is None:
             raise ValueError("Without a database, give the definitions and the project.")
-        return _project_workflow(project, workflows)
+        return _chosen_workflow(task, project, workflows)
     if open_instances is not None and (
         task.id in open_instances or task.status not in ("done", "cancelled")
     ):
@@ -176,7 +218,7 @@ def task_workflow(
         return _resolve(instance, roles, workflows)
     if project is None or project.id != task.project_id:
         project = store.get_project(task.project_id)
-    return _project_workflow(project, workflows)
+    return _chosen_workflow(task, project, workflows)
 
 
 def open_task_instances(store: ForemanStore, project_id: str) -> dict[str, WorkflowInstance]:
@@ -197,14 +239,15 @@ def pin_task_workflow(
     workflows: Mapping[str, WorkflowDefinition] | None = None,
     project: Project | None = None,
 ) -> WorkflowDefinition:
-    """The workflow of a task whose step starts now: pinned the first time.
+    """The workflow of a task whose step starts now: chosen and pinned the first time.
 
-    A task without an instance gets one: the project's workflow as it is
-    now, chosen as the project's. A task that has one keeps it.
+    A task without an instance gets one: the workflow it names, else the
+    first matching rule's, else the project's, as it is now, with what
+    chose it. A task that has one keeps it.
 
     Raises :class:`TaskWorkflowError` when the task has no instance and the
-    project's workflow does not exist, and :class:`WorkflowLoadError` as
-    :func:`task_workflow` does.
+    workflow chosen does not exist or the project cannot use it, and
+    :class:`WorkflowLoadError` as :func:`task_workflow` does.
     """
 
     instance = store.workflow_instance(TASK, task.id)
@@ -213,14 +256,46 @@ def pin_task_workflow(
         return _resolve(instance, roles, workflows)
     if project is None or project.id != task.project_id:
         project = store.get_project(task.project_id)
-    workflow = _project_workflow(project, workflows)
-    if workflow is None:
+    # A person may change the task's name for its workflow until the
+    # instance is written; the write refuses a choice made on a name that
+    # has changed since, and it is made again.
+    for _ in range(3):
+        try:
+            return _start_instance(store, task, project, roles, workflows)
+        except NamedWorkflowChanged:
+            task = store.get_task(task.id) or task
+    return _start_instance(store, task, project, roles, workflows)
+
+
+def _start_instance(
+    store: ForemanStore,
+    task: Task,
+    project: Project | None,
+    roles: Mapping[str, RoleDefinition],
+    workflows: Mapping[str, WorkflowDefinition],
+) -> WorkflowDefinition:
+    """Choose ``task``'s workflow and record its instance; return the definition that stands."""
+
+    name = task.task_key or task.id
+    choice = choose_task_workflow(task, project)
+    if choice is None or project is None:
         named = project.workflow_id if project is not None else None
         raise TaskWorkflowError(
             f"Unknown workflow {named!r} for project {task.project_id!r}: task "
-            f"{task.task_key or task.id} has no workflow to start with."
+            f"{name} has no workflow to start with."
         )
-    text = workflow_text(workflow)
+    workflow = workflows.get(choice.workflow_id)
+    if workflow is None:
+        raise TaskWorkflowError(
+            f"Unknown workflow {choice.workflow_id!r} for project {task.project_id!r} "
+            f"({choice.describe()}): task {name} has no workflow to start with."
+        )
+    errors = workflow_use_errors(store, project, workflow, settings_of(project))
+    if errors:
+        raise TaskWorkflowError(
+            f"Workflow {workflow.id!r} ({choice.describe()}) cannot run for project "
+            f"{project.id!r}, so task {name} does not start: {' '.join(errors)}"
+        )
     instance = store.start_workflow_instance(
         WorkflowInstance(
             id=f"wfi-{uuid4().hex[:12]}",
@@ -228,11 +303,14 @@ def pin_task_workflow(
             owner_id=task.id,
             project_id=task.project_id,
             workflow_id=workflow.id,
-            definition_text=text,
+            definition_text=workflow_text(workflow),
             definition_digest=workflow_digest(workflow),
-            chosen_by=CHOSEN_BY_PROJECT,
+            chosen_by=choice.chosen_by,
             started_at=utc_now_text(),
-        )
+            rule_position=choice.rule_position,
+            rule_text=choice.rule_text,
+        ),
+        named=task.named_workflow,
     )
     return _resolve(instance, roles, workflows)
 
@@ -246,64 +324,93 @@ class TaskWorkflowShown:
     #: Whether the task has its instance (its first step started).
     pinned: bool
     instance: WorkflowInstance | None
-    #: The project's workflow now, and whether it differs from the task's
-    #: (None when the project's cannot be read: its definitions do not load,
-    #: or it names a workflow they do not have).
-    project_workflow_id: str | None
-    project_digest: str | None
-    project_changed: bool | None
+    #: What chose it: the instance's record, or for a task not started what
+    #: would choose now (None when nothing can be chosen).
+    choice: WorkflowChoice | None
+    #: The workflow the task names, if it names one.
+    named_workflow: str | None
+    #: What the same source gives now, and whether it differs from the
+    #: task's: the project's workflow now for a task given the project's, the
+    #: same workflow's definition now for one the task or a rule named (None
+    #: when it cannot be read: the definitions do not load, or no longer
+    #: have it).
+    now_workflow_id: str | None
+    now_digest: str | None
+    changed_since: bool | None
 
     def as_dict(self) -> dict[str, object]:
         return {
             "workflow_id": self.workflow_id,
             "digest": self.digest,
             "pinned": self.pinned,
-            "chosen_by": self.instance.chosen_by if self.instance is not None else None,
+            "named_workflow": self.named_workflow,
+            "chosen_by": self.choice.chosen_by if self.choice is not None else None,
+            "rule_position": self.choice.rule_position if self.choice is not None else None,
+            "rule_text": self.choice.rule_text if self.choice is not None else None,
+            "chosen": self.choice.describe() if self.choice is not None else None,
             "started_at": self.instance.started_at if self.instance is not None else None,
             "ended_at": self.instance.ended_at if self.instance is not None else None,
-            "project_workflow_id": self.project_workflow_id,
-            "project_digest": self.project_digest,
-            "project_changed": self.project_changed,
+            "now_workflow_id": self.now_workflow_id,
+            "now_digest": self.now_digest,
+            "changed_since": self.changed_since,
         }
 
 
 def describe_task_workflow(store: ForemanStore, task: Task) -> TaskWorkflowShown:
-    """Which workflow a task runs through, its digest, and whether the project's has changed since.
+    """Which workflow a task runs through, what chose it, its digest, and whether its source has changed since.
 
-    Never raises: a project whose definitions do not load shows the task's
-    instance and no project's digest.
+    Never raises: a project whose definitions or settings do not load shows
+    the task's instance, and nothing of what its source gives now.
     """
 
     instance = store.workflow_instance(TASK, task.id)
     project = store.get_project(task.project_id)
     try:
         _, workflows = _definitions(store, task.project_id, None, None)
-        current = _project_workflow(project, workflows)
     except Exception:  # noqa: BLE001 - a broken definition must not hide the task
-        current = None
-    project_id = project.workflow_id if project is not None else None
-    project_digest = workflow_digest(current) if current is not None else None
+        workflows = {}
+
+    def digest_of(workflow_id: str | None) -> str | None:
+        found = workflows.get(workflow_id) if workflow_id else None
+        return workflow_digest(found) if found is not None else None
+
     if instance is None:
+        try:
+            choice = choose_task_workflow(task, project)
+        except TaskWorkflowError:
+            choice = None
+        workflow_id = choice.workflow_id if choice is not None else None
+        digest = digest_of(workflow_id)
         return TaskWorkflowShown(
-            workflow_id=project_id,
-            digest=project_digest,
+            workflow_id=workflow_id,
+            digest=digest,
             pinned=False,
             instance=None,
-            project_workflow_id=project_id,
-            project_digest=project_digest,
-            project_changed=False,
+            choice=choice,
+            named_workflow=task.named_workflow,
+            now_workflow_id=workflow_id,
+            now_digest=digest,
+            changed_since=False,
         )
+    choice = instance.choice()
+    if choice.chosen_by == CHOSEN_BY_PROJECT:
+        now_id = project.workflow_id if project is not None else None
+    else:
+        now_id = instance.workflow_id
+    now_digest = digest_of(now_id)
     return TaskWorkflowShown(
         workflow_id=instance.workflow_id,
         digest=instance.definition_digest,
         pinned=True,
         instance=instance,
-        project_workflow_id=project_id,
-        project_digest=project_digest,
-        project_changed=(
+        choice=choice,
+        named_workflow=task.named_workflow,
+        now_workflow_id=now_id,
+        now_digest=now_digest,
+        changed_since=(
             None
-            if project_digest is None
-            else project_id != instance.workflow_id or project_digest != instance.definition_digest
+            if now_digest is None
+            else now_id != instance.workflow_id or now_digest != instance.definition_digest
         ),
     )
 
@@ -313,6 +420,7 @@ __all__ = [
     "TaskWorkflowError",
     "TaskWorkflowShown",
     "WorkflowLoadError",
+    "choose_task_workflow",
     "describe_task_workflow",
     "open_task_instances",
     "pin_task_workflow",

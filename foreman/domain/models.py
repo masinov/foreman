@@ -298,6 +298,11 @@ class Task:
     #: (ADR-0050 section 3). Written when the task is made, and changed only
     #: by ``set_task_responsible``.
     responsible_id: str | None = None
+    #: The workflow the task names (ADR-0053 decision 1), or nothing: the
+    #: first of the project's ``workflow_rules`` that matches it, else the
+    #: project's. Read when its instance is created; written when the task is
+    #: made, and changed only by ``set_task_named_workflow`` before then.
+    named_workflow: str | None = None
     depends_on_task_ids: list[str] = field(default_factory=list)
     workflow_current_step: str | None = None
     workflow_carried_output: str | None = None
