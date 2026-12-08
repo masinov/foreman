@@ -13,6 +13,7 @@ import sys
 from typing import Any
 
 from ..domain.errors import ForemanError
+from ..domain.resources import BACKEND_WORDS, backend_steps_name, backend_steps_words
 from ..mutations import resources as resource_changes
 from ..services.resources import list_resources, show_resource
 from ..store import ForemanStore
@@ -68,6 +69,8 @@ def _line(resource: dict[str, Any]) -> str:
     parts = [resource["name"], _where(resource), _decided_words(resource)]
     if "used_by_projects" in resource:
         parts.append(f"used by: {', '.join(resource['used_by_projects']) or 'no project'}")
+    if resource.get("caps_backend"):
+        parts.append(f"taken by every {resource['caps_backend']} step (max_parallel_steps)")
     if resource["description"]:
         parts.append(resource["description"])
     return "- " + " | ".join(parts)
@@ -164,6 +167,43 @@ def handle_resource_use(args: argparse.Namespace) -> int:
     else:
         said = "now uses" if changed else "already used"
     print_lines(f"Project {args.project} {said} the server's resource {resource.name}.")
+    return 0
+
+
+def handle_resource_max_parallel_steps(args: argparse.Namespace) -> int:
+    """Show or set how many of a backend's steps run at once on this server."""
+
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        try:
+            backend = resource_changes.clean_backend(args.backend)
+            if args.number is None:
+                number = resource_changes.max_parallel_steps(store, backend)
+            else:
+                resource = resource_changes.set_max_parallel_steps(
+                    store,
+                    backend,
+                    args.number,
+                    person=acting_person(store),
+                    host_level=True,
+                    actor=acting_name(store),
+                )
+                number = resource.holders if resource is not None else None
+        except ForemanError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    words = backend_steps_words(backend, number)
+    if number is None:
+        print_lines(f"max_parallel_steps for {backend}: unlimited ({words}).")
+    else:
+        print_lines(
+            f"max_parallel_steps for {backend}: {number} ({words}).",
+            f"Every {BACKEND_WORDS[backend]} step of every project takes the server's resource "
+            f"{backend_steps_name(backend)}; a step over the cap waits at its step, keeping its place.",
+        )
     return 0
 
 
@@ -315,5 +355,21 @@ def register_resource(subparsers: argparse._SubParsersAction) -> None:
     use.add_argument("--off", action="store_true", help="The project stops using it.")
     add_db_option(use, help_text=server_db)
     set_handler(use, handle_resource_use, "resource use")
+
+    steps = commands.add_parser(
+        "max-parallel-steps",
+        help=(
+            "Show or set how many of a backend's steps run at once on this server "
+            "(host-level; default unlimited)."
+        ),
+    )
+    steps.add_argument("backend", help=f"The backend: {', '.join(sorted(BACKEND_WORDS))}.")
+    steps.add_argument(
+        "number",
+        nargs="?",
+        help="How many at once (1 or more), or `unlimited`. Without it: the cap in force.",
+    )
+    add_db_option(steps, help_text=server_db)
+    set_handler(steps, handle_resource_max_parallel_steps, "resource max-parallel-steps")
 
     add_hold_parser(commands, set_handler)

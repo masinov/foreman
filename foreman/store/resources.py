@@ -9,6 +9,7 @@ from uuid import uuid4
 from . import fragments
 from ..domain.models import Lease
 from ..domain.resources import (
+    BACKEND_STEPS_ID_PATTERN,
     DECIDED_BY_FOREMAN,
     HOLD_KIND_COMMAND,
     HOLD_KIND_STEP,
@@ -417,14 +418,18 @@ class ResourceStore(StoreBase):
             blocked_ahead = {r: ahead.get(r, 0) for r in blocking}
 
             if command and chosen is None:
+                # A backend's cap (``steps.<backend>``) is left out: it is
+                # only ever taken at a step's start, holding nothing else, so
+                # no task waits for it while holding what this one waits for.
                 holding = tuple(
                     row["resource_id"]
                     for row in connection.execute(
                         "SELECT DISTINCT resource_id FROM leases WHERE resource_type = %s "
                         "AND task_id = %s AND status = 'active' "
                         "AND expires_at >= CAST(%s AS TIMESTAMPTZ) "
-                        "AND NOT (resource_id = ANY(%s)) ORDER BY resource_id",
-                        (RESOURCE_LEASE_TYPE, task_id, now, all_ids),
+                        "AND NOT (resource_id = ANY(%s)) AND resource_id NOT LIKE %s "
+                        "ORDER BY resource_id",
+                        (RESOURCE_LEASE_TYPE, task_id, now, all_ids, BACKEND_STEPS_ID_PATTERN),
                     ).fetchall()
                 )
                 if holding:

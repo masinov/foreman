@@ -15,6 +15,9 @@ saying which step and what to do.
 
 The merge step needs the project's merge whatever its workflow says: every
 project has that resource (ADR-0051 decision 4), so it is never refused.
+An agent step needs its backend's cap, the server's ``steps.<backend>``,
+when the operator has set one (``max_parallel_steps``, ADR-0051 decision
+6); no workflow names it and no project uses it by name.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from ..domain.resources import (
     PLACE_PROJECT,
     PLACE_WORKER,
     Resource,
+    backend_steps_resource_id,
 )
 from ..domain.settings import ProjectSettings
 from ..store import ForemanStore
@@ -264,6 +268,8 @@ def plans_for_step(
     task: Task,
     step: WorkflowStep,
     settings: ProjectSettings,
+    *,
+    backend: str | None = None,
 ) -> StepPlans:
     """The sets of resources that would do for a task's step, in the order to try them.
 
@@ -271,17 +277,27 @@ def plans_for_step(
     worker's (whose lease says which worker runs the step). The project's or
     the server's that nobody, or a manager outside, decides are only
     recorded: a step uses them without a hold.
+
+    ``backend`` is the backend of an agent step (its role's): where the
+    server caps that backend's steps, the cap is in every plan.
     """
 
     names = task_step_needs(step, task, settings)
+    resources: dict[str, Resource] = {}
+    base: list[str] = []
+    cap = _backend_cap(store, backend) if backend and not step.role.startswith("_builtin:") else None
+    if cap is not None:
+        base.append(cap.id)
+        resources[cap.id] = cap
+        names = (*names, cap.name)
     if not names:
         return StepPlans(needs=(), plans=((),), resources={})
     usable = usable_resources(store, project, settings)
-    resources: dict[str, Resource] = {}
-    base: list[str] = []
     worker_names: list[str] = []
     unknown: list[str] = []
     for name in names:
+        if cap is not None and name == cap.name:
+            continue
         single = usable.single.get(name)
         if single is not None:
             if single.decided_by == DECIDED_BY_FOREMAN:
@@ -312,3 +328,12 @@ def plans_for_step(
         plans.append(tuple(sorted(base)))
     return StepPlans(needs=names, plans=tuple(plans), resources=resources, unknown=tuple(unknown))
 
+
+
+def _backend_cap(store: ForemanStore, backend: str) -> Resource | None:
+    """The server's resource that caps ``backend``'s steps, when one is set and counted."""
+
+    resource = store.get_resource(backend_steps_resource_id(backend))
+    if resource is None or resource.decided_by != DECIDED_BY_FOREMAN or resource.holders is None:
+        return None
+    return resource

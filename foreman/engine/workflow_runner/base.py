@@ -539,7 +539,9 @@ class WorkflowRunnerBase:
             # counted (ADR-0051 decision 9). A step that cannot take them
             # waits at this step, keeping its place, and the engine goes on.
             try:
-                hold = self.step_resources.take(project, current_task, step_def)
+                hold = self.step_resources.take(
+                    project, current_task, step_def, backend=self.step_backend(step_def)
+                )
             except StepResourcesError as exc:
                 self._block_at_step(
                     current_task,
@@ -923,6 +925,18 @@ class WorkflowRunnerBase:
             self.leases.release(current_task, project)
 
         return current_task
+
+    def step_backend(self, step_def: WorkflowStep) -> str | None:
+        """An agent step's backend, its role's; None for a built-in or a role not known.
+
+        The server's cap on that backend's steps (``max_parallel_steps``) is
+        taken with the step's resources.
+        """
+
+        if step_def.role.startswith("_builtin:"):
+            return None
+        role = self.roles.get(step_def.role)
+        return role.agent.backend if role is not None else None
 
     def _step_backend_available(self, step_def: WorkflowStep) -> bool:
         """Whether a step may start now: a built-in, or its role's backend serves.

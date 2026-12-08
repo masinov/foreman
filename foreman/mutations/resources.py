@@ -23,6 +23,8 @@ from uuid import uuid4
 
 from ..domain.people import Person, instant_text
 from ..domain.resources import (
+    BACKEND_STEPS_PREFIX,
+    BACKEND_WORDS,
     DECIDED_BY_FOREMAN,
     MERGE_RESOURCE,
     PLACE_PROJECT,
@@ -30,6 +32,10 @@ from ..domain.resources import (
     PLACE_WORKER,
     Resource,
     ResourceError,
+    backend_of_steps_resource,
+    backend_steps_name,
+    backend_steps_resource,
+    backend_steps_resource_id,
     clean_holders,
     clean_resource_name,
     is_merge_resource,
@@ -121,6 +127,12 @@ def _refuse_a_clash(store: ForemanStore, name: str, place: Place) -> None:
         raise MutationError(
             f"{MERGE_RESOURCE} is the name of every project's own built-in resource, its merge "
             "(one merge at a time): Foreman makes it with the project. Choose another name."
+        )
+    if name.startswith(BACKEND_STEPS_PREFIX):
+        raise MutationError(
+            f"Names beginning {BACKEND_STEPS_PREFIX} are the server's caps on a backend's steps "
+            "(max_parallel_steps), set with `foreman resource max-parallel-steps <backend> <N>`. "
+            "Choose another name."
         )
     others = store.resources_named(name)
     if place.place == PLACE_SERVER:
@@ -225,6 +237,12 @@ def remove_resource(
             )
         raise MutationError(f"{place.words.capitalize()} has no resource named {cleaned}.")
     _require(store, person, place, host_level=host_level, to="remove a resource there")
+    backend = backend_of_steps_resource(resource)
+    if backend is not None:
+        raise MutationError(
+            f"{cleaned} is the server's cap on {BACKEND_WORDS[backend]} steps: lift it with "
+            f"`foreman resource max-parallel-steps {backend} unlimited`."
+        )
     if is_merge_resource(resource):
         raise MutationError(
             f"{cleaned} is project {resource.project_id}'s built-in resource, its merge (one "
@@ -295,6 +313,12 @@ def use_server_resource(
         raise MutationError(
             f"The server has no resource named {cleaned}. An administrator adds one at the "
             "server's terminal: `foreman resource add`."
+        )
+    backend = backend_of_steps_resource(resource)
+    if backend is not None:
+        raise MutationError(
+            f"{cleaned} is the server's cap on {BACKEND_WORDS[backend]} steps: every project's "
+            f"{BACKEND_WORDS[backend]} steps take it, and no project names it."
         )
     if use:
         changed = store.name_server_resource(
@@ -373,3 +397,76 @@ def set_worker_resources(
             store, raw, worker_name=worker_name, person=person, host_level=host_level
         )
     return store.list_resources(worker_id=place.worker_id)
+
+
+def clean_backend(backend: str) -> str:
+    """A backend a cap may be set for: ``claude_code`` or ``codex``."""
+
+    cleaned = (backend or "").strip().lower().replace("-", "_")
+    if cleaned not in BACKEND_WORDS:
+        raise MutationError(
+            f"{backend!r} is not a backend: one of {', '.join(sorted(BACKEND_WORDS))}."
+        )
+    return cleaned
+
+
+def max_parallel_steps(store: ForemanStore, backend: str) -> int | None:
+    """How many of ``backend``'s steps run at once on this server; None for unlimited."""
+
+    resource = store.get_resource(backend_steps_resource_id(clean_backend(backend)))
+    return resource.holders if resource is not None else None
+
+
+def set_max_parallel_steps(
+    store: ForemanStore,
+    backend: str,
+    number: object,
+    *,
+    person: Person | None = None,
+    host_level: bool = False,
+    actor: str = "",
+    now: Clock = _utc_now,
+) -> Resource | None:
+    """Cap how many of a backend's steps run at once on this server (ADR-0051 decision 6).
+
+    ``number`` is a whole number, 1 or more, or ``None`` (or ``"unlimited"``)
+    for no cap, the default. The cap is the server's resource
+    ``steps.<backend>``, Foreman counting that number: every agent step of
+    the backend, of any project, takes it with its other resources, and a
+    step that cannot waits at its step, keeping its place. Host-level
+    (ADR-0017): set at the server's terminal. Lowering it or lifting it
+    stops no step that runs: a lower number holds the next steps until
+    fewer run. Returns the cap's resource, or None when there is none.
+    """
+
+    cleaned = clean_backend(backend)
+    _require(
+        store, person, Place(PLACE_SERVER), host_level=host_level, to="cap a backend's steps"
+    )
+    unlimited = number is None or (isinstance(number, str) and number.strip().lower() == "unlimited")
+    resource_id = backend_steps_resource_id(cleaned)
+    existing = store.get_resource(resource_id)
+    if unlimited:
+        if existing is not None:
+            # The holds of the steps running keep the id, so a cap set again counts them.
+            store.delete_resource(resource_id)
+        return None
+    try:
+        count = clean_holders(number)
+    except ResourceError as exc:
+        raise MutationError(str(exc)) from exc
+    if existing is None:
+        clash = [item for item in store.resources_named(backend_steps_name(cleaned))]
+        if clash:
+            raise MutationError(
+                f"{backend_steps_name(cleaned)} is already the name of a resource of "
+                f"{_owner_words(store, clash[0])}: remove it first."
+            )
+        return store.save_resource(
+            backend_steps_resource(
+                cleaned, count, created_by=actor, created_at=instant_text(now())
+            )
+        )
+    if existing.holders != count:
+        store.set_resource_holders(resource_id, count)
+    return store.get_resource(resource_id)
