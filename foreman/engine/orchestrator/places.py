@@ -46,7 +46,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from ...definitions.gate_steps import blocked_kind
+from ...history.blocks import blocked_kind
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.holds import task_hold
 from ...domain.models import EVERY_BACKEND, Project, Task

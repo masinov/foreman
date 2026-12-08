@@ -15,11 +15,11 @@ from uuid import uuid4
 
 from ..definitions.gate_steps import (
     HUMAN_GATE_ROLE,
-    blocked_kind,
     resolve_gate_steps,
     steps_into,
 )
 from ..definitions.layers import project_definitions
+from ..history.blocks import blocked_kind
 from ..definitions.task_workflow import task_workflow
 from ..domain.errors import ForemanError
 from ..definitions.workflows import WorkflowDefinition, WorkflowStep

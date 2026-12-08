@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from ..definitions.gate_steps import blocked_kind, blocked_kind_counts
+from ..history.blocks import blocked_kind, blocked_kind_counts
 from ..definitions.task_workflow import describe_task_workflow
 from ..domain.facts import by_step_and_visit
 from ..domain.models import Event, Project, Run, Sprint, Task

@@ -13,10 +13,9 @@ from typing import Any, Callable
 
 from ..definitions.gate_steps import (
     WorkflowGateSteps,
-    blocked_kind,
-    blocked_kind_counts,
     resolve_gate_steps,
 )
+from ..history.blocks import blocked_kind, blocked_kind_counts
 from ..domain.models import (
     Event,
     Project,

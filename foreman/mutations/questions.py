@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ..definitions.gate_steps import block_of
+from ..history.blocks import block_of
 from ..domain.models import Run, Task
 from ..store import ForemanStore
 from ..domain.outcomes import ASK

@@ -7,10 +7,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from ..definitions.gate_steps import (
-    blocked_kind,
-)
 from ..definitions.task_workflow import describe_task_workflow, task_workflow
+from ..history.blocks import blocked_kind
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.facts import by_step_and_visit
