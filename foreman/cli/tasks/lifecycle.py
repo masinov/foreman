@@ -51,6 +51,42 @@ def handle_task_block(args: argparse.Namespace) -> int:
     return 0
 
 
+def handle_task_scope(args: argparse.Namespace) -> int:
+    """Handle ``foreman task scope``."""
+
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        task = resolve_task_or_print(store, args.task_id)
+        if task is None:
+            return 1
+        try:
+            changed = cli_mutations(store).set_block_scope(task, args.scope)
+        except MutationError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        db_path = store.db_path
+
+    block = changed.block
+    print_lines(
+        "Block scope changed",
+        f"Database: {redacted_address(str(db_path))}",
+        f"Task: {changed.id} | {changed.title}",
+        f"Block: {block.kind if block else 'unrecorded'}",
+        f"Scope: {args.scope} (set by {block.scope_set_by if block else '?'} at "
+        f"{block.scope_set_at if block else '?'})",
+        (
+            "Nothing new starts in the project until this block ends."
+            if args.scope == "project"
+            else "Only the tasks that depend on it or conflict with it wait for it."
+        ),
+    )
+    return 0
+
+
 def handle_task_unblock(args: argparse.Namespace) -> int:
     """Handle ``foreman task unblock``."""
 

@@ -8,6 +8,12 @@ message, in the same ``foreman-record`` block the other records use, marked by
     {"outcome": "ask", "question": "...", "options": ["...", "..."],
      "recommendation": {"option": 1, "why": "..."}}
 
+A question whose answer concerns every task of the project may add
+``"scope": "project"``: its block then holds the project's queue, and no new
+task starts until it is answered (ADR-0053 decision 6). Without it, the
+question holds its own task and the tasks that depend on it or conflict with
+it, and every other task goes on.
+
 This module owns the record's shape (what the agent is told, and checking what
 it returned) and the words an answer goes back in. It knows nothing about runs
 or storage.
@@ -46,6 +52,9 @@ QUESTION_PROBLEM_PREFIX = "The step's question is not usable"
 #: The fewest options a question has.
 MIN_OPTIONS = 2
 
+#: The scopes a question may ask for (``domain/blocks.py``'s ``BLOCK_SCOPES``).
+QUESTION_SCOPES: tuple[str, ...] = ("task", "project")
+
 
 def question_instructions(marker: str = "") -> str:
     """What an agent whose role may ask is told about asking."""
@@ -70,6 +79,8 @@ def question_instructions(marker: str = "") -> str:
             f"- `options` (list of text, at least {MIN_OPTIONS}, required): the answers you can go on with.",
             "- `recommendation` (required): `option`, the number (from 1) of the option you",
             "  recommend, and `why`, the reason.",
+            "- `scope` (optional): `project` when the answer concerns every task of the project",
+            "  (a gate that fails for any branch, say), so that no new task starts until it is answered.",
             "",
             f"```{RECORD_FENCE}",
             json.dumps(example, indent=2),
@@ -102,17 +113,17 @@ def read_question(text: str) -> tuple[dict[str, Any] | None, str | None] | None:
         return None, "; ".join(problems)
     options = [str(option).strip() for option in value["options"]]
     recommendation = value["recommendation"]
-    return (
-        {
-            "question": value["question"].strip(),
-            "options": options,
-            "recommendation": {
-                "option": recommendation["option"],
-                "why": recommendation["why"].strip(),
-            },
+    fields: dict[str, Any] = {
+        "question": value["question"].strip(),
+        "options": options,
+        "recommendation": {
+            "option": recommendation["option"],
+            "why": recommendation["why"].strip(),
         },
-        None,
-    )
+    }
+    if str(value.get("scope") or "").strip().lower() == "project":
+        fields["scope"] = "project"
+    return fields, None
 
 
 def check_question(value: Mapping[str, Any]) -> list[str]:
@@ -152,7 +163,12 @@ def check_question(value: Mapping[str, Any]) -> list[str]:
         unknown = sorted(set(recommendation) - {"option", "why"})
         if unknown:
             problems.append(f"`recommendation` has undeclared field(s) {', '.join(unknown)}")
-    unknown = sorted(set(value) - {"outcome", "question", "options", "recommendation"})
+    scope = value.get("scope")
+    if scope is not None and (
+        not isinstance(scope, str) or scope.strip().lower() not in QUESTION_SCOPES
+    ):
+        problems.append(f"`scope` must be one of: {', '.join(QUESTION_SCOPES)}")
+    unknown = sorted(set(value) - {"outcome", "question", "options", "recommendation", "scope"})
     if unknown:
         problems.append(f"the record has undeclared field(s) {', '.join(unknown)}")
     return problems

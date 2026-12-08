@@ -22,7 +22,7 @@ from .base import Service
 from .errors import InvalidRequestError, NotFoundError
 from .task_finish import task_finish
 from .resources import resource_waits
-from .views import HoldReader, serialize_level_block, task_source, waits_for
+from .views import HoldReader, serialize_level_block, start_waits, task_source, waits_for
 from .work_status import sprint_work_status
 
 ACTIVITY_EVENT_LIMIT = 50
@@ -260,6 +260,8 @@ class SprintService(Service):
         )
         # What a task whose step waits for its resources waits for (ADR-0051 decision 9).
         waiting = resource_waits(self.store, project_id=sprint.project_id) if sprint else {}
+        # Why the engine passed over each task that could start (ADR-0053 decision 6).
+        passed_over = start_waits(self.store, sprint.project_id) if sprint else {}
         result = []
         for task in self.store.list_tasks(sprint_id=sprint_id):
             metrics = task_totals.get(task.id, {})
@@ -284,6 +286,15 @@ class SprintService(Service):
                     "waits_for": waits_for(self.store, task),
                     # The resources its step waits for, and who holds them.
                     "waits_for_resources": waiting.get(task.id),
+                    # Why the engine did not start it, as it recorded it: the
+                    # reason, the tasks it waits for and since when.
+                    "start_wait": passed_over.get(task.id) if task.status == "todo" else None,
+                    # What its block holds: the task (the default) or the project.
+                    "block_scope": (
+                        task.block.scope
+                        if task.status == "blocked" and task.block is not None
+                        else ("task" if task.status == "blocked" else None)
+                    ),
                     "acceptance_criteria": task.acceptance_criteria,
                     "workflow_current_step": task.workflow_current_step,
                     "step_visit_counts": dict(task.step_visit_counts),

@@ -6,6 +6,7 @@ from typing import Any
 
 from ..domain.holds import Hold, LevelBlock, task_hold
 from ..domain.models import Event, Task
+from ..domain.start_waits import start_wait_payload
 from ..engine.control import EngineStateView
 from ..store import ForemanStore
 
@@ -199,3 +200,23 @@ def needed_by(store: ForemanStore, task: Task) -> list[dict[str, Any]]:
         for other in store.list_tasks(sprint_id=task.sprint_id)
         if task.id in (other.depends_on_task_ids or [])
     ]
+
+
+def start_waits(store: ForemanStore, project_id: str) -> dict[str, dict[str, Any]]:
+    """Why each task the engine passed over waits, as it recorded it, by task id.
+
+    Each wait names the tasks it waits for by key (``domain/start_waits.py``).
+    """
+
+    recorded = store.start_waits(project_id)
+    if not recorded:
+        return {}
+    keys: dict[str, str] = {}
+
+    def name(task_id: str) -> str:
+        if task_id not in keys:
+            other = store.get_task(task_id)
+            keys[task_id] = (other.task_key or other.id) if other is not None else task_id
+        return keys[task_id]
+
+    return {task_id: start_wait_payload(wait, name) for task_id, wait in recorded.items()}

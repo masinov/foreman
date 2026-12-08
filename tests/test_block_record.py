@@ -600,7 +600,8 @@ class TheMigrationLeavesBlocksToTheirFirstReadTests(OrchestratorTestCase):
                     "workflow_current_step, created_at) VALUES (%s, 's', 'proj', %s, 'blocked', %s, %s, %s)",
                     (task_id, task_id, reason, step, now),
                 )
-        self.assertEqual(store.migrate(), [64])
+        # 64 and every migration after it.
+        self.assertEqual(store.migrate()[0], 64)
         kinds = {}
         for task_id in ("waits", "asked", "held"):
             task = store.get_task(task_id)

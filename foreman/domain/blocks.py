@@ -44,6 +44,19 @@ BLOCK_KINDS: dict[str, str] = {
     "of the time could tell; Unblock starts the workflow over.",
 }
 
+#: What a block holds (ADR-0053 decision 6): ``task``, the default, holds the
+#: task, the tasks that depend on it and those that conflict with it; ``project``
+#: holds the project's queue, so that nothing new starts until it ends.
+BLOCK_SCOPES: tuple[str, ...] = ("task", "project")
+
+#: The kinds whose cause the engine can tell is not the task's own, which it
+#: blocks with the project's scope: a resource a workflow step needs that the
+#: project can no longer have stops every task that reaches the step.
+PROJECT_SCOPED_KINDS: frozenset[str] = frozenset({"resource_refused"})
+
+#: Who set a scope the engine chose (``Block.scope_set_by``).
+ENGINE_SCOPE_SETTER = "foreman"
+
 #: The kinds a person is shown, as the API and the counts name them.
 SHOWN_KINDS: tuple[str, ...] = ("gate", "question", "engine")
 
@@ -71,6 +84,12 @@ class Block:
     accepts. ``range_unchecked`` says the checks of a cut-off step's range
     could not run: an Unblock that still cannot run them accepts the range
     unchecked.
+
+    ``scope`` is what the block holds (``BLOCK_SCOPES``); ``scope_set_by``
+    and ``scope_set_at`` say who set a scope other than the default, and
+    when: an agent's question (``agent:<role>``), the engine
+    (``ENGINE_SCOPE_SETTER``) or a person (their name). A block of the
+    default scope that nobody set has neither.
     """
 
     kind: str
@@ -79,6 +98,9 @@ class Block:
     route: Mapping[str, Any] | None = None
     write_scope: Mapping[str, Any] | None = None
     range_unchecked: bool = False
+    scope: str = "task"
+    scope_set_by: str | None = None
+    scope_set_at: str | None = None
     #: Why the old rules gave it this kind, for a block classified on its first read.
     classified_from: str | None = field(default=None, compare=False)
 
@@ -87,6 +109,19 @@ class Block:
             raise BlockError(f"Unknown block kind {self.kind!r}; one of: {', '.join(BLOCK_KINDS)}.")
         if self.route is not None and not self.route.get("trigger"):
             raise BlockError("A route block names the trigger its route is chosen on.")
+        if self.scope not in BLOCK_SCOPES:
+            raise BlockError(f"Unknown block scope {self.scope!r}; one of: {', '.join(BLOCK_SCOPES)}.")
+
+    @property
+    def holds_the_project(self) -> bool:
+        """True when the block holds the project's queue: nothing new starts."""
+
+        return self.scope == "project"
+
+    def with_scope(self, scope: str, *, by: str, at: str) -> "Block":
+        """This block with ``scope``, set by ``by`` at ``at``."""
+
+        return replace(self, scope=scope, scope_set_by=by, scope_set_at=at)
 
     @property
     def shown_kind(self) -> str:
@@ -111,6 +146,11 @@ class Block:
             data["write_scope"] = dict(self.write_scope)
         if self.range_unchecked:
             data["range_unchecked"] = True
+        data["scope"] = self.scope
+        if self.scope_set_by is not None:
+            data["scope_set_by"] = self.scope_set_by
+        if self.scope_set_at is not None:
+            data["scope_set_at"] = self.scope_set_at
         if self.classified_from is not None:
             data["classified_from"] = self.classified_from
         return data
@@ -126,6 +166,10 @@ class Block:
             route=dict(route) if isinstance(route, Mapping) else None,
             write_scope=dict(scope) if isinstance(scope, Mapping) else None,
             range_unchecked=bool(data.get("range_unchecked")),
+            # A block recorded before scopes were (FOR-268) holds its task.
+            scope=_text(data.get("scope")) or "task",
+            scope_set_by=_text(data.get("scope_set_by")),
+            scope_set_at=_text(data.get("scope_set_at")),
             classified_from=_text(data.get("classified_from")),
         )
 
@@ -152,6 +196,9 @@ def resuming(kind: str, step: str | None) -> Block:
 
 __all__ = [
     "BLOCK_KINDS",
+    "BLOCK_SCOPES",
+    "ENGINE_SCOPE_SETTER",
+    "PROJECT_SCOPED_KINDS",
     "Block",
     "BlockError",
     "RESUMING_KINDS",

@@ -175,7 +175,7 @@ class AskedAndAnsweredTests(OrchestratorTestCase):
         self._run(store, project, {("developer", 1): self._developer_asks})
         return store, project, task
 
-    def test_the_task_waits_with_the_question_and_holds_the_queue(self) -> None:
+    def test_the_task_waits_with_the_question(self) -> None:
         store, project, task = self._ask(True)
         waiting = store.get_task(task.id)
         self.assertEqual(waiting.status, "blocked")
@@ -193,13 +193,19 @@ class AskedAndAnsweredTests(OrchestratorTestCase):
         # The step's visit is given back: the question is not a visit.
         self.assertEqual(waiting.step_visit_counts.get("develop", 0), 0)
 
-    def test_a_task_waiting_for_an_answer_holds_the_queue(self) -> None:
+    def test_a_task_waiting_for_an_answer_gives_its_place_back(self) -> None:
+        # ADR-0053 decision 6: a question no longer holds the queue as a gate
+        # does; it still waits for a person, and holds what conflicts with it.
         store, project, task = self._ask(True)
         orchestrator = ForemanOrchestrator(
             store, roles=self.roles, workflows=self.workflows, agent_executor=self.executor
         )
         workflow = self.workflows["development"]
-        self.assertEqual(orchestrator._task_waiting_for_a_decision(project, workflow).id, task.id)
+        self.assertIsNone(orchestrator._task_at_a_gate(project, workflow))
+        self.assertEqual(
+            [t.id for t in orchestrator._tasks_waiting_for_a_person(project)], [task.id]
+        )
+        self.assertEqual(store.get_task(task.id).block.scope, "task")
 
     def test_an_answer_by_option_resumes_the_session_with_the_answer_as_the_next_message(self) -> None:
         store, project, task = self._ask(True)

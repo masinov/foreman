@@ -265,7 +265,9 @@ def handle_board(args: argparse.Namespace) -> int:
     # The order rule, said where the order is shown (FOR-224).
     lines.append(
         "Order: the engine starts To do tasks top to bottom (higher priority number "
-        "first, then sprint order), passing over one that waits for an unfinished task."
+        "first, then sprint order), passing over one that waits for an unfinished task, "
+        "or conflicts with a task under way, blocked or waiting for an answer; each "
+        "says why it waits (waits=)."
     )
     for status, label in BOARD_STATUS_SECTIONS:
         # `triage` and `cancelled` are exception states: show them only when a
@@ -296,8 +298,15 @@ def handle_board(args: argparse.Namespace) -> int:
             if task.get("waits_for_resources"):
                 # Its step waits for resources: what, and who holds them.
                 details.append(f"waits_for_resources={task['waits_for_resources']['words']}")
+            if task.get("start_wait"):
+                # Why the engine passed it over, as it recorded it (ADR-0053 decision 6).
+                wait = task["start_wait"]
+                details.append(f"waits={wait['words']} (since {wait['since']})")
             if task["blocked_kind"] is not None:
                 details.append(f"blocked_kind={task['blocked_kind']}")
+            if task.get("block_scope") == "project":
+                # It holds the project's queue: nothing new starts until it ends.
+                details.append("scope=project")
             if task["blocked_reason"]:
                 details.append(f"reason={task['blocked_reason']}")
             lines.append(render_board_task_line(task["id"], task["title"], task["task_type"], details))

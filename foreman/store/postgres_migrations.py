@@ -918,4 +918,23 @@ CREATE TRIGGER tasks_block_record_cleared BEFORE INSERT OR UPDATE ON tasks
     FOR EACH ROW EXECUTE FUNCTION tasks_block_record_cleared();
 """,
     ),
+    (
+        65,
+        "why a task that could start does not, as the selector recorded it: the reason, the "
+        "tasks it waits for and since when (task_start_waits); a block's scope is on its record "
+        "(tasks.block_json), so a waiting task gives its place back and still counts in what "
+        "conflicts (ADR-0053 decision 6)",
+        """
+CREATE TABLE task_start_waits (
+    task_id      TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    reason       TEXT NOT NULL
+        CHECK (reason IN ('places_taken', 'depends_on', 'overlaps', 'alone', 'queue_held')),
+    waits_for    JSONB NOT NULL DEFAULT '[]'::jsonb,
+    paths        JSONB NOT NULL DEFAULT '[]'::jsonb,
+    since        TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX idx_task_start_waits_project ON task_start_waits (project_id);
+""",
+    ),
 ]

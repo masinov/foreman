@@ -59,6 +59,7 @@ from ...store import ForemanStore
 from ..errors import LeaseLostError, QuotaPauseError, TaskExecutionError
 from ..limits import resolve_project_settings
 from ..results import ProjectRunResult
+from ..selection import queue_holders
 from .base import OrchestratorBase
 
 _LOGGER = get_logger("places")
@@ -167,11 +168,23 @@ class PlacesPass(OrchestratorBase):
         return place
 
     def _tasks_at_gate(self, project: Project, workflow: WorkflowDefinition) -> list[Task]:
-        """The active sprint's tasks stopped at a gate or a question for a person.
+        """The active sprint's tasks stopped at a gate for a person's decision: each keeps its place.
 
-        A task blocked by a failure is not one: it needs fixing, not a
-        decision. A paused one gives its place back (ADR-0043).
+        What a person approves at a gate is a commit, and work that lands
+        ahead of it changes what would merge. A task that asked a question,
+        or is blocked, is not one: it gives its place back and still counts
+        in what conflicts (ADR-0053 decision 6). A paused one gives its
+        place back (ADR-0043).
         """
+
+        return [
+            task
+            for task in self._tasks_waiting_for_a_person(project)
+            if blocked_kind(task, self.store) == "gate"
+        ]
+
+    def _tasks_waiting_for_a_person(self, project: Project) -> list[Task]:
+        """The active sprint's tasks at a gate or waiting for an answer, not paused."""
 
         sprint = self.store.get_active_sprint(project.id)
         if sprint is None:
@@ -182,6 +195,22 @@ class PlacesPass(OrchestratorBase):
             if blocked_kind(task, self.store) in ("gate", "question")
             and task_hold(task) is None
         ]
+
+    def _queue_held_outcome(self, project: Project) -> tuple[str, str] | None:
+        """Why nothing new starts when a block of the project's scope holds the queue; or None."""
+
+        sprint = self.store.get_active_sprint(project.id)
+        if sprint is None:
+            return None
+        holders = queue_holders(self.store.list_tasks(sprint_id=sprint.id, status="blocked"))
+        if not holders:
+            return None
+        keys = ", ".join(task.task_key or task.id for task in holders)
+        return (
+            "held",
+            f"{keys} {'holds' if len(holders) == 1 else 'hold'} the project's queue "
+            "(a block of the project's scope): nothing new starts until it ends.",
+        )
 
     def _run_in_places(
         self,
@@ -433,7 +462,10 @@ class PlacesPass(OrchestratorBase):
     ) -> tuple[str, str] | None:
         """Why a pass with no place running ends; None when a next sprint started."""
 
-        waiting = self._tasks_at_gate(project, workflow)
+        held = self._queue_held_outcome(project)
+        if held is not None:
+            return held
+        waiting = self._tasks_waiting_for_a_person(project)
         if waiting:
             keys = ", ".join(task.task_key or task.id for task in waiting)
             return (

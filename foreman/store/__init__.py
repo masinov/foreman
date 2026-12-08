@@ -43,6 +43,7 @@ from .outcomes import OutcomeStore
 from .overview import OverviewStore
 from .people import PeopleStore
 from .workers import WorkerStore
+from .start_waits import StartWaitStore
 from .resources import ResourceStore
 from .projects import ProjectStore
 from .proposals import ProposalStore
@@ -77,6 +78,7 @@ class ForemanStore(
     PeopleStore,
     WorkerStore,
     ResourceStore,
+    StartWaitStore,
 ):
     """Persist and query Foreman entities."""
 
