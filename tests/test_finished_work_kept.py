@@ -15,6 +15,7 @@ import unittest
 import httpx
 
 from foreman.domain.models import Event, Project, Run, Sprint, Task
+from foreman.domain.workflow_instances import WorkflowInstance
 from foreman.mutations import MutationError, Mutations
 from foreman.store import ForemanStore
 from sign_in_support import signed_in_dashboard_app
@@ -72,8 +73,21 @@ class FinishedWorkCase(unittest.TestCase):
         )
 
     def started(self, task_id: str) -> None:
-        """A step of the task started: the engine's ``workflow.step_started``."""
+        """A step of the task started: its workflow pinned, and the engine's ``workflow.step_started``."""
 
+        self.store.start_workflow_instance(
+            WorkflowInstance(
+                id=f"wfi-{task_id}",
+                owner_kind="task",
+                owner_id=task_id,
+                project_id="p1",
+                workflow_id="development",
+                definition_text="",
+                definition_digest="0" * 64,
+                chosen_by="project",
+                started_at="2026-12-01T10:00:00+00:00",
+            )
+        )
         run = self.step_run(task_id, role="developer", step="develop", backend="claude_code")
         self.event(
             run, "workflow.step_started", {"step": "develop", "visit_count": 1},
@@ -94,6 +108,13 @@ class FinishedWorkCase(unittest.TestCase):
         self.task(task_id, status="done", completed_at="2026-12-01T10:07:00+00:00")
         self.merged(task_id)
         return self.store.get_task(task_id)
+
+    def prune(self) -> None:
+        """Retention, with a cutoff after every record: events and runs it may remove go."""
+
+        later = "2026-12-31T00:00:00+00:00"
+        self.store.prune_old_events(project_id="p1", older_than=later)
+        self.store.prune_old_runs(project_id="p1", older_than=later)
 
     # The API, from a fresh connection, as the dashboard's process is.
 
@@ -138,6 +159,18 @@ class ReopeningTests(FinishedWorkCase):
         with self.assertRaises(MutationError):
             self.mutations.reopen_task(self.store.get_task(task.id))
         self.assertEqual(self.store.get_task("t1").status, "cancelled")
+
+    def test_a_merged_task_is_not_reopened_after_retention_pruned_its_events(self) -> None:
+        # The merge is kept in task_merges; the engine.merge event is not.
+        self.merged_done("t1")
+        self.prune()
+        self.assertFalse(self.store.list_events(task_id="t1"))
+
+        with self.assertRaises(MutationError) as caught:
+            self.mutations.reopen_task(self.store.get_task("t1"))
+
+        self.assertIn("abcdef1234", str(caught.exception))
+        self.assertEqual(self.store.get_task("t1").status, "done")
 
     def test_a_task_closed_by_hand_without_a_merge_is_reopened(self) -> None:
         task = self.task("t1", status="in_progress")
@@ -212,6 +245,34 @@ class DeletingTests(FinishedWorkCase):
         with self.assertRaises(MutationError):
             self.mutations.delete_task(self.store.get_task("t1"))
         self.assertIsNotNone(self.store.get_task("t1"))
+
+    def test_a_task_that_ran_is_not_deleted_after_retention_pruned_its_events(self) -> None:
+        # Its workflow instance is kept; its step_started event and runs are not.
+        task = self.task("t1", status="todo")
+        self.started("t1")
+        self.mutations.cancel_task(task)
+        self.prune()
+        self.assertFalse(
+            [e for e in self.store.list_events(task_id="t1") if e.event_type == "workflow.step_started"]
+        )
+
+        with self.assertRaises(MutationError) as caught:
+            self.mutations.delete_task(self.store.get_task("t1"))
+
+        self.assertIn("a step has started for it", str(caught.exception))
+        self.assertIsNotNone(self.store.get_task("t1"))
+
+    def test_a_merged_task_is_not_deleted_after_retention_pruned_its_events(self) -> None:
+        # Closed by hand with its merge: no instance, only the merge on record.
+        task = self.task("t1", status="done")
+        run = self.step_run("t1", role="_builtin:merge", step="merge", backend="human")
+        self.event(run, "engine.merge", {"sha": "abc"}, at="2026-12-01T10:06:00+00:00")
+        self.prune()
+        self.assertFalse(self.store.list_events(task_id="t1"))
+
+        with self.assertRaises(MutationError) as caught:
+            self.mutations.delete_task(task)
+        self.assertIn("merge is recorded", str(caught.exception))
 
     def test_a_task_whose_merge_is_recorded_is_not_deleted(self) -> None:
         # Closed by hand with its merge, no step of its own started.

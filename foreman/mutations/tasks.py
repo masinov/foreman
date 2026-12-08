@@ -806,8 +806,10 @@ class TaskMutations(MutationBase):
         """Delete a task no step has started for, with its records, worktree and keep-refs.
 
         Only a task filed by mistake is deleted: once a step has started for
-        it (a ``workflow.step_started`` event), or its merge is recorded, it
-        is refused, and the task is cancelled instead (ADR-0053 decision 5).
+        it (its workflow instance, kept for good) or its merge is recorded
+        (``task_merges``), it is refused, and the task is cancelled instead
+        (ADR-0053 decision 5). Neither is read from events that retention
+        prunes.
         The records written when a person files, accepts or plans a task are
         not a step. There is no audit event: the events of a deleted task are
         deleted with it. Cleanup failures do not block deletion and are
@@ -836,11 +838,11 @@ class TaskMutations(MutationBase):
     def _refuse_reopening_merged(self, task: Task) -> None:
         """Refuse to reopen a task whose merge is recorded, naming the two ways on."""
 
-        merged = self.store.latest_task_event(task.id, MERGE_EVENT)
-        if merged is None:
+        sha = self._recorded_merge_sha(task)
+        if sha is None:
             return
         name = task.task_key or task.id
-        sha = str(merged.payload.get("sha") or "")[:10]
+        sha = sha[:10]
         raise MutationError(
             f"Task {name} is merged{f' (as {sha})' if sha else ''}, and a merged task is "
             "not reopened: what it did stays on record. For more work on what it merged, "
@@ -854,9 +856,9 @@ class TaskMutations(MutationBase):
         """Refuse to delete a task a step has started for, or whose merge is recorded."""
 
         name = task.task_key or task.id
-        if self.store.latest_task_event(task.id, STEP_STARTED) is not None:
+        if self._has_started(task):
             why = "a step has started for it"
-        elif self.store.latest_task_event(task.id, MERGE_EVENT) is not None:
+        elif self._recorded_merge_sha(task) is not None:
             why = "its merge is recorded"
         else:
             return
@@ -864,6 +866,36 @@ class TaskMutations(MutationBase):
             f"Task {name} is not deleted: {why}, and its runs and events stay on record. "
             f"Cancel it instead: `foreman task cancel {name}` (Close, then Cancel, in the "
             "dashboard). Only a task no step has started for is deleted."
+        )
+
+    def _recorded_merge_sha(self, task: Task) -> str | None:
+        """The commit of the task's last recorded merge ("" when it has none), or None when it has no merge.
+
+        Read from ``task_merges``, kept for good, and not from the
+        ``engine.merge`` events that retention prunes (FOR-F123); the event
+        is read only for a task without a key, which ``task_merges`` cannot
+        name.
+        """
+
+        if task.task_key:
+            merges = self.store.task_merges(task.project_id, task.task_key)
+            if merges:
+                return str(merges[-1].sha or "")
+        merged = self.store.latest_task_event(task.id, MERGE_EVENT)
+        return None if merged is None else str(merged.payload.get("sha") or "")
+
+    def _has_started(self, task: Task) -> bool:
+        """Whether a step has started for the task.
+
+        Its workflow instance, written when its first step starts and kept
+        for good, says so; retention prunes the ``workflow.step_started``
+        events and the runs (FOR-F123). The event is still read for a task
+        whose steps started before instances were recorded.
+        """
+
+        return (
+            self.store.workflow_instance("task", task.id) is not None
+            or self.store.latest_task_event(task.id, STEP_STARTED) is not None
         )
 
     def _refuse_naming_after_start(self, task: Task, *, started: bool = False) -> None:
