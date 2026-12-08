@@ -233,6 +233,25 @@ REGISTRY: dict[str, FactEntry] = {
             "when an agent's step that moved the branch ends; its subject is the commit it ended on",
         ),
         FactEntry(
+            "step.given",
+            "What an agent's step was given (`domain/given.py`): the whole prompt's digest "
+            "(SHA-256) and size in bytes; each named part it was assembled from, in order, "
+            "with its digest, its size and the records it came from (the role, a document "
+            "the task rests on at its commit, the run whose words it carries, a person's "
+            "note or answer); the files the engine wrote for it to read under the context "
+            "directory, with theirs; whether it went to a session the step resumes; and, "
+            "for a step that resumes one, the whole prompt it starts with if the backend "
+            "refuses the session. The run keeps the text.",
+            Shape(
+                fields={"digest": _TEXT, "size": _INT, "parts": _LIST, "files": _LIST},
+                optional={"resumes_session": _BOOL, "fallback": _OPT_MAP},
+            ),
+            (ENGINE_RAN,),
+            "when the step's prompt is handed to the backend or queued for a worker, before "
+            "the agent starts, so a step that is lost has it too; its subject is the commit "
+            "the step starts from and the prompt's digest",
+        ),
+        FactEntry(
             "review.verdict",
             "A review's decision (approve, deny, steer, escalate) and the kind of "
             "review its role declares (code, security, or none).",

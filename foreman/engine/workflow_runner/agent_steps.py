@@ -15,6 +15,7 @@ from ...domain.guidance import (
     prompt_with_guidance,
     prompt_with_guidance_as_context,
 )
+from ...domain.given import AssembledPrompt, GivenFile, PromptPart, Source
 from ...domain.models import Project, Run, Task
 from ...definitions.question import ANSWER_ROLE, answer_message, earlier_answers_section
 from ...domain.outcomes import (
@@ -29,6 +30,7 @@ from ..errors import OrchestratorError, QuotaPauseError
 from ..limits import step_time_limit
 from ..model_selection import ModelSelection, resolve_step_model_selection
 from ..results import AgentExecutionResult
+from ..step_given import Handover, step_given_writer
 from ...repo.facts import step_changes_payload
 from ...domain.step_reads import STEP_READS_EVENT, reads_before_first_change
 from ..output_contract import (
@@ -50,6 +52,8 @@ class _Attempt:
     step: str
     carried_output: str | None
     model: str | None
+    #: The step's visit, for the facts its runs write.
+    visit: int | None = None
 
 
 def _answers(
@@ -62,14 +66,34 @@ def _answers(
     than a question): the step still needs it, so it is never cut.
     """
 
-    found: list[dict[str, Any]] = []
+    return [fields for _, fields in _answer_runs(runs, except_run_id=except_run_id, except_step=except_step)]
+
+
+def _answer_runs(
+    runs: list[Run], *, except_run_id: str | None = None, except_step: str | None = None
+) -> list[tuple[Run, dict[str, Any]]]:
+    """Each answer of ``_answers`` with the run that records it."""
+
+    found: list[tuple[Run, dict[str, Any]]] = []
     for index, run in enumerate(runs):
         if run.role_id != ANSWER_ROLE or run.id == except_run_id or run.workflow_step == except_step:
             continue
         fields = dict((run.record or {}).get("fields") or {})
         if fields:
-            found.append({**fields, "step": run.workflow_step, "pending": not _worked_since(runs[index + 1:], run.workflow_step)})
+            found.append(
+                (run, {**fields, "step": run.workflow_step, "pending": not _worked_since(runs[index + 1:], run.workflow_step)})
+            )
     return found
+
+
+def _answer_sources(answers: list[tuple[Run, dict[str, Any]]]) -> tuple[Source, ...]:
+    return tuple(Source("run", run.id) for run, _ in answers)
+
+
+def _note_sources(notes: list[Any]) -> tuple[Source, ...]:
+    """A person's notes a prompt carries, by the event that records each."""
+
+    return tuple(Source("note", str(note.event_id)) for note in notes if getattr(note, "event_id", None))
 
 
 def _worked_since(later: list[Run], step: str | None) -> bool:
@@ -165,7 +189,7 @@ class AgentSteps(WorkflowRunnerBase):
         # prompt, not only the answer it was resumed with.
         fallback_prompt = (
             self._prompt_with_answer(full_prompt, guidance, task, step, resumes=False)
-            if session_id and prompt != full_prompt
+            if session_id and prompt.text != full_prompt.text
             else None
         )
         model_selection = resolve_step_model_selection(
@@ -174,13 +198,13 @@ class AgentSteps(WorkflowRunnerBase):
             project=project,
             step_id=step,
         )
-        run = self._open_agent_run(
+        run, files = self._open_agent_run(
             role,
             project,
             task,
             step=step,
             visit_count=visit_count,
-            prompt=prompt,
+            prompt=prompt.text,
             guidance=guidance,
             model_selection=model_selection,
             context_projection=context_projection,
@@ -193,9 +217,10 @@ class AgentSteps(WorkflowRunnerBase):
             step=step,
             carried_output=carried_output,
             model=model_selection.model,
+            visit=visit_count,
         )
         result = self._execute_and_record(
-            attempt, run, prompt, session_id, fallback_prompt=fallback_prompt
+            attempt, run, prompt, session_id, fallback_prompt=fallback_prompt, files=files
         )
         run, result = self._corrective_retry(
             attempt,
@@ -228,14 +253,14 @@ class AgentSteps(WorkflowRunnerBase):
 
     def _prompt_with_answer(
         self,
-        prompt: str,
+        prompt: AssembledPrompt,
         guidance: list[Any],
         task: Task,
         step: str,
         *,
         resumes: bool,
         carried_output: str | None = None,
-    ) -> str:
+    ) -> AssembledPrompt:
         """The prompt of a step that runs again with a person's answer to its question.
 
         A step is answered when a person's answer at this step has not been
@@ -256,21 +281,26 @@ class AgentSteps(WorkflowRunnerBase):
             return prompt
         fields = (answer_run.record or {}).get("fields") or {}
         message = answer_message({"question": fields.get("question", "")}, fields)
+        answered = (Source("run", answer_run.id),)
         if resumes:
-            parts = [message]
+            parts = [PromptPart("answer", message, answered)]
             carried = (carried_output or "").strip()
             # Only what came while it waited: what the session was given when
             # it asked is in the session already (sprint 70 final review).
             if carried and not _seen_when_asked(runs, answer_run, carried):
-                parts.append("### Carried while you waited\n" + carried)
+                parts.append(PromptPart("carried_while_waiting", "### Carried while you waited\n" + carried))
             # The session holds this step's own answers; the others it never saw.
-            others = earlier_answers_section(_answers(runs, except_step=step))
+            other_runs = _answer_runs(runs, except_step=step)
+            others = earlier_answers_section([fields for _, fields in other_runs])
             if others:
-                parts.append(others)
-            return prompt_with_guidance("\n\n".join(parts), guidance)
-        return f"{prompt}\n\n{message}"
+                parts.append(PromptPart("earlier_answers", others, _answer_sources(other_runs)))
+            joined = AssembledPrompt.of(parts, "\n\n".join(part.text for part in parts))
+            return joined.then("guidance", prompt_with_guidance(joined.text, guidance), _note_sources(guidance))
+        return prompt.then("answer", f"{prompt.text}\n\n{message}", answered)
 
-    def _prompt_with_earlier_answers(self, prompt: str, runs: list[Run], step: str) -> str:
+    def _prompt_with_earlier_answers(
+        self, prompt: AssembledPrompt, runs: list[Run], step: str
+    ) -> AssembledPrompt:
         """The prompt with every question a person answered on the task, but the one now delivered.
 
         The one being delivered goes in its own section; the rest are the
@@ -278,8 +308,11 @@ class AgentSteps(WorkflowRunnerBase):
         """
 
         pending = _pending_answer(runs, step)
-        section = earlier_answers_section(_answers(runs, except_run_id=pending.id if pending else None))
-        return f"{prompt}\n\n{section}" if section else prompt
+        answers = _answer_runs(runs, except_run_id=pending.id if pending else None)
+        section = earlier_answers_section([fields for _, fields in answers])
+        if not section:
+            return prompt
+        return prompt.then("earlier_answers", f"{prompt.text}\n\n{section}", _answer_sources(answers))
 
     def _prompt_with_notes(
         self,
@@ -290,7 +323,7 @@ class AgentSteps(WorkflowRunnerBase):
         context_projection: Any,
         *,
         freezes: bool = False,
-    ) -> tuple[str, list[Any]]:
+    ) -> tuple[AssembledPrompt, list[Any]]:
         """The step's prompt, and the notes it delivers to the agent.
 
         Notes are for the agent doing the work. A role that does not decide
@@ -301,7 +334,7 @@ class AgentSteps(WorkflowRunnerBase):
         shown every note as context and is delivered none.
         """
 
-        prompt = self.prompts.build(
+        prompt = self.prompts.assemble(
             role,
             project,
             task,
@@ -313,9 +346,16 @@ class AgentSteps(WorkflowRunnerBase):
         task_events = self.store.list_events(task_id=task.id)
         if role.completion.output.extract_decision:
             notes = guidance_notes(task_events, void_runs=killed)
-            return prompt_with_guidance_as_context(prompt, notes), []
+            return (
+                prompt.then(
+                    "notes_to_the_developer",
+                    prompt_with_guidance_as_context(prompt.text, notes),
+                    _note_sources(notes),
+                ),
+                [],
+            )
         guidance = pending_guidance(task_events, void_runs=killed)
-        return prompt_with_guidance(prompt, guidance), guidance
+        return prompt.then("guidance", prompt_with_guidance(prompt.text, guidance), _note_sources(guidance)), guidance
 
     def _open_agent_run(
         self,
@@ -330,8 +370,8 @@ class AgentSteps(WorkflowRunnerBase):
         model_selection: ModelSelection,
         context_projection: Any,
         branch_sync_event: tuple[str, dict[str, Any]] | None,
-    ) -> Run:
-        """Create the step's run and record what it is started with."""
+    ) -> tuple[Run, list[GivenFile]]:
+        """Create the step's run and record what it is started with; with the files written for it to read."""
 
         run = self.records.create_running_run(
             task,
@@ -369,7 +409,7 @@ class AgentSteps(WorkflowRunnerBase):
                 "no_tools": role.agent.tools.none,
             },
         )
-        self.write_runtime_context(
+        files = self.write_runtime_context(
             run,
             project,
             context_projection=context_projection,
@@ -406,7 +446,7 @@ class AgentSteps(WorkflowRunnerBase):
         if branch_sync_event is not None:
             event_type, payload = branch_sync_event
             self.records.emit_event(run, event_type, payload)
-        return run
+        return run, files
 
     def _step_session(
         self,
@@ -434,23 +474,41 @@ class AgentSteps(WorkflowRunnerBase):
         self,
         attempt: _Attempt,
         run: Run,
-        prompt: str,
+        assembled: AssembledPrompt,
         session_id: str | None,
         *,
         reread_prompt: str | None = None,
-        fallback_prompt: str | None = None,
+        fallback_prompt: AssembledPrompt | None = None,
+        files: list[GivenFile] | None = None,
     ) -> AgentExecutionResult:
         """Run the role once under *run* and complete the run with what it did.
 
         ``reread_prompt`` is the first attempt's prompt on a retry: a role
         asked to read that approves a cut diff unread again stops the task
-        for a person.
+        for a person. ``files`` are the ones written for the run to read:
+        with the prompt's parts, they are the fact of what it was given,
+        written when the prompt is handed over (``step_given.py``).
         """
 
         role, project, task = attempt.role, attempt.project, attempt.task
+        prompt = assembled.text
         # Any sync of the branch with the default branch is done before the
         # step opens, so this is the head the agent starts from.
         head_before = self._branch_commit(project, task)
+        handover = Handover(
+            prompt=assembled,
+            fallback=fallback_prompt,
+            write=step_given_writer(
+                self.store,
+                task,
+                run,
+                step=attempt.step,
+                visit=attempt.visit,
+                files=files or [],
+                resumes_session=bool(session_id),
+                commit=head_before,
+            ),
+        )
         result = self.agent_steps.execute_guarded(
             run=run,
             role=role,
@@ -459,9 +517,10 @@ class AgentSteps(WorkflowRunnerBase):
             workflow_step=attempt.step,
             prompt=prompt,
             session_id=session_id,
-            fallback_prompt=fallback_prompt,
+            fallback_prompt=fallback_prompt.text if fallback_prompt is not None else None,
             carried_output=attempt.carried_output,
             model=attempt.model,
+            handover=handover,
             event_recorder=lambda event_record: self.signals.persist_agent_event(
                 run,
                 task,
@@ -527,11 +586,11 @@ class AgentSteps(WorkflowRunnerBase):
         run: Run,
         result: AgentExecutionResult,
         *,
-        prompt: str,
+        prompt: AssembledPrompt,
         session_id: str | None,
         visit_count: int,
         context_projection: Any,
-        full_prompt: str | None = None,
+        full_prompt: AssembledPrompt | None = None,
     ) -> tuple[Run, AgentExecutionResult]:
         """Ask once more when the answer broke the output contract; else keep it.
 
@@ -563,16 +622,23 @@ class AgentSteps(WorkflowRunnerBase):
         # The guard's reason goes into the retry's prompt: the review is done
         # again knowing what was refused, and blocks only if refused again.
         refusal = result.detail if retry_reason == "verdict_agreement" else None
-        retry_prompt = with_retry_instruction(
-            prompt,
-            role,
-            retry_reason,
-            resumes_session=bool(retry_session_id),
-            refusal=refusal,
-        )
-        retry_fallback = (
+        retry_prompt = prompt.then(
+            "retry_instruction",
             with_retry_instruction(
-                full_prompt or prompt, role, retry_reason, resumes_session=False, refusal=refusal
+                prompt.text,
+                role,
+                retry_reason,
+                resumes_session=bool(retry_session_id),
+                refusal=refusal,
+            ),
+        )
+        whole = full_prompt or prompt
+        retry_fallback = (
+            whole.then(
+                "retry_instruction",
+                with_retry_instruction(
+                    whole.text, role, retry_reason, resumes_session=False, refusal=refusal
+                ),
             )
             if retry_session_id
             else None
@@ -584,10 +650,10 @@ class AgentSteps(WorkflowRunnerBase):
             agent_backend=role.agent.backend,
             model=attempt.model or None,
             branch_name=attempt.task.branch_name,
-            prompt_text=retry_prompt,
+            prompt_text=retry_prompt.text,
             role_digest=role_digest(role),
         )
-        self.write_runtime_context(
+        files = self.write_runtime_context(
             retry_run,
             attempt.project,
             context_projection=context_projection,
@@ -609,8 +675,9 @@ class AgentSteps(WorkflowRunnerBase):
             retry_run,
             retry_prompt,
             retry_session_id,
-            reread_prompt=prompt,
+            reread_prompt=prompt.text,
             fallback_prompt=retry_fallback,
+            files=files,
         )
         return retry_run, retry_result
 

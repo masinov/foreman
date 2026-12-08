@@ -13,6 +13,7 @@ from typing import Any
 from ..definitions.gate_steps import blocked_kind, blocked_kind_counts
 from ..definitions.task_workflow import describe_task_workflow
 from ..domain.facts import by_step_and_visit
+from ..domain.given import given_by_run
 from ..domain.models import Event, Project, Run, Sprint, Task
 from ..domain.settings import places_in_force, settings_of
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_entry
@@ -321,6 +322,8 @@ class ReportService(Service):
         project = self.store.get_project(task.project_id)
         sprint = self.store.get_sprint(task.sprint_id) if task.sprint_id else None
         kind = blocked_kind(task, self.store) if project else None
+        facts = self.store.facts(task.id)
+        given = given_by_run(facts)
         return {
             "database": redacted_address(str(self.store.db_path)),
             "task": {
@@ -362,9 +365,10 @@ class ReportService(Service):
             "project": {"id": task.project_id, "name": project.name if project else None},
             "sprint": {"id": task.sprint_id, "title": sprint.title if sprint else None},
             "totals": self.store.run_totals(task_id=task.id),
-            # Prompts are long; `transcript` shows a run's.
+            # Prompts are long; `transcript` shows a run's. What each was
+            # given is its parts' digests, from the ledger (ADR-0053 decision 3).
             "runs": [
-                {**run_payload(run), "prompt_text": None}
+                {**run_payload(run), "prompt_text": None, "given": given.get(run.id)}
                 for run in self.store.list_runs(task_id=task.id)
             ],
             "events": [event_payload(e) for e in self.store.list_events(task_id=task.id)],
@@ -373,7 +377,7 @@ class ReportService(Service):
             "transitions": [move.as_dict() for move in self.store.transitions(task.id)],
             # Every fact its steps established, by step and visit, each with who
             # established it and what it is about (ADR-0053 decision 3): the ledger.
-            "facts": by_step_and_visit(self.store.facts(task.id)),
+            "facts": by_step_and_visit(facts),
         }
 
     def transcript(self, run_id: str) -> dict[str, Any]:

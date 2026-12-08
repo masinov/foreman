@@ -668,6 +668,20 @@ OPTIONAL_LINE_VARIABLES = ("environment_rules", "ask_format", "plan", "frozen_ch
 def render_prompt(role: RoleDefinition, context: Mapping[str, Any]) -> str:
     """Render one role prompt template with stable built-in defaults."""
 
+    return render_prompt_parts(role, context)[0]
+
+
+def render_prompt_parts(
+    role: RoleDefinition, context: Mapping[str, Any]
+) -> tuple[str, list[tuple[str, str]]]:
+    """The rendered prompt, and the parts it was rendered from, in order.
+
+    The parts are the template as rendered (``template``: the role's own
+    words, a placeholder alone on a line it left empty taken out), then each
+    placeholder it fills, once, in the order the template first names it,
+    with the text the prompt carries for it (ADR-0053 decision 3).
+    """
+
     values = {name: "" for name in role.template_variables}
     values["completion_marker"] = role.completion.marker
     values["signal_format"] = signal_format_doc(role.signals)
@@ -696,11 +710,15 @@ def render_prompt(role: RoleDefinition, context: Mapping[str, Any]) -> str:
                 rf"^[ \t]*\{{{name}\}}[ \t]*\n", "", template, flags=re.MULTILINE
             )
     try:
-        return template.format_map(values)
+        rendered = template.format_map(values)
     except (KeyError, ValueError) as exc:
         raise PromptRenderError(
             f"Failed to render role {role.id!r} from {role.source_path}: {exc}"
         ) from exc
+    parts = [("template", template)]
+    for name in _extract_template_variables(template):
+        parts.append((name, values.get(name, "")))
+    return rendered, parts
 
 
 def _extract_template_variables(template: str) -> tuple[str, ...]:

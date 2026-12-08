@@ -49,6 +49,7 @@ from .leasing import TaskLeases
 from .limits import project_timeout_seconds, resolve_project_settings, run_cost_ceiling
 from .model_selection import resolve_step_model
 from .output_contract import FINAL_MESSAGE_PHASES, read_completion
+from .step_given import Handover
 from ..history.records import RunRecords
 from .results import AgentEventRecord, AgentExecutionResult, AgentExecutor
 
@@ -239,17 +240,28 @@ class AgentStepRunner:
         model: str | None = None,
         event_recorder: Callable[[AgentEventRecord], None] | None = None,
         fallback_prompt: str | None = None,
+        handover: Handover | None = None,
     ) -> AgentExecutionResult:
+        """Run one agent step.
+
+        ``handover`` holds the parts the prompt was assembled from: its fact
+        (``step.given``) is written when the prompt is handed over, with the
+        notes added here as parts of their own (``step_given.py``).
+        """
+
         try:
             if self._postgres_cannot_reach(project, role):
                 prompt = f"{prompt}\n\n{CODEX_POSTGRES_NOTE}"
                 if fallback_prompt is not None:
                     fallback_prompt = f"{fallback_prompt}\n\n{CODEX_POSTGRES_NOTE}"
+                if handover is not None:
+                    handover = handover.noted("postgres_note", prompt, fallback_prompt)
             with self._test_postgres(project, task, workflow_step, role):
                 return self._dispatch(
                     role=role, project=project, task=task, workflow_step=workflow_step,
                     prompt=prompt, session_id=session_id, carried_output=carried_output,
                     model=model, event_recorder=event_recorder, fallback_prompt=fallback_prompt,
+                    handover=handover,
                 )
         except _NoTestPostgres as exc:
             detail = str(exc)
@@ -350,6 +362,7 @@ class AgentStepRunner:
         model: str | None,
         event_recorder: Callable[[AgentEventRecord], None] | None,
         fallback_prompt: str | None,
+        handover: Handover | None = None,
     ) -> AgentExecutionResult:
         if role.run_scope == "sandbox":
             return self._execute_sandboxed(
@@ -363,6 +376,7 @@ class AgentStepRunner:
                 model=model,
                 event_recorder=event_recorder,
                 fallback_prompt=fallback_prompt,
+                handover=handover,
             )
         return self._execute_in(
             role=role,
@@ -375,6 +389,7 @@ class AgentStepRunner:
             model=model,
             event_recorder=event_recorder,
             fallback_prompt=fallback_prompt,
+            handover=handover,
         )
 
     def _execute_sandboxed(
@@ -390,6 +405,7 @@ class AgentStepRunner:
         model: str | None,
         event_recorder: Callable[[AgentEventRecord], None] | None,
         fallback_prompt: str | None = None,
+        handover: Handover | None = None,
     ) -> AgentExecutionResult:
         """Run a ``run_scope = "sandbox"`` role in a throwaway worktree (ADR-0041).
 
@@ -412,6 +428,8 @@ class AgentStepRunner:
                                 prompt = f"{prompt}\n\n{note}"
                                 if fallback_prompt is not None:
                                     fallback_prompt = f"{fallback_prompt}\n\n{note}"
+                                if handover is not None:
+                                    handover = handover.noted("database_note", prompt, fallback_prompt)
                     result = self._execute_in(
                         role=role,
                         project=project,
@@ -425,6 +443,7 @@ class AgentStepRunner:
                         working_dir=box.path,
                         sandbox=_with_socket_dir(box.policy, copy.socket_dir if copy else None),
                         fallback_prompt=fallback_prompt,
+                        handover=handover,
                     )
                 finally:
                     # Whatever ended the step, a database made for it goes with it.
@@ -504,9 +523,17 @@ class AgentStepRunner:
         working_dir: Path | None = None,
         sandbox: SandboxPolicy | None = None,
         fallback_prompt: str | None = None,
+        handover: Handover | None = None,
     ) -> AgentExecutionResult:
-        """One run of the role, in ``working_dir`` when given, else the task's worktree."""
+        """One run of the role, in ``working_dir`` when given, else the task's worktree.
 
+        This is where the prompt leaves the engine, for the backend here or
+        the queue for a worker: what the step was given is written now, before
+        the agent starts, so a step that is lost has it too (ADR-0053).
+        """
+
+        if handover is not None:
+            handover.hand_over(prompt, fallback_prompt)
         if self.agent_executor is not None:
             return self.agent_executor.execute(
                 role=role,
