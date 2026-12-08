@@ -57,3 +57,46 @@
   it executes, and an agent's report is a claim to check against what the
   engine itself recorded. No study measured hooks, bypass rules or the display
   of workflow graphs.
+
+## 2026-12-08: the design settled, with an outside review
+
+- **Owner, 2026-12-08**, on Claude's five principles (one kind of graph at
+  two levels; every move a transition with who fired it; every fact with a
+  source and its commit; changing the repository is a task and checking is a
+  step; a step may create tasks and never alters finished ones): "They read
+  quite well. A question though before we continue: Are you able to run agy
+  and query Gemini 4 Neon? If so, I would like you to prepare a handoff
+  explaining everything we do, ask them to read the repo and give their own
+  opinion. I think it may be useful to have some external perspective."
+  The review is `docs/proposals/2026-12-08-outside-review-of-the-workflow-design.md`.
+- **Owner, 2026-12-08**, on the principles as Claude revised them after that
+  review (one kind of workflow, with a step that runs tasks; one transition
+  record with its kind, what it passed over and who fired it; every fact with
+  who established it and a subject, each gate declaring what it needs; a task
+  is a unit of work whether or not it merges; a step may create tasks under a
+  cap and merged tasks are never reopened), and on doing the review's
+  consolidation as the first pieces of the work, not as a phase before it: "I
+  agree with you. I would not trim prompt-length by default. That can be
+  deferred for way further along the road when everything works fine and we
+  are tweaking costs and function. I also agree with your holding back on the
+  consolidation pass before any new feature. I would like to understand
+  better how the unified workflow would work. All the actual issues in the
+  machinery that can be fixed now can be filed as tasks and ran while we
+  discuss the next slices of work. Let's nail this down fully before we set
+  it up."
+- **Owner, 2026-12-08**, on Claude's first open point (a task that blocks or
+  asks a question holds only its own task, and the others go on): "1 - Yes,
+  but note that the rest of the tasks must be independent from this one,
+  otherwise it doesn't make sense to allow them to continue when the task is
+  blocked." The rest of that message is about memory and is in
+  [a memory Foreman keeps](a-memory-foreman-keeps-and-loads.md). Claude's
+  other points (who may create tasks; the sprint's workflow chosen per
+  project and per sprint, pinned at its start; two levels built, more
+  allowed; a long step entered through start, follow and cancel; a sprint
+  finished when its workflow ends; "sprint" kept as the word people plan
+  with) were answered the same day with "I agree with your recommendations."
+- **Owner, 2026-12-08**: "Let's wrap up everything we have discussed these
+  past hours and plan a long slice of work making everything functional for
+  tonight to run unattended (or attended by you). It will be a large piece of
+  work."
+- **Decided:** `docs/adr/ADR-0053-workflows-on-record.md`.
