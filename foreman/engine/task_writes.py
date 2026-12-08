@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ..domain.errors import FencedWriteError
-from ..domain.models import Task
+from ..domain.models import Event, Task
 from ..store import ForemanStore
 from .errors import LeaseLostError, OrchestratorError, TaskCancelledError
 
@@ -42,6 +42,10 @@ class TaskWrites:
     ``fencing_token_for`` gives the fencing number of the task lease this
     engine holds, if any. A write under a lease that a newer one replaced is
     refused and raises ``LeaseLostError``: the task belongs to the new holder.
+
+    ``announce`` is told of each event a write carried (``Task.pending_events``)
+    once the write has committed (``RunRecords.announce``: the process log and
+    the notifier), never before and never for a write that was not made.
     """
 
     def __init__(
@@ -49,9 +53,11 @@ class TaskWrites:
         store: ForemanStore,
         *,
         fencing_token_for: Callable[[str], int | None] | None = None,
+        announce: Callable[[Event], object] | None = None,
     ) -> None:
         self.store = store
         self._fencing_token_for = fencing_token_for or (lambda _task_id: None)
+        self._announce = announce
 
     def save(self, task: Task, *, include_definition: bool = False) -> None:
         """Persist the engine's view of a task without overwriting an operator's.
@@ -62,6 +68,7 @@ class TaskWrites:
         whatever the engine was doing with it.
         """
 
+        events = list(task.pending_events)
         try:
             written = self.store.update_task_engine_state(
                 task,
@@ -77,6 +84,9 @@ class TaskWrites:
             self.store.save_task(task)
         elif written is False:
             raise TaskCancelledError(task.id)
+        if self._announce is not None:
+            for event in events:
+                self._announce(event)
 
     def adopt_operator_changes(self, task: Task) -> Task:
         """Refresh the fields an operator owns from the store, in place.

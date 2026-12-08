@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import time
+from typing import Callable
 
 from ..review_findings import ReviewFindings
 from ...definitions.gate_steps import HUMAN_GATE_ROLE, steps_into
@@ -21,7 +22,7 @@ from ...history.records import new_id
 from ...repo.git import GitError, head_sha
 from ...mutations.gates import current_gate_version
 from ..branch_sync import task_working_dir
-from ..builtins.base import BuiltinEventRecord
+from ..builtins.base import BuiltinEventRecord, BuiltinResult
 from ...domain.hand_merge import MERGE_EVENT
 from ..step_facts import TEST_RUN_EVENT, facts_of_engine_event
 from ..document_changes import note_document_changes
@@ -81,6 +82,24 @@ class BuiltinSteps(WorkflowRunnerBase):
                 event_recorder=lambda event_record: self.persist_builtin_event(run, event_record),
                 working_dir=task_working_dir(project, task),
             )
+            # The pause is written with the task's wait at the gate, in one
+            # transaction: an engine that stops between the two left a task
+            # waiting for a person nobody was told of, which recovery, finding
+            # it blocked, never told them either.
+            task.pending_events.append(
+                self.records.run_event(
+                    run,
+                    "workflow.paused",
+                    {
+                        "step": step,
+                        "reason": "human_gate",
+                        "policy": step_def.policy,
+                        # What the project asked to be told about; the
+                        # delivery worker acts on this persisted decision.
+                        "notify": self.records.notification_policy(project, task),
+                    },
+                )
+            )
             self.tasks.save(task)
             self.records.complete_run(
                 run,
@@ -89,18 +108,6 @@ class BuiltinSteps(WorkflowRunnerBase):
                 detail=result.detail,
             )
             self.emit_builtin_events(run, result.events)
-            self.records.emit_event(
-                run,
-                "workflow.paused",
-                {
-                    "step": step,
-                    "reason": "human_gate",
-                    "policy": step_def.policy,
-                    # What the project asked to be told about; the
-                    # delivery worker acts on this persisted decision.
-                    "notify": self.records.notification_policy(project, task),
-                },
-            )
             # A task waiting for a person is not being worked on. Left
             # held, the lease made the engine wait out its remaining
             # lifetime before it could act on the decision.
@@ -206,6 +213,13 @@ class BuiltinSteps(WorkflowRunnerBase):
         # that landed is in the ledger even if the engine stops before the
         # step's move (FOR-F119).
         self.emit_builtin_events(run, result.events, task=task, visit=task.visit_number(step))
+        # What announces the task's closing write, and what follows it, wait
+        # for it (``_closing_work``); kept with the run they are of, so a block
+        # written before the move never carries them.
+        if result.closing_events or result.after_close is not None:
+            self._closing[task.id] = (run.id, result)
+        else:
+            self._closing.pop(task.id, None)
         if step_def.role == "_builtin:merge" and result.outcome == "success":
             self._note_document_changes(project, task, result.events)
             # The merge is done whatever happens here: a failure is recorded
@@ -225,6 +239,49 @@ class BuiltinSteps(WorkflowRunnerBase):
         outcome = normalize_agent_outcome(result.outcome)
         detail = result.detail
         return run, outcome, detail
+
+    def _closing_work(self, run: Run, task: Task) -> Callable[[], tuple[BuiltinEventRecord, ...]] | None:
+        """Queue what ``run``'s step announces on the task's closing write; return what follows it.
+
+        A built-in step changes nothing outside the database before the task's
+        closing write (its status and the move out of the step): its
+        ``closing_events`` (``task.completed``) are written in that
+        transaction (``Task.pending_events``), so a task cancelled meanwhile
+        is not announced and a step run again after an error announces once;
+        its ``after_close`` (the worktree removed) is returned for
+        :meth:`_after_closing_write`. None when the step left neither.
+        """
+
+        kept = self._closing.pop(task.id, None)
+        if kept is None or kept[0] != run.id:
+            return None
+        result: BuiltinResult = kept[1]
+        for record in result.closing_events:
+            payload = {**record.payload, "schema_version": record.schema_version}
+            task.pending_events.append(self.records.run_event(run, record.event_type, payload))
+        return result.after_close
+
+    def _after_closing_write(
+        self,
+        run: Run,
+        task: Task,
+        after_close: Callable[[], tuple[BuiltinEventRecord, ...]] | None,
+    ) -> None:
+        """Do what a step left for after its closing write, and record it on the step's run.
+
+        The task's status is written: this follows it and never changes it. A
+        failure here is logged; what it left (a worktree) is reclaimed as a
+        finished task's is (``MarkDoneStep._remove_task_worktree``).
+        """
+
+        if after_close is None:
+            return
+        try:
+            events = after_close()
+            self.emit_builtin_events(run, events)
+            self.tasks.save(task)
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("What follows the closing write of task %s failed", task.id)
 
     def _builtin_subject(
         self, project: Project, task: Task, run: Run, events: tuple[BuiltinEventRecord, ...]

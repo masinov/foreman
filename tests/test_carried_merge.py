@@ -13,7 +13,7 @@ from pathlib import Path
 
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentExecutionResult
-from foreman.repo.git import carried_by_merge
+from foreman.repo.git import carried_by_merge, merge_of
 from foreman.store import ForemanStore
 
 from engine_support import OrchestratorTestCase, RepoTestCase, ScriptedAgentExecutor, reviewed
@@ -118,6 +118,24 @@ class CarriedByMergeTests(RepoTestCase):
         self._commit_on("task-a", "a.txt", start="main")
         self.git(self.repo, "merge", "--ff-only", "task-a")
         self.assertIsNone(carried_by_merge(self.repo, "task-a", "main"))
+
+    def test_merge_of_finds_the_merge_of_a_head_itself_not_one_that_carried_it(self) -> None:
+        work, carrying = self._carry_a_through_b()
+        # task-a's head came in through task-b's merge: no merge of it itself.
+        self.assertIsNone(merge_of(self.repo, work, "main"))
+        # task-b's head is the carrying merge's second parent.
+        found = merge_of(self.repo, self._sha(f"{carrying}^2"), "main")
+        self.assertEqual(
+            (found.merge_sha, found.target_before, found.subject),
+            (carrying, self._sha(f"{carrying}^1"), "Merge FOR-2: task b"),
+        )
+
+    def test_merge_of_ignores_a_merge_reverted_since(self) -> None:
+        head = self._commit_on("task-c", "c.txt", start="main")
+        merge = self._merge_into("main", "task-c", "Merge FOR-3: task c")
+        self.assertEqual(merge_of(self.repo, head, "main").merge_sha, merge)
+        self.git(self.repo, "revert", "--no-edit", "-m", "1", merge)
+        self.assertIsNone(merge_of(self.repo, head, "main"))
 
 
 class CarriedTaskFinishesTests(OrchestratorTestCase):

@@ -1968,6 +1968,50 @@ def carried_by_merge(repo_path: str | Path, branch: str, default_branch: str) ->
     return CarriedWork(merge_sha=merge_sha, target_before=merge_parents[0], work_sha=work, subject=subject)
 
 
+@dataclass(frozen=True, slots=True)
+class MergeOf:
+    """The merge on the default branch whose second parent is a given commit."""
+
+    #: The merge commit, on the default branch's first-parent line.
+    merge_sha: str
+    #: The default branch's commit before it (its first parent).
+    target_before: str
+    #: The merge commit's subject line.
+    subject: str
+
+
+def merge_of(repo_path: str | Path, commit: str, default_branch: str) -> MergeOf | None:
+    """The merge commit on ``default_branch``'s first-parent line that merged ``commit`` itself, or None.
+
+    ``commit`` is one of the merge's parents after the first: the commit a
+    ``git merge --no-ff`` of it made, as the merge step's does. A merge that
+    brought it in through another branch, or one taken back since by a revert
+    that still stands, is not it. Returns None when git cannot say.
+    """
+
+    tip = f"refs/heads/{default_branch}"
+    try:
+        if not commit or resolve_commit(repo_path, tip) is None:
+            return None
+        # The first-parent line back to the first commit ``commit`` already
+        # holds: a merge of ``commit`` is not in its history, so it is here.
+        listed = run_git(
+            repo_path, "rev-list", "--first-parent", "--parents", tip, f"^{commit}", check=False
+        )
+        if listed.returncode != 0:
+            return None
+        for line in listed.stdout.splitlines():
+            sha, *parents = line.split()
+            if len(parents) > 1 and commit in parents[1:]:
+                if _reverted_since(repo_path, sha, tip):
+                    return None
+                subject = run_git(repo_path, "show", "-s", "--format=%s", sha).stdout.strip()
+                return MergeOf(merge_sha=sha, target_before=parents[0], subject=subject)
+    except (GitError, OSError):
+        return None
+    return None
+
+
 def _reverted_since(repo_path: str | Path, sha: str, tip: str) -> bool:
     """Whether a later commit of ``tip``'s first-parent line reverts ``sha`` and still stands.
 

@@ -167,7 +167,9 @@ class OrchestratorBase:
             store, self.holder_id, heartbeat_seconds=self._TASK_LEASE_HEARTBEAT_SECONDS
         )
         # Every task write carries the number of the lease it is made under.
-        self.tasks = TaskWrites(store, fencing_token_for=self.leases.fencing_token_for)
+        self.tasks = TaskWrites(
+            store, fencing_token_for=self.leases.fencing_token_for, announce=self.records.announce
+        )
         self.agent_steps = AgentStepRunner(
             agent_executor=self.agent_executor,
             agent_runners=self.agent_runners,
