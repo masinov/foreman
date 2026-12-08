@@ -17,7 +17,7 @@ was not kept.
 | `made_by` | **Who made it**, one of a closed list the database holds: `step`, `policy`, `override` (below). |
 | `actor` | The person, for a gate's answer and an override; the setting and its value for a policy (`merge_approval=auto`). Empty for a step's own outcome. |
 | `reason` | For an override: the reason the person gave, or else the action's name. For a gate's answer, the person's note. |
-| `subject` | The commit the step ended on (the run's commit; for a gate, the commit decided on). |
+| `subject` | The commit the move is about, on the task branch: for an agent's step, the head it ended on (the run's commit); for a gate, the commit decided on; for the test step, the commit tested; for the merge, the branch head it landed; for the `done` step, and the engine's `start` and block moves, the branch head then (the default branch's head before the branch exists). A person's override names none. |
 | `run_id` | The run whose outcome it was. Kept when the run is pruned: there is no reference to `runs`. |
 | `visit` | The visit of the step left, as counted when it moved. |
 | `facts_json`, `default_step` | For a route a condition chose (ADR-0041 `when`): the trigger, the facts tried and which held, each fact's value as it was read (a count for `visits:`, else whether it held), what the change facts were read from (the branch head, its merge base, the path groups' patterns, the paths that matched), and the step the default route would have gone to. Empty when no condition chose. |
@@ -62,6 +62,14 @@ it back where it was. The one write of the step in SQL elsewhere, a
 person's Block applied when the step ends (`apply_requested_block`), makes
 its move in the same transaction. `tests/test_transitions.py` reads the
 source for any other writer.
+
+What a step sets on the task is written with its move, never before it. A
+built-in step (the tests, the merge, `done`) sets the task done or blocked
+in memory, and the runner writes it with the move out of the step (FOR-289):
+an error between the step's result and its move leaves neither on record,
+the task still at the step, and recovery runs the step again. Saved first,
+it left a finished task with no closing move, which nothing wrote later.
+`tests/test_moves_ledger_whole.py` fails a step between the two and checks.
 
 ## Kept for good
 

@@ -216,6 +216,7 @@ class HoldStore(StoreBase):
                     stored_step=stored_step,
                     moves=task.pending_moves,
                     requested_by=row["block_requested_by"] or UNRECORDED_ACTOR,
+                    subject=TransitionStore.latest_subject(connection, task.id),
                 ),
             )
             connection.execute(

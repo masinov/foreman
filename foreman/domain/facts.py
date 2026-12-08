@@ -535,6 +535,7 @@ def block_facts(
     ended_by: str | None = None,
     ended_by_person: bool = True,
     how: str | None = None,
+    subject: str | None = None,
 ) -> list[Fact]:
     """The facts a write of ``task`` makes of its block: a block that starts, or one that ends.
 
@@ -545,6 +546,10 @@ def block_facts(
     blocked. ``requested_by`` names the person whose waiting Block is applied.
     A write with no move says who ended a block with ``ended_by`` (a person,
     or with ``ended_by_person`` false a setting) and ``how``.
+
+    A block's fact is about the commit the move written with it names; a
+    write with no such move gives ``subject``, the commit the task's ledger
+    named last (ADR-0053 decision 3).
     """
 
     facts: list[Fact] = []
@@ -572,7 +577,9 @@ def block_facts(
         if was_blocked and stored_block is not None:
             value["replaced"] = stored_block.kind
         facts.append(
-            _block_fact(task, "block.started", value, level=level, actor=actor, step=step, moves=moves)
+            _block_fact(
+                task, "block.started", value, level=level, actor=actor, step=step, moves=moves, subject=subject
+            )
         )
     elif was_blocked and not blocked_now:
         kind = stored_block.kind if stored_block is not None else "unrecorded"
@@ -594,6 +601,7 @@ def block_facts(
                 actor=actor,
                 step=step,
                 moves=moves,
+                subject=subject,
             )
         )
     return facts
@@ -608,8 +616,10 @@ def _block_fact(
     actor: str,
     step: str | None,
     moves: Sequence["Transition"],
+    subject: str | None = None,
 ) -> Fact:
     run_id = next((move.run_id for move in reversed(moves) if move.run_id), None)
+    subject = next((move.subject for move in reversed(moves) if move.subject), subject)
     counted = task.step_visit_counts.get(step) if step else None
     return make_fact(
         project_id=task.project_id,
@@ -621,6 +631,7 @@ def _block_fact(
         step=step,
         visit=int(counted) if counted else None,
         run_id=run_id,
+        subject=subject,
     )
 
 

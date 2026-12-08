@@ -560,7 +560,14 @@ class WorkflowRunnerBase:
                     reason += self._cap_words(project, current_task, workflow, current_step, touched)
                 # The resume point is this step, whatever cleared it before
                 # (a resumed run starts with none): unblocking runs it once more.
-                move_task(current_task, current_step, made_by=STEP, outcome="start")
+                if current_task.workflow_current_step != current_step:
+                    move_task(
+                        current_task,
+                        current_step,
+                        made_by=STEP,
+                        outcome="start",
+                        subject=self._task_head(project, current_task),
+                    )
                 self._block_at_step(
                     current_task,
                     current_step,
@@ -643,7 +650,14 @@ class WorkflowRunnerBase:
 
             # The step the task runs now: its first (from no step), or the
             # one a move already put it at (no new move).
-            move_task(current_task, current_step, made_by=STEP, outcome="start")
+            if current_task.workflow_current_step != current_step:
+                move_task(
+                    current_task,
+                    current_step,
+                    made_by=STEP,
+                    outcome="start",
+                    subject=self._task_head(project, current_task),
+                )
             current_task.workflow_carried_output = carried_output
             self.tasks.save(current_task)
 
@@ -1147,6 +1161,30 @@ class WorkflowRunnerBase:
                 after = None
         return cap_words(touched, after_step=after, needs_plan=needs_plan)
 
+    def _task_head(self, project: Project | None, task: Task) -> str | None:
+        """The commit the task is at: what an engine's move names as its subject (ADR-0053 decision 3).
+
+        The task branch's head; before the branch exists, the default branch's
+        head it will start from; when neither can be read, the last commit a
+        run of the task recorded. A git error is no error here: a move is
+        never refused for its subject.
+        """
+
+        if project is not None:
+            for ref in (task.branch_name, project.default_branch):
+                if not ref:
+                    continue
+                try:
+                    head = branch_head(project.repo_path, ref)
+                except (GitError, OSError):
+                    head = None
+                if head:
+                    return head
+        return next(
+            (run.commit_sha for run in reversed(self.store.list_runs(task_id=task.id)) if run.commit_sha),
+            None,
+        )
+
     def _block_at_step(
         self,
         task: Task,
@@ -1225,7 +1263,15 @@ class WorkflowRunnerBase:
         task.blocked_reason = detail
         task.block = account.on(block) if account is not None else block
         if clear_resume_point:
-            move_task(task, None, made_by=STEP, outcome="blocked", reason=detail, run_id=run.id)
+            move_task(
+                task,
+                None,
+                made_by=STEP,
+                outcome="blocked",
+                reason=detail,
+                run_id=run.id,
+                subject=self._task_head(project, task),
+            )
             task.workflow_carried_output = None
         self.tasks.save(task)
 
