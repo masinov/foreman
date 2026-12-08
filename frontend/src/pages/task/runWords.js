@@ -111,6 +111,28 @@ function join(parts, separator = " · ") {
   return parts.filter(Boolean).join(separator);
 }
 
+function listedPaths(paths, total) {
+  const listed = Array.isArray(paths) ? paths : [];
+  const more = (total || 0) - listed.length;
+  return more > 0 ? [...listed, `and ${more} more`] : listed;
+}
+
+// What a route's change facts were read from, as recorded when it was taken:
+// the commit, the paths in the groups it named and elsewhere, and the
+// groups' patterns then, not as the project names them now (FOR-263).
+function routeChanges(c) {
+  if (!c) return "";
+  const groups = Object.entries(c.groups || {});
+  const names = groups.map(([name]) => name).join(", ");
+  return [
+    c.head ? `Read at ${shortSha(c.head)}` : "The branch had no commits to read",
+    c.paths_total ? `In ${names}: ${plural(c.paths_total, "path")}` : `Nothing in ${names}`,
+    ...listedPaths(c.paths, c.paths_total),
+    ...(c.other_paths_total ? [`Elsewhere: ${plural(c.other_paths_total, "path")}`, ...listedPaths(c.other_paths, c.other_paths_total)] : []),
+    ...groups.map(([name, patterns]) => `${name} was ${(patterns || []).join(", ") || "not named"}`),
+  ].join("\n");
+}
+
 function toolUse(d) {
   const input = d.input ?? {};
   if (d.tool === "Grep") {
@@ -262,7 +284,7 @@ export function sayEntry(entry) {
     case "workflow.no_transition":
       return { says: `Nothing follows "${d.outcome}" at ${humanize(d.step)}. The task stopped.`, tone: "failed" };
     case "workflow.route_taken":
-      return { says: d.reason || `Took the route to ${humanize(d.to_step)}` };
+      return { says: d.reason || `Took the route to ${humanize(d.to_step)}`, body: routeChanges(d.changes) };
     case "engine.files_frozen":
       return {
         says: d.reason || (d.count ? `Froze ${plural(d.count, "file")}` : `Froze again at ${shortSha(d.commit)}`),

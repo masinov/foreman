@@ -1259,10 +1259,16 @@ task key). Only the decision is stored; the state is worked out.
 - `definitions/workflows.py` — `WorkflowTransition.when`, `routes_from`, and
   the validation of routes (a default, last; facts known; change facts only
   after a committing role, `branch_role_ids` in `definitions/roles.py`).
-- `engine/route_facts.py` — whether a fact holds on a task (`TaskFacts`; git is
-  asked once, for `branch_changes` against the default branch) and
-  `choose_route`. `workflow_runner/transitions.py` chooses a route when a step's
-  routes carry facts, and records it (`workflow.route_taken` on a system run).
+- `history/routes.py` — whether a fact holds on a task (`TaskFacts`; git is
+  asked once, for `branch_changes` of the branch's head commit against the
+  default branch) and `choose_route`. `workflow_runner/transitions.py` chooses
+  a route when a step's routes carry facts, and records it
+  (`record_route_taken`: `workflow.route_taken` on a system run). A route that
+  asked what changed records what it read under `changes` (FOR-263): the head
+  commit and merge base, the groups named with their patterns as evaluated,
+  and the changed paths in those groups and elsewhere (at most 50 of each,
+  with their counts), so a later edit of the project's path groups does not
+  change what the task's Activity says.
 - `_builtin:route` (`engine/builtins/base.py`) does nothing and ends `go`.
 
 ### A question to a person (ADR-0041 section 4)
