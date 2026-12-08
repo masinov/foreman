@@ -142,12 +142,15 @@ class PlacesPass(OrchestratorBase):
         a connection or a lease.
         """
 
+        # The place keeps the definitions of this moment, whatever the engine
+        # loads after (FOR-F61).
+        roles, workflows = self.definitions.snapshot()
         store = ForemanStore(self.store.location)
         try:
             place = type(self)(
                 store,
-                roles=self.roles,
-                workflows=self.workflows,
+                roles=roles,
+                workflows=workflows,
                 agent_executor=self.agent_executor,
                 agent_runners=self.agent_runners,
                 builtin_executor=self.builtin_executor,

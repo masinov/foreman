@@ -260,7 +260,11 @@ Foreman now has:
   with a project's own roles and workflows over them: TOML text in the
   `definitions` table, read through `foreman/definitions/layers.py` (ADR-0024);
   `foreman/services/definition_forms.py` turns one into the editor's form fields
-  and the fields back into text,
+  and the fields back into text; an engine holds them in
+  `foreman/definitions/current.py` (`EngineDefinitions`): its parts read
+  views of them, and a project's are put in whole, with one assignment, never
+  cleared and refilled, so a thread reading them during a reload sees the old
+  or the new ones (FOR-F61),
 - `foreman/runner/model_check.py`: asks the agent program whether it can run a
   model, before a role is saved with it,
 - `foreman/manager/planning.py`: the two planning requests to the manager (plan a
@@ -544,7 +548,8 @@ returns, leased. A task at a gate, a task whose step waits for a resource or
 a spent backend, and one marked under way with no step hold their place; a
 paused task and one blocked by a failure do not. A place is a thread running
 `run_task` for one task on an orchestrator of its own (`open_place`): its own
-`ForemanStore`, `TaskLeases`, records and writers; the definitions, the
+`ForemanStore`, `TaskLeases`, records and writers; the definitions (a
+snapshot taken when the place opens, which a later reload does not reach), the
 runners, the built-in executor and the holder id are the engine's. The
 task's lease is handed to the place (`TaskLeases.hand_over`, with the store's
 fence) and back when it ends, so the resident engine settles a Stop, a steer

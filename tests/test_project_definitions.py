@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import io
 from pathlib import Path
 import tempfile
 import unittest
+from collections.abc import Mapping
 from unittest import mock
 
 import httpx
@@ -246,6 +248,82 @@ class EngineTests(_Workspace):
 
         orchestrator.use_project_definitions("p2")
         self.assertEqual(orchestrator.roles["code_reviewer"].agent.model, SHIPPED_REVIEWER_MODEL)
+
+    def test_a_reload_never_shows_a_reader_empty_or_half_filled_definitions(self) -> None:
+        # FOR-F61: another task's thread reads the engine's definitions while
+        # one reloads them. Whatever it reads must be whole: the old or the new.
+        save_role(self.store, "p1", reviewer_on("claude-opus-5-5"), changed_by="alice")
+        orchestrator = ForemanOrchestrator(self.store)
+        shipped_roles = set(orchestrator.roles)
+        shipped_workflows = set(orchestrator.workflows)
+        seen: list[tuple[str, frozenset[str]]] = []
+
+        def look() -> None:
+            # What the parts of the engine that hold the definitions see now.
+            for name, held in (
+                ("roles", orchestrator.roles),
+                ("runner.roles", orchestrator.runner.roles),
+                ("signals.roles", orchestrator.signals.roles),
+                ("evidence.roles", orchestrator.evidence.roles),
+                ("workflows", orchestrator.workflows),
+                ("runner.workflows", orchestrator.runner.workflows),
+            ):
+                seen.append((name, frozenset(held)))
+
+        class Watched(Mapping):
+            """The loaded definitions, looking at the engine's while they are copied in."""
+
+            def __init__(self, inner: Mapping) -> None:
+                self.inner = inner
+
+            def __getitem__(self, key):
+                look()
+                return self.inner[key]
+
+            def __iter__(self):
+                look()
+                return iter(self.inner)
+
+            def __len__(self) -> int:
+                return len(self.inner)
+
+            def keys(self):
+                look()
+                return self.inner.keys()
+
+        real = project_definitions
+
+        def watched(store, project_id):
+            loaded = real(store, project_id)
+            return dataclasses.replace(
+                loaded, roles=Watched(loaded.roles), workflows=Watched(loaded.workflows)
+            )
+
+        with mock.patch("foreman.engine.orchestrator.base.project_definitions", watched):
+            orchestrator.use_project_definitions("p1")
+
+        self.assertTrue(seen)
+        for name, keys in seen:
+            expected = shipped_workflows if "workflows" in name else shipped_roles
+            self.assertEqual(keys, frozenset(expected), f"{name} was read empty or half filled")
+        self.assertEqual(orchestrator.runner.roles["code_reviewer"].agent.model, "claude-opus-5-5")
+
+    def test_a_task_keeps_the_definitions_it_started_with(self) -> None:
+        orchestrator = ForemanOrchestrator(self.store)
+        roles, workflows = orchestrator.definitions.snapshot()
+        save_role(self.store, "p1", reviewer_on("claude-opus-5-5"), changed_by="alice")
+
+        orchestrator.use_project_definitions("p1")
+
+        self.assertEqual(orchestrator.roles["code_reviewer"].agent.model, "claude-opus-5-5")
+        self.assertEqual(roles["code_reviewer"].agent.model, SHIPPED_REVIEWER_MODEL)
+        place = orchestrator.open_place()
+        try:
+            self.assertEqual(place.roles["code_reviewer"].agent.model, "claude-opus-5-5")
+            self.assertEqual(set(place.workflows), set(workflows))
+        finally:
+            place.close()
+            place.store.close()
 
     def test_definitions_handed_to_the_engine_are_left_alone(self) -> None:
         save_role(self.store, "p1", reviewer_on("claude-opus-5-5"), changed_by="alice")

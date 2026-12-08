@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
+from ...definitions.current import EngineDefinitions
 from ...definitions.layers import project_definitions
 from ...definitions.needs import workflow_need_errors
 from ...definitions.roles import RoleDefinition, branch_role_ids, write_scopes_of, ladder_room_of, default_roles_dir, load_roles
@@ -123,9 +124,12 @@ class OrchestratorBase:
         #: Definitions handed in (tests, embedding) are used as they are;
         #: otherwise each project's own are loaded when its work starts.
         self._definitions_given = roles is not None or workflows is not None
-        self.roles = loaded_roles
+        #: Read through views and replaced whole, never cleared and refilled,
+        #: so a thread reading them during a reload sees them whole (FOR-F61).
+        self.definitions = EngineDefinitions(loaded_roles, loaded_workflows)
+        self.roles = self.definitions.roles
         self.evidence = EvidenceBuilder(self.store, self.roles)
-        self.workflows = loaded_workflows
+        self.workflows = self.definitions.workflows
         self.agent_executor = agent_executor
         self.agent_runners = (
             dict(agent_runners)
@@ -274,18 +278,18 @@ class OrchestratorBase:
     def use_project_definitions(self, project_id: str) -> None:
         """Run with this project's roles and workflows (ADR-0024).
 
-        The dictionaries are changed in place: the parts of the engine that
-        were handed them see the project's definitions without being rebuilt.
+        The parts of the engine that were handed ``roles`` and ``workflows``
+        hold views of the engine's definitions, so they see the project's
+        without being rebuilt. The new definitions are built apart and put in
+        with one assignment: a reader in another thread sees the old ones or
+        the new ones, never an empty or half-filled dictionary (FOR-F61).
         A definition that does not load raises, like a broken shipped file.
         """
 
         if self._definitions_given:
             return
         definitions = project_definitions(self.store, project_id)
-        self.roles.clear()
-        self.roles.update(definitions.roles)
-        self.workflows.clear()
-        self.workflows.update(definitions.workflows)
+        self.definitions.replace(definitions.roles, definitions.workflows)
 
     def recover_orphaned_tasks(self, project_id: str) -> None:
         """Reset tasks an earlier engine left mid-work (see ``engine.recovery``)."""
