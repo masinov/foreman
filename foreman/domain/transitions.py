@@ -150,7 +150,6 @@ def move_task(
     from_step = task.workflow_current_step
     if made_by == STEP and from_step == to_step and not again:
         return None
-    visits = task.step_visit_counts.get(from_step) if from_step else None
     transition = Transition(
         id=f"tr-{uuid4().hex}",
         project_id=task.project_id,
@@ -165,7 +164,8 @@ def move_task(
         reason=reason,
         subject=subject,
         run_id=run_id,
-        visit=int(visits) if visits else None,
+        # The number of the visit it leaves, never the cap's count (FOR-F120).
+        visit=task.visit_number(from_step),
         facts=route.facts if route is not None else None,
         default_step=route.default_step if route is not None else None,
     )

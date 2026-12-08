@@ -19,7 +19,7 @@ was not kept.
 | `reason` | For an override: the reason the person gave, or else the action's name. For a gate's answer, the person's note. |
 | `subject` | The commit the move is about, on the task branch: for an agent's step, the head it ended on (the run's commit); for a gate, the commit decided on; for the test step, the commit tested; for the merge, the branch head it landed; for the `done` step, and the engine's `start` and block moves, the branch head then (the default branch's head before the branch exists). A person's override names none. |
 | `run_id` | The run whose outcome it was. Kept when the run is pruned: there is no reference to `runs`. |
-| `visit` | The visit of the step left, as counted when it moved. |
+| `visit` | The number of the visit of the step left (`tasks.step_visit_numbers`, never given back nor set back; FOR-F120), not the cap's count. A move written before migration 70 holds the count. |
 | `facts_json`, `default_step` | For a route a condition chose (ADR-0041 `when`): the trigger, the facts tried and which held, each fact's value as it was read (a count for `visits:`, else whether it held), what the change facts were read from (the branch head, its merge base, the path groups' patterns, the paths that matched), and the step the default route would have gone to. Empty when no condition chose. |
 | `at`, `seq` | When, and the order the ledger lists a task's moves in. |
 

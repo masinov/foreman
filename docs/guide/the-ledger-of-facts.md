@@ -21,7 +21,7 @@ guard's requirements from the ledger is a later task (ADR-0053 decision 3,
 | Field | What it is |
 |---|---|
 | `instance_id` | The task's workflow instance (`workflow_instances`). Empty for a fact written before the task's first step pinned one. |
-| `step`, `visit` | The step the fact belongs to, and its visit as the task counted it. |
+| `step`, `visit` | The step the fact belongs to, and the number of its visit (`tasks.step_visit_numbers`): one more each time the engine enters the step, never given back nor set back, so `(step, visit)` names one visit. Not the cap's count (`step_visit_counts`), which a question, a quota or an unblock gives back or sets back (FOR-F120). A fact written before migration 70 holds the count. |
 | `run_id` | The run that produced it. Kept when the run is pruned: there is no reference to `runs`. |
 | `name` | One of the registry's names (below): a closed list in code, `foreman/domain/facts.py` `REGISTRY`. |
 | `value_json` | The value, of the shape the name's entry gives. A field the entry does not name is refused. |
@@ -190,7 +190,9 @@ rebuilt.
 with its level, its actor and its subject. `foreman task show --json` and
 `GET /api/v1/tasks/<id>` give them as `facts`: a list of groups
 `{"step", "visit", "facts": [...]}` in the order each step's visit was first
-reached, each fact with `name`, `value`, `level`, `actor`, `subject`,
+reached (a visit's own number: the visit that asked a question and the one
+that ran with its answer are two groups, and so are a capped step's last
+visit and the one an unblock runs), each fact with `name`, `value`, `level`, `actor`, `subject`,
 `run_id`, `instance_id`, `seq` and `at`. Each run in `runs` carries
 `given`: its `step.given` value, or null for a run that was given no prompt
 (a built-in step) or that ran before FOR-274. The text form shows a

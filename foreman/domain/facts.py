@@ -486,12 +486,12 @@ def record_fact(
 
     The store writes the queued facts in the transaction that writes the
     task, the step's move with them where there is one. ``visit`` defaults
-    to the step's visit as the task counts it.
+    to the number of the step's latest visit (``Task.visit_number``), not
+    the cap's count, which is given back and set back (FOR-F120).
     """
 
-    if visit is None and step:
-        counted = task.step_visit_counts.get(step)
-        visit = int(counted) if counted else None
+    if visit is None:
+        visit = task.visit_number(step)
     fact = make_fact(
         project_id=task.project_id,
         owner_id=task.id,
@@ -620,7 +620,6 @@ def _block_fact(
 ) -> Fact:
     run_id = next((move.run_id for move in reversed(moves) if move.run_id), None)
     subject = next((move.subject for move in reversed(moves) if move.subject), subject)
-    counted = task.step_visit_counts.get(step) if step else None
     return make_fact(
         project_id=task.project_id,
         owner_id=task.id,
@@ -629,7 +628,7 @@ def _block_fact(
         level=level,
         actor=actor,
         step=step,
-        visit=int(counted) if counted else None,
+        visit=task.visit_number(step),
         run_id=run_id,
         subject=subject,
     )

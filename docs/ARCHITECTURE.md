@@ -288,7 +288,9 @@ Foreman now has:
   `store/transitions.py`, table `transitions`, migration 68: the instance,
   the two steps, the outcome, who made it from the closed list `step`,
   `policy`, `override`, the actor, a reason, the subject commit, the run, the
-  visit, the time, and for a route a condition chose the facts that held and
+  visit's number (`Task.step_visit_numbers`, one more each time the engine
+  enters a step and never given back, apart from the cap's count
+  `step_visit_counts`; migration 70, FOR-F120), the time, and for a route a condition chose the facts that held and
   the default route's step). `move_task` is the one function that changes
   `Task.workflow_current_step`: it queues the move on the task
   (`Task.pending_moves`), and `TaskStore.update_task_engine_state` and

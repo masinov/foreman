@@ -187,6 +187,9 @@ def _row_to_task(row: Row) -> Task:
             else None
         ),
         step_visit_counts=_load_json_dict(row["step_visit_counts"]),
+        step_visit_numbers=(
+            _load_json_dict(row["step_visit_numbers"]) if "step_visit_numbers" in row.keys() else {}
+        ),
         step_failures=(
             _load_json_dict(row["step_failures"]) if "step_failures" in row.keys() else {}
         ),

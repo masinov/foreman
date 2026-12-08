@@ -149,6 +149,7 @@ class TaskStore(StoreBase):
             "step_start_head = %s",
             "step_start_dirty = %s",
             "step_visit_counts = %s",
+            "step_visit_numbers = %s",
             "step_failures = %s",
             "completion_evidence_json = %s",
             "started_at = %s",
@@ -166,6 +167,7 @@ class TaskStore(StoreBase):
             task.step_start_head,
             _dirty_json(task.step_start_dirty),
             _json_dumps(task.step_visit_counts),
+            _json_dumps(task.step_visit_numbers),
             _json_dumps(task.step_failures),
             _serialize_evidence(getattr(task, "completion_evidence", None)),
             task.started_at,
@@ -325,14 +327,14 @@ class TaskStore(StoreBase):
                     acceptance_criteria, blocked_reason, block_json, created_by,
                     depends_on_task_ids, workflow_current_step,
                     workflow_carried_output, step_start_step, step_start_head, step_start_dirty,
-                    step_visit_counts, step_failures, completion_evidence_json,
+                    step_visit_counts, step_visit_numbers, step_failures, completion_evidence_json,
                     executor_overrides_json, rests_on_json, labels_json, frozen_json,
                     source_system, source_ref, source_url, reporter,
                     created_at, started_at, completed_at,
                     paused_at, paused_by, pause_mode, block_requested, block_requested_json,
                     responsible_id, named_workflow_id
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     sprint_id = excluded.sprint_id,
                     project_id = excluded.project_id,
@@ -355,6 +357,7 @@ class TaskStore(StoreBase):
                     step_start_head = excluded.step_start_head,
                     step_start_dirty = excluded.step_start_dirty,
                     step_visit_counts = excluded.step_visit_counts,
+                    step_visit_numbers = excluded.step_visit_numbers,
                     step_failures = excluded.step_failures,
                     completion_evidence_json = excluded.completion_evidence_json,
                     executor_overrides_json = excluded.executor_overrides_json,
@@ -393,6 +396,7 @@ class TaskStore(StoreBase):
                     task.step_start_head,
                     _dirty_json(task.step_start_dirty),
                     _json_dumps(task.step_visit_counts),
+                    _json_dumps(task.step_visit_numbers),
                     _json_dumps(task.step_failures),
                     _serialize_evidence(getattr(task, "completion_evidence", None)),
                     _json_dumps(getattr(task, "executor_overrides", {}) or {}),

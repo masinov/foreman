@@ -62,7 +62,7 @@ class BuiltinSteps(WorkflowRunnerBase):
         self.records.emit_event(
             run,
             "workflow.step_started",
-            {"step": step, "visit_count": visit_count},
+            {"step": step, "visit_count": visit_count, "visit": task.visit_number(step)},
         )
         self._emit_policy_resolved(run, project, task)
         gate_policy = gate_policy_decision(project, task, step_def)
@@ -130,7 +130,7 @@ class BuiltinSteps(WorkflowRunnerBase):
         self.records.emit_event(
             run,
             "workflow.step_started",
-            {"step": step, "visit_count": visit_count},
+            {"step": step, "visit_count": visit_count, "visit": task.visit_number(step)},
         )
         self._emit_policy_resolved(run, project, task)
         builtin_started = time.monotonic()
@@ -146,7 +146,7 @@ class BuiltinSteps(WorkflowRunnerBase):
                 # the tests' start is when they started, and their output can
                 # be followed while they run.
                 event_recorder=lambda event_record: self.persist_builtin_event(
-                    run, event_record, task=task, visit=visit_count
+                    run, event_record, task=task, visit=task.visit_number(step)
                 ),
                 evidence_builder=self.build_completion_evidence,
                 working_dir=task_working_dir(project, task),
@@ -205,7 +205,7 @@ class BuiltinSteps(WorkflowRunnerBase):
         # A merge's fact is written with its ``engine.merge`` event, so a merge
         # that landed is in the ledger even if the engine stops before the
         # step's move (FOR-F119).
-        self.emit_builtin_events(run, result.events, task=task, visit=visit_count)
+        self.emit_builtin_events(run, result.events, task=task, visit=task.visit_number(step))
         if step_def.role == "_builtin:merge" and result.outcome == "success":
             self._note_document_changes(project, task, result.events)
             # The merge is done whatever happens here: a failure is recorded
