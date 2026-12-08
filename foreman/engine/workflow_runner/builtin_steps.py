@@ -22,6 +22,8 @@ from ...repo.git import GitError, head_sha
 from ...mutations.gates import current_gate_version
 from ..branch_sync import task_working_dir
 from ..builtins.base import BuiltinEventRecord
+from ...domain.hand_merge import MERGE_EVENT
+from ..step_facts import TEST_RUN_EVENT
 from ..document_changes import note_document_changes
 from ..gates import gate_policy_decision
 from ...history.logs import get_logger
@@ -182,7 +184,11 @@ class BuiltinSteps(WorkflowRunnerBase):
         # thread: a test run it killed did not fail (ADR-0051). The run is
         # left for recovery, as a shutdown in the main thread leaves it.
         process.raise_if_shutting_down()
-        self.tasks.save(task)
+        # The task is not saved here: what the step set on it (done, or
+        # blocked) is written with the step's move, in one transaction
+        # (ADR-0053 decision 2). Saved first, an error before the move left a
+        # finished task with no closing transition, which recovery never
+        # wrote. Unsaved, the task is still at this step and runs it again.
         self.records.complete_run(
             run,
             status="completed",
@@ -191,6 +197,8 @@ class BuiltinSteps(WorkflowRunnerBase):
             # A test run or a merge takes real time; recording 0 made
             # every built-in step look instantaneous.
             duration_ms=int((time.monotonic() - builtin_started) * 1000),
+            # What the step's move and facts are about (ADR-0053 decision 3).
+            commit_sha=self._builtin_subject(project, task, run, result.events),
         )
         self.emit_builtin_events(run, result.events)
         if step_def.role == "_builtin:merge" and result.outcome == "success":
@@ -212,6 +220,27 @@ class BuiltinSteps(WorkflowRunnerBase):
         outcome = normalize_agent_outcome(result.outcome)
         detail = result.detail
         return run, outcome, detail
+
+    def _builtin_subject(
+        self, project: Project, task: Task, run: Run, events: tuple[BuiltinEventRecord, ...]
+    ) -> str | None:
+        """The commit a built-in step is about: the task branch's commit it tested or merged.
+
+        Read from the step's own events where they name it (the head the
+        tests ran on, the branch head a merge landed), else the commit the
+        task is at now (``_task_head``): the same commit an agent's run
+        records as the head it ended on, so a reader of the ledger matches
+        every move to the branch head alike.
+        """
+
+        recorded = [*self.store.list_events(run_id=run.id), *events]
+        for event in reversed(recorded):
+            payload = event.payload or {}
+            if event.event_type == MERGE_EVENT and payload.get("branch_head"):
+                return str(payload["branch_head"])
+            if event.event_type == TEST_RUN_EVENT and payload.get("head_sha"):
+                return str(payload["head_sha"])
+        return self._task_head(project, task)
 
     def _note_document_changes(self, project: Project, task: Task, events) -> None:
         """Tell the unfinished tasks that rest on a document this merge changed.

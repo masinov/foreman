@@ -105,6 +105,17 @@ class TransitionStore(StoreBase):
         for move in moves:
             connection.execute(INSERT_TRANSITION_SQL, transition_parameters(move))
 
+    @staticmethod
+    def latest_subject(connection: Any, owner_id: str, *, owner_kind: str = "task") -> str | None:
+        """The commit an owner's latest move that names one is about, inside the caller's transaction."""
+
+        row = connection.execute(
+            "SELECT subject FROM transitions WHERE owner_kind = %s AND owner_id = %s "
+            "AND subject IS NOT NULL ORDER BY seq DESC LIMIT 1",
+            (owner_kind, owner_id),
+        ).fetchone()
+        return row["subject"] if row is not None else None
+
     def transitions(self, owner_id: str, *, owner_kind: str = "task") -> list[Transition]:
         """An owner's moves, in the order they were made."""
 

@@ -61,14 +61,25 @@ def _stored_state(connection: Any, task_id: str) -> tuple[str | None, Block | No
 
 
 def _with_block_facts(
-    task: Task, stored: tuple[str | None, Block | None, str | None], moves: list[Any], facts: list[Any]
+    connection: Any,
+    task: Task,
+    stored: tuple[str | None, Block | None, str | None],
+    moves: list[Any],
+    facts: list[Any],
 ) -> list[Any]:
     """``facts`` and the block's start or end this write makes."""
 
     status, block, step = stored
     return [
         *facts,
-        *block_facts(task, stored_status=status, stored_block=block, stored_step=step, moves=moves),
+        *block_facts(
+            task,
+            stored_status=status,
+            stored_block=block,
+            stored_step=step,
+            moves=moves,
+            subject=TransitionStore.latest_subject(connection, task.id),
+        ),
     ]
 
 
@@ -193,7 +204,7 @@ class TaskStore(StoreBase):
             if cursor.rowcount:
                 written_frozen.append(frozen)
                 TransitionStore.write_moves(connection, moves)
-                FactStore.write_facts(connection, _with_block_facts(task, stored, moves, facts))
+                FactStore.write_facts(connection, _with_block_facts(connection, task, stored, moves, facts))
             return cursor.rowcount
 
         if self._write_immediate(_write) > 0:
@@ -249,6 +260,7 @@ class TaskStore(StoreBase):
                         ended_by=released_by,
                         ended_by_person=False,
                         how="released",
+                        subject=TransitionStore.latest_subject(connection, task_id),
                     ),
                 )
             return cursor.rowcount
@@ -411,7 +423,7 @@ class TaskStore(StoreBase):
                 ),
             )
             TransitionStore.write_moves(connection, moves)
-            FactStore.write_facts(connection, _with_block_facts(task, stored, moves, facts))
+            FactStore.write_facts(connection, _with_block_facts(connection, task, stored, moves, facts))
             return task_key
 
         task.task_key = self._write_immediate(_write_task)
@@ -543,6 +555,7 @@ class TaskStore(StoreBase):
                         moves=[],
                         ended_by=(by or "").strip() or None,
                         how="answered",
+                        subject=TransitionStore.latest_subject(connection, task_id),
                     ),
                 )
             return claimed
