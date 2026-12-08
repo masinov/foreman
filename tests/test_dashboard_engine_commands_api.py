@@ -10,7 +10,7 @@ import unittest
 import httpx
 
 from foreman.domain.actors import person_actor
-from foreman.domain.models import Project
+from foreman.domain.models import Project, Sprint, Task
 from foreman.store import ForemanStore
 from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
 
@@ -31,6 +31,14 @@ class EngineCommandApiTests(unittest.TestCase):
             transport = httpx.ASGITransport(app=self.app, raise_app_exceptions=False)
             async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
                 return await client.post(path, json=body)
+
+        return asyncio.run(call())
+
+    def get(self, path: str) -> httpx.Response:
+        async def call():
+            transport = httpx.ASGITransport(app=self.app, raise_app_exceptions=False)
+            async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+                return await client.get(path)
 
         return asyncio.run(call())
 
@@ -88,6 +96,54 @@ class EngineCommandApiTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["code"], "invalid_request")
         self.assertEqual(self.queued(), [])
+
+    def test_try_again_queues_a_retry_for_the_backend_it_names(self) -> None:
+        """ADR-0051: the page's Try again lifts the worker's wait for one usage window."""
+        self.hold_engine()
+        named = self.post("/api/v1/projects/p1/engine/commands", {"command": "retry", "backend": "codex"})
+        every = self.post("/api/v1/projects/p1/engine/commands", {"command": "retry"})
+        self.assertEqual(named.status_code, 200, named.text)
+        self.assertEqual(named.json()["command"]["backend"], "codex")
+        self.assertEqual(every.status_code, 200, every.text)
+        self.assertIsNone(every.json()["command"]["backend"])
+        commands = self.store.list_engine_commands("p1", limit=10)
+        self.assertEqual(
+            sorted((c.command, c.backend or "") for c in commands),
+            [("retry", ""), ("retry", "codex")],
+        )
+
+    def test_only_a_retry_names_a_backend(self) -> None:
+        self.hold_engine()
+        response = self.post("/api/v1/projects/p1/engine/commands", {"command": "shutdown", "backend": "codex"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("only a retry names a backend", response.json()["error"])
+        self.assertEqual(self.queued(), [])
+
+    def test_a_retry_is_refused_when_no_engine_is_running(self) -> None:
+        response = self.post("/api/v1/projects/p1/engine/commands", {"command": "retry"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("not running, so there is nothing to retry", response.json()["error"])
+        self.assertEqual(self.queued(), [])
+
+    def test_the_workspace_names_the_spent_usage_windows_and_their_steps(self) -> None:
+        """The project page reads its worker's waits, and the steps they hold, from the workspace."""
+        self.store.save_sprint(Sprint(id="s1", project_id="p1", title="S", status="active"))
+        self.store.save_task(Task(id="t1", sprint_id="s1", project_id="p1", title="Build it", status="todo"))
+        self.hold_engine()
+        self.store.set_backend_wait(
+            project_id="p1", backend="claude_code", holder_id="e",
+            until_at="2999-01-01T00:00:00Z", retry_after=None, detail="limit",
+        )
+
+        waits = self.get("/api/v1/workspace").json()["projects"][0]["usage_waits"]
+        self.assertEqual(len(waits), 1)
+        self.assertEqual(waits[0]["backend"], "claude_code")
+        self.assertEqual(waits[0]["until"], "2999-01-01T00:00:00Z")
+        self.assertEqual([(s["task_id"], s["step"]) for s in waits[0]["steps"]], [("t1", "develop")])
+
+        # Lifted by the worker: the page shows none.
+        self.store.clear_backend_waits("p1")
+        self.assertEqual(self.get("/api/v1/workspace").json()["projects"][0]["usage_waits"], [])
 
     def test_an_unknown_project_is_404(self) -> None:
         response = self.post("/api/v1/projects/nope/engine/commands", {"command": "pause"})

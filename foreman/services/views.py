@@ -87,7 +87,37 @@ def serialize_engine_state(engine: EngineStateView) -> dict[str, Any]:
             if task is not None
             else None
         ),
+        "backend_waits": serialize_backend_waits(engine),
     }
+
+
+def serialize_backend_waits(engine: EngineStateView) -> list[dict[str, Any]]:
+    """The spent usage windows the resident engine waits for, each with the steps it holds.
+
+    ``until`` is when the engine tries the backend again; ``steps`` are the
+    active sprint's tasks whose next step needs it (ADR-0051).
+    """
+
+    return [
+        {
+            "backend": wait.backend,
+            "until": wait.until_at,
+            "retry_after": wait.retry_after,
+            "detail": wait.detail,
+            "steps": [
+                {
+                    "task_id": waiting.task.id,
+                    "task_key": waiting.task.task_key,
+                    "title": waiting.task.title,
+                    "step": waiting.step,
+                    "backend": waiting.backend,
+                }
+                for waiting in engine.waiting_steps
+                if waiting.wait.backend == wait.backend
+            ],
+        }
+        for wait in engine.backend_waits
+    ]
 
 
 def task_source(task: Task) -> dict[str, Any] | None:

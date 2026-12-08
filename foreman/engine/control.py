@@ -37,13 +37,25 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Sequence
 
+from ..definitions.backends import next_step, next_step_backend
+from ..definitions.layers import project_definitions
+from ..definitions.roles import RoleLoadError
+from ..definitions.workflows import WorkflowLoadError
 from ..repo.context import context_directory
-from ..domain.models import BackendWait, EngineCommand, EngineLockView, Project, Task
+from ..domain.models import (
+    EVERY_BACKEND,
+    BackendWait,
+    EngineCommand,
+    EngineLockView,
+    Project,
+    Task,
+)
 from ..domain.settings import DATABASE_URL_ENV
 from ..store import ForemanStore, database_handoff
 
 __all__ = [
     "EngineStateView",
+    "WaitingStep",
     "SERVE_LOG_NAME",
     "ServeSpawn",
     "ServeSpawner",
@@ -54,12 +66,24 @@ __all__ = [
     "serve_environment",
     "serve_log_path",
     "spawn_serve",
+    "steps_waiting",
 ]
 
 #: Filename of the detached ``foreman serve`` log inside the context directory.
 SERVE_LOG_NAME = "serve.log"
 
 # ── Engine state ──────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True, slots=True)
+class WaitingStep:
+    """A task whose next step needs a backend whose usage window is spent."""
+
+    task: Task
+    step: str
+    backend: str
+    #: The wait it is held by: ``backend``'s, or the one for every backend.
+    wait: BackendWait
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +102,9 @@ class EngineStateView:
     commands: tuple[EngineCommand, ...] = field(default_factory=tuple)
     #: The backends whose spent usage window the resident engine waits for.
     backend_waits: tuple[BackendWait, ...] = field(default_factory=tuple)
+    #: The steps those waits hold: the active sprint's tasks whose next step
+    #: needs a backend waited for.
+    waiting_steps: tuple[WaitingStep, ...] = field(default_factory=tuple)
 
     @property
     def holder_id(self) -> str | None:
@@ -126,6 +153,13 @@ def describe_engine(
     commands: tuple[EngineCommand, ...] = ()
     if command_limit > 0:
         commands = tuple(store.list_engine_commands(project_id, limit=command_limit))
+    # Only the resident engine's: what an engine that stopped left is not a
+    # wait anyone keeps.
+    waits = (
+        tuple(store.list_backend_waits(project_id, holder_id=lock.holder_id))
+        if lock is not None
+        else ()
+    )
     return EngineStateView(
         project_id=project_id,
         resident=lock is not None,
@@ -136,14 +170,52 @@ def describe_engine(
         ),
         current_task=running_task(store, project_id),
         commands=commands,
-        # Only the resident engine's: what an engine that stopped left is
-        # not a wait anyone keeps.
-        backend_waits=(
-            tuple(store.list_backend_waits(project_id, holder_id=lock.holder_id))
-            if lock is not None
-            else ()
-        ),
+        backend_waits=waits,
+        waiting_steps=steps_waiting(store, project_id, waits),
     )
+
+
+def steps_waiting(
+    store: ForemanStore, project_id: str, waits: Sequence[BackendWait]
+) -> tuple[WaitingStep, ...]:
+    """The steps the waits hold: which tasks of the active sprint wait, at which step.
+
+    A task waits when it is not finished, not blocked and not paused (a
+    pause holds it whatever the window), and the step it runs next is an
+    agent's of a backend waited for (a wait for every backend holds every
+    agent step). Built-in steps, and other backends' steps, run. Nothing is
+    read when there is no wait. Definitions that do not load name no step:
+    the engine cannot run the task either, and says why on the task.
+    """
+
+    if not waits:
+        return ()
+    project = store.get_project(project_id)
+    sprint = store.get_active_sprint(project_id)
+    if project is None or sprint is None:
+        return ()
+    by_backend = {wait.backend: wait for wait in waits}
+    try:
+        definitions = project_definitions(store, project_id)
+    except (RoleLoadError, WorkflowLoadError):
+        return ()
+    workflow = definitions.workflows.get(project.workflow_id)
+    if workflow is None:
+        return ()
+    found: list[WaitingStep] = []
+    for task in store.list_tasks(sprint_id=sprint.id, statuses=("todo", "in_progress")):
+        if task.paused_at:
+            continue
+        backend = next_step_backend(workflow, definitions.roles, task)
+        if backend is None:
+            continue
+        wait = by_backend.get(backend) or by_backend.get(EVERY_BACKEND)
+        if wait is None:
+            continue
+        found.append(
+            WaitingStep(task=task, step=next_step(workflow, task), backend=backend, wait=wait)
+        )
+    return tuple(found)
 
 
 def default_command_requester() -> str:

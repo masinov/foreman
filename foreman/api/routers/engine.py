@@ -54,7 +54,10 @@ def build_router(ctx: ApiContext) -> APIRouter:
         requested_by = body.requested_by or None
         return with_api(
             lambda api: api.engine.send_engine_command(
-                project_id, command=body.command.strip(), requested_by=requested_by
+                project_id,
+                command=body.command.strip(),
+                requested_by=requested_by,
+                backend=body.backend,
             )
         )
 

@@ -15,3 +15,13 @@ export function startWorker(client, projectId, options) {
 export function runTaskNext(client, projectId, taskId, options) {
   return client.post(`/projects/${segment(projectId)}/agent/start`, { task_id: taskId }, options);
 }
+
+/**
+ * Lift the worker's wait for a spent usage window: try `backend`'s steps now
+ * (every backend's when it is null), as `foreman engine retry` does. Refused
+ * when no worker runs the project.
+ */
+export function retryBackend(client, projectId, backend, options) {
+  const body = backend ? { command: "retry", backend } : { command: "retry" };
+  return client.post(`/projects/${segment(projectId)}/engine/commands`, body, options);
+}

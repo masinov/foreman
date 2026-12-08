@@ -32,7 +32,7 @@ from ..mutations.gates import current_gate_version
 from ..mutations.questions import pending_question
 from ..store import ForemanStore
 from ..store.overview import MILESTONE_KINDS, MilestoneRow
-from .views import serialize_level_block
+from .views import serialize_backend_waits, serialize_level_block
 from .work_status import sprint_work_status
 from ..domain.people import Person
 from ..mutations import authority
@@ -419,6 +419,9 @@ class WorkspaceReader:
                         if sprint is not None
                         else None
                     ),
+                    # The spent usage windows its worker waits for, and
+                    # the steps they hold (ADR-0051): "Try again" lifts them.
+                    "usage_waits": serialize_backend_waits(engine),
                     # What the project's work is doing now (ADR-0043).
                     "work": sprint_work_status(
                         self.store,

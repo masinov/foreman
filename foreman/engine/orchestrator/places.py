@@ -50,7 +50,7 @@ from ...definitions.gate_steps import blocked_kind, workflow_gate_steps
 from ...definitions.workflows import WorkflowDefinition
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.holds import task_hold
-from ...domain.models import Project, Task
+from ...domain.models import EVERY_BACKEND, Project, Task
 from ...domain.settings import places_in_force
 from ...history.logs import get_logger, log_event
 from ...runner import process
@@ -63,9 +63,6 @@ from .base import OrchestratorBase
 
 _LOGGER = get_logger("places")
 
-#: What the pass's wait on its places is called when no backend is named:
-#: every backend's window is spent (the resident engine's ``EVERY_BACKEND``).
-EVERY_BACKEND = "every backend"
 
 #: How long the processes of a place's task are given to die when it is cut.
 PLACE_TERMINATE_GRACE_SECONDS = 2.0
