@@ -29,7 +29,7 @@ from foreman.domain.models import Event, NotificationDestination, Project, Sprin
 from foreman.engine.agent_step import AgentStepRunner
 from foreman.store import ForemanStore
 from foreman.store.addresses import is_database_address
-from foreman.store.review_copy import TABLES_EMPTIED_IN_A_COPY, make_review_copy
+from foreman.store.review_copy import TABLES_EMPTIED_IN_A_COPY, copy_failure, make_review_copy
 from foreman.store.postgres import redacted_address
 from foreman.store.postgres_container import (
     IMAGE,
@@ -173,6 +173,47 @@ def test_the_copy_holds_only_the_project_and_the_emptied_tables_are_empty(store:
         # The source is as it was.
         assert count(store, "projects") == 2 and count(store, "meta_turns") == 2
         assert count(store, "api_tokens") == 2
+    finally:
+        copy.drop()
+
+
+def _ledger_rows(store: ForemanStore, pid: str) -> None:
+    """One move and one fact of the project's task, as the engine writes them (numbered by the database)."""
+
+    store._connection.execute(
+        "INSERT INTO transitions (id, project_id, owner_kind, owner_id, to_step, outcome, made_by, at) "
+        "VALUES (%s, %s, 'task', %s, 'develop', 'started', 'step', '2026-03-30T10:00:00Z')",
+        (f"tr-{pid}", pid, f"t-{pid}"),
+    )
+    store._connection.execute(
+        "INSERT INTO facts (id, project_id, owner_kind, owner_id, name, level, actor, at) "
+        "VALUES (%s, %s, 'task', %s, 'tests.result', 'engine_ran', 'engine', '2026-03-30T10:00:01Z')",
+        (f"f-{pid}", pid, f"t-{pid}"),
+    )
+    store._connection.commit()
+
+
+def test_a_project_with_moves_and_facts_is_copied_with_their_numbers(store: ForemanStore, tmp_path: Path, factory) -> None:
+    if not is_database_address(store.location):
+        pytest.skip("the ledgers number their rows with a Postgres identity column")
+    fill(store)
+    for pid in ("theirs", "mine"):
+        _ledger_rows(store, pid)
+    copy = copy_of(store, "mine", tmp_path / ".review", factory)
+    assert copy is not None, copy_failure(tmp_path / ".review")
+    try:
+        with ForemanStore(copy.location) as held:
+            for table, row_id in (("transitions", "tr-mine"), ("facts", "f-mine")):
+                kept = store._connection.execute(f'SELECT seq FROM "{table}" WHERE id = %s', (row_id,)).fetchone()[0]
+                rows = held._connection.execute(f'SELECT id, seq FROM "{table}"').fetchall()
+                assert [tuple(row) for row in rows] == [(row_id, kept)], table
+            # A row written to the copy is numbered after the copied ones.
+            numbered = held._connection.execute(
+                "INSERT INTO transitions (id, project_id, owner_kind, owner_id, to_step, outcome, made_by, at) "
+                "VALUES ('tr-new', 'mine', 'task', 't-mine', 'review', 'done', 'step', '2026-03-30T10:01:00Z') "
+                "RETURNING seq"
+            ).fetchone()[0]
+            assert numbered > kept
     finally:
         copy.drop()
 
