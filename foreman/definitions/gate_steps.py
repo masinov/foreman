@@ -1,17 +1,17 @@
-"""Which steps of a project's workflow are human gates, and what kind a task's block is.
+"""Which steps of a project's workflow are human gates, and the record of a block the engine makes.
 
 A ``blocked`` task's block is on record (``domain/blocks.py``): its kind, its
 step and what carrying on needs, written by whoever blocked it. A person is
 shown three kinds, a mapping of the record: ``gate`` (waiting at a human gate
 for a decision), ``question`` (waiting for an answer) and ``engine`` (every
-other block). The human-gate steps of a project's workflow (the steps whose
+other block); the record is read in ``history/blocks.py``. The human-gate steps of a project's workflow (the steps whose
 role is ``_builtin:human_gate``) are still answered here, once, for their
 policies and what each gate decides on (ADR-0024).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from ..domain.blocks import RESUMING_KINDS, SHOWN_KINDS, Block, write_scope_of
@@ -133,57 +133,6 @@ def steps_into(workflow: WorkflowDefinition, step_id: str) -> frozenset[str]:
         for transition in workflow.transitions
         if transition.to_step == step_id and transition.from_step != step_id
     )
-
-
-def block_of(store: ForemanStore | None, task: Task) -> Block | None:
-    """A blocked task's block record (``domain/blocks.py``), or None when it is not blocked.
-
-    A task blocked before blocks were recorded (or by an engine of the
-    version before) has none: it is given one here, once, by the rules of
-    that time (``history/legacy_blocks.py``), and the record is written so
-    that it is read from then on. ``task`` carries it after the call.
-    """
-
-    if task.status != "blocked":
-        return None
-    if task.block is not None:
-        return task.block
-    if store is None:
-        return None
-    from ..history.legacy_blocks import classify_unrecorded_block
-
-    block = classify_unrecorded_block(store, task)
-    if not store.record_task_block(task.id, block):
-        # Written meanwhile: the stored record stands.
-        fresh = store.get_task(task.id)
-        if fresh is not None and fresh.status == "blocked" and fresh.block is not None:
-            block = fresh.block
-    task.block = block
-    return block
-
-
-def blocked_kind(task: Task, store: ForemanStore | None) -> str | None:
-    """``gate``, ``question`` or ``engine`` for a blocked task, or None when it is not blocked.
-
-    A mapping of the task's block record: a gate and a question are shown as
-    themselves, every other kind as the engine's (``BLOCKED_KINDS``).
-    """
-
-    block = block_of(store, task)
-    if block is None:
-        return None if task.status != "blocked" else "engine"
-    return block.shown_kind
-
-
-def blocked_kind_counts(tasks: Iterable[Task], store: ForemanStore | None) -> dict[str, int]:
-    """Count blocked tasks by kind. Keys are always present, even at zero."""
-
-    counts = {kind: 0 for kind in BLOCKED_KINDS}
-    for task in tasks:
-        kind = blocked_kind(task, store)
-        if kind is not None:
-            counts[kind] += 1
-    return counts
 
 
 def engine_block(

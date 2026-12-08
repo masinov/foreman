@@ -6,7 +6,7 @@ import json
 import unittest
 from dataclasses import replace
 from foreman.definitions.roles import load_roles, load_role_text, render_prompt
-from foreman.definitions.gate_steps import blocked_kind
+from foreman.history.blocks import blocked_kind
 from foreman.definitions.question import (
     QUESTION_BLOCKED_REASON,
     check_question,

@@ -781,7 +781,7 @@ is also the audit trail: who asked, when, and what the engine did about it.
   - `describe_engine()` assembles residency, heartbeat age, lease expiry, the
     task with a running run, and the recent command log (whether the work may
     go on is a user's holds, below, not the engine's state);
-  - `blocked_kind()` (`definitions/gate_steps.py`) maps a blocked task's
+  - `blocked_kind()` (`history/blocks.py`) maps a blocked task's
     block record (`domain/blocks.py`, `tasks.block_json`, FOR-267) to the
     kind a person is shown: a `gate`, a `question`, or an `engine` dead
     letter; `resolve_gate_steps()` names the gate steps of a task's
@@ -1406,7 +1406,7 @@ task key). Only the decision is stored; the state is worked out.
   gate builtin, the transitions' no-route, timed-out and lost blocks, a
   built-in's refusal, the blocker signal, `block_task_for_error`, and a
   person's Block, requested Block and refused mark-done or reopen.
-- The readers: `block_of()` and `blocked_kind()` (`definitions/gate_steps.py`),
+- The readers: `block_of()` and `blocked_kind()` (`history/blocks.py`),
   `unblock_task`, `pending_question` and `claim_answered_question`. A task
   without a record (blocked before migration 64, or by an engine of the
   version before) is classified once on its first read by the old rules
