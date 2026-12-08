@@ -2473,6 +2473,11 @@ merge refused for a frozen file a later step changed (`--type frozen_files_touch
 for frozen files `foreman task accept-frozen` is the documented way), but never a
 test-failure or reviewer-denial block.
 
+A waiver is an owner's (or an administrator's), given signed in: it lets a task
+merge past a check, so it asks for more than approving the merge, which the
+task's responsible member may also do. A member, the task's own responsible
+person included, and a script's token are refused (ADR-0050 section 2).
+
 A waiver covers the task branch's diff against the default branch for that
 specific waiver type. It continues to hold after `foreman task unblock` even if
 the default branch moves and is merged into (or rebased under) the task branch,

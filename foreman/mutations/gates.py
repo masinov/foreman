@@ -532,6 +532,11 @@ class GateMutations(MutationBase):
 
         The waiver names the branch and the commits it was given at, so a
         later commit is not covered by it.
+
+        Only an owner gives one: ``authority.REQUIRED`` asks for ``OWNER``
+        before this runs, more than ``authorize_gate_decision`` asks to approve
+        the merge (the task's responsible member may do that). Here only a
+        script's token is refused (FOR-F60).
         """
 
         self._require_signed_in_person()

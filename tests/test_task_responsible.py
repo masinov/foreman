@@ -374,3 +374,39 @@ def test_the_terminal_names_the_responsible_person(database: str, capsys) -> Non
     with ForemanStore(database) as store:
         assert store.list_api_tokens(project.id)[0].responsible_id == mia.id
         assert Services(store).tasks.get_task(task.id)["responsible"]["login"] == "olga"
+
+
+def test_letting_a_task_merge_past_a_check_needs_at_least_what_its_approval_needs(
+    store: ForemanStore, tmp_path
+) -> None:
+    """FOR-F60: a waiver lets a task merge past an evidence check, so whoever
+    may not approve the task's merge may not waive one of its checks either.
+    It is an owner's: even the task's own responsible member, who may approve
+    its merge, is refused, and so is a script's token."""
+
+    import subprocess
+
+    repo = tmp_path / "alpha"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "symbolic-ref", "HEAD", "refs/heads/main"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
+         "commit", "-q", "--allow-empty", "-m", "init"],
+        check=True,
+    )
+    project, olga, mia, max_ = _team(store)
+    project.repo_path = str(repo)
+    project = store.save_project(project)
+    sprint = _as(store, olga).create_sprint(project, title="First")
+    mias = _at_the_merge_gate(store, _as(store, mia).add_task(sprint, title="Mia's"))
+
+    for member in (max_, mia):
+        with pytest.raises(NotAllowed):
+            _as(store, member).waive_merge(mias, waiver_type="no_code_delta", reason="r")
+    token = Mutations(store, via="api", person=olga, decides_gates=False)
+    with pytest.raises(NotAllowed, match="signed in"):
+        token.waive_merge(mias, waiver_type="no_code_delta", reason="r")
+    assert store.list_active_merge_waivers(mias.id, mias.branch_name or "unknown") == []
+
+    waiver = _as(store, olga).waive_merge(mias, waiver_type="no_code_delta", reason="r")
+    assert waiver.task_id == mias.id
