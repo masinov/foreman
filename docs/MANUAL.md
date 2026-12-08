@@ -1317,7 +1317,9 @@ A workflow is a state machine over steps. Shipped workflows:
 
 Tests run before any review so reviewers judge with real test results in the
 engine evidence, and a failing suite goes straight back to develop. Every
-workflow ends in a `merge_approval` gate governed by policy (section 14).
+shipped workflow ends in a `merge_approval` gate governed by policy (section
+14). A workflow of a project's own need not merge at all: see
+[A workflow without a merge step](#a-workflow-without-a-merge-step).
 
 ### A task keeps the workflow it started with
 
@@ -1468,6 +1470,102 @@ to = "develop"
 message = "Unhandled workflow outcome. Requires human review."
 ```
 
+### A sound workflow
+
+A workflow is checked as a whole before it is loaded or saved (from a TOML
+file, the dashboard or `foreman workflow set`), and one that fails is refused
+with the step and the path that break the rule (ADR-0027, ADR-0053 decision
+4):
+
+1. the first step is not the merge or the step that marks the task done;
+2. every step is reached from the first;
+3. a step marks the task done (`_builtin:mark_done`), and it can be reached
+   from every step;
+4. **in a workflow that has a merge step**, the end is reached only through a
+   successful merge;
+5. **in a workflow that has a merge step**, a merge is reached only with the
+   tests passed since the last step that may have changed the code (an agent
+   step that does not end in a decision).
+
+The merge step is the step whose role is `_builtin:merge`, whatever its id: a
+step called `merge` that runs a reviewer is not one, and a `_builtin:merge`
+step called `land` is. A workflow without one is sound when rules 1 to 3 hold.
+The guide's topic, `docs/guide/a-sound-workflow.md`, gives each refusal's
+words and what to change.
+
+### A workflow without a merge step
+
+A task is a unit of work with its own workflow, whether or not it merges
+(ADR-0053 decision 4). A task that reaches the end of a workflow without a
+merge step:
+
+- is **done, with no merge recorded**: the merge's guard (tests, review,
+  criteria, frozen files, ADR-0018) is not asked, since nothing is merged;
+  the step still refuses a worktree with uncommitted changes;
+- **keeps its branch** as what it produced: its worktree is removed as any
+  finished task's is, its branch is never deleted, and nothing of it reaches
+  the default branch. To land it later, file a task that depends on it;
+- is recorded with an `engine.task_ended_without_merge` event (its branch,
+  the branch's commit as it ended, the default branch), so it is **never read
+  as merged**: `foreman task show` prints `Finished: ended without a merge
+  ... its branch is kept at <commit>`, and the API's task and the sprint's
+  board (`GET /api/v1/tasks/{id}`, `GET /api/v1/sprints/{id}/tasks`) give
+  `finished.how = "ended_without_merge"` with `finished.sha` the branch's
+  commit. `foreman outcomes` counts it as *ended without a merge*, not as
+  merged or not finished.
+
+The mark-done step asks the task's own workflow (the one it started with)
+whether it has a merge step. Where it has one, everything is as before: a
+`feature`, `fix` or `refactor` task whose work is not merged is refused at the
+end. A workflow's description (`GET /api/v1/projects/{id}/workflow`, `GET
+/api/v1/workflows`) says `merges` (true or false); without a merge step its
+`requirements` are empty, since they are what a merge needs.
+
+No shipped workflow is without a merge step. A project saves one as its own
+(`foreman workflow set <project> --file investigation.toml`, or the
+dashboard's Settings) and gives it to a task by name (`foreman backlog add --workflow
+investigation`) or by a rule (`workflow_rules`). An investigation whose
+product is a report and a branch:
+
+```toml
+[workflow]
+id = "investigation"
+name = "Investigation"
+methodology = "development"
+
+[[steps]]
+id = "investigate"          # the developer writes the report on the task's branch
+role = "developer"
+
+[[steps]]
+id = "review"
+role = "code_reviewer"
+
+[[steps]]
+id = "done"                 # no merge: the task ends here, its branch kept
+role = "_builtin:mark_done"
+
+[[transitions]]
+from = "investigate"
+trigger = "completion:done"
+to = "review"
+
+[[transitions]]
+from = "review"
+trigger = "completion:approve"
+to = "done"
+
+[[transitions]]
+from = "review"
+trigger = "completion:deny"
+to = "investigate"
+carry_output = true
+```
+
+What protects the default branch is unchanged: nothing reaches it except
+through a merge step, or the commits the engine writes by rule (an ADR's
+number, the generated copies, a checkpoint).
+
 ### Routes chosen by facts (ADR-0041)
 
 A transition may carry `when`: facts that must all hold for the route to be
@@ -1575,7 +1673,8 @@ Foreman knows a workflow's steps by their roles and edges, never by their ids,
 so a workflow of a project's own may name its steps as it likes:
 
 - the merge step is the step whose role is `_builtin:merge`, whatever its id:
-  the mark-done step looks for a successful run of that role;
+  the mark-done step looks for a successful run of that role, and a workflow
+  without such a step ends its tasks without a merge (above);
 - a security review is asked for when a step's role declares
   `review_kind = "security"` (as the shipped `security_reviewer` does), in a
   workflow of any id: the merge then needs that review's approval;
@@ -3029,7 +3128,8 @@ keep the stream alive when idle.
   zero-cost-token-run count.
 - `foreman outcomes <project-id> [--sprint <sprint-id>] [--json]` — outcome
   numbers (ADR-0034), also `GET /api/v1/projects/{id}/outcomes?sprint=`:
-  - **Tasks:** started, merged by the engine, closed by hand, cancelled, not
+  - **Tasks:** started, merged by the engine, closed by hand, ended without
+    a merge (done through a workflow without a merge step), cancelled, not
     finished. A task filed and never run is not counted.
   - **Passed first time:** merged with no send-back; a second figure leaves
     merge conflicts aside, since those are usually caused by other work.

@@ -1,6 +1,6 @@
 # ADR-0027: A workflow is sound before it is saved
 
-- **Status:** accepted
+- **Status:** accepted; rules 4 and 5 amended by ADR-0053 decision 4 (they hold for a workflow that has a merge step)
 - **Date:** 2026-11-16
 - **Sprint:** 60
 

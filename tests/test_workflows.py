@@ -213,12 +213,93 @@ class SoundnessTests(unittest.TestCase):
             [*self.SOUND_ROUTES, ("merge", "failure", "limbo"), ("limbo", "deny", "limbo2"), ("limbo2", "done", "limbo")],
         )
 
-    def test_done_without_a_merge(self) -> None:
+    def test_done_past_the_merge_step_a_workflow_has(self) -> None:
+        # Rule 4 holds for a workflow that has a merge step: no way round it.
         self.refused(
             r"reach 'done' without a successful merge \(develop -> test -> done\)",
-            [("develop", "developer"), ("test", "_builtin:run_tests"), ("done", "_builtin:mark_done")],
-            [("develop", "done", "test"), ("test", "success", "done"), ("test", "failure", "develop")],
+            [
+                ("develop", "developer"),
+                ("test", "_builtin:run_tests"),
+                ("merge", "_builtin:merge"),
+                ("done", "_builtin:mark_done"),
+            ],
+            [
+                ("develop", "done", "test"),
+                ("test", "success", "done"),
+                ("test", "failure", "merge"),
+                ("merge", "success", "done"),
+                ("merge", "failure", "develop"),
+            ],
         )
+
+    def test_a_workflow_without_a_merge_step_is_sound(self) -> None:
+        # ADR-0053 decision 4: an investigation whose product is a report and a branch.
+        workflow = self.load(
+            [("investigate", "developer"), ("review", "code_reviewer"), ("done", "_builtin:mark_done")],
+            [("investigate", "done", "review"), ("review", "approve", "done"), ("review", "deny", "investigate")],
+        )
+        self.assertFalse(workflow.has_merge_step)
+        self.assertTrue(self.load(self.SOUND_STEPS, self.SOUND_ROUTES).has_merge_step)
+
+    def test_a_workflow_without_a_merge_step_needs_no_tests(self) -> None:
+        # Rule 5 is about the merge: without one, no test step is asked for.
+        workflow = self.load(
+            [("develop", "developer"), ("done", "_builtin:mark_done")],
+            [("develop", "done", "done")],
+        )
+        self.assertFalse(workflow.has_merge_step)
+
+    def test_a_workflow_without_a_merge_step_keeps_its_other_rules(self) -> None:
+        self.refused(
+            "From step 'limbo' a task can never reach the end",
+            [("develop", "developer"), ("limbo", "code_reviewer"), ("done", "_builtin:mark_done")],
+            [("develop", "done", "limbo"), ("limbo", "deny", "develop"), ("limbo", "approve", "limbo")],
+        )
+        self.refused(
+            "Step 'orphan' is never reached",
+            [("develop", "developer"), ("done", "_builtin:mark_done"), ("orphan", "developer")],
+            [("develop", "done", "done"), ("orphan", "done", "done")],
+        )
+        self.refused(
+            "A task starts at the first step, 'done'",
+            [("done", "_builtin:mark_done"), ("develop", "developer")],
+            [("develop", "done", "done")],
+        )
+        self.refused(
+            "No step marks the task done",
+            [("develop", "developer"), ("review", "code_reviewer")],
+            [("develop", "done", "review"), ("review", "approve", "develop")],
+        )
+
+    def test_the_merge_step_is_told_by_its_kind_not_its_name(self) -> None:
+        # A merge step named otherwise is still held to rules 4 and 5 ...
+        self.refused(
+            r"merge step 'land' from 'develop' without the tests passing in between \(develop -> land\)",
+            [("develop", "developer"), ("land", "_builtin:merge"), ("finish", "_builtin:mark_done")],
+            [("develop", "done", "land"), ("land", "success", "finish")],
+        )
+        self.refused(
+            r"reach 'finish' without a successful merge \(develop -> check -> finish\)",
+            [
+                ("develop", "developer"),
+                ("check", "_builtin:run_tests"),
+                ("land", "_builtin:merge"),
+                ("finish", "_builtin:mark_done"),
+            ],
+            [
+                ("develop", "done", "check"),
+                ("check", "success", "finish"),
+                ("check", "failure", "land"),
+                ("land", "success", "finish"),
+                ("land", "failure", "develop"),
+            ],
+        )
+        # ... and a step called "merge" that is not one does not make a workflow merge.
+        workflow = self.load(
+            [("develop", "developer"), ("merge", "code_reviewer"), ("done", "_builtin:mark_done")],
+            [("develop", "done", "merge"), ("merge", "approve", "done"), ("merge", "deny", "develop")],
+        )
+        self.assertFalse(workflow.has_merge_step)
 
     def test_a_merge_without_the_tests_passing_first(self) -> None:
         self.refused(

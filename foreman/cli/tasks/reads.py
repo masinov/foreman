@@ -82,6 +82,26 @@ def describe_workflow_line(workflow: dict) -> str:
     )
 
 
+def describe_finish(finished: dict | None) -> str | None:
+    """How a done task finished, in one line; None for a task that is not done or finished otherwise."""
+
+    if not finished:
+        return None
+    how, at, sha = finished["how"], finished.get("at"), (finished.get("sha") or "")[:10]
+    if how == "merged":
+        return f"Finished: merged{f' as {sha}' if sha else ''} at {at}"
+    if how == "merged_by_hand":
+        return f"Finished: merged by hand by {finished.get('by') or 'a person'}{f' as {sha}' if sha else ''} at {at}"
+    if how == "ended_without_merge":
+        return (
+            f"Finished: ended without a merge at {at}: its workflow has no merge step, nothing was "
+            f"merged, and its branch is kept{f' at {sha}' if sha else ''}"
+        )
+    if how == "closed_by_hand":
+        return f"Finished: closed by hand by {finished.get('by') or 'a person'} at {at}, without a merge"
+    return None
+
+
 def handle_task_show(args: argparse.Namespace) -> int:
     """Handle ``foreman task show``."""
 
@@ -145,6 +165,9 @@ def handle_task_show(args: argparse.Namespace) -> int:
     if task["assigned_role"]:
         lines.append(f"Assigned role: {task['assigned_role']}")
     lines.append(describe_workflow_line(task["workflow"]))
+    finish_line = describe_finish(task.get("finished"))
+    if finish_line:
+        lines.append(finish_line)
     if task["workflow_current_step"]:
         lines.append(f"Current step: {task['workflow_current_step']}")
     resource_wait = task.get("waits_for_resources")

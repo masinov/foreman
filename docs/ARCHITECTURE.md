@@ -329,6 +329,24 @@ Foreman now has:
   refuses a choice made on a name a person changed meanwhile, and the
   choice is made again. A task with no instance is read through the same
   choice. `foreman task show` and the task's payload say what chose it.
+- a workflow without a merge step (ADR-0053 decision 4, FOR-271):
+  `WorkflowDefinition.has_merge_step` (a `_builtin:merge` step, told by its
+  role) decides whether `_soundness_errors` applies ADR-0027's rules 4 and 5;
+  without one, a workflow is sound when its first three rules hold. The
+  mark-done step (`engine/builtins/done.py`) is handed `merges` by the runner
+  from the task's running workflow, or asks the task's own workflow through
+  `task_workflow` (`CompletionGuard._workflow_has_merge_step`; the careful
+  answer, yes, when it cannot be read). Without a merge step it skips the
+  merge's guard, marks the task done, removes its worktree, keeps its branch
+  and records `engine.task_ended_without_merge` (`domain/hand_merge.py`:
+  branch, its commit, the default branch). `services/task_finish.py` reads
+  it as `finished.how = "ended_without_merge"` for `foreman task show`
+  (through `reports.history`), the task's API and the sprint's board; when
+  the task's events were pruned, the pinned instance's text
+  (`definitions/workflows.py` `text_has_merge_step`) still says it. The
+  outcome numbers count it apart (`TaskCounts.ended_without_merge`), and a
+  workflow's description says `merges`, with no merge requirements when it
+  is false. No schema change.
 
 ### Native runner boundary
 

@@ -19,6 +19,9 @@ from .findings import parse_time
 
 #: The event that records a task's merge, whoever made it.
 MERGE_EVENT = "engine.merge"
+#: The event that records a task ended through a workflow without a merge
+#: step (ADR-0053 decision 4): done, nothing merged, its branch kept.
+ENDED_WITHOUT_MERGE_EVENT = "engine.task_ended_without_merge"
 #: The role of the workflow's merge step.
 MERGE_ROLE = "_builtin:merge"
 #: The backend of a run a person did.

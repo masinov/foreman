@@ -140,6 +140,17 @@ class WorkflowDefinition:
 
         return tuple(step for step in self.steps if step.role == role_id)
 
+    @property
+    def has_merge_step(self) -> bool:
+        """Whether a task of this workflow ends through a merge: it has a ``_builtin:merge`` step.
+
+        Told by the step's role, never its id. A workflow without one is
+        sound (ADR-0053 decision 4): its tasks end without a merge, and
+        their branches are kept as what they produced.
+        """
+
+        return bool(self.steps_of_role(MERGE_ROLE))
+
     def merge_conflict_steps(self) -> frozenset[str]:
         """The steps a merge conflict sends a task back to: where its branch is reconciled.
 
@@ -602,10 +613,14 @@ class WorkflowDefinition:
         - a task starts at the first step, which must be one that can start;
         - every step is reached from there, and from every step the end
           (a ``_builtin:mark_done`` step) can be reached;
-        - the end is only reached through a successful merge, so nothing is
-          marked done with its work unmerged;
-        - a merge is only reached with the tests having passed since the
-          last step that may have changed the code.
+        - in a workflow that has a merge step (a ``_builtin:merge`` step,
+          told by its role), the end is only reached through a successful
+          merge, so nothing is marked done with its work unmerged;
+        - and a merge is only reached with the tests having passed since
+          the last step that may have changed the code.
+
+        A workflow without a merge step is sound when the first three hold
+        (ADR-0053 decision 4): its tasks end without a merge.
         """
 
         MERGE, DONE, TESTS = "_builtin:merge", "_builtin:mark_done", "_builtin:run_tests"
@@ -654,6 +669,10 @@ class WorkflowDefinition:
             for step in self.steps:
                 if step.id in reached and not any(end in reach([step.id]) for end in ends):
                     errors.append(f"From step {step.id!r} a task can never reach the end.")
+
+        if not self.has_merge_step:
+            # Rules 4 and 5 are about the merge: a task of this workflow ends without one.
+            return list(dict.fromkeys(errors))
 
         unmerged = reach([entry], skip=lambda edge: role_of[edge[0]] == MERGE and edge[1] == "success")
         for end in ends:
@@ -1025,6 +1044,25 @@ def load_workflows(
             )
         workflows[workflow.id] = workflow
     return workflows
+
+
+def text_has_merge_step(text: str) -> bool:
+    """Whether a workflow's pinned text (:func:`workflow_text`) has a merge step, told by its role.
+
+    Read without the roles, for a reader that has only the instance's text
+    (how a done task finished). Text that does not parse is said to have
+    one: the careful answer, under which a task is never read as having
+    ended without a merge it should have had.
+    """
+
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return True
+    steps = data.get("steps")
+    if not isinstance(steps, list):
+        return True
+    return any(isinstance(step, dict) and step.get("role") == MERGE_ROLE for step in steps)
 
 
 def workflow_text(workflow: WorkflowDefinition) -> str:

@@ -7,12 +7,13 @@ merge past it, at the commit it was given for.
 from __future__ import annotations
 
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any, Callable
 
 from ...definitions.layers import project_definitions
-from ...definitions.roles import REVIEW_KINDS, load_roles
+from ...definitions.roles import REVIEW_KINDS, RoleDefinition, load_roles
 from ...definitions.task_workflow import task_workflow
-from ...definitions.workflows import load_workflows, review_kinds
+from ...definitions.workflows import WorkflowDefinition, load_workflows, review_kinds
 from ...domain.errors import ForemanError
 from ...domain.frozen import touched_text
 from ...domain.models import CompletionEvidence, Project, Task
@@ -248,6 +249,32 @@ class CompletionGuard(BuiltinExecutorBase):
                 )
         return None
 
+    def _task_workflow_and_roles(
+        self, project: Project, task: Task, store: ForemanStore | None
+    ) -> tuple[WorkflowDefinition | None, Mapping[str, RoleDefinition]]:
+        """The task's own workflow (the one it started with, ADR-0053 decision 1) and the roles it is read with.
+
+        Raises :class:`ForemanError` when the project's definitions do not load.
+        """
+
+        if store is not None:
+            definitions = project_definitions(store, project.id)
+            roles = definitions.roles
+            workflow = task_workflow(
+                store, task, roles=roles, workflows=definitions.workflows, project=project
+            )
+        else:
+            # No database: no instance to read, only the shipped definitions.
+            roles = load_roles()
+            workflow = task_workflow(
+                None,
+                task,
+                roles=roles,
+                workflows=load_workflows(available_role_ids=roles),
+                project=project,
+            )
+        return workflow, roles
+
     def _workflow_review_kinds(
         self, project: Project, task: Task, store: ForemanStore | None
     ) -> frozenset[str]:
@@ -264,27 +291,30 @@ class CompletionGuard(BuiltinExecutorBase):
         """
 
         try:
-            if store is not None:
-                definitions = project_definitions(store, project.id)
-                roles = definitions.roles
-                workflow = task_workflow(
-                    store, task, roles=roles, workflows=definitions.workflows, project=project
-                )
-            else:
-                # No database: no instance to read, only the shipped definitions.
-                roles = load_roles()
-                workflow = task_workflow(
-                    None,
-                    task,
-                    roles=roles,
-                    workflows=load_workflows(available_role_ids=roles),
-                    project=project,
-                )
+            workflow, roles = self._task_workflow_and_roles(project, task, store)
         except ForemanError:
             return frozenset(REVIEW_KINDS)
         if workflow is None:
             return frozenset()
         return review_kinds(workflow, roles)
+
+    def _workflow_has_merge_step(
+        self, project: Project, task: Task, store: ForemanStore | None
+    ) -> bool:
+        """Whether the task's own workflow ends through a merge (ADR-0053 decision 4).
+
+        For a guard the engine did not hand the running workflow. Told by
+        the step's role (:attr:`WorkflowDefinition.has_merge_step`). When it
+        cannot be read (the definitions do not load, or do not hold the
+        task's workflow) the careful answer is yes: the task is then held to
+        its merge, as every task was before.
+        """
+
+        try:
+            workflow, _ = self._task_workflow_and_roles(project, task, store)
+        except ForemanError:
+            return True
+        return workflow is None or workflow.has_merge_step
 
     def _frozen_block_reason(
         self,
