@@ -20,6 +20,7 @@ from pathlib import Path
 from ..definitions.gate_steps import HUMAN_GATE_ROLE
 from ..definitions.task_workflow import task_workflow
 from ..domain.gate_version import MERGE_APPROVAL
+from ..domain.facts import PERSON_SAID, make_fact
 from ..domain.hand_merge import (
     DEFAULT_MERGE_STEP,
     MERGE_EVENT,
@@ -314,6 +315,29 @@ class MergeMutations(MutationBase):
             timestamp=merge.at,
         )
         self.store.save_event(event)
+        # The person's word that this commit is the task's merge: a fact of
+        # the merge step, theirs (ADR-0053 decision 3), in the same transaction.
+        landed = {
+            key: event.payload[key]
+            for key in ("sha", "target", "target_before", "branch", "branch_head", "commits", "commits_total", "changes")
+            if key in event.payload
+        }
+        self.store.record_facts(
+            [
+                make_fact(
+                    project_id=task.project_id,
+                    owner_id=task.id,
+                    name="merge.landed",
+                    value=landed,
+                    level=PERSON_SAID,
+                    actor=who,
+                    step=merge_step,
+                    run_id=merge_run.id,
+                    subject=merge.sha,
+                    at=merge.at,
+                )
+            ]
+        )
         return event
 
     def _announce(self, event: Event) -> None:

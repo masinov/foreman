@@ -325,7 +325,11 @@ class ProjectMutations(MutationBase):
             # Only a task that still waits as it was read is let go: one a
             # person decided, cancelled or deleted meanwhile stays as it is.
             if not self.store.release_gate_wait(
-                task.id, step=wait.step, blocked_reason=reason, step_visit_counts=counts
+                task.id,
+                step=wait.step,
+                blocked_reason=reason,
+                step_visit_counts=counts,
+                released_by=f"{wait.policy}={wait.decision.value}" if wait.decision else wait.policy,
             ):
                 continue
             fresh = self.store.get_task(task.id) or task

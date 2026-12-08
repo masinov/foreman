@@ -1038,4 +1038,44 @@ CREATE TRIGGER transitions_kept BEFORE UPDATE OR DELETE ON transitions
 ALTER TABLE tasks ADD COLUMN block_requested_by TEXT;
 """,
     ),
+    (
+        69,
+        "every recorded fact says who established it and what it is about: facts, a "
+        "ledger nothing deletes or changes, written when a step ends (ADR-0053 decision 3)",
+        """
+-- One row per fact of an owner's step. No reference to tasks, runs or
+-- instances: a row outlives the task, its run (pruned) and everything else,
+-- and keeps their ids. The name is one of the registry in code
+-- (foreman/domain/facts.py); the level is held here too. An engine of the
+-- version before writes none, and reads nothing here.
+CREATE TABLE facts (
+    id            TEXT PRIMARY KEY,
+    seq           BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+    project_id    TEXT NOT NULL,
+    owner_kind    TEXT NOT NULL CHECK (owner_kind IN ('task', 'sprint')),
+    owner_id      TEXT NOT NULL,
+    instance_id   TEXT,
+    step          TEXT,
+    visit         INTEGER,
+    run_id        TEXT,
+    name          TEXT NOT NULL,
+    value_json    JSONB,
+    level         TEXT NOT NULL
+        CHECK (level IN ('engine_ran', 'engine_saw', 'agent_said', 'person_said')),
+    actor         TEXT NOT NULL,
+    subject_json  JSONB NOT NULL DEFAULT '{}'::jsonb,
+    at            TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX idx_facts_owner ON facts (owner_kind, owner_id, seq);
+CREATE INDEX idx_facts_project ON facts (project_id);
+-- The ledger is kept: a row is never deleted, nor changed once written.
+CREATE FUNCTION facts_kept() RETURNS trigger LANGUAGE plpgsql AS $body$
+BEGIN
+    RAISE EXCEPTION 'facts are a ledger: a row is neither deleted nor changed';
+END
+$body$;
+CREATE TRIGGER facts_kept BEFORE UPDATE OR DELETE ON facts
+    FOR EACH ROW EXECUTE FUNCTION facts_kept();
+""",
+    ),
 ]

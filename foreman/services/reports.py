@@ -12,6 +12,7 @@ from typing import Any
 
 from ..definitions.gate_steps import blocked_kind, blocked_kind_counts
 from ..definitions.task_workflow import describe_task_workflow
+from ..domain.facts import by_step_and_visit
 from ..domain.models import Event, Project, Run, Sprint, Task
 from ..domain.settings import places_in_force, settings_of
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_entry
@@ -370,6 +371,9 @@ class ReportService(Service):
             # Every move through its workflow, in order, with who made it
             # (ADR-0053 decision 2). Kept when its runs and events are pruned.
             "transitions": [move.as_dict() for move in self.store.transitions(task.id)],
+            # Every fact its steps established, by step and visit, each with who
+            # established it and what it is about (ADR-0053 decision 3): the ledger.
+            "facts": by_step_and_visit(self.store.facts(task.id)),
         }
 
     def transcript(self, run_id: str) -> dict[str, Any]:

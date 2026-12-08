@@ -121,6 +121,32 @@ def describe_transitions(transitions: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def describe_facts(groups: list[dict[str, Any]]) -> list[str]:
+    """The task's facts by step and visit, one line each (ADR-0053 decision 3)."""
+
+    if not groups:
+        return []
+    lines = ["Facts:"]
+    for group in groups:
+        visit = f" (visit {group['visit']})" if group.get("visit") else ""
+        lines.append(f"  {group.get('step') or '(no step)'}{visit}:")
+        for fact in group["facts"]:
+            about = ", ".join(f"{kind} {str(value)[:12]}" for kind, value in fact["subject"].items())
+            lines.append(
+                f"    {fact['name']} [{fact['level']} by {fact['actor']}]"
+                + (f" about {about}" if about else "")
+                + f": {_fact_words(fact['value'])}"
+            )
+    return lines
+
+
+def _fact_words(value: Any) -> str:
+    """A fact's value on one line, cut to fit."""
+
+    text = json.dumps(value, sort_keys=True, default=str)
+    return text if len(text) <= 160 else text[:157] + "..."
+
+
 def handle_task_show(args: argparse.Namespace) -> int:
     """Handle ``foreman task show``."""
 
@@ -190,6 +216,7 @@ def handle_task_show(args: argparse.Namespace) -> int:
     if task["workflow_current_step"]:
         lines.append(f"Current step: {task['workflow_current_step']}")
     lines.extend(describe_transitions(history.get("transitions") or []))
+    lines.extend(describe_facts(history.get("facts") or []))
     resource_wait = task.get("waits_for_resources")
     if resource_wait:
         lines.append(

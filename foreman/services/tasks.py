@@ -13,6 +13,7 @@ from ..definitions.gate_steps import (
 from ..definitions.task_workflow import describe_task_workflow, task_workflow
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
+from ..domain.facts import by_step_and_visit
 from ..domain.guidance import guidance_notes
 from ..domain.gate_version import PLAN_APPROVAL, GateVersion
 from ..domain.models import (
@@ -318,6 +319,9 @@ class TaskService(Service):
             # Every move through its workflow, in order, with who made it
             # (ADR-0053 decision 2): the ledger, kept for good.
             "transitions": [move.as_dict() for move in self.store.transitions(task.id)],
+            # Every fact its steps established, by step and visit, each with who
+            # established it and what it is about (ADR-0053 decision 3): the ledger.
+            "facts": by_step_and_visit(self.store.facts(task.id)),
             "step_visit_counts": task.step_visit_counts or {},
             "depends_on_task_ids": task.depends_on_task_ids or [],
             "dependencies": self._dependencies(task),
