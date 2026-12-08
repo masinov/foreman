@@ -472,7 +472,14 @@ class Run:
     #: role's text (``definitions.roles.role_digest``, ADR-0053 decision 1).
     #: None for a built-in step, and for a run recorded before it was kept.
     role_digest: str | None = None
+    #: The text the run's first attempt was sent, as it was sent: the one
+    #: ``step.given``'s digest is of, or ``step.sent``'s first attempt's when
+    #: something was added after the hand-over (``engine/step_given.py``).
     prompt_text: str | None = None
+    #: The whole prompt the step starts with instead when the backend refuses
+    #: the session it resumes: the one ``step.given``'s ``fallback`` digest is
+    #: of. None when the step has none.
+    fallback_text: str | None = None
     cost_usd: float = 0.0
     # The backend's running total for the run's session when the run ended.
     # A backend that carries cost across a resumed session reports this, not

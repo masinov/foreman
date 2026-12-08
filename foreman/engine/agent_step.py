@@ -49,7 +49,8 @@ from .leasing import TaskLeases
 from .limits import project_timeout_seconds, resolve_project_settings, run_cost_ceiling
 from .model_selection import resolve_step_model
 from .output_contract import FINAL_MESSAGE_PHASES, read_completion
-from .step_given import Handover
+from ..domain.given import UnaccountedText
+from .step_given import Handover, SentLog
 from ..history.records import RunRecords
 from .results import AgentEventRecord, AgentExecutionResult, AgentExecutor
 
@@ -250,19 +251,34 @@ class AgentStepRunner:
         """
 
         try:
+            if handover is None:
+                handover = Handover.unrecorded(prompt, fallback_prompt)
+            # The texts are the ones the parts make; one that is not is refused.
+            handover.accounts_for(prompt, fallback_prompt)
             if self._postgres_cannot_reach(project, role):
-                prompt = f"{prompt}\n\n{CODEX_POSTGRES_NOTE}"
-                if fallback_prompt is not None:
-                    fallback_prompt = f"{fallback_prompt}\n\n{CODEX_POSTGRES_NOTE}"
-                if handover is not None:
-                    handover = handover.noted("postgres_note", prompt, fallback_prompt)
+                handover = handover.noted("postgres_note", CODEX_POSTGRES_NOTE)
             with self._test_postgres(project, task, workflow_step, role):
                 return self._dispatch(
                     role=role, project=project, task=task, workflow_step=workflow_step,
-                    prompt=prompt, session_id=session_id, carried_output=carried_output,
-                    model=model, event_recorder=event_recorder, fallback_prompt=fallback_prompt,
-                    handover=handover,
+                    session_id=session_id, carried_output=carried_output,
+                    model=model, event_recorder=event_recorder, handover=handover,
                 )
+        except UnaccountedText as exc:
+            # Never handed over: the record would not be of what the agent got.
+            detail = str(exc)
+            return AgentExecutionResult(
+                outcome=ERROR,
+                detail=detail,
+                status="failed",
+                model=model or None,
+                events=(
+                    AgentEventRecord(
+                        event_type="agent.error",
+                        payload={"error": detail, "preflight_failed": True, "unaccounted_text": True},
+                    ),
+                ),
+                failure_type="preflight",
+            )
         except _NoTestPostgres as exc:
             detail = str(exc)
             return AgentExecutionResult(
@@ -356,13 +372,11 @@ class AgentStepRunner:
         project: Project,
         task: Task,
         workflow_step: str,
-        prompt: str,
         session_id: str | None,
         carried_output: str | None,
         model: str | None,
         event_recorder: Callable[[AgentEventRecord], None] | None,
-        fallback_prompt: str | None,
-        handover: Handover | None = None,
+        handover: Handover,
     ) -> AgentExecutionResult:
         if role.run_scope == "sandbox":
             return self._execute_sandboxed(
@@ -370,12 +384,10 @@ class AgentStepRunner:
                 project=project,
                 task=task,
                 workflow_step=workflow_step,
-                prompt=prompt,
                 session_id=session_id,
                 carried_output=carried_output,
                 model=model,
                 event_recorder=event_recorder,
-                fallback_prompt=fallback_prompt,
                 handover=handover,
             )
         return self._execute_in(
@@ -383,12 +395,10 @@ class AgentStepRunner:
             project=project,
             task=task,
             workflow_step=workflow_step,
-            prompt=prompt,
             session_id=session_id,
             carried_output=carried_output,
             model=model,
             event_recorder=event_recorder,
-            fallback_prompt=fallback_prompt,
             handover=handover,
         )
 
@@ -399,13 +409,11 @@ class AgentStepRunner:
         project: Project,
         task: Task,
         workflow_step: str,
-        prompt: str,
         session_id: str | None,
         carried_output: str | None,
         model: str | None,
         event_recorder: Callable[[AgentEventRecord], None] | None,
-        fallback_prompt: str | None = None,
-        handover: Handover | None = None,
+        handover: Handover,
     ) -> AgentExecutionResult:
         """Run a ``run_scope = "sandbox"`` role in a throwaway worktree (ADR-0041).
 
@@ -424,25 +432,20 @@ class AgentStepRunner:
                             # Reported, not hidden: the reviewer is told why it has no database.
                             reason = copy_failure(box.path / REVIEW_COPY_DIRECTORY)
                             if reason:
-                                note = NO_REVIEW_DATABASE_NOTE.format(reason=reason)
-                                prompt = f"{prompt}\n\n{note}"
-                                if fallback_prompt is not None:
-                                    fallback_prompt = f"{fallback_prompt}\n\n{note}"
-                                if handover is not None:
-                                    handover = handover.noted("database_note", prompt, fallback_prompt)
+                                handover = handover.noted(
+                                    "database_note", NO_REVIEW_DATABASE_NOTE.format(reason=reason)
+                                )
                     result = self._execute_in(
                         role=role,
                         project=project,
                         task=task,
                         workflow_step=workflow_step,
-                        prompt=prompt,
                         session_id=session_id,
                         carried_output=carried_output,
                         model=model,
                         event_recorder=event_recorder,
                         working_dir=box.path,
                         sandbox=_with_socket_dir(box.policy, copy.socket_dir if copy else None),
-                        fallback_prompt=fallback_prompt,
                         handover=handover,
                     )
                 finally:
@@ -515,15 +518,13 @@ class AgentStepRunner:
         project: Project,
         task: Task,
         workflow_step: str,
-        prompt: str,
         session_id: str | None,
         carried_output: str | None,
         model: str | None,
         event_recorder: Callable[[AgentEventRecord], None] | None,
+        handover: Handover,
         working_dir: Path | None = None,
         sandbox: SandboxPolicy | None = None,
-        fallback_prompt: str | None = None,
-        handover: Handover | None = None,
     ) -> AgentExecutionResult:
         """One run of the role, in ``working_dir`` when given, else the task's worktree.
 
@@ -532,8 +533,8 @@ class AgentStepRunner:
         the agent starts, so a step that is lost has it too (ADR-0053).
         """
 
-        if handover is not None:
-            handover.hand_over(prompt, fallback_prompt)
+        handover.hand_over()
+        prompt, fallback_prompt = handover.prompt_text, handover.fallback_text
         if self.agent_executor is not None:
             return self.agent_executor.execute(
                 role=role,
@@ -544,19 +545,28 @@ class AgentStepRunner:
                 session_id=session_id,
                 carried_output=carried_output,
             )
-        return self.execute_native(
-            role=role,
-            project=project,
-            task=task,
-            workflow_step=workflow_step,
-            prompt=prompt,
-            session_id=session_id,
-            model=model,
-            event_recorder=event_recorder,
-            working_dir=working_dir,
-            sandbox=sandbox,
-            fallback_prompt=fallback_prompt,
-        )
+        try:
+            return self.execute_native(
+                role=role,
+                project=project,
+                task=task,
+                workflow_step=workflow_step,
+                prompt=prompt,
+                session_id=session_id,
+                model=model,
+                event_recorder=event_recorder,
+                working_dir=working_dir,
+                sandbox=sandbox,
+                fallback_prompt=fallback_prompt,
+                sent=handover.sent,
+            )
+        finally:
+            # What the attempts were sent after the hand-over, when the agent
+            # ends, however it ends; a lost lease leaves it to the events.
+            try:
+                handover.record_sent()
+            except (LeaseLostError, FencedWriteError):
+                logger.warning("what a run was sent after its hand-over was not recorded: the lease is gone")
 
     def execute_native(
         self,
@@ -572,7 +582,10 @@ class AgentStepRunner:
         working_dir: Path | None = None,
         sandbox: SandboxPolicy | None = None,
         fallback_prompt: str | None = None,
+        sent: SentLog | None = None,
     ) -> AgentExecutionResult:
+        """Run the role's backend here, or through a worker; ``sent`` is told what each attempt is sent."""
+
         runner = self.agent_runners.get(role.agent.backend)
         if runner is None:
             raise OrchestratorError(
@@ -656,7 +669,7 @@ class AgentStepRunner:
             return self._stream_native(
                 runner, config, retry_kwargs, role=role, project=project, task=task,
                 workflow_step=workflow_step, session_id=session_id, model=model,
-                event_recorder=event_recorder,
+                event_recorder=event_recorder, sent=sent,
             )
         finally:
             if broker is not None:
@@ -677,6 +690,7 @@ class AgentStepRunner:
         session_id: str | None,
         model: str,
         event_recorder: Callable[[AgentEventRecord], None] | None,
+        sent: SentLog | None = None,
     ) -> AgentExecutionResult:
         """Run the agent and take in what it streams, renewing the task's lease as it goes."""
 
@@ -742,6 +756,8 @@ class AgentStepRunner:
             if event_recorder is not None:
                 event_recorder(event_record)
             tally.absorb(event.event_type, clean_payload)
+            if sent is not None:
+                sent.take(event.event_type, clean_payload)
 
         # In a place (a task run beside others, ADR-0051) a shutdown signal
         # ends the agent from another thread: its end is not the step's.

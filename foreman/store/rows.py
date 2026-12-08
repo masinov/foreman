@@ -258,6 +258,7 @@ def _row_to_run(row: Row) -> Run:
         verdict_refused=bool(row["verdict_refused"]),
         role_digest=row["role_digest"],
         prompt_text=row["prompt_text"],
+        fallback_text=row["fallback_text"],
         cost_usd=row["cost_usd"],
         session_cost_usd=row["session_cost_usd"],
         token_count=row["token_count"],

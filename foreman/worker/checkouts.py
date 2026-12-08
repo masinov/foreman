@@ -26,10 +26,15 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ..domain.errors import ForemanError
+from ..domain.given import MESSAGE, PromptPart, message_after
 from ..repo.git import GitError, head_sha, is_ancestor, run_git
 from ..repo.transport import INCOMING_REF_PREFIX, MAX_HAVE, MODE_BRANCH, take_bundle, write_bundle
 from ..runner import AgentRunConfig
 from .http import ServerRefused, download, upload
+
+
+#: The name of the part a worker adds about files its checkout left with conflict markers.
+CONFLICT_NOTE_PART = "worker_conflict_note"
 
 
 class CheckoutError(ForemanError):
@@ -125,15 +130,24 @@ class Checkout:
                 temp_dir=self._temp_dir,
             )
         prompt = config.prompt
+        #: What this checkout added to the step's text, each a part the
+        #: worker reports back (``agent.given_part``): the server writes it
+        #: with the run's record of what it was given (``engine/step_given.py``).
+        self.added = ()
         if self.conflicted:
-            prompt = (
-                f"{prompt}\n\nNote from the worker's machine: this checkout held uncommitted "
+            note = PromptPart(
+                CONFLICT_NOTE_PART,
+                "Note from the worker's machine: this checkout held uncommitted "
                 "changes of an earlier step that was stopped, and the task's branch has moved "
                 "since. The changes were put back on the branch's new commit, and these files "
                 "now carry conflict markers (<<<<<<<) to resolve before anything else: "
                 f"{', '.join(self.conflicted)}. The changes as they were are the latest entry "
-                "of `git stash list`."
+                "of `git stash list`.",
+                place=MESSAGE,
             )
+            # Placed by the function every prompt's text is built by.
+            prompt = message_after(prompt, note.text)
+            self.added = (note,)
         return replace(config, working_dir=self.path, sandbox=sandbox, prompt=prompt)
 
     def send_commits(self) -> bool:

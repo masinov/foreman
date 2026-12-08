@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 from dataclasses import replace
-from foreman.domain.given import AssembledPrompt
+from foreman.domain.given import AssembledPrompt, PromptPart
 from foreman.definitions.roles import load_roles, load_role_text, render_prompt
 from foreman.history.blocks import blocked_kind
 from foreman.definitions.question import (
@@ -333,7 +333,7 @@ class AskedAndAnsweredTests(OrchestratorTestCase):
         from foreman.engine.workflow_runner.agent_steps import AgentSteps
 
         prompt = AgentSteps._prompt_with_answer(
-            type("S", (), {"store": store})(), AssembledPrompt("PROMPT"), [], store.get_task(task.id), "develop",
+            type("S", (), {"store": store})(), AssembledPrompt.of([PromptPart("template", "PROMPT", place="template")]), [], store.get_task(task.id), "develop",
             resumes=False,
         )
         self.assertEqual(prompt.text, "PROMPT")
@@ -356,7 +356,7 @@ class AskedAndAnsweredTests(OrchestratorTestCase):
 
         steps = type("S", (), {"store": store})()
         runs = store.list_runs(task_id=task.id)
-        full = AssembledPrompt("### Acceptance Criteria\n- x")
+        full = AssembledPrompt.of([PromptPart("template", "### Acceptance Criteria\n- x", place="template")])
         resumed = AgentSteps._prompt_with_answer(
             steps, full, [], store.get_task(task.id), "develop", resumes=True
         ).text

@@ -13,7 +13,7 @@ from typing import Any
 from ..history.blocks import blocked_kind, blocked_kind_counts
 from ..definitions.task_workflow import describe_task_workflow
 from ..domain.facts import by_step_and_visit
-from ..domain.given import given_by_run
+from ..domain.given import STEP_SENT, given_by_run
 from ..domain.models import Event, Project, Run, Sprint, Task
 from ..domain.settings import places_in_force, settings_of
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_entry
@@ -324,6 +324,7 @@ class ReportService(Service):
         kind = blocked_kind(task, self.store) if project else None
         facts = self.store.facts(task.id)
         given = given_by_run(facts)
+        sent = given_by_run(facts, name=STEP_SENT)
         return {
             "database": redacted_address(str(self.store.db_path)),
             "task": {
@@ -368,7 +369,13 @@ class ReportService(Service):
             # Prompts are long; `transcript` shows a run's. What each was
             # given is its parts' digests, from the ledger (ADR-0053 decision 3).
             "runs": [
-                {**run_payload(run), "prompt_text": None, "given": given.get(run.id)}
+                {
+                    **run_payload(run),
+                    "prompt_text": None,
+                    "fallback_text": None,
+                    "given": given.get(run.id),
+                    "sent": sent.get(run.id),
+                }
                 for run in self.store.list_runs(task_id=task.id)
             ],
             "events": [event_payload(e) for e in self.store.list_events(task_id=task.id)],

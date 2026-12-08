@@ -19,7 +19,7 @@ from test_workers import _enrolled, _start_worker
 from engine_support import OrchestratorTestCase, ScriptedNativeRunner
 from foreman.cli import main
 from foreman.domain.facts import ENGINE_ACTOR, ENGINE_RAN, Fact
-from foreman.domain.given import STEP_GIVEN, AssembledPrompt, PromptPart, Source, given_value
+from foreman.domain.given import STEP_GIVEN, TEMPLATE, AssembledPrompt, PromptPart, Source, given_value
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.runner.base import AgentEvent, AgentRunConfig, InfrastructureError
 from foreman.runner.process import EngineShutdown
@@ -89,10 +89,12 @@ def test_the_parts_are_named_in_the_order_the_prompt_reads_them_with_their_recor
     entries = {entry["name"]: entry for entry in prompt.entries()}
     feedback = "The reviewer asks for a test of the order."
     assert entries["previous_feedback"] == {
-        "name": "previous_feedback", "digest": _sha(feedback), "size": len(feedback),
+        "name": "previous_feedback", "place": "field", "digest": _sha(feedback), "size": len(feedback),
         "records": [{"kind": "run", "id": "run-review"}],
     }
-    assert entries["branch_name"] == {"name": "branch_name", "digest": _sha(""), "size": 0}
+    assert entries["branch_name"] == {"name": "branch_name", "place": "field", "digest": _sha(""), "size": 0}
+    assert entries["template"]["place"] == "template"
+    assert entries["task_documents"]["place"] == "section"
     assert prompt.describe()["digest"] == _sha(scenarios.before_text(scenario))
 
 
@@ -109,14 +111,16 @@ def test_the_same_part_has_the_same_digest_and_a_changed_one_another(tmp_path: P
     assert "plan" not in one and "plan" in two
 
 
-def test_a_section_added_after_is_a_part_of_its_own_and_one_that_replaces_is_the_whole() -> None:
-    prompt = AssembledPrompt.of([PromptPart("template", "Do it.\n")], "Do it.\n")
-    with_notes = prompt.then("guidance", "Do it.\n\n## Guidance\n- faster\n", [Source("note", "event-1")])
+def test_a_section_added_after_is_a_part_of_its_own_and_a_message_alone_is_the_whole() -> None:
+    prompt = AssembledPrompt.of([PromptPart("template", "Do it.\n", place=TEMPLATE)])
+    with_notes = prompt.section("guidance", "## Guidance\n- faster", [Source("note", "event-1")])
     assert [part.name for part in with_notes.parts] == ["template", "guidance"]
-    assert with_notes.parts[1].text == "## Guidance\n- faster\n"
-    assert with_notes.then("guidance", with_notes.text) is with_notes
-    resumed = with_notes.then("retry_instruction", "Return your record.")
+    assert with_notes.parts[1].text == "## Guidance\n- faster"
+    assert with_notes.text == "Do it.\n\n## Guidance\n- faster\n"
+    assert with_notes.section("guidance", "") is with_notes
+    resumed = AssembledPrompt().message("retry_instruction", "Return your record.")
     assert [(part.name, part.text) for part in resumed.parts] == [("retry_instruction", "Return your record.")]
+    assert resumed.text == "Return your record."
     value = given_value(with_notes, resumes_session=False)
     assert value["digest"] == _sha(with_notes.text)
     assert value["parts"][1]["records"] == [{"kind": "note", "id": "event-1"}]
@@ -154,7 +158,7 @@ def _check_fact_of_run(test, store: ForemanStore, fact: Fact, received: str, rep
     test.assertIn("task_title", names)
     test.assertEqual(fact.value["parts"][0]["records"], [{"kind": "role", "id": run.role_id}])
     for part in fact.value["parts"]:
-        test.assertEqual(set(part) - {"records"}, {"name", "digest", "size"})
+        test.assertEqual(set(part) - {"records"}, {"name", "place", "digest", "size"})
     # The files written for it to read, with their digests as they were written.
     paths = [given["path"] for given in fact.value["files"]]
     test.assertTrue(any(path.endswith(".foreman/context.md") for path in paths), paths)

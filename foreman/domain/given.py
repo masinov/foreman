@@ -4,32 +4,36 @@ The engine assembles an agent step's prompt from named parts: the role's
 template, the task, its criteria, the sprint, the project's status, the
 repository's instructions, the feedback carried from the step before, the
 developer's report, the evidence, the notes and answers a person gave, and
-so on. :class:`AssembledPrompt` is that text with its parts in the order the
-prompt reads them. When the prompt is handed to the backend, or queued for a
-worker, the engine writes one fact of the step, ``step.given``
-(:func:`given_value`): for each part its name, the SHA-256 of its text and
-its size in bytes, and the records it came from where there are any (a
-document the task rests on, at its commit; the run whose words it carries;
-a person's note or answer); and the files the engine wrote for the step to
-read, with theirs. The run keeps the text, as before; the fact is kept when
-the run is pruned. Two steps given the same part have the same digest for it.
+so on. :class:`AssembledPrompt` is those parts in the order the prompt reads
+them, and its text is what they make by one function, :func:`compose`
+(FOR-296): each part has a place (:data:`PLACES`), and the separators are
+the function's, so a part's text is its own words and has the same digest
+wherever it is placed. A text the parts do not make is refused
+(:class:`UnaccountedText`), never recorded.
 
-A part's text is what the prompt carries for it: a placeholder's value as
-the template puts it, or a section added after the template (its text
-without the blank lines that separate it). The template itself is a part
-(``template``), so a role whose words changed can be told from the fact.
+When the prompt is handed to the backend, or queued for a worker, the
+engine writes one fact of the step, ``step.given`` (:func:`given_value`):
+for each part its name, place, the SHA-256 of its text and its size in
+bytes, and the records it came from where there are any (a document the
+task rests on, at its commit; the run whose words it carries; a person's
+note or answer); and the files the engine wrote for the step to read, with
+theirs. What is sent after the hand-over (the runner's message to go on, the
+fallback, a worker's note) is ``step.sent`` (``engine/step_given.py``).
+:func:`rebuild` makes a recorded prompt's text again from its parts' texts.
 """
 
 from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 #: The name of the fact (``domain/facts.py``).
 STEP_GIVEN = "step.given"
+#: The name of the fact of what a run's attempts were sent, when it is not the prompt handed over.
+STEP_SENT = "step.sent"
 
 #: What a record a part came from can be.
 RECORD_KINDS: tuple[str, ...] = ("role", "document", "run", "note")
@@ -58,51 +62,152 @@ class Source:
         return {"kind": self.kind, "id": self.id}
 
 
+#: Where a part goes in the text, and so what separates it from what comes before.
+#: ``template``: the role's template, the first part, its placeholders filled by
+#: the ``field`` parts of the same names. ``field``: a placeholder's value.
+#: ``section``: a section closed by a newline, after the text before it with its
+#: trailing white space off and a blank line (the notes, the documents, the
+#: frozen files' changes). ``message``: text after the text before it and a
+#: blank line, or alone at the start (an answer, a note, a correction).
+TEMPLATE = "template"
+FIELD = "field"
+SECTION = "section"
+MESSAGE = "message"
+PLACES: tuple[str, ...] = (TEMPLATE, FIELD, SECTION, MESSAGE)
+
+
+class UnaccountedText(ValueError):
+    """A text the parts do not produce: it is refused, never handed over (FOR-296)."""
+
+
 @dataclass(frozen=True, slots=True)
 class PromptPart:
-    """One named part of a prompt, with its text and the records it came from."""
+    """One named part of a prompt, with its text, the records it came from, and where it goes.
+
+    ``text`` is the part's own words: no separator before or after them,
+    which :func:`compose` adds by ``place``. The same words have the same
+    digest wherever they are placed.
+    """
 
     name: str
     text: str
     sources: tuple[Source, ...] = ()
+    place: str = MESSAGE
+
+    def __post_init__(self) -> None:
+        if self.place not in PLACES:
+            raise UnaccountedText(f"A part's place is one of {', '.join(PLACES)}, not {self.place!r}.")
 
     def entry(self) -> dict[str, Any]:
-        """The part as the fact names it: its name, digest and size, and its records."""
+        """The part as the fact names it: its name, place, digest and size, and its records."""
 
-        entry: dict[str, Any] = {"name": self.name, "digest": digest(self.text), "size": size(self.text)}
+        entry: dict[str, Any] = {
+            "name": self.name,
+            "place": self.place,
+            "digest": digest(self.text),
+            "size": size(self.text),
+        }
         if self.sources:
             entry["records"] = [source.as_dict() for source in self.sources]
         return entry
 
 
+def section_after(text: str, section: str) -> str:
+    """``text`` with ``section`` after it, as a ``section`` part is placed."""
+
+    return f"{text.rstrip()}\n\n{section}\n"
+
+
+def message_after(text: str, message: str) -> str:
+    """``text`` with ``message`` after it, as a ``message`` part is placed."""
+
+    return f"{text}\n\n{message}" if text else message
+
+
+def compose(parts: Sequence[PromptPart]) -> str:
+    """The text ``parts`` make, in order: the one function every prompt's text is built by.
+
+    The template, when there is one, is the first part, and its placeholders
+    are filled with the ``field`` parts; each ``section`` or ``message`` part
+    is then placed after the text before it (:func:`section_after`,
+    :func:`message_after`). Parts that cannot make a text (a field with no
+    template, a template that is not first, a placeholder with no field) are
+    refused with :class:`UnaccountedText`.
+    """
+
+    text = ""
+    fields: dict[str, str] = {}
+    template: str | None = None
+    for number, part in enumerate(parts):
+        if part.place == TEMPLATE:
+            if number != 0:
+                raise UnaccountedText(f"The template {part.name!r} is not the first part.")
+            template = part.text
+        elif part.place == FIELD:
+            if template is None or text:
+                raise UnaccountedText(f"The field {part.name!r} has no template before it to fill.")
+            fields[part.name] = part.text
+    for part in parts:
+        if part.place == TEMPLATE:
+            try:
+                text = part.text.format_map(_Fields(fields))
+            except (KeyError, IndexError, ValueError, AttributeError) as exc:
+                raise UnaccountedText(f"The template cannot be filled from its fields: {exc}") from exc
+        elif part.place == SECTION:
+            text = section_after(text, part.text)
+        elif part.place == MESSAGE:
+            text = message_after(text, part.text)
+    return text
+
+
+class _Fields(dict):
+    def __missing__(self, key: str) -> str:
+        raise KeyError(f"no field named {key!r}")
+
+
 @dataclass(frozen=True, slots=True)
 class AssembledPrompt:
-    """A prompt's text and the named parts it was assembled from, in order."""
+    """A prompt's named parts, in order, and the text they make (:func:`compose`).
 
-    text: str
+    The text is never given: it is what the parts make, so it is the text the
+    parts account for.
+    """
+
     parts: tuple[PromptPart, ...] = ()
+    text: str = field(init=False)
 
-    def then(self, name: str, text: str, sources: Iterable[Source] = ()) -> "AssembledPrompt":
-        """This prompt as ``text``, which adds one section to it, named ``name``.
-
-        ``text`` is what the function that added the section returned. The
-        part is what it added: the text after this prompt's own (its trailing
-        blank lines aside), without the blank lines that lead it. A ``text``
-        that does not start with this prompt replaces it, and the part is the
-        whole of it; one that adds nothing adds no part.
-        """
-
-        if text == self.text:
-            return self
-        kept = self.text.rstrip()
-        if kept and text.startswith(kept):
-            added = text[len(kept):].lstrip("\n")
-            return AssembledPrompt(text, (*self.parts, PromptPart(name, added, tuple(sources))))
-        return AssembledPrompt(text, (PromptPart(name, text, tuple(sources)),))
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "parts", tuple(self.parts))
+        object.__setattr__(self, "text", compose(self.parts))
 
     @classmethod
-    def of(cls, parts: Sequence[PromptPart], text: str) -> "AssembledPrompt":
-        return cls(text, tuple(parts))
+    def of(cls, parts: Iterable[PromptPart]) -> "AssembledPrompt":
+        return cls(tuple(parts))
+
+    def with_part(self, part: PromptPart) -> "AssembledPrompt":
+        """This prompt with ``part`` after its own."""
+
+        return AssembledPrompt((*self.parts, part))
+
+    def section(self, name: str, text: str, sources: Iterable[Source] = ()) -> "AssembledPrompt":
+        """This prompt with a section named ``name``; a section with no text adds nothing."""
+
+        return self.with_part(PromptPart(name, text, tuple(sources), SECTION)) if text else self
+
+    def message(self, name: str, text: str, sources: Iterable[Source] = ()) -> "AssembledPrompt":
+        """This prompt with a message named ``name`` after it; one with no text adds nothing."""
+
+        return self.with_part(PromptPart(name, text, tuple(sources), MESSAGE)) if text else self
+
+    def accounts_for(self, text: str) -> None:
+        """Refuse ``text`` unless it is the text these parts make (:class:`UnaccountedText`)."""
+
+        if text != self.text:
+            raise UnaccountedText(
+                "The text handed over is not the text its recorded parts make "
+                f"(its digest {digest(text)[:12]}, theirs {digest(self.text)[:12]}): "
+                "something was added to it without a part. It is not handed over."
+            )
 
     def entries(self) -> list[dict[str, Any]]:
         return [part.entry() for part in self.parts]
@@ -111,6 +216,27 @@ class AssembledPrompt:
         """The whole prompt's digest and size, and its parts."""
 
         return {"digest": digest(self.text), "size": size(self.text), "parts": self.entries()}
+
+
+def rebuild(described: Mapping[str, Any], texts: Mapping[str, str]) -> str:
+    """The text a recorded prompt (``AssembledPrompt.describe``) is of, from its parts' texts by digest.
+
+    ``texts`` gives the text of each part by its digest. The parts are
+    composed in their recorded order and places, by :func:`compose`; a part
+    whose text is not given, or a text that is not of the recorded whole
+    digest, is refused (:class:`UnaccountedText`).
+    """
+
+    parts: list[PromptPart] = []
+    for entry in described.get("parts") or []:
+        text = texts.get(str(entry.get("digest")))
+        if text is None or digest(text) != entry.get("digest"):
+            raise UnaccountedText(f"The text of the part {entry.get('name')!r} is not known.")
+        parts.append(PromptPart(str(entry["name"]), text, place=str(entry.get("place") or MESSAGE)))
+    text = compose(parts)
+    if digest(text) != described.get("digest"):
+        raise UnaccountedText("The recorded parts do not make the text the record's digest is of.")
+    return text
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,22 +300,33 @@ def files_written(paths: Iterable[Path], *, name_of: Any) -> list[GivenFile]:
     return found
 
 
-def given_by_run(facts: Iterable[Any]) -> dict[str, Mapping[str, Any]]:
-    """The ``step.given`` value of each run, by its id, from a task's facts."""
+def given_by_run(facts: Iterable[Any], *, name: str = STEP_GIVEN) -> dict[str, Mapping[str, Any]]:
+    """The ``step.given`` value of each run (or of the fact ``name``), by its id, from a task's facts."""
 
     return {
         fact.run_id: fact.value
         for fact in facts
-        if fact.name == STEP_GIVEN and fact.run_id
+        if fact.name == name and fact.run_id
     }
 
 
 __all__ = [
     "AssembledPrompt",
+    "FIELD",
     "GivenFile",
+    "MESSAGE",
+    "PLACES",
     "PromptPart",
+    "SECTION",
+    "TEMPLATE",
+    "UnaccountedText",
+    "compose",
+    "message_after",
+    "rebuild",
+    "section_after",
     "RECORD_KINDS",
     "STEP_GIVEN",
+    "STEP_SENT",
     "Source",
     "digest",
     "files_written",

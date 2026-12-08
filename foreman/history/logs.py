@@ -70,6 +70,8 @@ AGENT_LIFECYCLE_EVENT_TYPES = frozenset(
         "agent.worker_acquired",
         # A step that should be sandboxed ran on a worker without a sandbox.
         "agent.unsandboxed",
+        # Whoever added to the step's text after the hand-over (a worker) says what.
+        "agent.given_part",
     }
 )
 

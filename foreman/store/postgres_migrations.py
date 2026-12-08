@@ -1113,4 +1113,16 @@ FROM (
 WHERE t.id = numbered.owner_id;
 """,
     ),
+    (
+        71,
+        "a run keeps the fallback's text beside its prompt's: runs.fallback_text, the text "
+        "step.given's fallback digest is of (FOR-296)",
+        """
+-- The whole prompt a step that resumes a session starts with instead when
+-- the backend refuses the session. Null for a run that has none, and for
+-- one recorded before. An engine of the version before neither writes nor
+-- reads it; pruning old prompts nulls it with prompt_text.
+ALTER TABLE runs ADD COLUMN fallback_text TEXT;
+""",
+    ),
 ]

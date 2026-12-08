@@ -12,7 +12,7 @@ from ..history.blocks import blocked_kind
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.facts import by_step_and_visit
-from ..domain.given import given_by_run
+from ..domain.given import STEP_SENT, given_by_run
 from ..domain.guidance import guidance_notes
 from ..domain.gate_version import PLAN_APPROVAL, GateVersion
 from ..domain.models import (
@@ -239,6 +239,7 @@ class TaskService(Service):
         actors = run_actors(self.store, runs)
         facts = self.store.facts(task.id)
         given = given_by_run(facts)
+        sent = given_by_run(facts, name=STEP_SENT)
         for run in runs:
             counts = test_counts(reports.get(run.id))
             runs_data.append(
@@ -269,6 +270,8 @@ class TaskService(Service):
                     # What it was given: its prompt's parts, each with its
                     # digest, and the files written for it (ADR-0053 decision 3).
                     "given": given.get(run.id),
+                    # What its attempts were sent, when not the prompt as handed over.
+                    "sent": sent.get(run.id),
                 }
             )
 

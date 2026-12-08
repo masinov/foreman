@@ -345,24 +345,39 @@ Foreman now has:
   holds the same values. The history payload and `GET /api/v1/tasks/<id>`
   carry `facts`, grouped by step and visit. Guide:
   `docs/guide/the-ledger-of-facts.md`.
-- what a step was given (ADR-0053 decision 3, FOR-274): an agent step's
-  prompt is assembled as named parts (`domain/given.py` `AssembledPrompt`,
-  `PromptPart`, `Source`): `PromptBuilder.assemble` (`engine/prompts.py`;
-  `build` is its text) takes the template's parts from
-  `definitions/roles.py` `render_prompt_parts` (the template as rendered,
-  then each placeholder it fills, in order) and names the records a part
-  came from; `workflow_runner/agent_steps.py` adds the sections it appends
-  (notes, earlier answers, the answer, a retry's correction) with
-  `AssembledPrompt.then`, and `write_runtime_context` returns the files it
-  wrote with their digests. A `Handover` (`engine/step_given.py`) carries
-  the parts to `AgentStepRunner._execute_in` (`engine/agent_step.py`), which
-  adds the notes the runner appends and writes the run's `step.given` fact
-  (`engine_ran`, in a transaction of its own, `FactStore.record_facts`)
-  before the prompt goes to the backend or into a worker's queue. The text
-  handed over is unchanged: `tests/test_step_given.py` compares it with the
-  text rendered before, for fixed inputs (`tests/prompt_scenarios.py`,
-  `tests/data/prompts_before/`). The history payload and
-  `GET /api/v1/tasks/<id>` carry each run's as `given`.
+- what a step was given (ADR-0053 decision 3, FOR-274, FOR-296): an agent
+  step's prompt is assembled as named parts (`domain/given.py`
+  `AssembledPrompt`, `PromptPart`, `Source`), and its text is made from
+  them by one function, `compose`: each part has a place (`template`,
+  `field`, `section`, `message`) and the separators are the function's, so
+  the same words have the same digest wherever they are placed.
+  `PromptBuilder.assemble` (`engine/prompts.py`; `build` is its text) takes
+  the template's parts from `definitions/roles.py` `render_prompt_parts`
+  and names the records a part came from; `workflow_runner/agent_steps.py`
+  adds the sections and messages (notes, earlier answers, the answer, a
+  retry's correction, from `domain/guidance.py` `guidance_section` and
+  `engine/output_contract.py` `retry_correction`), and
+  `write_runtime_context` returns the files it wrote with their digests. A
+  `Handover` (`engine/step_given.py`) carries the parts to
+  `AgentStepRunner` (`engine/agent_step.py`), which refuses a text the
+  parts do not make (`UnaccountedText`: never handed over), adds the
+  engine's notes (`postgres_note`, `database_note`) as parts of the prompt
+  and of its fallback, and in `_execute_in` writes the run's `step.given`
+  fact (`engine_ran`) with the run's kept texts (`runs.prompt_text`,
+  `runs.fallback_text`) in one transaction, before the prompt goes to the
+  backend or into a worker's queue. What is sent after the hand-over is
+  reported back in the run's stream: the runner's `agent.infra_error` says
+  which text the next attempt is sent (`next_sends`: the prompt, the
+  fallback, or the message to go on), a worker reports the note it adds
+  (`agent.given_part`, `worker/checkouts.py` `Checkout.added`); the
+  server's `SentLog` reads them and, when the agent ends, writes `step.sent`
+  (an attempt each) and keeps the first attempt's text as it was sent. The
+  text handed over is unchanged: `tests/test_step_given.py` compares it
+  with the text rendered before, for fixed inputs (`tests/prompt_scenarios.py`,
+  `tests/data/prompts_before/`), and `tests/test_given_is_what_was_sent.py`
+  rebuilds each text from its recorded parts. The history payload and
+  `GET /api/v1/tasks/<id>` carry each run's as `given` and `sent`. Which
+  text each digest is checked against: `docs/guide/the-ledger-of-facts.md`.
 - a task's own workflow (ADR-0053 decision 1, FOR-269): a task's first step
   pins its workflow in a *workflow instance* (`domain/workflow_instances.py`,
   `store/workflow_instances.py`, table `workflow_instances`: owner kind and

@@ -241,7 +241,8 @@ REGISTRY: dict[str, FactEntry] = {
             "note or answer); the files the engine wrote for it to read under the context "
             "directory, with theirs; whether it went to a session the step resumes; and, "
             "for a step that resumes one, the whole prompt it starts with if the backend "
-            "refuses the session. The run keeps the text.",
+            "refuses the session. The run keeps both texts (`runs.prompt_text`, "
+            "`runs.fallback_text`), each the one its digest is of.",
             Shape(
                 fields={"digest": _TEXT, "size": _INT, "parts": _LIST, "files": _LIST},
                 optional={"resumes_session": _BOOL, "fallback": _OPT_MAP},
@@ -250,6 +251,22 @@ REGISTRY: dict[str, FactEntry] = {
             "when the step's prompt is handed to the backend or queued for a worker, before "
             "the agent starts, so a step that is lost has it too; its subject is the commit "
             "the step starts from and the prompt's digest",
+        ),
+        FactEntry(
+            "step.sent",
+            "What the attempts of an agent's run were sent, when that is not the prompt "
+            "`step.given` describes as it was handed over (`engine/step_given.py`): for each "
+            "attempt, which text it was sent (`prompt`, `fallback` when the backend refused "
+            "the session, `resume_message` when the runner asked the session to go on after "
+            "a failure of its own), the parts added to that text after the hand-over, each "
+            "with its name, place, digest, size and who added it (`worker`: a note about "
+            "conflict markers in its checkout), and the whole text's digest and size. The "
+            "run keeps the first attempt's text as it was sent.",
+            Shape(fields={"attempts": _LIST}),
+            (ENGINE_RAN,),
+            "when the run's agent ends, if an attempt was sent anything but the prompt as it "
+            "was handed over; its subject is the commit the step started from and the first "
+            "attempt's digest",
         ),
         FactEntry(
             "review.verdict",

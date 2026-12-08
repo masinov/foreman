@@ -121,6 +121,19 @@ RESUME_AFTER_INFRA_ERROR_PROMPT = (
     "what is already done before repeating any of it."
 )
 
+#: Which text an attempt is sent (``agent.infra_error``'s ``next_sends``):
+#: the prompt the step was handed, its fallback (the whole prompt, for a
+#: session the backend refused), the message to go on in the session
+#: (:data:`RESUME_AFTER_INFRA_ERROR_PROMPT`), or the same as the attempt before.
+SENDS_PROMPT = "prompt"
+SENDS_FALLBACK = "fallback"
+SENDS_RESUME = "resume_message"
+SENDS_SAME = "same"
+
+#: The event by which whoever adds to the text after the hand-over (a worker)
+#: reports the part it added: its ``name``, ``text``, ``place`` and ``by``.
+GIVEN_PART_EVENT = "agent.given_part"
+
 _UNKNOWN_SESSION_PATTERN = re.compile(
     r"no conversation found|session (?:id )?.{0,80}(?:not found|does not exist|unknown)"
     r"|(?:unknown|invalid) session|thread .{0,80}not found",
@@ -163,6 +176,16 @@ def _next_attempt_config(
     return current, "replay"
 
 
+def _sends(mode: str, original: AgentRunConfig, sends: str) -> str:
+    """Which text the attempt chosen as ``mode`` is sent, after one that was sent ``sends``."""
+
+    if mode == "resume":
+        return SENDS_RESUME
+    if mode == "session_dropped":
+        return SENDS_FALLBACK if original.fallback_prompt else SENDS_PROMPT
+    return sends
+
+
 def run_with_retry(
     runner: AgentRunner,
     config: AgentRunConfig,
@@ -180,6 +203,8 @@ def run_with_retry(
 
     current = config
     early_failures = 0
+    #: Which text the attempt about to run is sent (``SENDS_*``).
+    sends = SENDS_PROMPT
     for attempt in range(max_retries + 1):
         attempt_session_id: str | None = None
         attempt_cost_usd = 0.0
@@ -249,12 +274,16 @@ def run_with_retry(
                     error_text=str(exc),
                     early_failures=early_failures,
                 )
+            sends = _sends(next_mode, config, sends)
             payload: dict[str, Any] = {
                 **spent,
                 "error": str(exc),
                 "retry_in_seconds": (2**attempt) * 5,
                 "attempt": attempt + 1,
                 "next_attempt": next_mode,
+                # Which text the next attempt is sent, for the record of what
+                # the step was given (``engine/step_given.py``).
+                "next_sends": sends,
             }
             if next_mode == "session_dropped":
                 payload["dropped_session_id"] = dropped_session_id
