@@ -7,7 +7,7 @@ import time
 
 from ..review_findings import ReviewFindings
 from ...definitions.gate_steps import HUMAN_GATE_ROLE, steps_into
-from ...definitions.workflows import WorkflowDefinition, WorkflowStep
+from ...definitions.workflows import WorkflowDefinition, WorkflowStep, review_kinds
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.models import HumanGateDecision, Project, Run, Task, utc_now_text
 from ...domain.outcomes import (
@@ -154,6 +154,9 @@ class BuiltinSteps(WorkflowRunnerBase):
                     and (approved := self._approved_commit(workflow, task, step_def))
                     else None
                 ),
+                # The reviews the merge guard asks for: what the running
+                # workflow's steps declare, not what its id suggests.
+                review_kinds=review_kinds(workflow, self.roles) if workflow is not None else None,
                 # A user's Stop, or an engine command, may cut a test run.
                 interrupt_poll=lambda: self._poll_commands(task.id),
             )

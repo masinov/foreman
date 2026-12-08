@@ -276,6 +276,13 @@ Foreman now has:
   through code review, security review, test, and merge,
 - built-ins for tests, merge, mark-done, human-gate pause or resume, and
   runtime context projection.
+- steps known by their roles and edges, never by their ids (FOR-262): the
+  merge step is the one whose role is `_builtin:merge`
+  (`WorkflowDefinition.steps_of_role`), the reviews a workflow asks for are
+  what its deciding roles declare (`review_kinds` in
+  `foreman/definitions/workflows.py`, handed by the runner to the merge guard
+  as `review_kinds`), and a task branch is brought up to date before the steps
+  a merge conflict goes back to (`WorkflowDefinition.merge_conflict_steps`).
 
 ### Native runner boundary
 

@@ -30,6 +30,7 @@ class MarkDoneStep(BuiltinExecutorBase):
         store: ForemanStore,
         evidence_builder: Callable[[Task, Project], CompletionEvidence | None] | None = None,
         working_dir: Path | None = None,
+        review_kinds: frozenset[str] | None = None,
     ) -> BuiltinResult:
         task_dir = _task_worktree(project, task, working_dir)
         if task.branch_name and task_dir is not None and not is_worktree_clean(task_dir):
@@ -81,7 +82,9 @@ class MarkDoneStep(BuiltinExecutorBase):
                     )
                     task.completion_evidence = evidence
                     if evidence is not None:
-                        block_reason = self._completion_guard_block_reason(task, evidence, project, store)
+                        block_reason = self._completion_guard_block_reason(
+                            task, evidence, project, store, review_kinds=review_kinds
+                        )
                         if block_reason is not None:
                             task.status = "blocked"
                             task.blocked_reason = block_reason

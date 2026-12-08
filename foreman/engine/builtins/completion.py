@@ -10,6 +10,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ...definitions.layers import project_definitions
+from ...definitions.roles import REVIEW_KINDS, load_roles
+from ...definitions.workflows import load_workflows, review_kinds
+from ...domain.errors import ForemanError
 from ...domain.frozen import touched_text
 from ...domain.models import CompletionEvidence, Project, Task
 from ...repo.frozen import refresh_touched
@@ -179,6 +182,8 @@ class CompletionGuard(BuiltinExecutorBase):
         project: Project,
         store: ForemanStore | None = None,
         merge_commit: str | None = None,
+        *,
+        review_kinds: frozenset[str] | None = None,
     ) -> str | None:
         """Return a block reason when merge-time evidence is too weak.
 
@@ -231,14 +236,42 @@ class CompletionGuard(BuiltinExecutorBase):
                 f"Code review not approved (outcome: {evidence.review_outcome!r}). "
                 "Blocking merge until code review approves."
             )
-        # Gate on security review for secure workflows - require explicit approve
-        if project.workflow_id == "development_secure":
+        # Gate on security review when the workflow declares one - require explicit approve
+        if "security" in (
+            review_kinds if review_kinds is not None else self._workflow_review_kinds(project, store)
+        ):
             if evidence.security_review_outcome != "approve":
                 return (
                     f"Security review not approved (outcome: {evidence.security_review_outcome!r}). "
                     "Blocking merge until security review approves."
                 )
         return None
+
+    def _workflow_review_kinds(self, project: Project, store: ForemanStore | None) -> frozenset[str]:
+        """The reviews the project's workflow declares, read from its definitions.
+
+        For a guard the engine did not hand the running workflow's reviews.
+        Decided by what the workflow's roles declare (``review_kind``), never
+        by the workflow's id. When the project's definitions do not load, the
+        careful answer is every review: the merge then needs an approval it
+        may not have, rather than landing without one it needed. A workflow
+        the definitions do not hold (one an engine was handed directly)
+        declares none.
+        """
+
+        try:
+            if store is not None:
+                definitions = project_definitions(store, project.id)
+                roles, workflows = definitions.roles, definitions.workflows
+            else:
+                roles = load_roles()
+                workflows = load_workflows(available_role_ids=roles)
+        except ForemanError:
+            return frozenset(REVIEW_KINDS)
+        workflow = workflows.get(project.workflow_id)
+        if workflow is None:
+            return frozenset()
+        return review_kinds(workflow, roles)
 
     def _frozen_block_reason(
         self,

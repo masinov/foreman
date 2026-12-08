@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Callable
 
 from ...domain.errors import FencedWriteError
+from ...domain.hand_merge import DEFAULT_MERGE_STEP, MERGE_ROLE
 from ...domain.models import CompletionEvidence, Project, Task
 from ...domain.settings import settings_of
 from ...repo.adrs import Settlement, settle, touches_adrs
@@ -333,6 +334,8 @@ class MergeStep(BuiltinExecutorBase):
         evidence_builder: Callable[[Task, Project], CompletionEvidence | None] | None = None,
         working_dir: Path | None = None,
         merge_commit: str | None = None,
+        step_id: str = DEFAULT_MERGE_STEP,
+        review_kinds: frozenset[str] | None = None,
     ) -> BuiltinResult:
         if not task.branch_name:
             return _merge_failed("", "Task branch is not set.")
@@ -377,7 +380,7 @@ class MergeStep(BuiltinExecutorBase):
         behind = commits_behind(project.repo_path, task.branch_name, project.default_branch)
         if behind > 0:
             return self._update_behind_branch(
-                project=project, task=task, task_dir=task_dir, behind=behind
+                project=project, task=task, task_dir=task_dir, behind=behind, step_id=step_id
             )
 
         try:
@@ -429,6 +432,7 @@ class MergeStep(BuiltinExecutorBase):
                 evidence_builder=evidence_builder,
                 merge_commit=judged,
                 approved=merge_commit is not None,
+                review_kinds=review_kinds,
             )
             if refused is not None:
                 return refused
@@ -575,6 +579,7 @@ class MergeStep(BuiltinExecutorBase):
         evidence_builder: Callable[[Task, Project], CompletionEvidence | None] | None,
         merge_commit: str | None = None,
         approved: bool = False,
+        review_kinds: frozenset[str] | None = None,
     ) -> BuiltinResult | None:
         """Build the task's evidence and refuse the merge when it falls short.
 
@@ -622,7 +627,9 @@ class MergeStep(BuiltinExecutorBase):
                     ),
                 ),
             )
-        block_reason = self._completion_guard_block_reason(task, evidence, project, store, merge_commit)
+        block_reason = self._completion_guard_block_reason(
+            task, evidence, project, store, merge_commit, review_kinds=review_kinds
+        )
         if block_reason is not None:
             task.status = "blocked"
             task.blocked_reason = block_reason
@@ -647,6 +654,7 @@ class MergeStep(BuiltinExecutorBase):
         task: Task,
         task_dir: Path | None,
         behind: int,
+        step_id: str = DEFAULT_MERGE_STEP,
     ) -> BuiltinResult:
         branch = task.branch_name or ""
         if task_dir is None:
@@ -680,7 +688,7 @@ class MergeStep(BuiltinExecutorBase):
                     BuiltinEventRecord(
                         event_type="engine.branch_sync",
                         payload={
-                            "step": "merge",
+                            "step": step_id,
                             "branch": branch,
                             "target": project.default_branch,
                             "mode": "merge_update",
@@ -739,8 +747,14 @@ class MergeStep(BuiltinExecutorBase):
         return ancestor_check.returncode == 0
 
     def _task_has_successful_merge_run(self, task: Task, store: ForemanStore) -> bool:
+        """Whether a run of the workflow's merge step, whatever its id, merged the task.
+
+        The step is known by its role (``_builtin:merge``), never by its id: a
+        workflow may call its merge step anything.
+        """
+
         return any(
-            run.workflow_step == "merge" and run.status == "completed" and run.outcome == "success"
+            run.role_id == MERGE_ROLE and run.status == "completed" and run.outcome == "success"
             for run in store.list_runs(task_id=task.id)
         )
 
