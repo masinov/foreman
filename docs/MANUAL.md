@@ -1416,6 +1416,18 @@ workflows have it). Without one the outcome has no transition: the task takes
 the workflow's `[fallback]` and blocks, and the `workflow.no_transition` event
 names the step and the outcome `updated`.
 
+Foreman knows a workflow's steps by their roles and edges, never by their ids,
+so a workflow of a project's own may name its steps as it likes:
+
+- the merge step is the step whose role is `_builtin:merge`, whatever its id:
+  the mark-done step looks for a successful run of that role;
+- a security review is asked for when a step's role declares
+  `review_kind = "security"` (as the shipped `security_reviewer` does), in a
+  workflow of any id: the merge then needs that review's approval;
+- the task branch is brought up to date with the default branch before the
+  step the merge step's `completion:conflict` transition goes to (`develop` in
+  the shipped workflows).
+
 ### Loop protection
 
 Each step visit increments `step_visit_counts[step]`. Exceeding
