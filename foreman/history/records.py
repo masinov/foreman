@@ -61,7 +61,10 @@ class RunRecords:
         model: str | None = None,
         branch_name: str | None = None,
         prompt_text: str | None = None,
+        role_digest: str | None = None,
     ) -> Run:
+        """Open a step's run; ``role_digest`` is the version of its role's definition (ADR-0053)."""
+
         now = utc_now_text()
         run = Run(
             id=new_id("run"),
@@ -74,6 +77,7 @@ class RunRecords:
             model=model,
             branch_name=branch_name,
             prompt_text=prompt_text,
+            role_digest=role_digest,
             started_at=now,
             created_at=now,
         )

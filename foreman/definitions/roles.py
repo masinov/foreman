@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import tomllib
 from collections.abc import Iterable, Mapping
@@ -202,6 +203,9 @@ class RoleDefinition:
     #: ``"none"``, ``"all"`` or path patterns the role's commits may change;
     #: ``None`` when the role does not declare one (not checked).
     write_scope: WriteScope | None = None
+    #: The TOML text the role was loaded from: what its digest is of
+    #: (:func:`role_digest`), the version a run records (ADR-0053 decision 1).
+    text: str = ""
 
     def render_prompt(self, context: Mapping[str, Any] | None = None) -> str:
         """Render the role prompt template with the provided context."""
@@ -251,7 +255,8 @@ def load_role(path: str | Path) -> RoleDefinition:
     """Load one role definition from disk."""
 
     role_path = Path(path)
-    return parse_role(tomllib.loads(role_path.read_text(encoding="utf-8")), role_path)
+    text = role_path.read_text(encoding="utf-8")
+    return parse_role(tomllib.loads(text), role_path, text=text)
 
 
 def load_role_text(text: str, source: str | Path) -> RoleDefinition:
@@ -261,11 +266,22 @@ def load_role_text(text: str, source: str | Path) -> RoleDefinition:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise RoleLoadError(f"{source}: not valid TOML: {exc}") from exc
-    return parse_role(data, Path(source))
+    return parse_role(data, Path(source), text=text)
 
 
-def parse_role(data: Mapping[str, Any], role_path: Path) -> RoleDefinition:
-    """Build one role definition from decoded TOML."""
+def role_digest(role: RoleDefinition) -> str:
+    """The version of a role's definition: the SHA-256 of the text it was loaded from.
+
+    A run records it (ADR-0053 decision 1): roles are not pinned, so a run
+    says which text of its role it ran with. The same text has the same
+    digest wherever it is kept (shipped, the workspace's, a project's).
+    """
+
+    return hashlib.sha256(role.text.encode("utf-8")).hexdigest()
+
+
+def parse_role(data: Mapping[str, Any], role_path: Path, *, text: str = "") -> RoleDefinition:
+    """Build one role definition from decoded TOML; ``text`` is the TOML it was decoded from."""
 
 
     try:
@@ -421,6 +437,7 @@ def parse_role(data: Mapping[str, Any], role_path: Path) -> RoleDefinition:
         signals=allowed_signals,
         run_scope=run_scope,
         write_scope=write_scope,
+        text=text,
     )
     if role.completion.output.approve_needs == "ran" and not _can_run_commands(role):
         raise RoleLoadError(

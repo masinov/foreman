@@ -59,8 +59,8 @@ class RunStore(StoreBase):
                     prompt_text, cost_usd, token_count, duration_ms, retry_count,
                     failure_type, started_at, completed_at, created_at,
                     input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
-                    commit_sha, session_cost_usd, record_json, verdict_refused
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    commit_sha, session_cost_usd, record_json, verdict_refused, role_digest
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     task_id = excluded.task_id,
                     project_id = excluded.project_id,
@@ -89,7 +89,8 @@ class RunStore(StoreBase):
                     commit_sha = excluded.commit_sha,
                     session_cost_usd = excluded.session_cost_usd,
                     record_json = excluded.record_json,
-                    verdict_refused = excluded.verdict_refused
+                    verdict_refused = excluded.verdict_refused,
+                    role_digest = excluded.role_digest
                 """,
                 (
                     run.id,
@@ -121,6 +122,7 @@ class RunStore(StoreBase):
                     run.session_cost_usd,
                     json.dumps(run.record) if run.record is not None else None,
                     bool(run.verdict_refused),
+                    run.role_digest,
                 ),
             )
 

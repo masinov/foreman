@@ -428,6 +428,10 @@ class Run:
     # approval of a diff it had not read): the run's outcome still says what
     # the agent answered, but the verdict is not a review that counts.
     verdict_refused: bool = False
+    #: The version of its role's definition it ran with: the SHA-256 of the
+    #: role's text (``definitions.roles.role_digest``, ADR-0053 decision 1).
+    #: None for a built-in step, and for a run recorded before it was kept.
+    role_digest: str | None = None
     prompt_text: str | None = None
     cost_usd: float = 0.0
     # The backend's running total for the run's session when the run ended.
