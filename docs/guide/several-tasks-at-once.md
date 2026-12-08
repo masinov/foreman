@@ -103,7 +103,8 @@ Each time the engine chooses what to start it records, for every To do task
 it passed over, why, in `task_start_waits`: `places_taken` (every place is
 taken, by the tasks named), `depends_on`, `overlaps` (with the paths),
 `alone`, or `queue_held` (a block of the project's scope, or, with one place,
-a task at a gate, holds the queue). A conflict is named before a full place.
+a task at a gate, holds the queue). A dependency, the `alone` label, or an
+overlap with a blocked or asking task is named before a full place.
 The record changes only when the reason does, so its `since` is when the task
 began to wait for it, and an unchanged choice writes nothing (a write wakes
 every resident engine). `foreman board` prints it:

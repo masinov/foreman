@@ -1314,7 +1314,9 @@ task key). Only the decision is stored; the state is worked out.
   `store/start_waits.py`): reason, the tasks named, the paths, `since`. When
   nothing may start (every place taken, a gate holding the one place, a
   project-scoped block), `_explain_waits` still runs `choose_tasks` with no
-  free place, so a conflict is named before a full place. It is written only
+  free place, so a dependency, `alone` or an overlap with a waiting task
+  (only waiting tasks' plans are read there: it runs on every fill) is named
+  before a full place. It is written only
   where it changed: a write rings every resident engine's doorbell.
   `foreman board`, `--json` and the task payload read it (`start_wait`).
 - A block's scope is a field of its record (`Block.scope`, `scope_set_by`,
