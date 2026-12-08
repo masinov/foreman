@@ -20,6 +20,8 @@ The record is `tasks.block_json` (migration 64), read as `Task.block`
 | `route` | For a route that could not be read: the trigger it is chosen again on (`completion:<outcome>`) and the text the finished step carried. |
 | `write_scope` | A write outside the role's scope that the block found (its own, or the checks of a cut-off step): step, role, kind, from and to commit, paths and their count. Unblock accepts it and records it as `accepted_write_scope`. |
 | `range_unchecked` | The checks of a cut-off step's range could not run: an Unblock that still cannot run them accepts the range unchecked (ADR-0041 section 5). |
+| `scope` | What the block holds (FOR-268): `task`, the default (the task, the tasks that depend on it and those that conflict with it), or `project` (the project's queue: nothing new starts until it ends). A block recorded before FOR-268 reads as `task`. |
+| `scope_set_by`, `scope_set_at` | Who set a scope and when: `agent:<role>` for a question that asked for the project's scope, `foreman` for the engine, a person's name (or the surface) for `foreman task scope` and `POST /api/tasks/{id}/block-scope`. Absent on a block of the default scope nobody set. |
 | `classified_from` | Only on a block made before blocks were recorded: it was classified by the rules of that time (below). |
 
 A Block a person asks for while a step runs waits on the task
@@ -46,7 +48,7 @@ the block's record when the engine applies it.
 | `branch` | the task's branch or worktree is wrong, or its commits reached the default branch before the merge | `engine` | starts over |
 | `plan_refused` | the planner's plan was refused | `engine` | starts over |
 | `asks_exceeded` | a step asked too many questions in a row | `engine` | starts over |
-| `resource_refused` | a resource the step needs could not be given | `engine` | starts over |
+| `resource_refused` | a resource the step needs could not be given; the engine gives it the project's scope, since every task reaching the step would meet it | `engine` | starts over |
 | `no_route` | a step ended with an outcome its workflow has no route for (a built-in step's refusal: the merge, the completion guard) | `engine` | starts over |
 | `agent_blocker` | an agent's `blocker` signal | `engine` | starts over |
 | `unrecorded` | a block made before blocks were recorded that the rules of that time did not tell apart from a plain block | `engine` | starts over |
@@ -54,6 +56,21 @@ the block's record when the engine applies it.
 The three kinds a person is shown (`gate`, `question`, `engine`) and the
 blocked counts (`blocked_gate`, `blocked_question`, `blocked_engine`) are a
 mapping of the record, and their values are unchanged.
+
+## A block's scope
+
+A blocked task, of any kind but a gate, holds no place: it holds the tasks
+that depend on it and those that conflict with it (ADR-0053 decision 6;
+`docs/guide/several-tasks-at-once.md`). A gate keeps its place. A block of
+the project's scope holds the project's queue instead. The scope is a field
+of the record, so no migration was needed: an engine of the version before
+ignores it (and holds the queue on a question, as it always did). The
+engine sets the project's scope only where it can tell the cause is not the
+task's own: `resource_refused`. Every other kind the engine makes is
+task-scoped, as its cause may be the task's own (a limit, a model failing
+on this task's prompt, a branch). A person's change is checked against the
+block as it was read (its kind and scope) and recorded as a
+`human.block_scope_changed` event, with who and how (`via`).
 
 ## Blocks made before the record
 
@@ -77,7 +94,10 @@ later is never read with an older block's record.
 
 ## Where to see it
 
-- `foreman task show <task>` prints a `Block:` line: the kind, the step, and
-  where Unblock carries on (or that it starts the workflow over).
+- `foreman task show <task>` prints a `Block:` line: the kind, the step,
+  where Unblock carries on (or that it starts the workflow over), and its
+  scope, with who set it and when.
+- `foreman board` prints `scope=project` on a blocked task whose block holds
+  the project.
 - The task's API payload and `foreman history --json` carry `block`, the
   record, beside `blocked_kind` and `blocked_reason`.

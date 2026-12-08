@@ -257,6 +257,11 @@ def describe_block(block: dict[str, Any]) -> str:
         parts.append(f"accepts {block['write_scope'].get('path_count') or 0} path(s) outside the role's scope")
     if block.get("range_unchecked"):
         parts.append("its range could not be checked")
+    scope = block.get("scope") or "task"
+    if block.get("scope_set_by"):
+        parts.append(f"scope {scope}, set by {block['scope_set_by']} at {block.get('scope_set_at')}")
+    else:
+        parts.append(f"scope {scope}")
     return " | ".join(parts)
 
 

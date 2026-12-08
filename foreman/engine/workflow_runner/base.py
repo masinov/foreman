@@ -9,9 +9,9 @@ from typing import Any
 from ...definitions.roles import RoleDefinition
 from ...definitions.gate_steps import ROUTE_UNREADABLE_EVENT, engine_block
 from ...definitions.workflows import WorkflowDefinition, WorkflowStep
-from ...domain.blocks import Block
+from ...domain.blocks import ENGINE_SCOPE_SETTER, PROJECT_SCOPED_KINDS, Block
 from ...domain.errors import EngineCommandInterrupt
-from ...domain.models import CompletionEvidence, Project, Run, Task
+from ...domain.models import CompletionEvidence, Project, Run, Task, utc_now_text
 from ...domain.outcomes import (
     ASK,
     ERROR,
@@ -216,10 +216,12 @@ class WorkflowRunnerBase:
         step: str,
         carried_output: str | None,
     ) -> Task:
-        """Park a task at the step that asked a person a question, holding the queue.
+        """Park a task at the step that asked a person a question.
 
-        It waits the way it waits at a human gate (ADR-0039): ``blocked``,
-        at ``step``, with its lease let go. The visit that asked did no work
+        It waits ``blocked``, at ``step``, with its lease let go, and gives
+        its place back: it holds the tasks that depend on it or conflict
+        with it, and, when the question asks for the project's scope, the
+        project's queue (ADR-0053 decision 6). The visit that asked did no work
         the step is charged for: the question is not a visit, so the count
         is given back and the step, run again with the answer, takes it up.
         """
@@ -230,11 +232,16 @@ class WorkflowRunnerBase:
         task.step_visit_counts = counts
         task.status = "blocked"
         task.blocked_reason = QUESTION_BLOCKED_REASON
-        task.block = Block(kind="question", step=step, resume_at=step)
+        question = question_of(run.record) or {}
+        block = Block(kind="question", step=step, resume_at=step)
+        if question.get("scope") == "project":
+            # The agent said the answer concerns every task: nothing new
+            # starts until it is answered (ADR-0053 decision 6).
+            block = block.with_scope("project", by=f"agent:{run.role_id}", at=utc_now_text())
+        task.block = block
         task.workflow_current_step = step
         task.workflow_carried_output = carried_output
         self.tasks.save(task)
-        question = question_of(run.record) or {}
         self.records.emit_event(run, ASKED_EVENT, {"step": step, "role_id": run.role_id, **question})
         self.records.emit_event(
             run,
@@ -1138,6 +1145,11 @@ class WorkflowRunnerBase:
             route=route,
             write_scope=write_scope,
         )
+        if block.kind in PROJECT_SCOPED_KINDS:
+            # Its cause is not the task's own: every task that reaches the
+            # step meets it, so nothing new starts until it ends (ADR-0053
+            # decision 6).
+            block = block.with_scope("project", by=ENGINE_SCOPE_SETTER, at=utc_now_text())
         if start_checked:
             task.clear_step_start()
         else:

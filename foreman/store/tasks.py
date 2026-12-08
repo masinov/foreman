@@ -453,6 +453,24 @@ class TaskStore(StoreBase):
 
         return self._write(_write) > 0
 
+    def set_task_block_scope(self, task_id: str, expected: Block, block: Block) -> bool:
+        """Write a blocked task's block with its scope changed; True when written.
+
+        Only while the task is still blocked with a block of ``expected``'s
+        kind and scope: a block that ended, was replaced or was changed by
+        another person since it was read is left alone.
+        """
+
+        def _write(connection: Any) -> int:
+            return connection.execute(
+                "UPDATE tasks SET block_json = %s "
+                "WHERE id = %s AND status = 'blocked' AND block_json->>'kind' = %s "
+                "AND COALESCE(block_json->>'scope', 'task') = %s",
+                (_block_json(block), task_id, expected.kind, expected.scope),
+            ).rowcount
+
+        return self._write(_write) > 0
+
     def set_task_responsible(self, task_id: str, person_id: str | None) -> bool:
         """Name a task's responsible person, or nobody: its project's owners."""
 

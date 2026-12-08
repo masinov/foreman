@@ -56,6 +56,7 @@ REQUIRED: dict[str, str] = {
     "block_task": MEMBER,
     "settle_requested_block": MEMBER,
     "unblock_task": MEMBER,
+    "set_block_scope": MEMBER,
     "accept_frozen": MEMBER,
     "cancel_task": MEMBER,
     "complete_task": MEMBER,

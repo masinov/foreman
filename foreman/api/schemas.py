@@ -243,6 +243,12 @@ class TaskUnblock(_Body):
     requested_by: str | None = None
 
 
+class TaskBlockScope(_Body):
+    #: ``task`` or ``project``: what the task's block holds (ADR-0053 decision 6).
+    scope: str
+    requested_by: str | None = None
+
+
 class FrozenAcceptance(_Body):
     #: The touched frozen files to accept; every touched file when empty.
     paths: list[str] = []

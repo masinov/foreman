@@ -23,6 +23,7 @@ from .lifecycle import (
     handle_task_done,
     handle_task_reopen,
     handle_task_responsible,
+    handle_task_scope,
     handle_task_unblock,
 )
 from .reads import handle_task_list, handle_task_show
@@ -46,6 +47,7 @@ def register_task(subparsers: argparse._SubParsersAction) -> None:
     _register_show(task_commands)
     _register_block(task_commands)
     _register_unblock(task_commands)
+    _register_scope(task_commands)
     _register_accept_frozen(task_commands)
     _register_answer(task_commands)
     _register_accept(task_commands)
@@ -240,6 +242,28 @@ def _register_unblock(task_commands: argparse._SubParsersAction) -> None:
         help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_unblock, handle_task_unblock, "task unblock")
+
+
+def _register_scope(task_commands: argparse._SubParsersAction) -> None:
+    """`foreman task scope`."""
+
+    task_scope = task_commands.add_parser(
+        "scope",
+        help="Set what a blocked task's block holds: the task, or the project's queue.",
+        description=(
+            "A block of the task's scope (the default) holds the task, the tasks that "
+            "depend on it and those whose expected files overlap it; every other task "
+            "goes on. A block of the project's scope holds the project's queue: nothing "
+            "new starts until it ends. Who changed it, and when, is recorded."
+        ),
+    )
+    task_scope.add_argument("task_id", help="Task id or key (FOR-56).")
+    task_scope.add_argument("scope", choices=("task", "project"), help="The block's scope.")
+    add_db_option(
+        task_scope,
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
+    )
+    set_handler(task_scope, handle_task_scope, "task scope")
 
 
 def _register_accept_frozen(task_commands: argparse._SubParsersAction) -> None:

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ..domain.models import Project, Sprint, Task
+from ..domain.start_waits import StartWait
 from ..mutations import MutationError, Mutations
 from ..store import ForemanStore
 from .errors import OrchestratorError
@@ -26,11 +27,13 @@ PULLED_EVENT = "engine.task_pulled"
 #: (ADR-0051, proposal section 2).
 ALONE_LABEL = "alone"
 
-#: Why a task that could be chosen is not started (ADR-0051, proposal section 2):
-#: every place is taken, it depends on a task not done or is in a chain of
-#: dependencies with a task under way, its plan's expected files meet those of
-#: a task under way, or it or a task under way runs alone.
-SkipReason = Literal["places_taken", "depends_on", "overlaps", "alone"]
+#: Why a task that could be chosen is not started (ADR-0051, proposal section 2;
+#: ADR-0053 decision 6): every place is taken, it depends on a task not done or
+#: is in a chain of dependencies with a task under way or waiting for a person,
+#: its plan's expected files meet those of such a task, it or such a task runs
+#: alone, or a block of the project's scope (or, with one place, a task at a
+#: gate) holds the project's queue.
+SkipReason = Literal["places_taken", "depends_on", "overlaps", "alone", "queue_held"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,8 +42,9 @@ class SkippedTask:
 
     task: Task
     reason: SkipReason
-    #: The ids of the tasks it waits for: the dependencies not done, or the
-    #: tasks under way it conflicts with; empty for ``places_taken``.
+    #: The ids of the tasks it waits for: the dependencies not done, the
+    #: tasks under way or waiting it conflicts with, or the tasks holding the
+    #: queue; empty for ``places_taken``.
     waits_for: tuple[str, ...] = ()
     #: For ``overlaps``: the expected paths the two plans meet on.
     paths: tuple[str, ...] = ()
@@ -65,7 +69,9 @@ class PlaceChoice:
     (they hold their place already), then new ones. ``holding`` are the
     tasks that hold a place without running: at a gate, waiting for their
     step's resources or for a backend, or marked under way with no step.
-    ``skipped`` are the tasks that could start and may not, with why.
+    ``skipped`` are the tasks that could start and may not, with why. A task
+    blocked or waiting for an answer holds no place and is in none of them:
+    it counts in what conflicts (ADR-0053 decision 6).
     """
 
     start: tuple[Task, ...] = ()
@@ -89,10 +95,41 @@ def _dependency_closure(task: Task, known: Mapping[str, Task]) -> set[str]:
     return seen
 
 
+def waiting_tasks(sprint_tasks: Iterable[Task], holding: Iterable[str] = ()) -> list[Task]:
+    """The blocked tasks that hold no place: they still count in what conflicts.
+
+    A task that asked a question, or is blocked for a person (by a failure,
+    a person's Block, a limit), gives its place back and holds the tasks
+    that depend on it or conflict with it (ADR-0053 decision 6, amending
+    ADR-0051 decisions 2 and 3). ``holding`` are the ids of the tasks that
+    keep their place: at a gate.
+    """
+
+    kept = set(holding)
+    return [task for task in sprint_tasks if task.status == "blocked" and task.id not in kept]
+
+
+def queue_holders(sprint_tasks: Iterable[Task]) -> list[Task]:
+    """The blocked tasks whose block has the project's scope: nothing new starts beside them.
+
+    A paused one lets the queue go, as a paused gate does (ADR-0043).
+    """
+
+    return [
+        task
+        for task in sprint_tasks
+        if task.status == "blocked"
+        and task.block is not None
+        and task.block.holds_the_project
+        and task_hold(task) is None
+    ]
+
+
 def choose_tasks(
     candidates: Sequence[Task],
     *,
     under_way: Sequence[Task] = (),
+    waiting: Sequence[Task] = (),
     places: int,
     known: Mapping[str, Task] | None = None,
     expected_files: Mapping[str, Sequence[str]] | None = None,
@@ -102,7 +139,9 @@ def choose_tasks(
     ``candidates`` are in the order they would be started (part-way tasks
     first, then the sprint's in its order): sprint order is only a start
     order. ``under_way`` are the tasks that hold a place now, and ``places``
-    the number of places free. ``known`` maps a task id to the task, for the
+    the number of places free. ``waiting`` are the tasks that hold no place
+    and still count in what conflicts (``waiting_tasks``: a question, a
+    block). ``known`` maps a task id to the task, for the
     dependencies and their chains (the candidates and the tasks under way
     are known already); a dependency it does not hold is taken as not done.
     ``expected_files`` maps a task id to its plan's expected files; a task
@@ -111,12 +150,12 @@ def choose_tasks(
     A candidate is skipped, with the first of these that holds:
 
     - ``depends_on``: it was not started yet and a task it depends on is not
-      done; or it and a task under way depend on one another, directly or
-      through a chain;
-    - ``alone``: it carries the ``alone`` label and a task is under way, or
-      a task under way carries it;
-    - ``overlaps``: its expected files meet a task under way's, on the same
-      path or on a directory and a path below it;
+      done; or it and a task under way or waiting depend on one another,
+      directly or through a chain;
+    - ``alone``: it carries the ``alone`` label and a task is under way or
+      waiting, or such a task carries it;
+    - ``overlaps``: its expected files meet those of a task under way or
+      waiting, on the same path or on a directory and a path below it;
     - ``places_taken``: no place is free.
 
     A task chosen counts as under way for the candidates after it. A task
@@ -125,10 +164,12 @@ def choose_tasks(
     """
 
     tasks: dict[str, Task] = dict(known or {})
-    for task in (*under_way, *candidates):
+    for task in (*under_way, *waiting, *candidates):
         tasks.setdefault(task.id, task)
     files = expected_files or {}
+    # A waiting task conflicts as one under way does; it takes no place.
     running: list[Task] = list(under_way)
+    running += [task for task in waiting if task.id not in {other.id for other in running}]
     free = max(0, places)
     start: list[Task] = []
     skipped: list[SkippedTask] = []
@@ -381,12 +422,18 @@ class TaskSelector:
             and task.id not in held
         ] + waiting_for_resources
         places = max(0, 1 - len(under_way))
+        todo = [task for task in sprint_tasks if task.status == "todo" and task.id not in held]
         if not places:
+            self._explain_waits(project, sprint_tasks, todo, under_way=under_way)
+            return None
+        holders = queue_holders(sprint_tasks)
+        if holders:
+            # A block of the project's scope holds the queue: nothing new
+            # starts until it ends (ADR-0053 decision 6).
+            self._explain_waits(project, sprint_tasks, todo, under_way=under_way, held_by=holders)
             return None
         candidates: list[Task] = []
-        for task in sprint_tasks:
-            if task.status != "todo" or task.id in held:
-                continue
+        for task in todo:
             if waits_for_backend is not None and waits_for_backend(task):
                 # Its next step needs a backend whose usage window is spent:
                 # it starts when the window resets, and tasks whose next step
@@ -407,26 +454,44 @@ class TaskSelector:
                 )
                 continue
             candidates.append(task)
+        skipped: tuple[SkippedTask, ...] = ()
         if candidates:
-            # With one place nothing is under way here, so no expected files
-            # can meet; several places read them with ``planned_files``.
+            # With one place nothing is under way here. A task blocked or
+            # waiting for an answer holds no place and still counts in what
+            # conflicts (ADR-0053 decision 6): its expected files are read,
+            # and the candidates', when there is one.
             known = known_tasks(self.store, sprint_tasks)
+            waiting = waiting_tasks(sprint_tasks)
+            files = (
+                {
+                    task.id: planned
+                    for task in (*waiting, *candidates)
+                    if (planned := planned_files(self.store, task))
+                }
+                if waiting
+                else {}
+            )
             refused: set[str] = set()
             while True:
                 choice = choose_tasks(
                     [task for task in candidates if task.id not in refused],
                     under_way=under_way,
+                    waiting=waiting,
                     places=places,
                     known=known,
+                    expected_files=files,
                 )
+                skipped = choice.skipped
                 if not choice.start:
                     break
                 task = choice.start[0]
                 # Lease the task before returning it. If denied, another
                 # orchestrator holds it — skip to the next candidate.
                 if self.leases.acquire(task, project) is not None:
+                    self._record_waits(project, skipped, holding=[task.id])
                     return task
                 refused.add(task.id)
+        self._record_waits(project, skipped)
         if selection_mode == "autonomous":
             return self.pull_from_backlog(
                 project, sprint, waits_for_backend=waits_for_backend
@@ -447,11 +512,14 @@ class TaskSelector:
         """The tasks to start in the free places of ``places``, leased (ADR-0051).
 
         ``running_ids`` are the tasks running in a place now, and ``at_gate``
-        those stopped at a gate or a question for a person: each holds its
+        those stopped at a gate for a person's decision: each holds its
         place. A task part-way whose step waits for its resources or for a
         spent backend holds its place too, and so does one marked under way
         with no step yet. A paused task gives its place back, and so does
-        one blocked by a failure. A part-way task is started again first,
+        one that asked a question or is blocked: those still count in what
+        conflicts (``waiting_tasks``), and a block of the project's scope
+        lets nothing new start (ADR-0053 decision 6). A part-way task, an
+        answered or unblocked one among them, is started again first,
         while a place is free for it; then the sprint's ``todo`` tasks in
         their order (``requested`` first: "Run next" takes the next free
         place and waits for one), each only when it conflicts with no task
@@ -497,6 +565,7 @@ class TaskSelector:
                 continue
             resumable.append(task)
 
+        todo = [task for task in sprint_tasks if task.status == "todo" and task.id not in held]
         start: list[Task] = []
         for task in in_turn(resumable):
             # A part-way task holds its place already; it is not checked for
@@ -507,15 +576,22 @@ class TaskSelector:
                 continue
             if self.leases.acquire(task, project) is not None:
                 start.append(task)
+        holders = queue_holders(sprint_tasks)
+        if holders:
+            # A block of the project's scope holds the queue: what is under
+            # way goes on, and nothing new starts (ADR-0053 decision 6).
+            self._explain_waits(
+                project, sprint_tasks, todo, under_way=[*running, *holding, *start], held_by=holders
+            )
+            return PlaceChoice(start=tuple(start), holding=tuple(holding))
         free = places - len(running) - len(holding) - len(start)
         if free <= 0:
+            self._explain_waits(project, sprint_tasks, todo, under_way=[*running, *holding, *start])
             return PlaceChoice(start=tuple(start), holding=tuple(holding))
 
         tasks_by_id = {task.id: task for task in sprint_tasks}
         candidates: list[Task] = []
-        for task in sprint_tasks:
-            if task.status != "todo" or task.id in held:
-                continue
+        for task in todo:
             if waits_for_backend is not None and waits_for_backend(task):
                 continue
             cancelled = self.cancelled_dependencies(task, tasks_by_id)
@@ -531,14 +607,22 @@ class TaskSelector:
             candidates.append(task)
         candidates = in_turn(candidates)
         under_way = [*running, *holding, *start]
+        # A task blocked or waiting for an answer holds no place, and still
+        # counts in what conflicts (ADR-0053 decision 6).
+        waiting = waiting_tasks(sprint_tasks, holding=[task.id for task in under_way])
         known = known_tasks(self.store, sprint_tasks)
         files = {
             task.id: planned
-            for task in (*under_way, *candidates)
+            for task in (*under_way, *waiting, *candidates)
             if (planned := planned_files(self.store, task))
         } if candidates else {}
         choice = choose_tasks(
-            candidates, under_way=under_way, places=free, known=known, expected_files=files
+            candidates,
+            under_way=under_way,
+            waiting=waiting,
+            places=free,
+            known=known,
+            expected_files=files,
         )
         started_new = 0
         for task in choice.start:
@@ -546,6 +630,9 @@ class TaskSelector:
                 start.append(task)
                 started_new += 1
         free -= started_new
+        self._record_waits(
+            project, choice.skipped, holding=[task.id for task in (*running, *holding, *start)]
+        )
         if (
             free > 0
             and selection_mode == "autonomous"
@@ -553,12 +640,102 @@ class TaskSelector:
         ):
             pulled = self.pull_from_backlog(project, sprint, waits_for_backend=waits_for_backend)
             if pulled is not None:
-                if choose_tasks([pulled], under_way=[*under_way, *start], places=1, known=known).start:
+                if choose_tasks(
+                    [pulled], under_way=[*under_way, *start], waiting=waiting, places=1, known=known
+                ).start:
                     start.append(pulled)
                 else:
                     # In the sprint now, it starts in its turn.
                     self.leases.release(pulled, project)
         return PlaceChoice(start=tuple(start), holding=tuple(holding), skipped=choice.skipped)
+
+    def explain_waits(self, project: Project, holding: Sequence[Task]) -> None:
+        """Record why each task not started waits while ``holding`` take every place.
+
+        With one place, a task at a gate holds the queue: the pass starts
+        nothing, and says so for each task, naming a conflict first.
+        """
+
+        sprint = self.store.get_active_sprint(project.id)
+        if sprint is None:
+            return
+        sprint_tasks = self.store.list_tasks(sprint_id=sprint.id)
+        todo = [task for task in sprint_tasks if task.status == "todo" and task_hold(task) is None]
+        self._explain_waits(project, sprint_tasks, todo, under_way=holding)
+
+    def _explain_waits(
+        self,
+        project: Project,
+        sprint_tasks: Sequence[Task],
+        todo: Sequence[Task],
+        *,
+        under_way: Sequence[Task],
+        held_by: Sequence[Task] = (),
+    ) -> None:
+        """Record why each of ``todo`` waits when none may start.
+
+        A conflict with a task under way or waiting is named first (the
+        task's own reason); otherwise every place is taken by ``under_way``,
+        or ``held_by`` hold the project's queue.
+        """
+
+        waiting = waiting_tasks(sprint_tasks, holding=[task.id for task in under_way])
+        # Only a waiting task's plan is read here: this runs on every fill
+        # while the places are full, and a running task's plan would cost a
+        # read of all its runs and events each time. A task that overlaps
+        # one under way says the places are taken, which is as true.
+        files = (
+            {
+                task.id: planned
+                for task in (*waiting, *todo)
+                if (planned := planned_files(self.store, task))
+            }
+            if todo and waiting
+            else {}
+        )
+        choice = choose_tasks(
+            todo,
+            under_way=under_way,
+            waiting=waiting,
+            places=0,
+            known=known_tasks(self.store, sprint_tasks),
+            expected_files=files,
+        )
+        holders = tuple(task.id for task in held_by)
+        skipped = [
+            SkippedTask(skip.task, "queue_held", holders)
+            if holders and skip.reason == "places_taken"
+            else skip
+            for skip in choice.skipped
+        ]
+        self._record_waits(project, skipped, holding=[task.id for task in under_way])
+
+    def _record_waits(
+        self,
+        project: Project,
+        skipped: Iterable[SkippedTask],
+        *,
+        holding: Sequence[str] = (),
+    ) -> None:
+        """Record why each task passed over waits (``domain/start_waits.py``).
+
+        ``holding`` names the tasks that take the places, for a task that
+        waits for a free one. The record is written only where it changed.
+        """
+
+        waits: dict[str, StartWait] = {}
+        for skip in skipped:
+            waits_for = skip.waits_for
+            if skip.reason == "places_taken" and not waits_for:
+                waits_for = tuple(holding)
+            waits[skip.task.id] = StartWait(
+                task_id=skip.task.id,
+                project_id=project.id,
+                reason=skip.reason,
+                waits_for=tuple(waits_for),
+                paths=tuple(skip.paths),
+            )
+        self.store.record_start_waits(project.id, waits)
 
     def _apply_left_block_requests(self, sprint: Sprint) -> None:
         """Block the tasks whose requested Block outlived the step it waited for.

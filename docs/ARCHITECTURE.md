@@ -553,7 +553,8 @@ commands for the tasks running (`place_commands`, set by the resident
 engine), and fills free places with what `TaskSelector.select_for_places`
 returns, leased. A task at a gate, a task whose step waits for a resource or
 a spent backend, and one marked under way with no step hold their place; a
-paused task and one blocked by a failure do not. A place is a thread running
+paused task, a blocked one and one waiting for an answer do not, and the last
+two still count in what conflicts (ADR-0053 decision 6, FOR-268: below). A place is a thread running
 `run_task` for one task on an orchestrator of its own (`open_place`): its own
 `ForemanStore`, `TaskLeases`, records and writers; the definitions (a
 snapshot taken when the place opens, which a later reload does not reach), the
@@ -1295,6 +1296,38 @@ task key). Only the decision is stored; the state is worked out.
   records when a task stops being blocked or its waiting Block goes, so an
   engine of the version before never leaves a stale one.
 
+### A waiting task holds what conflicts with it; a block's scope (ADR-0053 decision 6, FOR-268)
+
+- `engine/selection.py`: `waiting_tasks` are the sprint's blocked tasks that
+  hold no place (all but a gate's); `choose_tasks(..., waiting=...)` checks a
+  candidate against them as against a task under way (a dependency chain,
+  overlapping expected files, `alone`) without counting them in the places.
+  Both `select_next_task` (one place) and `select_for_places` pass them, with
+  their plans' expected files. `queue_holders` are the blocked, unpaused
+  tasks whose block has the project's scope: while one exists no new task
+  starts (part-way ones go on) and no backlog task is pulled.
+- With one place, `ProjectPass._task_at_a_gate` (a gate only, no longer a
+  question) still holds the queue; an answered or unblocked task is part-way
+  and is resumed before anything new, in both selectors.
+- Why a task passed over waits is recorded by the selector in
+  `task_start_waits` (migration 65; `domain/start_waits.py`,
+  `store/start_waits.py`): reason, the tasks named, the paths, `since`. When
+  nothing may start (every place taken, a gate holding the one place, a
+  project-scoped block), `_explain_waits` still runs `choose_tasks` with no
+  free place, so a dependency, `alone` or an overlap with a waiting task
+  (only waiting tasks' plans are read there: it runs on every fill) is named
+  before a full place. It is written only
+  where it changed: a write rings every resident engine's doorbell.
+  `foreman board`, `--json` and the task payload read it (`start_wait`).
+- A block's scope is a field of its record (`Block.scope`, `scope_set_by`,
+  `scope_set_at` in `tasks.block_json`): a question's record may ask for
+  `project` (`definitions/question.py`, one sentence in the asking
+  instructions); `_block_at_step` gives it to the kinds in
+  `PROJECT_SCOPED_KINDS` (`resource_refused`); a person changes it with
+  `Mutations.set_block_scope` (`foreman task scope`, `POST
+  /api/tasks/{id}/block-scope`), checked against the block's kind and scope
+  as read and recorded as `human.block_scope_changed`.
+
 ### A question to a person (ADR-0041 section 4)
 
 - `definitions/question.py` — the question record (`outcome: "ask"`, question,
@@ -1304,7 +1337,9 @@ task key). Only the decision is stored; the state is worked out.
 - The step's outcome `ask` is handled in the step loop, not routed:
   `WorkflowRunnerBase._wait_for_answer` blocks the task at the step with the
   reason `QUESTION_BLOCKED_REASON` and a block record of kind `question`, gives the
-  visit back and releases the lease; the sprint's queue treats it like a gate.
+  visit back and releases the lease; it gives its place back and holds what
+  conflicts with it, or, with `"scope": "project"` in its record, the
+  project's queue (FOR-268).
 - `mutations/questions.py` records the answer as a run (`_builtin:answer`,
   backend `human`) with who and when, and leaves the task at the step.
   `AgentSteps._prompt_with_answer` sends it as the next message of a resumed

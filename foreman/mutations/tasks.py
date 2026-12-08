@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..definitions.gate_steps import block_of, step_cap
-from ..domain.blocks import Block
+from ..domain.blocks import BLOCK_SCOPES, Block
 from ..domain.rests_on import RestsOnError, parse_entry
 from ..domain.models import (
     TASK_TYPES,
@@ -262,6 +262,42 @@ class TaskMutations(MutationBase):
                 or str(account.reason),
                 block=account.on(fresh.requested_block or Block(kind="person")),
             )
+
+    def set_block_scope(self, task: Task, scope: str) -> Task:
+        """Widen a blocked task's block to the project, or narrow it to the task (ADR-0053 decision 6).
+
+        A block of the project's scope holds the project's queue: nothing new
+        starts until it ends. A block of the task's scope holds the task, the
+        tasks that depend on it and those that conflict with it. Who changed
+        it and when is written on the block's record and in an event.
+        """
+
+        if scope not in BLOCK_SCOPES:
+            raise MutationError(f"Unknown block scope {scope!r}; one of: {', '.join(BLOCK_SCOPES)}.")
+        if task.status != "blocked":
+            raise MutationError(f"Task {task.id} is not blocked; only a block has a scope.")
+        block = block_of(self.store, task) or Block(kind="unrecorded")
+        if block.scope == scope:
+            raise MutationError(f"Task {task.id}'s block already has the {scope}'s scope.")
+        by = self.actor or self.via
+        at = self._now().isoformat().replace("+00:00", "Z")
+        changed = block.with_scope(scope, by=by, at=at)
+        if not self.store.set_task_block_scope(task.id, block, changed):
+            raise MutationError(
+                f"Task {task.id}'s block changed meanwhile (it ended, or its scope was "
+                "changed); read it again."
+            )
+        fresh = self.store.get_task(task.id) or task
+        self._audit(
+            fresh,
+            "human.block_scope_changed",
+            step="block_scope",
+            from_status=task.status,
+            kind=block.kind,
+            from_scope=block.scope,
+            scope=scope,
+        )
+        return fresh
 
     def unblock_task(self, task: Task, *, reset_visits: bool = False) -> Task:
         """Return a blocked task to the queue, starting its workflow over.

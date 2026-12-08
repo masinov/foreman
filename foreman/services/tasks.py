@@ -42,7 +42,7 @@ from .errors import (
 from .findings import findings_of_tasks, findings_reported_on_tasks
 from .task_finish import run_actors, task_finish
 from .task_models import test_counts
-from .views import HoldReader, dependencies_of, needed_by, task_filed_from, task_source
+from .views import HoldReader, dependencies_of, needed_by, start_waits, task_filed_from, task_source
 from .workspace import foreman_starts_backlog_work
 
 
@@ -315,6 +315,10 @@ class TaskService(Service):
             "dependencies": self._dependencies(task),
             # What waits for it, so a user sees what holding it holds (ADR-0043).
             "needed_by": needed_by(self.store, task),
+            # Why the engine did not start it, as it recorded it (ADR-0053 decision 6).
+            "start_wait": (
+                start_waits(self.store, task.project_id).get(task.id) if task.status == "todo" else None
+            ),
             "executor_overrides": task.executor_overrides or {},
             "awaiting_human_gate": self._at_human_gate(task, gates),
             "gate_policy": self._gate_policy(task, gates),
@@ -527,6 +531,18 @@ class TaskService(Service):
             raise InvalidRequestError(str(exc)) from exc
         if note and note.strip():
             self.create_human_message(task.id, text=note)
+        return self.get_task(task.id)
+
+    def set_block_scope(
+        self, task_id: str, *, scope: str, requested_by: str | None = None
+    ) -> dict[str, Any]:
+        """Change what a blocked task's block holds (see ``Mutations.set_block_scope``)."""
+
+        task = self._require_task(task_id)
+        try:
+            self._mutations(requested_by).set_block_scope(task, scope)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
         return self.get_task(task.id)
 
     def accept_frozen(

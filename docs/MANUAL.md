@@ -152,10 +152,41 @@ project's workflow until it finishes, blocks, or hits a human gate. Use
 `foreman run <project-id> --task <task-id>` to drive a single task.
 
 The engine runs one task at a time (ADR-0039). A task stopped at a gate for
-your decision (a merge approval, say) holds the queue: no other task starts
-until you decide, and then that task is merged before the next one starts,
-from the default branch it left. A run that stops there reports
-`waiting_for_decision`. A task blocked by a failure does not hold the queue.
+your decision (a merge approval, say) holds its place, which with one place is
+the queue: no other task starts until you decide, and then that task is merged
+before the next one starts, from the default branch it left. A run that stops
+there reports `waiting_for_decision`.
+
+**A question or a block holds only what conflicts with it** (ADR-0053
+decision 6, from FOR-268). A task whose agent asked a question, or that is
+blocked (by a failure, a limit or a person), gives its place back. It still
+holds the tasks that depend on it, those whose plan's expected files overlap
+its own and, if it or they carry the `alone` label, every task; each of those
+waits, and `foreman board` says why, naming it. Every other task goes on.
+Once you answer or unblock it, it takes the next free place before any task
+that has not started. **This changes what every project does:** before, with
+one place, a question stopped the whole project. To have a question stop the
+project as before, give its block the project's scope (`foreman task scope
+<task> project`, below); an agent may ask for that scope itself.
+
+**A block's scope.** A block holds its task (scope `task`, the default) or
+the project's queue (scope `project`): nothing new starts in the project
+until it ends, while tasks already part-way go on. A question's record may
+ask for the project's scope (`"scope": "project"`, for a question whose
+answer concerns every task); the engine gives it to a block whose cause is
+not the task's own: a resource a workflow step needs that the project can no
+longer have (`resource_refused`). A person widens or narrows it:
+
+```bash
+foreman task scope FOR-110 project    # nothing new starts until FOR-110's block ends
+foreman task scope FOR-110 task       # only what depends on it or conflicts with it waits
+```
+
+or `POST /api/tasks/{id}/block-scope` with `{"scope": "project"}`. Who set
+it and when is on the block's record (`scope_set_by`, `scope_set_at`: the
+person, `agent:<role>` or `foreman`), shown by `foreman task show` on its
+`Block:` line, and a person's change is a `human.block_scope_changed` event.
+A paused task's block holds nothing (ADR-0043).
 
 `foreman serve <project-id>` is the same engine kept resident: instead of
 exiting when the queue empties it waits and picks up work added later, from any
@@ -1674,11 +1705,14 @@ else is a malformed record: the step ends as an `error` outcome ("The step's
 question is not usable: ..."), is asked once to return it again, and is routed
 like any error. The record is kept on the step's run.
 
-**Waiting.** The task waits the way it waits at a human gate: `blocked` at the
-step that asked (kind `question`, see [Dead-letter kinds](#dead-letter-kinds)),
-its lease released, and it holds the queue (ADR-0039): the engine starts no
-other task of the sprint while it waits, unless a user pauses it (ADR-0043). It
-appears in Needs you as "Answer question", and on the task page the question,
+**Waiting.** The task waits `blocked` at the step that asked (kind
+`question`, see [Dead-letter kinds](#dead-letter-kinds)), its lease released,
+and gives its place back (ADR-0053 decision 6): the tasks that depend on it or
+conflict with it wait, and every other task goes on. A question whose answer
+concerns every task (a gate that fails for any branch, say) may add `"scope":
+"project"` to its record: then nothing new starts until it is answered, as
+every question did before FOR-268. Once answered, the task takes the next free
+place before tasks that have not started. It appears in Needs you as "Answer question", and on the task page the question,
 its options, the recommendation (marked, with its reason) and a field for an
 answer in a person's own words are the first thing shown. A notification goes
 out as for a gate.
@@ -2621,7 +2655,7 @@ not name, is refused.
 |---|---|---|
 | `task_selection_mode` | `directed` | `directed` / `autonomous` task pickup |
 | `max_autonomous_tasks` | 5 | cap on autonomously selected tasks |
-| `parallel_tasks` | 1 | how many of the project's tasks may be under way at once (ADR-0051): each holds a place from its start until it is done, cancelled or blocked by a failure; a task at a gate keeps its place; "Run next" waits for a free place. Above 1, a value at or above `max_live_worktrees` is refused. `docs/guide/several-tasks-at-once.md` |
+| `parallel_tasks` | 1 | how many of the project's tasks may be under way at once (ADR-0051): each holds a place from its start until it is done, cancelled, blocked or waiting for an answer; a task at a gate keeps its place; a blocked or asking task still holds what depends on it or conflicts with it, and a block of the project's scope holds the queue (ADR-0053 decision 6); "Run next" waits for a free place. Above 1, a value at or above `max_live_worktrees` is refused. `docs/guide/several-tasks-at-once.md` |
 | `max_parallel_tasks` | 3 | the ceiling on `parallel_tasks` on this server: a project's value above it is cut to it. Host-level |
 | `max_step_visits` | 5 | loop-limit per workflow step |
 | `max_filings_per_task` | 10 | the most findings and tasks one task's agents may file by signal, over all its runs (0 to 1000; 0 lets them file none; see "What agents may file") |
@@ -2740,7 +2774,7 @@ outside the role's scope to accept). A gate and a question are shown as
 themselves, every other kind as `engine`. Unblock does what the kind says;
 nothing reads the reason's words or the task's events to learn it.
 `foreman task show` prints it as a `Block:` line, and the task's API payload
-carries it as `block`. `docs/guide/a-blocks-record.md` lists every kind and
+carries it as `block`, with its `scope` (`task` or `project`) and who set it. `docs/guide/a-blocks-record.md` lists every kind and
 what Unblock does for each; a task blocked before this was given its record
 once, on its first read, by the rules of that time.
 A step that ended for a reason that was not its work (its worker was lost
@@ -2878,7 +2912,7 @@ keep the stream alive when idle.
 
 ## 18. Monitoring & history
 
-- `foreman board [project]` — a terminal task board grouped by status, with the places in force and every task whose step is running (`Places:`, `Running (n):`; ADR-0051).
+- `foreman board [project]` — a terminal task board grouped by status, with the places in force and every task whose step is running (`Places:`, `Running (n):`; ADR-0051). A To do task the engine passed over says why, as the engine recorded it, naming the tasks it waits for and since when (`waits=depends on FOR-1, ...`, `waits=its expected files overlap those of FOR-1 (...)`, `waits=every place is taken (FOR-2)`, `waits=the project's queue is held by FOR-1`); a blocked task whose block holds the project says `scope=project`. `--json` carries it as each task's `start_wait` and `block_scope`, as does the API's task payload.
 - `foreman watch <project|--sprint|--run>` — incremental live tail (shares the
   dashboard's persisted-event cursor model).
 - `foreman history <task-id>` — the run + event history for one task.

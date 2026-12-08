@@ -2,11 +2,14 @@
 
 With one place (``parallel_tasks = 1``, the default) the engine runs one
 task at a time (ADR-0039). A task waiting for a user's decision at a gate
-holds the queue: no other task starts until it is decided, and then it is
-carried on before anything else. So every task starts from the default
-branch as the last one left it, and two tasks' branches never overlap in
-time. With several places the pass is ``places.PlacesPass``'s: a task at a
-gate holds its place, not the queue (ADR-0051, amending ADR-0039 rule 1).
+holds its place, which is the queue: no other task starts until it is
+decided, and then it is carried on before anything else. A task that asked
+a question, or is blocked, gives the place back: the tasks that depend on it
+or conflict with it wait, every other one goes on, and once answered or
+unblocked it is carried on before anything new starts. A block of the
+project's scope holds the queue (ADR-0053 decision 6). With several places
+the pass is ``places.PlacesPass``'s: a task at a gate holds its place, not
+the queue (ADR-0051, amending ADR-0039 rule 1).
 """
 
 from __future__ import annotations
@@ -15,7 +18,6 @@ from collections.abc import Callable
 
 from ..review_findings import ReviewFindings
 from ...definitions.backends import next_step_backend
-from ...definitions.gate_steps import blocked_kind
 from ...definitions.workflows import (
     WorkflowDefinition,
 )
@@ -238,11 +240,13 @@ class ProjectPass(PlacesPass):
             ):
                 stop_reason = "yielded"
                 break
-            waiting = self._task_waiting_for_a_decision(project, workflow)
+            waiting = self._task_at_a_gate(project, workflow)
             if waiting is not None:
-                # One task at a time (ADR-0039): nothing else starts until a
-                # user decides. The decision is a database write, which wakes
-                # a resident engine, and the decided task then comes first.
+                # One task at a time (ADR-0039): a task at a gate holds the
+                # one place, and nothing else starts until a user decides.
+                # The decision is a database write, which wakes a resident
+                # engine, and the decided task then comes first.
+                self.selector.explain_waits(project, [waiting])
                 stop_reason = "waiting_for_decision"
                 detail = f"{waiting.task_key or waiting.id} waits for a decision."
                 break
@@ -270,6 +274,17 @@ class ProjectPass(PlacesPass):
                 # Autonomous mode: next sprint now active — keep looping.
                 continue
             stop_reason = ended[0]
+            if stop_reason == "blocked":
+                # Nothing more can start: say what holds it, a block of the
+                # project's scope or a question waiting for an answer.
+                held = self._queue_held_outcome(project)
+                asked = self._tasks_waiting_for_a_person(project)
+                if held is not None:
+                    stop_reason, detail = held
+                elif asked:
+                    keys = ", ".join(task.task_key or task.id for task in asked)
+                    stop_reason = "waiting_for_decision"
+                    detail = f"{keys} {'waits' if len(asked) == 1 else 'wait'} for a decision."
             if stop_reason == "waiting" and spent_backends:
                 detail = (
                     "The steps left need a backend whose usage window "
@@ -314,24 +329,18 @@ class ProjectPass(PlacesPass):
             return "waiting", ""
         return "idle", ""
 
-    def _task_waiting_for_a_decision(
-        self, project: Project, workflow: WorkflowDefinition
-    ) -> Task | None:
+    def _task_at_a_gate(self, project: Project, workflow: WorkflowDefinition) -> Task | None:
         """The active sprint's task stopped at a gate for a user's decision, if any.
 
-        A task blocked by a failure does not hold the queue: it needs fixing,
-        not a decision, and may wait for days.
+        With one place it holds the queue. A task that asked a question, or
+        is blocked, does not: it gives its place back and still counts in
+        what conflicts (ADR-0053 decision 6). A user's pause releases the
+        queue (ADR-0043): the decision is still recorded, and the task
+        carries on when it is resumed.
         """
 
-        sprint = self.store.get_active_sprint(project.id)
-        if sprint is None:
-            return None
-        for task in self.store.list_tasks(sprint_id=sprint.id, status="blocked"):
-            # A user's pause releases the queue (ADR-0043): the decision is
-            # still recorded, and the task carries on when it is resumed.
-            if blocked_kind(task, self.store) in ("gate", "question") and task_hold(task) is None:
-                return task
-        return None
+        gates = self._tasks_at_gate(project, workflow)
+        return gates[0] if gates else None
 
     def _run_task_isolated(
         self,

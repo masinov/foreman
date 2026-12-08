@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskDenial, TaskResponsible, TaskUnblock, body_as
+from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskBlockScope, TaskDenial, TaskResponsible, TaskUnblock, body_as
 from ...services.task_reads import TaskReads
 from ...services.task_models import FileDiff, RunOutput, TaskDocument, TaskDocumentChange, TaskChanges, TaskChecks, TaskRuns
 from ..context import (
@@ -53,6 +53,18 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 note=body.note,
                 reset_visits=body.reset_visits,
                 requested_by=body.requested_by,
+            )
+        )
+
+    @router.post("/tasks/{task_id}/block-scope")
+    def set_block_scope(
+        task_id: str, body: TaskBlockScope = Depends(body_as(TaskBlockScope))
+    ) -> dict[str, Any]:
+        """Widen a task's block to the project, or narrow it to the task."""
+
+        return with_api(
+            lambda api: api.tasks.set_block_scope(
+                task_id, scope=body.scope, requested_by=body.requested_by
             )
         )
 
