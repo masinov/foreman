@@ -91,7 +91,7 @@ class FinishedWorkCase(unittest.TestCase):
         )
 
     def merged_done(self, task_id: str) -> Task:
-        task = self.task(task_id, status="done", completed_at="2026-12-01T10:07:00+00:00")
+        self.task(task_id, status="done", completed_at="2026-12-01T10:07:00+00:00")
         self.merged(task_id)
         return self.store.get_task(task_id)
 

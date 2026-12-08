@@ -208,7 +208,7 @@ class CapReviewFixTests(_CapCase):
         self.assertEqual(resumed.step_visit_counts["review"], 1)
 
     def test_another_block_at_a_capped_step_is_not_taken_for_the_cap(self) -> None:
-        from foreman.definitions.gate_steps import block_of
+        from foreman.history.blocks import block_of
         from foreman.domain.blocks import Block
 
         def capped_step_block(store, project, task):

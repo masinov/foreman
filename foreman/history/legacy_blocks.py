@@ -2,7 +2,7 @@
 
 A task blocked before migration 64, or by an engine of the version before it
 still running on the migrated database, has no block record. On its first read
-it is given one, once (``definitions/gate_steps.block_of`` writes it), by the
+it is given one, once (``blocks.block_of`` writes it), by the
 rules every reader used until then: the reason's words, the task's step looked
 up in the project's workflow, and the block's events. After that its record is
 read, as every other block's is.

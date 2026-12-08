@@ -3,7 +3,8 @@
 
 from __future__ import annotations
 
-from ...definitions.gate_steps import blocked_kind, engine_block
+from ...definitions.gate_steps import engine_block
+from ...history.blocks import blocked_kind
 from ...domain.errors import FencedWriteError
 from ...domain.models import (
     Project,

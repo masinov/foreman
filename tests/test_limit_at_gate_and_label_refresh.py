@@ -187,7 +187,7 @@ class TestARetryAfterAnAnswerFallsBackToTheWholeTask:
 
 import pytest
 
-from foreman.definitions.gate_steps import blocked_kind
+from foreman.history.blocks import blocked_kind
 from datetime import datetime, timezone
 
 from foreman.services.workspace import WorkspaceReader

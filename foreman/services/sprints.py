@@ -6,9 +6,7 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 from ..definitions.task_workflow import open_task_instances
-from ..definitions.gate_steps import (
-    blocked_kind,
-)
+from ..history.blocks import blocked_kind
 from ..domain.models import (
     same_instant,
     TASK_TYPES,

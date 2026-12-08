@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from foreman.domain.transitions import move_task
-from foreman.definitions.gate_steps import block_of, blocked_kind, blocked_kind_counts
+from foreman.history.blocks import block_of, blocked_kind, blocked_kind_counts
 from foreman.domain.blocks import BLOCK_KINDS, Block, BlockError
 from foreman.domain.models import Event, Run, Task, utc_now_text
 from foreman.engine.orchestrator import ForemanOrchestrator
@@ -550,7 +550,7 @@ def test_what_read_events_to_learn_a_block_is_gone_and_the_old_rules_are_read_on
                 found.append(f"{path.relative_to(REPO)}:{node.lineno} def {node.name}")
     assert found == []
     # Only the reader of a block's record asks the old rules, for a task without one.
-    assert importers == ["foreman/definitions/gate_steps.py"]
+    assert importers == ["foreman/history/blocks.py"]
 
 
 def test_the_blocked_kinds_the_api_names_are_unchanged() -> None:

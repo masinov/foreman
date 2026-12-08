@@ -10,7 +10,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ..definitions.gate_steps import block_of, step_cap
+from ..definitions.gate_steps import step_cap
+from ..history.blocks import block_of
 from ..domain.blocks import BLOCK_SCOPES, Block
 from ..domain.rests_on import RestsOnError, parse_entry
 from ..domain.models import (

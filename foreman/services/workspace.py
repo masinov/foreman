@@ -19,10 +19,10 @@ from typing import Any, Sequence
 from ..definitions.gate_steps import (
     UNKNOWN_WORKFLOW,
     WorkflowGateSteps,
-    blocked_kind,
     resolve_gate_steps,
 )
 from ..definitions.layers import ProjectDefinitions, project_definitions
+from ..history.blocks import blocked_kind
 from ..definitions.task_workflow import open_task_instances
 from ..domain.workflow_instances import WorkflowInstance
 from ..domain.findings import UNDECIDED_STATES

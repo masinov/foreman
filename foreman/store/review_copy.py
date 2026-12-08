@@ -300,7 +300,14 @@ def _copy_rows(source, target, project_id: str | None, schema: str = "public") -
             elif "project_id" in columns:
                 where, params = " WHERE project_id = %s", (project_id,)
         listed = ", ".join(f'"{name}"' for name in columns)
-        insert = f'INSERT INTO "{table}" ({listed}) VALUES ({", ".join("%s" for _ in columns)})'
+        # A column the database numbers itself (a ledger's ``seq``) keeps the
+        # source's numbers: the copy reads in the same order as the source.
+        numbered = [name for name in _identity_columns(target, table) if name in columns]
+        overriding = " OVERRIDING SYSTEM VALUE" if numbered else ""
+        insert = (
+            f'INSERT INTO "{table}" ({listed}){overriding} '
+            f'VALUES ({", ".join("%s" for _ in columns)})'
+        )
         cursor = source.execute(f'SELECT {listed} FROM {_qualified(schema, table)}{where}', params)
         own = _self_references(source, table, schema)
         if own:
@@ -308,12 +315,38 @@ def _copy_rows(source, target, project_id: str | None, schema: str = "public") -
             rows = _parents_first([tuple(row) for row in cursor.fetchall()], columns, own)
             for start in range(0, len(rows), _BATCH):
                 target.executemany(insert, rows[start : start + _BATCH])
-            continue
-        while True:
-            batch = cursor.fetchmany(_BATCH)
-            if not batch:
-                break
-            target.executemany(insert, [tuple(row) for row in batch])
+        else:
+            while True:
+                batch = cursor.fetchmany(_BATCH)
+                if not batch:
+                    break
+                target.executemany(insert, [tuple(row) for row in batch])
+        for name in numbered:
+            _number_after_the_copied(target, table, name)
+
+
+def _identity_columns(connection, table: str) -> list[str]:
+    """The columns of ``table`` the database numbers itself (``GENERATED ... AS IDENTITY``)."""
+
+    return [
+        row[0]
+        for row in connection.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = %s AND is_identity = 'YES' "
+            "ORDER BY ordinal_position",
+            (table,),
+        ).fetchall()
+    ]
+
+
+def _number_after_the_copied(connection, table: str, column: str) -> None:
+    """The next number the copy gives is past every copied one, so a row written to it does not collide."""
+
+    highest = connection.execute(f'SELECT MAX("{column}") FROM "{table}"').fetchone()[0]
+    if highest is not None:
+        connection.execute(
+            "SELECT setval(pg_get_serial_sequence(%s, %s), %s)", (f'"{table}"', column, highest)
+        )
 
 
 def _self_references(source, table: str, schema: str = "public") -> list[str]:
