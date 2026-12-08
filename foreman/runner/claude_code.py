@@ -276,6 +276,9 @@ class ClaudeCodeRunner(AgentRunner):
 
             start_time = self._clock()
             last_cost_usd = 0.0
+            #: The run's shell commands by tool-use id, to tell their results
+            #: from other tools' (``_tool_result_events``).
+            shell_commands: dict[str, bool] = {}
             session_cost = _SessionCost(
                 config.session_cost_baseline_usd if config.session_id else 0.0
             )
@@ -345,6 +348,7 @@ class ClaudeCodeRunner(AgentRunner):
                     emit_result_signals=not saw_assistant_text,
                     decoded=decoded,
                     session_cost=session_cost,
+                    shell_commands=shell_commands,
                 )
                 if any(
                     event.event_type == "agent.message"
@@ -444,9 +448,11 @@ class ClaudeCodeRunner(AgentRunner):
         emit_result_signals: bool = True,
         decoded: Any = None,
         session_cost: _SessionCost | None = None,
+        shell_commands: dict[str, bool] | None = None,
     ) -> tuple[AgentEvent, ...]:
         timestamp_events: list[AgentEvent] = []
         session_cost = session_cost or _SessionCost()
+        shell_commands = {} if shell_commands is None else shell_commands
 
         if line.startswith("FOREMAN_SIGNAL:"):
             _, signal_events = extract_signal_events(line)
@@ -473,7 +479,9 @@ class ClaudeCodeRunner(AgentRunner):
                 if not isinstance(block, dict):
                     continue
                 timestamp_events.extend(
-                    self._parse_assistant_block(block, working_dir=working_dir)
+                    self._parse_assistant_block(
+                        block, working_dir=working_dir, shell_commands=shell_commands
+                    )
                 )
             cost_event = _build_cost_update_event(event, session_cost)
             if cost_event is not None:
@@ -547,7 +555,7 @@ class ClaudeCodeRunner(AgentRunner):
         if event_type == "system":
             return _system_events(event)
         if event_type == "user":
-            return _tool_result_events(event)
+            return _tool_result_events(event, shell_commands)
         if event_type == "rate_limit_event":
             return _rate_limit_events(event)
 
@@ -563,6 +571,7 @@ class ClaudeCodeRunner(AgentRunner):
         block: dict[str, Any],
         *,
         working_dir: Path,
+        shell_commands: dict[str, bool] | None = None,
     ) -> tuple[AgentEvent, ...]:
         block_type = str(block.get("type", ""))
         if block_type == "text":
@@ -589,15 +598,20 @@ class ClaudeCodeRunner(AgentRunner):
             tool_input = {}
 
         if tool_name == "Bash":
-            return (
-                AgentEvent(
-                    "agent.command",
-                    payload={
-                        "command": str(tool_input.get("command", "")),
-                        "cwd": str(tool_input.get("cwd", working_dir)),
-                    },
-                ),
-            )
+            payload: dict[str, Any] = {
+                "command": str(tool_input.get("command", "")),
+                "cwd": str(tool_input.get("cwd", working_dir)),
+            }
+            tool_use_id = _optional_string(block.get("id"))
+            background = bool(tool_input.get("run_in_background"))
+            if tool_use_id:
+                # Its result, later in the stream, carries its exit (FOR-F59).
+                payload["id"] = tool_use_id
+                if shell_commands is not None:
+                    shell_commands[tool_use_id] = background
+            if background:
+                payload["background"] = True
+            return (AgentEvent("agent.command", payload=payload),)
         if tool_name in _FILE_TOOLS:
             return (
                 AgentEvent(
@@ -758,7 +772,25 @@ def _system_events(event: dict[str, Any]) -> tuple[AgentEvent, ...]:
     )
 
 
-def _tool_result_events(event: dict[str, Any]) -> tuple[AgentEvent, ...]:
+#: How Claude Code's Bash tool begins the result of a command that exited
+#: with another status than 0: ``Exit code 1``, then the output.
+_EXIT_CODE_LINE = re.compile(r"\AExit code (-?\d+)\b")
+
+
+def _tool_result_events(
+    event: dict[str, Any], shell_commands: dict[str, bool] | None = None
+) -> tuple[AgentEvent, ...]:
+    """An ``agent.tool_result`` for each tool result, and an ``agent.command_result`` for a command's.
+
+    ``shell_commands`` holds the run's Bash tool uses by id, each with whether
+    it was sent to the background. A foreground command's result is its exit:
+    no error is exit code 0; an error carries ``Exit code N`` when the command
+    ran, and none when it did not (refused, or stopped before it ended). A
+    background command's result says only that it started, so it records no
+    exit.
+    """
+
+    shell_commands = shell_commands or {}
     message = event.get("message", event)
     content = message.get("content", ()) if isinstance(message, dict) else ()
     if not isinstance(content, list):
@@ -781,6 +813,20 @@ def _tool_result_events(event: dict[str, Any]) -> tuple[AgentEvent, ...]:
                 },
             )
         )
+        tool_use_id = _optional_string(block.get("tool_use_id")) or ""
+        if tool_use_id in shell_commands and not shell_commands[tool_use_id]:
+            failed = bool(block.get("is_error"))
+            match = _EXIT_CODE_LINE.match(text) if failed else None
+            events.append(
+                AgentEvent(
+                    "agent.command_result",
+                    payload={
+                        "id": tool_use_id,
+                        "exit_code": int(match.group(1)) if match else (None if failed else 0),
+                        "failed": failed,
+                    },
+                )
+            )
     return tuple(events)
 
 

@@ -83,6 +83,7 @@ HIGH_VOLUME_EVENT_TYPES = frozenset(
         "agent.prompt",
         "agent.tool_use",
         "agent.tool_result",
+        "agent.command_result",
         "agent.cost_update",
         "agent.tick",
     }

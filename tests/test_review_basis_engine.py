@@ -43,7 +43,15 @@ class ReviewBasisThroughTheEngineTests(OrchestratorTestCase):
 
         def review(commands, record):
             def handler(config):
-                events = [AgentEvent("agent.command", payload={"command": c, "cwd": "/w"}) for c in commands]
+                # A command is its text, or (text, exit code, failed): the
+                # runner then records its exit, as both backends do (FOR-F59).
+                events = []
+                for number, command in enumerate(commands):
+                    text, *ended = (command,) if isinstance(command, str) else command
+                    events.append(AgentEvent("agent.command", payload={"command": text, "cwd": "/w", "id": f"c{number}"}))
+                    if ended:
+                        events.append(AgentEvent("agent.command_result", payload={
+                            "id": f"c{number}", "exit_code": ended[0], "failed": ended[1]}))
                 events.append(AgentEvent("agent.message", payload={
                     "text": "```foreman-record\n" + json.dumps(record) + "\n```\nAPPROVE", "phase": "result"}))
                 # One session for every attempt: a retry resumes it.
@@ -127,3 +135,31 @@ class ReviewBasisThroughTheEngineTests(OrchestratorTestCase):
         task, reviews = self.run_flow(([SUITE], not_listed), ([], verdict([SUITE])))
         self.assertEqual([r.outcome for r in reviews][:2], ["error", "approve"])
         self.assertEqual(task.status, "done")
+
+    # FOR-F59: a test said to have passed is checked against its command's exit status.
+
+    def test_a_test_listed_as_passed_whose_command_failed_is_refused(self) -> None:
+        task, reviews = self.run_flow(([(SUITE, 1, True)], verdict([SUITE])), ([(SUITE, 1, True)], verdict([SUITE])))
+        self.assertEqual([r.outcome for r in reviews], ["error", "error"])
+        self.assertIn(f"`{SUITE}` is listed as passed, but it exited with status 1", reviews[1].outcome_detail)
+        self.assertEqual(task.status, "blocked")
+
+    def test_a_failure_then_a_pass_of_the_same_tests_is_taken(self) -> None:
+        task, reviews = self.run_flow(([(SUITE, 1, True), (SUITE, 0, False)], verdict([SUITE])))
+        self.assertEqual([r.outcome for r in reviews], ["approve"])
+        self.assertEqual(task.status, "done")
+        self.assertNotIn("no exit status confirms", reviews[0].outcome_detail or "")
+
+    def test_a_pass_with_no_recorded_exit_is_taken_and_said(self) -> None:
+        task, reviews = self.run_flow(([SUITE], verdict([SUITE])))
+        self.assertEqual([r.outcome for r in reviews], ["approve"])
+        self.assertIn("Test results that no exit status confirms", reviews[0].outcome_detail)
+        self.assertIn("the runner recorded no exit status for it", reviews[0].outcome_detail)
+        self.assertEqual(task.status, "done")
+
+    def test_a_pass_piped_into_another_command_is_taken_and_said(self) -> None:
+        piped = f"{SUITE} 2>&1 | tail -5"
+        task, reviews = self.run_flow(([(piped, 0, False)], verdict([SUITE])))
+        self.assertEqual([r.outcome for r in reviews], ["approve"])
+        self.assertIn("piped into, or followed by, another command", reviews[0].outcome_detail)
+

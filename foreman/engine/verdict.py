@@ -9,12 +9,13 @@ sends work back; S3 and S4 findings are kept with the review.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 import re
 from typing import Any
 
-from ..domain.step_reads import _segments, _strip_heredocs, _unwrap
+from ..domain.step_reads import _mask_quotes, _segments, _strip_heredocs, _unwrap
 from .testing_commands import runs_tests
 
 #: The kind of record a reviewer role declares.
@@ -33,6 +34,74 @@ PASSED = "passed"
 FAILED = "failed"
 COULD_NOT_RUN = "could_not_run"
 TEST_RESULTS = (PASSED, FAILED, COULD_NOT_RUN)
+
+
+@dataclass(frozen=True, slots=True)
+class RanCommand:
+    """A command a run made, and how it ended where the runner recorded it (FOR-F59).
+
+    ``failed`` is None when the runner recorded no end for it (a background
+    command, a run stopped before the command ended, a backend that does not
+    say); ``exit_code`` is None also when it ended with no status (refused,
+    or stopped). ``id`` ties the command to its result in the event stream.
+    """
+
+    command: str
+    exit_code: int | None = None
+    failed: bool | None = None
+    id: str = ""
+
+
+def _line(ran: "str | RanCommand") -> str:
+    return ran.command if isinstance(ran, RanCommand) else ran
+
+
+def _runs(run: "Sequence[str | RanCommand]") -> list[RanCommand]:
+    return [ran if isinstance(ran, RanCommand) else RanCommand(ran) for ran in run]
+
+
+class CommandLog:
+    """The commands of a run, folded from its ``agent.command`` and ``agent.command_result`` events.
+
+    Both backends record a command when it starts (with an ``id``) and its
+    exit when it ends (``agent.command_result``, with the same ``id``); a
+    command whose result never comes has none.
+    """
+
+    def __init__(self) -> None:
+        self.commands: list[RanCommand] = []
+
+    def take(self, event_type: str, payload: Mapping[str, Any]) -> None:
+        if event_type == "agent.command":
+            self.commands.append(
+                RanCommand(str(payload.get("command") or ""), id=str(payload.get("id") or ""))
+            )
+        elif event_type == "agent.command_result":
+            ran_id = str(payload.get("id") or "")
+            for index in range(len(self.commands) - 1, -1, -1):
+                ran = self.commands[index]
+                if ran_id and ran.id == ran_id:
+                    exit_code = payload.get("exit_code")
+                    failed = payload.get("failed")
+                    self.commands[index] = RanCommand(
+                        ran.command,
+                        exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None,
+                        failed if isinstance(failed, bool) else None,
+                        ran.id,
+                    )
+                    break
+
+    def clear(self) -> None:
+        self.commands = []
+
+
+def ran_commands(events: Iterable[tuple[str, Mapping[str, Any]]]) -> list[RanCommand]:
+    """The commands of a run's events, ``(event_type, payload)`` in order, with their exits."""
+
+    log = CommandLog()
+    for event_type, payload in events:
+        log.take(event_type, payload)
+    return log.commands
 
 
 def blocking_findings(fields: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -202,7 +271,7 @@ def _without_wrappers(words: list[str]) -> list[str]:
     return words
 
 
-def command_was_run(command: str, run: Sequence[str]) -> bool:
+def command_was_run(command: str, run: Sequence[str | RanCommand]) -> bool:
     """Whether a cited command is among the commands the review ran.
 
     Each simple command of the cited line must have run as a whole simple
@@ -215,7 +284,7 @@ def command_was_run(command: str, run: Sequence[str]) -> bool:
     wanted = command_parts(command)
     if not wanted:
         return False
-    done = {part for line in run for part in command_parts(line)}
+    done = {part for line in run for part in command_parts(_line(line))}
     done_bare = {_without_flags(part) for part in done}
     return all(part in done or _without_flags(part) in done_bare for part in wanted)
 
@@ -230,7 +299,13 @@ def _without_flags(words: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def session_commands(store: Any, task_id: str, step: str, session_id: str | None) -> list[str]:
-    """The commands recorded by the earlier runs of one session of one step.
+    """The commands recorded by the earlier runs of one session of one step, as text."""
+
+    return [ran.command for ran in session_runs(store, task_id, step, session_id)]
+
+
+def session_runs(store: Any, task_id: str, step: str, session_id: str | None) -> list[RanCommand]:
+    """The commands recorded by the earlier runs of one session of one step, with their exits.
 
     Only the runs of this review: the same task, step and session, since the
     task's last run of another agent step (a review after the work changed is
@@ -244,19 +319,19 @@ def session_commands(store: Any, task_id: str, step: str, session_id: str | None
     for index, run in enumerate(runs):
         if run.workflow_step != step:
             since = index + 1
-    commands: list[str] = []
+    commands: list[RanCommand] = []
     for run in runs[since:]:
         if run.workflow_step == step and run.session_id == session_id:
             commands.extend(
-                str(event.payload.get("command") or "")
-                for event in store.list_events(run_id=run.id)
-                if event.event_type == "agent.command"
+                ran_commands(
+                    (event.event_type, event.payload) for event in store.list_events(run_id=run.id)
+                )
             )
     return commands
 
 
 def unconfirmed_commands(
-    fields: Mapping[str, Any], commands: Sequence[str]
+    fields: Mapping[str, Any], commands: Sequence[str | RanCommand]
 ) -> list[tuple[int, str]]:
     """The commands the criteria cite under ``ran`` that the review did not run."""
 
@@ -281,7 +356,7 @@ def listed_tests(fields: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     ]
 
 
-def unconfirmed_tests(fields: Mapping[str, Any], commands: Sequence[str]) -> list[str]:
+def unconfirmed_tests(fields: Mapping[str, Any], commands: Sequence[str | RanCommand]) -> list[str]:
     """The test commands a verdict lists under ``tests`` that the review did not run."""
 
     return [
@@ -302,7 +377,7 @@ def result_of_test(entry: Mapping[str, Any]) -> str | None:
     return said if said in TEST_RESULTS else None
 
 
-def ran_as_test(command: str, run: Sequence[str], test_command: str = "") -> bool:
+def ran_as_test(command: str, run: Sequence[str | RanCommand], test_command: str = "") -> bool:
     """Whether a cited command is a test run the review made.
 
     The line was run (:func:`command_was_run`), and one of its simple commands
@@ -315,7 +390,9 @@ def ran_as_test(command: str, run: Sequence[str], test_command: str = "") -> boo
     if not command_was_run(command, run):
         return False
     configured = command_parts(test_command) if test_command.strip() else []
-    done = [part for line in run for part in command_parts(line) if runs_tests(part, configured)]
+    done = [
+        part for line in run for part in command_parts(_line(line)) if runs_tests(part, configured)
+    ]
     return any(
         runs_tests(part, configured)
         and any(part == ran or _without_flags(part) == _without_flags(ran) for ran in done)
@@ -323,15 +400,105 @@ def ran_as_test(command: str, run: Sequence[str], test_command: str = "") -> boo
     )
 
 
+#: A ``|``, ``||`` or ``&`` left in a line once ``&&`` is taken out: the line's
+#: exit status is not that of each command before it.
+_NOT_AND = re.compile(r"\||&")
+
+
+def _exit_speaks_for(line: str, cited: Sequence[tuple[str, ...]]) -> bool:
+    """Whether a run line's exit status is the result of a cited test command.
+
+    It is when the line's last simple command is one of the cited ones and
+    the line has no ``|``, ``||`` or ``&`` (``cd w && pytest x`` and
+    ``cd w; pytest x`` do): ``pytest x | tail`` ends with ``tail``'s status,
+    ``pytest x || true`` with 0, ``pytest x; echo`` with ``echo``'s.
+    """
+
+    inner, _ = _strip_heredocs(_unwrap(line.strip()))
+    masked, _ = _mask_quotes(_REDIRECTION.sub(" ", inner))
+    if _NOT_AND.search(masked.replace("&&", " ")):
+        return False
+    parts = command_parts(line)
+    if not parts:
+        return False
+    last = parts[-1]
+    return any(last == part or _without_flags(last) == _without_flags(part) for part in cited)
+
+
+def exit_of_test(
+    command: str, run: Sequence[str | RanCommand], test_command: str = ""
+) -> tuple[RanCommand | None, str]:
+    """The run of a cited test command whose exit status gives its result, or why none does.
+
+    The last such run counts (a test run again after a flaky failure). With
+    none, the reason is what a person reading the review is told: the
+    command's exit was not recorded, or the line it ran in ends with another
+    command's status.
+    """
+
+    cited = command_parts(command)
+    configured = command_parts(test_command) if test_command.strip() else []
+    tests = [part for part in cited if runs_tests(part, configured)]
+    matching = [ran for ran in _runs(run) if ran_as_test(command, [ran.command], test_command)]
+    if not matching:
+        return None, "it ran over several command lines, whose statuses are not its own"
+    speaking = [ran for ran in matching if _exit_speaks_for(ran.command, tests or cited)]
+    if not speaking:
+        return None, "it ran piped into, or followed by, another command, whose exit status the line ends with"
+    recorded = [ran for ran in speaking if ran.failed is not None]
+    if not recorded:
+        return None, "the runner recorded no exit status for it"
+    return recorded[-1], ""
+
+
+def exit_contradicts(
+    entry: Mapping[str, Any], run: Sequence[str | RanCommand], test_command: str = ""
+) -> str | None:
+    """Why an entry that says ``passed`` is refuted by its command's exit, or None.
+
+    A test command that exited with another status than 0 did not pass,
+    whatever the review says of it (FOR-F59).
+    """
+
+    if result_of_test(entry) != PASSED:
+        return None
+    command = str(entry.get("command") or "").strip()
+    ran, _ = exit_of_test(command, run, test_command)
+    if ran is None or not ran.failed:
+        return None
+    if ran.exit_code is None:
+        return f"`{command}` is listed as passed, but it did not run to its end (it ended with no exit status)"
+    return f"`{command}` is listed as passed, but it exited with status {ran.exit_code}"
+
+
+def unchecked_passes(
+    fields: Mapping[str, Any], run: Sequence[str | RanCommand], test_command: str = ""
+) -> list[str]:
+    """The entries of ``tests`` said to have passed with no exit status to confirm it, each with why."""
+
+    notes = []
+    for entry in listed_tests(fields):
+        if result_of_test(entry) != PASSED:
+            continue
+        command = str(entry.get("command") or "").strip()
+        if not ran_as_test(command, run, test_command):
+            continue
+        ran, why = exit_of_test(command, run, test_command)
+        if ran is None:
+            notes.append(f"`{command}`: {why}")
+    return notes
+
+
 def tests_entry_problem(
-    entry: Mapping[str, Any], run: Sequence[str], test_command: str = ""
+    entry: Mapping[str, Any], run: Sequence[str | RanCommand], test_command: str = ""
 ) -> str | None:
     """Why an entry of ``tests`` does not carry an approval, or None when it does.
 
     It carries one when its command is a test run the review made and its
     result is ``passed``, or ``could_not_run`` with what stopped it in
     ``detail`` (ADR-0052: tests the review sandbox cannot run do not stop an
-    approval, and the person reading the review sees why).
+    approval, and the person reading the review sees why). A ``passed`` whose
+    command's recorded exit status says it failed carries none (FOR-F59).
     """
 
     command = str(entry.get("command") or "").strip()
@@ -344,7 +511,7 @@ def tests_entry_problem(
         return f"`{command}` failed"
     if result == COULD_NOT_RUN and not str(entry.get("detail") or "").strip():
         return f"`{command}` could not run and its `detail` does not say what stopped it"
-    return None
+    return exit_contradicts(entry, run, test_command)
 
 
 def _without_basis(entry: Mapping[str, Any], approve_needs: str) -> bool:
@@ -371,7 +538,7 @@ def check_verdict(
     *,
     task_criteria: int | Sequence[str] = 0,
     approve_needs: str = "checked",
-    commands: Sequence[str] | None = None,
+    commands: Sequence[str | RanCommand] | None = None,
     needs_tests: bool = False,
     test_command: str = "",
 ) -> str | None:
@@ -398,6 +565,11 @@ def check_verdict(
       Here ``commands`` must be known: an approval whose commands are not
       known (None) is refused, not taken on its word. Both backends report
       the commands a run makes, so the engine always knows them;
+    - an approval is refused when an entry of ``tests`` says ``passed`` and
+      its command's recorded exit status says it failed (FOR-F59): the
+      commands, as :class:`RanCommand`, carry the exit the runner recorded;
+      where none is recorded the result is taken as said, and
+      :func:`unchecked_passes` names those entries;
     - any other outcome (escalate) hands the decision on and is not checked.
     """
 
@@ -442,6 +614,21 @@ def check_verdict(
                 f"{VERDICT_PROBLEM_PREFIX}: `tests` lists {cited}, which the review did not "
                 "run. Run the tests that cover the change and list under `tests` only the "
                 "commands you ran, exactly as you ran them, with what each showed."
+            )
+    if outcome == "approve" and commands is not None:
+        refuted = [
+            problem
+            for problem in (
+                exit_contradicts(entry, commands, test_command) for entry in listed_tests(fields)
+            )
+            if problem
+        ]
+        if refuted:
+            return (
+                f"{VERDICT_PROBLEM_PREFIX}: the reviewer returned APPROVE, and the exit status "
+                f"of a test command it lists as passed says otherwise: {'; '.join(refuted)}. "
+                "List each test command with the result it had; if the tests fail because of "
+                "the change, that is an S1 or S2 finding and not an approval."
             )
     if outcome == "approve":
         if blocking:

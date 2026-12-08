@@ -138,7 +138,11 @@ List each test command you ran under `tests` in your verdict, exactly as you
 ran it, with its `result` (`passed`, `failed`, or `could_not_run` when the
 command ran and the tests could not) and, in `detail`, how many passed or
 failed, or what stopped them from running. Foreman looks each one up among
-the commands you ran. An APPROVE needs at least one entry that is a test run
+the commands you ran, and reads how it ended: a test command you list as
+`passed` whose exit status says it failed refuses the approval. Run a test
+command on its own (`cd` before it is fine), not piped into `tail` or `grep`
+or followed by another command, so that its exit status is the tests' own:
+otherwise your result is taken on your word and the review says so. An APPROVE needs at least one entry that is a test run
 and whose result is `passed`, or `could_not_run` with what stopped it in
 `detail`: the project's test command, that command with paths or selectors
 added, or a test runner (pytest, npm test, cargo test and the like). A

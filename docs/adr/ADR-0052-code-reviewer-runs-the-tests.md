@@ -3,7 +3,8 @@
 - Status: accepted
 - Date: 2026-12-07
 - Task: FOR-221; sharpened by FOR-239 (decisions 2 and 3, and "A retry's
-  commands" below)
+  commands" below) and FOR-259 (decision 2, "A result checked against the
+  exit status")
 - Amends: ADR-0023 (decision 2, as already amended by ADR-0041 section 5),
   ADR-0041 section 2 (what an approval needs)
 - Builds on: ADR-0042 (a step's record), ADR-0041 section 5 (the sandbox)
@@ -70,6 +71,26 @@ clone. Neither required it to run anything.
    `approve_needs_tests = true` on a role that cannot run a command or whose
    verdict has no `tests` field with `command`, `result` (a choice with those
    three values) and `detail`.
+
+   **A result checked against the exit status** (FOR-259, finding FOR-F59).
+   The `result` is the reviewer's word, and a reviewer that saw its tests
+   fail could write `passed`. Both backends now record how each command
+   ended: `agent.command` carries an `id`, and `agent.command_result`
+   (`{id, exit_code, failed}`) follows it when the command ends (Claude Code:
+   the Bash tool's result, `Exit code N` on an error, 0 without one; Codex:
+   the finished `commandExecution` item's `exitCode` and `status`). An entry
+   whose `result` is `passed` is refuted when the last run of its command
+   whose exit status is the tests' own ended in failure, and an approval with
+   such an entry is refused, even beside an entry that passed: it says
+   something false of what ran. A line's exit status is the tests' own when
+   the test command is its last simple command and the line has no `|`,
+   `||` or `&` (`cd w && pytest x` and `cd w; pytest x` do): `pytest x | tail`
+   ends with `tail`'s status, `pytest x || true` with 0, `pytest x; echo`
+   with `echo`'s. Where no exit status
+   speaks for an entry (the runner recorded none, as for a command sent to
+   the background or a run from before FOR-259, or the line pipes the tests
+   into another command), the entry is taken as said, and the approval's
+   detail names it: "Test results that no exit status confirms".
 3. **The code reviewer runs on the project's default model**, with 30
    minutes and 15 USD (it was a fixed `claude-sonnet-5-5`, 10 minutes and
    5 USD). It builds and runs what it reviews, so it gets the model, time and

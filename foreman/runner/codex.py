@@ -280,14 +280,21 @@ class CodexRunner(AgentRunner):
             return tuple(events)
 
         if item_type == "commandExecution" and method == "item/started":
+            payload = {
+                "command": _optional_string(item.get("command")) or "",
+                "cwd": _optional_string(item.get("cwd")) or str(working_dir),
+            }
+            if item_id:
+                # Its completion, later in the stream, carries its exit (FOR-F59).
+                payload["id"] = item_id
+            return (AgentEvent("agent.command", payload=payload),)
+
+        if item_type == "commandExecution" and method == "item/completed" and item_id:
+            # The item as it ended stays as a tool use; its exit is recorded
+            # on its own, as Claude Code's is (FOR-F59).
             return (
-                AgentEvent(
-                    "agent.command",
-                    payload={
-                        "command": _optional_string(item.get("command")) or "",
-                        "cwd": _optional_string(item.get("cwd")) or str(working_dir),
-                    },
-                ),
+                _command_result_event(item_id, item),
+                AgentEvent("agent.tool_use", payload={"tool": item_type, "input": item}),
             )
 
         if item_type == "fileChange" and method == "item/completed":
@@ -681,3 +688,27 @@ def _coerce_int(value: Any, *, default: int = 0) -> int:
         except ValueError:
             return default
     return default
+
+
+def _command_result_event(item_id: str, item: dict[str, Any]) -> AgentEvent:
+    """The ``agent.command_result`` of a finished ``commandExecution`` item.
+
+    ``exitCode`` is the command's exit status (None when it has none: it was
+    declined, or did not run to its end); ``status`` is ``completed``,
+    ``failed`` or ``declined``. A command failed when it ended with another
+    status than 0 or was not completed; with neither known, it is not said.
+    """
+
+    raw_code = item.get("exitCode")
+    exit_code = raw_code if isinstance(raw_code, int) and not isinstance(raw_code, bool) else None
+    status = _optional_string(item.get("status"))
+    if exit_code is not None:
+        failed: bool | None = exit_code != 0 or status in ("failed", "declined")
+    elif status in ("failed", "declined"):
+        failed = True
+    else:
+        failed = None
+    return AgentEvent(
+        "agent.command_result",
+        payload={"id": item_id, "exit_code": exit_code, "failed": failed},
+    )
