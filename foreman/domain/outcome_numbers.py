@@ -29,6 +29,8 @@ STEP_READS = "engine.step_reads"
 STEP_FAILED = "workflow.step_failed"
 STEP_MOVES_UP = "workflow.step_moves_up"
 CLOSED_BY_HAND = "human.task_completed"
+#: A task that ended through a workflow without a merge step (ADR-0053 decision 4).
+ENDED_WITHOUT_MERGE = "engine.task_ended_without_merge"
 
 #: What a person does to a started task without a gate asking for it.
 INTERVENTION_EVENTS: tuple[str, ...] = (
@@ -49,6 +51,7 @@ OUTCOME_EVENT_TYPES: tuple[str, ...] = (
     PAUSED,
     RESUMED,
     MERGED,
+    ENDED_WITHOUT_MERGE,
     STEP_READS,
     STEP_FAILED,
     STEP_MOVES_UP,
@@ -85,6 +88,8 @@ class TaskCounts:
     passed_first_time: int
     passed_first_time_conflicts_aside: int
     closed_by_hand: int
+    #: Done through a workflow without a merge step: finished, nothing merged.
+    ended_without_merge: int
     cancelled: int
     not_finished: int
 
@@ -220,6 +225,9 @@ class _TaskStory:
         # that passed by itself (docs/adr/new-a-hand-merge-is-the-tasks-merge.md).
         self.merged_by_hand = merge is not None and is_hand_merge_payload(merge.payload)
         self.closed_by_hand = any(e.event_type == CLOSED_BY_HAND for e in ordered)
+        self.ended_without_merge = task.status == "done" and any(
+            e.event_type == ENDED_WITHOUT_MERGE for e in ordered
+        )
         self.send_backs: list[Event] = [
             e
             for e in ordered
@@ -295,11 +303,17 @@ def outcome_numbers(
             1 for s in merged if s.passed_first_time(conflicts_aside=True)
         ),
         closed_by_hand=sum(1 for s in stories if not s.merged and s.closed_by_hand),
+        ended_without_merge=sum(
+            1 for s in stories if not s.merged and not s.closed_by_hand and s.ended_without_merge
+        ),
         cancelled=sum(1 for s in stories if not s.merged and s.task.status == "cancelled"),
         not_finished=sum(
             1
             for s in stories
-            if not s.merged and not s.closed_by_hand and s.task.status != "cancelled"
+            if not s.merged
+            and not s.closed_by_hand
+            and not s.ended_without_merge
+            and s.task.status != "cancelled"
         ),
     )
 

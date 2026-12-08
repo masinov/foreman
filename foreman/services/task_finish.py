@@ -2,9 +2,10 @@
 
 The task page, the sprint's list and board say how a done task left its
 workflow: merged by Foreman, merged by a person by hand
-(``docs/adr/new-a-hand-merge-is-the-tasks-merge.md``), or closed by a person
-without a merge Foreman knows of. Only what happened since the task was last
-reopened counts.
+(``docs/adr/new-a-hand-merge-is-the-tasks-merge.md``), ended through a
+workflow without a merge step (ADR-0053 decision 4: nothing merged, its
+branch kept), or closed by a person without a merge Foreman knows of. Only
+what happened since the task was last reopened counts.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from ..domain.hand_merge import (
+    ENDED_WITHOUT_MERGE_EVENT,
     MERGE_EVENT,
     MERGE_ROLE,
     PERSON_BACKEND,
@@ -20,6 +22,7 @@ from ..domain.hand_merge import (
     is_hand_merge_payload,
     not_before,
 )
+from ..definitions.workflows import text_has_merge_step
 from ..domain.models import Event, Run, Task
 from ..store import ForemanStore
 
@@ -31,6 +34,7 @@ GATE_ROLE = "_builtin:human_gate"
 MERGED = "merged"
 MERGED_BY_HAND = "merged_by_hand"
 CLOSED_BY_HAND = "closed_by_hand"
+ENDED_WITHOUT_MERGE = "ended_without_merge"
 
 
 def _since(event: Event | None, reopened: Event | None) -> Event | None:
@@ -45,7 +49,10 @@ def task_finish(store: ForemanStore, task: Task) -> dict[str, Any] | None:
     ``how`` is ``merged`` (Foreman's merge step; ``by`` is None),
     ``merged_by_hand`` (``by`` is the person who merged) or
     ``closed_by_hand`` (``by`` is the person who closed it; no merge since
-    it was reopened). ``reason`` is the person's, when one closed it.
+    it was reopened) or ``ended_without_merge`` (its workflow has no merge
+    step: nothing was merged, and ``sha`` is its branch's commit as it
+    ended, kept as what it produced; ``by`` is None). ``reason`` is the
+    person's, when one closed it.
     """
 
     if task.status != "done":
@@ -63,6 +70,15 @@ def task_finish(store: ForemanStore, task: Task) -> dict[str, Any] | None:
             "sha": merged.payload.get("sha"),
             "reason": reason or (merged.payload.get("reason") if by_hand else None),
         }
+    ended = _since(store.latest_task_event(task.id, ENDED_WITHOUT_MERGE_EVENT), reopened)
+    if ended is not None:
+        return {
+            "how": ENDED_WITHOUT_MERGE,
+            "by": None,
+            "at": ended.timestamp,
+            "sha": ended.payload.get("head_sha"),
+            "reason": None,
+        }
     if closed is not None:
         return {
             "how": CLOSED_BY_HAND,
@@ -71,6 +87,19 @@ def task_finish(store: ForemanStore, task: Task) -> dict[str, Any] | None:
             "sha": None,
             "reason": reason,
         }
+    if merged is None and reopened is None:
+        # The events of a task done long ago may have been pruned; its
+        # workflow instance is kept for good, and one without a merge step
+        # still says the task ended without a merge.
+        instance = store.workflow_instance("task", task.id)
+        if instance is not None and not text_has_merge_step(instance.definition_text):
+            return {
+                "how": ENDED_WITHOUT_MERGE,
+                "by": None,
+                "at": instance.ended_at or task.completed_at,
+                "sha": None,
+                "reason": None,
+            }
     return None
 
 

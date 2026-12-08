@@ -7,11 +7,13 @@ from pathlib import Path
 from typing import Callable
 
 from ...domain.blocks import Block
+from ...domain.hand_merge import ENDED_WITHOUT_MERGE_EVENT
 from ...domain.models import CompletionEvidence, Project, Task, utc_now_text
 from ...domain.settings import settings_of
 from ...notifications.policy import resolve_notification_policy
 from ...repo.frozen import forget_frozen
 from ...repo.git import (
+    head_sha,
     is_worktree_clean,
 )
 from ...repo.worktrees import WorktreeError, WorktreeManager
@@ -32,7 +34,19 @@ class MarkDoneStep(BuiltinExecutorBase):
         evidence_builder: Callable[[Task, Project], CompletionEvidence | None] | None = None,
         working_dir: Path | None = None,
         review_kinds: frozenset[str] | None = None,
+        merges: bool | None = None,
     ) -> BuiltinResult:
+        """Mark the task done, once its work is committed and, where its workflow merges, merged.
+
+        ``merges`` says whether the task's workflow has a merge step, as the
+        engine running it read it; without it the guard asks the task's own
+        workflow (:meth:`_workflow_has_merge_step`). A task whose workflow
+        has none ends without a merge (ADR-0053 decision 4): the merge's
+        guard does not apply, its branch is kept as what it produced, and
+        an ``engine.task_ended_without_merge`` event says so, so the task
+        is never read as merged.
+        """
+
         task_dir = _task_worktree(project, task, working_dir)
         if task.branch_name and task_dir is not None and not is_worktree_clean(task_dir):
             return self._block_task(
@@ -48,6 +62,11 @@ class MarkDoneStep(BuiltinExecutorBase):
                     "reason": "dirty_worktree",
                 },
             )
+
+        if merges is None:
+            merges = self._workflow_has_merge_step(project, task, store)
+        if not merges:
+            return self._done(project, task, ended=self._ended_without_merge_event(project, task))
 
         if settings_of(project).completion_guard_enabled:
             # The guard evaluates completion evidence via git diff against the
@@ -102,6 +121,13 @@ class MarkDoneStep(BuiltinExecutorBase):
                                     ),
                                 ),
                             )
+        return self._done(project, task)
+
+    def _done(
+        self, project: Project, task: Task, *, ended: BuiltinEventRecord | None = None
+    ) -> BuiltinResult:
+        """The task done, its worktree removed; ``ended`` records that it ended without a merge."""
+
         task.status = "done"
         task.blocked_reason = None
         task.workflow_current_step = None
@@ -109,11 +135,35 @@ class MarkDoneStep(BuiltinExecutorBase):
         task.completed_at = task.completed_at or utc_now_text()
         if task.frozen:
             forget_frozen(project.repo_path, task)
+        # The worktree goes as any finished task's does; the branch is never
+        # deleted, so a task that ended without a merge keeps what it produced.
         removal_events = self._remove_task_worktree(project, task)
         return BuiltinResult(
             outcome="success",
-            detail="Task marked done.",
-            events=(self._task_completed_event(project, task), *removal_events),
+            detail="Task marked done." if ended is None else "Task marked done without a merge.",
+            events=(
+                *((ended,) if ended is not None else ()),
+                self._task_completed_event(project, task),
+                *removal_events,
+            ),
+        )
+
+    @staticmethod
+    def _ended_without_merge_event(project: Project, task: Task) -> BuiltinEventRecord:
+        """Record that the task ended through a workflow without a merge step: nothing was merged."""
+
+        return BuiltinEventRecord(
+            event_type=ENDED_WITHOUT_MERGE_EVENT,
+            payload={
+                "branch": task.branch_name,
+                # What the task produced: its branch's commit as it ended.
+                "head_sha": (
+                    head_sha(project.repo_path, f"refs/heads/{task.branch_name}")
+                    if task.branch_name and project.repo_path
+                    else None
+                ),
+                "target": project.default_branch,
+            },
         )
 
     @staticmethod

@@ -22,6 +22,7 @@ from .base import Service
 from .errors import InvalidRequestError, NotFoundError
 from .findings import findings_of_tasks
 from .sprints import SprintService
+from .task_finish import task_finish
 from .views import dependencies_of, serialize_backend_waits, task_filed_from
 from .resources import resource_waits
 
@@ -340,6 +341,9 @@ class ReportService(Service):
                 # digest, and whether the project's has changed since (ADR-0053).
                 "workflow": describe_task_workflow(self.store, task).as_dict(),
                 "workflow_current_step": task.workflow_current_step,
+                # How a done task finished: merged, merged by hand, ended
+                # without a merge (its workflow has none) or closed by hand.
+                "finished": task_finish(self.store, task),
                 "executor_overrides": task.executor_overrides,
                 "step_visit_counts": dict(task.step_visit_counts),
                 # What it waits for: a todo task starts only once each is done.

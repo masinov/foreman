@@ -85,9 +85,13 @@ def finishing_requirements(
 
     Tests passing is a fact only when the workflow has a test step to measure
     it; each review is a claim only when a reviewing role is part of the
-    workflow. A workflow without those steps requires neither.
+    workflow. A workflow without those steps requires neither. They are what
+    the merge needs: a workflow without a merge step (ADR-0053 decision 4)
+    ends its tasks without one, and requires none of them.
     """
 
+    if not workflow.has_merge_step:
+        return []
     requirements: list[dict[str, Any]] = []
     test_steps = [step.id for step in workflow.steps if step.role == _RUN_TESTS]
     if test_steps:
@@ -144,4 +148,7 @@ def describe_workflow(
         ],
         "roles": [_describe_role(roles[role_id]) for role_id in used],
         "requirements": finishing_requirements(workflow, roles),
+        # Whether its tasks end through a merge: a workflow without a merge
+        # step ends them without one, their branches kept (ADR-0053 decision 4).
+        "merges": workflow.has_merge_step,
     }

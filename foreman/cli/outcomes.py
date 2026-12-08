@@ -86,7 +86,8 @@ def outcome_lines(numbers: dict[str, Any]) -> list[str]:
     lines = [
         (
             f"Tasks: {tasks['started']} started, {merged} merged, "
-            f"{tasks['closed_by_hand']} closed by hand, {tasks['cancelled']} cancelled, "
+            f"{tasks['closed_by_hand']} closed by hand, "
+            f"{tasks.get('ended_without_merge', 0)} ended without a merge, {tasks['cancelled']} cancelled, "
             f"{tasks['not_finished']} not finished"
         ),
         (

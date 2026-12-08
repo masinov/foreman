@@ -157,6 +157,9 @@ class BuiltinSteps(WorkflowRunnerBase):
                 # The reviews the merge guard asks for: what the running
                 # workflow's steps declare, not what its id suggests.
                 review_kinds=review_kinds(workflow, self.roles) if workflow is not None else None,
+                # Whether the task ends through a merge: a workflow without a
+                # merge step ends its tasks without one (ADR-0053 decision 4).
+                merges=workflow.has_merge_step if workflow is not None else None,
                 # A user's Stop, or an engine command, may cut a test run.
                 interrupt_poll=lambda: self._poll_commands(task.id),
             )

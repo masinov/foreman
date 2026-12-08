@@ -104,6 +104,7 @@ class BuiltinExecutorBase:
         interrupt_poll: Callable[[], None] | None = None,
         merge_commit: str | None = None,
         review_kinds: frozenset[str] | None = None,
+        merges: bool | None = None,
     ) -> BuiltinResult:
         """Dispatch one built-in role by identifier.
 
@@ -125,6 +126,11 @@ class BuiltinExecutorBase:
         (``foreman.definitions.workflows.review_kinds``): the merge guard asks
         for an approval of each. Without them the guard reads the project's
         workflow from the store.
+
+        ``merges`` says whether the running workflow has a merge step
+        (:attr:`WorkflowDefinition.has_merge_step`): the mark-done step of
+        one without ends the task without a merge (ADR-0053 decision 4).
+        Without it the step asks the task's own workflow.
         """
 
         task_dir = Path(working_dir) if working_dir is not None else _task_dir(project, task)
@@ -164,6 +170,7 @@ class BuiltinExecutorBase:
                 evidence_builder=evidence_builder,
                 working_dir=task_dir,
                 review_kinds=review_kinds,
+                merges=merges,
             )
         if role_id == "_builtin:route":
             # A routing step does nothing: the facts choose where the task goes next.
