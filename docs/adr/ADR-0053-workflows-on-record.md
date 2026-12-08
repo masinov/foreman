@@ -216,6 +216,12 @@ checked by reading):
   merged is wrong (ADR-0045). A task that has run is cancelled, never deleted. Correcting
   which commit is recorded as a task's merge stays possible, as its own
   audited act (ADR-0049).
+- **Both refusals read what is kept** (FOR-293, finding FOR-F123). A merge
+  is read from `task_merges` and a started step from the task's workflow
+  instance, both kept for good, not from the `engine.merge` and
+  `workflow.step_started` events or the runs that retention prunes; the
+  events are read only for a task without a key and a task whose steps
+  started before instances were recorded.
 
 ### 6. A block holds what depends on it
 

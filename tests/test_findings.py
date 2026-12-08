@@ -1858,7 +1858,11 @@ class TaskMergesTests(MergeCase):
             prune(project_id="p1", older_than="2999-01-01T00:00:00Z")
         self.assertEqual(self.store.list_events(task_id="t1"), [])
         self.assertEqual(self.merges(), ["2020-01-01T00:00:00Z", "2020-02-01T00:00:00Z"])
-        self.person.delete_task(self.store.get_task("t1"))
+        # A person may not delete a merged task, pruned or not (FOR-F123): the store's delete is
+        # what would remove the rows.
+        with self.assertRaises(MutationError):
+            self.person.delete_task(self.store.get_task("t1"))
+        self.store.delete_task("t1")
         self.assertEqual(len(self.merges()), 2)
         self.store.save_task(Task(id="t2", sprint_id="s2", project_id="p1", title="T2", status="done"))
         self.merge("2020-03-01T00:00:00Z", task_id="t2", n=3)
