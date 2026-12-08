@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..definitions.layers import project_definitions
-from ..definitions.needs import workflow_need_errors
+from ..definitions.workflow_choice import rule_errors, workflow_use_errors
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.actors import person_actor
@@ -241,23 +241,44 @@ class ProjectMutations(MutationBase):
             "tests_run_on",
             "worker_labels",
         } & set(settings or {})
-        if "workflow_id" in fields or route_fields:
+        if "workflow_id" in fields or route_fields or "workflow_rules" in (settings or {}):
             workflow_id = str(fields.get("workflow_id") or project.workflow_id or "")
             try:
                 workflows = project_definitions(self.store, project.id).workflows
             except (RoleLoadError, WorkflowLoadError) as exc:
                 raise MutationError(f"The workflow could not be loaded: {exc}") from exc
-            chosen = workflows.get(workflow_id)
-            if chosen is not None:
-                named = ProjectSettings.from_raw(merged)
-                unnamed = chosen.route_project_errors(
-                    labels=named.labels, path_groups=named.path_groups
-                )
-                unnamed += workflow_need_errors(self.store, project, chosen, named)
+            named = ProjectSettings.from_raw(merged)
+            # The rules name labels the project names and workflows it can use
+            # (ADR-0053 decision 1), checked when the rules change and when
+            # what they read does.
+            if "workflow_rules" in (settings or {}) or route_fields:
+                refused = rule_errors(self.store, project, named, workflows)
+                if refused:
+                    field = (
+                        "workflow_rules"
+                        if "workflow_rules" in (settings or {})
+                        else sorted(route_fields)[0]
+                    )
+                    raise SettingError(
+                        f"Invalid settings: {' '.join(refused)}", field=field, detail=" ".join(refused)
+                    )
+            # The project's workflow, and when what routes read changes, the
+            # workflows its tasks that have not started name (ADR-0053).
+            to_check: dict[str, list[str]] = {workflow_id: ["the project"]}
+            if route_fields:
+                for used_id, tasks in self.store.workflows_named_by_waiting_tasks(project.id).items():
+                    to_check.setdefault(used_id, []).extend(f"task {name}" for name in tasks)
+            for used_id, users in to_check.items():
+                chosen = workflows.get(used_id)
+                if chosen is None:
+                    continue  # the project's is refused above when it is set
+                unnamed = workflow_use_errors(self.store, project, chosen, named)
                 if unnamed:
                     field = "workflow_id" if "workflow_id" in fields else sorted(route_fields)[0]
+                    whose = "" if users == ["the project"] else f" (named by {', '.join(users)})"
                     raise SettingError(
-                        f"Workflow {workflow_id!r} cannot be used by this project: {' '.join(unnamed)}",
+                        f"Workflow {used_id!r} cannot be used by this project{whose}: "
+                        f"{' '.join(unnamed)}",
                         field=field,
                     )
         if "autonomy_level" in fields:

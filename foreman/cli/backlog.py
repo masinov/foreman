@@ -133,6 +133,7 @@ def handle_backlog_add(args: argparse.Namespace) -> int:
                 acceptance_criteria=args.criteria,
                 rests_on=args.rests_on,
                 labels=args.label,
+                workflow=args.workflow,
                 priority=args.priority,
                 created_by=mutations.actor or "human",
                 responsible=responsible_from_args(store, args),
@@ -152,6 +153,7 @@ def handle_backlog_add(args: argparse.Namespace) -> int:
         f"Task: {task.id} | {task.task_key} | {task.title}",
         f"Type: {task.task_type}",
         *label_lines(task),
+        *([f"Workflow: {task.named_workflow} (named by the task)"] if task.named_workflow else []),
         f"State: {state}",
         f"Triage: {filed.triage.value} ({filed.triage.source})",
     )
@@ -326,6 +328,13 @@ def register_backlog(subparsers: argparse._SubParsersAction) -> None:
         metavar="NAME",
         help="A label the project names (its `labels` setting) for the task to carry. "
         "Repeat for several.",
+    )
+    backlog_add.add_argument(
+        "--workflow",
+        metavar="WORKFLOW",
+        help="The workflow the task is to run through: one the project can use. Without it, "
+        "the first of the project's `workflow_rules` that matches the task chooses, else the "
+        "project's workflow, when its first step starts.",
     )
     backlog_add.add_argument(
         "--priority",

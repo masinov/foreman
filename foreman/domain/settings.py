@@ -9,6 +9,7 @@ from typing import Any
 from .childenv import DATABASE_ENV, DATABASE_URL_ENV, refuses_database_variable, without_database_env  # noqa: F401 - re-exported
 from .labels import LabelError, parse_labels, parse_path_groups
 from .models import TASK_TYPES, Project
+from .workflow_rules import WorkflowRule, WorkflowRuleError, parse_workflow_rules
 from .policy import (
     POLICY_DECISIONS,
     POLICY_DEFAULTS,
@@ -238,6 +239,12 @@ class ProjectSettings:
     # the label takes those resources too, at that step. The labels, steps
     # and resources are checked against the project where its workflow is.
     label_needs: dict[str, dict[str, tuple[str, ...]]] = field(default_factory=dict)
+    # Which workflow a task gets by its type and labels (ADR-0053 decision
+    # 1), in order: the first rule that matches chooses, unless the task
+    # names its own; none matches, the project's. The labels and workflows
+    # are checked against the project where its definitions are
+    # (``definitions/workflow_choice.py``).
+    workflow_rules: tuple[WorkflowRule, ...] = ()
     # The policy matrix (see foreman/policy.py). Each decision names a
     # project default; "auto" lets the engine decide on its own and records
     # the decision, "human" routes it to a person. `policy_rules` refines the
@@ -339,6 +346,7 @@ class ProjectSettings:
             labels=_validate_labels(raw.get("labels")),
             path_groups=_validate_path_groups(raw.get("path_groups")),
             label_needs=_validate_label_needs(raw.get("label_needs")),
+            workflow_rules=_validate_workflow_rules(raw.get("workflow_rules")),
             merge_approval=_validate_policy_default(raw, "merge_approval"),
             plan_approval=_validate_policy_default(raw, "plan_approval"),
             triage=_validate_policy_default(raw, "triage"),
@@ -387,6 +395,13 @@ def _validate_labels(value: Any) -> dict[str, str]:
         return parse_labels(value)
     except LabelError as exc:
         raise SettingsError(f"labels: {exc}") from exc
+
+
+def _validate_workflow_rules(value: Any) -> tuple[WorkflowRule, ...]:
+    try:
+        return parse_workflow_rules(value)
+    except WorkflowRuleError as exc:
+        raise SettingsError(str(exc)) from exc
 
 
 def _validate_label_needs(value: Any) -> dict[str, dict[str, tuple[str, ...]]]:

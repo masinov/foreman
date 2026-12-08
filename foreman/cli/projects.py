@@ -320,6 +320,7 @@ def handle_config(args: argparse.Namespace) -> int:
             lines.append(f"- {key}={format_setting_value(project.settings[key])}")
     lines.extend(time_limit_lines)
     lines.extend(_policy_matrix_lines(project))
+    lines.extend(_workflow_rules_lines(project))
     lines.extend(_gate_wait_lines(released, waiting))
     print_lines(*lines)
     return 0
@@ -360,6 +361,21 @@ def _step_time_limit_lines(store: ForemanStore, project: Project) -> list[str]:
             continue  # a built-in step (_builtin:...) runs no agent
         limit = step_time_limit(project, role_timeout_minutes=role.completion.timeout_minutes)
         lines.append(f"- {step.id} ({role.id}): {limit.describe()}")
+    return lines
+
+
+def _workflow_rules_lines(project: Project) -> list[str]:
+    """Which workflow a task gets (ADR-0053 decision 1): its own, the first matching rule's, the project's."""
+
+    try:
+        rules = settings_of(project).workflow_rules
+    except SettingsError:
+        return []  # said with the step time limits above
+    if not rules:
+        return [f"Workflow rules: none (a task without its own workflow gets {project.workflow_id})"]
+    lines = ["Workflow rules (the first that matches a task without its own workflow chooses):"]
+    lines.extend(f"{position}. {rule.describe()}" for position, rule in enumerate(rules, start=1))
+    lines.append(f"Otherwise: {project.workflow_id}")
     return lines
 
 

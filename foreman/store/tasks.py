@@ -226,9 +226,9 @@ class TaskStore(StoreBase):
                     source_system, source_ref, source_url, reporter,
                     created_at, started_at, completed_at,
                     paused_at, paused_by, pause_mode, block_requested, block_requested_json,
-                    responsible_id
+                    responsible_id, named_workflow_id
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     sprint_id = excluded.sprint_id,
                     project_id = excluded.project_id,
@@ -315,6 +315,8 @@ class TaskStore(StoreBase):
                     # As a pause: written with a new row, and changed only
                     # by set_task_responsible.
                     task.responsible_id,
+                    # Likewise: changed only by set_task_named_workflow.
+                    task.named_workflow,
                 ),
             )
             return task_key
@@ -480,6 +482,55 @@ class TaskStore(StoreBase):
             ).rowcount
 
         return self._write(_set) > 0
+
+    def set_task_named_workflow(self, task_id: str, workflow_id: str | None) -> bool:
+        """Name the workflow a task is to run through, or none; False once it has its instance.
+
+        A task's workflow is chosen when its instance is created (ADR-0053
+        decision 1), so its name may change only before. Held under the
+        writers' lock, as the instance's start is: one or the other comes
+        first.
+        """
+
+        def _set(connection: Any) -> bool:
+            started = connection.execute(
+                "SELECT 1 FROM workflow_instances WHERE owner_kind = 'task' AND owner_id = %s",
+                (task_id,),
+            ).fetchone()
+            if started is not None:
+                return False
+            connection.execute(
+                "UPDATE tasks SET named_workflow_id = %s WHERE id = %s", (workflow_id, task_id)
+            )
+            return True
+
+        return self._write_immediate(_set)
+
+    def workflows_named_by_waiting_tasks(self, project_id: str) -> dict[str, list[str]]:
+        """The workflows a project's tasks name that have not started, each with those tasks' keys.
+
+        A task that has its instance has its workflow already; one done or
+        cancelled will not start.
+        """
+
+        rows = self._connection.execute(
+            """
+            SELECT t.named_workflow_id, COALESCE(NULLIF(t.task_key, ''), t.id) AS name
+            FROM tasks t
+            WHERE t.project_id = %s AND t.named_workflow_id IS NOT NULL
+              AND t.status NOT IN ('done', 'cancelled')
+              AND NOT EXISTS (
+                  SELECT 1 FROM workflow_instances w
+                  WHERE w.owner_kind = 'task' AND w.owner_id = t.id
+              )
+            ORDER BY name
+            """,
+            (project_id,),
+        ).fetchall()
+        named: dict[str, list[str]] = {}
+        for row in rows:
+            named.setdefault(row["named_workflow_id"], []).append(row["name"])
+        return named
 
     def release_tasks_of(self, person_id: str, project_id: str | None = None) -> list[str]:
         """Leave a person's unfinished tasks with nobody named; returns their ids.

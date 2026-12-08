@@ -58,21 +58,26 @@ def describe_dependencies(dependencies: list[dict]) -> str:
 
 
 def describe_workflow_line(workflow: dict) -> str:
-    """The workflow a task runs through, its digest, and whether the project's has changed since."""
+    """The workflow a task runs through, what chose it, its digest, and whether its source has changed since."""
 
     name = workflow["workflow_id"] or "none"
     digest = (workflow["digest"] or "")[:12] or "unknown"
+    chosen = workflow.get("chosen") or "nothing chooses one"
     if not workflow["pinned"]:
-        return f"Workflow: {name} (digest {digest}; the project's, pinned when its first step starts)"
+        return (
+            f"Workflow: {name} (digest {digest}; {chosen}; chosen and pinned when its first "
+            "step starts)"
+        )
     since = f"since {workflow['started_at']}"
-    if workflow["project_changed"] is None:
-        return f"Workflow: {name} (digest {digest}, kept {since}; the project's cannot be read)"
-    if not workflow["project_changed"]:
-        return f"Workflow: {name} (digest {digest}, kept {since}; the project's is the same)"
-    now = workflow["project_workflow_id"] or "none"
-    now_digest = (workflow["project_digest"] or "")[:12] or "unknown"
+    source = "the project's" if workflow.get("chosen_by") == "project" else f"workflow {name}"
+    if workflow["changed_since"] is None:
+        return f"Workflow: {name} (digest {digest}, {chosen}, kept {since}; {source} cannot be read now)"
+    if not workflow["changed_since"]:
+        return f"Workflow: {name} (digest {digest}, {chosen}, kept {since}; {source} is the same now)"
+    now = workflow["now_workflow_id"] or "none"
+    now_digest = (workflow["now_digest"] or "")[:12] or "unknown"
     return (
-        f"Workflow: {name} (digest {digest}, kept {since}; the project's has changed "
+        f"Workflow: {name} (digest {digest}, {chosen}, kept {since}; {source} has changed "
         f"since: {now}, digest {now_digest})"
     )
 

@@ -460,6 +460,18 @@ def _register_edit(task_commands: argparse._SubParsersAction) -> None:
         help="Take a label off the task, whether or not the project still names it. Repeat for several.",
     )
     task_edit.add_argument(
+        "--workflow",
+        metavar="WORKFLOW",
+        help="Name the workflow the task is to run through: one the project can use. Only "
+        "before its first step starts: then its workflow is chosen, and it keeps it.",
+    )
+    task_edit.add_argument(
+        "--no-workflow",
+        action="store_true",
+        help="Name no workflow: the project's `workflow_rules`, else its workflow, choose "
+        "when the task's first step starts.",
+    )
+    task_edit.add_argument(
         "--restamp",
         action="append",
         metavar="PATH[#HEADING]",

@@ -19,14 +19,25 @@ PACKAGE = Path(__file__).resolve().parent.parent / "foreman"
 
 #: Where a ``workflow_id`` is read, how many times, and why it is not a task's workflow.
 ALLOWED: dict[str, tuple[int, str]] = {
-    "definitions/task_workflow.py": (4, "the one function: the project's workflow a task's first step pins"),
+    "definitions/task_workflow.py": (
+        3,
+        "the one place: the project's workflow is what a task's first step pins when the "
+        "task names none and no rule matches, and what a task given it is compared with",
+    ),
+    "definitions/workflow_choice.py": (
+        2,
+        "the workflows a project's next tasks may run through, its own among them: what saving or removing a definition checks",
+    ),
     "engine/orchestrator/base.py": (2, "the project's workflow is checked before any of its tasks runs"),
-    "definitions/layers.py": (4, "saving or removing a definition: which projects use a workflow"),
     "mutations/projects.py": (1, "setting the project's workflow"),
     "mutations/resources.py": (1, "whether the project's steps need a resource that is removed"),
     "store/projects.py": (1, "the project's own record"),
     "api/routers/projects.py": (1, "a project created through the API names its workflow"),
-    "cli/projects.py": (5, "a project's registration, its page and its step time limits"),
+    "cli/projects.py": (
+        7,
+        "a project's registration, its page, its step time limits and the workflow its rules "
+        "fall back to",
+    ),
     "services/definitions.py": (2, "the project's workflow, as the API shows it"),
     "services/definition_forms.py": (1, "which people's projects use a workflow being edited"),
     "services/projects.py": (4, "the project's payloads"),
@@ -37,7 +48,7 @@ ALLOWED: dict[str, tuple[int, str]] = {
 }
 
 #: Reads of an instance's own ``workflow_id``: the pinned workflow, not the project's.
-INSTANCE_NAMES = {"instance", "self"}
+INSTANCE_NAMES = {"instance", "self", "choice"}
 
 
 def _reads() -> Counter[str]:

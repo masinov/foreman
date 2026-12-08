@@ -177,7 +177,7 @@ def test_a_run_records_the_version_of_its_role_and_task_show_says_it(tmp_path: P
     assert shown["task"]["workflow"]["workflow_id"] == "development"
     assert shown["task"]["workflow"]["pinned"] is True
     assert shown["task"]["workflow"]["digest"] == workflow_digest(development)
-    assert shown["task"]["workflow"]["project_changed"] is False
+    assert shown["task"]["workflow"]["changed_since"] is False
 
     assert main(["task", "show", "task-runs", "--db", database]) == 0
     assert (
@@ -245,14 +245,14 @@ def test_a_projects_saved_workflow_is_pinned_and_the_record_outlives_the_task(tm
         kept = task_workflow(store, first)
         assert kept.get_step("review").max_visits is None
         shown = describe_task_workflow(store, first)
-        assert shown.pinned and shown.project_changed
-        assert shown.digest == workflow_digest(shipped) != shown.project_digest
+        assert shown.pinned and shown.changed_since
+        assert shown.digest == workflow_digest(shipped) != shown.now_digest
 
         # A task that starts afterwards gets the project's own.
         second = _task(sprint, project, "task-b")
         store.save_task(second)
         assert pin_task_workflow(store, second).get_step("review").max_visits == 2
-        assert describe_task_workflow(store, second).project_changed is False
+        assert describe_task_workflow(store, second).changed_since is False
 
         # Ended with the task, going on when it is reopened.
         people = Mutations(store, via="cli", actor="alice")

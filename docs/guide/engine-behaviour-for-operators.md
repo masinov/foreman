@@ -27,6 +27,36 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   Brought in; Session works for every run. A path in Changed is text: the
   Changes tab cannot be opened at a file.
 
+## A task names its workflow, or the project's rules choose it (FOR-270, 2026-12-08)
+
+- When a task's first step starts its workflow is the one it names (`foreman
+  backlog add --workflow`, `foreman task edit --workflow`, `--no-workflow`,
+  the API's `workflow`), else the first of the project's `workflow_rules`
+  that matches its type and labels, else the project's. The instance records
+  which chose, and for a rule its position and text as they were.
+- A project with no `workflow_rules`, and a task that names none, run as
+  before: through the project's workflow. Nothing changes until a setting or
+  a name does.
+- A name is refused once the task has started (it has its instance), and so
+  is one for a workflow the project does not have or cannot use (a route
+  naming a label it does not name, a step needing a resource it may not
+  use). A rule is checked when saved, and again when a label or path group it
+  reads is changed; a workflow a rule or a waiting task names cannot be
+  removed.
+- Rules are read when the task starts: labels given before count, labels
+  changed afterwards do not. Choosing by changed paths stays in a workflow's
+  conditional routes (ADR-0041).
+- If the chosen workflow cannot be used when the task starts, the task
+  blocks with the reason, as for a workflow that does not load.
+- `label_needs` and the check that refuses removing a resource still read
+  the project's own workflow only: a label's needs naming a step that only a
+  rule's workflow has is refused (a follow-up task).
+- `foreman task show` says what chose the workflow (`named by the task`,
+  `chosen by workflow rule N: {...}`, `the project's`), and before the first
+  step what would choose now; `foreman config` lists the rules in order. The
+  manual's "A task keeps the workflow it started with" (section 8) says the
+  rest, with an example.
+
 ## A task keeps the workflow it started with (FOR-269, 2026-12-08)
 
 - A task's first step pins its workflow: an edit of the project's workflow,

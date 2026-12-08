@@ -26,6 +26,7 @@ from ..domain.models import utc_now_text
 from ..domain.settings import ProjectSettings, SettingsError
 from ..store import ForemanStore
 from .needs import workflow_need_errors
+from .workflow_choice import workflows_in_use
 from .roles import RoleDefinition, RoleLoadError, branch_role_ids, write_scopes_of, ladder_room_of, load_role_text, load_roles
 from .workflows import (
     WorkflowDefinition,
@@ -179,12 +180,36 @@ def _checked(store: ForemanStore, project_id: str | None, own: Texts) -> Project
                 raise DefinitionError(
                     f"Project {project.id!r} would no longer load with this change: {exc}"
                 ) from exc
-            if project.workflow_id not in theirs.workflows:
-                raise DefinitionError(
-                    f"Project {project.id!r} uses workflow {project.workflow_id!r}. "
-                    "Change the project's workflow first."
-                )
+            for workflow_id, users in _workflows_in_use(store, project).items():
+                if workflow_id not in theirs.workflows:
+                    raise DefinitionError(
+                        f"Project {project.id!r} uses workflow {workflow_id!r} "
+                        f"({', '.join(users)}). {_change_first(users)}"
+                    )
     return definitions
+
+
+def _workflows_in_use(store: ForemanStore, project) -> dict[str, list[str]]:
+    """The workflows a project's next tasks may run through, with what names each (ADR-0053)."""
+
+    try:
+        named = ProjectSettings.from_raw(project.settings or {})
+    except SettingsError:
+        named = ProjectSettings()  # the project's own settings are refused where they are saved
+    return workflows_in_use(store, project, named)
+
+
+def _change_first(users: list[str]) -> str:
+    """What to change before a workflow some of a project's work names can go."""
+
+    asks = []
+    if "the project" in users:
+        asks.append("the project's workflow")
+    if any(user.startswith("workflow rule") for user in users):
+        asks.append("its workflow_rules")
+    if any(user.startswith("task ") for user in users):
+        asks.append("the workflow those tasks name (`foreman task edit --workflow` or `--no-workflow`)")
+    return f"Change {' and '.join(asks)} first."
 
 
 def _require_project(store: ForemanStore, project_id: str | None):
@@ -307,7 +332,7 @@ def _check_projects_using(
         ]
     problems: list[str] = []
     for project in candidates:
-        if project.workflow_id != workflow.id:
+        if workflow.id not in _workflows_in_use(store, project):
             continue
         try:
             named = ProjectSettings.from_raw(project.settings or {})
@@ -389,10 +414,13 @@ def remove_definition(
     del own[definition_id]
     definitions = _checked(store, project_id, (own_roles, own_workflows))
     left = definition_id in (definitions.roles if kind == ROLE else definitions.workflows)
-    if project is not None and kind == WORKFLOW and not left and project.workflow_id == definition_id:
-        raise DefinitionError(
-            f"Project {project_id!r} uses workflow {definition_id!r}. Change the project's workflow first."
-        )
+    if project is not None and kind == WORKFLOW and not left:
+        users = _workflows_in_use(store, project).get(definition_id)
+        if users:
+            raise DefinitionError(
+                f"Project {project_id!r} uses workflow {definition_id!r} "
+                f"({', '.join(users)}). {_change_first(users)}"
+            )
     store.add_definition_revision(
         project_id=project_id,
         kind=kind,

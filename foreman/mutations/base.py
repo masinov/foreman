@@ -236,6 +236,35 @@ class MutationBase:
             )
         return labels
 
+    def _check_named_workflow(self, project: Project | None, wanted: object) -> str | None:
+        """The workflow a task is to name, or None for none: one the project can use (ADR-0053).
+
+        It must be among the project's definitions (which load only when
+        sound) and its routes and steps must name only what the project has.
+        """
+
+        if wanted is None or (isinstance(wanted, str) and not wanted.strip()):
+            return None
+        if not isinstance(wanted, str):
+            raise MutationError(f"A workflow is named by its id, got {wanted!r}.")
+        if project is None:
+            raise MutationError("The task's project does not exist.")
+        from ..definitions.layers import project_definitions
+        from ..definitions.roles import RoleLoadError
+        from ..definitions.workflow_choice import named_workflow_error
+        from ..definitions.workflows import WorkflowLoadError
+
+        workflow_id = wanted.strip()
+        try:
+            workflows = project_definitions(self.store, project.id).workflows
+            settings = settings_of(project)
+        except (RoleLoadError, WorkflowLoadError, SettingsError) as exc:
+            raise MutationError(f"The project's workflows could not be read: {exc}") from exc
+        refused = named_workflow_error(self.store, project, workflow_id, workflows, settings)
+        if refused is not None:
+            raise MutationError(refused)
+        return workflow_id
+
     def _attention(self, task: Task, project: Project, *, trigger: str, run_id: str) -> Event:
         """Raise one attention turn for a task that waits for a person."""
 

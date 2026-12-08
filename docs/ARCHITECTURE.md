@@ -309,6 +309,26 @@ Foreman now has:
   A run records `role_digest`, the SHA-256 of its role's text
   (`definitions/roles.py` `role_digest`; `RoleDefinition.text`). The task's
   step and visit counts stay on the task for now ("one mechanism in the end").
+- choosing a task's workflow (ADR-0053 decision 1, FOR-270): a task may name
+  one (`tasks.named_workflow_id`, migration 67; written when the task is
+  filed and changed only by `store.set_task_named_workflow`, which refuses
+  once the task's instance exists, never by the task's general save), and a
+  project's `workflow_rules` setting chooses by type and labels.
+  `domain/workflow_rules.py` holds a rule's shape (parsed by
+  `ProjectSettings`) and `choose_workflow` (the task's name, else the first
+  matching rule, else the project's). `definitions/workflow_choice.py`
+  checks a named workflow against the project's definitions and settings
+  (`workflow_use_errors`: routes and needs), the rules (`rule_errors`), and
+  lists the workflows a project's next tasks may run through
+  (`workflows_in_use`: the project's, each rule's, each one a task that has
+  not started names) for saving and removing definitions
+  (`definitions/layers.py`). `definitions/task_workflow.py` makes the
+  choice when it creates the instance (`choose_task_workflow`), checks the
+  chosen workflow can run, and records `chosen_by` with the rule's position
+  and text (`workflow_instances.rule_position`, `rule_text`); the write
+  refuses a choice made on a name a person changed meanwhile, and the
+  choice is made again. A task with no instance is read through the same
+  choice. `foreman task show` and the task's payload say what chose it.
 
 ### Native runner boundary
 

@@ -978,4 +978,18 @@ CREATE TRIGGER tasks_workflow_instance_ended AFTER UPDATE OF status ON tasks
     FOR EACH ROW EXECUTE FUNCTION tasks_workflow_instance_ended();
 """,
     ),
+    (
+        67,
+        "a task may name its workflow (tasks.named_workflow_id), and a project's workflow_rules "
+        "may choose one by its type and labels; an instance records the rule that chose "
+        "(workflow_instances.rule_position, rule_text) (ADR-0053 decision 1)",
+        """
+-- Written when a task is filed and changed only by set_task_named_workflow,
+-- before the task's instance exists: an engine of the version before never
+-- writes it, and reads the project's workflow as it did.
+ALTER TABLE tasks ADD COLUMN named_workflow_id TEXT;
+ALTER TABLE workflow_instances ADD COLUMN rule_position INTEGER;
+ALTER TABLE workflow_instances ADD COLUMN rule_text TEXT;
+""",
+    ),
 ]

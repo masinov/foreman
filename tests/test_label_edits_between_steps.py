@@ -149,15 +149,20 @@ def test_every_field_a_person_can_edit_is_adopted_between_steps(tmp_path: Path) 
             "priority": 7,
             "depends_on_task_ids": ["task-other"],
             "executor_overrides": {"develop": {"model": "x"}},
+            "workflow": "development_secure",
         }
         assert set(edits) == set(TASK_EDIT_FIELDS), "a new editable field needs a value here"
+        # An edit field and the task's attribute it sets, where they differ.
+        attribute = {"workflow": "named_workflow"}
         for name, value in edits.items():
-            setattr(fresh, name, value)
+            setattr(fresh, attribute.get(name, name), value)
         store.save_task(fresh)
+        # The name a task gives its workflow is written apart from the task's save.
+        store.set_task_named_workflow(fresh.id, fresh.named_workflow)
 
         TaskWrites(store).adopt_operator_changes(stale)
 
         for name, value in edits.items():
-            assert getattr(stale, name) == value, f"{name} was not adopted between steps"
+            assert getattr(stale, attribute.get(name, name)) == value, f"{name} was not adopted between steps"
     finally:
         store.close()

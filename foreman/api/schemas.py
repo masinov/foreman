@@ -99,6 +99,9 @@ class BacklogFile(_Body):
     acceptance_criteria: str | None = None
     rests_on: list[Any] | None = None
     labels: list[str] | None = None
+    #: The workflow the task is to run through (ADR-0053 decision 1): one the
+    #: project can use. Left out, the project's rules or workflow choose.
+    workflow: str | None = None
     priority: int = 0
     #: File it already accepted: the person filing it is the one deciding.
     accept: bool = False
