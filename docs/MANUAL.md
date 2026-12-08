@@ -257,9 +257,16 @@ All entities live in Postgres (`foreman/store/` is the only data-access layer).
   runtime fields
   (`workflow_current_step`, `workflow_carried_output`, `step_visit_counts`,
   `completion_evidence`).
-- **Run** — one invocation: `role_id`, `workflow_step`, `agent_backend`,
-  `status`, `outcome`, `outcome_detail`, `model`, `cost_usd`, `token_count`,
-  `duration_ms`, `retry_count`, `session_id`.
+- **Workflow instance** — the workflow a task runs through, pinned when its
+  first step starts (ADR-0053 decision 1): its owner (`task`, and later
+  `sprint`, and the id), the project, the workflow's id, the definition's text
+  as it was resolved and its digest, how it was chosen (`project` for now),
+  and when it started and ended. Kept for good: nothing deletes one, not even
+  its task's deletion. See [A task keeps the workflow it started with](#a-task-keeps-the-workflow-it-started-with).
+- **Run** — one invocation: `role_id`, `role_digest` (the version of its
+  role's definition it ran with; none for a built-in step), `workflow_step`,
+  `agent_backend`, `status`, `outcome`, `outcome_detail`, `model`, `cost_usd`,
+  `token_count`, `duration_ms`, `retry_count`, `session_id`.
 - **Event** — append-only audit row: `run_id`, `event_type`, `payload` (JSON),
   `timestamp`. See [§19](#19-event-taxonomy).
 - **Gate** — a pending human decision attached to a paused task.
@@ -697,7 +704,7 @@ the dependent task ("Dependency cancelled: …", attention trigger
 `dependency_cancelled`) for a person to re-plan, unblock, or cancel it. A task
 with a running agent step cannot be cancelled while an engine is resident:
 stop it first with `foreman engine stop-task`. `task override`
-step ids are validated against the project's workflow, and its policy flags are
+step ids are validated against the task's workflow, and its policy flags are
 validated against the policy matrix (section 14). `task accept` moves work out
 of `triage`, the status filed work waits in until a person takes it; `task
 cancel` works from `triage` too. Example:
@@ -1308,6 +1315,44 @@ A workflow is a state machine over steps. Shipped workflows:
 Tests run before any review so reviewers judge with real test results in the
 engine evidence, and a failing suite goes straight back to develop. Every
 workflow ends in a `merge_approval` gate governed by policy (section 14).
+
+### A task keeps the workflow it started with
+
+A project names its workflow (`--workflow` when it is registered, the
+project's settings), and a task runs through the one its project had **when
+its first step started** (ADR-0053 decision 1). That step pins the
+definition: the engine records the task's *workflow instance*, with the
+workflow's text as it was resolved (the project's own over the workspace's
+over the shipped one, ADR-0024) and its digest (SHA-256). Every later step of
+the task reads the pinned definition, and so does everything else that reads
+the task's workflow: its gate steps and their policies, a step's
+`max_visits`, its routes, the merge's guard, unblocking, a gate decision,
+`foreman task override`. An edit to the project's workflow, or a switch to
+another one, reaches the tasks that start afterwards; a task half way goes on
+as it started. A task no step has started for has the project's workflow as
+it is now.
+
+- **Roles are not pinned.** A corrected role reaches the next step of every
+  task. A run records which version of its role's definition it ran with:
+  `role_digest`, the SHA-256 of the role's text.
+- **A task under way when this was built** has no instance: it gets one at
+  its next step, from the project's workflow as it is then.
+- **An instance ends with its task** (done or cancelled), goes on again when
+  the task is reopened, and is never deleted.
+- **A pinned workflow is loaded with the project's roles of the moment.** If
+  a role it names was removed since, or no longer has an outcome it routes
+  on, the task blocks with the error at its next step, as for a workflow that
+  does not load; put the role back, or cancel the task.
+- `foreman task show` prints `Workflow: <id> (digest <first 12>, kept since
+  <time>; the project's is the same | has changed since: ...)`, and each
+  run's `role_digest`. `--json` and the task's API (`GET /api/v1/tasks/<id>`)
+  carry `workflow` (`workflow_id`, `digest`, `pinned`, `chosen_by`,
+  `started_at`, `ended_at`, `project_workflow_id`, `project_digest`,
+  `project_changed`, none when the project's cannot be read) and each run's `role_digest`.
+
+The pinned text is written from the definition, not copied from its file:
+the same definition has the same text and digest wherever it is kept, and the
+text loads back to it (comments are not kept).
 
 ### Workflow TOML anatomy
 
