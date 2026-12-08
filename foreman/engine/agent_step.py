@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .verdict import criteria_items, session_commands
+from .verdict import CommandLog, RanCommand, criteria_items, session_runs
 from ..domain.errors import EngineCommandInterrupt, FencedWriteError
 from ..domain.models import Project, Run, Task, TokenUsage
 from ..domain.outcomes import ERROR
@@ -721,10 +721,10 @@ class AgentStepRunner:
         process.raise_if_shutting_down()
         return tally.result(model=model or None, events_streamed=event_recorder is not None)
 
-    def _session_commands(self, task: Task, step: str, session_id: str | None) -> list[str]:
+    def _session_commands(self, task: Task, step: str, session_id: str | None) -> list[RanCommand]:
         if not session_id or self.records is None:
             return []
-        return session_commands(self.records.store, task.id, step, session_id)
+        return session_runs(self.records.store, task.id, step, session_id)
 
     def _native_config(
         self,
@@ -909,7 +909,7 @@ class _NativeRunTally:
         role: RoleDefinition,
         session_id: str | None,
         task_criteria: int | Sequence[str] = 0,
-        earlier_commands: Sequence[str] = (),
+        earlier_commands: Sequence[RanCommand] = (),
         test_command: str = "",
     ) -> None:
         self.role = role
@@ -920,12 +920,13 @@ class _NativeRunTally:
         #: those of the session the verdict comes from. This run's, and, while
         #: the run really continues the session it was started to resume (a
         #: corrective retry continues the same review), those of that
-        #: session's earlier runs. Never unchecked.
-        self.commands: list[str] = []
+        #: session's earlier runs. Never unchecked. Each with its exit status
+        #: where the runner recorded one (FOR-F59).
+        self.commands = CommandLog()
         #: The earlier runs' commands, and the session they belong to. They
         #: stop counting when the backend refuses the resume and a fresh
         #: session starts: a retry that ran nothing cannot cite them (FOR-239).
-        self.earlier_commands: list[str] = list(earlier_commands)
+        self.earlier_commands: list[RanCommand] = list(earlier_commands)
         self.resumed_session_id = session_id
         self.events: list[AgentEventRecord] = []
         self.message_fragments: list[str] = []
@@ -948,8 +949,8 @@ class _NativeRunTally:
     def absorb(self, event_type: str, payload: Mapping[str, Any]) -> None:
         """Fold one persisted stream event into the run's totals and ending."""
 
-        if event_type == "agent.command":
-            self.commands.append(str(payload.get("command") or ""))
+        if event_type in ("agent.command", "agent.command_result"):
+            self.commands.take(event_type, payload)
         elif event_type == "agent.message":
             text = optional_string(payload.get("text"))
             if text and (not self.message_fragments or self.message_fragments[-1] != text):
@@ -974,7 +975,7 @@ class _NativeRunTally:
                 # The next attempt is a fresh session: what ran before it,
                 # in the session it replaces, is not its work.
                 self.earlier_commands = []
-                self.commands = []
+                self.commands.clear()
             if dropped and self.session_id == dropped:
                 self.session_id = None
         elif event_type == "agent.cost_update":
@@ -989,7 +990,7 @@ class _NativeRunTally:
                 self.final_message,
                 transcript="\n\n".join(self.message_fragments),
                 task_criteria=self.task_criteria,
-                commands=[*self.earlier_commands, *self.commands],
+                commands=[*self.earlier_commands, *self.commands.commands],
                 test_command=self.test_command,
             )
             self.outcome, self.detail, self.record = reading.outcome, reading.detail, reading.record

@@ -14,6 +14,7 @@ const CHATTER = new Set([
   "agent.command",
   "agent.tool_use",
   "agent.tool_result",
+  "agent.command_result",
   "agent.file_change",
   "agent.rate_limit",
   "engine.test_output",

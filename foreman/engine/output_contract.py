@@ -19,7 +19,14 @@ from ..definitions.records import RECORD_PROBLEM_PREFIX, read_record, split_reco
 from ..definitions.roles import effective_approve_needs, RoleDefinition
 from .plan import PLAN_KIND, check_plan
 from .results import AgentExecutionResult
-from .verdict import REVIEW_VERDICT, VERDICT_PROBLEM_PREFIX, check_verdict, findings_text
+from .verdict import (
+    REVIEW_VERDICT,
+    VERDICT_PROBLEM_PREFIX,
+    RanCommand,
+    check_verdict,
+    findings_text,
+    unchecked_passes,
+)
 
 
 FINAL_MESSAGE_PHASES = frozenset({"result", "final_answer"})
@@ -154,7 +161,7 @@ def read_completion(
     *,
     transcript: str | None = None,
     task_criteria: int | Sequence[str] = 0,
-    commands: Sequence[str] | None = None,
+    commands: Sequence[str | RanCommand] | None = None,
     test_command: str = "",
 ) -> CompletionReading:
     """Apply the role's completion contract to the agent's final message.
@@ -222,6 +229,15 @@ def read_completion(
         # A review that sends work back carries its S1 and S2 findings in the
         # detail, which is what the developer is handed (carry_output).
         sent_back = findings_text(fields) if outcome in ("deny", "steer") else ""
+        if outcome == APPROVE and commands is not None:
+            # A test result no exit status confirms is the reviewer's word,
+            # and the person reading the review is told so (FOR-F59).
+            unconfirmed = unchecked_passes(fields, commands, test_command)
+            if unconfirmed:
+                sent_back = (
+                    "Test results that no exit status confirms (taken as the review "
+                    "says): " + "; ".join(unconfirmed) + "."
+                )
         return CompletionReading(outcome, f"{detail}\n\n{sent_back}" if sent_back else detail, record)
 
     if marker:

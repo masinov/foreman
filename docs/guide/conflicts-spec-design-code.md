@@ -206,3 +206,11 @@ were then.
   usage window the worker waits for, saying until when and which steps wait,
   with **Try again** (the `retry` engine command). The status line itself is
   unchanged. Decided by the task's description; the design is to draw it.
+- The spec's event list gives `agent.command` as `{command, cwd}` and has no
+  event for how a command ended. Since 2026-12-08 (FOR-259, finding FOR-F59)
+  `agent.command` also carries `id` (the backend's tool-use or item id, and
+  `background` for a Claude Code command sent to the background), and a new
+  `agent.command_result` `{id, exit_code, failed}` records its exit status
+  when it ends (Claude Code: the Bash tool's result; Codex: the finished
+  `commandExecution` item). The review guard reads it (ADR-0052, decision 2).
+  Decided by the finding's report, which asked for the exit code to be read.
