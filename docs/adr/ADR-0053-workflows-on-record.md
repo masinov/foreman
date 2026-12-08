@@ -229,6 +229,12 @@ checked by reading):
   what conflicts. Now neither holds a place, and both still count in what
   conflicts. When the person has answered, the task takes the next free
   place, before tasks that have not started.
+- **What it holds, exactly** (FOR-292, finding FOR-F122). A waiting task
+  holds the tasks that depend on it and the tasks whose plans overlap its
+  own; it does not hold a task it depends on, which goes on. On the `alone`
+  label it holds nothing and is held by nothing: `alone` means nothing else
+  moves while the task runs, and a waiting task does not move. Once it goes
+  on, it is a candidate like any other and the `alone` rule applies to it.
 - **A task at a gate keeps its place,** as ADR-0051 decision 2 says. What a
   person approves there is a commit, and work that lands ahead of it changes
   what would merge. More places (`parallel_tasks`) is how other work goes on

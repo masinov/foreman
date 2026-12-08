@@ -150,10 +150,14 @@ def choose_tasks(
     A candidate is skipped, with the first of these that holds:
 
     - ``depends_on``: it was not started yet and a task it depends on is not
-      done; or it and a task under way or waiting depend on one another,
-      directly or through a chain;
-    - ``alone``: it carries the ``alone`` label and a task is under way or
-      waiting, or such a task carries it;
+      done; or it depends on a task under way or waiting, or a task under
+      way depends on it, directly or through a chain. A waiting task that
+      depends on it does not hold it: what a waiting task waits for goes on;
+    - ``alone``: it carries the ``alone`` label and a task is under way, or
+      such a task carries it. ``alone`` means nothing else moves while the
+      task runs, and a waiting task does not move: it neither holds a task
+      labelled ``alone`` nor, labelled so, holds another. Once it goes on it
+      is a candidate again, and waits for the tasks under way;
     - ``overlaps``: its expected files meet those of a task under way or
       waiting, on the same path or on a directory and a path below it;
     - ``places_taken``: no place is free.
@@ -169,7 +173,9 @@ def choose_tasks(
     files = expected_files or {}
     # A waiting task conflicts as one under way does; it takes no place.
     running: list[Task] = list(under_way)
-    running += [task for task in waiting if task.id not in {other.id for other in running}]
+    placed = {task.id for task in running}
+    waits = {task.id for task in waiting if task.id not in placed}
+    running += [task for task in waiting if task.id in waits]
     free = max(0, places)
     start: list[Task] = []
     skipped: list[SkippedTask] = []
@@ -181,7 +187,7 @@ def choose_tasks(
         return closures[task.id]
 
     for task in candidates:
-        skip = _conflict(task, running, tasks, files, closure)
+        skip = _conflict(task, running, waits, tasks, files, closure)
         if skip is None and len(start) >= free:
             skip = SkippedTask(task, "places_taken")
         if skip is not None:
@@ -195,11 +201,17 @@ def choose_tasks(
 def _conflict(
     task: Task,
     running: Sequence[Task],
+    waits: set[str],
     tasks: Mapping[str, Task],
     files: Mapping[str, Sequence[str]],
     closure: Callable[[Task], set[str]],
 ) -> SkippedTask | None:
-    """Why ``task`` may not start beside ``running``, or None when it may."""
+    """Why ``task`` may not start beside ``running``, or None when it may.
+
+    ``waits`` are the ids of the tasks in ``running`` that hold no place
+    (blocked, or waiting for an answer): they hold what depends on them and
+    what their plans overlap, not what they wait for, and not on ``alone``.
+    """
 
     if task.status != "in_progress":
         unmet = [
@@ -212,13 +224,14 @@ def _conflict(
     chained = tuple(
         other.id
         for other in running
-        if other.id in closure(task) or task.id in closure(other)
+        if other.id in closure(task) or (other.id not in waits and task.id in closure(other))
     )
     if chained:
         return SkippedTask(task, "depends_on", chained)
-    if running and ALONE_LABEL in (task.labels or []):
-        return SkippedTask(task, "alone", tuple(other.id for other in running))
-    alone = tuple(other.id for other in running if ALONE_LABEL in (other.labels or []))
+    moving = [other for other in running if other.id not in waits]
+    if moving and ALONE_LABEL in (task.labels or []):
+        return SkippedTask(task, "alone", tuple(other.id for other in moving))
+    alone = tuple(other.id for other in moving if ALONE_LABEL in (other.labels or []))
     if alone:
         return SkippedTask(task, "alone", alone)
     own = files.get(task.id)

@@ -75,11 +75,22 @@ collision is found at merge.
 ADR-0053 decision 6 (FOR-268), amending ADR-0051 decisions 2 and 3: a task
 that asked a question, or is blocked (by a failure, a limit, a person's
 Block), **holds no place and still counts in what conflicts**. A task that
-depends on it, whose expected files overlap its own, or that meets it on
-the `alone` label does not start; every other task goes on. Before, a
+depends on it, directly or through a chain, or whose expected files overlap
+its own does not start; every other task goes on. Before, a
 question held a place as a gate does (so with one place it stopped the
 project), and a task blocked by a failure counted in nothing, so a task
 overlapping it could start.
+
+- **What it waits for goes on** (FOR-292, finding FOR-F122). A task blocked
+  before it ever ran (a person's Block on a queued task, a cancelled
+  dependency) that depends on a To do task does not hold that task: it
+  starts, as it did before FOR-268.
+- **`alone` is about what moves.** A task labelled `alone` must see nothing
+  else move while it runs, and a waiting task does not move, whether it
+  never ran or stopped on a failure. So a waiting task does not hold a task
+  labelled `alone`, and a waiting task labelled `alone` holds no other task.
+  When it goes on it is a candidate again and waits, as `alone`, for every
+  task under way; a task under way labelled `alone` still holds it.
 
 - **When the person has answered or unblocked it**, it is part-way again and
   takes the next free place before any task that has not started.
