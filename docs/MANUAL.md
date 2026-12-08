@@ -260,8 +260,9 @@ All entities live in Postgres (`foreman/store/` is the only data-access layer).
 - **Workflow instance** — the workflow a task runs through, pinned when its
   first step starts (ADR-0053 decision 1): its owner (`task`, and later
   `sprint`, and the id), the project, the workflow's id, the definition's text
-  as it was resolved and its digest, how it was chosen (`project` for now),
-  and when it started and ended. Kept for good: nothing deletes one, not even
+  as it was resolved and its digest, how it was chosen (`task`, `rule` with
+  the rule's position and text as it was, or `project`), and when it started
+  and ended. Kept for good: nothing deletes one, not even
   its task's deletion. See [A task keeps the workflow it started with](#a-task-keeps-the-workflow-it-started-with).
 - **Run** — one invocation: `role_id`, `role_digest` (the version of its
   role's definition it ran with; none for a built-in step), `workflow_step`,
@@ -380,7 +381,9 @@ foreman task edit <task-id> [--title T] [--type TYPE] [--priority N]
                             [--label NAME ...] [--remove-label NAME ...]
                             [--restamp PATH[#HEADING] ...]
                             [--depends-on ID ...] [--no-dependencies]
-                                      # what it waits for can change only before it starts
+                            [--workflow WORKFLOW | --no-workflow]
+                                      # what it waits for, and the workflow it names,
+                                      # can change only before it starts
 foreman task cancel <task-id>         # also removes the task's worktree
 ```
 
@@ -516,7 +519,7 @@ foreman backlog list <project-id> [--status filed|accepted|declined] \
     [--query TEXT] [--limit N] [--offset N] [--json]
 foreman backlog add <project-id> --title TITLE [--type TYPE] [--criteria C] \
     [--description D] [--rests-on PATH[#HEADING] ...] [--label NAME ...] \
-    [--priority N] [--accept]
+    [--workflow WORKFLOW] [--priority N] [--accept]
 foreman backlog accept <task-id>      # filed → accepted (same as task accept)
 foreman backlog decline <task-id> [--reason TEXT]
 foreman backlog plan <project-id> <task-id>... --sprint SPRINT_ID
@@ -1329,8 +1332,59 @@ the task's workflow: its gate steps and their policies, a step's
 `max_visits`, its routes, the merge's guard, unblocking, a gate decision,
 `foreman task override`. An edit to the project's workflow, or a switch to
 another one, reaches the tasks that start afterwards; a task half way goes on
-as it started. A task no step has started for has the project's workflow as
-it is now.
+as it started. A task no step has started for has the workflow that would be
+chosen for it now (below).
+
+**Which workflow a task gets.** When its first step starts, a task's
+workflow is, in this order:
+
+1. **the one it names**: `foreman backlog add --workflow <id>`, `foreman
+   task edit <task> --workflow <id>` (`--no-workflow` names none again), or
+   the API (`workflow` in `POST /api/v1/projects/<id>/backlog` and `PATCH
+   /api/v1/tasks/<id>`, `null` names none). It must be a workflow the project
+   has (its definitions load only when sound) and can use: its routes name
+   only labels and path groups the project names, its steps need only
+   resources the project may use. A name is refused once the task has its
+   instance (its first step started): its workflow is chosen, and it keeps it;
+2. else **the first of the project's `workflow_rules` that matches it**;
+3. else **the project's workflow**.
+
+The instance records which of the three chose, and for a rule its position
+and its text as they were. A project without rules, and a task without a
+name, run as before: through the project's workflow.
+
+`workflow_rules` is an ordered list. A rule has `types` (task types) or
+`labels` or both, and a `workflow`. It matches a task whose type is one of
+its `types` (when given) and which carries every one of its `labels` (when
+given); the first rule that matches chooses. A rule with neither `types` nor
+`labels` is refused (that is the project's workflow), and so is one whose
+labels the project does not name or whose workflow does not exist or cannot
+be used by the project. They are checked when the rules are saved, and again
+when a setting they read changes (a label taken away, a route's path group).
+A workflow a rule or a task that has not started names cannot be removed
+until the rule or the name is changed. Example: tasks carrying the label
+`security` go through `development_secure` (its security review before the
+merge), every other task through the project's workflow:
+
+```bash
+foreman config foreman --set 'labels={"security": "Touches sign-in, secrets or permissions"}'
+foreman config foreman --set 'workflow_rules=[{"labels": ["security"], "workflow": "development_secure"}]'
+foreman backlog add foreman --title "Rotate the API tokens" --label security
+foreman config foreman
+#   Workflow rules (the first that matches a task without its own workflow chooses):
+#   1. labels=security -> development_secure
+#   Otherwise: development
+```
+
+The rule is read when the task's first step starts: a label given or taken
+away before then counts, one changed afterwards does not (the task keeps its
+workflow). Choosing by the paths a task changes is not a rule: the paths are
+not known when a task starts. It is a workflow's conditional route
+(`when = ["changed:<group>"]`, ADR-0041).
+
+If the workflow chosen cannot be used when the task starts (its definition
+was changed so that it names a label the project no longer has, say), the
+step does not start and the task blocks with the reason.
 
 - **Roles are not pinned.** A corrected role reaches the next step of every
   task. A run records which version of its role's definition it ran with:
@@ -1343,12 +1397,19 @@ it is now.
   a role it names was removed since, or no longer has an outcome it routes
   on, the task blocks with the error at its next step, as for a workflow that
   does not load; put the role back, or cancel the task.
-- `foreman task show` prints `Workflow: <id> (digest <first 12>, kept since
-  <time>; the project's is the same | has changed since: ...)`, and each
-  run's `role_digest`. `--json` and the task's API (`GET /api/v1/tasks/<id>`)
-  carry `workflow` (`workflow_id`, `digest`, `pinned`, `chosen_by`,
-  `started_at`, `ended_at`, `project_workflow_id`, `project_digest`,
-  `project_changed`, none when the project's cannot be read) and each run's `role_digest`.
+- `foreman task show` prints `Workflow: <id> (digest <first 12>, <what
+  chose it>, kept since <time>; the project's | workflow <id> is the same now
+  | has changed since: ...)`: for a task given the project's workflow it
+  compares with the project's workflow now, for one a rule or the task named
+  with that workflow's definition now. What chose it reads `named by the
+  task`, `chosen by workflow rule 2: {"labels": ["security"], "workflow":
+  "development_secure"}` or `the project's`. Before its first step it shows
+  what would choose now. Each run's `role_digest` is shown too. `--json` and
+  the task's API (`GET /api/v1/tasks/<id>`) carry `workflow` (`workflow_id`,
+  `digest`, `pinned`, `named_workflow`, `chosen_by`, `rule_position`,
+  `rule_text`, `chosen`, `started_at`, `ended_at`, `now_workflow_id`,
+  `now_digest`, `changed_since`, none when it cannot be read now) and each
+  run's `role_digest`.
 
 The pinned text is written from the definition, not copied from its file:
 the same definition has the same text and digest wherever it is kept, and the
@@ -2749,6 +2810,7 @@ not name, is refused.
 | `triage` | `human` | `auto` or `human`: whether filed work is runnable on arrival or waits in `triage` (§14) |
 | `notification` | `attention` | `none`, `attention`, or `all`: what the project wants to be told about (§14) |
 | `policy_rules` | `{}` | per-task-type policy overrides, `{"<task_type>": {"<decision>": "<value>"}}` (§14) |
+| `workflow_rules` | `[]` | which workflow a task that names none gets, by its type and labels: an ordered list of `{"types": [...], "labels": [...], "workflow": "<id>"}` (`types` or `labels` or both); the first that matches chooses, none matching gives the project's workflow. Checked when saved: the labels must be the project's, the workflow one it has and can use. `foreman config` shows them in order. See [A task keeps the workflow it started with](#a-task-keeps-the-workflow-it-started-with) (§8). Not host-level |
 | `default_model` | `""` | fallback model when a role pins none |
 | `meta_agent_model` | `""` | `--model` for the manager chat session |
 | `review_diff_max_chars` | 16000 | diff cap in reviewer prompts |
