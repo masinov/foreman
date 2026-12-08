@@ -186,7 +186,7 @@ class BuiltinExecutorBase:
         step_id: str,
         carried_output: str | None,
     ) -> BuiltinResult:
-        task.workflow_current_step = step_id
+        # The task is at the gate already: the runner put it there.
         task.workflow_carried_output = carried_output
         task.status = "blocked"
         task.blocked_reason = "Awaiting human approval"
@@ -240,7 +240,7 @@ class BuiltinExecutorBase:
         # A built-in step refused to go on: the step ends ``blocked``, and the
         # workflow's routes decide from there (no route: the runner's block).
         task.block = Block(kind="no_route", step=task.workflow_current_step)
-        task.workflow_current_step = None
+        # The step stays: the runner moves the task on from it (``move_task``).
         task.workflow_carried_output = None
         return BuiltinResult(
             outcome="blocked",

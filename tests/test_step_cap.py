@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from foreman.domain.transitions import move_task
 from foreman.definitions.workflows import WorkflowLoadError, load_workflow
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentExecutionResult
@@ -191,7 +192,7 @@ class CapReviewFixTests(_CapCase):
     def test_a_cap_that_blocks_a_resumed_task_keeps_its_resume_point(self) -> None:
         store, project, task = self._start(cap=2)
         waiting = store.get_task(task.id)
-        waiting.workflow_current_step = "review"
+        move_task(waiting, "review", made_by="step", outcome="test", again=True)
         waiting.step_visit_counts = {"develop": 2, "test": 2, "review": 2}
         store.save_task(waiting)
         self._run(store, project, [])
@@ -219,7 +220,7 @@ class CapReviewFixTests(_CapCase):
         other = store.get_task(task.id)
         other.status = "blocked"
         other.blocked_reason = "The run's cost limit was reached."
-        other.workflow_current_step = "review"
+        move_task(other, "review", made_by="step", outcome="test", again=True)
         other.step_visit_counts = {"review": 2}
         store.save_task(other)
         fake = SimpleNamespace(workflows=self.workflow_map, roles=self.roles)
@@ -239,7 +240,7 @@ class CapReviewFixTests(_CapCase):
         reset = store.get_task(task.id)
         reset.status = "todo"
         reset.blocked_reason = None
-        reset.workflow_current_step = None
+        move_task(reset, None, made_by="step", outcome="test", again=True)
         reset.step_visit_counts = {}
         store.save_task(reset)
         self._run(store, project, ["deny", "deny", "deny"])

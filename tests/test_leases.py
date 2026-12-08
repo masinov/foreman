@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from foreman.domain.transitions import move_task
 from foreman.domain.leases import (
     compute_lease_expiry,
     generate_lease_token,
@@ -533,7 +534,7 @@ class FencedTaskWriteTests(unittest.TestCase):
 
     def test_the_current_holder_writes(self) -> None:
         lease = self.lease("a")
-        self.task.workflow_current_step = "test"
+        move_task(self.task, "test", made_by="step", outcome="test", again=True)
         self.assertTrue(
             self.store.update_task_engine_state(self.task, fencing_token=lease.fencing_token)
         )
@@ -542,7 +543,7 @@ class FencedTaskWriteTests(unittest.TestCase):
     def test_a_holder_replaced_by_a_newer_lease_is_refused_and_nothing_is_written(self) -> None:
         old = self.lease("a")
         self.lease("b")
-        self.task.workflow_current_step = "test"
+        move_task(self.task, "test", made_by="step", outcome="test", again=True)
         with self.assertRaises(FencedWriteError):
             self.store.update_task_engine_state(self.task, fencing_token=old.fencing_token)
         self.assertIsNone(self.store.get_task("t1").workflow_current_step)
@@ -554,7 +555,7 @@ class FencedTaskWriteTests(unittest.TestCase):
         self.store.expire_resource_leases(
             project_id="p1", resource_type="task", resource_id="t1", force=True
         )
-        self.task.workflow_current_step = "test"
+        move_task(self.task, "test", made_by="step", outcome="test", again=True)
         with self.assertRaises(FencedWriteError):
             self.store.update_task_engine_state(self.task, fencing_token=lease.fencing_token)
         self.assertIsNone(self.store.get_task("t1").workflow_current_step)
@@ -562,7 +563,7 @@ class FencedTaskWriteTests(unittest.TestCase):
     def test_a_write_without_a_lease_is_not_fenced(self) -> None:
         self.lease("a")
         self.lease("b")
-        self.task.workflow_current_step = "test"
+        move_task(self.task, "test", made_by="step", outcome="test", again=True)
         self.assertTrue(self.store.update_task_engine_state(self.task))
 
 

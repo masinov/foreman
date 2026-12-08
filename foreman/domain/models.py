@@ -304,8 +304,17 @@ class Task:
     #: made, and changed only by ``set_task_named_workflow`` before then.
     named_workflow: str | None = None
     depends_on_task_ids: list[str] = field(default_factory=list)
+    #: The step the task is at; changed only by ``domain/transitions.py``
+    #: ``move_task``, which queues the move's transition on ``pending_moves``.
     workflow_current_step: str | None = None
     workflow_carried_output: str | None = None
+    #: Moves made in memory and not yet written: the store writes them with
+    #: the step, in one transaction, and empties the list (ADR-0053 decision 2).
+    pending_moves: list[Any] = field(default_factory=list, compare=False, repr=False)
+    #: Whether this object was read from the store. One that was writes its
+    #: step only with its moves; one made whole in memory (a new task, or a
+    #: record written over whole) writes the step it holds.
+    read_from_store: bool = field(default=False, compare=False, repr=False)
     #: The step a write-scoped role is running and the task branch's head when
     #: it began; set right before the step runs, cleared once its checks have
     #: run and wherever the resume point is cleared (every block and unblock),

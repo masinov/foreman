@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from starlette.testclient import TestClient
 
+from foreman.domain.transitions import move_task
 from foreman.api.app import create_dashboard_app
 from foreman.api.sessions import CSRF_HEADER, SESSION_COOKIE
 from foreman.cli import main
@@ -44,7 +45,7 @@ def _team(store: ForemanStore):
 def _at_the_merge_gate(store: ForemanStore, task):
     task = store.get_task(task.id)
     task.status = "blocked"
-    task.workflow_current_step = "merge_approval"
+    move_task(task, "merge_approval", made_by="step", outcome="test", again=True)
     return store.save_task(task)
 
 

@@ -283,6 +283,33 @@ Foreman now has:
   `foreman/definitions/workflows.py`, handed by the runner to the merge guard
   as `review_kinds`), and a task branch is brought up to date before the steps
   a merge conflict goes back to (`WorkflowDefinition.merge_conflict_steps`).
+- the ledger of moves (ADR-0053 decision 2, FOR-272): every change of the
+  step a task is at is one transition (`domain/transitions.py`,
+  `store/transitions.py`, table `transitions`, migration 68: the instance,
+  the two steps, the outcome, who made it from the closed list `step`,
+  `policy`, `override`, the actor, a reason, the subject commit, the run, the
+  visit, the time, and for a route a condition chose the facts that held and
+  the default route's step). `move_task` is the one function that changes
+  `Task.workflow_current_step`: it queues the move on the task
+  (`Task.pending_moves`), and `TaskStore.update_task_engine_state` and
+  `save_task` write the step only with the queued moves, in the same
+  transaction; a task read from the store that moved nothing leaves the
+  stored step alone. `HoldStore.apply_requested_block` makes a person's
+  Block's move in its own transaction (`tasks.block_requested_by` names
+  them). The engine's moves are made where it follows a route
+  (`workflow_runner/transitions.py` `_follow_transition`, with `policy` for a
+  gate a setting answered), starts or parks a step and blocks
+  (`workflow_runner/base.py`); built-in steps no longer clear the step
+  themselves, the runner moves the task from them. A person's moves are made
+  in `mutations/gates.py` (a gate's answer: `step` with the person) and
+  `mutations/tasks.py` (block, unblock, complete, cancel, reopen:
+  `override`, `MutationBase._move_by_person`). `RouteChoice.record()` in
+  `history/routes.py` gives a move its facts. The table has no reference to
+  tasks, runs or instances and refuses delete and update (trigger
+  `transitions_kept`): pruning and deletion leave it. The task's history
+  payload (`task show --json`) and `GET /api/v1/tasks/<id>` carry
+  `transitions`. `tests/test_transitions.py` guards the one writer by reading
+  the source. Guide: `docs/guide/the-ledger-of-moves.md`.
 - a task's own workflow (ADR-0053 decision 1, FOR-269): a task's first step
   pins its workflow in a *workflow instance* (`domain/workflow_instances.py`,
   `store/workflow_instances.py`, table `workflow_instances`: owner kind and

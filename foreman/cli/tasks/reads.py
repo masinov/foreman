@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from typing import Any
 
 from ...domain.findings import STATE_WORDS
 from ...domain.rests_on import DocumentRef
@@ -102,6 +103,24 @@ def describe_finish(finished: dict | None) -> str | None:
     return None
 
 
+def describe_transitions(transitions: list[dict[str, Any]]) -> list[str]:
+    """The task's moves, one line each, oldest first (ADR-0053 decision 2)."""
+
+    if not transitions:
+        return []
+    lines = ["Moves:"]
+    for move in transitions:
+        by = move["made_by"] + (f" ({move['actor']})" if move.get("actor") else "")
+        line = (
+            f"  {move['at']} {move.get('from_step') or '(no step)'} -> "
+            f"{move.get('to_step') or '(no step)'} on {move['outcome']}, by {by}"
+        )
+        if move.get("made_by") == "override" and move.get("reason"):
+            line += f": {move['reason']}"
+        lines.append(line)
+    return lines
+
+
 def handle_task_show(args: argparse.Namespace) -> int:
     """Handle ``foreman task show``."""
 
@@ -170,6 +189,7 @@ def handle_task_show(args: argparse.Namespace) -> int:
         lines.append(finish_line)
     if task["workflow_current_step"]:
         lines.append(f"Current step: {task['workflow_current_step']}")
+    lines.extend(describe_transitions(history.get("transitions") or []))
     resource_wait = task.get("waits_for_resources")
     if resource_wait:
         lines.append(

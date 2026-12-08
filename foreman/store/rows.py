@@ -177,6 +177,7 @@ def _row_to_task(row: Row) -> Task:
         ),
         depends_on_task_ids=_load_json_list(row["depends_on_task_ids"]),
         workflow_current_step=row["workflow_current_step"],
+        read_from_store=True,
         workflow_carried_output=row["workflow_carried_output"],
         step_start_step=row["step_start_step"] if "step_start_step" in row.keys() else None,
         step_start_head=row["step_start_head"] if "step_start_head" in row.keys() else None,

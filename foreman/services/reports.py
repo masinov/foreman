@@ -367,6 +367,9 @@ class ReportService(Service):
                 for run in self.store.list_runs(task_id=task.id)
             ],
             "events": [event_payload(e) for e in self.store.list_events(task_id=task.id)],
+            # Every move through its workflow, in order, with who made it
+            # (ADR-0053 decision 2). Kept when its runs and events are pruned.
+            "transitions": [move.as_dict() for move in self.store.transitions(task.id)],
         }
 
     def transcript(self, run_id: str) -> dict[str, Any]:

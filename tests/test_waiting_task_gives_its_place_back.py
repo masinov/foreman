@@ -16,6 +16,7 @@ from dataclasses import replace
 
 import httpx
 
+from foreman.domain.transitions import move_task
 from foreman.cli import main
 from foreman.definitions.question import QUESTION_BLOCKED_REASON, read_question
 from foreman.domain.blocks import Block, resuming
@@ -139,7 +140,7 @@ class WaitingTaskTests(OrchestratorTestCase):
     def _block(self, store, task: Task, block: Block, *, step: str, reason: str) -> Task:
         task = store.get_task(task.id)
         task.status = "blocked"
-        task.workflow_current_step = step
+        move_task(task, step, made_by="step", outcome="test", again=True)
         task.blocked_reason = reason
         task.block = block
         store.save_task(task)
@@ -334,7 +335,7 @@ class WaitingTaskTests(OrchestratorTestCase):
         b = self._task(store, sprint, "b", priority=0)
         a = store.get_task(a.id)
         a.status = "in_progress"
-        a.workflow_current_step = "develop"
+        move_task(a, "develop", made_by="step", outcome="test", again=True)
         store.save_task(a)
         orchestrator = self._orchestrator(store, ByTask(self))
         orchestrator.runner._block_at_step(

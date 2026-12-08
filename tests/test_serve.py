@@ -14,6 +14,7 @@ import unittest.mock
 from pathlib import Path
 import tempfile
 
+from foreman.domain.transitions import move_task
 from foreman.engine.lock import (
     EngineBusyError,
     EngineLock,
@@ -804,7 +805,7 @@ class ResidentEngineIsolationTests(unittest.TestCase):
                     )
                     self._poll_commands(task.id)
                 task.status = "done"
-                task.workflow_current_step = None
+                move_task(task, None, made_by="step", outcome="test", again=True)
                 self.store.save_task(task)
                 self.leases.release(task, project)
                 return task
@@ -1830,7 +1831,7 @@ class EngineCommandLoopTests(unittest.TestCase):
         task = self.store.get_task("task-1")
         assert task is not None
         task.status = "in_progress"
-        task.workflow_current_step = "develop"
+        move_task(task, "develop", made_by="step", outcome="test", again=True)
         self.store.save_task(task)
         command = self._enqueue("run_task", task_id="task-1")
 
@@ -1844,7 +1845,7 @@ class EngineCommandLoopTests(unittest.TestCase):
         task = self.store.get_task("task-1")
         assert task is not None
         task.status = "in_progress"
-        task.workflow_current_step = None
+        move_task(task, None, made_by="step", outcome="test", again=True)
         self.store.save_task(task)
         command = self._enqueue("run_task", task_id="task-1")
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 import unittest
+from foreman.domain.transitions import move_task
 from foreman.domain.models import Event, Run, Task
 from foreman.engine.errors import OrchestratorError
 from foreman.engine.results import AgentExecutionResult
@@ -401,7 +402,7 @@ class RecoveryAndLeaseTests(OrchestratorTestCase):
             task.status = "in_progress"
             task.branch_name = "feat/task-1-implement-orchestrator-loop"
             task.started_at = "2026-03-30T12:20:00Z"
-            task.workflow_current_step = "review"
+            move_task(task, "review", made_by="step", outcome="test", again=True)
             task.workflow_carried_output = "Implemented the loop."
             task.step_visit_counts = {"develop": 1, "test": 1, "review": 1}
             store.save_task(task)
@@ -466,7 +467,7 @@ class RecoveryAndLeaseTests(OrchestratorTestCase):
             task.status = "in_progress"
             task.branch_name = "feat/task-1-implement-orchestrator-loop"
             task.started_at = "2026-03-30T12:20:00Z"
-            task.workflow_current_step = "review"
+            move_task(task, "review", made_by="step", outcome="test", again=True)
             task.workflow_carried_output = "Implemented the loop."
             task.step_visit_counts = {"develop": 1, "test": 1, "review": 1}
             store.save_task(task)
@@ -528,7 +529,7 @@ class RecoveryAndLeaseTests(OrchestratorTestCase):
             task.status = "in_progress"
             task.branch_name = "feat/task-1-implement-orchestrator-loop"
             task.started_at = "2026-03-30T12:20:00Z"
-            task.workflow_current_step = "develop"
+            move_task(task, "develop", made_by="step", outcome="test", again=True)
             task.step_visit_counts = {"develop": 1}
             store.save_task(task)
             store.save_run(

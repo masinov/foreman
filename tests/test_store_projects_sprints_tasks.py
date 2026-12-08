@@ -13,6 +13,7 @@ from datetime import datetime
 
 import pytest
 
+from foreman.domain.transitions import move_task
 from foreman.domain.blocks import Block
 from foreman.domain.frozen import Frozen
 from foreman.domain.models import Project, Sprint, Task
@@ -311,7 +312,8 @@ def test_the_engine_writes_its_columns_and_leaves_a_cancelled_task_alone(seeded:
     task = seeded.get_task("a")
     assert task is not None
     seeded.save_task(_moved(seeded.get_task("a"), title="Edited by a person"))
-    task.status, task.workflow_current_step, task.step_visit_counts = "in_progress", "test", {"test": 1}
+    task.status, task.step_visit_counts = "in_progress", {"test": 1}
+    move_task(task, "test", made_by="step", outcome="start")
     task.completion_evidence = None
     assert seeded.update_task_engine_state(task) is True
     got = seeded.get_task("a")

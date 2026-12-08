@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import unittest
 
+from foreman.domain.transitions import move_task
 from foreman.definitions.layers import save_workflow
 from foreman.definitions.roles import branch_role_ids, load_roles
 from foreman.definitions.routes import FactError, parse_fact, route_line
@@ -857,7 +858,7 @@ class GateRouteTests(_Repo):
             GATE_HEAD + GATE_ROUTES, "g.toml", role_outcomes=OUTCOMES, branch_roles=BRANCH_ROLES
         )
         task.status = "blocked"
-        task.workflow_current_step = "gate"
+        move_task(task, "gate", made_by="step", outcome="test", again=True)
         task.labels = list(labels)
         store.save_task(task)
         return store, task, find_gate_stop(store, task.id, "approve", lambda _p, _t: wf)

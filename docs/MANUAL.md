@@ -264,6 +264,12 @@ All entities live in Postgres (`foreman/store/` is the only data-access layer).
   the rule's position and text as it was, or `project`), and when it started
   and ended. Kept for good: nothing deletes one, not even
   its task's deletion. See [A task keeps the workflow it started with](#a-task-keeps-the-workflow-it-started-with).
+- **Transition** — one move of an instance from a step to a step (ADR-0053
+  decision 2): the two steps, the outcome, who made it (`step`, `policy`,
+  `override`), the actor, a reason, the subject commit, the run, the visit,
+  when, and for a route a condition chose the facts that held and the default
+  route's step. A ledger: nothing deletes or changes one, and pruning leaves
+  them. See [Every move is on record](#every-move-is-on-record).
 - **Run** — one invocation: `role_id`, `role_digest` (the version of its
   role's definition it ran with; none for a built-in step), `workflow_step`,
   `agent_backend`, `status`, `outcome`, `outcome_detail`, `model`, `cost_usd`,
@@ -366,7 +372,7 @@ foreman task override <task-id> \
     [--notification none|attention|all] [--clear]
 
 foreman task list <project-id> [--sprint SPRINT_ID] [--rests-on PATH[#HEADING]]
-foreman task show <task-id>           # task + worktree + recent runs + events
+foreman task show <task-id>           # task + worktree + its moves (transitions) + recent runs + events
 foreman task accept <task-id>         # triage → todo
 foreman task block <task-id> --reason "..."  # only a task that has not started; a started one is stopped or closed
 foreman task unblock <task-id> [--reset-visits]
@@ -1416,6 +1422,30 @@ step does not start and the task blocks with the reason.
 The pinned text is written from the definition, not copied from its file:
 the same definition has the same text and digest wherever it is kept, and the
 text loads back to it (comments are not kept).
+
+### Every move is on record
+
+Every move of a task from a step to a step is one **transition**, kept for
+good (ADR-0053 decision 2): the two steps, the outcome that fired it, **who
+made it**, the actor, a reason, the commit the step ended on, the run, the
+visit, and when; for a route a condition chose, the facts that held with
+their values as they were and the step the default route would have gone
+to. Who made it is one of three:
+
+- `step`: the step's own outcome, including a person's answer at a gate
+  (named as the actor);
+- `policy`: a setting answered in a person's place, such as
+  `merge_approval=auto` (named as the actor);
+- `override`: a person moved the task by another road: a block, an unblock
+  (starting the workflow over or resuming at a step), a close by hand
+  (`foreman task done`), a cancel, a reopen. It names the person and the
+  reason they gave, or the action's name.
+
+`foreman task show` lists them under **Moves**, and `foreman task show
+--json` and `GET /api/v1/tasks/<id>` as `transitions`, in order. Pruning old
+runs and events leaves them, and nothing deletes one. A task under way when
+this was built has its moves from then on. What each field holds, and how the
+engine keeps one writer of the step: `docs/guide/the-ledger-of-moves.md`.
 
 ### Workflow TOML anatomy
 

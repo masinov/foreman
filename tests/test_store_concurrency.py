@@ -11,6 +11,7 @@ import tempfile
 import threading
 import unittest
 
+from foreman.domain.transitions import move_task
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.store import ForemanStore
 
@@ -113,14 +114,14 @@ class StoreConcurrencyTests(unittest.TestCase):
                 return "cancelled"
             task = store.get_task("t1")
             task.status = "in_progress"
-            task.workflow_current_step = "develop"
+            move_task(task, "develop", made_by="step", outcome="test", again=True)
             return store.update_task_engine_state(task)
 
         for _ in range(5):
             with ForemanStore(self.db_path) as store:
                 task = store.get_task("t1")
                 task.status = "todo"
-                task.workflow_current_step = None
+                move_task(task, None, made_by="step", outcome="test", again=True)
                 store.save_task(task)
             self.in_parallel(work)
             with ForemanStore(self.db_path) as store:

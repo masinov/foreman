@@ -11,6 +11,7 @@ import time
 import unittest
 
 from engine_support import SEEDED_CRITERIA, DEV_REPORT, ran_tests, reviewed
+from foreman.domain.transitions import move_task
 from foreman.domain.models import Project, Sprint, Task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.runner.base import AgentEvent, AgentRunConfig
@@ -262,7 +263,7 @@ class SpentWindowHoldsOnlyAgentStepsTests(_QuotaWorkspace):
         store.save_project(project)
         first = store.get_task("t1")
         first.status = "in_progress"
-        first.workflow_current_step = "develop"
+        move_task(first, "develop", made_by="step", outcome="test", again=True)
         first.order_index = 0
         store.save_task(first)
         # Approved and waiting only for its last built-in step.
@@ -485,7 +486,7 @@ class SpentWindowHoldsOnlyItsBackendTests(_QuotaWorkspace):
             # Codex step; the second has not started, and its first step,
             # develop, is Claude Code's.
             first.status = "in_progress"
-            first.workflow_current_step = "review"
+            move_task(first, "review", made_by="step", outcome="test", again=True)
             store.save_task(first)
             claude = _ScriptedRunner(
                 [_finishes("Implemented.\n" + DEV_REPORT + "\nTASK_COMPLETE")]

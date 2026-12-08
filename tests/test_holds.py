@@ -14,6 +14,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+from foreman.domain.transitions import move_task
 from foreman.domain.actors import person_actor
 from foreman.domain.holds import task_hold
 from foreman.domain.models import Project, Run, Sprint, Task
@@ -326,7 +327,7 @@ class HoldEngineTests(OrchestratorTestCase):
             store.initialize()
             project, sprint, first = self.seed_project(store, repo_path=repo_path)
             first.status = "blocked"
-            first.workflow_current_step = "merge_approval"
+            move_task(first, "merge_approval", made_by="step", outcome="test", again=True)
             store.save_task(first)
             second = self._second(store, sprint)
             Mutations(store, via="cli", actor="ana").pause_task(store.get_task(first.id))
@@ -417,7 +418,7 @@ class HoldEngineTests(OrchestratorTestCase):
             project, _sprint, task = self.seed_project(store, repo_path=repo_path)
             # The step the Block waited for was cut: no run is open any more.
             task.status = "in_progress"
-            task.workflow_current_step = "develop"
+            move_task(task, "develop", made_by="step", outcome="test", again=True)
             store.save_task(task)
             store.request_task_block(task.id, reason="wrong approach")
 

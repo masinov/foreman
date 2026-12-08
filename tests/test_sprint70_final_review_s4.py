@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+from foreman.domain.transitions import move_task
 from foreman.definitions.question import (  # noqa: E402
     MAX_EARLIER_SECTION_CHARS,
     asks_exceeded_reason,
@@ -206,7 +207,7 @@ class CarriedWhileWaitingTests(OrchestratorTestCase):
 
     def test_the_feedback_the_asking_session_was_given_is_not_carried_again(self) -> None:
         task = self.store.get_task(self.task.id)
-        task.workflow_current_step = "develop"
+        move_task(task, "develop", made_by="step", outcome="test", again=True)
         task.workflow_carried_output = "The review said: name the table."
         self.store.save_task(task)
         first = self._run({("developer", 1): self._asks})

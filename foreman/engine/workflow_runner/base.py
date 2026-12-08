@@ -17,7 +17,8 @@ from ...domain.outcomes import (
     ASK,
     ERROR,
 )
-from ...history.routes import record_route_taken, resolve_route
+from ...domain.transitions import POLICY, STEP, move_task
+from ...history.routes import record_route_taken, resolve_route, route_record
 from ...definitions.question import (
     ANSWER_ROLE,
     ASKED_EVENT,
@@ -156,7 +157,7 @@ class WorkflowRunnerBase:
         task.step_visit_counts = counts
         task.status = "in_progress"
         task.blocked_reason = None
-        task.workflow_current_step = step
+        move_task(task, step, made_by=STEP, outcome="quota_exhausted", run_id=run.id)
         task.workflow_carried_output = carried_output
         self.tasks.save(task)
         self.records.emit_event(
@@ -240,7 +241,7 @@ class WorkflowRunnerBase:
             # starts until it is answered (ADR-0053 decision 6).
             block = block.with_scope("project", by=f"agent:{run.role_id}", at=utc_now_text())
         task.block = block
-        task.workflow_current_step = step
+        move_task(task, step, made_by=STEP, outcome=ASK, run_id=run.id, subject=run.commit_sha)
         task.workflow_carried_output = carried_output
         self.tasks.save(task)
         self.records.emit_event(run, ASKED_EVENT, {"step": step, "role_id": run.role_id, **question})
@@ -468,13 +469,22 @@ class WorkflowRunnerBase:
                     self.records.emit_event(
                         run, "engine.merge_retest", {**payload, "retest_step": retest}
                     )
-                    current_task.workflow_current_step = retest
+                    move_task(
+                        current_task,
+                        retest,
+                        made_by=STEP,
+                        outcome="updated",
+                        subject=now_at,
+                        run_id=run.id,
+                        route=route_record(choice),
+                    )
                     current_task.workflow_carried_output = None
                     self.tasks.save(current_task)
                     current_step = retest
                     carried_output = None
                     continue
-                current_task.workflow_current_step = gate_step
+                # Back to the gate, for a person to decide on the new head.
+                move_task(current_task, gate_step, made_by=STEP, outcome="updated", subject=now_at)
                 current_task.workflow_carried_output = None
                 self._block_at_step(
                     current_task,
@@ -548,7 +558,7 @@ class WorkflowRunnerBase:
                     reason += self._cap_words(project, current_task, workflow, current_step, touched)
                 # The resume point is this step, whatever cleared it before
                 # (a resumed run starts with none): unblocking runs it once more.
-                current_task.workflow_current_step = current_step
+                move_task(current_task, current_step, made_by=STEP, outcome="start")
                 self._block_at_step(
                     current_task,
                     current_step,
@@ -629,7 +639,9 @@ class WorkflowRunnerBase:
                     project.repo_path, f"refs/heads/{default_branch}"
                 )
 
-            current_task.workflow_current_step = current_step
+            # The step the task runs now: its first (from no step), or the
+            # one a move already put it at (no new move).
+            move_task(current_task, current_step, made_by=STEP, outcome="start")
             current_task.workflow_carried_output = carried_output
             self.tasks.save(current_task)
 
@@ -943,6 +955,8 @@ class WorkflowRunnerBase:
             failed_step = self._charge_failure(
                 project, workflow, current_task, run, step_def, current_step, outcome, route=route
             )
+            # A gate that ended without a person was answered by its setting.
+            answered_by_policy = step_def.role == "_builtin:human_gate"
             current_step, carried_output = self._follow_transition(
                 project,
                 workflow,
@@ -953,6 +967,8 @@ class WorkflowRunnerBase:
                 detail=detail,
                 failed_step=failed_step,
                 route=route,
+                made_by=POLICY if answered_by_policy else STEP,
+                actor=f"{step_def.policy}=auto" if answered_by_policy else None,
             )
 
             # Renew lease after each step (heartbeat during workflow execution).
@@ -1007,7 +1023,7 @@ class WorkflowRunnerBase:
         """
 
         task.status = "in_progress"
-        task.workflow_current_step = step
+        move_task(task, step, made_by=STEP, outcome="wait")
         task.workflow_carried_output = carried_output
         self.tasks.save(task)
         self.leases.release(task, project)
@@ -1030,7 +1046,7 @@ class WorkflowRunnerBase:
         """
 
         task.status = "in_progress"
-        task.workflow_current_step = step
+        move_task(task, step, made_by=STEP, outcome="wait")
         task.workflow_carried_output = carried_output
         self.tasks.save(task)
         self.leases.release(task, project)
@@ -1060,7 +1076,7 @@ class WorkflowRunnerBase:
             # Unblock starts the workflow over, as for any blocked task.
             return blocked
         task.status = "in_progress"
-        task.workflow_current_step = step
+        move_task(task, step, made_by=STEP, outcome="wait")
         task.workflow_carried_output = carried_output
         self.tasks.save(task)
         self.leases.release(task, project)
@@ -1178,7 +1194,7 @@ class WorkflowRunnerBase:
         task.blocked_reason = detail
         task.block = account.on(block) if account is not None else block
         if clear_resume_point:
-            task.workflow_current_step = None
+            move_task(task, None, made_by=STEP, outcome="blocked", reason=detail, run_id=run.id)
             task.workflow_carried_output = None
         self.tasks.save(task)
 

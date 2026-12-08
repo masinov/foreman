@@ -16,6 +16,7 @@ from .base import (
     StoreBase,
     retried_on_lock,
 )
+from .transitions import TransitionStore
 from .rows import (
     _json_dumps,
     _load_json_dict,
@@ -31,6 +32,13 @@ def _dirty_json(snapshot: dict[str, str] | None) -> str | None:
     return None if snapshot is None else _json_dumps(snapshot)
 
 
+def _written(task: Task, moves: list[Any]) -> None:
+    """Take the moves a write carried (or dropped) off the task's queue."""
+
+    task.pending_moves[:] = [move for move in task.pending_moves if move not in moves]
+    task.read_from_store = True
+
+
 def _block_json(block: Block | None) -> str | None:
     """A block record as its column holds it (``domain/blocks.py``)."""
 
@@ -38,7 +46,14 @@ def _block_json(block: Block | None) -> str | None:
 
 
 class TaskStore(StoreBase):
-    """Tasks, their keys and their dependents."""
+    """Tasks, their keys and their dependents.
+
+    The step of a task read from the store is written only with the moves
+    queued on it (``domain/transitions.py`` ``move_task``), in the same
+    transaction: a task object that moved nothing leaves the stored step as
+    it is, so an older copy of a task never puts it back where it was. A
+    task made whole in memory (a new one) is written with the step it holds.
+    """
 
     def update_task_engine_state(
         self,
@@ -68,10 +83,15 @@ class TaskStore(StoreBase):
         taken it over, or its time has run out. The check and the write are
         one transaction.
 
+        The step is written only with the moves queued on the task, and the
+        moves with it (``TransitionStore.write_moves``); once written the
+        queue is emptied.
+
         Returns True when written, False when the task is cancelled (the row
         is left alone), and None when no such task exists.
         """
 
+        moves = list(task.pending_moves)
         assignments = [
             "status = %s",
             "blocked_reason = %s",
@@ -79,7 +99,6 @@ class TaskStore(StoreBase):
             "branch_name = %s",
             "worktree_path = %s",
             "assigned_role = %s",
-            "workflow_current_step = %s",
             "workflow_carried_output = %s",
             "step_start_step = %s",
             "step_start_head = %s",
@@ -97,7 +116,6 @@ class TaskStore(StoreBase):
             task.branch_name,
             getattr(task, "worktree_path", None),
             task.assigned_role,
-            task.workflow_current_step,
             task.workflow_carried_output,
             task.step_start_step,
             task.step_start_head,
@@ -111,6 +129,9 @@ class TaskStore(StoreBase):
         if include_definition:
             assignments += ["title = %s", "task_type = %s", "acceptance_criteria = %s"]
             values += [task.title, task.task_type, task.acceptance_criteria]
+        if moves or not task.read_from_store:
+            assignments.append("workflow_current_step = %s")
+            values.append(task.workflow_current_step)
 
         # The frozen record is written with a compare against what the task
         # object read: a person's acceptance stored since is merged with the
@@ -136,11 +157,15 @@ class TaskStore(StoreBase):
             )
             if cursor.rowcount:
                 written_frozen.append(frozen)
+                TransitionStore.write_moves(connection, moves)
             return cursor.rowcount
 
         if self._write_immediate(_write) > 0:
             task.frozen = task.frozen_read = written_frozen[0]
+            _written(task, moves)
             return True
+        # Not written (cancelled, or no such task): the moves were not made.
+        _written(task, moves)
         return False if self.get_task(task.id) is not None else None
 
     def release_gate_wait(
@@ -207,6 +232,13 @@ class TaskStore(StoreBase):
         """
 
         is_new = not task.task_key and self.get_task(task.id) is None
+        moves = list(task.pending_moves)
+        # The step a stored task is at changes only with its moves.
+        step_update = (
+            "workflow_current_step = excluded.workflow_current_step,\n                    "
+            if moves or not task.read_from_store
+            else ""
+        )
 
         def _write_task(connection: Any) -> str:
             self.check_task_fence(connection, task.id)
@@ -214,7 +246,7 @@ class TaskStore(StoreBase):
             # INSERT commit together; a rolled-back attempt leaves no gap.
             task_key = task.task_key or (self._next_task_key(task.project_id) if is_new else "")
             connection.execute(
-                """
+                f"""
                 INSERT INTO tasks (
                     id, sprint_id, project_id, title, task_key, description, status, task_type,
                     priority, order_index, branch_name, worktree_path, assigned_role,
@@ -246,8 +278,7 @@ class TaskStore(StoreBase):
                     block_json = excluded.block_json,
                     created_by = excluded.created_by,
                     depends_on_task_ids = excluded.depends_on_task_ids,
-                    workflow_current_step = excluded.workflow_current_step,
-                    workflow_carried_output = excluded.workflow_carried_output,
+                    {step_update}workflow_carried_output = excluded.workflow_carried_output,
                     step_start_step = excluded.step_start_step,
                     step_start_head = excluded.step_start_head,
                     step_start_dirty = excluded.step_start_dirty,
@@ -319,9 +350,11 @@ class TaskStore(StoreBase):
                     task.named_workflow,
                 ),
             )
+            TransitionStore.write_moves(connection, moves)
             return task_key
 
         task.task_key = self._write_immediate(_write_task)
+        _written(task, moves)
         return task
 
     def _ensure_project_key_prefix(self, project_id: str) -> str:

@@ -17,6 +17,7 @@ import unittest
 from unittest import mock
 
 from engine_support import SEEDED_CRITERIA, DEV_REPORT, ran_tests, reviewed
+from foreman.domain.transitions import move_task
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.errors import OrchestratorError
@@ -1554,7 +1555,7 @@ class EngineWorktreeIsolationTests(unittest.TestCase):
             git(repo, "branch", "feat/t1-implement-the-feature")
             task.status = "in_progress"
             task.branch_name = "feat/t1-implement-the-feature"
-            task.workflow_current_step = "develop"
+            move_task(task, "develop", made_by="step", outcome="test", again=True)
             task.worktree_path = None
             store.save_task(task)
 

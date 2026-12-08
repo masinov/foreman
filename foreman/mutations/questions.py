@@ -28,6 +28,7 @@ from ..definitions.question import (
 )
 from ..history.records import RunRecords
 from ..notifications.delivery import NotificationDispatcher
+from ..domain.transitions import STEP, move_task
 from .base import MutationBase, MutationError
 
 
@@ -107,7 +108,8 @@ class QuestionMutations(MutationBase):
         task.status = "in_progress"
         task.blocked_reason = None
         task.block = None
-        task.workflow_current_step = step
+        # The task stays at the step that asked: the answer is no move.
+        move_task(task, step or None, made_by=STEP, outcome="answered", actor=who, run_id=run.id)
         self.store.save_task(task)
         decided = self.store.get_task(task.id) or task
         return QuestionAnswer(task=decided, step=step, answer=answer)
