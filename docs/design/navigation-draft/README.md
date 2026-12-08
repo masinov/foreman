@@ -1,5 +1,12 @@
 # Navigation draft: the tree, and every view in it
 
+> **Not approved.** This draft is a proposal, and nothing in it is decided.
+> The owner is asked to look at the drawings (or click through
+> `prototype.html`), then answer the questions at the end by number:
+> "as proposed", another of the alternatives, or a correction in your own
+> words. Correct any drawing directly by saying what is wrong in it. Nothing
+> here is built until you have approved it (ADR-0020).
+
 - Status: **Draft, for the owner to correct** (FOR-255, 2026-12-07). Nothing is
   built from it before the owner approves it. Until then
   `docs/design/dashboard-v7/` stays the authority for the dashboard's
@@ -9,6 +16,9 @@
   2026-12-07 ("Go with your recommendations").
 - Resources and several tasks at once: ADR-0051 (decisions 8 and 9) and
   `docs/proposals/2026-12-07-several-tasks-at-once.md` §9.
+- The views of ADR-0053 (a task's timeline, a workflow as a graph, a sprint's
+  workflow, notes) and questions 16 to 30 were added by FOR-264 on
+  2026-12-08, also for the owner to correct.
 
 The starting recommendations, from the direction: **the left bar is a tree and
 is the navigation; the path is a small line above the page's title, mainly for
@@ -35,6 +45,12 @@ product. Each drawing is the same file at both widths: the layout changes at
 | `06-project-resources.html` | A project's Resources: each resource's number, who holds it, who waits, and one opened to show the order |
 | `07-workspace-machines.html` | The workspace's machines and the workers on them: what each does, offers, its restarts |
 | `08-sprint-several-running.html` | A sprint's board with three tasks running and one waiting for a resource |
+| `09-task-timeline.html` | A task's timeline: its visits, who made each move, the facts in two groups, what each step was given (ADR-0053, decisions 2 and 3) |
+| `10-workflow-graph.html` | The project's workflow as a graph, in Settings, Workflow, with one task's path laid over it (ADR-0053, decisions 1, 2 and 4) |
+| `11-sprint-workflow.html` | A sprint's workflow: its tasks, the check after them, the fix task a failed check created, the way back, and where the sprint is now (ADR-0053, decisions 1 and 5) |
+| `12-project-notes.html` | Notes beside findings: a tab of Backlog, where a person keeps a note, makes a fix of it or discards it (ADR-0053, decision 7) |
+| `13-worker-notes.html` | A machine's page (a worker), with the notes about it (ADR-0053, decision 7) |
+| `14-resource-notes.html` | A resource's page, with the notes about it (ADR-0053, decision 7) |
 
 ## The frame on every page
 
@@ -108,17 +124,17 @@ Workspace                                  (group)
 [Project switcher: Foreman v]              (group head; one project at a time)
   Sprints                    node   project page: Work, Needs you, active and planned sprints, finished folded
     Sprint 58 (active)       node   tabs: Tasks (List | Board) | Activity | Checks and releases
-      FOR-257 ...            node   tabs: Overview | Changes | Checks | Activity
+      FOR-257 ...            node   tabs: Overview | Timeline | Changes | Checks | Activity
       (tasks under way and tasks that need you, then "All N tasks")
     Sprint 59 (planned)      node   closed until opened
     Finished sprints         node   the list of finished sprints, a page
-  Backlog                    node   tabs: Backlog | Findings
+  Backlog                    node   tabs: Backlog | Findings | Notes
   Activity                   node   the project's stream (was a tab of the project page)
   Tests                      node   tabs: What must be tested | Suites | Tiers
   Docs                       node   the project's documents; its own tree is inside the page
   Resources                  node   tabs: Now | Waits
   Statistics                 node   how agents do over many sprints
-  Settings                   node   tabs: General | Workflow | Roles | People (as today)
+  Settings                   node   tabs: General | Workflow (drawn as a graph) | Roles | People (as today)
   Code                       open   not decided (question 9)
   History                    open   not decided (question 9)
 [your name]                                (foot: who you are, sign out)
@@ -145,8 +161,11 @@ People, and Machines and workers.
 | Projects | workspace | Projects (node); one project at a time through the switcher | the tree |
 | Shared roles and workflows | workspace | Roles and workflows (node) | the tree |
 | Machines and the workers on them | workspace | Machines and workers (node) | 07 |
-| The sprint's workflow: its checks and releases | sprint | the sprint's Checks and releases tab | 08 |
-| The task (v7) | task | node under its sprint when under way or needing you; tabs Overview, Changes, Checks, Activity | 04, 05 |
+| The sprint's workflow: its checks and releases | sprint | the sprint's Checks and releases tab | 08, 11 |
+| The task (v7) | task | node under its sprint when under way or needing you; tabs Overview, Timeline, Changes, Checks, Activity | 04, 05 |
+| A task's timeline (ADR-0053) | task | the task's Timeline tab | 09 |
+| A workflow as a graph (ADR-0053) | project; workspace | project: Settings, tab Workflow; the shared ones: Roles and workflows | 10 |
+| Notes (ADR-0053) | project; machine; resource; step | Backlog, tab Notes; a machine's page; a resource's page; a step's "What it was given" | 12, 13, 14, 09 |
 | A view of the code (open) | project | Code, not decided | the tree |
 | The repository's history (open) | project | History, not decided | the tree |
 
@@ -198,6 +217,79 @@ backlog item "Backlog".
 - **The path line is always shown**: with the tree in a drawer, it is the
   only "where am I" on the page.
 - Tables scroll inside their own container (v7); a board's columns stack.
+
+## The views of ADR-0053
+
+ADR-0053 (workflows on record) leaves its views to this draft. Each is drawn
+at both widths; none is built before the owner approves it.
+
+### A task's timeline (09): decisions 2 and 3
+
+The task's **Timeline** tab, beside Overview. Its visits in order, numbered,
+each with the step, who ran it and when. For each visit:
+
+- **the move out of it, and who made it:** the step's own outcome ("by the
+  step: its outcome failed"), a policy by its name ("by a policy:
+  `merge_approval = auto`"), or a person's override, drawn on a darker band
+  with the person, the reason in their words, where the outcome would have led
+  and the checks it passed over;
+- **the facts in two groups,** side by side on a wide screen and one above
+  the other on a phone: what **the engine established** (`Engine ran`: it ran
+  it and read the result; `Engine saw`: it saw it in the agent's session)
+  beside what **an agent or a person said** (`Agent said`, `Person said`).
+  Each fact starts with its level as a word, never only a colour;
+- **what the step was given,** folded by default: each named part with its
+  digest, a note by its id with whether it is kept or only reported, and
+  for a deciding role, the notes only as what the working role was told.
+
+A step **passed over by a condition** is a row of its own, dashed and not
+numbered: the condition, and the facts as recorded (the commit, the changed
+paths, the path group's patterns, what matched) and where the default route
+went. The Merge visit lists what the merge requires and how each was met: by
+the engine, by a policy, or passed over by an override, never shown as met.
+
+### A workflow as a graph (10): decisions 1, 2 and 4
+
+In the project's **Settings, tab Workflow**: the workflow its tasks get, its
+version, and the rule that chooses it by type. Steps are nodes with their
+kind (an agent and its role, a command, a gate, a merge; in a sprint's
+workflow, the tasks step and the step that creates tasks, 11); edges carry
+their outcome, and a condition in italics. Under the graph: a table of the
+steps (kind, outcomes, caps such as `max_visits`, the resources they hold)
+and what the merge requires, each fact with the level it must have. "Lay a
+task's path over it" draws one task's path in gold, its visit counts on the
+nodes, an override as a dashed gold edge and a step passed over as a dashed
+node. On a phone the graph scrolls sideways inside its frame (as tables do)
+and the table below says the same in words.
+
+### A sprint's workflow (11): decisions 1 and 5
+
+In the sprint's **Checks and releases** tab: the same graph for the sprint's
+own workflow. The tasks step (its tasks and how many are done), the check
+after it, the step that creates a fix task, the way back to the tasks, the
+decision to finish (a gate under `sprint_completion`) and the close. Where the
+sprint is now is drawn in blue ("now · visit 2 · running FOR-271"). Below:
+its visits, as a task's timeline, and the fix task the failed check created,
+with the failure it carries (the command, the end of its output, the commit),
+the merges since the check last passed, and "which let it in" left unset
+until someone diagnoses it.
+
+### Notes (12, 13, 14, and inside 09): decision 7
+
+- **Beside findings:** a tab **Notes** of Backlog (12). Reported notes wait
+  for a person at the top (Keep, Make a fix, Discard); one reported wrong by
+  a later agent is hidden and waits there too (Keep anyway, Discard). Kept
+  notes follow (Edit, Discard). Each says what it is about (the project, a
+  machine, a resource, a backend), who wrote it and in which task, its
+  reason (an open finding, a date, kept), and whom it is given to.
+- **On a machine's page** (13, a worker opened from Machines and workers)
+  and **on a resource's page** (14, opened from Resources): the notes about
+  it, with the same actions.
+- **Inside a step's "What it was given"** (09): a note by its id.
+- **Reported or kept** is told apart by a word and a mark: "Reported by an
+  agent · not kept" with an open ring and quieter text, "Kept by [name]"
+  with a filled dot. The first action on a reported note is gold, because it
+  waits for you.
 
 ## Questions for the owner
 
@@ -260,6 +352,105 @@ Each with Claude's recommendation. Answer by number; "as recommended" is fine.
 15. **People.** *Recommendation: workspace People is a node; a project's
     people stay a tab of its Settings, as today.*
 
+### Questions added on 2026-12-08 (FOR-264)
+
+Each says what is proposed and what else could be done. None is decided:
+answer by number, as for the questions above.
+
+16. **Where usage and the backends' limits are seen** (the usage window of
+    each backend, when it resets, the caps on a backend's steps at once,
+    spend). *Proposed:* a tab **Backends** of Machines and workers, one row
+    per backend: its window (spent or not, until when), its cap and what holds
+    it now, and its spend today per project; a spent window also shows in the
+    Work line and on the task that waits for it, with Try again. A project's
+    Statistics keeps its own spend. *Alternatives:* a Workspace node of its
+    own, "Usage"; a section of workspace Settings; only in each project's
+    Statistics.
+17. **Jobs that run on an outside manager** (ADR-0051 decision 9, ADR-0053
+    decision 4: a command step's job followed behind the same seam). *Proposed:*
+    no node; a job is shown in the step that started it (its timeline visit
+    and the task's Checks: the manager, the job's id, its state, a link to the
+    manager), and a resource that an outside manager decides lists its jobs on
+    its resource page (as 06 shows "1 job submitted"). *Alternatives:* a tab
+    "Jobs" of Machines and workers, across projects; a project node "Jobs".
+18. **Finding a thing by its key and jumping to it.** *Proposed:* a find field
+    at the top of the bar, also opened by a key (`/` or Ctrl+K): a key
+    (FOR-246, FOR-F62, N-12, "Sprint 58") opens the thing at once; words
+    search titles in the current project first, then the workspace. On a
+    phone it is the first row of the drawer. *Alternatives:* in the strip,
+    beside the Work menu; a command list that also runs actions (Pause,
+    Approve); only the address (`/FOR-246`, question 24).
+19. **Goals or milestones above sprints** (ADR-0046: the work is a tree of
+    goals; ADR-0053: an instance that owns sprints is not built now).
+    *Proposed:* nothing in the bar until goals are built; then a project node
+    **Goals** above Sprints, whose page is the goal tree with each goal's
+    tasks and sprints, and a task names its goal in its facts. *Alternatives:*
+    sprints grouped under their goal inside Sprints; goals at the workspace,
+    across projects, as the workspace home's "milestones".
+20. **The engine's own state** (running, stopped, waiting; where it runs).
+    *Proposed:* the Work menu says it in one line on every page: Working,
+    Paused, Stopped, Waiting for a usage window, Waiting for you, or "No
+    engine running" in red; its menu tells where it runs (the server, as a
+    service), since when, its last heartbeat and the places it has taken.
+    Machines and workers lists each project's engine on its machine.
+    *Alternatives:* a Workspace node "Engines"; a section of the project's
+    Settings; only the Work line, with the detail in Activity.
+21. **What a page shows when it has nothing yet.** *Proposed:* one sentence
+    that says what would be there and how it comes, and the one action that
+    starts it, if there is one ("No resources yet. A step names the resources
+    it needs in its workflow. Add a resource"); no pictures. The bar keeps its
+    nodes even when empty, with no count. *Alternatives:* empty nodes hidden
+    from the bar; a first-run page that walks through a new project.
+22. **Links between projects.** *Proposed:* a task may name a task of another
+    project (depends on, or relates to), shown with that project's name first
+    ("Second project / SEC-12"); opening it moves the bar to that project.
+    Machines, workers and the server's resources are already shared and show
+    each project's use. *Alternatives:* no links across projects (a person
+    writes the other key in text); a workspace view of the dependencies
+    between projects.
+23. **What a member with less access sees.** *Proposed:* the same tree, less
+    what they cannot open (a viewer has no Settings and no People); actions
+    they cannot take are not shown; Needs you counts only what they may
+    decide. *Alternatives:* nodes and actions shown greyed, with who may do
+    it; a separate read-only layout.
+24. **The pages' addresses.** Today: `/dashboard/projects/<project>`,
+    `/dashboard/sprints/<sprint id>`, `/dashboard/tasks/<task id>`.
+    *Proposed:* addresses that follow the tree and use keys:
+    `/dashboard/<project>/sprints/58/FOR-246`, a tab as `?tab=timeline`; a
+    key alone (`/dashboard/FOR-246`) leads to its page; the old addresses
+    keep working. *Alternatives:* keep today's addresses by id; short
+    addresses by key only (`/t/FOR-246`), without the tree.
+25. **Where systems stand in the tree** (ADR-0046: capabilities, rules and
+    their functions, spanning repositories, so above projects). *Proposed:*
+    a Workspace node **Systems**: each system's capabilities and rules, and
+    for each, the projects and files that serve it; a project's Docs gets a
+    tab with the capabilities its files serve, linking up. *Alternatives:* a
+    project node "System" with only its share; inside Docs only.
+
+Questions on the views of ADR-0053:
+
+26. **The timeline's place** (09). *Proposed:* a tab Timeline of the task,
+    beside Overview, whose Steps table stays a summary. *Alternatives:* the
+    timeline replaces the Steps table in Overview; a filter of the task's
+    Activity ("moves and facts only").
+27. **The workflow graph's place** (10). *Proposed:* the project's Settings,
+    tab Workflow, and the shared workflows in Roles and workflows, drawn the
+    same way; a task's timeline links to its path on it. *Alternatives:* a
+    project node "Workflow"; only from a task ("See its path").
+28. **The sprint's workflow in the tab Checks and releases** (11).
+    *Proposed:* keep the tab's name, since what the sprint's workflow adds to
+    the tasks is its checks and its release. *Alternatives:* rename the tab
+    "Workflow"; show the sprint's graph above the board in the Tasks tab.
+29. **Notes' place, and whether they count in Needs you** (12).
+    *Proposed:* a tab Notes of Backlog beside Findings; reported notes count
+    in the Backlog node's gold count and in Needs you, as findings do.
+    *Alternatives:* a project node "Notes"; reported notes not counted
+    anywhere (seen when the tab is opened).
+30. **The words for who established a fact** (09). *Proposed:* "Engine ran",
+    "Engine saw", "Agent said", "Person said", before each fact.
+    *Alternatives:* two words only ("Checked" and "Claimed"); a small icon for
+    each level, explained once.
+
 ## Next
 
 When the owner has answered, the agreed tree and frame go into
@@ -274,10 +465,18 @@ entries and the links load the drawings, a view that is not drawn shows its
 place and its path, the project name opens the switcher, the menu button
 opens the drawer, and two switches above it change the width (desktop or a
 phone's 390) and turn the path line on and off. Files 02, 03 and 05 are the
-same pages as 01 and 04 here, since the switches decide. Serve the directory
+same pages as 01 and 04 here, since the switches decide. The views added on
+2026-12-08 are reached from the tree and the pages: a task's Timeline tab (09),
+the project's Settings (10), the sprint's Checks and releases tab (11), Backlog
+(12), [worker-c] in Machines and workers (13), and Staging environment in
+Resources (14). Serve the directory
 and open it (a file opened from disk cannot load the others):
 
     python -m http.server 8765 --bind 127.0.0.1
 
 It changes no drawing: `prototype.js` loads each one and answers clicks.
+
+The screenshots are taken from the drawings as they are (1440x900, and 390
+wide at the page's full height), with `scripts/dashboard_shot.mjs` against the
+directory served as above; all of them were taken again on 2026-12-08.
 

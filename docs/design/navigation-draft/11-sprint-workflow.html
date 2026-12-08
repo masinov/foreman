@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprint 58, its workflow · navigation draft</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="draft.css">
+</head>
+<body class="">
+<!-- Navigation draft (FOR-255, views of ADR-0053 added by FOR-264): a drawing for the owner to correct. Read README.md beside it. -->
+<div class="app">
+<nav class="nav" aria-label="Foreman">
+<div class="nav-head"><a href="07-workspace-machines.html" style="display:flex;align-items:center;gap:8px"><span class="word">Foreman</span></a><button type="button" class="btn quietbtn close wide-x" aria-label="Hide the bar"><svg aria-hidden="true" width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="#a3a19c" stroke-width="1.2"><rect x="0.6" y="0.6" width="10.8" height="8.8" rx="1"></rect><path d="M4.5 0.6v8.8"></path></svg></button><button type="button" class="btn quietbtn close phone-x" aria-label="Close the menu"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#a3a19c" stroke-width="1.4"><path d="M1 1l8 8M9 1l-8 8"></path></svg></button></div>
+<div class="nav-scroll">
+<div class="group-label">Workspace</div><ul class="tree">
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Projects</span><span class="count gold">4</span></a></li>
+<li><a class="node " href="07-workspace-machines.html" style="--depth:0"><span class="chev"></span><span class="label">Machines and workers</span><span class="count">3</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Roles and workflows</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">People</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Settings</span></a></li>
+</ul>
+<button type="button" class="switcher" aria-haspopup="menu" aria-label="Project: Foreman. Change project"><span class="label">Foreman</span><svg aria-hidden="true" width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="#85837e" stroke-width="1.3"><path d="M1.5 4.5L4 2l2.5 2.5M1.5 7.5L4 10l2.5-2.5"></path></svg></button>
+<ul class="tree">
+<li><a class="node " href="01-project-with-path.html" style="--depth:0" aria-expanded="true"><span class="chev"><svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke-width="1.3"><path d="M1 2.5l3 3 3-3"></path></svg></span><span class="label">Sprints</span></a>
+<ul>
+<li><a class="node " href="08-sprint-several-running.html" style="--depth:1" aria-current="page" aria-expanded="true"><span class="chev"><svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke-width="1.3"><path d="M1 2.5l3 3 3-3"></path></svg></span><span class="dot run"></span><span class="label">Sprint 58: Several tasks at once</span></a>
+<ul>
+<li><a class="node " href="#" style="--depth:2"><span class="chev"></span><span class="dot run"></span><span class="key">FOR-271</span><span class="label">Fix the failed check</span></a></li>
+<li><a class="node more" href="08-sprint-several-running.html" style="--depth:2"><span class="chev"></span><span class="label">All 13 tasks</span></a></li>
+</ul></li>
+<li><a class="node " href="#" style="--depth:1" aria-expanded="false"><span class="chev"><svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke-width="1.3"><path d="M2.5 1l3 3-3 3"></path></svg></span><span class="label">Sprint 59: Resources held by steps</span></a></li>
+<li><a class="node more" href="#" style="--depth:1"><span class="chev"></span><span class="label">Finished sprints</span><span class="count">57</span></a></li>
+</ul></li>
+<li><a class="node " href="12-project-notes.html" style="--depth:0"><span class="chev"></span><span class="label">Backlog</span><span class="count gold">2</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Activity</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Tests</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Docs</span></a></li>
+<li><a class="node " href="06-project-resources.html" style="--depth:0"><span class="chev"></span><span class="label">Resources</span><span class="count">1 waiting</span></a></li>
+<li><a class="node " href="#" style="--depth:0"><span class="chev"></span><span class="label">Statistics</span></a></li>
+<li><a class="node " href="10-workflow-graph.html" style="--depth:0"><span class="chev"></span><span class="label">Settings</span></a></li>
+<li><a class="node open-q" href="#" style="--depth:0"><span class="chev"></span><span class="label">Code</span></a></li>
+<li><a class="node open-q" href="#" style="--depth:0"><span class="chev"></span><span class="label">History</span></a></li>
+</ul></div>
+<div class="nav-foot"><button type="button" class="btn quietbtn" aria-haspopup="menu" aria-label="You: who you are signed in as, sign out">[your name] <svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="#85837e" stroke-width="1.3"><path d="M1 2.5l3 3 3-3"></path></svg></button></div>
+</nav>
+<div class="scrim" aria-hidden="true"></div>
+<div class="col">
+<div class="strip">
+<button type="button" class="btn quietbtn phone-only" aria-label="Open the menu" aria-expanded="false"><svg aria-hidden="true" width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="#a3a19c" stroke-width="1.4"><path d="M1 1h14M1 6h14M1 11h14"></path></svg></button>
+<span class="phone-only word">Foreman</span>
+<nav class="path" aria-label="Where you are"><a href="01-project-with-path.html">Foreman</a><span aria-hidden="true">/</span><span class="here" aria-current="page">Sprint 58</span></nav>
+<div class="right">
+<button type="button" class="work" aria-haspopup="menu" aria-label="Work: Working · FOR-271 Develop. Pause, stop or resume"><span class="dot run"></span><span class="wide-only">Working · FOR-271 Develop</span>&nbsp;<svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="#85837e" stroke-width="1.3"><path d="M1 2.5l3 3 3-3"></path></svg></button>
+<button type="button" class="btn quietbtn" aria-pressed="false" style="height:24px"><svg aria-hidden="true" width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="#a3a19c" stroke-width="1.2"><rect x="0.6" y="0.6" width="10.8" height="8.8" rx="1"></rect><path d="M7.5 0.6v8.8"></path></svg><span class="wide-only">Manager</span></button>
+</div>
+</div>
+<div class="body">
+<main class="page">
+<p class="draft-note">Draft: a sprint's workflow (ADR-0053, decisions 1 and 5), the same sprint a day after 08: its tasks done, the check after them failed once and created a fix task, and the sprint is back at its tasks. The blue step is where it is now.</p>
+<div class="titlerow"><div class="t"><h1>Sprint 58: Several tasks at once</h1>
+<p class="sub">ADR-0051 built up to several tasks of a project running at once, with resources they share held by leases; a design reference for the navigation tree and the views.</p></div>
+<div class="actions"><button type="button" class="btn">Edit</button><button type="button" class="btn quietbtn" aria-haspopup="menu">More <svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="#85837e" stroke-width="1.3"><path d="M1 2.5l3 3 3-3"></path></svg></button></div></div>
+
+<dl class="facts">
+<div><dt>Work</dt><dd><span class="dot run"></span>Working · FOR-271 Develop</dd></div>
+<div><dt>Where it is</dt><dd>Tasks, visit 2 · after a failed check</dd></div>
+<div><dt>Tasks</dt><dd>1 running · 12 done</dd></div>
+<div><dt>Workflow</dt><dd><a href="#">sprint · version 2</a> <span class="quiet">pinned 6 Dec</span></dd></div>
+</dl>
+
+<div class="tabs" role="tablist" aria-label="Sprint"><a href="08-sprint-several-running.html" role="tab" aria-selected="false">Tasks</a><a href="#" role="tab" aria-selected="false">Activity</a><a href="11-sprint-workflow.html" role="tab" aria-selected="true">Checks and releases</a></div>
+
+<div class="graph"><svg width="942" height="320" viewBox="0 0 942 320" style="width:100%;min-width:760px;max-width:942px;height:auto" role="img" aria-label="The sprint's workflow as a graph, with where the sprint is now">
+<defs><marker id="q" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="#34343a"></path></marker>
+<marker id="g" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="#c9a55a"></path></marker></defs>
+<path class="e taken" d="M196 86 H260" marker-end="url(#g)"></path><text class="elabel " x="229" y="78" text-anchor="middle">all done</text>
+<path class="e " d="M438 86 H502" marker-end="url(#q)"></path><text class="elabel " x="471" y="78" text-anchor="middle">passed</text>
+<path class="e " d="M680 86 H744" marker-end="url(#q)"></path><text class="elabel " x="713" y="78" text-anchor="middle">finish</text>
+<path class="e taken" d="M350 112 V218" marker-end="url(#g)"></path><text class="elabel " x="358" y="160" text-anchor="start">failed</text>
+<path class="e taken" d="M262 246 C108 246, 108 200, 108 114" marker-end="url(#g)"></path><text class="elabel " x="100" y="200" text-anchor="end">created FOR-271</text><text class="elabel cond" x="100" y="213" text-anchor="end">back to the tasks</text>
+<g class="n here"><rect x="20" y="60" width="176" height="52" rx="3"></rect><text x="30" y="81">Tasks</text><text class="kind" x="30" y="99">tasks · 12 of 13 done</text><text class="count" x="188" y="76" text-anchor="end">2</text></g>
+<text class="heretext" x="20" y="50">now · visit 2 · running FOR-271</text>
+<g class="n taken"><rect x="262" y="60" width="176" height="52" rx="3"></rect><text x="272" y="81">Integration check</text><text class="kind" x="272" y="99">command · pytest on main</text><text class="count" x="430" y="76" text-anchor="end">1</text></g>
+<g class="n taken"><rect x="262" y="220" width="176" height="52" rx="3"></rect><text x="272" y="241">Create fix task</text><text class="kind" x="272" y="259">creates tasks · 1 of 3</text><text class="count" x="430" y="236" text-anchor="end">1</text></g>
+<g class="n "><rect x="504" y="60" width="176" height="52" rx="3"></rect><text x="514" y="81">Decision to finish</text><text class="kind" x="514" y="99">gate · sprint_completion</text></g>
+<g class="n "><rect x="746" y="60" width="176" height="52" rx="3"></rect><text x="756" y="81">Close</text><text class="kind" x="756" y="99">close · tag, copies, next</text></g>
+</svg></div>
+<div class="legend"><span><span style="color:var(--gold)">——</span> the way the sprint has gone · <span class="mono gold">2</span> its visits</span><span><span class="blue">blue</span>: where it is now</span><span>Tasks: at most 3 visits · Integration check: at most 3 · Create fix task: at most 3 tasks</span></div>
+
+<section class="section" aria-labelledby="v">
+<h2 id="v">Its visits</h2>
+<ol class="visits">
+<li class="visit"><div class="at"><h3>1 · Tasks</h3><span class="note">12 tasks, 3 at a time</span><span class="note mono">6 Dec 09:00 – 7 Dec 18:20</span></div>
+<div class="what"><div class="move"><span class="to">→ Integration check</span><span class="by">by the step: every task done</span></div></div></li>
+<li class="visit"><div class="at"><h3>2 · Integration check</h3><span class="note">command · on the server</span><span class="note mono">7 Dec 18:21–18:31</span></div>
+<div class="what"><div class="move"><span class="to">→ Create fix task</span><span class="by">by the step: its outcome <span class="mono red">failed</span></span></div>
+<p style="margin:0"><span class="lvl ran">Engine ran</span> <span class="mono">pytest -n auto -q</span> on <span class="mono">main</span> at <span class="mono">e81d4c0</span> · exit 1 · 1 failed of 1,438</p></div></li>
+<li class="visit"><div class="at"><h3>3 · Create fix task</h3><span class="note">creates tasks</span><span class="note mono">7 Dec 18:31</span></div>
+<div class="what"><div class="move"><span class="to">→ Tasks</span><span class="by">by the step: created <a href="#" class="mono">FOR-271</a>, accepted by the workflow's declaration (1 of at most 3)</span></div></div></li>
+<li class="visit now"><div class="at"><h3>4 · Tasks</h3><span class="note">runs only what is not finished</span><span class="note mono">since 7 Dec 18:31</span></div>
+<div class="what"><p style="margin:0"><span class="dot run"></span><a href="#" class="mono">FOR-271</a> Running · Develop</p>
+<p class="note" style="margin:0">Next: the check again. If it passes, the decision to finish asks you (<span class="mono">sprint_completion = ask</span>), then the close: the sprint completed, its checkpoint, tag, changelog and copies, and Sprint 59 started.</p></div></li>
+</ol>
+</section>
+
+<section class="section" aria-labelledby="fix">
+<h2 id="fix">The fix task the check created</h2>
+<div class="panel" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+<div><span class="mono quiet">FOR-271</span> <a href="#">The check after Sprint 58's tasks failed: test_heartbeat_expiry at e81d4c0</a> <span class="quiet">· Running · Develop</span></div>
+<dl class="facts" style="flex-direction:column;gap:4px">
+<div><dt style="flex:0 0 150px">The failure</dt><dd><span class="mono">pytest -n auto -q</span> · exit 1 · at <span class="mono">e81d4c0</span></dd></div>
+<div><dt style="flex:0 0 150px">Its output's end</dt><dd style="min-width:0;flex:1"><div class="out">FAILED tests/test_leases.py::test_heartbeat_expiry - AssertionError: lease still held after 3 missed heartbeats
+1 failed, 1437 passed in 212.4s</div></dd></div>
+<div><dt style="flex:0 0 150px">Merges since it last passed</dt><dd><a href="#" class="mono">FOR-257</a>, <a href="#" class="mono">FOR-258</a>, <a href="#" class="mono">FOR-262</a> <span class="quiet">· it last passed at c0a7731, when the sprint started</span></dd></div>
+<div><dt style="flex:0 0 150px">Which let it in</dt><dd class="second">Not set: it is set when the failure is diagnosed, not by the engine</dd></div>
+</dl></div>
+</section>
+</main>
+</div>
+</div>
+</div>
+</body>
+</html>
