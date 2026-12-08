@@ -134,6 +134,63 @@ class AloneTests(unittest.TestCase):
         self.assertEqual(choice.reason_for("b").reason, "alone")
 
 
+class WaitingTaskTests(unittest.TestCase):
+    """A blocked or asking task counts in what conflicts with it, and holds nothing it waits for (FOR-F122)."""
+
+    def test_a_to_do_task_a_blocked_task_depends_on_starts(self) -> None:
+        # B was blocked before it ever ran (a person's Block, a cancelled dependency).
+        target = task("t")
+        blocked = task("b", status="blocked", depends_on=["t"])
+        choice = choose_tasks([target], waiting=[blocked], places=1)
+        self.assertEqual(ids(choice.start), ["t"])
+        self.assertEqual(choice.skipped, ())
+
+    def test_a_task_a_blocked_task_waits_for_through_a_chain_starts(self) -> None:
+        candidate = task("candidate", status="in_progress")
+        middle = task("middle", status="done", depends_on=["candidate"])
+        blocked = task("b", status="blocked", depends_on=["middle"])
+        choice = choose_tasks([candidate], waiting=[blocked], places=1, known={"middle": middle})
+        self.assertEqual(ids(choice.start), ["candidate"])
+
+    def test_a_task_that_depends_on_a_blocked_task_still_waits(self) -> None:
+        blocked = task("b", status="blocked")
+        part_way = task("p", status="in_progress", depends_on=["b"])
+        choice = choose_tasks([task("d", depends_on=["b"]), part_way], waiting=[blocked], places=2)
+        self.assertEqual(choice.start, ())
+        self.assertEqual(choice.reason_for("d").waits_for, ("b",))
+        self.assertEqual(choice.reason_for("p").waits_for, ("b",))
+
+    def test_a_blocked_tasks_plan_still_holds_a_task_it_overlaps(self) -> None:
+        files = {"b": ["foreman/a.py"], "c": ["foreman/a.py"]}
+        choice = choose_tasks(
+            [task("c")], waiting=[task("b", status="blocked")], places=1, expected_files=files
+        )
+        self.assertEqual(choice.reason_for("c").reason, "overlaps")
+
+    def test_alone_means_nothing_else_moves_and_a_blocked_task_that_never_ran_does_not_move(self) -> None:
+        # With one place, a task labelled alone starts beside a blocked task.
+        never_ran = task("b", status="blocked")
+        choice = choose_tasks([task("m", labels=[ALONE_LABEL])], waiting=[never_ran], places=1)
+        self.assertEqual(ids(choice.start), ["m"])
+
+    def test_a_task_blocked_by_an_old_failure_does_not_hold_a_task_labelled_alone(self) -> None:
+        failed = task("b", status="blocked")
+        choice = choose_tasks(
+            [task("m", labels=[ALONE_LABEL])], waiting=[failed], places=1, expected_files={"b": ["x.py"]}
+        )
+        self.assertEqual(ids(choice.start), ["m"])
+
+    def test_a_blocked_task_labelled_alone_holds_no_other_task(self) -> None:
+        blocked_alone = task("m", status="blocked", labels=[ALONE_LABEL])
+        choice = choose_tasks([task("a"), task("c")], waiting=[blocked_alone], places=2)
+        self.assertEqual(ids(choice.start), ["a", "c"])
+
+    def test_once_unblocked_a_task_labelled_alone_still_waits_for_every_task_under_way(self) -> None:
+        part_way = task("m", status="in_progress", labels=[ALONE_LABEL])
+        choice = choose_tasks([part_way], under_way=[task("u", status="in_progress")], places=1)
+        self.assertEqual(choice.reason_for("m").reason, "alone")
+
+
 class OverlapTests(unittest.TestCase):
     def test_the_same_expected_file_overlaps(self) -> None:
         under_way = [task("u", status="in_progress")]
