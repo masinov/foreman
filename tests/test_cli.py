@@ -14,6 +14,7 @@ import threading
 import time
 import unittest
 
+from foreman.domain.transitions import move_task
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.store import ForemanStore
 from foreman.store.postgres_migrations import POSTGRES_MIGRATIONS
@@ -2801,7 +2802,7 @@ class EngineCommandCliTests(unittest.TestCase):
         task = self.store.get_task("task-1")
         assert task is not None
         task.status = "in_progress"
-        task.workflow_current_step = "develop"
+        move_task(task, "develop", made_by="step", outcome="test", again=True)
         self.store.save_task(task)
 
         result = self.run_cli("engine", "status", "project-1", "--db", str(self.db_path))

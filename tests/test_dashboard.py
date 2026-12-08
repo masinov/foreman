@@ -12,6 +12,7 @@ import tempfile
 
 import httpx
 
+from foreman.domain.transitions import move_task
 from foreman.services import (
     Services,
 )
@@ -1841,7 +1842,7 @@ class DashboardSprintTaskBacklogTests(unittest.TestCase):
         _, _, task = self._seed_active()
         store = ForemanStore(self.db_path)
         store.initialize()
-        task.workflow_current_step = "review"
+        move_task(task, "review", made_by="step", outcome="test", again=True)
         task.workflow_carried_output = "Needs another pass."
         task.blocked_reason = "Paused before cancellation."
         store.save_task(task)
@@ -1869,7 +1870,7 @@ class DashboardSprintTaskBacklogTests(unittest.TestCase):
         store = ForemanStore(self.db_path)
         store.initialize()
         task.status = "in_progress"
-        task.workflow_current_step = "develop"
+        move_task(task, "develop", made_by="step", outcome="test", again=True)
         store.save_task(task)
         store.save_run(
             Run(

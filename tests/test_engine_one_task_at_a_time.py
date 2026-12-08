@@ -11,6 +11,7 @@ from pathlib import Path
 import subprocess
 import unittest
 
+from foreman.domain.transitions import move_task
 from foreman.domain.models import Task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.runner.base import AgentEvent, AgentRunConfig
@@ -126,7 +127,7 @@ class OneTaskAtATimeTests(OrchestratorTestCase):
             # Blocked by the engine (a failure), not waiting at a gate: it
             # needs fixing, not a decision.
             first.status = "blocked"
-            first.workflow_current_step = "develop"
+            move_task(first, "develop", made_by="step", outcome="test", again=True)
             first.blocked_reason = "Step visit limit reached."
             store.save_task(first)
             runner = ScriptedNativeRunner(

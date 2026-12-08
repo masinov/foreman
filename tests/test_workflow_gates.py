@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 
 from engine_support import SEEDED_CRITERIA, DEV_REPORT, ran_tests, reviewed
+from foreman.domain.transitions import move_task
 from foreman.domain.models import Project, Sprint, Task, validate_executor_overrides
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.mutations import Mutations
@@ -480,7 +481,7 @@ class MergeGateFlowTests(unittest.TestCase):
                 moved = store.get_task(task.id)
                 moved.status = "in_progress"
                 moved.blocked_reason = None
-                moved.workflow_current_step = "merge"
+                move_task(moved, "merge", made_by="step", outcome="test", again=True)
                 store.save_task(moved)
 
             self._change_while(store, project, decided)

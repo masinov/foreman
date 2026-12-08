@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from foreman.domain.transitions import move_task
 from foreman.definitions.gate_steps import block_of, blocked_kind, blocked_kind_counts
 from foreman.domain.blocks import BLOCK_KINDS, Block, BlockError
 from foreman.domain.models import Event, Run, Task, utc_now_text
@@ -115,7 +116,7 @@ class BlockRecordTests(OrchestratorTestCase):
         """The task in progress at ``step``, under the engine's lease, as when it is about to run it."""
 
         task.status = "in_progress"
-        task.workflow_current_step = step
+        move_task(task, step, made_by="step", outcome="test", again=True)
         task.workflow_carried_output = "What the step was given."
         task.step_visit_counts = {"develop": 1, step: 1}
         for name, value in fields.items():
@@ -368,7 +369,7 @@ class BlockRecordTests(OrchestratorTestCase):
         task = store.get_task(task.id)
         task.status = "blocked"
         task.blocked_reason = reason
-        task.workflow_current_step = step
+        move_task(task, step, made_by="step", outcome="test", again=True)
         task.workflow_carried_output = "What the step was given."
         task.step_visit_counts = {"develop": 1, step or "develop": 1}
         task.block = None

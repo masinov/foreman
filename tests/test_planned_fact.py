@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 import test_routes_on_facts as routes  # noqa: E402
+from foreman.domain.transitions import move_task
 from foreman.definitions.routes import fact_words, parse_fact  # noqa: E402
 from foreman.definitions.workflows import load_workflow_text, load_workflows  # noqa: E402
 from foreman.domain.models import Event, Run  # noqa: E402
@@ -34,7 +35,7 @@ class PlannedFactTests(routes._Repo):
         project.settings = {**project.settings, "labels": {**project.settings["labels"], "unclear": "x"}}
         store.save_project(project)
         task.status = "blocked"
-        task.workflow_current_step = "gate"
+        move_task(task, "gate", made_by="step", outcome="test", again=True)
         task.labels = ["unclear"]
         store.save_task(task)
         self.workflow = load_workflow_text(

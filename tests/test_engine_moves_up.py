@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from foreman.domain.transitions import move_task
 from foreman.domain.errors import EngineCommandInterrupt
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentExecutionResult
@@ -272,7 +273,7 @@ class MovesUpTests(OrchestratorTestCase):
         store, project, task, roles = self._start(escalate_after=2)
         stored = store.get_task(task.id)
         stored.status = "in_progress"
-        stored.workflow_current_step = "develop"
+        move_task(stored, "develop", made_by="step", outcome="test", again=True)
         stored.step_visit_counts = {"develop": 40}
         store.save_task(stored)
         self._run(store, project, roles, {("developer", n): self._developer() for n in range(1, 3)})
