@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 from dataclasses import replace
+from foreman.domain.given import AssembledPrompt
 from foreman.definitions.roles import load_roles, load_role_text, render_prompt
 from foreman.definitions.gate_steps import blocked_kind
 from foreman.definitions.question import (
@@ -332,10 +333,10 @@ class AskedAndAnsweredTests(OrchestratorTestCase):
         from foreman.engine.workflow_runner.agent_steps import AgentSteps
 
         prompt = AgentSteps._prompt_with_answer(
-            type("S", (), {"store": store})(), "PROMPT", [], store.get_task(task.id), "develop",
+            type("S", (), {"store": store})(), AssembledPrompt("PROMPT"), [], store.get_task(task.id), "develop",
             resumes=False,
         )
-        self.assertEqual(prompt, "PROMPT")
+        self.assertEqual(prompt.text, "PROMPT")
 
     def test_the_resume_message_carries_what_the_task_carried_while_it_waited(self) -> None:
         store, project, task = self._ask(True)
@@ -355,13 +356,13 @@ class AskedAndAnsweredTests(OrchestratorTestCase):
 
         steps = type("S", (), {"store": store})()
         runs = store.list_runs(task_id=task.id)
-        full = "### Acceptance Criteria\n- x"
+        full = AssembledPrompt("### Acceptance Criteria\n- x")
         resumed = AgentSteps._prompt_with_answer(
             steps, full, [], store.get_task(task.id), "develop", resumes=True
-        )
+        ).text
         fallback = AgentSteps._prompt_with_answer(
             steps, full, [], store.get_task(task.id), "develop", resumes=False
-        )
+        ).text
         self.assertNotIn("Acceptance Criteria", resumed)
         self.assertIn("### Acceptance Criteria", fallback)
         self.assertIn('option 2 ("A file")', fallback)
