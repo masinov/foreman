@@ -50,8 +50,14 @@ def prepare_task_branch_for_step(
     task: Task,
     step: str,
     carried_output: str | None,
+    reconciles: bool,
 ) -> tuple[str | None, tuple[str, dict[str, Any]] | None]:
     """Prepare one task branch before a native role step.
+
+    ``reconciles`` says the step is one the workflow sends a merge conflict
+    back to (``WorkflowDefinition.merge_conflict_steps``): the develop pass,
+    whatever the workflow calls it. Only such a step has its branch brought
+    up to date; ``step`` is its id, for the record.
 
     Merge conflicts are special: the next develop pass should work from an
     existing task branch that has been refreshed against the latest default
@@ -60,7 +66,7 @@ def prepare_task_branch_for_step(
     the usual develop -> review cycle after the resolution.
     """
 
-    if step != "develop" or not task.branch_name:
+    if not reconciles or not task.branch_name:
         return carried_output, None
 
     # Every merge below happens in the task's own worktree; the operator's

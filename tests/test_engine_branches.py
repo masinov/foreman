@@ -345,6 +345,7 @@ class BranchAndMergeTests(OrchestratorTestCase):
                 project=project,
                 task=task,
                 step="develop",
+                reconciles=True,
                 carried_output="Merge conflict against 'main'.",
             )
 
@@ -387,6 +388,7 @@ class BranchAndMergeTests(OrchestratorTestCase):
                 project=project,
                 task=task,
                 step="develop",
+                reconciles=True,
                 carried_output=None,
             )
 
@@ -404,6 +406,7 @@ class BranchAndMergeTests(OrchestratorTestCase):
                 project=project,
                 task=task,
                 step="develop",
+                reconciles=True,
                 carried_output=None,
             )
             self.assertIsNone(again)
@@ -435,6 +438,7 @@ class BranchAndMergeTests(OrchestratorTestCase):
                 project=project,
                 task=task,
                 step="develop",
+                reconciles=True,
                 carried_output=None,
             )
 
@@ -453,6 +457,7 @@ class BranchAndMergeTests(OrchestratorTestCase):
                 project=project,
                 task=task,
                 step="develop",
+                reconciles=True,
                 carried_output=carried_output,
             )
             assert again_event is not None
@@ -497,6 +502,7 @@ class BranchAndMergeTests(OrchestratorTestCase):
                 project=project,
                 task=task,
                 step="develop",
+                reconciles=True,
                 carried_output="Merge conflict against 'main'.",
             )
 
@@ -537,6 +543,7 @@ class BranchAndMergeTests(OrchestratorTestCase):
                 project=project,
                 task=task,
                 step="develop",
+                reconciles=True,
                 carried_output=None,
             )
 

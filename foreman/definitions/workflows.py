@@ -8,9 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .roles import WriteScope, scopes_may_overlap, write_scope_text
+from .roles import RoleDefinition, WriteScope, scopes_may_overlap, write_scope_text
 from .routes import CHANGE_FACTS, FROZEN_TOUCHED, VISITS, FactError, parse_fact, project_route_errors
 from ..domain.errors import ForemanError
+from ..domain.hand_merge import MERGE_ROLE
 from ..domain.resources import ResourceError, clean_resource_name
 from ..data import WORKFLOWS_DIR
 
@@ -29,6 +30,22 @@ _BUILTIN_OUTCOMES: dict[str, set[str]] = {
     # routes from it are chosen by facts (ADR-0041).
     "_builtin:route": {"go"},
 }
+
+
+def review_kinds(workflow: WorkflowDefinition, roles: Mapping[str, RoleDefinition]) -> frozenset[str]:
+    """The kinds of review (``code``, ``security``) the workflow's deciding steps perform.
+
+    Read from what each step's role declares (``[completion] review_kind``),
+    so a project's own workflow with a security reviewer under any step or
+    workflow id asks for a security review as the shipped one does.
+    """
+
+    kinds: set[str] = set()
+    for step in workflow.steps:
+        role = roles.get(step.role)
+        if role is not None and role.completion.output.extract_decision:
+            kinds.add(role.completion.review_kind)
+    return frozenset(kinds)
 
 
 class WorkflowLoadError(ForemanError):
@@ -93,7 +110,13 @@ class WorkflowFallback:
 
 @dataclass(slots=True)
 class WorkflowDefinition:
-    """One declarative workflow loaded from TOML."""
+    """One declarative workflow loaded from TOML.
+
+    The engine knows a step by its role and by the edges the workflow draws,
+    never by its id: a workflow may call its steps anything
+    (:meth:`steps_of_role`, :meth:`merge_conflict_steps`,
+    :func:`review_kinds`).
+    """
 
     id: str
     name: str
@@ -109,6 +132,26 @@ class WorkflowDefinition:
         """Return the workflow entry step."""
 
         return self.steps[0].id
+
+    def steps_of_role(self, role_id: str) -> tuple[WorkflowStep, ...]:
+        """The steps that run one role, in the workflow's order."""
+
+        return tuple(step for step in self.steps if step.role == role_id)
+
+    def merge_conflict_steps(self) -> frozenset[str]:
+        """The steps a merge conflict sends a task back to: where its branch is reconciled.
+
+        Read from the workflow's edges: the target of every ``completion:conflict``
+        transition out of a ``_builtin:merge`` step. A task's branch is brought up
+        to date with the default branch before each of these steps runs.
+        """
+
+        merges = {step.id for step in self.steps_of_role(MERGE_ROLE)}
+        return frozenset(
+            transition.to_step
+            for transition in self.transitions
+            if transition.from_step in merges and transition.trigger == "completion:conflict"
+        )
 
     def get_step(self, step_id: str) -> WorkflowStep | None:
         """Return one step by identifier."""

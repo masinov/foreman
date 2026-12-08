@@ -102,6 +102,7 @@ class BuiltinExecutorBase:
         working_dir: Path | None = None,
         interrupt_poll: Callable[[], None] | None = None,
         merge_commit: str | None = None,
+        review_kinds: frozenset[str] | None = None,
     ) -> BuiltinResult:
         """Dispatch one built-in role by identifier.
 
@@ -118,6 +119,11 @@ class BuiltinExecutorBase:
         working tree — running the test command, checking for uncommitted work
         — use it so they see what the agent actually produced, and never the
         operator's checkout.
+
+        ``review_kinds`` are the reviews the running workflow's steps declare
+        (``foreman.definitions.workflows.review_kinds``): the merge guard asks
+        for an approval of each. Without them the guard reads the project's
+        workflow from the store.
         """
 
         task_dir = Path(working_dir) if working_dir is not None else _task_dir(project, task)
@@ -146,6 +152,8 @@ class BuiltinExecutorBase:
                 evidence_builder=evidence_builder,
                 working_dir=task_dir,
                 merge_commit=merge_commit,
+                step_id=step_id,
+                review_kinds=review_kinds,
             )
         if role_id == "_builtin:mark_done":
             return self._mark_done(
@@ -154,6 +162,7 @@ class BuiltinExecutorBase:
                 store=store,
                 evidence_builder=evidence_builder,
                 working_dir=task_dir,
+                review_kinds=review_kinds,
             )
         if role_id == "_builtin:route":
             # A routing step does nothing: the facts choose where the task goes next.

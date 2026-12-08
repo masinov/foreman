@@ -590,6 +590,7 @@ class WorkflowRunnerBase:
                     task=current_task,
                     step=current_step,
                     carried_output=carried_output,
+                    reconciles=current_step in workflow.merge_conflict_steps(),
                 )
                 # What the refresh may just have merged into the task branch.
                 refreshed_default_sha = head_sha(
