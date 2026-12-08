@@ -117,6 +117,26 @@ describe("what a run recorded, in words", () => {
     });
   });
 
+  it("says what a route on changed paths read, from its record, not the project's groups now", () => {
+    const changes = {
+      head: "c52648ddceab",
+      base: "a1b2c3d4e5f6",
+      groups: { docs: ["docs/**"] },
+      paths: ["docs/a.md", "docs/b.md"],
+      paths_total: 3,
+      other_paths: [],
+      other_paths_total: 0,
+    };
+    expect(sayEntry(entry("workflow.route_taken", { reason: "Took the route to docs_test: only docs changed", changes }))).toEqual({
+      says: "Took the route to docs_test: only docs changed",
+      body: "Read at c52648d\nIn docs: 3 paths\ndocs/a.md\ndocs/b.md\nand 1 more\ndocs was docs/**",
+    });
+    expect(
+      sayEntry(entry("workflow.route_taken", { reason: "No route's facts held: the default, to test", changes: { ...changes, paths: [], paths_total: 0, other_paths: ["src/a.py"], other_paths_total: 1 } })).body,
+    ).toBe("Read at c52648d\nNothing in docs\nElsewhere: 1 path\nsrc/a.py\ndocs was docs/**");
+    expect(sayEntry(entry("workflow.route_taken", { reason: "Took the route to plan: no criteria" })).body).toBe("");
+  });
+
   it("says how a step went, with the colour of its outcome", () => {
     expect(sayEntry(entry("engine.test_run", { exit_code: 0, duration_seconds: 187.1, head_sha: "c52648ddceab" }))).toEqual({
       says: "Tests passed in 3 min 7 s at c52648d",
