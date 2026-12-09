@@ -911,10 +911,19 @@ class WorktreeManager:
         """Return a worktree's git admin directory, or None if it has none.
 
         For a worktree this is ``<repo>/.git/worktrees/<name>``: private to the
-        tree, outside it, and removed by ``git worktree remove``.
+        tree, outside it, and removed by ``git worktree remove``. A tree that
+        is gone has none: git is run inside the tree, and with several tasks
+        at once another task may remove its own tree at any moment, so a
+        directory that is not there, or vanishes while git starts, gives None
+        rather than an error.
         """
 
-        result = run_git(path, "rev-parse", "--absolute-git-dir", check=False)
+        if not path.is_dir():
+            return None
+        try:
+            result = run_git(path, "rev-parse", "--absolute-git-dir", check=False)
+        except OSError:
+            return None
         if result.returncode != 0:
             return None
         admin_dir = result.stdout.strip()
@@ -1115,11 +1124,27 @@ def enforce_worktree_limit(
     for entry in candidates:
         if live_after <= limit:
             break
-        if entry.exists and entry.slug not in disposable and not is_worktree_clean(
-            entry.path
-        ):
-            retained.append(entry)
+        # With several tasks at once (ADR-0051), another task may remove its
+        # own tree between the listing and now. A tree that is gone is
+        # skipped: never reclaimed (there is nothing to give back, and its
+        # task's path is not ours to forget) and never an error. If it was
+        # there when listed, it no longer takes room.
+        if not entry.path.is_dir():
+            if entry.exists:
+                live_after -= 1
             continue
+        if entry.slug not in disposable:
+            try:
+                clean = is_worktree_clean(entry.path)
+            except (GitError, OSError):
+                if entry.path.is_dir():
+                    raise
+                if entry.exists:
+                    live_after -= 1
+                continue
+            if not clean:
+                retained.append(entry)
+                continue
         manager.remove_path(entry.path)
         reclaimed.append(entry)
         if entry.exists:

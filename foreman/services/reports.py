@@ -15,7 +15,7 @@ from ..definitions.task_workflow import describe_task_workflow
 from ..domain.given import STEP_SENT, given_by_run
 from ..domain.models import Event, Project, Run, Sprint, Task
 from ..domain.settings import places_in_force, settings_of
-from ..domain.timeline import RunKept, build_timeline
+from ..domain.timeline import RunOnRecord, build_timeline
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_entry
 from ..engine.control import describe_engine
 from ..store import ForemanStore, redacted_address
@@ -386,9 +386,11 @@ class ReportService(Service):
         """A task's visits, moves and facts, the engine's beside the agent's (`foreman task timeline`).
 
         Read from the ledger (``transitions``, ``facts``, the revoked
-        overrides) and the task's workflow instance only, so a task whose runs
-        and events were pruned has its whole timeline; what is still kept of
-        each run is read to mark the detail that is gone (``domain/timeline.py``).
+        overrides) and the task's workflow instance, so a task whose runs and
+        events were pruned has its whole timeline; beside them, the task's
+        runs still on record: when each started (a visit starts at its own
+        first run) and what of it is still kept, to mark the detail that is
+        gone (``domain/timeline.py``).
         """
 
         task = self.store.get_task(task_id)
@@ -400,10 +402,7 @@ class ReportService(Service):
         run_ids = [move.run_id for move in transitions if move.run_id] + [
             fact.run_id for fact in facts if fact.run_id
         ]
-        kept = {
-            run_id: RunKept(run=True, prompt=held["prompt"], events=held["events"])
-            for run_id, held in self.store.runs_kept(run_ids).items()
-        }
+        runs = [RunOnRecord.of(row) for row in self.store.runs_on_record(task.id, run_ids)]
         step = task.workflow_current_step
         number = task.visit_number(step)
         is_open = task.status not in ("done", "cancelled") and step is not None and number is not None
@@ -423,7 +422,7 @@ class ReportService(Service):
                 transitions=transitions,
                 facts=facts,
                 revoked=self.store.revoked_overrides(task.id),
-                kept=kept,
+                runs=runs,
             ),
         }
 

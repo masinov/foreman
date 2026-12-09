@@ -13,8 +13,9 @@ from io import StringIO
 from pathlib import Path
 
 from foreman.cli import main
+from foreman.cli.tasks.timeline import describe_timeline
 from foreman.domain.facts import AGENT_SAID, ENGINE_RAN, ENGINE_SAW, record_fact
-from foreman.domain.models import Event, Run
+from foreman.domain.models import Event, Run, utc_now_text
 from foreman.domain.transitions import RouteRecord, move_task
 from foreman.domain.timeline import build_timeline
 from foreman.mutations import Mutations
@@ -41,13 +42,15 @@ def _given(*parts: tuple[str, str]) -> dict:
 
 
 def _run(store: ForemanStore, task, run_id: str, step: str, role: str) -> None:
-    """A finished run of ``step``, with its prompt and one event, done long ago."""
+    """A run of ``step`` started now, with its prompt and one event, finished long ago (so pruning takes it)."""
 
+    now = utc_now_text()
     store.save_run(
         Run(
             id=run_id, task_id=task.id, project_id=task.project_id, role_id=role,
             workflow_step=step, agent_backend="claude_code", status="completed",
-            started_at=OLD, created_at=OLD, completed_at=OLD, prompt_text=f"prompt of {run_id}",
+            started_at=now, created_at=now, completed_at=OLD,
+            prompt_text=None if role.startswith("_builtin:") else f"prompt of {run_id}",
         )
     )
     store.save_event(
@@ -156,7 +159,12 @@ def test_each_visit_shows_its_step_what_it_was_given_the_engines_facts_beside_wh
     develop, review, again, test = visits
 
     # The step, the run, when, and the commit.
-    assert develop["run_id"] == "run-dev-1" and develop["runs"] == ["run-dev-1"]
+    assert develop["run_id"] == "run-dev-1" and [run["id"] for run in develop["runs"]] == ["run-dev-1"]
+    # Each run with what it was given: the whole step.given, nothing left out.
+    [run] = develop["runs"]
+    assert run["role_id"] == "developer" and run["start_read_from"] == "run"
+    assert [given["value"] for given in run["given"]] == [_given(("role", "r1"), ("task", "t1"))]
+    assert run["sent"] == [] and run["added"] == []
     assert develop["started_from"] == "c-run-dev-1" and develop["subject"] == "c-run-dev-1"
     assert develop["started_at"] and develop["ended_at"] == develop["move_out"]["at"]
     assert develop["started_at"] <= develop["ended_at"]
@@ -168,6 +176,7 @@ def test_each_visit_shows_its_step_what_it_was_given_the_engines_facts_beside_wh
         ("role", "same"), ("task", "changed"), ("feedback", "added"),
     ]
     assert again["given"]["compared_with_visit"] == 1
+    assert again["given"]["compared_with_run"] == "run-dev-1"
 
     # The engine's facts beside what was said, each with its actor.
     assert [(f["name"], f["level"], f["actor"]) for f in develop["engine"]] == [
@@ -223,6 +232,10 @@ def test_a_step_passed_over_by_a_condition_appears_as_passed_over_with_the_facts
     assert conditions["changes"] == {"head": "c-run-dev-2", "paths": ["docs/a.md"]}
     # A route that is the default passes nothing over.
     assert _visits(_timeline(store, task.id))[0]["move_out"]["conditions"] is None
+    # The text names the commit the conditions were read at.
+    text = "\n".join(describe_timeline(_timeline(store, task.id)))
+    assert "    Read at commit c-run-dev-\n" in text
+    assert "    Passed over: review (the default route), because changed:docs = true" in text
 
 
 def test_the_default_route_taken_passes_no_step_over() -> None:
@@ -293,14 +306,16 @@ def test_a_task_whose_runs_and_events_were_pruned_still_has_its_whole_timeline(
     project, task = _story(store)
     before = _timeline(store, task.id)
     assert before["runs_not_kept"] == []
-    assert _visits(before)[0]["kept"] == {"run-dev-1": {"run": True, "prompt": True, "events": True}}
+    assert _visits(before)[0]["runs"][0]["kept"] == {"run": True, "prompt": True, "events": True}
+    # A built-in step never had a prompt: none is missing.
+    assert _visits(before)[3]["runs"][0]["kept"] == {"run": True, "prompt": None, "events": True}
 
     # Prompts stripped, then the runs and every old event pruned.
     task = store.get_task(task.id)
     task.status = "done"
     store.save_task(task)
     stripped = store.strip_old_run_prompts(project_id=project.id, older_than="2021-01-01T00:00:00+00:00")
-    assert stripped == 4
+    assert stripped == 3
     pruned_runs = store.prune_old_runs(project_id=project.id, older_than="2021-01-01T00:00:00+00:00")
     assert pruned_runs == 4
     store.prune_old_events(project_id=project.id, older_than="2999-01-01T00:00:00+00:00")
@@ -308,9 +323,14 @@ def test_a_task_whose_runs_and_events_were_pruned_still_has_its_whole_timeline(
 
     after = _timeline(store, task.id)
     # Every visit, every move and every fact is still there.
+    # Only when each visit started is read from the ledger now, its runs gone.
     def without_kept(timeline: dict) -> list[dict]:
         return [
-            {key: value for key, value in entry.items() if key not in ("kept", "open")}
+            {
+                key: value
+                for key, value in entry.items()
+                if key not in ("runs", "open", "started_at", "start_read_from")
+            }
             for entry in timeline["entries"]
         ]
 
@@ -320,22 +340,27 @@ def test_a_task_whose_runs_and_events_were_pruned_still_has_its_whole_timeline(
     ]
     # And the detail no longer kept is marked.
     assert after["runs_not_kept"] == sorted(["run-dev-1", "run-rev-1", "run-dev-2", "run-test-1"])
-    assert _visits(after)[0]["kept"] == {"run-dev-1": {"run": False, "prompt": False, "events": False}}
+    assert _visits(after)[0]["runs"][0]["kept"] == {"run": False, "prompt": False, "events": False}
+    assert _visits(after)[0]["runs"][0]["given"] == _visits(before)[0]["runs"][0]["given"]
+    assert {v["start_read_from"] for v in _visits(after)} == {"ledger"}
+    # A pruned built-in run had no prompt to lose.
+    assert _visits(after)[3]["runs"][0]["kept"] == {"run": False, "prompt": None, "events": False}
 
     out = StringIO()
     with redirect_stdout(out):
         assert main(["task", "timeline", task.id, "--db", database]) == 0
     text = out.getvalue()
     assert "Pruned: 4 runs no longer kept" in text
-    assert "No longer kept: run run-dev-1 (pruned" in text
+    assert "No longer kept: pruned (its record, prompt, transcript and events)" in text
+    assert "No longer kept: pruned (its record, transcript and events)" in text
     assert text.count("\ndevelop, visit") == 2
 
 
 def test_a_run_whose_prompt_alone_was_stripped_is_marked(store: ForemanStore) -> None:
     project, task = _story(store)
     store.strip_old_run_prompts(project_id=project.id, older_than="2021-01-01T00:00:00+00:00")
-    kept = _visits(_timeline(store, task.id))[0]["kept"]
-    assert kept == {"run-dev-1": {"run": True, "prompt": False, "events": True}}
+    kept = _visits(_timeline(store, task.id))[0]["runs"][0]["kept"]
+    assert kept == {"run": True, "prompt": False, "events": True}
 
 
 def test_an_unknown_task_is_refused(store: ForemanStore, database: str) -> None:

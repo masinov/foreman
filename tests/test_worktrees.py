@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -926,6 +927,102 @@ class WorktreeLimitTests(unittest.TestCase):
         self.assertEqual((reclaimed[0].run_id, reclaimed[0].task_id), (None, None))
         self.assertEqual(reclaimed[0].payload["for_task_id"], arriving.id)
         self.assertEqual(self.store.list_runs(task_id=arriving.id), [])
+
+    # --- A tree that is gone by the time it is looked at (FOR-299) --------------
+    # With several tasks at once, another task removes its own tree when it
+    # ends, at any moment. Reclaim lists the trees, sorts them by when each
+    # was last used, checks each is clean and removes it: a tree gone between
+    # the listing and any of those is skipped, never reclaimed and never an
+    # error (it blocked the task that was starting before).
+
+    def manager_removing_after_listing(self, project: Project, *paths: Path) -> WorktreeManager:
+        """A manager whose listing is taken while ``paths`` exist, and which then removes them."""
+
+        class RemovedAfterListing(WorktreeManager):
+            def list(inner):  # noqa: N805
+                listed = super().list()
+                for path in paths:
+                    shutil.rmtree(path)
+                return listed
+
+        return RemovedAfterListing(project)
+
+    def test_a_tree_removed_after_the_listing_is_skipped_not_reclaimed_nor_an_error(self) -> None:
+        project = self.project(limit=2)
+        manager = WorktreeManager(project)
+        ended = self.seed_task("ended")
+        ended_path = self.make_tree(manager, ended)
+        other_path = self.make_tree(manager, self.seed_task("other"))
+        # The tree that goes is the oldest: the sort reads it, then the reclaim.
+        _age(manager, ended_path, seconds=600)
+        _age(manager, other_path, seconds=60)
+        arriving = self.seed_task("arriving")
+
+        outcome = enforce_worktree_limit(
+            self.store,
+            project,
+            keep_slug=task_slug(arriving),
+            in_use=(),
+            manager=self.manager_removing_after_listing(project, ended_path),
+        )
+
+        # It was there when listed; gone, it makes the room, and nothing else goes.
+        self.assertEqual(outcome.live_before, 2)
+        self.assertEqual(outcome.reclaimed, ())
+        self.assertEqual(outcome.retained_dirty, ())
+        self.assertFalse(outcome.over_limit)
+        self.assertTrue(other_path.is_dir())
+        # Its task's path is not the reclaim's to forget.
+        self.assertEqual(self.store.get_task(ended.id).worktree_path, str(ended_path))
+
+    def test_a_finished_task_s_tree_removed_after_the_listing_is_skipped(self) -> None:
+        project = self.project(limit=1)
+        manager = WorktreeManager(project)
+        done = self.seed_task("finished", status="done")
+        done_path = self.make_tree(manager, done)
+        arriving = self.seed_task("arriving")
+
+        outcome = enforce_worktree_limit(
+            self.store,
+            project,
+            keep_slug=task_slug(arriving),
+            in_use=(),
+            manager=self.manager_removing_after_listing(project, done_path),
+        )
+
+        self.assertEqual(outcome.reclaimed, ())
+        self.assertFalse(outcome.over_limit)
+        self.assertEqual(self.store.get_task(done.id).worktree_path, str(done_path))
+
+    def test_a_tree_removed_while_it_is_checked_for_uncommitted_work_is_skipped(self) -> None:
+        project = self.project(limit=1)
+        manager = WorktreeManager(project)
+        going = self.seed_task("going")
+        going_path = self.make_tree(manager, going)
+        arriving = self.seed_task("arriving")
+
+        def removed_then_checked(path):
+            shutil.rmtree(going_path)
+            return is_worktree_clean(path)
+
+        with mock.patch("foreman.repo.worktrees.is_worktree_clean", side_effect=removed_then_checked):
+            outcome = enforce_worktree_limit(
+                self.store, project, keep_slug=task_slug(arriving), in_use=()
+            )
+
+        self.assertEqual(outcome.reclaimed, ())
+        self.assertEqual(outcome.retained_dirty, ())
+        self.assertFalse(outcome.over_limit)
+        self.assertEqual(self.store.get_task(going.id).worktree_path, str(going_path))
+
+    def test_a_tree_that_is_gone_has_no_admin_dir_and_sorts_as_the_oldest(self) -> None:
+        project = self.project(limit=1)
+        manager = WorktreeManager(project)
+        path = self.make_tree(manager, self.seed_task("gone"))
+        shutil.rmtree(path)
+
+        self.assertIsNone(manager.admin_dir(path))
+        self.assertEqual(manager.last_used_at(path), 0.0)
 
     def lease(self, task: Task, *, seconds: float = 300.0) -> None:
         lease = self.store.acquire_lease(
