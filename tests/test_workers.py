@@ -254,7 +254,7 @@ def test_one_worker_takes_a_step_and_an_older_fencing_number_is_refused(
     with pytest.raises(workers.WorkerRefused):
         workers.renew_step(store, acquired.step, 0)
     with pytest.raises(workers.WorkerRefused):
-        workers.record_step_events(store, acquired.step, 0, [{"seq": 1, "event_type": "x"}])
+        workers.record_step_events(store, acquired.step, 0, [{"seq": 1, "event_type": "agent.message"}])
     with pytest.raises(workers.WorkerRefused):
         workers.finish_step(store, acquired.step, 0, wire.completed())
     following.close()
