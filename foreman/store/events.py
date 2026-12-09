@@ -19,6 +19,7 @@ from .rows import (
     _json_dumps,
     _row_to_event,
 )
+from .workflow_instances import ROW_INSTANCE_SQL
 
 
 class EventStore(StoreBase):
@@ -50,6 +51,11 @@ class EventStore(StoreBase):
         other and the numbers commit in order: a reader that has read up to a
         number never finds a lower one committed later (ADR-0047 section 2).
         An event written again keeps its number.
+
+        An event of a task carries its task's instance, read from the task
+        when the event names none; an event of a sprint's run names its
+        sprint's instance and no task. ``event.instance_id`` is set to the
+        one written.
         """
 
         def _write_event(connection: Any) -> None:
@@ -70,33 +76,34 @@ class EventStore(StoreBase):
                 "SELECT 1 FROM events WHERE id = %s", (event.id,)
             ).fetchone()
             if exists is not None:
-                connection.execute(
-                    """
+                row = connection.execute(
+                    f"""
                     UPDATE events SET
                         run_id = %s, task_id = %s, sprint_id = %s, finding_id = %s,
                         project_id = %s, event_type = %s, role_id = %s, timestamp = %s,
-                        payload_json = %s
+                        payload_json = %s,
+                        instance_id = COALESCE(instance_id, {ROW_INSTANCE_SQL})
                     WHERE id = %s
+                    RETURNING seq, instance_id
                     """,
-                    (*fields, event.id),
-                )
-                written.append(
-                    int(connection.execute(
-                        "SELECT seq FROM events WHERE id = %s", (event.id,)
-                    ).fetchone()[0])
-                )
+                    (*fields, event.instance_id, event.task_id, event.id),
+                ).fetchone()
+                written.append(int(row["seq"]))
+                event.instance_id = row["instance_id"]
                 return
             number = self._next_event_number(connection, event.project_id)
-            connection.execute(
-                """
+            row = connection.execute(
+                f"""
                 INSERT INTO events (
                     run_id, task_id, sprint_id, finding_id, project_id, event_type,
-                    role_id, timestamp, payload_json, id, seq
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    role_id, timestamp, payload_json, id, seq, instance_id
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, {ROW_INSTANCE_SQL})
+                RETURNING instance_id
                 """,
-                (*fields, event.id, number),
-            )
+                (*fields, event.id, number, event.instance_id, event.task_id),
+            ).fetchone()
             written.append(number)
+            event.instance_id = row["instance_id"]
 
         written: list[int] = []
         self._write_immediate(_write_event)
@@ -195,14 +202,22 @@ class EventStore(StoreBase):
         project_id: str | None = None,
         after_event_id: str | None = None,
         limit: int | None = None,
+        instance_id: str | None = None,
     ) -> list[Event]:
-        """List events filtered by run, task, and or project."""
+        """List events filtered by run, task, workflow instance and or project.
+
+        By instance, a sprint's events are read (they have no task), and a
+        task's from when its instance started.
+        """
 
         filters: list[str] = []
         params: list[Any] = []
         if run_id is not None:
             filters.append("e.run_id = %s")
             params.append(run_id)
+        if instance_id is not None:
+            filters.append("e.instance_id = %s")
+            params.append(instance_id)
         if task_id is not None:
             filters.append("e.task_id = %s")
             params.append(task_id)
@@ -242,6 +257,9 @@ class EventStore(StoreBase):
         event_types: Sequence[str] | None = None,
     ) -> list[Event]:
         """List a sprint's events in display order: its tasks' and its own (ADR-0037).
+
+        Its own are those it is the owner of (``sprint_id``) and those of the
+        runs of the workflow instance it owns, which have no task (FOR-278).
 
         ``event_types`` keeps only events of those types.
 
@@ -318,9 +336,16 @@ class EventStore(StoreBase):
                 SELECT e.*
                 FROM events e
                 WHERE e.sprint_id = %s{type_clause}
+                UNION ALL
+                SELECT e.*
+                FROM events e INNER JOIN workflow_instances i ON i.id = e.instance_id
+                WHERE e.task_id IS NULL AND e.sprint_id IS NULL
+                  AND i.owner_kind = 'sprint' AND i.owner_id = %s{type_clause}
             ) AS sprint_events
         """
-        return sql, [sprint_id, *type_params, sprint_id, *type_params]
+        return sql, [
+            sprint_id, *type_params, sprint_id, *type_params, sprint_id, *type_params,
+        ]
 
     def list_recent_events(
         self,
@@ -329,6 +354,7 @@ class EventStore(StoreBase):
         task_id: str | None = None,
         project_id: str | None = None,
         limit: int = 10,
+        instance_id: str | None = None,
     ) -> list[Event]:
         """Return the most recent events, oldest first.
 
@@ -351,6 +377,9 @@ class EventStore(StoreBase):
         if task_id is not None:
             filters.append("task_id = %s")
             params.append(task_id)
+        if instance_id is not None:
+            filters.append("instance_id = %s")
+            params.append(instance_id)
         if project_id is not None:
             filters.append("project_id = %s")
             params.append(project_id)
@@ -380,7 +409,9 @@ class EventStore(StoreBase):
 
         A sprint's own records are never pruned: the sprint page reads its
         tag from them (ADR-0037). Nor are a finding's: it has no run or task,
-        and it is the finding's only history (ADR-0045). Every merge of a task,
+        and it is the finding's only history (ADR-0045). The events of a
+        sprint's workflow instance that has not ended are kept, as a task's
+        that goes on are (FOR-278). Every merge of a task,
         which a finding's state rests on, is kept for good in ``task_merges``,
         which this never touches.
         """
@@ -398,6 +429,11 @@ class EventStore(StoreBase):
                       FROM tasks
                       WHERE tasks.id = events.task_id
                         AND tasks.status IN ({", ".join("%s" for _ in _PRUNE_PROTECTED_TASK_STATUSES)})
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM workflow_instances i
+                      WHERE events.task_id IS NULL AND i.id = events.instance_id
+                        AND i.ended_at IS NULL
                   )
                 """,
                 (

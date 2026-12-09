@@ -65,7 +65,12 @@ def _state_word(worker: dict) -> str:
     if not step:
         doing = f"{seen} | idle"
     else:
-        task = " ".join(part for part in (step["task_key"], step["task_title"]) if part) or step["task_id"]
+        task = (
+            " ".join(part for part in (step["task_key"], step["task_title"]) if part)
+            or step["task_id"]
+            # A step of a sprint's workflow instance has no task.
+            or f"sprint {step.get('sprint_id') or step.get('instance_id')}"
+        )
         doing = f"{seen} | running a step of {task} ({step['project_id']}) since {step['acquired_at']}"
     update = worker.get("self_update")
     if update:

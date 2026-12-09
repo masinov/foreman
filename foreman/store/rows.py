@@ -256,6 +256,7 @@ def _row_to_run(row: Row) -> Run:
         record=_load_json_dict(row["record_json"]) if row["record_json"] else None,
         verdict_refused=bool(row["verdict_refused"]),
         role_digest=row["role_digest"],
+        instance_id=row["instance_id"] if "instance_id" in row.keys() else None,
         prompt_text=row["prompt_text"],
         fallback_text=row["fallback_text"],
         cost_usd=row["cost_usd"],
@@ -288,6 +289,7 @@ def _row_to_event(row: Row) -> Event:
         payload=_load_json_dict(row["payload_json"]),
         sprint_id=row["sprint_id"],
         finding_id=row["finding_id"] if "finding_id" in row.keys() else None,
+        instance_id=row["instance_id"] if "instance_id" in row.keys() else None,
         seq=int(row["seq"]) if "seq" in row.keys() else 0,
     )
 

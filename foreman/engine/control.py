@@ -130,7 +130,8 @@ def running_task(store: ForemanStore, project_id: str) -> Task | None:
 
     runs = store.list_runs(project_id=project_id, status="running")
     for run in reversed(runs):
-        task = store.get_task(run.task_id)
+        # A run of a sprint's workflow instance has no task (FOR-278).
+        task = store.get_task(run.task_id) if run.task_id else None
         if task is not None:
             return task
     return None

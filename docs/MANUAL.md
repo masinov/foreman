@@ -838,7 +838,7 @@ foreman worker forget
 foreman gateway status                                     # on the server: which model keys it holds
 foreman gateway set-key anthropic [--url URL]              # keep a model key on the server (read from standard input)
 foreman gateway remove-key anthropic
-foreman gateway usage [<project>]                          # tokens the gateway counted, by task and model
+foreman gateway usage [<project>]                          # tokens the gateway counted, by task (or sprint) and model
 foreman resource add <name> [--project P | --worker W] [--holders N | --manager NAME] [--description D] [--where W] [--secret-ref env:NAME]
 foreman resource list [--server | --project P | --worker W] [--json]  # with their number and who holds them
 foreman resource show <name> [--project P | --worker W] [--json]
@@ -1362,6 +1362,13 @@ the task's workflow: its gate steps and their policies, a step's
 another one, reaches the tasks that start afterwards; a task half way goes on
 as it started. A task no step has started for has the workflow that would be
 chosen for it now (below).
+
+A sprint may own a workflow instance too. A run, its events and a worker's
+step then belong to the sprint's instance and have no task; a task's carry
+its task's instance (from when it started; older ones carry none). A
+sprint's cost, tokens and time (`foreman sprint show`, `foreman cost`, the
+sprint's cost limit) count its own runs with its tasks'. No engine runs a
+sprint's step yet: the store and the worker protocol are ready for it.
 
 **Which workflow a task gets.** When its first step starts, a task's
 workflow is, in this order:
@@ -3511,7 +3518,9 @@ History hygiene: when `event_retention_days` is set, the orchestrator prunes old
 `events` rows on startup (emitting `engine.event_pruned`), but **preserves**
 events for `blocked` and `in_progress` tasks regardless of age, a sprint's own
 events, and a finding's events (they have no run or task and are its only
-history, ADR-0045). Otherwise a task's history is pruned run by run and event
+history, ADR-0045). The runs and events of a sprint's workflow instance, which
+have no task, are kept while the instance has not ended and pruned like a
+task's after. Otherwise a task's history is pruned run by run and event
 by event: a task whose history spans the cutoff keeps its newer runs and
 events and loses the older ones, and `foreman outcomes` counts what is left.
 Every merge of a task is kept for good in `task_merges` (written by a trigger

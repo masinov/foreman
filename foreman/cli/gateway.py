@@ -73,7 +73,7 @@ def handle_gateway_usage(args: argparse.Namespace) -> int:
     print_lines(
         "Tokens counted by the gateway",
         *(
-            f"- {row['task_key'] or row['task_id']} {row['title']} | {row['model'] or row['provider']} | "
+            f"- {row['task_key'] or row['task_id'] or 'sprint ' + str(row['sprint_id'])} {row['title']} | {row['model'] or row['provider']} | "
             f"{row['steps']} step{'' if row['steps'] == 1 else 's'} | {_counts(row)}"
             for row in usage["usage"]
         ),
@@ -140,7 +140,7 @@ def register_gateway(subparsers: argparse._SubParsersAction) -> None:
     add_db_option(status, help_text=server_db)
     set_handler(status, handle_gateway_status, "gateway status")
 
-    usage = commands.add_parser("usage", help="The tokens the gateway counted, by task and model.")
+    usage = commands.add_parser("usage", help="The tokens the gateway counted, by task (or sprint) and model.")
     usage.add_argument("project_id", nargs="?", help="One project; every project without it.")
     add_json_option(usage)
     add_db_option(usage, help_text=server_db)

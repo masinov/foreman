@@ -1193,4 +1193,98 @@ ALTER TABLE facts ADD CONSTRAINT facts_level_check
     CHECK (level IN ('engine_ran', 'engine_saw', 'worker_said', 'agent_said', 'person_said'));
 """,
     ),
+    (
+        74,
+        "a run, an event, a worker's step and a step's gateway usage carry the workflow "
+        "instance they belong to (instance_id), and one whose instance a sprint owns has no "
+        "task: runs.task_id, worker_steps.task_id and gateway_usage.task_id may be null, and "
+        "an event of a run has a task or an instance (ADR-0053, FOR-278)",
+        """
+-- Each row names the instance it belongs to. A row for a task carries its
+-- task's instance, filled in by the writer from the task (a row written
+-- before its task's instance started, or before this, has none). A row of a
+-- sprint's instance has no task. An engine of the version before writes
+-- every row with a task and no instance, as before, and those stay valid.
+ALTER TABLE runs ADD COLUMN instance_id TEXT REFERENCES workflow_instances(id);
+ALTER TABLE runs ALTER COLUMN task_id DROP NOT NULL;
+ALTER TABLE runs ADD CONSTRAINT runs_task_or_instance
+    CHECK (task_id IS NOT NULL OR instance_id IS NOT NULL);
+CREATE INDEX idx_runs_instance ON runs (instance_id, created_at) WHERE instance_id IS NOT NULL;
+
+ALTER TABLE worker_steps ADD COLUMN instance_id TEXT REFERENCES workflow_instances(id);
+ALTER TABLE worker_steps ALTER COLUMN task_id DROP NOT NULL;
+ALTER TABLE worker_steps ADD CONSTRAINT worker_steps_task_or_instance
+    CHECK (task_id IS NOT NULL OR instance_id IS NOT NULL);
+
+ALTER TABLE gateway_usage ADD COLUMN instance_id TEXT REFERENCES workflow_instances(id);
+ALTER TABLE gateway_usage ALTER COLUMN task_id DROP NOT NULL;
+ALTER TABLE gateway_usage ADD CONSTRAINT gateway_usage_task_or_instance
+    CHECK (task_id IS NOT NULL OR instance_id IS NOT NULL);
+
+-- An event of a task is of one of its runs, as before; an event of a run
+-- is of a task or of an instance (a sprint's run has no task).
+ALTER TABLE events ADD COLUMN instance_id TEXT REFERENCES workflow_instances(id);
+DO $body$
+DECLARE
+    found RECORD;
+BEGIN
+    FOR found IN
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = 'events'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%(run_id IS NULL) = (task_id IS NULL)%'
+    LOOP
+        EXECUTE format('ALTER TABLE events DROP CONSTRAINT %I', found.conname);
+    END LOOP;
+END
+$body$;
+ALTER TABLE events ADD CONSTRAINT events_task_has_run
+    CHECK (task_id IS NULL OR run_id IS NOT NULL);
+ALTER TABLE events ADD CONSTRAINT events_run_has_owner
+    CHECK (run_id IS NULL OR task_id IS NOT NULL OR instance_id IS NOT NULL);
+CREATE INDEX idx_events_instance ON events (instance_id, timestamp) WHERE instance_id IS NOT NULL;
+
+-- A row's instance is its project's, and is its task's when it has a task;
+-- a row with no task is of an instance a sprint owns. Exactly that is
+-- allowed: a sprint's instance's row has no task, a task's row no other
+-- owner's instance.
+CREATE FUNCTION rows_belong_to_their_instance() RETURNS trigger LANGUAGE plpgsql AS $body$
+DECLARE
+    owner RECORD;
+BEGIN
+    IF NEW.instance_id IS NULL THEN
+        RETURN NEW;
+    END IF;
+    SELECT owner_kind, owner_id, project_id INTO owner
+    FROM workflow_instances WHERE id = NEW.instance_id;
+    IF NOT FOUND THEN
+        RETURN NEW;  -- the reference refuses it
+    END IF;
+    IF owner.project_id <> NEW.project_id THEN
+        RAISE EXCEPTION 'a % row of project % names instance % of project %',
+            TG_TABLE_NAME, NEW.project_id, NEW.instance_id, owner.project_id
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF owner.owner_kind = 'sprint' AND NEW.task_id IS NOT NULL THEN
+        RAISE EXCEPTION 'a % row of task % names instance %, which sprint % owns',
+            TG_TABLE_NAME, NEW.task_id, NEW.instance_id, owner.owner_id
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF owner.owner_kind = 'task' AND NEW.task_id IS DISTINCT FROM owner.owner_id THEN
+        RAISE EXCEPTION 'a % row of task % names instance %, which task % owns',
+            TG_TABLE_NAME, COALESCE(NEW.task_id, '(none)'), NEW.instance_id, owner.owner_id
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END
+$body$;
+CREATE TRIGGER runs_belong_to_their_instance BEFORE INSERT OR UPDATE OF instance_id, task_id, project_id
+    ON runs FOR EACH ROW EXECUTE FUNCTION rows_belong_to_their_instance();
+CREATE TRIGGER events_belong_to_their_instance BEFORE INSERT OR UPDATE OF instance_id, task_id, project_id
+    ON events FOR EACH ROW EXECUTE FUNCTION rows_belong_to_their_instance();
+CREATE TRIGGER worker_steps_belong_to_their_instance BEFORE INSERT OR UPDATE OF instance_id, task_id, project_id
+    ON worker_steps FOR EACH ROW EXECUTE FUNCTION rows_belong_to_their_instance();
+CREATE TRIGGER gateway_usage_belongs_to_its_instance BEFORE INSERT OR UPDATE OF instance_id, task_id, project_id
+    ON gateway_usage FOR EACH ROW EXECUTE FUNCTION rows_belong_to_their_instance();
+""",
+    ),
 ]

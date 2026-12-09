@@ -475,6 +475,39 @@ Foreman now has:
   refuses a choice made on a name a person changed meanwhile, and the
   choice is made again. A task with no instance is read through the same
   choice. `foreman task show` and the task's payload say what chose it.
+- what a run belongs to (ADR-0053, FOR-278): a run, an event of a run, a
+  worker's step and the gateway's count for a step each belong to **a task,
+  or a workflow instance a sprint owns**, and to nothing else. Each carries
+  `instance_id` (migration 74, a reference to `workflow_instances`): a
+  task's row its task's instance, filled in by the store from the task when
+  the row names none (`store/workflow_instances.py` `ROW_INSTANCE_SQL`;
+  `save_run`, `save_event`, `queue_worker_step`; a gateway count takes its
+  step's), none for a row written before the task's instance started or
+  before migration 74; a sprint's row its sprint's instance and **no task**.
+  `runs.task_id`, `worker_steps.task_id` and `gateway_usage.task_id` may be
+  null, with a check that a row has a task or an instance; the events' rule
+  is now "an event of a task is of a run, and an event of a run is of a task
+  or an instance". A trigger (`rows_belong_to_their_instance`) allows
+  exactly that: a row's instance is of its project, a sprint's instance's
+  row has no task, a task's row names no other owner's instance. An engine
+  of the version before writes rows with a task and no instance, which stay
+  valid. The store creates a sprint's instance (`start_workflow_instance`
+  with owner kind `sprint`, refused for the backlog or another project's
+  sprint; `sprint_workflow_instance`, `get_workflow_instance`), reads runs
+  and events by instance (`list_runs`, `list_events`, `list_recent_events`
+  with `instance_id`), counts a sprint's own runs with its tasks' in its
+  totals (`run_totals(sprint_id=)`, `spend_by_sprint`) and its own runs'
+  events in its events (`list_sprint_events`). Retention keeps a sprint's
+  runs and events while its instance has not ended, as it keeps a task's
+  in progress. The worker protocol carries a step with no task: poll and
+  acquire answer `task_id` null and its `instance_id`, its events and its
+  end are taken as a task's, the worker keeps its checkout under the
+  instance, the gateway counts it by its sprint (`foreman gateway usage`),
+  and a command's resource hold is refused (holds are a task's). The
+  transitions and facts ledgers already took `owner_kind` `sprint`. Readers
+  of one task's runs (its timeline, history, sessions, outcome numbers, the
+  sprint's activity list, the wait list) stay the tasks'. No engine code
+  writes a sprint's row yet.
 - a workflow without a merge step (ADR-0053 decision 4, FOR-271):
   `WorkflowDefinition.has_merge_step` (a `_builtin:merge` step, told by its
   role) decides whether `_soundness_errors` applies ADR-0027's rules 4 and 5;

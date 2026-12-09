@@ -58,7 +58,7 @@ machine.
 | Command | Where | What it does |
 |---|---|---|
 | `foreman worker add <name>` | server | makes the worker, prints its one-time token |
-| `foreman worker list [--json]` | server | the workers, their labels, when each was last seen and the step each runs (its task, project and since when) |
+| `foreman worker list [--json]` | server | the workers, their labels, when each was last seen and the step each runs (its task, or the sprint whose workflow instance it belongs to, project and since when) |
 | `foreman worker revoke <name>` | server | ends it: no more steps, and the step it runs is lost |
 | `foreman worker enrol --server URL --token T [--shared-disk]` | worker | exchanges the token for the credential |
 | `foreman worker run [--once] [--self-update]` | worker | takes steps and runs them; with `--self-update`, keeps its checkout at the server's commit |
@@ -364,6 +364,13 @@ Its limits:
   keeps each until the server acknowledges it and sends again from the last
   acknowledged number; the server skips what it already holds and takes none
   that would leave a gap.
+- **A step belongs to a task, or to a sprint's workflow instance.** Poll and
+  acquire answer its `task_id` and its `instance_id`; a step of a sprint's
+  instance has no task (`task_id` null). Its events, renewals and end are
+  taken as a task's; the worker keeps its checkout under the instance, the
+  gateway counts its tokens by its sprint, and a command's resource hold is
+  refused, since a hold is a task's (FOR-278). No engine sends such a step
+  yet.
 - **A task stays on its worker.** Its later steps go only to the worker its
   earlier steps ran on, where its session is. If that worker is revoked, the
   next step goes to any worker that can take it.

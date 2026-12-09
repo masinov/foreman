@@ -9,6 +9,15 @@ from ..domain.workflow_instances import WorkflowInstance
 from .base import StoreBase
 
 
+#: A row's instance, in an insert: the one the caller names, else its task's
+#: (none before the task's instance started, nor for a row with no task).
+#: Its two parameters are the instance named and the task.
+ROW_INSTANCE_SQL = (
+    "COALESCE(CAST(%s AS TEXT), "
+    "(SELECT id FROM workflow_instances WHERE owner_kind = 'task' AND owner_id = %s))"
+)
+
+
 class NamedWorkflowChanged(ForemanError):
     """A task's named workflow changed between the choice of its workflow and its instance's start."""
 
@@ -50,6 +59,19 @@ class WorkflowInstanceStore(StoreBase):
         ).fetchone()
         return _row_to_instance(row) if row else None
 
+    def get_workflow_instance(self, instance_id: str) -> WorkflowInstance | None:
+        """One instance by its id, or None."""
+
+        row = self._connection.execute(
+            "SELECT * FROM workflow_instances WHERE id = %s", (instance_id,)
+        ).fetchone()
+        return _row_to_instance(row) if row else None
+
+    def sprint_workflow_instance(self, sprint_id: str) -> WorkflowInstance | None:
+        """The instance ``sprint_id`` owns, or None before it starts."""
+
+        return self.workflow_instance("sprint", sprint_id)
+
     def workflow_instances(
         self, project_id: str, *, open_only: bool = False
     ) -> list[WorkflowInstance]:
@@ -76,6 +98,10 @@ class WorkflowInstanceStore(StoreBase):
         written and :class:`NamedWorkflowChanged` is raised, for the caller
         to choose again. Writers hold one lock, so a change of the name
         either comes before this (and is seen) or after (and is refused).
+
+        For a sprint, the sprint must be one of ``instance.project_id``'s
+        (the backlog is not a sprint and owns none): its runs, events and
+        workers' steps then belong to the instance, with no task (FOR-278).
         """
 
         def _start(connection: Any) -> None:
@@ -88,6 +114,15 @@ class WorkflowInstanceStore(StoreBase):
                 if (now_named or None) != (named or None):
                     raise NamedWorkflowChanged(
                         f"Task {instance.owner_id!r} now names workflow {now_named!r}."
+                    )
+            elif instance.owner_kind == "sprint":
+                sprint = connection.execute(
+                    "SELECT project_id, kind FROM sprints WHERE id = %s", (instance.owner_id,)
+                ).fetchone()
+                if sprint is None or sprint["project_id"] != instance.project_id or sprint["kind"] != "sprint":
+                    raise ForemanError(
+                        f"Sprint {instance.owner_id!r} is not a sprint of project "
+                        f"{instance.project_id!r}: it owns no workflow instance."
                     )
             connection.execute(
                 """

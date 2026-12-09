@@ -346,19 +346,31 @@ class OverviewStore(StoreBase):
         return {row["sprint_id"]: str(row["at"]) for row in rows}
 
     def spend_by_sprint(self, sprint_ids: Sequence[str]) -> dict[str, float]:
-        """Return the cost of every run, in dollars, for each named sprint."""
+        """Return the cost of every run, in dollars, for each named sprint.
+
+        A sprint's runs are its tasks' and its own: those of the workflow
+        instance it owns, which have no task (FOR-278).
+        """
 
         spend = {sprint_id: 0.0 for sprint_id in sprint_ids}
         if not sprint_ids:
             return spend
+        marks = ", ".join("%s" for _ in sprint_ids)
         rows = self._connection.execute(
             f"""
-            SELECT t.sprint_id AS sprint_id, COALESCE(SUM(r.cost_usd), 0.0) AS cost
-            FROM runs r JOIN tasks t ON t.id = r.task_id
-            WHERE t.sprint_id IN ({', '.join('%s' for _ in sprint_ids)})
-            GROUP BY t.sprint_id
+            SELECT owned.sprint_id AS sprint_id, COALESCE(SUM(owned.cost_usd), 0.0) AS cost
+            FROM (
+                SELECT t.sprint_id AS sprint_id, r.cost_usd AS cost_usd
+                FROM runs r JOIN tasks t ON t.id = r.task_id
+                WHERE t.sprint_id IN ({marks})
+                UNION ALL
+                SELECT i.owner_id, r.cost_usd
+                FROM runs r JOIN workflow_instances i ON i.id = r.instance_id
+                WHERE r.task_id IS NULL AND i.owner_kind = 'sprint' AND i.owner_id IN ({marks})
+            ) AS owned
+            GROUP BY owned.sprint_id
             """,
-            tuple(sprint_ids),
+            (*sprint_ids, *sprint_ids),
         ).fetchall()
         for row in rows:
             spend[row["sprint_id"]] = float(row["cost"])

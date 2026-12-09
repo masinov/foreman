@@ -34,13 +34,20 @@ def worker_payload(
 
 
 def _step_payload(store: ForemanStore, step: WorkerStep) -> dict[str, Any]:
-    """The step a worker runs: its task, by key and title, and since when."""
+    """The step a worker runs: its task, by key and title, and since when.
 
-    task = store.get_task(step.task_id)
+    A step of a sprint's workflow instance has no task: it names its
+    instance and the sprint that owns it.
+    """
+
+    task = store.get_task(step.task_id) if step.task_id else None
+    instance = store.get_workflow_instance(step.instance_id) if step.instance_id else None
     return {
         "id": step.id,
         "project_id": step.project_id,
         "task_id": step.task_id,
+        "instance_id": step.instance_id,
+        "sprint_id": instance.owner_id if instance is not None and instance.owner_kind == "sprint" else None,
         "task_key": task.task_key if task is not None else "",
         "task_title": task.title if task is not None else "",
         "backend": step.backend,

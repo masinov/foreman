@@ -390,7 +390,11 @@ class Worker:
         channel.start()
         self._stopped_here.clear()
         self._in_a_step.set()
-        logger.info("Running step %s (task %s).", step_id, acquired.get("task_id"))
+        # Whose step it is: its task, or the sprint's workflow instance it
+        # belongs to when it has no task. Its checkout is kept under that name.
+        owner = str(acquired.get("task_id") or acquired.get("instance_id") or "")
+        kind = "task" if acquired.get("task_id") else "workflow instance"
+        logger.info("Running step %s (%s %s).", step_id, kind, owner)
         config_data = acquired.get("config") or {}
         checkout = None
         result: dict[str, Any] | None = None
@@ -400,7 +404,7 @@ class Worker:
                 checkout = self.checkouts.open(
                     step=StepKey(step_id, str(acquired["step_token"]), int(acquired["fencing"])),
                     project_id=str(acquired.get("project_id") or ""),
-                    task_id=str(acquired.get("task_id") or ""),
+                    task_id=owner,
                     repository=repository,
                 )
             except CheckoutError as exc:

@@ -449,10 +449,16 @@ class TokenUsage:
 
 @dataclass(slots=True)
 class Run:
-    """A persisted agent run."""
+    """A persisted agent run, of a task or of a sprint's workflow instance.
+
+    A run belongs to a task (``task_id``) or to the workflow instance a
+    sprint owns (``instance_id``, no task). A task's run carries its task's
+    instance too, from when the instance started; one recorded before has
+    none (ADR-0053, FOR-278).
+    """
 
     id: str
-    task_id: str
+    task_id: str | None
     project_id: str
     role_id: str
     workflow_step: str
@@ -477,6 +483,10 @@ class Run:
     #: role's text (``definitions.roles.role_digest``, ADR-0053 decision 1).
     #: None for a built-in step, and for a run recorded before it was kept.
     role_digest: str | None = None
+    #: The workflow instance the run belongs to: its task's, or a sprint's
+    #: (then ``task_id`` is None). None for a run recorded before its task's
+    #: instance started; the store fills a task's in when it writes the run.
+    instance_id: str | None = None
     #: The text the server handed over for the run's first attempt: the one
     #: ``step.given``'s digest is of. Nothing said after the hand-over changes
     #: it: a worker's added note is its word, ``step.added`` (FOR-298).
@@ -708,7 +718,8 @@ class Event:
     """A persisted structured event: of a run, of a sprint, or of the project.
 
     An event belongs to one owner (ADR-0037): a run of a task (``run_id`` and
-    ``task_id`` set), a sprint (``sprint_id`` set: it started, finished, is
+    ``task_id`` set), a run of a sprint's workflow instance (``run_id`` and
+    ``instance_id`` set, no task), a sprint (``sprint_id`` set: it started, finished, is
     ready to finish, was tagged), or the project (none set: a command that
     names no task, a pruning), or a finding (``finding_id`` set: it was
     reported, seen again or decided).
@@ -725,6 +736,9 @@ class Event:
     sprint_id: str | None = None
     #: A finding's own record (ADR-0045): no run, task or sprint.
     finding_id: str | None = None
+    #: The workflow instance it belongs to: its task's (filled in by the
+    #: store from the task), or a sprint's for an event of a sprint's run.
+    instance_id: str | None = None
     #: The event's number in its project, taken when it was first written (0 until then).
     #: Numbers commit in order, so a reader that has the last one has skipped none.
     seq: int = 0

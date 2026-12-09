@@ -21,6 +21,12 @@ from .rows import (
     _row_to_run,
     _token_usage_from_row,
 )
+from .workflow_instances import ROW_INSTANCE_SQL
+
+#: The runs of a sprint's own workflow instance, by the sprint (its one parameter).
+SPRINT_INSTANCE_IDS_SQL = (
+    "SELECT id FROM workflow_instances WHERE owner_kind = 'sprint' AND owner_id = %s"
+)
 
 
 def _json_field(name: str) -> str:
@@ -47,11 +53,17 @@ class RunStore(StoreBase):
     """Runs, their totals and their retention."""
 
     def save_run(self, run: Run) -> Run:
-        """Insert or update a run record."""
+        """Insert or update a run record.
+
+        A task's run carries its task's instance, read from the task when the
+        run does not name one; a sprint's run names its sprint's instance and
+        no task (the database refuses any other mix). ``run.instance_id`` is
+        set to the one written.
+        """
 
         def _write_run(connection: Any) -> None:
             self.check_task_fence(connection, run.task_id)
-            connection.execute(
+            written = connection.execute(
                 """
                 INSERT INTO runs (
                     id, task_id, project_id, role_id, workflow_step, status, outcome,
@@ -60,8 +72,9 @@ class RunStore(StoreBase):
                     failure_type, started_at, completed_at, created_at,
                     input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
                     commit_sha, session_cost_usd, record_json, verdict_refused, role_digest,
-                    fallback_text
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    fallback_text, instance_id
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                          {instance})
                 ON CONFLICT(id) DO UPDATE SET
                     task_id = excluded.task_id,
                     project_id = excluded.project_id,
@@ -92,8 +105,10 @@ class RunStore(StoreBase):
                     record_json = excluded.record_json,
                     verdict_refused = excluded.verdict_refused,
                     role_digest = excluded.role_digest,
-                    fallback_text = excluded.fallback_text
-                """,
+                    fallback_text = excluded.fallback_text,
+                    instance_id = COALESCE(excluded.instance_id, runs.instance_id)
+                RETURNING instance_id
+                """.format(instance=ROW_INSTANCE_SQL),
                 (
                     run.id,
                     run.task_id,
@@ -126,8 +141,11 @@ class RunStore(StoreBase):
                     bool(run.verdict_refused),
                     run.role_digest,
                     run.fallback_text,
+                    run.instance_id,
+                    run.task_id,
                 ),
-            )
+            ).fetchone()
+            run.instance_id = written["instance_id"]
 
         self._write_immediate(_write_run)
         return run
@@ -148,8 +166,13 @@ class RunStore(StoreBase):
         project_id: str | None = None,
         status: str | None = None,
         statuses: Sequence[str] | None = None,
+        instance_id: str | None = None,
     ) -> list[Run]:
-        """List runs filtered by task and or project."""
+        """List runs filtered by task, workflow instance and or project.
+
+        By instance, a sprint's runs are read (they have no task), and a
+        task's from when its instance started.
+        """
 
         filters: list[str] = []
         params: list[Any] = []
@@ -158,6 +181,9 @@ class RunStore(StoreBase):
         if task_id is not None:
             filters.append("task_id = %s")
             params.append(task_id)
+        if instance_id is not None:
+            filters.append("instance_id = %s")
+            params.append(instance_id)
         if project_id is not None:
             filters.append("project_id = %s")
             params.append(project_id)
@@ -415,7 +441,9 @@ class RunStore(StoreBase):
         """Delete terminal runs older than one cutoff and their dependent events.
 
         Runs whose task is still blocked or in_progress are preserved regardless
-        of age, and so are a merged task's while its review findings wait to be
+        of age, and so are the runs of a sprint's workflow instance that has
+        not ended, as a task's that goes on are (a run with no task is a
+        sprint's: FOR-278), and so are a merged task's while its review findings wait to be
         collected or failed to be (``review_collections``, ADR-0045 section 2):
         the collecting reads their verdicts.  Events attached to the deleted runs are removed first to satisfy
         the foreign-key constraint on events.run_id.  Both deletes execute inside
@@ -433,6 +461,11 @@ class RunStore(StoreBase):
                   SELECT 1 FROM tasks
                   WHERE tasks.id = runs.task_id
                     AND tasks.status IN ({protected})
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM workflow_instances i
+                  WHERE runs.task_id IS NULL AND i.id = runs.instance_id
+                    AND i.ended_at IS NULL
               )
               AND NOT EXISTS (
                   SELECT 1 FROM tasks
@@ -573,16 +606,20 @@ class RunStore(StoreBase):
         sprint_id: str | None = None,
         task_id: str | None = None,
     ) -> dict[str, int | float]:
-        """Return aggregate run metrics for a project, sprint, or task scope."""
+        """Return aggregate run metrics for a project, sprint, or task scope.
+
+        A sprint's are its tasks' runs and its own: those of the workflow
+        instance it owns, which have no task (FOR-278).
+        """
 
         filters: list[str] = []
         params: list[Any] = []
         join_clause = ""
 
         if sprint_id is not None:
-            join_clause = " JOIN tasks ON tasks.id = runs.task_id"
-            filters.append("tasks.sprint_id = %s")
-            params.append(sprint_id)
+            join_clause = " LEFT JOIN tasks ON tasks.id = runs.task_id"
+            filters.append(f"(tasks.sprint_id = %s OR runs.instance_id IN ({SPRINT_INSTANCE_IDS_SQL}))")
+            params.extend([sprint_id, sprint_id])
         if project_id is not None:
             filters.append("runs.project_id = %s")
             params.append(project_id)
