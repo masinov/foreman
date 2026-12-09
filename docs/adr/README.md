@@ -82,3 +82,4 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0051 | Several Tasks At Once In One Project | Accepted |
 | ADR-0052 | The code reviewer runs the change's tests, on the project's model, and a refused review is done again once | accepted |
 | ADR-0053 | Workflows On Record | Accepted |
+| ADR-0054 | A test result is established once, by the engine, and the steps after it read it | accepted |

@@ -721,9 +721,15 @@ The current runtime supports:
   refuses `run_scope = "sandbox"` on Codex unless the role sets
   `accept_open_reads`.
 - Not covered: the developer step (unsandboxed, a separate task).
-- The `code_reviewer` runs on the project's default model and must run the
-  tests that cover the change, or the project's test command when it cannot
-  tell which, and list each under its verdict's `tests` with the result
+- A test result is established once, by the test step (`tests.result`,
+  `engine_ran`), and read by the steps after it: the developer is asked for
+  the tests its change touches, and the reviewer does not run the whole test
+  command again when the evidence says it passed at the branch head
+  (`docs/adr/ADR-0054-a-test-result-is-established-once.md`).
+- The `code_reviewer` runs on the project's default model and must run tests
+  of its own (those the change adds or changes; the whole command only when
+  no result is on record for the branch head) and list each under its
+  verdict's `tests` with the result
   (`completion.output.approve_needs_tests`, checked in `engine/verdict.py`;
   what counts as a test run is `engine/testing_commands.py`, and an approval
   needs one that passed, or could not run with the reason;

@@ -1193,10 +1193,15 @@ The shipped `code_reviewer` builds and runs what it reviews (FOR-221,
    `timeout_minutes` and `max_cost_usd`; a project's own limits win).
 2. It reads the change: the diff in its prompt, and the changed files in full
    when the diff was cut.
-3. It runs the tests that cover the change: the test files the change adds or
-   changes and the tests of the modules it changes, or the project's
-   `test_command` exactly as written when it cannot tell which. The test
-   step's result in the completion evidence does not replace this.
+3. It runs tests of its own. When the completion evidence says the tests
+   passed at the branch head, the engine has run the project's `test_command`
+   on that commit and the result is a fact: the reviewer does not run the
+   whole command again. It runs what the engine has not: the test files the
+   change adds or changes, the tests of a module it doubts, and a fix's new
+   test against the code without the fix. When the evidence shows no test run
+   at the branch head, it runs the tests that cover the change, or the
+   `test_command` exactly as written when it cannot tell which
+   (`docs/adr/ADR-0054-a-test-result-is-established-once.md`).
 4. It checks each acceptance criterion and returns its verdict: each
    criterion's status and basis, the findings with their severities, and
    `tests`, each test command it ran with its result:

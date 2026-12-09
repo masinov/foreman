@@ -147,6 +147,17 @@ class RoleLoaderTests(unittest.TestCase):
         self.assertIn("FOREMAN_SIGNAL:", prompt)
         self.assertIn("Address the reviewer note.", prompt)
 
+    def test_the_shipped_developer_runs_the_tests_of_its_change_not_the_whole_command(self) -> None:
+        # The engine's test step establishes the whole command's result once
+        # on the commit; the developer is not asked to produce it too.
+        developer = load_roles(default_roles_dir())["developer"]
+        prompt = developer.render_prompt({"branch_name": "b"})
+        self.assertIn("run the tests your change touches", prompt)
+        self.assertIn("Do not run the\n  project's whole test command to prove the task", prompt)
+        self.assertIn("the engine\n  runs it once on your commit and records the result", prompt)
+        self.assertNotIn("run the test suite yourself", prompt)
+        self.assertNotIn("independently after review", prompt)
+
     def test_shipped_developers_carry_the_environment_placeholder(self) -> None:
         for role_id in ("developer",):
             role = load_roles(default_roles_dir())[role_id]

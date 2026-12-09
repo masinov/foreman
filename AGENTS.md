@@ -326,9 +326,13 @@ in `docs/guide/validation-baseline.md`):
 - `./venv/bin/python scripts/validate_repo_memory.py`
 - `./venv/bin/python -m py_compile scripts/repo_validation.py`
 - `./venv/bin/python -m py_compile scripts/validate_repo_memory.py`
-- `./venv/bin/python -m pytest tests -n auto -q` (the whole Python suite, in
-  parallel; run a touched module alone with `./venv/bin/python -m pytest
-  tests/test_x.py`). It needs a throwaway Postgres named in
+- the tests your change touches, while you work: `./venv/bin/python -m pytest
+  tests/test_x.py` for each test module you add or change and for the tests
+  of the modules you change. Under Foreman the test step then runs the whole
+  suite once on your commit, and that run is the one that counts: do not run
+  it yourself to prove the task. For a branch made by hand, run the whole
+  suite once before the merge (`./venv/bin/python -m pytest tests -n auto
+  -q`, in parallel). Either needs a throwaway Postgres named in
   `FOREMAN_TEST_POSTGRES_URL` (`docs/TESTING.md`); without one, every test that
   opens a store is skipped, which is not a pass.
 
