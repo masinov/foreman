@@ -411,11 +411,11 @@ def format_transcript_payload(event: Event) -> list[str]:
         raw_message = json.dumps(payload.get("message"), indent=2, sort_keys=True)
         return [f"    stream={stream}", *indent_lines(raw_message)]
 
-    if event.event_type == "engine.test_output":
+    if event.event_type in ("engine.test_output", "engine.command_output"):
         stream = str(payload.get("stream", "")).strip() or "unknown"
         return [f"    stream={stream}", *indent_lines(str(payload.get("text", "")))]
 
-    if event.event_type == "engine.test_run":
+    if event.event_type in ("engine.test_run", "engine.command_run"):
         lines = [
             f"    command={payload.get('command', '')}",
             f"    exit_code={payload.get('exit_code', '')}",

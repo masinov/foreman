@@ -24,6 +24,9 @@ from ..data import WORKFLOWS_DIR
 _BUILTIN_OUTCOMES: dict[str, set[str]] = {
     "_builtin:merge": {"success", "failure", "conflict", "updated"},
     "_builtin:run_tests": {"success", "failure"},
+    # A command the step names (ADR-0053 decision 4): 0 is success, anything
+    # else, a timeout included, is failure.
+    "_builtin:command": {"success", "failure"},
     "_builtin:mark_done": {"success"},
     # human_gate emits the human's decision (approve/deny/steer) as workflow outcome
     "_builtin:human_gate": {"approve", "deny", "steer"},
@@ -78,6 +81,13 @@ class WorkflowStep:
     #: when it ends. Checked against what a project may use where the
     #: workflow is loaded for one (``foreman.definitions.needs``).
     needs: tuple[str, ...] = ()
+    #: The command a ``_builtin:command`` step runs (ADR-0053 decision 4):
+    #: one line, given to the shell of the place it runs in, as the project's
+    #: test command is. Only that step has one, and it must.
+    command: str | None = None
+    #: The command's wall-clock limit in seconds; 0 is no limit. ``None`` is
+    #: the default (``engine.builtins.command``).
+    timeout_seconds: int | None = None
 
 
 @dataclass(slots=True)
@@ -845,6 +855,50 @@ def _optional_freeze(step_data: Mapping[str, Any], workflow_path: Path) -> bool:
     return value
 
 
+COMMAND_ROLE = "_builtin:command"
+
+
+def _optional_command(step_data: Mapping[str, Any], workflow_path: Path) -> str | None:
+    """A command step's ``command``: one line, required there and refused anywhere else."""
+
+    value = step_data.get("command")
+    where = f"{workflow_path}: step {step_data.get('id')!r}"
+    if step_data.get("role") != COMMAND_ROLE:
+        if value is not None:
+            raise WorkflowLoadError(
+                f"{where}: only a {COMMAND_ROLE} step names a command; the tests' is the "
+                "project's `test_command`."
+            )
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise WorkflowLoadError(
+            f"{where}: a {COMMAND_ROLE} step names the command it runs "
+            '(`command = "..."`); this one names none.'
+        )
+    if "\n" in value.strip() or "\r" in value.strip():
+        raise WorkflowLoadError(f"{where}: command is one line; put a longer one in a script.")
+    return value.strip()
+
+
+def _optional_timeout_seconds(step_data: Mapping[str, Any], workflow_path: Path) -> int | None:
+    """A command step's ``timeout_seconds``: a whole number of seconds, 0 for no limit."""
+
+    value = step_data.get("timeout_seconds")
+    if value is None:
+        return None
+    where = f"{workflow_path}: step {step_data.get('id')!r}"
+    if step_data.get("role") != COMMAND_ROLE:
+        raise WorkflowLoadError(
+            f"{where}: only a {COMMAND_ROLE} step names a timeout_seconds; the tests' is the "
+            "project's `test_timeout_seconds`, an agent's its role's."
+        )
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise WorkflowLoadError(
+            f"{where}: timeout_seconds is a whole number of seconds, 0 for no limit, got {value!r}."
+        )
+    return value
+
+
 def _optional_needs(step_data: Mapping[str, Any], workflow_path: Path) -> tuple[str, ...]:
     """A step's ``needs``: a list of resources' names, each once."""
 
@@ -963,6 +1017,8 @@ def parse_workflow(
             max_visits=_optional_max_visits(step_data, workflow_path),
             freeze=_optional_freeze(step_data, workflow_path),
             needs=_optional_needs(step_data, workflow_path),
+            command=_optional_command(step_data, workflow_path),
+            timeout_seconds=_optional_timeout_seconds(step_data, workflow_path),
         )
         for step_data in steps_data
     )
@@ -1150,6 +1206,10 @@ def workflow_text(workflow: WorkflowDefinition) -> str:
             pairs.append(("freeze", True))
         if step.needs:
             pairs.append(("needs", step.needs))
+        if step.command is not None:
+            pairs.append(("command", step.command))
+        if step.timeout_seconds is not None:
+            pairs.append(("timeout_seconds", step.timeout_seconds))
         lines += table("[[steps]]", pairs)
     for transition in workflow.transitions:
         pairs = [

@@ -123,6 +123,40 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - `foreman engine retry <project>` lifts the wait once the account serves
   again (MANUAL §15, "Backend quota exhaustion").
 
+## A workflow can run a command as a step, and a pass is not run twice (FOR-277, 2026-12-09)
+
+- **A command step.** `_builtin:command` runs the `command` its step names,
+  in the task's worktree, and ends `success` (exit 0) or `failure` (anything
+  else, a timeout included). Its limit is the step's `timeout_seconds`
+  (1800 when left out, 0 for none). The manual's "A command as a step" has
+  the example.
+- **Where it runs.** On the server, or on a worker when the project's steps
+  run on one (`steps_run_on=worker`); the tests still follow `tests_run_on`.
+- **Its record.** `foreman task timeline <task>` shows the step with its
+  fact, `command.result`; `foreman task show` prints its output
+  (`engine.command_output`, `engine.command_run`).
+- **Could not be run.** When no worker answers after the retries
+  (`max_infra_retries`), the task is blocked, not failed; Unblock runs the
+  step again.
+- **A pass is read, not run again.** The test step and a command step look
+  for the engine's own pass of the same command, in the same place, on the
+  commit the task is at. If there is one the command is not started: the
+  step's output says `... passed on <commit> already (step ..., <time>): not
+  run again.` and the fact has `reused_from`. This happens when a task comes
+  back to the step without a new commit, for example after a reviewer sent
+  it back and the developer answered without changing the code.
+- **To have it run anyway,** move the task to the step by hand (`foreman task
+  move <task> <step> --reason ...`): a person's move always runs the step.
+  A failure is never read, so a failed command always runs again.
+- **In the dashboard.** The workflow editor's form shows a command step and
+  its routes and keeps its command, but has no field for the command yet:
+  write `command = "..."` in the workflow's text (the editor's text view, or
+  `foreman workflow set`). A command step added in the form without one is
+  refused when saved, with that said.
+- **What this does not change.** No shipped workflow has a command step, and
+  a project that changes nothing behaves as before, except that its test
+  step no longer repeats a pass on the same commit.
+
 ## A task's whole test command runs once (2026-12-09)
 
 - The test step's run is the one that counts: its result is recorded for the

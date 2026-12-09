@@ -76,9 +76,12 @@ reviewer adds is a check nobody has run, not a second execution.
    when the test command writes its report (ADR-0035). This project's own
    test command now writes it.
 5. **A command is not run twice on one commit.** The command step (ADR-0053
-   decision 4) reuses a recorded pass of the same command on the same commit,
-   and says in its fact that it did. A failure is never reused. This is built
-   with the command step.
+   decision 4), and the test step, which is one, read the engine's own pass
+   of the same command, in the same place (the server, or a worker), on the
+   same commit, and say in their fact that they did (`reused_from`, the run
+   read). A failure is never read. A record that was itself read is not read
+   from, so what is named always ran. A person who moves the task to the
+   step has it run: a move by hand asks for the step, not for its record.
 6. **Where a slow suite runs is a workflow's choice, and nothing is added for
    it.** A project names its commands as steps of its workflows: the fast
    ones at the task, routed by changed paths where a group excuses one

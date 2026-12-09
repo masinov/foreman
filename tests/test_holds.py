@@ -470,7 +470,7 @@ class StopCutsTestsTests(unittest.TestCase):
             settings={"test_command": "sleep 30", "test_timeout_seconds": 60},
         )
         started = time.monotonic()
-        with unittest.mock.patch("foreman.engine.builtins.run_tests.INTERRUPT_POLL_SECONDS", 0.2):
+        with unittest.mock.patch("foreman.engine.commands.TICK_SECONDS", 0.2):
             with self.assertRaises(Stopped):
                 BuiltinExecutor()._run_tests(
                     project=project, working_dir=Path(temp.name), interrupt_poll=interrupt_poll

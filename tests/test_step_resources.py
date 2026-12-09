@@ -413,6 +413,54 @@ def test_a_resource_of_several_holders_lets_that_many_hold_it(database: str, tmp
         ).ready  # fmt: skip
 
 
+def test_a_command_step_with_a_workers_resource_runs_where_the_projects_steps_run(
+    database: str, tmp_path: Path
+) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        a = _seed(store, tmp_path, "A")
+        assert main(["worker", "add", "box", "--resource", "screen=1", "--db", database]) == 0
+        text = (
+            _WORKFLOW.format(id="development", needs="")
+            .replace(
+                '[[steps]]\nid = "merge"',
+                '[[steps]]\nid = "check"\nrole = "_builtin:command"\ncommand = "true"\n'
+                'needs = ["screen"]\n\n[[steps]]\nid = "merge"',
+            )
+            .replace(
+                'from = "test"\ntrigger = "completion:success"\nto = "merge"',
+                'from = "test"\ntrigger = "completion:success"\nto = "check"\n\n[[transitions]]\n'
+                'from = "check"\ntrigger = "completion:success"\nto = "merge"',
+            )
+        )
+        workflow = load_workflow_text(text, "the workflow")
+        assert workflow.get_step("check").needs == ("screen",)
+        settings = ProjectSettings.from_raw(store.get_project(a.id).settings)
+
+        # Its steps run on the server: no worker can run the command. Where the
+        # tests run (tests_run_on) says nothing about it.
+        [error] = workflow_need_errors(store, store.get_project(a.id), workflow, settings)
+        assert "steps_run_on" in error and "tests_run_on" not in error
+        mutations = Mutations(store, via="tests")
+        mutations.change_project(
+            store.get_project(a.id), settings={"tests_run_on": "worker"}, host_level=True
+        )
+        project = store.get_project(a.id)
+        [error] = workflow_need_errors(
+            store, project, workflow, ProjectSettings.from_raw(project.settings)
+        )
+        assert "steps_run_on" in error
+        mutations.change_project(project, settings={"steps_run_on": "worker"}, host_level=True)
+        project = store.get_project(a.id)
+        settings = ProjectSettings.from_raw(project.settings)
+        assert workflow_need_errors(store, project, workflow, settings) == []
+
+        planned = plans_for_step(store, project, store.get_task("tA"), workflow.get_step("check"), settings)
+        [plan] = planned.plans
+        box = store.get_worker_by_name("box")
+        assert [planned.resources[i].worker_id for i in plan] == [box.id]
+
+
 def test_a_workers_resource_picks_the_worker_that_runs_the_step(database: str, tmp_path: Path) -> None:
     with ForemanStore(database) as store:
         store.initialize()

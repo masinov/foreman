@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from unittest import mock
 
-from foreman.engine.builtins.base import BuiltinResult
-from foreman.engine.builtins.run_tests import RunTestsStep
+from foreman.engine import commands
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentExecutionResult
 from foreman.mutations.tasks import TaskMutations
@@ -129,10 +128,23 @@ class StepLostTests(OrchestratorTestCase):
         store, project, task = self._start()
         project.settings["tests_run_on"] = "worker"
         store.save_project(project)
-        no_worker = BuiltinResult(
-            outcome="blocked", detail="The tests could not be run on a worker: it stopped answering."
-        )
-        with mock.patch.object(RunTestsStep, "_run_on_a_worker", return_value=no_worker):
+
+        class _NoWorker:
+            """Stands for the place a worker is: the command is sent and no result comes back."""
+
+            def __init__(self, *args, **kwargs) -> None:
+                pass
+
+            def start(self, request):
+                return request
+
+            def follow(self, handle):
+                yield commands.CommandEnd(on="worker", problem="it stopped answering.")
+
+            def cancel(self, handle) -> None:
+                pass
+
+        with mock.patch("foreman.engine.builtins.command.WorkerCommands", _NoWorker):
             self._run(store, project, {("developer", 1): self._develop})
         blocked = store.get_task(task.id)
         self.assertEqual((blocked.status, blocked.workflow_current_step), ("blocked", "test"))
