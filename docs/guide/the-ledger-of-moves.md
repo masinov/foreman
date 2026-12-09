@@ -105,13 +105,24 @@ It is `MoveMutations.move_task_to_step` (`foreman/mutations/moves.py`):
   again in the transaction that writes the move
   (`LeaseStore.hold_task_for_change`, `foreman/store/leases.py`). The move
   takes the task's lease there, with the statement an engine takes it with,
-  checks that the task's status is the one it read and that no run of it is
-  running, and gives the lease back, all uncommitted until the move's own
-  write commits. An engine that took the lease since the read refuses the
-  move, and nothing is written; an engine that asks for it while the move
-  is written waits for the commit. This is the engine's own fence (its
-  writes check the task's lease in their transaction, `check_task_fence`),
-  not a second kind of lock.
+  checks that the task is as it read it and that no run of it is running,
+  and gives the lease back, all uncommitted until the move's own write
+  commits. "As it read it" is the task's status, its step, its stored step
+  start and the id of its last transition (`TaskAsRead`): the tasks table
+  keeps no version of its rows, and every move of a task writes a
+  transition, so a task an engine moved on and let go in between, at the
+  same status, is refused too. An engine that took the lease since the read
+  refuses the move, and nothing is written; an engine that asks for it
+  while the move is written waits for the commit. This is the engine's own
+  fence (its writes check the task's lease in their transaction,
+  `check_task_fence`), not a second kind of lock.
+- **Nothing is written before the hold**: what the checks of a cut-off step
+  find (a stored step start, left by a stop, a restart or a lost lease) is
+  read before the hold, in memory (`_settle_step_start`), and written after
+  it in the move's transaction (`_write_settlement`): its events, the start
+  dropped, the frozen files, or the block the checks put the task in
+  instead of the move. A move, or a close by hand, the hold refuses leaves
+  the task's row as the other writer left it.
 - **What it writes**: the task at the step, queued (`todo`), its block
   cleared, its visit counts and models started over as an unblock starts
   them; and one `override` transition, outcome `move`, naming the person,
@@ -127,8 +138,10 @@ It is `MoveMutations.move_task_to_step` (`foreman/mutations/moves.py`):
 - **Past the merge**: whether the move leaves out the merge is read from
   the workflow's graph (`WorkflowDefinition.merges_left_out`), never from a
   step's id: a merge step is left out when the target comes after it (its
-  success leads there) and the task cannot reach the target from where it
-  is without passing through it. For a task whose merge is not on record,
+  success leads there), the workflow's entry does not reach the target
+  without it (a step a step after the merge sends a task back to is still
+  before the merge: a move backwards leaves nothing out), and the task
+  cannot reach the target from where it is without passing through it. For a task whose merge is not on record,
   each merge left out is recorded as `{"check": "merge", "step": <the merge
   step>}`: the merge was passed over. To the step that ends the workflow
   (`_builtin:mark_done`) the task is closed by hand, as `foreman task done`
