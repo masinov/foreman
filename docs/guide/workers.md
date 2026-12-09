@@ -377,13 +377,44 @@ Its limits:
 - **Retries stay on the server.** The worker runs one attempt and reports how
   it failed; the server decides to retry, to wait for a usage limit, or to
   give up, as it does for a harness it starts itself.
-- **A worker posts no engine's events.** A batch of a step's events that
-  carries an `engine.*` type is refused (FOR-F121): those are what the engine
-  itself ran or saw, and a fact the engine ran is read only from a run the
-  engine made (`docs/guide/the-ledger-of-facts.md`).
+- **A worker posts what its harness did, and nothing of the server's.** A
+  batch of a step's events is refused whole, with the reason, unless every
+  event is one a worker's stream may carry (FOR-298; it was a refusal of
+  `engine.*` alone, FOR-F121). The check is `domain/workers.py`
+  `refused_worker_event`; see "What a worker's stream may carry" below.
 - **What a step ran with is not kept.** When the server has read a step's
   events they are its own records, and the step's row keeps only who ran it
   and how it ended.
+
+### What a worker's stream may carry
+
+| Type | What it is | Read by the server as |
+|---|---|---|
+| `agent.*` (`agent.started`, `agent.session`, `agent.message`, `agent.tool_use`, `agent.tool_result`, `agent.command`, `agent.command_result`, `agent.file_change`, `agent.cost_update`, `agent.rate_limit`, `agent.raw_output`, `agent.completed`, `agent.error`, `agent.killed`, `agent.unsandboxed`) | what the harness did, as the runner reads it on the worker | the run's record of its agent: its session, cost, tokens, commands and their exit codes. A review's `review.command` facts (`engine_saw`) are read from these as for a harness on the server; on a worker, they are what the worker's runner read of its harness |
+| `agent.given_part` | a message the worker added after the text it was handed (its checkout's note about conflict markers): `name`, `text`, `place` `message`, `by` `worker` (the last two may go unsaid), and no other field | the worker's word: the fact `step.added`, level `worker_said`, actor `worker:<name>`. It never changes `runs.prompt_text` or `step.given` |
+| `signal.*` | what the agent signalled (a finding, a task, progress, a blocker) | the agent's word (`agent_said`), as on the server |
+| `command.*` (`command.started`, `command.output`, `command.finished`) | what a command a step runs on the worker printed | the step's output |
+
+Refused, with the batch:
+
+- any other type: `engine.*` (what the engine ran or saw), `workflow.*`,
+  `gate.*`, `task.*` and the rest, which would read as the engine's;
+- the `agent.*` types the server says itself of a step on a worker:
+  `agent.prompt` (the text it handed over), `agent.infra_error` (its retry
+  loop's failed attempt and which text the next is sent, `next_sends`:
+  retries stay on the server), `agent.worker_acquired` and
+  `agent.worker_waiting` (which worker took the step, the wait for one) and
+  `agent.tick`;
+- an `agent.given_part` with another place (`template`, `field`,
+  `section`), another author, another field, or no name or text.
+
+An allow-list of three prefixes, with the server's own types and the one
+payload a worker states about what was given checked, is the shape: it is
+small, it replaces the refusal of `engine.*` rather than sitting beside it,
+and a type a runner adds under `agent.*` passes without a change here. The
+payload of an `agent.*` event is not checked field by field: it is what the
+worker's harness did, and the server reads it as such, never as something
+it ran.
 
 ## When the link to a worker drops
 

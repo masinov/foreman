@@ -25,7 +25,7 @@ guard's requirements from the ledger is a later task (ADR-0053 decision 3,
 | `run_id` | The run that produced it. Kept when the run is pruned: there is no reference to `runs`. |
 | `name` | One of the registry's names (below): a closed list in code, `foreman/domain/facts.py` `REGISTRY`. |
 | `value_json` | The value, of the shape the name's entry gives. A field the entry does not name is refused. |
-| `level` | **Who established it**, one of four, held by the table's check too: `engine_ran` (the engine ran it and read the result), `engine_saw` (the engine saw it in an agent's session), `agent_said` (an agent's statement or judgement), `person_said` (a named person's decision or statement). |
+| `level` | **Who established it**, one of five, held by the table's check too (migration 73): `engine_ran` (the engine ran it and read the result), `engine_saw` (the engine saw it in an agent's session), `worker_said` (a worker's statement of what it did on its machine, which the server did not see: FOR-298), `agent_said` (an agent's statement or judgement), `person_said` (a named person's decision or statement). |
 | `actor` | The role (`developer`, `code_reviewer`, `_builtin:run_tests`, ...), the person, the setting with its value, or `foreman` for the engine itself. |
 | `subject_json` | What the fact is about: `{"commit": ...}` in the common case; the shape also holds `artefact` (a digest), `dataset` (a snapshot) and `job`, several together. A block's start and end are about the commit the move written with them names, or else the last one the task's moves named. |
 | `at`, `seq` | When it was established, and the order the ledger lists a task's facts in. |
@@ -42,7 +42,8 @@ result is `engine_ran`, and can never be written as said by an agent.
 |---|---|---|---|---|
 | `tests.result` | `engine_ran` | With each test run's `engine.test_run` event, on the test step's own run (`_builtin:run_tests`). | `command`, `exit_code` (null when it timed out or could not run), `timed_out`, `duration_seconds`, `counts` read from the JUnit reports (ADR-0035; null when none could be read), `on` and `worker` for a run on a worker. | The commit tested. |
 | `step.given` | `engine_ran` | **When the step's prompt is handed over** (to the backend on the server, or into the queue for a worker), not when the step ends; one per run of an agent step, a corrective retry's run included. See "What a step was given" below. | `digest` and `size` of the whole prompt; `parts`, in order, each with `name`, `place` (`template`, `field`, `section`, `message`), `digest`, `size` and, where it came from a record, `records`; `files` written for it to read, each with `path`, `digest` and `size`; `resumes_session`; `fallback` for a step that resumes a session. | The commit the step starts from and the prompt's digest (`artefact`). |
-| `step.sent` | `engine_ran` | **When the run's agent ends**, however it ends, and only when an attempt was sent anything but the prompt as it was handed over: the runner's message to go on in the session after a failure of its own, the fallback when the backend refused the session, or a part a worker added. Written by the server from what the run's stream reported (`engine/step_given.py` `SentLog`), never from an event read back. See "What a step was given" below. | `attempts`, in order, each with `attempt` (from 1), `sends` (`prompt`, `fallback`, `resume_message`), `digest` and `size` of the whole text sent, and `added`: each part added after the hand-over, with `name`, `place`, `digest`, `size` and `by` (`worker`). | The commit the step starts from and the first attempt's digest (`artefact`). |
+| `step.sent` | `engine_ran` | **When the run's agent ends**, however it ends, and only when the engine's own retry (`runner/base.py` `run_with_retry`, on the server) sent an attempt anything but the prompt as it was handed over: the message to go on in the session after a failure of its own, or the fallback when the backend refused the session. Written by the server from what its retry loop said in the run's stream (`engine/step_given.py` `SentLog`), never from an event read back; a worker may not post what it is read from (`agent.infra_error`). See "What a step was given" below. | `attempts`, in order, each with `attempt` (from 1), `sends` (`prompt`, `fallback`, `resume_message`), and `digest` and `size` of the text the engine sent. | The commit the step starts from and the first attempt's digest (`artefact`). |
+| `step.added` | `worker_said` | **When the run's agent ends**, one for each attempt of a step on a worker that the worker reported a part for (`agent.given_part`, accepted at the route: see "What a worker may report" below). The worker's word, by the worker (`worker:<name>`, the name the server gave when it handed it the step); never the engine's. | `attempt`, `added` (each message added after the text, with `name`, `place` (`message`), `digest` and `size`), and `digest` and `size` of the text the worker says the agent was sent. | The commit the step starts from and that text's digest (`artefact`). |
 | `step.changes` | `engine_saw` | With the `engine.step_changes` event, when an agent's run moved the task branch (ADR-0038). | `from_sha`, `to_sha`, `from_default_branch`, `files` (at most 200, each with lines added and removed), `files_total`, `added`, `removed`. | The commit it ended on. |
 | `report.claims` | `agent_said` | With the completed run of an agent's step that returns a developer's report. | The claims the engine reads (`engine/report_words.py`): `summary`, each criterion with `verified` and `verification`, and `not_verified`. | The run's commit. |
 | `review.verdict` | `agent_said` | With the `engine.review_recorded` event, when a decision role's run ends with a decision. | `outcome` (the run's, as the guard's evidence reads it), `decision`, `review_kind` (`code`, `security`, or none). | The branch head it decided on. |
@@ -92,6 +93,20 @@ places and their texts, `rebuild` makes the text again, by the same
 function, and refuses one whose parts it lacks or whose digest is not the
 record's.
 
+**A role's template is checked where it enters** (FOR-298). A placeholder
+`compose` can fill is a name alone in braces (`{task_title}`); one with an
+index (`{task_title[0]}`), an attribute (`{task_title.upper}`), a conversion
+(`{task_title!r}`), a format spec (`{task_title:>9}`, a nested one
+`{a:{b}}`) or no name (`{}`) cannot be. One check says so,
+`placeholders` (`foreman/domain/given.py`): `compose` makes it before it
+fills a template, and a role whose template fails it is refused when it is
+loaded or saved (`definitions/roles.py` `parse_role`; `foreman role set`,
+the dashboard's editor, a project's or the workspace's stored role), with
+the placeholder named. A step on such a role that is stored anyway (loaded
+by an older version) opens its run and ends as an error with the reason
+(`agent.error`, `preflight`), nothing handed over and no `step.given`; it
+does not raise before its run is opened and leave the task in progress.
+
 **A text the parts do not make is refused, not recorded as a remainder.**
 `AgentStepRunner.execute` checks the texts it is handed against the
 handover's parts (`Handover.accounts_for`); a text changed beside them
@@ -109,31 +124,51 @@ text fails at once.
 | The engine (`engine/prompts.py`, `workflow_runner/agent_steps.py`) | Everything assembled before the run opens: the template, its fields, the sections and messages below. | Before the hand-over. | `step.given`'s `parts`. |
 | The engine (`engine/agent_step.py`) | `postgres_note` (a Codex step that cannot reach the project's Postgres), `database_note` (a sandboxed review whose database copy could not be made): added to the prompt and to the fallback, as parts of their own (`Handover.noted`). | Before the hand-over. | `step.given`'s `parts`, and its `fallback`'s. |
 | The runner (`runner/base.py` `run_with_retry`) | On a failure of its own, the next attempt is sent the message to go on in the session (`RESUME_AFTER_INFRA_ERROR_PROMPT`, the part `resume_after_infra_error`), the fallback when the backend refused the session, or the same text again. The `agent.infra_error` event says which (`next_sends`). | During the run, from the stream. | `step.sent`, an attempt each. |
-| A worker (`worker/checkouts.py`, `worker/program.py`) | `worker_conflict_note`: files its checkout left with conflict markers, after the text it was sent. It reports the part (`agent.given_part`: name, text, place, `by`), placed by the same function. | During the run, from the stream. | `step.sent`'s `added`. |
+| A worker (`worker/checkouts.py`, `worker/program.py`) | `worker_conflict_note`: files its checkout left with conflict markers, a message after the text it was sent. It reports the part (`agent.given_part`: name, text, place, `by`), placed by the same function. | During the run, from the stream, as the worker says it. | `step.added`, the worker's word (`worker_said`). |
 
-The server writes `step.sent` from what the stream told it, when the run's
-agent ends (in `_execute_in`, however the agent ends; a lost lease leaves
-it unwritten). It does not read the events back, so pruning them takes
-nothing from the record. A run whose every attempt was sent the prompt as it
-was handed over has no `step.sent`.
+The server writes `step.sent` and `step.added` from what the stream told it,
+when the run's agent ends (in `_execute_in`, however the agent ends; a lost
+lease leaves them unwritten), in one transaction. It does not read the
+events back, so pruning them takes nothing from the record. A run whose
+every attempt the engine sent the prompt as it was handed over has no
+`step.sent`; one no worker added to has no `step.added`.
+
+**What a worker may report** (FOR-298). The server did not see what a
+worker did to the text on its machine, so what it says of it is its word,
+on a level of its own, and nothing it says is the engine's. It may report
+one thing about what a step was given: a message it added after the text
+handed over (`agent.given_part` with a `name`, a `text`, `place` `message`
+and `by` `worker`; the last two may go unsaid). A part with any other place
+(`template`, `field`, `section`), one said to be added by anyone but the
+worker, or one with another field is refused at the route
+(`domain/given.py` `reported_part`, through `domain/workers.py`
+`refused_worker_event`), and the whole batch with it. An accepted one is
+read only on a step a worker took (after the server's own
+`agent.worker_acquired`, which names it) and is written as `step.added`,
+`worker_said`, by `worker:<name>`. The server's retry loop's choice of text
+(`agent.infra_error`'s `next_sends`) is the engine's: a worker's stream may
+not carry `agent.infra_error` at all, so every `next_sends` read is the
+server's own, and `step.sent` stays `engine_ran`. What else a worker's
+stream may carry is in `docs/guide/workers.md`.
 
 **The texts a run keeps, and which digest each is checked against.**
 `runs.prompt_text` is written with `step.given`, in the same transaction,
-after the engine's notes: it is the text the first attempt was sent. When a
-worker added a part to the first attempt, it is replaced, when the agent
-ends, by that text as sent. So `sha256(runs.prompt_text)` is
-`step.sent`'s first attempt's `digest` when there is a `step.sent`, and
-`step.given`'s `digest` otherwise (the two are equal when nothing was added
-to the first attempt). `runs.fallback_text` (migration 71) is the fallback
-as handed over, written with `step.given`: `sha256(runs.fallback_text)` is
-`step.given`'s `fallback.digest`. Pruning old prompts nulls both.
+after the engine's notes: it is the text the server handed over, and
+`sha256(runs.prompt_text)` is `step.given`'s `digest`. Nothing after the
+hand-over changes it: not the engine's retry (each attempt's text is
+`step.sent`'s), and not a worker (what it says it added is `step.added`'s;
+until FOR-298 a worker's note on the first attempt replaced the run's
+text, so a worker's word changed the engine's record). `runs.fallback_text`
+(migration 71) is the fallback as handed over, written with `step.given`:
+`sha256(runs.fallback_text)` is `step.given`'s `fallback.digest`. Pruning
+old prompts nulls both.
 
 What is not kept as text, and why: the message an attempt is sent to go on
 after a failure is the same constant every time (its text is in the code,
-and its digest is `step.sent`'s for that attempt); a worker's note on an
-attempt after the first is kept only as its part's digest in `step.sent`
-(the note names the same files as the first attempt's in practice, and a
-run's text is kept once). The `agent.prompt` event still carries the text
+and its digest is `step.sent`'s for that attempt); a worker's note is kept
+only as its digest and size in `step.added` (the server did not make it,
+and its words are the worker's: the `agent.given_part` event carries them
+until the run's events are pruned). The `agent.prompt` event still carries the text
 the run was opened with, before the engine's notes; it is pruned with the
 run's events, and no digest is checked against it.
 
@@ -225,8 +260,10 @@ on a run the engine itself made, a built-in step's (`step_facts.is_engine_run`:
 backend `builtin`, role `_builtin:...`), and the merge's evidence reads the
 tests' result from those runs only (`engine/evidence.py`). An agent's run is
 never read for an `engine.*` event, and a worker may not post one: the
-server refuses a batch of a step's events that carries an `engine.*` type
-(`mutations/workers.py` `record_step_events`).
+server takes from a worker's stream only `agent.*`, `signal.*` and
+`command.*` types, and of those not the server's own (FOR-298,
+`domain/workers.py` `refused_worker_event`, from `mutations/workers.py`
+`record_step_events`; `docs/guide/workers.md`).
 
 `record_fact` (`domain/facts.py`) queues a fact on a task, and
 `update_task_engine_state` and `save_task` (`store/tasks.py`) write the
@@ -264,7 +301,7 @@ rebuilt.
 show the facts by visit (a visit's own number: the visit that asked a
 question and the one that ran with its answer are two, and so are a capped
 step's last visit and the one an unblock runs), what the engine established
-(`engine_ran`, `engine_saw`) beside what was said (`agent_said`,
+(`engine_ran`, `engine_saw`) beside what was said (`worker_said`, `agent_said`,
 `person_said`), each with its actor and subject; a visit's `step.given` as
 its parts, compared with the step's previous visit; a review's tests beside
 what the review check saw of them; and a block and its end between visits:
