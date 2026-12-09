@@ -158,6 +158,24 @@ class ARetryWithinItsVisit(unittest.TestCase):
             self.assertNotIn("added", {changes[name] for name in changes if name in {p["name"] for p in whole_given["value"]["parts"]}})
             self.assertNotIn("retry_instruction", compared["removed"])
 
+            # The developer's next visit, after the deny, resumes its session with
+            # the whole prompt (no fallback): it is read whole by its own prompt and
+            # compared with the developer's first visit, not with nothing.
+            develop_first, develop_again = _visits(timeline, "develop")
+            [again_given] = develop_again["runs"][0]["given"]
+            self.assertTrue(again_given["value"]["resumes_session"])
+            self.assertNotIn("fallback", again_given["value"])
+            develop_compared = develop_again["given"]
+            self.assertEqual(develop_compared["read_from"], "prompt")
+            self.assertEqual(
+                (develop_compared["compared_with_visit"], develop_compared["compared_with_run"]),
+                (1, develop_first["runs"][0]["id"]),
+            )
+            develop_changes = {part["name"]: part["change"] for part in develop_compared["parts"]}
+            self.assertEqual(develop_changes["template"], "same")
+            self.assertEqual(develop_changes["previous_feedback"], "changed")
+            self.assertNotIn(None, develop_changes.values())
+
             # The text says the same, as task show printed it.
             text = _cli(str(db_path), task.id, as_json=False)
             self.assertIn(f"  Run {whole['id']} (code_reviewer), started ", text)
@@ -180,6 +198,9 @@ class ARetryWithinItsVisit(unittest.TestCase):
                 text,
             )
             self.assertIn(f"[against visit 1, run {whole['id']}]", text)
+            self.assertIn(f"[against visit 1, run {develop_first['runs'][0]['id']}]", text)
+            # Only the first visit of each step is said to be the first.
+            self.assertEqual(text.count("[the step's first hand-over]"), 2)
 
             # --json is the API's body.
             printed = json.loads(_cli(str(db_path), task.id, as_json=True))
@@ -530,7 +551,7 @@ def test_an_empty_part_is_not_listed_as_given() -> None:
     )
     text = "\n".join(describe_timeline({**timeline, "database": "postgresql://x"}))
     assert "previous_feedback" not in text
-    assert "  Given: template, task [the step's first whole hand-over]" in text
+    assert "  Given: template, task [the step's first hand-over]" in text
     assert "parts: template, task" in text
     # The JSON keeps every part.
     assert [p["name"] for p in _visits(timeline)[0]["runs"][0]["given"][0]["value"]["parts"]] == [

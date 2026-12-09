@@ -209,7 +209,9 @@ def _given_words(given: Mapping[str, Any]) -> str:
     if compared is not None:
         text += f" [against visit {compared}, run {given.get('compared_with_run')}]"
     else:
-        text += " [the step's first whole hand-over]"
+        # Every hand-over is read whole (domain/timeline.py): one compared
+        # with nothing is the step's first.
+        text += " [the step's first hand-over]"
     if given.get("read_from") == "fallback":
         text += " (read from its fallback: the run resumes its session)"
     return text

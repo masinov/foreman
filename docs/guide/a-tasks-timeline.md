@@ -62,14 +62,16 @@ The code: `foreman/domain/timeline.py` (`build_timeline`, pure),
   after a question, a quota pause (which leaves no move) or a block at the
   step starts after it. **When it ended**: its move out.
 - **What it was given** (`given`) is its hand-over, its first run's first
-  `step.given`, read whole: the prompt, or, for one that resumes a session
-  (an answer, an instruction), its fallback, the whole prompt it would
-  start with (`read_from`). Its parts are compared by name, in order, with
-  the step's last whole hand-over before it (`compared_with_visit`,
-  `compared_with_run`): never a retry's short message, which is a later
-  run's. A hand-over that resumes a session with no fallback is compared
-  with nothing. `same`, `changed`, `added`; the names not given now are
-  `removed`.
+  `step.given`, read whole (`read_from`): for a short message to a session
+  it resumes (an answer, a retry's instruction), which carries a fallback,
+  its fallback, the whole prompt it would start with; for any other, its
+  own prompt, which is whole, including one that resumes its session with
+  the whole prompt and so has no fallback (a developer's visit after a
+  review's deny). Its parts are compared by name, in order, with the step's
+  last hand-over before it (`compared_with_visit`, `compared_with_run`):
+  never a retry's short message, which is a later run's. A visit compared
+  with nothing is the step's first. `same`, `changed`, `added`; the names
+  not given now are `removed`.
 - **Rows numbered before migration 70** were numbered by the cap's count,
   which a question or a quota gave back: one number may be two visits'.
   They are read apart: a fact after the visit's move out, or a hand-over to

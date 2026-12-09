@@ -538,20 +538,21 @@ def _visit_start(visit: _Visit, records: Mapping[str, RunOnRecord]) -> tuple[str
     return (first, FROM_LEDGER) if first is not None else (None, None)
 
 
-def _hand_over_whole(value: Mapping[str, Any]) -> tuple[list[Mapping[str, Any]], str] | None:
-    """The parts of a hand-over read whole, and from which text; None for a short message with no fallback.
+def _hand_over_whole(value: Mapping[str, Any]) -> tuple[list[Mapping[str, Any]], str]:
+    """The parts of a hand-over read whole, and from which text.
 
-    A hand-over that resumes a session is the next message of it (an answer,
-    a retry's instruction); its fallback is the whole prompt the step starts
-    with if the backend refuses the session.
+    A hand-over with a fallback is a short message to a session it resumes
+    (an answer, a retry's instruction), and the fallback is the whole prompt
+    the step starts with if the backend refuses the session: it is read by
+    its fallback. Any other is whole by its own prompt, including one that
+    resumes its session with the whole prompt (a developer's visit after a
+    review's deny), which needs no fallback.
     """
 
-    if not value.get("resumes_session"):
-        return list(value.get("parts") or []), FROM_PROMPT
     fallback = value.get("fallback")
-    if isinstance(fallback, Mapping):
+    if value.get("resumes_session") and isinstance(fallback, Mapping):
         return list(fallback.get("parts") or []), FROM_FALLBACK
-    return None
+    return list(value.get("parts") or []), FROM_PROMPT
 
 
 def _show_run(
@@ -593,17 +594,10 @@ def _show_visit(
     if hand_over is not None:
         fact = hand_over["given"][0]
         value = fact["value"] if isinstance(fact["value"], Mapping) else {}
-        whole = _hand_over_whole(value)
+        parts, read_from = _hand_over_whole(value)
         before = handed_over.get(visit.step)
-        if whole is None:
-            # A short message with no whole text to read: nothing to compare it with.
-            parts, read_from = list(value.get("parts") or []), FROM_PROMPT
-            compared, removed = _parts_compared(parts, None)
-            before = None
-        else:
-            parts, read_from = whole
-            compared, removed = _parts_compared(parts, before["parts"] if before else None)
-            handed_over[visit.step] = {"visit": visit.number, "run_id": hand_over["id"], "parts": parts}
+        compared, removed = _parts_compared(parts, before["parts"] if before else None)
+        handed_over[visit.step] = {"visit": visit.number, "run_id": hand_over["id"], "parts": parts}
         given = {
             "run_id": hand_over["id"],
             "read_from": read_from,
