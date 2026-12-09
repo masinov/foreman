@@ -138,7 +138,9 @@ class WorkerStep:
 
     id: str
     project_id: str
-    task_id: str
+    #: The task it is a step of; None for a step of a sprint's workflow
+    #: instance (``instance_id``).
+    task_id: str | None
     backend: str
     #: What the worker is started with (``runner.wire``); emptied when the step ends.
     config: dict[str, Any] = field(default_factory=dict)
@@ -162,6 +164,9 @@ class WorkerStep:
     created_at: str = field(default_factory=utc_now_text)
     acquired_at: str | None = None
     finished_at: str | None = None
+    #: The workflow instance the step belongs to: its task's (filled in by
+    #: the store), or a sprint's when it has no task.
+    instance_id: str | None = None
 
 
 @dataclass(slots=True)

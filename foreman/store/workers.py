@@ -8,6 +8,7 @@ from ..domain.gateway import USAGE_FIELDS, ModelUsage
 from ..domain.workers import Worker, WorkerStep, WorkerStepEvent
 from .base import StoreBase
 from .rows import _json_dumps, _load_json_dict, _load_json_list
+from .workflow_instances import ROW_INSTANCE_SQL
 
 
 def _row_to_worker(row: Any) -> Worker:
@@ -48,6 +49,7 @@ def _row_to_worker_step(row: Any) -> WorkerStep:
         created_at=row["created_at"],
         acquired_at=row["acquired_at"],
         finished_at=row["finished_at"],
+        instance_id=row["instance_id"] if "instance_id" in row.keys() else None,
     )
 
 
@@ -176,13 +178,21 @@ class WorkerStore(StoreBase):
     # Steps ------------------------------------------------------------------
 
     def queue_worker_step(self, step: WorkerStep) -> WorkerStep:
+        """Queue ``step`` for a worker.
+
+        A task's step carries its task's instance, read from the task when
+        the step names none; a sprint's step names its sprint's instance and
+        no task. ``step.instance_id`` is set to the one written.
+        """
+
         def _insert(connection: Any) -> None:
-            connection.execute(
-                """
+            written = connection.execute(
+                f"""
                 INSERT INTO worker_steps (
                     id, project_id, task_id, backend, config_json, labels_json,
-                    pinned_worker_id, state, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'queued', %s)
+                    pinned_worker_id, state, created_at, instance_id
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'queued', %s, {ROW_INSTANCE_SQL})
+                RETURNING instance_id
                 """,
                 (
                     step.id,
@@ -193,8 +203,11 @@ class WorkerStore(StoreBase):
                     _json_dumps(step.labels),
                     step.pinned_worker_id,
                     step.created_at,
+                    step.instance_id,
+                    step.task_id,
                 ),
-            )
+            ).fetchone()
+            step.instance_id = written["instance_id"]
 
         self._write(_insert)
         return step
@@ -394,18 +407,23 @@ class WorkerStore(StoreBase):
         *,
         step_id: str,
         project_id: str,
-        task_id: str,
+        task_id: str | None,
         provider: str,
         usage: ModelUsage,
         at: str,
     ) -> None:
-        """Add one answer's tokens to its step's count for that model."""
+        """Add one answer's tokens to its step's count for that model.
+
+        The count carries its step's workflow instance: a sprint's step has
+        no task, and its count belongs to the instance.
+        """
 
         def _add(connection: Any) -> None:
             connection.execute(
                 "INSERT INTO gateway_usage (step_id, provider, model, project_id, task_id, requests, "
                 "input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens, "
-                "first_at, last_at) VALUES (%s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s, %s) "
+                "first_at, last_at, instance_id) VALUES (%s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s, %s, "
+                "(SELECT instance_id FROM worker_steps WHERE id = %s)) "
                 "ON CONFLICT (step_id, provider, model) DO UPDATE SET "
                 "requests = gateway_usage.requests + 1, "
                 + ", ".join(
@@ -421,21 +439,32 @@ class WorkerStore(StoreBase):
                     *(getattr(usage, name) for name in USAGE_FIELDS),
                     at,
                     at,
+                    step_id,
                 ),
             )
 
         self._write(_add)
 
     def gateway_usage_by_task(self, project_id: str | None = None) -> list[dict[str, Any]]:
-        """The gateway's counts for each task and model, the latest first."""
+        """The gateway's counts for each task and model, the latest first.
+
+        The steps of a sprint's workflow instance have no task: their counts
+        are listed by the sprint (``sprint_id``, ``task_id`` None).
+        """
 
         sums = ", ".join(f"SUM(u.{name}) AS {name}" for name in USAGE_FIELDS)
         rows = self._connection.execute(
-            "SELECT u.project_id, u.task_id, t.task_key, t.title, u.provider, u.model, "
+            "SELECT u.project_id, u.task_id, t.task_key, COALESCE(t.title, s.title) AS title, "
+            "CASE WHEN u.task_id IS NULL THEN i.owner_id END AS sprint_id, u.provider, u.model, "
             f"SUM(u.requests) AS requests, {sums}, COUNT(DISTINCT u.step_id) AS steps, "
-            "MAX(u.last_at) AS last_at FROM gateway_usage u JOIN tasks t ON t.id = u.task_id "
-            + ("WHERE u.project_id = %s " if project_id else "")
-            + "GROUP BY u.project_id, u.task_id, t.task_key, t.title, u.provider, u.model "
+            "MAX(u.last_at) AS last_at FROM gateway_usage u "
+            "LEFT JOIN tasks t ON t.id = u.task_id "
+            "LEFT JOIN workflow_instances i ON i.id = u.instance_id AND u.task_id IS NULL "
+            "LEFT JOIN sprints s ON s.id = i.owner_id AND i.owner_kind = 'sprint' "
+            "WHERE (t.id IS NOT NULL OR i.owner_kind = 'sprint') "
+            + ("AND u.project_id = %s " if project_id else "")
+            + "GROUP BY u.project_id, u.task_id, t.task_key, t.title, s.title, i.owner_id, "
+            "u.provider, u.model "
             "ORDER BY MAX(u.last_at) DESC, u.task_id, u.model",
             (project_id,) if project_id else (),
         ).fetchall()
@@ -444,6 +473,7 @@ class WorkerStore(StoreBase):
                 "project_id": row["project_id"],
                 "task_id": row["task_id"],
                 "task_key": row["task_key"],
+                "sprint_id": row["sprint_id"],
                 "title": row["title"],
                 "provider": row["provider"],
                 "model": row["model"],

@@ -11,8 +11,9 @@ deletion, so the record of what a task ran through outlives it.
 A task's workflow is chosen when its instance is created: the one it
 names, else the first of the project's ``workflow_rules`` that matches it,
 else the project's; the instance records which chose, and for a rule its
-position and text. Only a task owns one for now; a sprint's instance (``owner_kind`` ``sprint``)
-is a later task of ADR-0053. The task's place in its workflow (its step and
+position and text. A sprint may own one too (``owner_kind`` ``sprint``):
+its runs, events and workers' steps belong to the instance and have no task
+(FOR-278); the engine starts none yet, a later task of ADR-0053 does. The task's place in its workflow (its step and
 its visits) stays on the task until it moves here ("one mechanism in the
 end").
 """
