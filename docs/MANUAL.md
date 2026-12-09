@@ -381,7 +381,9 @@ foreman task override <task-id> \
     [--notification none|attention|all] [--clear]
 
 foreman task list <project-id> [--sprint SPRINT_ID] [--rests-on PATH[#HEADING]]
-foreman task show <task-id>           # task + worktree + its moves (transitions) + its facts + recent runs + events
+foreman task show <task-id>           # task + worktree + recent runs + events
+foreman task timeline <task-id>       # its visits in order: what each was given, the engine's facts beside
+                                      # what was said, each move with who made it (see "A task's timeline")
 foreman task accept <task-id>         # triage → todo
 foreman task block <task-id> --reason "..."  # only a task that has not started; a started one is stopped or closed
 foreman task unblock <task-id> [--reset-visits]
@@ -746,7 +748,7 @@ foreman serve <project-id> [--poll-seconds N] [--once] [--db DB]
 
 Every read command takes `--json` and prints one JSON document instead of
 text: `projects`, `project`, `status`, `board`, `cost`, `outcomes`,
-`history`, `transcript`, `sprint list`, `task list`, `task show`,
+`history`, `transcript`, `sprint list`, `task list`, `task show`, `task timeline`,
 `backlog list`, `proposal list`, `proposal show`, `worktree list`,
 `token list`, `user list`, `member list`, `notify list`, `notify deliveries`, `engine status`,
 `roles`,
@@ -1455,9 +1457,9 @@ to. Who made it is one of three:
   the action's name; a move to a step and a waiver also where the task's last
   outcome had led and each check passed over (§14).
 
-`foreman task show` lists them under **Moves**, and `foreman task show
---json` and `GET /api/v1/tasks/<id>` as `transitions`, in order. Pruning old
-runs and events leaves them, and nothing deletes one. A task under way when
+`foreman task timeline` shows them, each as the move out of the visit it
+left (see "A task's timeline" below). Pruning old runs and events leaves
+them, and nothing deletes one. A task under way when
 this was built has its moves from then on. What each field holds, and how the
 engine keeps one writer of the step: `docs/guide/the-ledger-of-moves.md`.
 
@@ -1489,10 +1491,9 @@ answered (`merge_approval=auto`) has no `person_said` fact: its move says
 run it belongs to. Facts are written when the step ends, in the same
 transaction as the step's move.
 
-`foreman task show` lists them under **Facts**, by step and visit; `foreman
-task show --json` and `GET /api/v1/tasks/<id>` give them as `facts`, groups
-of `{"step", "visit", "facts"}`. Pruning old runs and events leaves them, and
-nothing deletes one. The merge's guard still reads the events (ADR-0018),
+`foreman task timeline` shows them by visit, what the engine established
+beside what was said (see "A task's timeline" below). Pruning old runs and
+events leaves them, and nothing deletes one. The merge's guard still reads the events (ADR-0018),
 and the ledger holds the same values. Every name, its levels and when it is
 written: `docs/guide/the-ledger-of-facts.md`.
 
@@ -1511,8 +1512,85 @@ wrote for the step under `.foreman/`, with theirs. Two steps given the same
 part have the same digest for it, so a part that changed between two visits
 of a step shows in the fact alone. The run keeps the prompt's text, as
 before, and the text is unchanged. In `foreman task show --json` and
-`GET /api/v1/tasks/<id>`, each run carries its `given`; `foreman task show`
-lists the fact with the prompt's digest and its parts' names.
+`GET /api/v1/tasks/<id>`, each run carries its `given`; `foreman task
+timeline` shows each visit's parts by name, and which of them differ from the
+step's previous visit.
+
+### A task's timeline
+
+    foreman task timeline <task> [--json]
+    GET /api/v1/tasks/<id>/timeline
+
+answer the question "what has been done at every step, and what has been
+passed as evidence" (ADR-0053; FOR-276). It reads the ledger (the moves, the
+facts, the revoked overrides) and the task's workflow instance, and nothing
+else but whether each run's detail is still kept: a task whose runs and
+events were pruned still has every visit, and the detail no longer kept is
+marked. `--json` prints the same document the API returns. Before it,
+`foreman task show` listed the moves and the facts (**Moves**, **Facts**) and
+`foreman task show --json` and `GET /api/v1/tasks/<id>` carried them as
+`transitions` and `facts`; those are gone, and `task show` names the command.
+
+The document:
+
+| Key | What it is |
+|---|---|
+| `task` | `id`, `project_id`, `task_key`, `title`, `status`, `workflow_current_step`, and `open_visit`: `[step, number]` of the visit the task is at, or null when it is done, cancelled or at no step. |
+| `instance` | The workflow it runs through as it was pinned (`id`, `workflow_id`, `digest`, `chosen_by`, `rule_position`, `rule_text`, `started_at`, `ended_at`), or null before its first step. |
+| `entries` | What happened, in order of time, each with a `kind` (below). |
+| `runs_not_kept` | The runs the ledger names that pruning removed, sorted. |
+| `database` | The database read, its password hidden. |
+
+An entry of kind **`visit`** is one visit of a step, known by the step and
+the visit's own number:
+
+| Key | What it is |
+|---|---|
+| `step`, `visit` | The step, and the visit's number (one more each time the engine enters the step, never reused). |
+| `run_id`, `runs` | The run of the visit (the last), and every run it names. |
+| `started_at`, `ended_at` | When the task was moved to the step (or, with no such move, the visit's first record), and when it left (its move out); `ended_at` is null while it has not left. |
+| `open` | Whether the task is at this visit now. |
+| `started_from`, `subject` | The commit the step started from (its `step.given`), and the one it is about: its move out's, else its latest fact's. |
+| `given` | What it was given (`step.given`), or null (a built-in step, a run before FOR-274): `run_id`, `digest`, `size`, `resumes_session`, `files`, `fallback`, `sent` (the run's `step.sent`, or null), `started_from`; `parts`, each `{name, place, digest, size, records?, change}` where `change` is `same`, `changed` or `added` against the previous visit of the same step that was given anything (`compared_with_visit`, its number), or null on the first; and `removed`, the names given then and not now. |
+| `engine` | The facts the engine established (`engine_ran`, `engine_saw`), in the ledger's order, each `{id, seq, at, name, level, actor, run_id, subject, value}`. |
+| `said` | What was said (`agent_said`, `person_said`), the same way. A review's `review.tests` also carries `checks`: for each test the review says it ran, `{command, said, engine_saw, check}`, where `engine_saw` is what the review check saw of the command (`exit_code`, `failed`, `ran`; from `review.command`, or null) and `check` is `confirmed` (said passed, exited 0), `contradicted` (said passed, failed), `no_exit_recorded`, `not_seen` (the engine did not see the review run it) or `not_compared` (said failed or could not run: the check reads a pass only). |
+| `moves` | Moves made while the task stayed at the step (a merge waiver), in order. |
+| `move_out` | The move that left the visit, or null. |
+| `kept` | For each of its runs, `{run, prompt, events}`: whether the run's record, its prompt and its events are still kept. |
+
+A **move** (a visit's `moves` and `move_out`, and an entry of kind `move`)
+is `{id, seq, at, from_step, to_step, outcome, made_by, actor, reason,
+subject, run_id, visit, conditions, led_to, passed_over}`, and `revoked`
+when it passed checks over. `made_by` is `step`, `policy` or `override`, and
+`actor` the person (by login), the setting, or null. `conditions` is null
+unless a condition chose the route; then it is `{trigger, default_taken,
+held, not_held, default_step, passed_over_step, changes?}`, where `held` and
+`not_held` are `{condition, value}` with the value read when the route was
+chosen, and `passed_over_step` is `{step, why}` when the route taken was not
+the default one: the default's step was passed over, and `why` is the
+conditions that held. `led_to` is where the task's last outcome had led, and
+`passed_over` each check a person passed over (`{check, branch, commit,
+base}`), for a person's move to a step or a waiver.
+
+An entry of kind **`block`** is a block and its end, between visits:
+`{at, block_kind, scope, started, ended}`, where `started` is the
+`block.started` fact (`at`, `level`, `actor`, `step`, `visit`, `subject`,
+`kind`, `scope`, `resume_at`, `reason`, `replaced`) and `ended` the
+`block.ended` one (`at`, `level`, `actor`, `kind`, `status`, `how`), or null
+while it holds. A block another block replaced ends with `how: replaced`; an
+end whose start is not on record has `started: null`.
+
+An entry of kind **`move`** is a move out of no visit: the start of the
+workflow, an unblock or a cancel from no step, a waiver given before the
+ledger named its step, a move from a step no visit of which had started.
+An entry of kind **`fact`** is a fact of no visit (a merge recorded by hand),
+with the keys of a fact above.
+
+The text form prints the same, one visit after another: its time, run and
+commits, its parts (`(changed)`, `(added)`, and what is not given now),
+**Engine established** and **Said** with the review check's result under each
+test, the move out with its conditions, the step passed over and the checks
+passed over, and what of its runs is no longer kept.
 
 ### Workflow TOML anatomy
 
@@ -2905,7 +2983,7 @@ merged into (or rebased under) the task branch, as long as the branch's own
 diff against the default branch stays the same. Any change to the branch's
 own content (or a conflict resolution that alters its diff against the
 default branch), or revoking it, requires a new one. `foreman revoke-waiver
-<waiver-id>` (the waiver's id is its move's id: `foreman task show --json`)
+<waiver-id>` (the waiver's id is its move's id: `foreman task timeline --json`)
 revokes what a waiver or a move passed over; the move stays on record. The
 waivers given before this release were copied into the ledger by migration 72
 and still hold. How it is recorded: `docs/guide/the-ledger-of-moves.md`.

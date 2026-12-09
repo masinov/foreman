@@ -260,16 +260,17 @@ rebuilt.
 
 ## Reading it
 
-`foreman task show` lists the facts under **Facts**, by step and visit, each
-with its level, its actor and its subject. `foreman task show --json` and
-`GET /api/v1/tasks/<id>` give them as `facts`: a list of groups
-`{"step", "visit", "facts": [...]}` in the order each step's visit was first
-reached (a visit's own number: the visit that asked a question and the one
-that ran with its answer are two groups, and so are a capped step's last
-visit and the one an unblock runs), each fact with `name`, `value`, `level`, `actor`, `subject`,
-`run_id`, `instance_id`, `seq` and `at`. Each run in `runs` carries
-`given`: its `step.given` value, or null for a run that was given no prompt
-(a built-in step) or that ran before FOR-274. The text form shows a
-`step.given` fact on one line: the prompt's digest and size, the number of
-files and the names of the parts that were not empty. The dashboard does not show them
-yet: the views are drawn first (`docs/design/navigation-draft/`).
+`foreman task timeline <task> [--json]` and `GET /api/v1/tasks/<id>/timeline`
+show the facts by visit (a visit's own number: the visit that asked a
+question and the one that ran with its answer are two, and so are a capped
+step's last visit and the one an unblock runs), what the engine established
+(`engine_ran`, `engine_saw`) beside what was said (`agent_said`,
+`person_said`), each with its actor and subject; a visit's `step.given` as
+its parts, compared with the step's previous visit; a review's tests beside
+what the review check saw of them; and a block and its end between visits:
+`docs/guide/a-tasks-timeline.md`. `foreman task show` and `GET
+/api/v1/tasks/<id>` no longer list them (FOR-276). Each run in a task's
+`runs` still carries `given`: its `step.given` value, or null for a run that
+was given no prompt (a built-in step) or that ran before FOR-274. The
+dashboard does not show them yet: the views are drawn first
+(`docs/design/navigation-draft/`).

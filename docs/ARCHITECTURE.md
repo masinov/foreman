@@ -322,9 +322,8 @@ Foreman now has:
   into the ledger by migration 72 and no longer read or written. `RouteChoice.record()` in
   `history/routes.py` gives a move its facts. The table has no reference to
   tasks, runs or instances and refuses delete and update (trigger
-  `transitions_kept`): pruning and deletion leave it. The task's history
-  payload (`task show --json`) and `GET /api/v1/tasks/<id>` carry
-  `transitions`. `tests/test_transitions.py` guards the one writer by reading
+  `transitions_kept`): pruning and deletion leave it. A task's timeline
+  reads it (below). `tests/test_transitions.py` guards the one writer by reading
   the source. Guide: `docs/guide/the-ledger-of-moves.md`.
 - the ledger of facts (ADR-0053 decision 3, FOR-273): what a step
   established is a fact (`domain/facts.py`, `store/facts.py`, table `facts`,
@@ -358,9 +357,27 @@ Foreman now has:
   The table has no reference to tasks, runs or instances and refuses delete
   and update (trigger `facts_kept`). The guard and `engine/evidence.py` are
   unchanged and still read events; `tests/test_facts.py` shows the ledger
-  holds the same values. The history payload and `GET /api/v1/tasks/<id>`
-  carry `facts`, grouped by step and visit. Guide:
+  holds the same values. A task's timeline reads it (below). Guide:
   `docs/guide/the-ledger-of-facts.md`.
+- a task's timeline (ADR-0053, FOR-276): the one reader of the ledger.
+  `domain/timeline.py` `build_timeline` makes, from a task's moves, facts,
+  revoked overrides and workflow instance, its entries in order of time:
+  each visit of a step (keyed by the step and the visit's own number) with
+  its run, times and commits, what it was given (`step.given`, its parts
+  compared by name with the step's previous visit), the engine's facts
+  beside what was said (a review's `review.tests` beside its
+  `review.command`), the moves made at the step and the move out (who made
+  it, the conditions and the default step passed over, the checks passed
+  over); the blocks between visits (`block.started` with its
+  `block.ended`); and the moves and facts of no visit. It reads nothing
+  pruning removes: `RunStore.runs_kept` only says which runs, prompts and
+  events are still kept, to mark the detail that is gone.
+  `ReportService.timeline` (`services/reports.py`) is read by
+  `foreman task timeline [--json]` (`cli/tasks/timeline.py`) and
+  `GET /api/v1/tasks/<id>/timeline`, through the same `show_actors`, so the
+  two give one document. The history payload (`task show --json`) and
+  `GET /api/v1/tasks/<id>` no longer carry `transitions` and `facts`.
+  Guide: `docs/guide/a-tasks-timeline.md`.
 - what a step was given (ADR-0053 decision 3, FOR-274, FOR-296): an agent
   step's prompt is assembled as named parts (`domain/given.py`
   `AssembledPrompt`, `PromptPart`, `Source`), and its text is made from
