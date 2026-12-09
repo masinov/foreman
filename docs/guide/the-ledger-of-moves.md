@@ -101,6 +101,17 @@ It is `MoveMutations.move_task_to_step` (`foreman/mutations/moves.py`):
   (`task_ids_in_use`: a live lease or a running run); a task waiting for an
   answer to its question (answer it); a step that is not in the task's own
   workflow (the one it started with).
+- **Where "no step is running" is checked**: when the task is read, and
+  again in the transaction that writes the move
+  (`LeaseStore.hold_task_for_change`, `foreman/store/leases.py`). The move
+  takes the task's lease there, with the statement an engine takes it with,
+  checks that the task's status is the one it read and that no run of it is
+  running, and gives the lease back, all uncommitted until the move's own
+  write commits. An engine that took the lease since the read refuses the
+  move, and nothing is written; an engine that asks for it while the move
+  is written waits for the commit. This is the engine's own fence (its
+  writes check the task's lease in their transaction, `check_task_fence`),
+  not a second kind of lock.
 - **What it writes**: the task at the step, queued (`todo`), its block
   cleared, its visit counts and models started over as an unblock starts
   them; and one `override` transition, outcome `move`, naming the person,
@@ -113,11 +124,22 @@ It is `MoveMutations.move_task_to_step` (`foreman/mutations/moves.py`):
   or a check that does not refuse, is refused too, and checks are passed
   over only on a move to the merge step. What is passed over is recorded
   with the branch's head, and the merge step reads it there.
-- **To the step that ends the workflow** (`_builtin:mark_done`): the task is
-  closed by hand, as `foreman task done` closes one (the same checks of a
-  cut-off step, its `human.task_completed`, no merge). In a workflow with a
-  merge, for a task whose merge is not recorded, the move records
-  `{"check": "merge", "step": <the merge step>}`: the merge was passed over.
+- **Past the merge**: whether the move leaves out the merge is read from
+  the workflow's graph (`WorkflowDefinition.merges_left_out`), never from a
+  step's id: a merge step is left out when the target comes after it (its
+  success leads there) and the task cannot reach the target from where it
+  is without passing through it. For a task whose merge is not on record,
+  each merge left out is recorded as `{"check": "merge", "step": <the merge
+  step>}`: the merge was passed over. To the step that ends the workflow
+  (`_builtin:mark_done`) the task is closed by hand, as `foreman task done`
+  closes one (the same checks of a cut-off step, its `human.task_completed`,
+  no merge). To a step after the merge the task runs on, and the mark-done
+  step reads the pass-over (`merge_passed_over`,
+  `foreman/domain/merge_checks.py`): it ends the task without a merge,
+  writing `engine.task_ended_without_merge` with `merge_passed_over` (the
+  move, its merge step, the person), and the task's finish is
+  `merge_passed_over`. A later move into that merge step spends the
+  pass-over.
 
 ### The merge's checks, by name
 
@@ -125,15 +147,19 @@ The names are the completion guard's checks (`foreman/domain/merge_checks.py`
 `MERGE_CHECKS`, in the order the guard reads them; `foreman task move --help`
 lists them):
 
-| Check | Refuses when |
-|---|---|
-| `frozen_files_touched` | a file an earlier step froze was changed after the freeze (every kind of task, whatever the completion guard's setting) |
-| `no_code_delta` | the task branch has no file changes (feature, fix, refactor) |
-| `docs_only_impl_task` | only documentation or tests changed, for a feature, fix or refactor |
-| `missing_acceptance_criteria` | the task has no acceptance criteria, and that is all its proof lacks |
-| `proof` | the proof is not passed on the branch's head: the tests failed or did not run on it, or no review approved it |
-| `code_review` | the code review's outcome is not an approval |
-| `security_review` | the workflow declares a security review, and its outcome is not an approval |
+What passing each over lets through, and no more, is said once, in
+`MERGE_CHECKS`; the manual's table (`docs/MANUAL.md`, "Moving a task") and
+`foreman task move --help` say the same words, and
+`tests/test_override_does_what_it_names.py` compares them. A check passed
+over lets the merge past that check alone; every other check is still
+read. The proof is three checks (`PROOF_CHECKS`), so that each part of it a
+person passes over is named in the ledger: `missing_acceptance_criteria`
+(no criteria), `tests_not_run` (the test step never ran) and `proof` (the
+rest: tests that failed or ran on an older commit, a review's approval of
+an older commit, criteria no approving review covers yet). Before FOR-300 a
+pass-over of `missing_acceptance_criteria` also let through tests that never
+ran (FOR-F167): when nothing but the criteria was a failure, the tests not
+run were outstanding, and the guard named only the criteria.
 
 A branch whose tests and review are only out of date refuses nothing: the
 merge step sends it to be tested and reviewed again, as before. With the

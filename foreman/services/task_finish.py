@@ -35,6 +35,8 @@ MERGED = "merged"
 MERGED_BY_HAND = "merged_by_hand"
 CLOSED_BY_HAND = "closed_by_hand"
 ENDED_WITHOUT_MERGE = "ended_without_merge"
+#: Ended past a merge a person passed over (``foreman task move``): not merged.
+MERGE_PASSED_OVER = "merge_passed_over"
 
 
 def _since(event: Event | None, reopened: Event | None) -> Event | None:
@@ -51,7 +53,10 @@ def task_finish(store: ForemanStore, task: Task) -> dict[str, Any] | None:
     ``closed_by_hand`` (``by`` is the person who closed it; no merge since
     it was reopened) or ``ended_without_merge`` (its workflow has no merge
     step: nothing was merged, and ``sha`` is its branch's commit as it
-    ended, kept as what it produced; ``by`` is None). ``reason`` is the
+    ended, kept as what it produced; ``by`` is None) or ``merge_passed_over``
+    (a person moved it past its merge, ``foreman task move``, and its
+    workflow ended without one: ``by`` is that person, ``reason`` the
+    move's, ``sha`` its branch's commit as it ended). ``reason`` is the
     person's, when one closed it.
     """
 
@@ -71,6 +76,20 @@ def task_finish(store: ForemanStore, task: Task) -> dict[str, Any] | None:
             "reason": reason or (merged.payload.get("reason") if by_hand else None),
         }
     ended = _since(store.latest_task_event(task.id, ENDED_WITHOUT_MERGE_EVENT), reopened)
+    passed_over = ended.payload.get("merge_passed_over") if ended is not None else None
+    if isinstance(passed_over, dict):
+        move = (
+            store.get_transition(str(passed_over["transition_id"]))
+            if passed_over.get("transition_id")
+            else None
+        )
+        return {
+            "how": MERGE_PASSED_OVER,
+            "by": passed_over.get("by"),
+            "at": ended.timestamp,
+            "sha": ended.payload.get("head_sha"),
+            "reason": move.reason if move is not None else None,
+        }
     if ended is not None:
         return {
             "how": ENDED_WITHOUT_MERGE,

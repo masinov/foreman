@@ -15,38 +15,60 @@ ledger with an end, until then. A change to the branch's own content needs a
 new one. That is the rule merge waivers had.
 
 ``MERGE_STEP`` is not a check of the guard: it is what a move records when it
-ends a task past the merge of a workflow that has one (the task is closed by
-hand, its work not merged by Foreman).
+puts a task past the merge of its workflow (``WorkflowDefinition.merges_left_out``
+reads that from the workflow's graph, whatever the target step is called).
+The task is then not merged by Foreman, and its end says so.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-#: The guard's checks, in the order it reads them, each with what it means.
+#: The guard's checks, in the order it reads them, each with what passing it
+#: over lets through, and nothing more: a check passed over by its name lets
+#: the merge past that check alone, and every other check is still read
+#: (``refused_checks`` in ``engine/builtins/completion.py``). The manual's
+#: table (``docs/MANUAL.md``, "Moving a task") and ``foreman task move
+#: --help`` say the same words; ``tests/test_task_move.py`` compares them.
+#:
+#: The proof (ADR-0018: the tests passed on the branch's head, and an
+#: approving code review of the head covers the criteria) is three checks,
+#: so that each part of it a person passes over is named in the ledger: the
+#: criteria missing, the tests not run, and the rest (``PROOF_CHECKS``).
 MERGE_CHECKS: dict[str, str] = {
     "frozen_files_touched": (
-        "a file an earlier step froze was changed after the freeze "
-        "(for every kind of task, whatever the completion guard's setting)"
+        "files an earlier step froze, changed after the freeze (for every kind of task, "
+        "whatever the completion guard's setting)"
     ),
-    "no_code_delta": "the task branch has no file changes (feature, fix and refactor tasks)",
+    "no_code_delta": "a feature, fix or refactor task whose branch has no file changes",
     "docs_only_impl_task": (
-        "only documentation or tests changed, for a feature, fix or refactor task"
+        "a feature, fix or refactor task whose change is only documentation or tests"
     ),
     "missing_acceptance_criteria": (
-        "the task has no acceptance criteria, and that is the only thing its proof lacks"
+        "a feature, fix or refactor task with no acceptance criteria, and nothing else "
+        "of its proof"
+    ),
+    "tests_not_run": (
+        "a feature, fix or refactor task whose tests have not run at all; not tests that "
+        "failed, nor tests that ran on an older commit"
     ),
     "proof": (
-        "the proof is not passed on the branch's head: the tests failed or have not run "
-        "on it, or no code review approved it"
+        "the rest of the proof: tests that failed or ran on an older commit than the "
+        "branch's head, a code review's approval of an older commit, acceptance criteria "
+        "no approving review covers yet; not missing criteria nor tests that never ran"
     ),
-    "code_review": "the code review's outcome is not an approval",
+    "code_review": "a code review whose outcome is not an approval, or no code review",
     "security_review": (
-        "the workflow declares a security review and its outcome is not an approval"
+        "a security review the task's workflow declares whose outcome is not an approval, "
+        "or none"
     ),
 }
+
+#: The checks the proof is read as, in the guard's order: each part of it
+#: that has a name of its own, and ``proof``, what is left.
+PROOF_CHECKS: tuple[str, ...] = ("missing_acceptance_criteria", "tests_not_run", "proof")
 
 #: The checks a merge waiver (``foreman waive-merge --type``) may name: the
 #: kinds of waiver there were before a waiver was a move.
@@ -63,7 +85,7 @@ class PassOverError(ValueError):
 
 
 def check_names_text() -> str:
-    """The names and what each means, one per line, for a command's help."""
+    """The names and what passing each over lets through, one per line, for a command's help."""
 
     return "\n".join(f"  {name}: {meaning}" for name, meaning in MERGE_CHECKS.items())
 
@@ -129,3 +151,29 @@ class PassOver:
             transition_id=transition_id,
             actor=actor,
         )
+
+
+def merge_passed_over(moves: Sequence[Any], revoked: Collection[str] = ()) -> PassOver | None:
+    """The pass-over of the merge that holds for the task's way through its workflow now, or ``None``.
+
+    ``moves`` is the task's ledger in its order (``Transition`` rows), and
+    ``revoked`` the ids of overrides whose pass-overs were revoked. The
+    latest override that passed over ``MERGE_STEP`` holds until the task is
+    moved into that merge step again (sent back, its merge then runs) or
+    the pass-over is revoked. The task's end then says it was not merged
+    (``engine/builtins/done.py``).
+    """
+
+    ordered = list(moves)
+    for index in range(len(ordered) - 1, -1, -1):
+        move = ordered[index]
+        if move.made_by != "override" or move.id in revoked:
+            continue
+        for entry in move.passed_over or ():
+            if entry.get("check") != MERGE_STEP:
+                continue
+            step = entry.get("step")
+            if any(later.to_step == step for later in ordered[index + 1 :]):
+                return None
+            return PassOver.from_mapping(entry, transition_id=move.id, actor=move.actor)
+    return None

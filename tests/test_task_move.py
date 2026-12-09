@@ -192,8 +192,9 @@ def test_the_guard_honours_what_the_move_passed_over_at_its_commit_and_not_after
     project = store.get_project(project.id)
 
     refused = [name for name, _ in merge_refusals(store, project, task)]
-    # A feature with no change, no criteria and no review: refused by these, in the guard's order.
-    assert refused == ["no_code_delta", "missing_acceptance_criteria", "code_review"]
+    # A feature with no change, no criteria, no tests run and no review: refused by
+    # these, in the guard's order; the tests that never ran by a name of their own.
+    assert refused == ["no_code_delta", "missing_acceptance_criteria", "tests_not_run", "code_review"]
     with pytest.raises(MutationError, match="refuse it: no_code_delta"):
         _as(store, mia).move_task_to_step(
             task, "merge", reason="Ship it.",
