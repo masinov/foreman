@@ -604,6 +604,53 @@ def test_a_run_in_a_tree_with_uncommitted_changes_is_not_a_record_of_the_commit(
         store.close()
 
 
+def test_a_command_that_changes_tracked_files_is_not_a_record_of_the_commit(tmp_path: Path) -> None:
+    store, project, sprint, _ = _project(tmp_path)
+    try:
+        marker = tmp_path / "ran.log"
+        # A fixer: it rewrites a file git tracks, and leaves a report beside it.
+        command = f"echo ran >> {marker} && echo fixed > foreman_probe.py && echo ok > report.txt"
+        save_workflow(store, project.id, _toml(command, extra=_ONCE), changed_by="alice")
+        task = _task(sprint, project)
+        store.save_task(task)
+
+        _run(store, project, task, develop=lambda tree, _: _commit(tree, "foreman_probe.py"))
+
+        [fixed] = _results(store, task)
+        assert (fixed.value["exit_code"], fixed.value["uncommitted"]) == (0, True)
+        # A clean tree at the same commit is not told it passed: the command runs there.
+        tree = _again(tmp_path, store, task)
+        ran = _recorded_step(store, project, task, tree, command, "clean-tree")
+        assert ran.outcome == "success" and "not run again" not in ran.detail
+        assert marker.read_text().splitlines() == ["ran", "ran"]
+    finally:
+        store.close()
+
+
+def test_what_a_command_leaves_beside_the_tracked_files_does_not_mark_its_run(tmp_path: Path) -> None:
+    store, project, sprint, _ = _project(tmp_path)
+    try:
+        save_workflow(
+            store, project.id, _toml("echo ok > report.txt", extra=_ONCE), changed_by="alice"
+        )
+        task = _task(sprint, project)
+        store.save_task(task)
+        _run(store, project, task, develop=lambda tree, _: _commit(tree, "foreman_probe.py"))
+        [left] = _results(store, task)
+        assert left.value["exit_code"] == 0 and "uncommitted" not in left.value
+    finally:
+        store.close()
+
+
+def test_a_tree_git_cannot_read_is_not_taken_for_its_commit(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    init_git_repo(repo)
+    assert commands.is_the_commit(repo)
+    (repo / ".git" / "index").write_bytes(b"not an index")
+    assert commands.head_of(repo)
+    assert not commands.is_the_commit(repo)
+
+
 def test_a_start_that_cannot_be_recorded_ends_the_command(tmp_path: Path) -> None:
     started: list = []
 

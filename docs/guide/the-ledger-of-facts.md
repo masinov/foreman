@@ -89,8 +89,11 @@ the transaction that saves it, and only on a built-in step's own run.
 - **A tree with uncommitted changes is not the commit.** On the server a
   command runs in the task's tree. When that tree has changes that are not
   committed (files git ignores do not count), the fact says `uncommitted:
-  true`: it is never read from, and no record is read in its place. A
-  worker runs in a copy of the commit.
+  true`: it is never read from, and no record is read in its place. The
+  same when the command itself moved the branch or changed files git tracks
+  (a fixer); what it leaves beside them (a report, a build) is no change.
+  A tree git cannot read is not taken for its commit. A worker runs in a
+  copy of the commit.
 - **A person's move runs it.** When the task was sent to the step by a
   person (`foreman task move`, a move whose `made_by` is `override`), the
   command runs, whatever is on record: a move by hand asks for the step.

@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ..domain.settings import without_database_env
-from ..repo.git import GitError, head_sha, is_worktree_clean
+from ..repo.git import GitError, head_sha, run_git
 from ..repo.transport import repository_of
 from ..runner import command as command_step
 from ..runner.base import AgentRunConfig
@@ -321,7 +321,8 @@ class WorkerCommands:
                         problem = str(payload.get("error") or "The worker reported an error.")
                         lost = bool(payload.get("lease_expired"))
         except Exception as exc:  # noqa: BLE001 - what the worker reported, as the step's own failure
-            problem = str(exc) or type(exc).__name__
+            if not lost:
+                problem = str(exc) or type(exc).__name__
         finally:
             # Also when the step stopped following: the worker is told and ends the command.
             self.cancel(handle)
@@ -368,17 +369,22 @@ def head_of(working_dir: Path) -> str | None:
         return None
 
 
-def is_the_commit(working_dir: Path) -> bool:
+def is_the_commit(working_dir: Path, *, untracked: bool = True) -> bool:
     """Whether the checkout at ``working_dir`` holds its commit and no change beside it.
 
-    Files git ignores do not count. True when it is not a checkout: there
-    is then no commit to speak of.
+    Files git ignores do not count; with ``untracked`` false, nor do files
+    git does not track (what a command leaves behind, as against what it
+    changed). False when git cannot say: what cannot be shown to be the
+    commit is not taken for it.
     """
 
     try:
-        return is_worktree_clean(working_dir)
+        status = run_git(
+            working_dir, "status", "--porcelain", f"--untracked-files={'normal' if untracked else 'no'}"
+        )
     except (GitError, OSError):
-        return True
+        return False
+    return status.stdout == ""
 
 
 def run_to_end(

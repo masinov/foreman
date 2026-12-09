@@ -269,7 +269,8 @@ class CommandStep(BuiltinExecutorBase):
         # runs in the task's tree, and a tree with changes that are not
         # committed is not the commit: what runs there is recorded as such,
         # and is neither read from nor replaced by a record.
-        uncommitted = not on_a_worker and not is_the_commit(working_dir)
+        head = None if on_a_worker else head_of(working_dir)
+        uncommitted = head is not None and not is_the_commit(working_dir)
         if reads_record and not uncommitted:
             earlier = self._earlier_pass(
                 kind,
@@ -332,6 +333,13 @@ class CommandStep(BuiltinExecutorBase):
                         outcome="blocked", detail=detail, events=tuple(emitted_events)
                     )
                 # Each attempt is recorded, a lost one too: what was sent and came of it.
+                if head is not None and end.ran and not uncommitted:
+                    # A command that moved the branch or changed the files git
+                    # tracks did not show the commit it started on as it is.
+                    # What it left beside them (a report, a build) is no change.
+                    uncommitted = end.head_sha != head or not is_the_commit(
+                        working_dir, untracked=False
+                    )
                 result = self._ended(
                     kind,
                     end,

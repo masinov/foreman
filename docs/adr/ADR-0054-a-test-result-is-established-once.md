@@ -91,7 +91,8 @@ reviewer adds is a check nobody has run, not a second execution.
      always ran;
    - a tree with changes that are not committed is not the commit: what
      runs there is marked and never read, and no record is read in its
-     place;
+     place; the same for a command that itself changed the files git
+     tracks;
    - a person who moves the task to the step has it run: a move by hand
      asks for the step, not for its record.
 6. **Where a slow suite runs is a workflow's choice, and nothing is added for
