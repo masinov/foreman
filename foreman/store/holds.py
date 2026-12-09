@@ -170,13 +170,17 @@ class HoldStore(StoreBase):
 
         return self._write(_write)
 
-    def apply_requested_block(self, task_id: str) -> str | None:
+    def apply_requested_block(self, task_id: str, *, subject: str | None = None) -> str | None:
         """Block a task whose requested Block was waiting for its step to end.
 
         The engine calls it when the step has ended, or when it finds the
         request on a task no step of which runs (the step was cut, or the
         engine stopped). Returns the reason, or None when there was no Block
         waiting (a user unblocked it meanwhile). A user's pause stays.
+
+        ``subject`` is the commit the person's move is about, read by the
+        caller (``history/subjects.py`` ``move_subject``: the store reads no
+        git).
         """
 
         def _write(connection: Any) -> str | None:
@@ -200,6 +204,7 @@ class HoldStore(StoreBase):
                 outcome="block",
                 actor=row["block_requested_by"] or UNRECORDED_ACTOR,
                 reason=str(row["block_requested"]),
+                subject=subject,
             )
             TransitionStore.write_moves(connection, task.pending_moves)
             # The block's start, the person's, in the same transaction.

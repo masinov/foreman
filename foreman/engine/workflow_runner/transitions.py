@@ -338,7 +338,9 @@ class Transitions(WorkflowRunnerBase):
                 made_by=made_by,
                 outcome=outcome,
                 actor=actor,
-                subject=run.commit_sha,
+                # A run that recorded no commit (a step with no worktree)
+                # names what the task is at, as every move does.
+                subject=run.commit_sha or self._task_head(project, task),
                 run_id=run.id,
                 route=route_record(choice),
                 again=again,

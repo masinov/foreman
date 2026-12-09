@@ -41,7 +41,7 @@ from typing import Any
 
 from .facts import AGENT_SAID, ENGINE_RAN, ENGINE_SAW, PERSON_SAID, Fact
 from .given import STEP_GIVEN, STEP_SENT
-from .transitions import STEP, Transition
+from .transitions import STEP, Transition, commit_of
 
 #: The levels of what the engine established, and of what was said.
 ENGINE_LEVELS: tuple[str, ...] = (ENGINE_RAN, ENGINE_SAW)
@@ -419,7 +419,7 @@ def _show_visit(
             shown["checks"] = _test_checks(fact, seen)
         (engine if fact.level in ENGINE_LEVELS else said).append(shown)
 
-    subject = visit.out.subject if visit.out is not None and visit.out.subject else None
+    subject = commit_of(visit.out.subject) if visit.out is not None else None
     if subject is None:
         subject = next(
             (fact.subject.commit for fact in reversed(listed) if fact.subject.commit), None

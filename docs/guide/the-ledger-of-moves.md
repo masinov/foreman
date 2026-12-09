@@ -17,13 +17,45 @@ was not kept.
 | `made_by` | **Who made it**, one of a closed list the database holds: `step`, `policy`, `override` (below). |
 | `actor` | The person, for a gate's answer and an override; the setting and its value for a policy (`merge_approval=auto`). Empty for a step's own outcome. |
 | `reason` | For an override: the reason the person gave, or else the action's name. For a gate's answer, the person's note. |
-| `subject` | The commit the move is about, on the task branch: for an agent's step, the head it ended on (the run's commit); for a gate, the commit decided on; for the test step, the commit tested; for the merge, the branch head it landed; for the `done` step, and the engine's `start` and block moves, the branch head then (the default branch's head before the branch exists). A person's override names none. |
+| `subject` | The commit the move is about (below, "What a move is about"): for an agent's step, the head it ended on (the run's commit); for a gate, the commit decided on; for the test step, the commit tested; for the merge, the branch head it landed; for every other move, the engine's and a person's, the commit the task is at then. `no-commit` when the task has none; empty only on a move written before moves named a subject. |
 | `run_id` | The run whose outcome it was. Kept when the run is pruned: there is no reference to `runs`. |
 | `visit` | The number of the visit of the step left (`tasks.step_visit_numbers`, never given back nor set back; FOR-F120), not the cap's count. A move written before migration 70 holds the count. |
 | `facts_json`, `default_step` | For a route a condition chose (ADR-0041 `when`): the trigger, the facts tried and which held, each fact's value as it was read (a count for `visits:`, else whether it held), what the change facts were read from (the branch head, its merge base, the path groups' patterns, the paths that matched), and the step the default route would have gone to. Empty when no condition chose. |
 | `led_to_json` | For `foreman task move` and a merge waiver: where the task's last outcome had led (`step`, the outcome that led there, and the task's `status` when the person moved it), read from its latest `step` or `policy` move. Empty on every other move (migration 72). |
 | `passed_over_json` | For `foreman task move` and a merge waiver: each check of the merge the person passed over, by its name, with the branch, its head (`commit`) and the default branch's head (`base`) it was passed over at; or `{"check": "merge", "step": ...}` for a move that ended the task past its workflow's merge. Empty on every other move (migration 72). |
 | `at`, `seq` | When, and the order the ledger lists a task's moves in. |
+
+## What a move is about
+
+Every move names its **subject**, the commit it is about (ADR-0053 decision
+3). Where a step's own record names one, that is it (the run's head, the
+commit tested, decided on or merged). Every other move, the engine's (a
+step's `start`, a block, a built-in step that names none) and every move a
+person causes, takes it from one function, `move_subject`
+(`foreman/history/subjects.py`, FOR-294), in this order:
+
+1. the head of the task's branch, when the branch exists;
+2. the task's latest recorded merge commit (`task_merges`, kept for good),
+   when it has merged and its branch is gone;
+3. the last commit a run of the task recorded, when its branch is named but
+   can no longer be read;
+4. else `no-commit` (`NO_COMMIT`, `foreman/domain/transitions.py`): the task
+   has no branch and no merge.
+
+So a person's move (`foreman task block`, a Block applied when the step
+ends, `unblock`, `cancel`, `reopen`, `done`, an answer to a question,
+`foreman task move`, a merge waiver, a gate's answer before a branch exists)
+names the commit the task was at when the person decided: a reader of the
+ledger sees which state of the work the decision was about. A close by hand
+with `--merged` on a task with no branch names the commit it merged as. A
+move about no commit is told from one written before FOR-294 (and FOR-289):
+the first says `no-commit`, the second has no subject at all. Readers of
+commits (a fact's subject, a visit's `subject` in the timeline,
+`TransitionStore.latest_subject`) read `no-commit` as no commit
+(`commit_of`).
+
+Before FOR-294, an engine's move before the branch existed named the
+default branch's head; it now names `no-commit`, as a person's does.
 
 ## Who can make a move
 
@@ -33,7 +65,10 @@ was not kept.
   the retest of a branch that moved after its approval; the step a task
   starts at. A person's answer at a gate is the gate's outcome: `step`, with
   the person as `actor` (`foreman approve`, `foreman deny`, the dashboard's
-  decision and its Send back at a gate).
+  decision and its Send back at a gate). A person's answer to a question is
+  the question's: `step`, outcome `answered`, from the step that asked to
+  the same step, the person as `actor` (since FOR-294; before, an answer
+  left no row).
 - **`policy`**: a project setting answered in a person's place. Today that
   is a gate whose policy is `auto` (`merge_approval=auto`,
   `plan_approval=auto`): the move from the gate names the setting and its
@@ -133,7 +168,7 @@ gives is not seen by the new code.
 
 The engine putting a task back at the step it is already at (a wait for a
 usage window, for resources, a question asked) is no move, and leaves no
-row.
+row. The answer to the question is one (above).
 
 ## One writer
 

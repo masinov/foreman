@@ -33,6 +33,7 @@ from ..domain.gate_version import (
 from ..domain.models import HumanGateDecision, Project, Run, Task, utc_now_text
 from ..domain.policy import GATE_DECISIONS, PolicyDecision, PolicyMatrix
 from ..history.records import RunRecords, new_id
+from ..history.subjects import move_subject
 from ..domain.facts import PERSON_SAID, record_fact
 from ..domain.transitions import STEP, move_task
 from ..history.routes import RouteChoice, record_route_taken, resolve_route, route_record
@@ -406,7 +407,9 @@ def record_gate_decision(
         outcome=outcome,
         actor=(decided_by or "").strip() or "human",
         reason=note,
-        subject=version.branch_sha,
+        # The commit decided on; a gate before the branch has one names what
+        # the task is at, by the one rule every move follows.
+        subject=version.branch_sha or move_subject(store, stop.project, task),
         run_id=run.id,
         route=route_record(stop.route),
         again=True,

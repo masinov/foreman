@@ -320,7 +320,10 @@ Foreman now has:
   merge step reads them first through `merge_refusals`, handed in by the
   surface since `mutations` is below `engine`. `merge_waivers` is copied
   into the ledger by migration 72 and no longer read or written. `RouteChoice.record()` in
-  `history/routes.py` gives a move its facts. The table has no reference to
+  `history/routes.py` gives a move its facts; `history/subjects.py`
+  (`move_subject`, FOR-294) gives every move its subject, the engine's and
+  a person's alike: the branch head, else the recorded merge, else
+  `NO_COMMIT`. The table has no reference to
   tasks, runs or instances and refuses delete and update (trigger
   `transitions_kept`): pruning and deletion leave it. A task's timeline
   reads it (below). `tests/test_transitions.py` guards the one writer by reading

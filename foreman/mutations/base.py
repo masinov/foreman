@@ -30,6 +30,7 @@ from ..domain.policy import PolicyMatrix
 from ..domain.rests_on import DocumentRef, RestsOnError
 from ..domain.settings import SettingsError, settings_of
 from ..domain.transitions import OVERRIDE, move_task
+from ..history.subjects import move_subject
 from ..notifications.delivery import NotificationDispatcher
 from ..repo.frozen import forget_frozen
 from ..repo.git import run_git
@@ -362,14 +363,31 @@ class MutationBase:
 
         return (self.actor or "").strip() or self.via
 
+    def _subject(self, task: Task) -> str:
+        """The commit a move of ``task`` made now is about (``history/subjects.py``).
+
+        The one rule the engine's moves follow too: the branch head, else the
+        recorded merge, else ``NO_COMMIT``. It reads git: call it before a
+        transaction, never inside one.
+        """
+
+        return move_subject(self.store, self.store.get_project(task.project_id), task)
+
     def _move_by_person(
-        self, task: Task, to_step: str | None, *, action: str, reason: str | None = None
+        self,
+        task: Task,
+        to_step: str | None,
+        *,
+        action: str,
+        reason: str | None = None,
+        subject: str | None = None,
     ) -> None:
         """A person's move of ``task`` (``override``), naming them and why (``domain/transitions.py``).
 
         ``action`` is the outcome recorded (``block``, ``unblock``, ``cancel``,
         ``complete``, ``reopen``); the reason is the one the person gave, or
-        else the action's name.
+        else the action's name. Its subject is the commit the task is at
+        (``_subject``), or ``subject`` when the caller has read it already.
         """
 
         move_task(
@@ -379,6 +397,7 @@ class MutationBase:
             outcome=action,
             actor=self._who(),
             reason=(reason or "").strip() or action,
+            subject=subject or self._subject(task),
         )
 
     @contextmanager

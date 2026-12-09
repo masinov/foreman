@@ -185,7 +185,7 @@ class MoveMutations(MutationBase):
                 outcome="move",
                 actor=self._person_who_moves(),
                 reason=clean_reason,
-                subject=subject,
+                subject=subject or self._subject(moved),
                 led_to=led_to,
                 passed_over=tuple(passed) or None,
             )
@@ -366,7 +366,7 @@ class MoveMutations(MutationBase):
             outcome="waive",
             actor=actor,
             reason=clean_reason,
-            subject=commit,
+            subject=commit or self._subject(current),
             led_to=self._led_to(current),
             passed_over=(
                 PassOver(check=waiver_type, branch=branch, commit=commit, base=base or None).as_dict(),

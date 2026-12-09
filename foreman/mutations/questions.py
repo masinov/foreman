@@ -79,6 +79,8 @@ class QuestionMutations(MutationBase):
         except AnswerError as exc:
             raise MutationError(str(exc)) from exc
         who = (self.actor or "").strip() or self.via
+        # What the answer is about, read before anything is written (git).
+        subject = self._subject(task)
         if not self.store.claim_answered_question(task.id, by=who):
             raise MutationError(
                 f"Task {task.id}'s question was answered meanwhile, or the task no longer waits."
@@ -108,8 +110,19 @@ class QuestionMutations(MutationBase):
         task.status = "in_progress"
         task.blocked_reason = None
         task.block = None
-        # The task stays at the step that asked: the answer is no move.
-        move_task(task, step or None, made_by=STEP, outcome="answered", actor=who, run_id=run.id)
+        # The task stays at the step that asked. The answer is the question's
+        # outcome, the person's, as a gate's answer is: a move from the visit
+        # that asked to the step again, naming them and the commit it is about.
+        move_task(
+            task,
+            step or None,
+            made_by=STEP,
+            outcome="answered",
+            actor=who,
+            run_id=run.id,
+            subject=subject,
+            again=True,
+        )
         self.store.save_task(task)
         decided = self.store.get_task(task.id) or task
         return QuestionAnswer(task=decided, step=step, answer=answer)

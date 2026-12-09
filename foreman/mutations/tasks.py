@@ -31,7 +31,7 @@ from ..definitions.layers import project_definitions
 from ..definitions.task_workflow import task_workflow
 from ..history.records import RunRecords
 from ..notifications.delivery import NotificationDispatcher
-from ..domain.transitions import OVERRIDE, STEP, move_task
+from ..domain.transitions import NO_COMMIT, OVERRIDE, STEP, move_task
 from ..history.routes import RouteChoice, record_route_taken, resolve_route, route_record
 from ..repo.git import GitError
 from .backlog import PLANNABLE_SPRINT_STATUSES
@@ -245,7 +245,7 @@ class TaskMutations(MutationBase):
         task.block = account.on(block)
         task.completed_at = None
         # The checks of the step that was cut off block it, not the person.
-        move_task(task, None, made_by=STEP, outcome="blocked", reason=reason)
+        move_task(task, None, made_by=STEP, outcome="blocked", reason=reason, subject=self._subject(task))
         task.workflow_carried_output = None
         self.store.save_task(task)
         self.store.clear_task_hold(task.id)
@@ -478,6 +478,7 @@ class TaskMutations(MutationBase):
             outcome="unblock",
             actor=self._who(),
             reason=(why or "").strip() or "unblock",
+            subject=self._subject(task),
             route=route_record(chosen),
         )
         # Nothing below reads git: the change and its records are one transaction.
@@ -749,7 +750,12 @@ class TaskMutations(MutationBase):
         if mover is not None:
             mover(task, None)
         else:
-            self._move_by_person(task, None, action="complete", reason=reason)
+            # A merge named by hand is recorded with the move: a task with
+            # no branch is about the commit that carried its work.
+            subject = self._subject(task)
+            if subject == NO_COMMIT and hand_merge is not None:
+                subject = hand_merge[1].sha
+            self._move_by_person(task, None, action="complete", reason=reason, subject=subject)
         task.workflow_carried_output = None
         task.completed_at = self._now().isoformat()
         merge_event = None
