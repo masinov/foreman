@@ -73,7 +73,7 @@ def test_the_table_has_the_fields_named_and_the_levels_are_a_closed_list(store: 
 
 def test_every_entry_has_a_shape_and_levels_of_the_list() -> None:
     assert set(REGISTRY) == {
-        "tests.result", "step.given", "step.sent", "step.added", "step.changes", "review.verdict", "review.criteria", "review.tests",
+        "tests.result", "command.result", "step.given", "step.sent", "step.added", "step.changes", "review.verdict", "review.criteria", "review.tests",
         "review.command", "report.claims", "gate.decision", "merge.landed", "block.started",
         "block.ended",
     }

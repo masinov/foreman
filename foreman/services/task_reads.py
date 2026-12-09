@@ -668,7 +668,7 @@ def _transcript_entry(event: Event) -> TranscriptEntry | None:
             text = str(payload.get("line", ""))
         else:
             text = json.dumps(payload.get("message"), sort_keys=True)
-    elif event.event_type == "engine.test_output":
+    elif event.event_type in ("engine.test_output", "engine.command_output"):
         stream = str(payload.get("stream") or "") or None
         text = str(payload.get("text", ""))
     else:

@@ -39,8 +39,9 @@ from ..domain.settings import ProjectSettings
 from ..store import ForemanStore
 from .workflows import WorkflowDefinition, WorkflowStep
 
-#: The built-in steps that may be sent to a worker (``tests_run_on``).
-_BUILTINS_ON_A_WORKER = frozenset({"_builtin:run_tests"})
+#: The built-in steps that may be sent to a worker: the tests (``tests_run_on``)
+#: and a command step (``steps_run_on``, as an agent's step).
+_BUILTINS_ON_A_WORKER = frozenset({"_builtin:run_tests", "_builtin:command"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,10 +159,16 @@ def _step_errors(
                 f"{said} needs {listed}, a worker's; step {step.id!r} runs on the server "
                 f"({step.role}), so no worker can run it."
             ]
-        if settings.tests_run_on != "worker":
+        if step.role == "_builtin:run_tests" and settings.tests_run_on != "worker":
             return errors + [
                 f"{said} needs {listed}, a worker's, but the project's tests run on the "
                 "server (tests_run_on); set tests_run_on=worker or name another resource."
+            ]
+        # A command step runs where the project's steps run, as an agent's does.
+        if step.role != "_builtin:run_tests" and settings.steps_run_on != "worker":
+            return errors + [
+                f"{said} needs {listed}, a worker's, but the project's steps run on the "
+                "server (steps_run_on); set steps_run_on=worker or name another resource."
             ]
     elif settings.steps_run_on != "worker":
         return errors + [

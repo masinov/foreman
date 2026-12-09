@@ -202,6 +202,22 @@ class FactEntry:
     written: str
 
 
+#: What a command's result may also say, on the test step's fact and a
+#: command step's alike: where it ran, the digest of its whole output
+#: (sha256), the output's last lines, ``uncommitted`` when the tree it ran
+#: in had changes that were not committed, and, when the command was not run
+#: because a pass of it on this commit was on record, that record
+#: (``run_id``, ``step``, ``at``; ADR-0054 decision 5).
+_COMMAND_OPTIONAL = {
+    "duration_seconds": _NUMBER,
+    "on": _OPT_TEXT,
+    "worker": _OPT_TEXT,
+    "output_digest": _OPT_TEXT,
+    "output_tail": _OPT_TEXT,
+    "uncommitted": _BOOL,
+    "reused_from": _OPT_MAP,
+}
+
 _CHANGES = {
     "files": _LIST,
     "files_total": _INT,
@@ -219,18 +235,29 @@ REGISTRY: dict[str, FactEntry] = {
             "What the test step ran and what came of it: the command, its exit code "
             "(null when it timed out or could not be run), whether it timed out, how "
             "long it took, where it ran and the counts read from its JUnit reports "
-            "(ADR-0035; null when it wrote none Foreman could read).",
+            "(ADR-0035; null when it wrote none Foreman could read); with the digest "
+            "and last lines of its output, and the record it was read from when a "
+            "pass on the same commit was reused (ADR-0054).",
             Shape(
                 fields={"command": _TEXT, "exit_code": _OPT_INT, "timed_out": _BOOL},
-                optional={
-                    "duration_seconds": _NUMBER,
-                    "counts": _OPT_MAP,
-                    "on": _OPT_TEXT,
-                    "worker": _OPT_TEXT,
-                },
+                optional={**_COMMAND_OPTIONAL, "counts": _OPT_MAP},
             ),
             (ENGINE_RAN,),
             "when the test step ends; its subject is the commit tested",
+        ),
+        FactEntry(
+            "command.result",
+            "What a command step ran and what came of it (ADR-0053 decision 4): the "
+            "command, its exit code (null when it timed out or could not be run), "
+            "whether it timed out, how long it took, where it ran, the digest of its "
+            "whole output (sha256) and the output's last lines; and the record it was "
+            "read from when a pass on the same commit was reused (ADR-0054).",
+            Shape(
+                fields={"command": _TEXT, "exit_code": _OPT_INT, "timed_out": _BOOL},
+                optional=dict(_COMMAND_OPTIONAL),
+            ),
+            (ENGINE_RAN,),
+            "when a command step ends; its subject is the commit it ran on",
         ),
         FactEntry(
             "step.changes",

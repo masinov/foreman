@@ -25,7 +25,7 @@ from ...mutations.gates import current_gate_version
 from ..branch_sync import task_working_dir
 from ..builtins.base import BuiltinEventRecord, BuiltinResult
 from ...domain.hand_merge import MERGE_EVENT
-from ..step_facts import TEST_RUN_EVENT, facts_of_engine_event
+from ..step_facts import COMMAND_RESULT_FACTS, facts_of_engine_event
 from ..document_changes import note_document_changes
 from ..gates import gate_policy_decision
 from ...history.logs import get_logger
@@ -150,6 +150,10 @@ class BuiltinSteps(WorkflowRunnerBase):
                 step_id=step,
                 carried_output=carried_output,
                 store=self.store,
+                # What a command step names in its workflow.
+                command=step_def.command,
+                timeout_seconds=step_def.timeout_seconds,
+                once_per_commit=step_def.once_per_commit,
                 # Saved as they happen, so each record carries its own time:
                 # the tests' start is when they started, and their output can
                 # be followed while they run.
@@ -301,7 +305,7 @@ class BuiltinSteps(WorkflowRunnerBase):
             payload = event.payload or {}
             if event.event_type == MERGE_EVENT and payload.get("branch_head"):
                 return str(payload["branch_head"])
-            if event.event_type == TEST_RUN_EVENT and payload.get("head_sha"):
+            if event.event_type in COMMAND_RESULT_FACTS and payload.get("head_sha"):
                 return str(payload["head_sha"])
         return self._task_head(project, task)
 

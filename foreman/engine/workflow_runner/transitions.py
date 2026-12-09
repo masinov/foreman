@@ -144,7 +144,7 @@ class Transitions(WorkflowRunnerBase):
         merge (``MERGE_BLOCKS_ABOUT_THE_WORK``).
         """
 
-        if run.role_id == "_builtin:run_tests":
+        if run.role_id in ("_builtin:run_tests", "_builtin:command"):
             return run.outcome == "blocked"
         if run.role_id == "_builtin:merge":
             return run.outcome == "blocked" and any(

@@ -39,6 +39,13 @@ from .verdict import (
 )
 
 TEST_RUN_EVENT = "engine.test_run"
+#: What a command step records when it ends, as the test step's ``engine.test_run``.
+COMMAND_RUN_EVENT = "engine.command_run"
+#: The events that say which commit a command ran on, and the fact each is the record of.
+COMMAND_RESULT_FACTS: dict[str, str] = {
+    TEST_RUN_EVENT: "tests.result",
+    COMMAND_RUN_EVENT: "command.result",
+}
 STEP_CHANGES_EVENT = "engine.step_changes"
 REVIEW_RECORDED_EVENT = "engine.review_recorded"
 #: The backend of a run the engine itself made: a built-in step's.
@@ -128,8 +135,8 @@ def facts_of_engine_event(task: Task, run: Run, event: Event, *, step: str, visi
         return []
     found = _StepFacts(task, step=step, visit=visit)
     payload = event.payload or {}
-    if event.event_type == TEST_RUN_EVENT and str(payload.get("command") or ""):
-        _tests_result(found, run, payload, event.timestamp)
+    if event.event_type in COMMAND_RESULT_FACTS and str(payload.get("command") or ""):
+        _command_result(found, run, event.event_type, payload, event.timestamp)
     elif event.event_type == MERGE_EVENT and not is_hand_merge_payload(payload) and payload.get("sha"):
         found.add(
             run,
@@ -197,24 +204,46 @@ def facts_of_review(
     return found.facts
 
 
-def _tests_result(found: _StepFacts, run: Run, payload: Mapping[str, Any], at: str | None) -> None:
+#: How much of a command's output its fact keeps: the last lines, and no more characters than this.
+FACT_TAIL_LINES = 20
+FACT_TAIL_CHARS = 2000
+
+
+def _bounded_tail(text: str) -> str:
+    return "\n".join(text.splitlines()[-FACT_TAIL_LINES:])[-FACT_TAIL_CHARS:]
+
+
+def _command_result(
+    found: _StepFacts, run: Run, event_type: str, payload: Mapping[str, Any], at: str | None
+) -> None:
+    """A command's result as a fact: the test step's with its counts, a command step's without."""
+
     exit_code = payload.get("exit_code")
     duration = payload.get("duration_seconds")
-    report = payload.get("report")
     value: dict[str, Any] = {
         "command": str(payload.get("command") or ""),
         "exit_code": exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None,
         "timed_out": bool(payload.get("timed_out")),
         "duration_seconds": float(duration) if isinstance(duration, (int, float)) else None,
-        "counts": dict(report) if isinstance(report, Mapping) else None,
     }
-    if payload.get("on"):
-        value["on"] = str(payload["on"])
-    if payload.get("worker"):
-        value["worker"] = str(payload["worker"])
+    if event_type == TEST_RUN_EVENT:
+        report = payload.get("report")
+        value["counts"] = dict(report) if isinstance(report, Mapping) else None
+    for name in ("on", "worker", "output_digest"):
+        if payload.get(name):
+            value[name] = str(payload[name])
+    tail = _bounded_tail(str(payload.get("output_tail") or ""))
+    if tail:
+        value["output_tail"] = tail
+    if payload.get("uncommitted"):
+        # It ran in a tree with changes that were not committed: a result of
+        # that tree, not of the commit it names.
+        value["uncommitted"] = True
+    if isinstance(payload.get("reused_from"), Mapping):
+        value["reused_from"] = dict(payload["reused_from"])
     found.add(
         run,
-        "tests.result",
+        COMMAND_RESULT_FACTS[event_type],
         value,
         level=ENGINE_RAN,
         subject=str(payload.get("head_sha") or "") or None,

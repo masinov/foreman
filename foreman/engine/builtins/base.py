@@ -116,8 +116,14 @@ class BuiltinExecutorBase:
         merge_commit: str | None = None,
         review_kinds: frozenset[str] | None = None,
         merges: bool | None = None,
+        command: str | None = None,
+        timeout_seconds: int | None = None,
+        once_per_commit: bool = False,
     ) -> BuiltinResult:
         """Dispatch one built-in role by identifier.
+
+        ``command``, ``timeout_seconds`` and ``once_per_commit`` are what a
+        ``_builtin:command`` step names in its workflow (ADR-0053 decision 4).
 
         ``interrupt_poll`` is called every few seconds while the tests run;
         it raises to stop them (a user's Stop, an engine command), and the
@@ -150,6 +156,20 @@ class BuiltinExecutorBase:
                 project=project,
                 task=task,
                 store=store,
+                step_id=step_id,
+                working_dir=task_dir,
+                event_recorder=event_recorder,
+                interrupt_poll=interrupt_poll,
+            )
+        if role_id == "_builtin:command":
+            return self._command(
+                project=project,
+                task=task,
+                store=store,
+                step_id=step_id,
+                command=command,
+                timeout_seconds=timeout_seconds,
+                once_per_commit=once_per_commit,
                 working_dir=task_dir,
                 event_recorder=event_recorder,
                 interrupt_poll=interrupt_poll,

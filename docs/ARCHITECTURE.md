@@ -721,6 +721,25 @@ The current runtime supports:
   refuses `run_scope = "sandbox"` on Codex unless the role sets
   `accept_open_reads`.
 - Not covered: the developer step (unsandboxed, a separate task).
+- **A command, run and recorded, through one seam** (ADR-0053 decision 4).
+  `engine/builtins/command.py` (`CommandStep`) is the one implementation of
+  `_builtin:command` (the command a step names) and `_builtin:run_tests`
+  (the project's `test_command`, with the test report, ADR-0035): what
+  differs is a table of names and words (`_Kind`). It enters the place the
+  command runs through `engine/commands.py`, an interface of three calls
+  (`CommandExecutor`): `start` begins the command or raises
+  `CommandNotStarted`, `follow` yields its output, a tick while it is silent
+  and one `CommandEnd`, and `cancel` ends it and what it started.
+  `ServerCommands` (a process group of its own on the engine's machine) and
+  `WorkerCommands` (a worker, in a copy of the commit) are behind it, and
+  `run_to_end` is the only caller: it polls for a Stop on each tick and
+  cancels when one comes. A job on an outside manager (ADR-0051 decision 9)
+  fits behind the same three calls; that is not built. The step's closing
+  event (`engine.test_run`, `engine.command_run`) is the record its fact is
+  written from (`engine/step_facts.py`, `tests.result` and
+  `command.result`), and a pass of the same command on the same commit is
+  read from the ledger instead of run again (`store.command_results`,
+  ADR-0054 decision 5).
 - A test result is established once, by the test step (`tests.result`,
   `engine_ran`), and read by the steps after it: the developer is asked for
   the tests its change touches, and the reviewer does not run the whole test
@@ -1295,12 +1314,13 @@ server's API, takes the step and starts the harness on its own machine
   credential and names the host variables to withhold
   (`AgentRunConfig.withheld_host_env`); `WorkerStepRunner` takes model keys
   out of what it queues.
-- **Tests on a worker.** `foreman/runner/command.py` (`CommandRunner`) is the
-  `command` backend: an `AgentRunner` whose "prompt" is a command line, so a
-  command travels the worker protocol as a harness does. The test step
-  (`engine/builtins/run_tests.py`, `_run_on_a_worker`) queues one with
-  `WorkerStepRunner` for a project whose `tests_run_on` is `worker`, in copy
-  mode, and counts the JUnit reports the worker sends back.
+- **A command on a worker.** `foreman/runner/command.py` (`CommandRunner`) is
+  the `command` backend: an `AgentRunner` whose "prompt" is a command line,
+  so a command travels the worker protocol as a harness does.
+  `engine/commands.py` (`WorkerCommands`) queues one with `WorkerStepRunner`,
+  in copy mode, for the test step of a project whose `tests_run_on` is
+  `worker` and for a command step of one whose `steps_run_on` is; the test
+  step counts the JUnit reports the worker sends back.
 - **A sandboxed step without its sandbox, by two permissions.** The engine
   marks the step's config `sandbox_optional` for a project whose
   `sandboxed_steps_run_on` is `worker_unsandboxed` (`engine/agent_step.py`);
