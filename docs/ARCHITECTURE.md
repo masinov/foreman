@@ -972,7 +972,12 @@ of task trees, enforced by the orchestrator immediately before it creates one â€
 clean idle trees are reclaimed oldest-first, and a tree holding uncommitted
 work, or whose task holds a lease or has a running run
 (`ForemanStore.task_ids_in_use`), is never taken, so the cap yields rather than
-destroying unmerged state or a tree another task is working in.
+destroying unmerged state or a tree another task is working in. A tree that is
+gone by the time the reclaim looks at it (another task removed its own tree
+between the listing and the sort, the uncommitted-work check or the removal) is
+skipped: never reclaimed, its task's path left as it is, and never an error;
+`WorktreeManager.admin_dir` gives no admin directory for a tree that is not
+there rather than running git inside it.
 
 The orchestrator holds one manager per project and resolves a working directory
 once per step (`_task_working_dir`), which native runner steps, the built-in
