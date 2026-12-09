@@ -78,7 +78,8 @@ engine, and every step that needs it reads that fact.**
 - A project's test command writes its report, so the record has which tests
   ran.
 - A command is not run twice on one commit: the command step reuses a recorded
-  pass and never a failure.
+  pass and never a failure. (Withdrawn the same day: see "Changed the same
+  day" below.)
 - A slow suite is a step of a workflow: the fast commands at the task, the
   slow ones once on the integrated branch at the level of a sprint. Nothing new
   is added beside the command step, the path groups, a step's needs and the
@@ -93,6 +94,39 @@ The owner's decision:
 > with the interpretation you have made. Actually develop it yourself by hand,
 > including the colliding tasks in foreman that collide with it marking them
 > done when you finish them.
+
+## Changed the same day: a step that is entered runs (2026-12-09)
+
+The reuse of a recorded pass was built with the command step and merged.
+The owner then asked what it was for:
+
+> Code comes back a second time to the test step, but in the same commit it
+> was before. In that case, it does not run the tests again? Why would the
+> code come back exactly as it was when it was sent back though?
+
+The record answered: in five days it had never happened after a pass (13 of
+144 test runs were on a commit already run on, each after a failure). On the
+step's switch for it:
+
+> Do you think "once_per_commit" is the right abstraction? Be honest with
+> yourself.
+
+> Personally I think that if you are going to add that sort of flow control
+> you should simply put "limit_per_commit" or "max_times_per_commit" or
+> something like that, right? More abstract, more general, gives room for
+> different kinds of flow at the exact same cost. My opinion.
+
+> Do whatever you consider is best. Your choice, not mine. If you are
+> absolutely, positively sure that is the best design, then do so. If you
+> don't, then find the better design.
+
+What was chosen (Claude): neither the switch nor a count on the step. A step
+that is entered runs; which steps a task enters is the workflow's routes'
+to say (ADR-0041), where a count already exists (`visits:<step>>=<n>`). Of
+the eight runs this project repeated on unchanged code, seven passed the
+second time, so a limit for a commit would have stopped tasks that only
+needed the retry. The reuse and its switch were removed; ADR-0054 decision 5
+has the reasons.
 
 ## Left open
 

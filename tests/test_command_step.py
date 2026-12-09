@@ -28,7 +28,6 @@ from foreman.definitions.workflows import (
 )
 from foreman.domain.facts import ENGINE_RAN
 from foreman.domain.models import Project, Run, Task
-from foreman.domain.transitions import OVERRIDE, STEP, Transition
 from foreman.engine import commands
 from foreman.engine.builtins import BuiltinExecutor
 from foreman.engine.orchestrator import ForemanOrchestrator
@@ -196,16 +195,6 @@ def test_only_a_command_step_names_a_command_or_its_timeout() -> None:
             "checked.toml",
             available_role_ids=roles,
         )
-    with pytest.raises(WorkflowLoadError, match="only a _builtin:command step sets once_per_commit"):
-        load_workflow_text(
-            _toml("true").replace('role = "developer"', 'role = "developer"\nonce_per_commit = true'),
-            "checked.toml",
-            available_role_ids=roles,
-        )
-    with pytest.raises(WorkflowLoadError, match="once_per_commit must be true or false"):
-        load_workflow_text(
-            _toml("true", extra='once_per_commit = "yes"'), "checked.toml", available_role_ids=roles
-        )
     for bad in ("-1", "true", '"60"', "1.5"):
         with pytest.raises(WorkflowLoadError, match="timeout_seconds is a whole number"):
             load_workflow_text(
@@ -223,25 +212,20 @@ def test_a_command_step_is_written_back_with_its_command_and_timeout() -> None:
     roles = {"developer", "code_reviewer"}
     command = 'pytest tests/unit -q --junitxml="$OUT/unit.xml"'
     workflow = load_workflow_text(
-        _toml(command, extra="timeout_seconds = 600\nonce_per_commit = true"),
-        "checked.toml",
-        available_role_ids=roles,
+        _toml(command, extra="timeout_seconds = 600"), "checked.toml", available_role_ids=roles
     )
     step = workflow.get_step("lint")
-    assert (step.command, step.timeout_seconds, step.once_per_commit) == (command, 600, True)
+    assert (step.command, step.timeout_seconds) == (command, 600)
 
     again = load_workflow_text(workflow_text(workflow), "checked.toml", available_role_ids=roles)
     assert again.get_step("lint") == step
     # A step that names no timeout has none written.
     plain = load_workflow_text(_toml("true"), "checked.toml", available_role_ids=roles)
     assert "timeout_seconds" not in workflow_text(plain)
-    # Nor is the default written: a command runs every time unless its step says otherwise.
-    assert plain.get_step("lint").once_per_commit is False
-    assert "once_per_commit" not in workflow_text(plain)
 
 
 def test_the_editors_form_keeps_a_command_it_does_not_edit() -> None:
-    base = _toml("make lint", extra="timeout_seconds = 90\nonce_per_commit = true")
+    base = _toml("make lint", extra="timeout_seconds = 90")
     steps = [
         {"id": "develop", "role": "developer", "then": {"done": {"to": "lint"}}},
         {
@@ -259,17 +243,11 @@ def test_the_editors_form_keeps_a_command_it_does_not_edit() -> None:
     text = workflow_text_from_fields(base, "checked", {"name": "Checked", "steps": steps})
     kept = load_workflow_text(text, "checked.toml", available_role_ids={"developer", "code_reviewer"})
     assert (kept.get_step("lint").command, kept.get_step("lint").timeout_seconds) == ("make lint", 90)
-    assert kept.get_step("lint").once_per_commit is True
 
     steps[1]["command"] = "make lint-all"
     text = workflow_text_from_fields(base, "checked", {"name": "Checked", "steps": steps})
     changed = load_workflow_text(text, "checked.toml", available_role_ids={"developer", "code_reviewer"})
     assert changed.get_step("lint").command == "make lint-all"
-    assert changed.get_step("lint").once_per_commit is True
-    # Said false in the form, it is left out of the text, as the default is.
-    steps[1]["once_per_commit"] = False
-    text = workflow_text_from_fields(base, "checked", {"name": "Checked", "steps": steps})
-    assert "once_per_commit" not in text
 
 
 # ---- a task through a workflow with a command step, on the server
@@ -441,14 +419,11 @@ def test_a_step_that_reaches_the_executor_with_no_command_waits_for_a_person(tmp
     assert "names no command" in result.detail
 
 
-# ---- a pass on the same commit is read, not produced again (ADR-0054 decision 5)
-
-#: The step says its command's result depends only on the commit.
-_ONCE = "once_per_commit = true"
+# ---- a step that is entered runs, and its record says what it ran on (ADR-0054 decision 5)
 
 
 def _again(tmp_path: Path, store, task) -> Path:
-    """Another checkout of the finished task's branch, to send the step to by hand."""
+    """Another checkout of the finished task's commit."""
 
     tree = tmp_path / "again"
     # Detached: the task's own tree may still hold the branch.
@@ -482,98 +457,65 @@ def _recorded_step(store, project, task, tree: Path, command: str, run_id: str):
         store=store,
         working_dir=tree,
         command=command,
-        once_per_commit=True,
         event_recorder=lambda record: runner.persist_builtin_event(run, record, task=current),
     )
 
 
-def _enters(store, project, task, step: str, made_by: str, move_id: str) -> None:
-    store.write_moves_alone(
-        [
-            Transition(
-                id=move_id,
-                project_id=project.id,
-                owner_kind="task",
-                owner_id=task.id,
-                from_step="develop",
-                to_step=step,
-                outcome="done" if made_by == STEP else "moved",
-                made_by=made_by,
-                at=now_text(),
-                actor="alice" if made_by == OVERRIDE else None,
-                reason="Run it again." if made_by == OVERRIDE else None,
-            )
-        ]
-    )
-
-
-def test_a_command_runs_every_time_unless_its_step_says_once_per_commit(tmp_path: Path) -> None:
+def test_a_command_step_that_is_entered_runs_whatever_is_on_record(tmp_path: Path) -> None:
     store, project, sprint, _ = _project(tmp_path)
     try:
         marker = tmp_path / "ran.log"
-        # A deploy, say: what it does is the point, not what it shows of the commit.
-        save_workflow(store, project.id, _toml(f"echo deployed >> {marker}"), changed_by="alice")
+        save_workflow(store, project.id, _toml(f"echo ran >> {marker}"), changed_by="alice")
         task = _task(sprint, project)
+        store.save_task(task)
+
+        def develop(tree: Path, visit: int) -> None:
+            # The second visit answers the reviewer and changes nothing.
+            if visit == 1:
+                _commit(tree, "foreman_probe.py")
+
+        _run(store, project, task, develop=develop, review=("deny", "approve"))
+
+        # The same commit both times, a pass on record the second time: it ran.
+        assert marker.read_text().splitlines() == ["ran", "ran"]
+        first, second = _results(store, task)
+        assert first.subject.commit == second.subject.commit
+        assert (first.value["exit_code"], second.value["exit_code"]) == (0, 0)
+        for run_id in (first.run_id, second.run_id):
+            assert "engine.command_started" in _kinds(store, task, run_id)
+    finally:
+        store.close()
+
+
+def test_the_test_step_that_is_entered_runs_whatever_is_on_record(tmp_path: Path) -> None:
+    marker = tmp_path / "tests.log"
+    store, project, sprint, repo = _project(tmp_path, test_command=f"echo tested >> {marker}")
+    try:
+        task = _task(sprint, project, named_workflow=None)
         store.save_task(task)
 
         def develop(tree: Path, visit: int) -> None:
             if visit == 1:
                 _commit(tree, "foreman_probe.py")
 
-        _run(store, project, task, develop=develop, review=("deny", "approve"))
+        visited = _run(store, project, task, develop=develop, review=("deny", "approve"))
 
-        assert marker.read_text().splitlines() == ["deployed", "deployed"]
-        first, second = _results(store, task)
-        assert first.subject.commit == second.subject.commit
-        assert "reused_from" not in first.value and "reused_from" not in second.value
+        assert visited.count("develop") == 2
+        done = store.get_task(task.id)
+        assert done.status == "done", done.blocked_reason
+        assert marker.read_text().splitlines() == ["tested", "tested"]
+        first, second = [f for f in store.facts(task.id) if f.name == "tests.result"]
+        assert second.subject.commit == first.subject.commit
+        assert (repo / "foreman_probe.py").exists()
     finally:
         store.close()
 
 
-def test_a_failure_after_a_pass_on_the_commit_retires_the_pass(tmp_path: Path) -> None:
+def test_a_run_in_a_tree_with_uncommitted_changes_says_so(tmp_path: Path) -> None:
     store, project, sprint, _ = _project(tmp_path)
     try:
-        marker = tmp_path / "ran.log"
-        flag = tmp_path / "broken"
-        command = f"echo ran >> {marker} && test ! -e {flag}"
-        save_workflow(store, project.id, _toml(command, extra=_ONCE), changed_by="alice")
-        task = _task(sprint, project)
-        store.save_task(task)
-        _run(store, project, task, develop=lambda tree, _: _commit(tree, "foreman_probe.py"))
-        tree = _again(tmp_path, store, task)
-        runs = iter(range(100))
-
-        def run_step():
-            # Each visit is a run of its own, recorded with its fact, as the engine's are.
-            return _recorded_step(store, project, task, tree, command, f"visit-{next(runs)}")
-
-        # A person has it run again, and this time it fails on the same commit.
-        flag.write_text("x")
-        _enters(store, project, task, "lint", OVERRIDE, "by-hand")
-        assert run_step().outcome == "failure"
-        # The engine comes back to the step with no new commit: the pass before
-        # the failure is not what is known of the commit any more.
-        _enters(store, project, task, "lint", STEP, "by-the-engine")
-        again = run_step()
-        assert again.outcome == "failure" and "not run again" not in again.detail
-        assert marker.read_text().splitlines() == ["ran", "ran", "ran"]
-        # Fixed outside the commit: it runs, passes, and that pass is read after.
-        flag.unlink()
-        assert "not run again" not in run_step().detail
-        assert "not run again" in run_step().detail
-        assert marker.read_text().splitlines() == ["ran", "ran", "ran", "ran"]
-    finally:
-        store.close()
-
-
-def test_a_run_in_a_tree_with_uncommitted_changes_is_not_a_record_of_the_commit(
-    tmp_path: Path,
-) -> None:
-    store, project, sprint, _ = _project(tmp_path)
-    try:
-        marker = tmp_path / "ran.log"
-        command = f"echo ran >> {marker} && test -f left_behind.py"
-        save_workflow(store, project.id, _toml(command, extra=_ONCE), changed_by="alice")
+        command = "test -f left_behind.py"
+        save_workflow(store, project.id, _toml(command), changed_by="alice")
         task = _task(sprint, project)
         store.save_task(task)
 
@@ -585,21 +527,15 @@ def test_a_run_in_a_tree_with_uncommitted_changes_is_not_a_record_of_the_commit(
         _run(store, project, task, develop=develop)
 
         [dirty] = _results(store, task)
+        # A pass of that tree, not of the commit it names.
         assert (dirty.value["exit_code"], dirty.value["uncommitted"]) == (0, True)
-        # The same commit, without the file: the pass is not read, and it fails.
+        # The commit as it is: no mark, and the truth about it.
         tree = _again(tmp_path, store, task)
-        runs = iter(range(100))
-        clean = _recorded_step(store, project, task, tree, command, f"clean-{next(runs)}")
-        assert clean.outcome == "failure" and "not run again" not in clean.detail
-        # And a tree with a change of its own neither reads a record nor leaves one to read.
-        (tree / "left_behind.py").write_text("x = 1\n")
-        for _ in range(2):
-            local = _recorded_step(store, project, task, tree, command, f"local-{next(runs)}")
-            assert local.outcome == "success" and "not run again" not in local.detail
-        assert marker.read_text().splitlines() == ["ran"] * 4
-        assert [f.value.get("uncommitted", False) for f in _results(store, task)] == [
-            True, False, True, True,
-        ]  # fmt: skip
+        clean = _recorded_step(store, project, task, tree, command, "clean")
+        assert clean.outcome == "failure"
+        last = _results(store, task)[-1]
+        assert last.subject.commit == dirty.subject.commit
+        assert last.value["exit_code"] == 1 and "uncommitted" not in last.value
     finally:
         store.close()
 
@@ -607,10 +543,9 @@ def test_a_run_in_a_tree_with_uncommitted_changes_is_not_a_record_of_the_commit(
 def test_a_command_that_changes_tracked_files_is_not_a_record_of_the_commit(tmp_path: Path) -> None:
     store, project, sprint, _ = _project(tmp_path)
     try:
-        marker = tmp_path / "ran.log"
         # A fixer: it rewrites a file git tracks, and leaves a report beside it.
-        command = f"echo ran >> {marker} && echo fixed > foreman_probe.py && echo ok > report.txt"
-        save_workflow(store, project.id, _toml(command, extra=_ONCE), changed_by="alice")
+        command = "echo fixed > foreman_probe.py && echo ok > report.txt"
+        save_workflow(store, project.id, _toml(command), changed_by="alice")
         task = _task(sprint, project)
         store.save_task(task)
 
@@ -618,11 +553,6 @@ def test_a_command_that_changes_tracked_files_is_not_a_record_of_the_commit(tmp_
 
         [fixed] = _results(store, task)
         assert (fixed.value["exit_code"], fixed.value["uncommitted"]) == (0, True)
-        # A clean tree at the same commit is not told it passed: the command runs there.
-        tree = _again(tmp_path, store, task)
-        ran = _recorded_step(store, project, task, tree, command, "clean-tree")
-        assert ran.outcome == "success" and "not run again" not in ran.detail
-        assert marker.read_text().splitlines() == ["ran", "ran"]
     finally:
         store.close()
 
@@ -630,9 +560,7 @@ def test_a_command_that_changes_tracked_files_is_not_a_record_of_the_commit(tmp_
 def test_what_a_command_leaves_beside_the_tracked_files_does_not_mark_its_run(tmp_path: Path) -> None:
     store, project, sprint, _ = _project(tmp_path)
     try:
-        save_workflow(
-            store, project.id, _toml("echo ok > report.txt", extra=_ONCE), changed_by="alice"
-        )
+        save_workflow(store, project.id, _toml("echo ok > report.txt"), changed_by="alice")
         task = _task(sprint, project)
         store.save_task(task)
         _run(store, project, task, develop=lambda tree, _: _commit(tree, "foreman_probe.py"))
@@ -673,169 +601,6 @@ def test_a_start_that_cannot_be_recorded_ends_the_command(tmp_path: Path) -> Non
     [handle] = started
     # Ended, not left running with nobody reading it.
     assert handle.proc.wait(timeout=5) != 0
-
-
-def test_a_command_that_passed_on_a_commit_is_not_run_again_on_it(tmp_path: Path) -> None:
-    store, project, sprint, _ = _project(tmp_path)
-    try:
-        marker = tmp_path / "ran.log"
-        save_workflow(
-            store,
-            project.id,
-            _toml(f"echo ran >> {marker} && test -f foreman_probe.py", extra=_ONCE),
-            changed_by="alice",
-        )
-        task = _task(sprint, project)
-        store.save_task(task)
-
-        def develop(tree: Path, visit: int) -> None:
-            # The second visit answers the reviewer and changes nothing.
-            if visit == 1:
-                _commit(tree, "foreman_probe.py")
-
-        visited = _run(store, project, task, develop=develop, review=("deny", "approve"))
-
-        assert visited == ["develop", "review", "develop", "review"]
-        assert store.get_task(task.id).status == "done"
-        # Run once: the second visit read the first's record.
-        assert marker.read_text().splitlines() == ["ran"]
-        first, second = _results(store, task)
-        assert "reused_from" not in first.value
-        assert second.value["reused_from"] == {
-            "run_id": first.run_id, "step": "lint", "at": first.at,
-        }  # fmt: skip
-        assert (second.value["exit_code"], second.value["timed_out"]) == (0, False)
-        assert second.value["output_digest"] == first.value["output_digest"]
-        assert second.subject.commit == first.subject.commit
-        assert "not run again" in second.value["output_tail"]
-        # Nothing was started for it.
-        assert "engine.command_started" not in _kinds(store, task, second.run_id)
-        runs = [r for r in store.list_runs(task_id=task.id) if r.role_id == "_builtin:command"]
-        assert [r.outcome for r in runs] == ["success", "success"]
-    finally:
-        store.close()
-
-
-def test_a_failure_is_never_read_from_the_record(tmp_path: Path) -> None:
-    store, project, sprint, _ = _project(tmp_path)
-    try:
-        marker = tmp_path / "ran.log"
-        # What it checks is not committed, so the commit is the same both times.
-        save_workflow(
-            store,
-            project.id,
-            _toml(f"echo ran >> {marker} && test -f .foreman/ok", extra=_ONCE),
-            changed_by="alice",
-        )
-        task = _task(sprint, project)
-        store.save_task(task)
-
-        def develop(tree: Path, visit: int) -> None:
-            if visit == 1:
-                _commit(tree, "foreman_probe.py")
-            else:
-                (tree / ".foreman").mkdir(exist_ok=True)
-                (tree / ".foreman" / "ok").write_text("ok\n")
-
-        assert _run(store, project, task, develop=develop) == ["develop", "develop", "review"]
-
-        assert marker.read_text().splitlines() == ["ran", "ran"]
-        first, second = _results(store, task)
-        assert first.subject.commit == second.subject.commit
-        assert (first.value["exit_code"], second.value["exit_code"]) == (1, 0)
-        assert "reused_from" not in second.value
-    finally:
-        store.close()
-
-
-def test_a_person_who_sends_the_task_to_the_step_has_it_run(tmp_path: Path) -> None:
-    store, project, sprint, _ = _project(tmp_path)
-    try:
-        marker = tmp_path / "ran.log"
-        command = f"echo ran >> {marker}"
-        save_workflow(store, project.id, _toml(command, extra=_ONCE), changed_by="alice")
-        task = _task(sprint, project)
-        store.save_task(task)
-        _run(store, project, task, develop=lambda tree, _: _commit(tree, "foreman_probe.py"))
-        assert marker.read_text().splitlines() == ["ran"]
-        done = store.get_task(task.id)
-        tree = _again(tmp_path, store, task)
-
-        def run_step():
-            return BuiltinExecutor().execute(
-                "_builtin:command",
-                project=project,
-                task=done,
-                step_id="lint",
-                carried_output=None,
-                store=store,
-                working_dir=tree,
-                command=command,
-                once_per_commit=True,
-            )
-
-        # The engine's own way back to the step reads the record.
-        read = run_step()
-        assert read.outcome == "success" and "not run again" in read.detail
-        assert marker.read_text().splitlines() == ["ran"]
-        # Another command on the same commit is not that record.
-        other = BuiltinExecutor().execute(
-            "_builtin:command", project=project, task=done, step_id="lint", carried_output=None,
-            store=store, working_dir=tree, command=f"echo other >> {marker}", once_per_commit=True,
-        )  # fmt: skip
-        assert other.outcome == "success" and "not run again" not in other.detail
-
-        # A person's move to the step asks for the step, not for its record.
-        store.write_moves_alone(
-            [
-                Transition(
-                    id="move-by-hand",
-                    project_id=project.id,
-                    owner_kind="task",
-                    owner_id=task.id,
-                    from_step="review",
-                    to_step="lint",
-                    outcome="moved",
-                    made_by=OVERRIDE,
-                    at=now_text(),
-                    actor="alice",
-                    reason="Run it again.",
-                )
-            ]
-        )
-        ran = run_step()
-        assert ran.outcome == "success" and "not run again" not in ran.detail
-        assert marker.read_text().splitlines() == ["ran", "other", "ran"]
-    finally:
-        store.close()
-
-
-def test_the_test_step_reads_its_own_pass_on_the_same_commit_and_the_merge_accepts_it(
-    tmp_path: Path,
-) -> None:
-    marker = tmp_path / "tests.log"
-    store, project, sprint, repo = _project(tmp_path, test_command=f"echo tested >> {marker}")
-    try:
-        task = _task(sprint, project, named_workflow=None)
-        store.save_task(task)
-
-        def develop(tree: Path, visit: int) -> None:
-            if visit == 1:
-                _commit(tree, "foreman_probe.py")
-
-        visited = _run(store, project, task, develop=develop, review=("deny", "approve"))
-
-        assert visited.count("develop") == 2
-        done = store.get_task(task.id)
-        # The merge read the test step's second record as the tests of the head.
-        assert done.status == "done", done.blocked_reason
-        assert marker.read_text().splitlines() == ["tested"]
-        first, second = [f for f in store.facts(task.id) if f.name == "tests.result"]
-        assert second.value["reused_from"]["run_id"] == first.run_id
-        assert second.subject.commit == first.subject.commit
-        assert (repo / "foreman_probe.py").exists()
-    finally:
-        store.close()
 
 
 # ---- a workflow that is only a command: a check of the default branch as it is

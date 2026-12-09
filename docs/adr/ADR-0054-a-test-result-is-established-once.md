@@ -75,26 +75,36 @@ reviewer adds is a check nobody has run, not a second execution.
 4. **The record says which tests ran.** `tests.result` carries the counts
    when the test command writes its report (ADR-0035). This project's own
    test command now writes it.
-5. **A check is not run twice on one commit.** The test step reads the
-   engine's own pass of the same command, in the same place (the server, or
-   a worker), on the same commit, and says in its fact that it did
-   (`reused_from`, the run read). A command step (ADR-0053 decision 4) does
-   the same when its workflow says its result depends only on the commit
-   (`once_per_commit = true`); without that it always runs, because only
-   the workflow knows whether a command shows something of the commit or
-   does something, and a deploy that is skipped is worse than a lint that
-   is repeated. The rule has four limits, each so that what is read is a
-   fact about the commit:
-   - the latest run decides: a failure is never read, and a failure after a
-     pass retires the pass;
-   - a record that was itself read is not read from, so what is named
-     always ran;
-   - a tree with changes that are not committed is not the commit: what
-     runs there is marked and never read, and no record is read in its
-     place; the same for a command that itself changed the files git
-     tracks;
-   - a person who moves the task to the step has it run: a move by hand
-     asks for the step, not for its record.
+5. **A step that is entered runs; sparing a run is a route's business.**
+   The first form of this decision had the test step, and a command step
+   that asked for it (a step field, `once_per_commit`), end from the
+   engine's recorded pass of the same command on the same commit instead of
+   running. It was built, reviewed and withdrawn on the day it was decided
+   (2026-12-09), for three reasons:
+   - **The record did not ask for it.** Of 144 test runs of two projects
+     between 4 and 9 December, 13 were on the same commit as an earlier run
+     of the same task, and every one of the 13 followed a failure; none
+     followed a pass. Of this project's own 8, 7 passed when run again
+     (tests that fail now and then, a service that restarted): running
+     again was right, and a limit of one run for a commit would have
+     stopped seven tasks for nothing.
+   - **It was flow control hidden in a step.** Which step a task enters is
+     the workflow's to say, in its routes on facts (ADR-0041), which already
+     count (`visits:<step>>=<n>`) and are recorded with the facts that chose
+     them. A switch on a step, or a number of runs for a commit there, is a
+     second way to steer, and one the graph does not show.
+   - **Its guards outnumbered its uses.** Two reviews found five defects,
+     all in when a pass may be read (a deploy skipped, a pass that outlived
+     a later failure, a pass made with uncommitted files read as the
+     commit's). Skipping a test run wrongly is the worst failure a test
+     gate has.
+
+   So a built-in step that is entered runs its command. If the record one
+   day shows runs worth sparing, the means is a fact a route can use (the
+   step's result on the commit the task is at), not a field of the step.
+   One thing stays from the work: a result's record says when it is not of
+   the commit alone (`uncommitted`: the tree had changes that were not
+   committed, or the command changed files git tracks).
 6. **Where a slow suite runs is a workflow's choice, and nothing is added for
    it.** A project names its commands as steps of its workflows: the fast
    ones at the task, routed by changed paths where a group excuses one
