@@ -438,15 +438,19 @@ def test_an_empty_ledger_on_a_task_with_runs_says_it_ran_before_the_ledger(
 
     timeline = _timeline(store, task.id)
     assert timeline["entries"] == []
-    assert [run["id"] for run in timeline["before_ledger"]] == ["old-dev", "old-test"]
-    assert timeline["before_ledger"][0] == {
+    assert [(run["id"], run["as"]) for run in timeline["runs_apart"]] == [
+        ("old-dev", "before_ledger"), ("old-test", "before_ledger"),
+    ]
+    assert timeline["runs_apart"][0] == {
         "id": "old-dev", "role_id": "developer", "step": "develop", "status": "completed", "started_at": _at(1),
+        "as": "before_ledger", "named_by": [], "kept": {"run": True, "prompt": True, "events": False},
     }
     text = _cli(database, task.id, as_json=False)
     assert "Nothing on record yet." not in text
     assert "Nothing in the ledger: this task ran before its moves and facts were kept; 2 runs on record." in text
     assert "  old-dev develop (developer) completed, started " in text
     assert f"foreman task show {task.task_key}" in text and "foreman transcript <run>" in text
+    assert "Workflow: none on record" in text and "no step has started" not in text
 
     # A task with no run and no record has nothing yet.
     _, other = _task_without_runs(store)

@@ -1539,7 +1539,7 @@ The document:
 | `instance` | The workflow it runs through as it was pinned (`id`, `workflow_id`, `digest`, `chosen_by`, `rule_position`, `rule_text`, `started_at`, `ended_at`), or null before its first step. |
 | `entries` | What happened, in order of time, each with a `kind` (below). |
 | `runs_not_kept` | The runs the ledger names that pruning removed, sorted. |
-| `before_ledger` | The task's runs the ledger names nowhere that started before its first record, each `{id, role_id, step, status, started_at}`: all of a task that ran before moves and facts were kept (migrations 68 and 69). |
+| `runs_apart` | The task's runs no visit holds, each `{id, role_id, step, status, started_at, as, named_by, kept}`, where `as` is what it is: `filing` (its `file` or `intake` run: the task was filed), `before_ledger` (named nowhere and started before the ledger's first record: all of a task that ran before moves and facts were kept, migrations 68 and 69) or `of_no_visit` (named only by the moves or facts of no visit in `named_by`, or started when no visit of its step was open). Every run of the task on record is in a visit's `runs` or here, once. |
 | `database` | The database read, its password hidden. |
 
 An entry of kind **`visit`** is one visit of a step, known by the step and
@@ -1548,10 +1548,10 @@ the visit's own number:
 | Key | What it is |
 |---|---|
 | `step`, `visit` | The step, and the visit's number (one more each time the engine enters the step, never reused). |
-| `shares_number` | True when another visit of the step carries the same number: rows written before migration 70, numbered by the cap's count, which a question or a quota gave back. Such rows are read apart by their records (a fact after the move out, or a hand-over to another run after a block ended). |
+| `shares_number` | True when another visit of the step carries the same number. Only rows written before migration 70 was applied (the database's `schema_migrations`) can: they were numbered by the cap's count, which a question, a quota or a set-back gave back, and are read apart by their records (a fact after the move out that names another run than the move, or a hand-over to another run after a block ended). Rows written since are one visit to a number, in whatever order they were written (a gate's move, then its decision). |
 | `run_id` | The visit's last run. |
-| `runs` | Each run of the visit (a corrective retry is a second run of it), in the order they started: `{id, role_id, started_at, start_read_from, given, sent, added, kept}`. `given`, `sent` and `added` are every `step.given`, `step.sent` and `step.added` of the run, each as a fact (below), so nothing of them is left out. `kept` is `{run, prompt, events}`: whether the run's record, its prompt and its events are still kept; `prompt` is null for a run that never had one (a built-in step's, or a pruned run with no `step.given`). |
-| `started_at`, `start_read_from` | When the visit started: its own first record, its earliest run's `workflow.step_started` (`step_started`), else that run's start (`run`), else, its runs pruned, its first record in the ledger (`ledger`); not the move that brought the task to the step. |
+| `runs` | Each run of the visit (a corrective retry is a second run of it), in the order they started: those its records name, and those no record names that started while it was open (the run that entered a gate and waited, a step still running); the visit the task is at is listed with its run before the ledger holds anything of it: `{id, role_id, started_at, start_read_from, given, sent, added, kept}`. `given`, `sent` and `added` are every `step.given`, `step.sent` and `step.added` of the run, each as a fact (below), so nothing of them is left out. `kept` is `{run, prompt, events}`: whether the run's record, its prompt and its events are still kept; `prompt` is null for a run that never had one (a built-in step's, or a pruned run with no `step.given`). |
+| `started_at`, `start_read_from` | When the visit started: its earliest record, of its runs' `workflow.step_started` (`step_started`), else a run's start (`run`), and its first record in the ledger (`ledger`); not the move that brought the task to the step, so a gate's visit starts when the gate was entered. |
 | `ended_at` | When it left (its move out); null while it has not. |
 | `open` | Whether the task is at this visit now. |
 | `started_from`, `subject` | The commit the step started from (its hand-over's), and the one it is about: its move out's, else its latest fact's. |
@@ -1606,10 +1606,18 @@ must hold, then what it may), then the rest: the fields it must hold always,
 each cut to 100 characters with `...`, the others while the line is under
 240 characters, and those left out are named, `[cut: ...; --json has it
 whole]`; so a test result shows its exit code and whether it timed out, a
-merge its commit and target. A visit whose number another shares says so. A
-task that ran before the ledger says so, lists its runs and points to
-`foreman task show` and `foreman transcript`; "Nothing on record yet." is
-for a task that never ran.
+merge its commit and target. A visit whose number another shares says so
+(only rows written before migration 70). A hand-over compared with nothing
+is "the step's first" only at visit 1; a later visit's says no earlier
+hand-over of the step is on record. A visit whose start is read from the
+ledger says its run is not kept only when it names a run that is gone. A
+filed task prints `Filed: <when>`, and one not started `Not started:
+nothing in the ledger yet.`; a task that ran before the ledger says so,
+lists its runs and points to `foreman task show` and `foreman transcript`;
+runs of no visit are listed with what names them; "Nothing on record yet."
+is for a task with no run and no record. A task that has run with no
+workflow instance reads `Workflow: none on record`; "no step has started"
+is for one that has not.
 
 A move does not name the facts its outcome rested on: a route a condition
 chose keeps the conditions it read and their values (`conditions`), which

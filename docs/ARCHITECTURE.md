@@ -375,8 +375,13 @@ Foreman now has:
   it, the conditions and the default step passed over, the checks passed
   over); the blocks between visits (`block.started` with its
   `block.ended`); and the moves and facts of no visit. It reads nothing
-  pruning removes: `RunStore.runs_kept` only says which runs, prompts and
-  events are still kept, to mark the detail that is gone.
+  pruning removes: `RunStore.runs_on_record` only says which runs, prompts
+  and events are still kept, to mark the detail that is gone. It adds
+  nothing to the record (FOR-302): a visit is the records of one step and
+  number (only rows written before migration 70 was applied, read from
+  `schema_migrations`, may be two visits); every run on record is in one
+  visit's runs or in `runs_apart` with what it is (the filing, a run
+  before the ledger, a run of no visit).
   `ReportService.timeline` (`services/reports.py`) is read by
   `foreman task timeline [--json]` (`cli/tasks/timeline.py`) and
   `GET /api/v1/tasks/<id>/timeline`, through the same `show_actors`, so the
