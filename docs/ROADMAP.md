@@ -141,6 +141,13 @@ fix tasks into the same sprint until they pass); roles that look at a whole
 sprint; releases through existing CI/CD, whose connector also reads CI
 checks on task branches.
 
+Landed (FOR-279): a sprint runs through a declarative workflow, pinned when
+it is activated: its tasks (`_builtin:run_tasks`), the decision to finish,
+the close (`_builtin:close_sprint`); `sprint_default` behaves as the code it
+replaced. Still to come: a step that creates fix tasks and a check on the
+integrated branch in a shipped sprint workflow, and an agent's step at the
+sprint's level (refused in a sprint's workflow until it is built).
+
 ### Stage 9 — memory
 
 Lessons from reviews and failed attempts fed back into a project's
