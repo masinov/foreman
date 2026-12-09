@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ..domain.settings import without_database_env
-from ..repo.git import head_sha
+from ..repo.git import GitError, head_sha, is_worktree_clean
 from ..repo.transport import repository_of
 from ..runner import command as command_step
 from ..runner.base import AgentRunConfig
@@ -316,8 +316,10 @@ class WorkerCommands:
                         + ".",
                     )
                 elif kind == "agent.error":
-                    problem = str(payload.get("error") or "The worker reported an error.")
-                    lost = lost or bool(payload.get("lease_expired"))
+                    if not lost:
+                        # The problem that lost the worker is the one to say.
+                        problem = str(payload.get("error") or "The worker reported an error.")
+                        lost = bool(payload.get("lease_expired"))
         except Exception as exc:  # noqa: BLE001 - what the worker reported, as the step's own failure
             problem = str(exc) or type(exc).__name__
         finally:
@@ -366,6 +368,19 @@ def head_of(working_dir: Path) -> str | None:
         return None
 
 
+def is_the_commit(working_dir: Path) -> bool:
+    """Whether the checkout at ``working_dir`` holds its commit and no change beside it.
+
+    Files git ignores do not count. True when it is not a checkout: there
+    is then no commit to speak of.
+    """
+
+    try:
+        return is_worktree_clean(working_dir)
+    except (GitError, OSError):
+        return True
+
+
 def run_to_end(
     executor: CommandExecutor,
     request: CommandRequest,
@@ -383,11 +398,13 @@ def run_to_end(
     """
 
     handle = executor.start(request)
-    if on_started is not None:
-        on_started()
-    events = executor.follow(handle)
+    events: Iterator[CommandEvent] | None = None
     end: CommandEnd | None = None
     try:
+        # Inside the guard: a start that cannot be recorded ends the command too.
+        if on_started is not None:
+            on_started()
+        events = executor.follow(handle)
         for event in events:
             if isinstance(event, CommandTick):
                 if interrupt_poll is not None:

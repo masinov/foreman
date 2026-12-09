@@ -88,6 +88,11 @@ class WorkflowStep:
     #: The command's wall-clock limit in seconds; 0 is no limit. ``None`` is
     #: the default (``engine.builtins.command``).
     timeout_seconds: int | None = None
+    #: A command step whose result depends only on the commit it runs on (a
+    #: lint, a group of tests): a pass on a commit is read from the record,
+    #: not produced again (ADR-0054 decision 5). False, the default, runs the
+    #: command every time the step is reached, as a deploy must.
+    once_per_commit: bool = False
 
 
 @dataclass(slots=True)
@@ -880,6 +885,23 @@ def _optional_command(step_data: Mapping[str, Any], workflow_path: Path) -> str 
     return value.strip()
 
 
+def _optional_once_per_commit(step_data: Mapping[str, Any], workflow_path: Path) -> bool:
+    """A command step's ``once_per_commit``: true when its result depends only on the commit."""
+
+    value = step_data.get("once_per_commit")
+    if value is None:
+        return False
+    where = f"{workflow_path}: step {step_data.get('id')!r}"
+    if step_data.get("role") != COMMAND_ROLE:
+        raise WorkflowLoadError(
+            f"{where}: only a {COMMAND_ROLE} step sets once_per_commit; the test step "
+            "always reads a pass on its commit."
+        )
+    if not isinstance(value, bool):
+        raise WorkflowLoadError(f"{where}: once_per_commit must be true or false, got {value!r}.")
+    return value
+
+
 def _optional_timeout_seconds(step_data: Mapping[str, Any], workflow_path: Path) -> int | None:
     """A command step's ``timeout_seconds``: a whole number of seconds, 0 for no limit."""
 
@@ -1019,6 +1041,7 @@ def parse_workflow(
             needs=_optional_needs(step_data, workflow_path),
             command=_optional_command(step_data, workflow_path),
             timeout_seconds=_optional_timeout_seconds(step_data, workflow_path),
+            once_per_commit=_optional_once_per_commit(step_data, workflow_path),
         )
         for step_data in steps_data
     )
@@ -1210,6 +1233,8 @@ def workflow_text(workflow: WorkflowDefinition) -> str:
             pairs.append(("command", step.command))
         if step.timeout_seconds is not None:
             pairs.append(("timeout_seconds", step.timeout_seconds))
+        if step.once_per_commit:
+            pairs.append(("once_per_commit", True))
         lines += table("[[steps]]", pairs)
     for transition in workflow.transitions:
         pairs = [

@@ -204,7 +204,8 @@ class FactEntry:
 
 #: What a command's result may also say, on the test step's fact and a
 #: command step's alike: where it ran, the digest of its whole output
-#: (sha256), the output's last lines, and, when the command was not run
+#: (sha256), the output's last lines, ``uncommitted`` when the tree it ran
+#: in had changes that were not committed, and, when the command was not run
 #: because a pass of it on this commit was on record, that record
 #: (``run_id``, ``step``, ``at``; ADR-0054 decision 5).
 _COMMAND_OPTIONAL = {
@@ -213,6 +214,7 @@ _COMMAND_OPTIONAL = {
     "worker": _OPT_TEXT,
     "output_digest": _OPT_TEXT,
     "output_tail": _OPT_TEXT,
+    "uncommitted": _BOOL,
     "reused_from": _OPT_MAP,
 }
 

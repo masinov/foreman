@@ -235,6 +235,10 @@ def _command_result(
     tail = _bounded_tail(str(payload.get("output_tail") or ""))
     if tail:
         value["output_tail"] = tail
+    if payload.get("uncommitted"):
+        # It ran in a tree with changes that were not committed: a result of
+        # that tree, not of the commit it names.
+        value["uncommitted"] = True
     if isinstance(payload.get("reused_from"), Mapping):
         value["reused_from"] = dict(payload["reused_from"])
     found.add(

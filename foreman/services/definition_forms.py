@@ -314,6 +314,7 @@ def _describe_workflow(
                 "max_visits": step.max_visits,
                 "command": step.command,
                 "timeout_seconds": step.timeout_seconds,
+                "once_per_commit": step.once_per_commit,
                 "then": then.get(step.id, {}),
                 "routes": routes.get(step.id, []),
             }
@@ -669,7 +670,10 @@ def workflow_text_from_fields(base_text: str, workflow_id: str, fields: Mapping[
         if step_role == "_builtin:command":
             # What the step runs: from the form when it carries it, else kept
             # as it was, so a form that does not edit it never drops it.
-            for name in ("command", "timeout_seconds"):
+            for name in ("command", "timeout_seconds", "once_per_commit"):
+                if name == "once_per_commit" and step.get(name) is False:
+                    # The default is not written, as `workflow_text` leaves it out.
+                    continue
                 if step.get(name) is not None:
                     table[name] = step[name]
                 elif name not in step and prior is not None and name in prior:

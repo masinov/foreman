@@ -738,7 +738,7 @@ The current runtime supports:
   event (`engine.test_run`, `engine.command_run`) is the record its fact is
   written from (`engine/step_facts.py`, `tests.result` and
   `command.result`), and a pass of the same command on the same commit is
-  read from the ledger instead of run again (`store.command_passes`,
+  read from the ledger instead of run again (`store.command_results`,
   ADR-0054 decision 5).
 - A test result is established once, by the test step (`tests.result`,
   `engine_ran`), and read by the steps after it: the developer is asked for

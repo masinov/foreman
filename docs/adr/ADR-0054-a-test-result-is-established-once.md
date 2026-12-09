@@ -75,13 +75,25 @@ reviewer adds is a check nobody has run, not a second execution.
 4. **The record says which tests ran.** `tests.result` carries the counts
    when the test command writes its report (ADR-0035). This project's own
    test command now writes it.
-5. **A command is not run twice on one commit.** The command step (ADR-0053
-   decision 4), and the test step, which is one, read the engine's own pass
-   of the same command, in the same place (the server, or a worker), on the
-   same commit, and say in their fact that they did (`reused_from`, the run
-   read). A failure is never read. A record that was itself read is not read
-   from, so what is named always ran. A person who moves the task to the
-   step has it run: a move by hand asks for the step, not for its record.
+5. **A check is not run twice on one commit.** The test step reads the
+   engine's own pass of the same command, in the same place (the server, or
+   a worker), on the same commit, and says in its fact that it did
+   (`reused_from`, the run read). A command step (ADR-0053 decision 4) does
+   the same when its workflow says its result depends only on the commit
+   (`once_per_commit = true`); without that it always runs, because only
+   the workflow knows whether a command shows something of the commit or
+   does something, and a deploy that is skipped is worse than a lint that
+   is repeated. The rule has four limits, each so that what is read is a
+   fact about the commit:
+   - the latest run decides: a failure is never read, and a failure after a
+     pass retires the pass;
+   - a record that was itself read is not read from, so what is named
+     always ran;
+   - a tree with changes that are not committed is not the commit: what
+     runs there is marked and never read, and no record is read in its
+     place;
+   - a person who moves the task to the step has it run: a move by hand
+     asks for the step, not for its record.
 6. **Where a slow suite runs is a workflow's choice, and nothing is added for
    it.** A project names its commands as steps of its workflows: the fast
    ones at the task, routed by changed paths where a group excuses one

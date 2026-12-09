@@ -33,6 +33,7 @@ from ..commands import (
     ServerCommands,
     WorkerCommands,
     head_of,
+    is_the_commit,
     run_to_end,
 )
 from .base import BuiltinEventRecord, BuiltinExecutorBase, BuiltinResult
@@ -173,6 +174,8 @@ class CommandStep(BuiltinExecutorBase):
             command=command,
             timeout_seconds=settings.test_timeout_seconds,
             on_a_worker=settings.tests_run_on == "worker",
+            # The tests are a check of the commit, always.
+            reads_record=True,
             working_dir=working_dir,
             event_recorder=event_recorder,
             interrupt_poll=interrupt_poll,
@@ -185,13 +188,18 @@ class CommandStep(BuiltinExecutorBase):
         working_dir: Path,
         command: str | None,
         timeout_seconds: int | None = None,
+        once_per_commit: bool = False,
         task: Task | None = None,
         store: ForemanStore | None = None,
         step_id: str | None = None,
         event_recorder: Callable[[BuiltinEventRecord], None] | None = None,
         interrupt_poll: Callable[[], None] | None = None,
     ) -> BuiltinResult:
-        """A command step: the command its workflow names, where the project's steps run."""
+        """A command step: the command its workflow names, where the project's steps run.
+
+        ``once_per_commit`` is the workflow saying the command's result
+        depends only on the commit; without it the command always runs.
+        """
 
         line = (command or "").strip()
         if not line:
@@ -213,6 +221,7 @@ class CommandStep(BuiltinExecutorBase):
                 DEFAULT_COMMAND_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
             ),
             on_a_worker=settings.steps_run_on == "worker",
+            reads_record=once_per_commit,
             working_dir=working_dir,
             event_recorder=event_recorder,
             interrupt_poll=interrupt_poll,
@@ -229,12 +238,15 @@ class CommandStep(BuiltinExecutorBase):
         command: str,
         timeout_seconds: int,
         on_a_worker: bool,
+        reads_record: bool,
         working_dir: Path,
         event_recorder: Callable[[BuiltinEventRecord], None] | None,
         interrupt_poll: Callable[[], None] | None,
     ) -> BuiltinResult:
         """Run ``command`` where it runs, stream its output, and record how it ended.
 
+        ``reads_record`` is for a command whose result depends only on the
+        commit: a pass of it on this commit is read, not produced again.
         ``interrupt_poll`` raising (a person's Stop) ends the command and
         what it started, and lets the exception through.
         """
@@ -253,18 +265,24 @@ class CommandStep(BuiltinExecutorBase):
             emit(kind.output, {"command": command, "stream": output.stream, "text": output.text})
 
         on_a_worker = on_a_worker and store is not None and task is not None
-        earlier = self._earlier_pass(
-            kind,
-            store=store,
-            project=project,
-            task=task,
-            step_id=step_id,
-            command=command,
-            working_dir=working_dir,
-            on="worker" if on_a_worker else None,
-        )
-        if earlier is not None:
-            return self._read_from(kind, earlier, command, working_dir, emit, emitted_events)
+        # A worker runs in a copy of the commit. On the server the command
+        # runs in the task's tree, and a tree with changes that are not
+        # committed is not the commit: what runs there is recorded as such,
+        # and is neither read from nor replaced by a record.
+        uncommitted = not on_a_worker and not is_the_commit(working_dir)
+        if reads_record and not uncommitted:
+            earlier = self._earlier_pass(
+                kind,
+                store=store,
+                project=project,
+                task=task,
+                step_id=step_id,
+                command=command,
+                working_dir=working_dir,
+                on="worker" if on_a_worker else None,
+            )
+            if earlier is not None:
+                return self._read_from(kind, earlier, command, working_dir, emit, emitted_events)
 
         executor: CommandExecutor
         if on_a_worker:
@@ -314,7 +332,14 @@ class CommandStep(BuiltinExecutorBase):
                         outcome="blocked", detail=detail, events=tuple(emitted_events)
                     )
                 # Each attempt is recorded, a lost one too: what was sent and came of it.
-                result = self._ended(kind, end, request, emit=emit, emitted_events=emitted_events)
+                result = self._ended(
+                    kind,
+                    end,
+                    request,
+                    uncommitted=uncommitted,
+                    emit=emit,
+                    emitted_events=emitted_events,
+                )
                 if not end.lost or attempt == attempts:
                     return result
                 said(
@@ -335,6 +360,7 @@ class CommandStep(BuiltinExecutorBase):
         end: CommandEnd,
         request: CommandRequest,
         *,
+        uncommitted: bool = False,
         emit: Callable[[str, dict[str, Any]], None],
         emitted_events: list[BuiltinEventRecord],
     ) -> BuiltinResult:
@@ -344,6 +370,8 @@ class CommandStep(BuiltinExecutorBase):
         output = _combine_output(end.stdout, end.stderr)
         output_tail = _tail_lines(output, OUTPUT_TAIL_LINES)
         payload: dict[str, Any] = {"command": command, "working_dir": str(request.working_dir)}
+        if uncommitted:
+            payload["uncommitted"] = True
         if end.on:
             payload.update(on=end.on, worker=end.worker)
         if not end.ran:
@@ -425,8 +453,9 @@ class CommandStep(BuiltinExecutorBase):
         """The engine's own pass of ``command`` on the commit ``working_dir`` is at, if on record.
 
         The same command, in the same place (the server, a worker), on the
-        same commit. None when a person sent the task to this step: a move
-        made by hand asks for the step to be done, not for its record
+        same commit, and the latest run of it there: a failure after a pass
+        retires the pass. None when a person sent the task to this step: a
+        move made by hand asks for the step to be done, not for its record
         (ADR-0054 decision 5).
         """
 
@@ -439,10 +468,13 @@ class CommandStep(BuiltinExecutorBase):
             entered = [move for move in store.transitions(task.id) if move.to_step == step_id]
             if entered and entered[-1].made_by == OVERRIDE:
                 return None
-        for fact in store.command_passes(project.id, kind.fact, head):
+        for fact in store.command_results(project.id, kind.fact, head):
             value = fact.value if isinstance(fact.value, dict) else {}
-            if value.get("command") == command and (value.get("on") or None) == on:
-                return fact
+            if value.get("command") != command or (value.get("on") or None) != on:
+                continue
+            # The latest run of this command here says what is known of the commit.
+            passed = value.get("exit_code") == 0 and not value.get("timed_out")
+            return fact if passed and not value.get("uncommitted") else None
         return None
 
     def _read_from(

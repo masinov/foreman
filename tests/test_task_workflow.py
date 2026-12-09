@@ -278,6 +278,7 @@ def test_a_workflows_text_writes_every_field_and_loads_back_the_same() -> None:
     ]
     assert [f.name for f in dataclasses.fields(WorkflowStep)] == [
         "id", "role", "policy", "max_visits", "freeze", "needs",
+        "command", "timeout_seconds", "once_per_commit",
     ]
     assert [f.name for f in dataclasses.fields(WorkflowTransition)] == [
         "from_step", "trigger", "to_step", "carry_output", "when",

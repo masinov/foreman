@@ -153,6 +153,7 @@ class BuiltinSteps(WorkflowRunnerBase):
                 # What a command step names in its workflow.
                 command=step_def.command,
                 timeout_seconds=step_def.timeout_seconds,
+                once_per_commit=step_def.once_per_commit,
                 # Saved as they happen, so each record carries its own time:
                 # the tests' start is when they started, and their output can
                 # be followed while they run.
