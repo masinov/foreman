@@ -186,6 +186,28 @@ sprint is completed or cancelled, whoever writes it. `SprintFlow` and
 `engine/sprints.py` are gone: the close is the one code path that completes
 a sprint (`tests/test_engine_sprints.py` guards it).
 
+A sprint's workflow may check the default branch and create tasks (ADR-0053
+decisions 1 and 5, FOR-280). A command or test step in it is run by
+`engine/sprint_checks.py` `SprintCheckRunner`, handed to `SprintSteps` as
+`checks` by the orchestrator (mutations sit below the engine): in a clone at
+the default branch's head (`repo/worktrees.py` `WorktreeManager.check_tree`,
+provisioned as a review's sandbox, never the integration tree), on the
+server, with a run and events of the sprint's instance and its result a fact
+of the sprint (`step_facts.facts_of_engine_event` takes a sprint's place). A
+check that cannot run sets a sprint block. `_builtin:create_tasks`
+(`mutations/sprint_tasks.py` `SprintTaskCreation`) files tasks into the
+sprint through `BacklogMutations.file_task` (accepted), from the step's
+`[[steps.tasks]]` or one fix from a check's last failing fact with the merges
+since it last passed (`task_merges` filtered by git ancestry), and writes
+each task's origin (`task_origins`, migration 76), the `tasks.created` fact
+and the move in one transaction. Caps: `max_tasks` (required, counted from
+`task_origins`) and `max_visits` (counted from the ledger of moves since a
+person's decision) end a step `capped`, which the loader requires a route
+for. Finishing a sprint whose check last failed is an `override` move with
+`passed_over` (`SprintSteps.answer`, `--pass-over`); `SprintSteps.send_back`
+is a gate's `deny`. The shipped `sprint_checked` puts these together;
+`sprint_default` stays the default.
+
 Primary persisted entities:
 
 - projects
@@ -527,7 +549,8 @@ Foreman now has:
   of one task's runs (its timeline, history, sessions, outcome numbers, the
   sprint's activity list, the wait list) stay the tasks'. A sprint's
   workflow (FOR-279) writes its moves and facts; no step of it runs an
-  agent yet, so no sprint's run is written.
+  agent yet. A sprint's check (FOR-280) is the first sprint's run written:
+  a built-in run with no task, on the server.
 - a workflow without a merge step (ADR-0053 decision 4, FOR-271):
   `WorkflowDefinition.has_merge_step` (a `_builtin:merge` step, told by its
   role) decides whether `_soundness_errors` applies ADR-0027's rules 4 and 5;

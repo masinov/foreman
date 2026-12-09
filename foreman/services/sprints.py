@@ -419,14 +419,27 @@ class SprintService(Service):
             for event in events
         ]
 
-    def transition_sprint(self, sprint_id: str, *, target_status: str) -> dict[str, Any]:
-        """Transition one sprint to a new lifecycle status."""
+    def transition_sprint(
+        self,
+        sprint_id: str,
+        *,
+        target_status: str,
+        pass_over: Sequence[str] = (),
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """Transition one sprint to a new lifecycle status.
+
+        Completing it may pass over checks whose last result is a failure, by
+        their steps' names (``pass_over``), with a ``note`` saying why.
+        """
 
         sprint = self.store.get_sprint(sprint_id)
         if sprint is None:
             raise NotFoundError(f"Sprint not found: {sprint_id}")
         try:
-            sprint = self._mutations().transition_sprint(sprint, target_status)
+            sprint = self._mutations().transition_sprint(
+                sprint, target_status, pass_over=tuple(pass_over), note=note
+            )
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
         return {
@@ -435,6 +448,16 @@ class SprintService(Service):
             "started_at": sprint.started_at,
             "completed_at": sprint.completed_at,
         }
+
+    def send_back_sprint(self, sprint_id: str, *, note: str | None = None) -> dict[str, Any]:
+        """Send an active sprint back from the gate it waits at, to where its workflow routes it."""
+
+        sprint = self._require_sprint(sprint_id)
+        try:
+            self._mutations().send_back_sprint(sprint, note=note)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return {"id": sprint.id, "status": sprint.status, "workflow": sprint_workflow_shown(self.store, sprint)}
 
     def update_sprint_fields(self, sprint_id: str, *, updates: dict[str, Any]) -> dict[str, Any]:
         """Apply non-lifecycle field updates to one sprint (title, goal)."""

@@ -128,6 +128,20 @@ def describe_workflow(
                 "policy": step.policy,
                 "freeze": step.freeze,
                 "max_visits": step.max_visits,
+                # A creating step's cap, and what it creates (ADR-0053 decision 5).
+                "max_tasks": step.max_tasks,
+                "from_failure": step.from_failure,
+                "tasks": [
+                    {
+                        "title": t.title,
+                        "type": t.task_type,
+                        "description": t.description,
+                        "criteria": t.criteria,
+                        "labels": list(t.labels),
+                        "workflow": t.workflow,
+                    }
+                    for t in step.tasks
+                ],
             }
             for step in workflow.steps
         ],

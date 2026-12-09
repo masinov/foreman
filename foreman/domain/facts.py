@@ -421,6 +421,21 @@ REGISTRY: dict[str, FactEntry] = {
             "is the commit",
         ),
         FactEntry(
+            "tasks.created",
+            "A step of a sprint's workflow created tasks in the sprint (ADR-0053 decision 5), "
+            "accepted by the step: each task's id, key and title; whether they were made from "
+            "the step's declaration (`template`) or from a check's recorded failure "
+            "(`failure`, with the check's step, its fact's id and the merges since it last "
+            "passed); and the step's cap with how many it had created before.",
+            Shape(
+                fields={"tasks": _LIST, "made_from": _TEXT, "cap": _INT, "created_before": _INT},
+                optional={"failed_step": _OPT_TEXT, "failure_fact": _OPT_TEXT, "merges": _LIST},
+            ),
+            (ENGINE_RAN,),
+            "when a creating step of a sprint's workflow ends `created`; its subject is the "
+            "default branch's head",
+        ),
+        FactEntry(
             "block.started",
             "The task was blocked: the block's kind (`domain/blocks.py`), its scope, "
             "the step Unblock resumes at, and the reason a person reads.",

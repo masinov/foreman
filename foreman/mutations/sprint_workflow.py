@@ -15,6 +15,15 @@ activated (``definitions/sprint_workflow.py``). Its steps are three kinds:
   the person's answer. A sprint waiting there whose tasks are no longer all
   finished (a task was added or reopened) goes back to its tasks step: the
   premise of the decision no longer holds.
+- ``_builtin:command`` and ``_builtin:run_tests``: a check of the default
+  branch's head, run by the engine (``engine/sprint_checks.py``, handed in
+  as ``checks``) in a tree of its own; ``success`` or ``failure``. One that
+  could not run blocks the sprint (a block of the sprint, ADR-0043) and is
+  run again when a person lifts it.
+- ``_builtin:create_tasks``: tasks created in the sprint, accepted by the
+  step (ADR-0053 decision 5), from the step's templates or one fix task
+  from a check's recorded failure (``sprint_tasks.py``); ``created``, or
+  ``capped`` when its ``max_tasks`` leaves no room, and it creates nothing.
 - ``_builtin:close_sprint``: what completing a sprint does (ADR-0025,
   ADR-0036, ADR-0037, ADR-0040): the sprint completed, its block lifted, its
   checkpoint, tag, changelog and copies; its facts are the tag and the
@@ -27,29 +36,42 @@ Every move of a sprint is a transition written by ``move_task``, the
 function that moves a task, with the sprint's step and visits in one
 transaction (``store.write_sprint_place``).
 
+**Caps.** A step of a sprint's workflow with ``max_visits`` that is entered
+more often than that since a person last decided (a gate's answer, or a
+person's move) does not run: it ends ``capped``, and the workflow routes
+that, to a gate for a person in the shipped ``sprint_checked``. A person
+finishing the sprint while a check's last result is a failure passes over
+that check by name: the move is an override that records it
+(``passed_over``); without the name the decision is refused.
+
 This replaces ``SprintFlow`` (``engine/sprints.py``), which wrote a sprint's
 life in code.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from ..definitions.roles import RoleDefinition
 from ..definitions.sprint_workflow import SprintWorkflowError, pin_sprint_workflow
 from ..definitions.workflows import (
+    CAPPED,
+    CHECK_ROLES,
     CLOSE_SPRINT_ROLE,
+    CREATE_TASKS_ROLE,
     RUN_TASKS_ROLE,
     WorkflowDefinition,
     WorkflowStep,
 )
 from ..domain.errors import ForemanError
 from ..domain.facts import ENGINE_ACTOR, ENGINE_RAN, PERSON_SAID, Fact, make_fact, record_fact
-from ..domain.models import FINISHED_TASK_STATUSES, Project, Sprint
+from ..domain.holds import LevelBlock
+from ..domain.models import FINISHED_TASK_STATUSES, Project, Sprint, utc_now_text
 from ..domain.settings import settings_of
 from ..domain.transitions import NO_COMMIT, OVERRIDE, POLICY, STEP, move_task
 from ..domain.workflow_instances import SprintPlace
@@ -59,6 +81,7 @@ from ..repo.git import GitError, head_sha
 from ..store import ForemanStore
 from ..store.workflow_instances import SprintMovedMeanwhile
 from .checkpoint import Checkpoint, SprintCheckpoints
+from .sprint_tasks import SprintTaskCreation, SprintTasksError, failing_checks
 
 #: The role of the step a person or a setting decides at.
 HUMAN_GATE_ROLE = "_builtin:human_gate"
@@ -73,6 +96,12 @@ TASKS_UNFINISHED = "unfinished"
 #: How many steps one call moves a sprint through without a person: more is
 #: a loop the workflow's routes make without anything changing.
 _STEP_LIMIT = 32
+
+#: What ``advance`` returns when a step created tasks and the sprint is back
+#: at its tasks: the engine's pass goes on, and runs them.
+MORE_TASKS = "more_tasks"
+#: What ``advance`` returns when a check could not run and blocked the sprint.
+HELD = "held"
 
 
 class SprintWorkflowRefused(ForemanError):
@@ -101,12 +130,18 @@ class SprintSteps:
         *,
         definitions: Callable[[], tuple[Mapping[str, RoleDefinition], Mapping[str, WorkflowDefinition]]]
         | None = None,
+        checks: Callable[[Project, Sprint, SprintPlace, WorkflowStep], Any] | None = None,
     ) -> None:
         self.store = store
         self.records = records or RunRecords(store, NotificationDispatcher(store))
         self.utc_now = utc_now or (lambda: datetime.now(timezone.utc))
         #: The roles and workflows to pin from: an engine's own; without it, the project's (ADR-0024).
         self.definitions = definitions
+        #: Runs a check of the sprint (a command or test step) and returns how
+        #: it ended (``outcome``, ``detail``): the engine's
+        #: (``engine/sprint_checks.py``). Without it a sprint at a check waits
+        #: for an engine.
+        self.checks = checks
 
     def _pin(self, project: Project, sprint: Sprint):
         """The sprint's instance and definition, pinned from the engine's definitions, else the project's."""
@@ -213,21 +248,63 @@ class SprintSteps:
 
         Returns:
             "tasks"           — at its tasks step, with tasks not finished.
+            "more_tasks"      — a step created tasks and the sprint is back at
+                                its tasks: the pass goes on and runs them.
             "sprint_resolved" — at a gate, waiting for a person's decision.
+            "held"            — a check could not run: the sprint is blocked.
+            "check"           — at a check, with no engine here to run it.
             None              — closed, and the next sprint is active: the pass goes on.
             "idle"            — closed with no sprint after it, or the sprint ended.
         """
 
+        created = False
         for _ in range(_STEP_LIMIT):
             place, workflow = self.start(project, sprint)
             step = workflow.get_step(place.workflow_current_step or "")
             if step is None:
                 return "idle"
             try:
+                if step.max_visits is not None and step.role != HUMAN_GATE_ROLE:
+                    visits = self.visits_since_a_person(sprint, step.id)
+                    if visits > step.max_visits:
+                        self._follow(
+                            project, place, workflow, step, CAPPED, made_by=STEP,
+                            reason=(
+                                f"step {step.id!r} was entered {visits} times since a person last "
+                                f"decided, past its max_visits = {step.max_visits}"
+                            ),
+                        )
+                        continue
                 if step.role == RUN_TASKS_ROLE:
                     if not self.fully_resolved(sprint):
-                        return "tasks"
+                        return MORE_TASKS if created else "tasks"
                     self._follow(project, place, workflow, step, TASKS_DONE, made_by=STEP)
+                    continue
+                if step.role in CHECK_ROLES:
+                    if self.checks is None:
+                        return "check"
+                    ended = self.checks(project, sprint, place, step)
+                    if ended.outcome not in ("success", "failure"):
+                        self._block(sprint, step, ended.detail)
+                        return HELD
+                    self._follow(
+                        project, place, workflow, step, ended.outcome, made_by=STEP, run_id=ended.run_id
+                    )
+                    continue
+                if step.role == CREATE_TASKS_ROLE:
+                    # The tasks, their origins, the step's fact and its move: one write.
+                    try:
+                        with self._one_write():
+                            made = SprintTaskCreation(self.store, utc_now=self.utc_now).create(
+                                project, sprint, place, workflow, step, subject=self._subject(project)
+                            )
+                            self._follow(
+                                project, place, workflow, step, made.outcome, made_by=STEP, reason=made.reason
+                            )
+                    except SprintTasksError as exc:
+                        self._block(sprint, step, str(exc))
+                        return HELD
+                    created = created or bool(made.tasks)
                     continue
                 if step.role == HUMAN_GATE_ROLE:
                     if step.policy == SPRINT_COMPLETION and settings_of(project).sprint_completion == "auto":
@@ -236,7 +313,7 @@ class SprintSteps:
                             made_by=POLICY, actor=f"{SPRINT_COMPLETION}=auto",
                         )
                         continue
-                    self._announce_resolved(sprint)
+                    self._announce_resolved(sprint, step.id, place.visit_number(step.id))
                     return "sprint_resolved"
                 if step.role == CLOSE_SPRINT_ROLE:
                     closed = self.close(project, sprint, place, step)
@@ -255,7 +332,15 @@ class SprintSteps:
             f"Sprint {sprint.title!r} moved through {_STEP_LIMIT} steps without stopping: its workflow loops."
         )
 
-    def answer(self, project: Project, sprint: Sprint, *, actor: str, note: str | None = None) -> Closed:
+    def answer(
+        self,
+        project: Project,
+        sprint: Sprint,
+        *,
+        actor: str,
+        note: str | None = None,
+        pass_over: Sequence[str] = (),
+    ) -> Closed:
         """A person's decision to finish the sprint (``foreman sprint complete``): the gate's ``approve``.
 
         The tasks step ends first if every task is done or cancelled (a pass
@@ -264,6 +349,12 @@ class SprintSteps:
         the person named, and a ``gate.decision`` fact; the close then runs.
         Its work outside the database is returned, for the caller to run now
         or after its other writes.
+
+        A check of the sprint whose last result is a failure is passed over
+        only by its step's name in ``pass_over``: the move is then an
+        override (``made_by`` ``override``) that records each check passed
+        over, with the result it passed over. Without it the decision is
+        refused; a name that is not a failing check is refused too.
         """
 
         for _ in range(_STEP_LIMIT):
@@ -283,9 +374,18 @@ class SprintSteps:
                         + ", ".join(unresolved)
                         + ". Finish or cancel them, or cancel the sprint."
                     )
+                route = workflow.find_transition(step.id, TASKS_DONE)
+                after = workflow.get_step(route.to_step) if route is not None else None
+                if after is not None and after.role not in (HUMAN_GATE_ROLE, CLOSE_SPRINT_ROLE):
+                    # A refused decision moves nothing: the engine runs the step next.
+                    raise SprintWorkflowRefused(
+                        f"Sprint {sprint.title!r} runs {after.id!r} ({after.role}) after its tasks: "
+                        "the engine runs it, and a person decides at the gate after it."
+                    )
                 self._follow(project, place, workflow, step, TASKS_DONE, made_by=STEP)
                 continue
             if step.role == HUMAN_GATE_ROLE:
+                passed = self._passed_over(sprint, workflow, pass_over)
                 record_fact(
                     place,
                     "gate.decision",
@@ -295,7 +395,22 @@ class SprintSteps:
                     step=step.id,
                     subject=self._subject(project),
                 )
-                self._follow(project, place, workflow, step, "approve", made_by=STEP, actor=actor)
+                if passed:
+                    route = workflow.find_transition(step.id, "approve")
+                    if route is None:
+                        raise SprintWorkflowRefused(
+                            f"Step {step.id!r} of workflow {workflow.id!r} has no route for 'approve'."
+                        )
+                    names = ", ".join(str(entry["check"]) for entry in passed)
+                    self._move(
+                        project, place, route.to_step, outcome="approve", made_by=OVERRIDE, actor=actor,
+                        reason=note or f"finished with the check {names} failing: passed over",
+                        led_to={"step": step.id, "outcome": "approve"},
+                        passed_over=passed,
+                    )
+                    self.store.write_sprint_place(place)
+                else:
+                    self._follow(project, place, workflow, step, "approve", made_by=STEP, actor=actor)
                 continue
             if step.role == CLOSE_SPRINT_ROLE:
                 return self.close(project, sprint, place, step)
@@ -304,6 +419,101 @@ class SprintSteps:
                 "not a person's decision now."
             )
         raise SprintWorkflowRefused(f"Sprint {sprint.title!r}: its workflow loops without reaching its close.")
+
+    def send_back(self, project: Project, sprint: Sprint, *, actor: str, note: str | None = None) -> None:
+        """A person sends the sprint back from a gate (``foreman sprint send-back``): the gate's ``deny``.
+
+        Where the workflow routes it: to the tasks, in the shipped workflows.
+        A person's decision: the caps of the sprint's steps count again from
+        it. Refused when the sprint is not at a gate, or its gate routes no ``deny``.
+        """
+
+        place, workflow = self.start(project, sprint)
+        step = workflow.get_step(place.workflow_current_step or "")
+        if step is None or step.role != HUMAN_GATE_ROLE:
+            where = f"step {step.id!r} ({step.role})" if step is not None else "no step"
+            raise SprintWorkflowRefused(
+                f"Sprint {sprint.title!r} is at {where}, not at a gate: there is nothing to send back from."
+            )
+        if workflow.find_transition(step.id, "deny") is None:
+            raise SprintWorkflowRefused(
+                f"Gate {step.id!r} of workflow {workflow.id!r} has no route for 'deny': "
+                "it cannot send the sprint back."
+            )
+        record_fact(
+            place,
+            "gate.decision",
+            {"decision": "deny", **({"note": note} if note else {})},
+            level=PERSON_SAID,
+            actor=actor,
+            step=step.id,
+            subject=self._subject(project),
+        )
+        self._follow(project, place, workflow, step, "deny", made_by=STEP, actor=actor, reason=note)
+
+    def visits_since_a_person(self, sprint: Sprint, step_id: str) -> int:
+        """How often the sprint entered ``step_id`` since a person last decided: what its ``max_visits`` caps.
+
+        A person's decision is a gate's answer by a person (a move the step
+        made with a person named) or a person's move (``override``); the
+        visit a person's move made counts.
+        """
+
+        count = 0
+        for move in reversed(self.store.transitions(sprint.id, owner_kind="sprint")):
+            if move.to_step == step_id:
+                count += 1
+            if move.made_by == OVERRIDE or (move.made_by == STEP and move.actor):
+                break
+        return count
+
+    def _passed_over(
+        self, sprint: Sprint, workflow: WorkflowDefinition, pass_over: Sequence[str]
+    ) -> tuple[dict[str, Any], ...]:
+        """The checks a person's decision to finish passes over: each failing one, named; refused otherwise."""
+
+        failing = failing_checks(self.store, sprint, workflow)
+        wanted = [name.strip() for name in pass_over if name and name.strip()]
+        unknown = [name for name in wanted if name not in failing]
+        if unknown:
+            known = ", ".join(sorted(failing)) or "none"
+            raise SprintWorkflowRefused(
+                f"{', '.join(map(repr, unknown))} is not a check of sprint {sprint.title!r} whose last "
+                f"result is a failure; a decision passes over only those (failing now: {known})."
+            )
+        missing = [name for name in failing if name not in wanted]
+        if missing:
+            said = "; ".join(failing[name]["said"] for name in missing)
+            flags = " ".join(f"--pass-over {name}" for name in missing)
+            raise SprintWorkflowRefused(
+                f"Sprint {sprint.title!r} has a check whose last result is a failure: {said}. "
+                f"Finishing it passes over the check; say so by its name ({flags})."
+            )
+        return tuple(failing[name]["passed_over"] for name in wanted)
+
+    def _block(self, sprint: Sprint, step: WorkflowStep, detail: str) -> None:
+        """Block the sprint (ADR-0043) when a step could not do its work; lifting it runs the step again."""
+
+        if self.store.get_sprint_block(sprint.id) is not None:
+            return
+        reason = (
+            f"The sprint's step {step.id!r} ({step.role}) could not do its work: {detail.strip()} "
+            "Unblock the sprint to run it again."
+        )
+        self.store.set_level_block(
+            LevelBlock(
+                scope="sprint",
+                scope_id=sprint.id,
+                project_id=sprint.project_id,
+                reason=reason,
+                set_by=ENGINE_ACTOR,
+                set_at=utc_now_text(),
+            )
+        )
+        self.records.emit_sprint_event(
+            sprint, "engine.sprint_blocked", {"sprint_id": sprint.id, "step": step.id, "reason": reason}
+        )
+        self.emit_attention(sprint)
 
     # ── the close ─────────────────────────────────────────────────────────
 
@@ -441,23 +651,27 @@ class SprintSteps:
 
     # ── announcing ────────────────────────────────────────────────────────
 
-    def _announce_resolved(self, sprint: Sprint) -> None:
-        """Say once per resolution that the sprint is ready to be finished.
+    def _announce_resolved(self, sprint: Sprint, step: str | None = None, visit: int | None = None) -> None:
+        """Say once per resolution that the sprint waits at a gate for a person.
 
         ``engine.sprint_ready`` carries the ids of the tasks that resolved the
-        sprint. A later pass over the same set adds nothing; a task added,
-        run and finished changes the set, so the sprint is announced again.
+        sprint, and the gate and its visit. A later pass over the same adds
+        nothing; a task added, run and finished changes the set, and a new
+        visit of a gate is a new wait, so the sprint is announced again.
         """
 
         task_ids = sorted(t.id for t in self.store.list_tasks(sprint_id=sprint.id))
         previous = self.store.list_sprint_events(sprint.id, event_types=["engine.sprint_ready"])
-        if previous and previous[-1].payload.get("task_ids") == task_ids:
+        if previous and (
+            previous[-1].payload.get("task_ids") == task_ids
+            and previous[-1].payload.get("step") == step
+            and previous[-1].payload.get("visit") == visit
+        ):
             return
-        self.records.emit_sprint_event(
-            sprint,
-            "engine.sprint_ready",
-            {"sprint_id": sprint.id, "sprint_title": sprint.title, "task_ids": task_ids},
-        )
+        payload: dict[str, Any] = {"sprint_id": sprint.id, "sprint_title": sprint.title, "task_ids": task_ids}
+        if step is not None:
+            payload.update(step=step, visit=visit)
+        self.records.emit_sprint_event(sprint, "engine.sprint_ready", payload)
         self.emit_attention(sprint)
 
     def emit_attention(self, sprint: Sprint) -> None:
@@ -482,15 +696,20 @@ class SprintSteps:
         *,
         made_by: str,
         actor: str | None = None,
+        reason: str | None = None,
+        run_id: str | None = None,
     ) -> None:
-        """Take the route of ``step``'s ``outcome`` and write the move."""
+        """Take the route of ``step``'s ``outcome`` and write the move, with what is queued on the place."""
 
         route = workflow.find_transition(step.id, outcome)
         if route is None:
             raise SprintWorkflowRefused(
                 f"Step {step.id!r} of workflow {workflow.id!r} has no route for the outcome {outcome!r}."
             )
-        self._move(project, place, route.to_step, outcome=outcome, made_by=made_by, actor=actor)
+        self._move(
+            project, place, route.to_step, outcome=outcome, made_by=made_by, actor=actor,
+            reason=reason, run_id=run_id, again=route.to_step == step.id,
+        )
         self.store.write_sprint_place(place)
 
     def _move(
@@ -503,6 +722,10 @@ class SprintSteps:
         made_by: str,
         actor: str | None = None,
         reason: str | None = None,
+        run_id: str | None = None,
+        again: bool = False,
+        led_to: Mapping[str, Any] | None = None,
+        passed_over: tuple[Mapping[str, Any], ...] | None = None,
     ) -> None:
         """Move the sprint's place (``move_task``) and count the visit of the step it enters."""
 
@@ -514,6 +737,10 @@ class SprintSteps:
             actor=actor,
             reason=reason,
             subject=self._subject(project),
+            run_id=run_id,
+            again=again,
+            led_to=led_to,
+            passed_over=passed_over,
         )
         if moved is not None:
             place.enter(to_step)

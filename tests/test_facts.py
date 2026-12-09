@@ -75,7 +75,7 @@ def test_every_entry_has_a_shape_and_levels_of_the_list() -> None:
     assert set(REGISTRY) == {
         "tests.result", "command.result", "step.given", "step.sent", "step.added", "step.changes", "review.verdict", "review.criteria", "review.tests",
         "review.command", "report.claims", "gate.decision", "merge.landed", "block.started",
-        "block.ended", "sprint.tag", "sprint.commit",
+        "block.ended", "sprint.tag", "sprint.commit", "tasks.created",
     }
     for entry in REGISTRY.values():
         assert entry.levels and set(entry.levels) <= set(LEVELS), entry.name

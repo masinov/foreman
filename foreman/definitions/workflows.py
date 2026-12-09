@@ -38,17 +38,37 @@ _BUILTIN_OUTCOMES: dict[str, set[str]] = {
     # and the close.
     "_builtin:run_tasks": {"done"},
     "_builtin:close_sprint": {"success"},
+    # A step that creates tasks in its owner sprint (ADR-0053 decision 5):
+    # ``created`` when it made them, ``capped`` when its cap (``max_tasks``)
+    # leaves no room for them and it made none.
+    "_builtin:create_tasks": {"created", "capped"},
 }
+
+#: The outcome of a step of a sprint's workflow that ends at its cap: a
+#: creating step whose ``max_tasks`` leaves no room, or a step entered more
+#: often than its ``max_visits`` since a person last decided (ADR-0053
+#: decisions 1 and 5). The workflow routes it, to a gate for a person.
+CAPPED = "capped"
 
 #: The step that runs its owner's tasks to their end (ADR-0053 decision 1).
 RUN_TASKS_ROLE = "_builtin:run_tasks"
 #: The step that closes a sprint: what completing a sprint does (ADR-0025, ADR-0036, ADR-0037, ADR-0040).
 CLOSE_SPRINT_ROLE = "_builtin:close_sprint"
+#: The step that creates tasks in its owner sprint, under a cap (ADR-0053 decision 5).
+CREATE_TASKS_ROLE = "_builtin:create_tasks"
+#: The command step and the test step: in a sprint's workflow, a check of the
+#: default branch's head, run in a tree of its own.
+COMMAND_ROLE = "_builtin:command"
+RUN_TESTS_ROLE = "_builtin:run_tests"
+#: The steps a sprint's workflow may name as a check a creating step reads the failure of.
+CHECK_ROLES: frozenset[str] = frozenset({COMMAND_ROLE, RUN_TESTS_ROLE})
 #: The step kinds only a sprint's workflow has: a workflow with one of them is a sprint's.
 SPRINT_ONLY_ROLES: frozenset[str] = frozenset({RUN_TASKS_ROLE, CLOSE_SPRINT_ROLE})
 #: The step kinds a sprint's workflow may have for now: an agent's step at
 #: the sprint's level is not built (ADR-0053 decision 1).
-SPRINT_STEP_ROLES: frozenset[str] = frozenset({RUN_TASKS_ROLE, CLOSE_SPRINT_ROLE, "_builtin:human_gate"})
+SPRINT_STEP_ROLES: frozenset[str] = frozenset(
+    {RUN_TASKS_ROLE, CLOSE_SPRINT_ROLE, "_builtin:human_gate", CREATE_TASKS_ROLE, *CHECK_ROLES}
+)
 #: Who owns an instance of a workflow, told from its steps.
 TASK_OWNER = "task"
 SPRINT_OWNER = "sprint"
@@ -72,6 +92,19 @@ def review_kinds(workflow: WorkflowDefinition, roles: Mapping[str, RoleDefinitio
 
 class WorkflowLoadError(ForemanError):
     """Raised when a workflow definition cannot be loaded or validated."""
+
+
+@dataclass(frozen=True, slots=True)
+class TaskTemplate:
+    """One task a ``_builtin:create_tasks`` step creates, as its workflow declares it (ADR-0053 decision 5)."""
+
+    title: str
+    task_type: str = "feature"
+    description: str | None = None
+    criteria: str | None = None
+    labels: tuple[str, ...] = ()
+    #: The workflow the task names; none: the project's rules or its workflow choose.
+    workflow: str | None = None
 
 
 @dataclass(slots=True)
@@ -105,6 +138,13 @@ class WorkflowStep:
     #: The command's wall-clock limit in seconds; 0 is no limit. ``None`` is
     #: the default (``engine.builtins.command``).
     timeout_seconds: int | None = None
+    #: A creating step's cap: the most tasks it creates in one instance
+    #: (ADR-0053 decision 5). Required there; refused anywhere else.
+    max_tasks: int | None = None
+    #: The tasks a creating step makes from its own declaration.
+    tasks: tuple[TaskTemplate, ...] = ()
+    #: Or the check (a command or test step) whose recorded failure it makes one fix task from.
+    from_failure: str | None = None
 
 
 @dataclass(slots=True)
@@ -336,7 +376,10 @@ class WorkflowDefinition:
 
             # For builtin roles and declared roles, validate outcomes against contract
             if step.role in contracts:
-                valid_outcomes = contracts[step.role]
+                valid_outcomes = set(contracts[step.role])
+                if self.is_sprint_workflow and step.max_visits is not None:
+                    # A sprint's step past its cap ends ``capped`` (ADR-0053 decision 1).
+                    valid_outcomes.add(CAPPED)
                 for transition in outgoing[step.id]:
                     trigger_outcome = transition.trigger.removeprefix("completion:")
                     if trigger_outcome not in valid_outcomes:
@@ -359,11 +402,64 @@ class WorkflowDefinition:
                         )
 
         errors.extend(self._owner_errors())
+        errors.extend(self._creating_errors(outgoing))
         if not errors:
             if self.is_sprint_workflow:
                 errors.extend(self._sprint_soundness_errors())
             else:
                 errors.extend(self._soundness_errors(contracts))
+        return errors
+
+    def _creating_errors(self, outgoing: Mapping[str, list[WorkflowTransition]]) -> list[str]:
+        """What a creating step, and a capped step of a sprint, must route (ADR-0053 decisions 1 and 5).
+
+        A creating step routes both its outcomes, ``created`` and ``capped``:
+        its cap is part of the workflow, and where the sprint goes at it is
+        the workflow's to say. One that makes a fix from a failure names a
+        check of the workflow (a command or test step), and is entered only
+        from that check's failure: the failure it reads is the one that sent
+        the sprint to it. A step of a sprint's workflow with ``max_visits``
+        routes ``capped``, the outcome it ends with past its cap.
+        """
+
+        errors: list[str] = []
+        for step in self.steps:
+            routed = {
+                transition.trigger.removeprefix("completion:") for transition in outgoing.get(step.id, ())
+            }
+            if step.role == CREATE_TASKS_ROLE:
+                for outcome in ("created", CAPPED):
+                    if outcome not in routed:
+                        errors.append(
+                            f"Step {step.id!r} ({CREATE_TASKS_ROLE}) has no route for its outcome "
+                            f"{outcome!r}: a creating step routes both its outcomes, `created` and "
+                            "`capped` (its cap reached)."
+                        )
+                if step.from_failure is not None:
+                    check = self.get_step(step.from_failure)
+                    if check is None or check.role not in CHECK_ROLES:
+                        errors.append(
+                            f"Step {step.id!r} makes a fix from the failure of {step.from_failure!r}, "
+                            f"which is not a command or test step of this workflow "
+                            f"({', '.join(sorted(CHECK_ROLES))})."
+                        )
+                    else:
+                        for transition in self.transitions:
+                            if transition.to_step == step.id and (
+                                transition.from_step != check.id
+                                or transition.trigger != "completion:failure"
+                            ):
+                                errors.append(
+                                    f"Step {step.id!r} makes a fix from the failure of {check.id!r}, "
+                                    f"and is entered from {transition.from_step!r} on "
+                                    f"{transition.trigger!r}: it is entered only from "
+                                    f"{check.id!r}'s failure."
+                                )
+            elif self.is_sprint_workflow and step.max_visits is not None and CAPPED not in routed:
+                errors.append(
+                    f"Step {step.id!r} has max_visits = {step.max_visits} in a sprint's workflow and "
+                    f"no route for {CAPPED!r}, the outcome it ends with past its cap."
+                )
         return errors
 
     def _owner_errors(self) -> list[str]:
@@ -382,6 +478,12 @@ class WorkflowDefinition:
         if self.is_sprint_workflow:
             for step in self.steps:
                 if step.role in SPRINT_STEP_ROLES:
+                    if step.needs:
+                        errors.append(
+                            f"Step {step.id!r} of a sprint's workflow needs resources "
+                            f"({', '.join(step.needs)}): a resource is held for a task's step, "
+                            "and a sprint's step holds none yet."
+                        )
                     if step.policy is not None and step.policy not in SPRINT_GATE_POLICIES:
                         errors.append(
                             f"Step {step.id!r} is a gate of a sprint's workflow, and its policy "
@@ -403,6 +505,12 @@ class WorkflowDefinition:
                     )
             return errors
         for step in self.steps:
+            if step.role == CREATE_TASKS_ROLE:
+                errors.append(
+                    f"Step {step.id!r} ({CREATE_TASKS_ROLE}) creates tasks in its owner sprint: "
+                    "it belongs to a sprint's workflow (one with a tasks step and a close), "
+                    "not a task's."
+                )
             if step.policy in SPRINT_GATE_POLICIES:
                 errors.append(
                     f"Step {step.id!r} takes the policy {step.policy!r}, a sprint's: a task's "
@@ -972,9 +1080,6 @@ def _optional_freeze(step_data: Mapping[str, Any], workflow_path: Path) -> bool:
     return value
 
 
-COMMAND_ROLE = "_builtin:command"
-
-
 def _optional_command(step_data: Mapping[str, Any], workflow_path: Path) -> str | None:
     """A command step's ``command``: one line, required there and refused anywhere else."""
 
@@ -1014,6 +1119,107 @@ def _optional_timeout_seconds(step_data: Mapping[str, Any], workflow_path: Path)
             f"{where}: timeout_seconds is a whole number of seconds, 0 for no limit, got {value!r}."
         )
     return value
+
+
+def _optional_max_tasks(step_data: Mapping[str, Any], workflow_path: Path) -> int | None:
+    """A creating step's ``max_tasks``: a positive whole number, required there, refused elsewhere."""
+
+    value = step_data.get("max_tasks")
+    where = f"{workflow_path}: step {step_data.get('id')!r}"
+    if step_data.get("role") != CREATE_TASKS_ROLE:
+        if value is not None:
+            raise WorkflowLoadError(f"{where}: only a {CREATE_TASKS_ROLE} step names a max_tasks.")
+        return None
+    if value is None:
+        raise WorkflowLoadError(
+            f"{where}: a {CREATE_TASKS_ROLE} step has a cap on the tasks it creates in one "
+            "sprint (`max_tasks = <n>`); this one has none (ADR-0053 decision 5)."
+        )
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise WorkflowLoadError(f"{where}: max_tasks is a positive whole number, got {value!r}.")
+    return value
+
+
+#: The fields of a task a creating step declares, as the TOML names them.
+_TEMPLATE_FIELDS = ("title", "type", "description", "criteria", "labels", "workflow")
+
+
+def _optional_templates(step_data: Mapping[str, Any], workflow_path: Path) -> tuple[TaskTemplate, ...]:
+    """A creating step's ``[[steps.tasks]]``: the tasks it creates, each with a title and a type."""
+
+    value = step_data.get("tasks")
+    where = f"{workflow_path}: step {step_data.get('id')!r}"
+    if value is None:
+        return ()
+    if step_data.get("role") != CREATE_TASKS_ROLE:
+        raise WorkflowLoadError(f"{where}: only a {CREATE_TASKS_ROLE} step declares tasks.")
+    if not isinstance(value, list) or not value or not all(isinstance(item, dict) for item in value):
+        raise WorkflowLoadError(f"{where}: tasks is a list of tables (`[[steps.tasks]]`), one per task.")
+    from ..domain.models import TASK_TYPES
+
+    templates: list[TaskTemplate] = []
+    for number, item in enumerate(value, start=1):
+        here = f"{where}: task {number}"
+        unknown = sorted(set(item) - set(_TEMPLATE_FIELDS))
+        if unknown:
+            raise WorkflowLoadError(
+                f"{here}: {', '.join(unknown)} is not a field of a task; a task has "
+                f"{', '.join(_TEMPLATE_FIELDS)}."
+            )
+        title = item.get("title")
+        if not isinstance(title, str) or not title.strip():
+            raise WorkflowLoadError(f"{here}: a task has a title.")
+        task_type = item.get("type", "feature")
+        if task_type not in TASK_TYPES:
+            raise WorkflowLoadError(f"{here}: type is one of {', '.join(TASK_TYPES)}, got {task_type!r}.")
+        texts: dict[str, str | None] = {}
+        for name in ("description", "criteria", "workflow"):
+            text = item.get(name)
+            if text is not None and not isinstance(text, str):
+                raise WorkflowLoadError(f"{here}: {name} is text, got {text!r}.")
+            texts[name] = text.strip() if isinstance(text, str) and text.strip() else None
+        labels = item.get("labels", [])
+        if not isinstance(labels, list) or not all(isinstance(label, str) and label.strip() for label in labels):
+            raise WorkflowLoadError(f"{here}: labels is a list of labels' names, got {labels!r}.")
+        templates.append(
+            TaskTemplate(
+                title=title.strip(),
+                task_type=task_type,
+                description=texts["description"],
+                criteria=texts["criteria"],
+                labels=tuple(label.strip() for label in labels),
+                workflow=texts["workflow"],
+            )
+        )
+    return tuple(templates)
+
+
+def _optional_from_failure(step_data: Mapping[str, Any], workflow_path: Path) -> str | None:
+    """A creating step's ``from_failure``: the step whose recorded failure it makes a fix task from."""
+
+    value = step_data.get("from_failure")
+    where = f"{workflow_path}: step {step_data.get('id')!r}"
+    if step_data.get("role") != CREATE_TASKS_ROLE:
+        if value is not None:
+            raise WorkflowLoadError(f"{where}: only a {CREATE_TASKS_ROLE} step names a from_failure.")
+        return None
+    has_tasks = step_data.get("tasks") is not None
+    if value is None:
+        if not has_tasks:
+            raise WorkflowLoadError(
+                f"{where}: a {CREATE_TASKS_ROLE} step declares the tasks it creates "
+                "(`[[steps.tasks]]`) or names the check whose failure it files a fix for "
+                '(`from_failure = "<step>"`); this one does neither.'
+            )
+        return None
+    if has_tasks:
+        raise WorkflowLoadError(
+            f"{where}: a {CREATE_TASKS_ROLE} step creates its declared tasks or a fix from "
+            "a failure, not both."
+        )
+    if not isinstance(value, str) or not value.strip():
+        raise WorkflowLoadError(f"{where}: from_failure names a step, got {value!r}.")
+    return value.strip()
 
 
 def _optional_needs(step_data: Mapping[str, Any], workflow_path: Path) -> tuple[str, ...]:
@@ -1136,6 +1342,9 @@ def parse_workflow(
             needs=_optional_needs(step_data, workflow_path),
             command=_optional_command(step_data, workflow_path),
             timeout_seconds=_optional_timeout_seconds(step_data, workflow_path),
+            max_tasks=_optional_max_tasks(step_data, workflow_path),
+            tasks=_optional_templates(step_data, workflow_path),
+            from_failure=_optional_from_failure(step_data, workflow_path),
         )
         for step_data in steps_data
     )
@@ -1327,7 +1536,22 @@ def workflow_text(workflow: WorkflowDefinition) -> str:
             pairs.append(("command", step.command))
         if step.timeout_seconds is not None:
             pairs.append(("timeout_seconds", step.timeout_seconds))
+        if step.max_tasks is not None:
+            pairs.append(("max_tasks", step.max_tasks))
+        if step.from_failure is not None:
+            pairs.append(("from_failure", step.from_failure))
         lines += table("[[steps]]", pairs)
+        for template in step.tasks:
+            fields: list[tuple[str, object]] = [("title", template.title), ("type", template.task_type)]
+            if template.description is not None:
+                fields.append(("description", template.description))
+            if template.criteria is not None:
+                fields.append(("criteria", template.criteria))
+            if template.labels:
+                fields.append(("labels", template.labels))
+            if template.workflow is not None:
+                fields.append(("workflow", template.workflow))
+            lines += table("[[steps.tasks]]", fields)
     for transition in workflow.transitions:
         pairs = [
             ("from", transition.from_step),

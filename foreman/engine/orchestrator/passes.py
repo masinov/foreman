@@ -33,6 +33,7 @@ from ..errors import (
     TaskExecutionError,
 )
 from ..holds import hold_of, sprint_block_over
+from ...mutations.sprint_workflow import MORE_TASKS
 from ..selection import describe_unmet_dependencies
 from ..limits import (
     resolve_project_settings,
@@ -331,6 +332,9 @@ class ProjectPass(PlacesPass):
             return "held", ""
         if sprint is not None:
             result = self.sprints.advance(project, sprint)
+            if result == MORE_TASKS:
+                # A step created tasks and the sprint is back at them: run them.
+                return None
             if result != "tasks":
                 return None if result is None else (result, "")
         remaining = self.store.list_tasks(sprint_id=sprint.id) if sprint is not None else []

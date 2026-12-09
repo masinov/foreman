@@ -151,12 +151,45 @@ def sprint_workflow_error(
             f"Its sprints' workflows are: {known}."
         )
     errors = workflow_use_errors(store, project, workflow, settings, owner_kind="sprint")
+    errors += template_errors(store, project, workflow, workflows, settings)
     if errors:
         return f"Workflow {workflow_id!r} cannot be a sprint's of project {project.id}: {' '.join(errors)}"
     return None
 
 
+def template_errors(
+    store: ForemanStore,
+    project: Project,
+    workflow: WorkflowDefinition,
+    workflows: Mapping[str, WorkflowDefinition],
+    settings: ProjectSettings,
+) -> list[str]:
+    """What the tasks a creating step declares name that the project does not have (ADR-0053 decision 5).
+
+    A label the project does not name, or a workflow its tasks cannot run
+    through: the step would be refused when it creates the task, so the
+    workflow is refused where it is chosen.
+    """
+
+    errors: list[str] = []
+    for step in workflow.steps:
+        for template in step.tasks:
+            where = f"Step {step.id!r} declares the task {template.title!r}, which"
+            unnamed = [label for label in template.labels if label not in settings.labels]
+            if unnamed:
+                errors.append(
+                    f"{where} carries the label {', '.join(map(repr, unnamed))} that project "
+                    f"{project.id} does not name (its labels setting)."
+                )
+            if template.workflow is not None:
+                refused = named_workflow_error(store, project, template.workflow, workflows, settings)
+                if refused is not None:
+                    errors.append(f"{where} names a workflow it cannot run through: {refused}")
+    return errors
+
+
 __all__ = [
+    "template_errors",
     "named_workflow_error",
     "owner_error",
     "sprint_workflow_error",

@@ -362,7 +362,8 @@ override uses is listed; a shipped model no role uses any more is not.
 foreman sprint add <project-id> --title TITLE --goal GOAL [--workflow WORKFLOW]
 foreman sprint activate <sprint-id>
 foreman sprint list <project-id>
-foreman sprint complete <sprint-id>
+foreman sprint complete <sprint-id> [--pass-over STEP ...] [--note TEXT]
+foreman sprint send-back <sprint-id> [--note TEXT]
 ```
 
 `sprint activate` also reopens a finished sprint (the dashboard's "Reopen
@@ -384,6 +385,14 @@ workflow=sprint_default (the project's) | step=none: pinned when it is activated
 `pinned`, `chosen_by`, `digest`, `instance_id`, `step`, `visits`, `named`.)
 `sprint complete` is a person's answer at the sprint's decision to finish: it
 is refused while a task of the sprint is not done or cancelled, as before.
+When a check of the sprint (a command or test step of its workflow, such as
+`sprint_checked`'s tests) last failed, finishing passes over it, and is
+refused unless `--pass-over` names it; the move is then an override that
+records the check and the result passed over (the API: `PATCH
+/api/sprints/{id}` with `status`, `pass_over` and `note`). `sprint
+send-back` is a person's other answer at a sprint's gate (its `deny`): the
+sprint goes back to its tasks (the API: `POST /api/sprints/{id}/send-back`
+with a `note`). See [A sprint that checks its branch](#a-sprint-that-checks-its-branch-sprint_checked).
 
 ### Tasks
 
@@ -1357,6 +1366,7 @@ A workflow is a state machine over steps. Shipped workflows:
 | `development_secure` | `develop` | develop → test → code_review → security_review → merge_approval → merge → done |
 | `development_tiered` | `develop` | develop → test → **triage** → (escalate) **frontier review** → merge_approval → merge → done |
 | `sprint_default` | `tasks` | a sprint's: tasks → finish (the decision, under `sprint_completion`) → close; see [A sprint's workflow](#a-sprints-workflow) |
+| `sprint_checked` | `tasks` | a sprint's: tasks → check (the tests on the default branch) → finish → close; a failure files a fix and goes back to the tasks; see [A sprint that checks its branch](#a-sprint-that-checks-its-branch-sprint_checked) |
 
 Tests run before any review so reviewers judge with real test results in the
 engine evidence, and a failing suite goes straight back to develop. Every
@@ -1407,10 +1417,106 @@ setting), the close, and a person's cancel or reopen (`override`).
 **Sound for a sprint.** A workflow with a tasks step or a close is a
 sprint's: it needs no merge step, it has a close, every step is reached and
 can reach the close, and its gates take `sprint_completion` or no policy.
-An agent's step in it is refused for now (not built, ADR-0053), as is a
-task's own step (a merge, the tests, a command, marking a task done). A
-task's workflow may contain neither a tasks step nor a close, and a task, a
-workflow rule or the project's `workflow` cannot name a sprint's workflow.
+Besides those, it may run a check (`_builtin:command`, `_builtin:run_tests`)
+and create tasks (`_builtin:create_tasks`), below. An agent's step in it is
+refused for now (not built, ADR-0053), as is a task's own step (a merge,
+marking a task done, a route), and a step of it needs no resources (a
+resource is held for a task's step). A task's workflow may contain neither
+a tasks step, a close nor a creating step, and a task, a workflow rule or
+the project's `workflow` cannot name a sprint's workflow.
+
+### A sprint that checks its branch (`sprint_checked`)
+
+Each task is tested on its own branch before it merges. What no task's test
+sees is the default branch once several have merged into it: two changes
+that pass alone and fail together. A sprint's workflow can check that, and
+file the fix (ADR-0053 decisions 1 and 5, FOR-280).
+
+**A check of the sprint.** A command step or a test step in a sprint's
+workflow runs on the **default branch's head**, in a tree of its own: a
+clone made for it, provisioned as a review's tree is (linked with
+`worktree_link_paths`, set up with `worktree_setup_command`), and removed
+when it ends. It never runs in the tree the engine merges in, nor in a
+task's. It runs on the server (a worker takes a task's steps, not a
+sprint's yet), its run belongs to the sprint's instance, and its result is
+a `tests.result` or `command.result` fact of the sprint. One that cannot
+run (no `test_command`, a tree that cannot be made) blocks the sprint with
+the reason; `foreman unblock <project> --sprint <sprint>` runs it again.
+
+**A step that creates tasks.** `_builtin:create_tasks` creates tasks in
+its sprint, either the ones it declares or one fix from a check's failure:
+
+```toml
+[[steps]]
+id = "docs"
+role = "_builtin:create_tasks"
+max_tasks = 2                 # required: the most it creates in one sprint
+
+[[steps.tasks]]               # one table per task
+title = "Update the guide"
+type = "docs"                 # feature (the default), fix, refactor, docs, spike, chore
+description = "..."
+criteria = "..."
+labels = ["docs"]             # labels the project names
+workflow = "development"      # a task's workflow the project can use
+
+[[steps]]
+id = "fix"
+role = "_builtin:create_tasks"
+from_failure = "check"        # a command or test step of the workflow
+max_tasks = 2
+```
+
+- The tasks are **accepted by the step** (`todo`, whatever the triage
+  policy): the workflow's declaration is the decision. The move out of the
+  step names them, a `tasks.created` fact lists them, and each task says
+  which step of which sprint made it, from what (`foreman task show`:
+  "Created by step fix (visit 1) of sprint ..., from the failure of check";
+  the API's task, `created_by_step`). Their `created_by` is `foreman`.
+- **A fix from a failure** is one task of type `fix` that carries the failed
+  check's command, its exit code, the end of its output and the commit it
+  ran on, and the merges onto the default branch since that check last
+  passed in the sprint (since the sprint started, if it has not): their
+  tasks' keys and commits. It does **not** say which task let the defect
+  in: whoever diagnoses it says so on a finding (`introduced_by`,
+  [Findings](#findings)). The step is entered only from that check's
+  `failure`.
+- **The cap.** `max_tasks` is required: a workflow without it is refused.
+  It counts what the step created in the sprint, whatever became of those
+  tasks since. When what it would create does not fit, it creates nothing
+  and ends with its own outcome, `capped`; the workflow must route both
+  `created` and `capped`.
+- A step of a sprint's workflow with `max_visits`, entered more often than
+  that since a person last decided (a gate's answer, a person's move), does
+  not run: it ends `capped`, which the workflow must route.
+
+**`sprint_checked`.** The shipped workflow that does this: the tasks; then
+the project's tests (`test_command`) on the default branch's head; when
+they pass, the decision to finish (under `sprint_completion`) and the
+close; when they fail, a fix task from the failure and back to the tasks,
+which runs only what is not finished (the fix), then the tests again. The
+tests run at most three times (`max_visits = 3`) and the fixes are at most
+two (`max_tasks = 2`). At either cap the sprint waits at the gate `stuck`,
+for a person (no setting answers it), who either:
+
+- sends it back to its tasks: `foreman sprint send-back <sprint>`, after
+  adding or fixing what is needed; the tests' cap counts again from there
+  (the fixes' cap is the sprint's, and does not); or
+- finishes it: `foreman sprint complete <sprint> --pass-over check`. With
+  the tests failing that is an override that passes over the check, and it
+  is recorded as one: the move is `override`, names the person and the note,
+  and `passed_over` names the check, its last result's fact, command, exit
+  code and commit. Without `--pass-over` it is refused.
+
+**When to choose it.** `sprint_checked` is not the default. Choose it
+(`foreman config <project> --set sprint_workflow=sprint_checked`, or
+`foreman sprint add --workflow sprint_checked` for one sprint) when tasks
+merge in parallel or in quick succession and their combination can break
+what each passed alone, and the project's `test_command` runs on the
+server in a fresh clone (with `worktree_setup_command` to build what it
+needs). Keep `sprint_default` when tasks merge one at a time, each tested
+on a branch already up to date, or when the tests need a worker's machine:
+a sprint's check runs on the server for now.
 
 ### A task keeps the workflow it started with
 
@@ -3334,7 +3440,7 @@ not name, is refused.
 | `completion_guard_enabled` | `true` | enforce the merge proof gate |
 | `merge_approval` | `auto` | `auto` or `human`: whether the `merge_approval` gate needs a person (§14) |
 | `sprint_completion` | `human` | `auto` or `human`: whether the engine finishes a resolved sprint and starts the next (ADR-0025) |
-| `sprint_workflow` | `sprint_default` | the workflow a sprint runs through unless it names its own (`foreman sprint add --workflow`): a sprint's workflow, with a tasks step and a close (§8, [A sprint's workflow](#a-sprints-workflow)). Refused when it is not one of the project's sprint workflows. A sprint keeps the one it was activated with |
+| `sprint_workflow` | `sprint_default` | the workflow a sprint runs through unless it names its own (`foreman sprint add --workflow`): a sprint's workflow, with a tasks step and a close (§8, [A sprint's workflow](#a-sprints-workflow)). Refused when it is not one of the project's sprint workflows. A sprint keeps the one it was activated with. `sprint_checked` also tests the default branch after the tasks and files a fix when the tests fail ([A sprint that checks its branch](#a-sprint-that-checks-its-branch-sprint_checked)) |
 | `plan_approval` | `human` | `auto` or `human`: whether a person confirms a plan the manager proposes (§14) |
 | `triage` | `human` | `auto` or `human`: whether filed work is runnable on arrival or waits in `triage` (§14) |
 | `notification` | `attention` | `none`, `attention`, or `all`: what the project wants to be told about (§14) |

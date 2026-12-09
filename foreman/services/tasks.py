@@ -296,6 +296,11 @@ class TaskService(Service):
             "worktree_path": task.worktree_path,
             "assigned_role": task.assigned_role,
             "created_by": task.created_by,
+            # Which step of which sprint created it, and from what (ADR-0053
+            # decision 5); None for a task a person, an agent or a system filed.
+            "created_by_step": (
+                origin.as_dict() if (origin := self.store.task_origin(task.id)) is not None else None
+            ),
             # The person responsible, or nothing: the project's owners (ADR-0050 section 3).
             "responsible": PeopleShown(self.store).of(task.responsible_id),
             "created_at": task.created_at,

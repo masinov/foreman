@@ -27,6 +27,7 @@ from typing import Any
 from ..domain.facts import AGENT_SAID, ENGINE_RAN, ENGINE_SAW, Fact, make_fact
 from ..domain.hand_merge import MERGE_EVENT, is_hand_merge_payload
 from ..domain.models import Event, Run, Task
+from ..domain.workflow_instances import SprintPlace
 from .report_words import DEVELOPER_REPORT
 from .verdict import (
     REVIEW_VERDICT,
@@ -110,7 +111,8 @@ class _StepFacts:
         self.facts.append(
             make_fact(
                 project_id=self.task.project_id,
-                owner_id=self.task.id,
+                owner_id=self.task.owner_id,
+                owner_kind=self.task.owner_kind,
                 name=name,
                 value=value,
                 level=level,
@@ -124,8 +126,13 @@ class _StepFacts:
         )
 
 
-def facts_of_engine_event(task: Task, run: Run, event: Event, *, step: str, visit: int | None) -> list[Fact]:
+def facts_of_engine_event(
+    task: "Task | SprintPlace", run: Run, event: Event, *, step: str, visit: int | None
+) -> list[Fact]:
     """What an event a built-in step recorded on its own run establishes: the tests' result, a merge.
+
+    ``task`` is the owner: a task, or a sprint's place for a check its
+    workflow ran on the default branch (FOR-280).
 
     None for an event on any other run (an agent's, a person's hand merge),
     or of another type.
