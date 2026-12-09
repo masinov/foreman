@@ -239,8 +239,6 @@ def _command_result(
         # It ran in a tree with changes that were not committed: a result of
         # that tree, not of the commit it names.
         value["uncommitted"] = True
-    if isinstance(payload.get("reused_from"), Mapping):
-        value["reused_from"] = dict(payload["reused_from"])
     found.add(
         run,
         COMMAND_RESULT_FACTS[event_type],

@@ -1877,7 +1877,6 @@ id = "unit"
 role = "_builtin:command"
 command = "./venv/bin/python -m pytest tests/unit -q"
 timeout_seconds = 600           # optional; 1800 when left out, 0 for no limit
-once_per_commit = true          # optional; its result depends only on the commit
 needs = ["test-db"]             # optional, as on any step
 
 [[transitions]]
@@ -1895,7 +1894,7 @@ carry_output = true
 - **`command` is required,** one line, given to the shell of the place it
   runs in, exactly as the project's `test_command` is. A workflow whose
   command step names none is refused when it is saved. Only a command step
-  names a `command`, a `timeout_seconds` or `once_per_commit`.
+  names a `command` or a `timeout_seconds`.
 - **Where it runs.** In the task's worktree, at the commit the task is at;
   never in the tree the engine merges in. On a worker when the project's
   steps run on one (`steps_run_on=worker`), in a copy of the task's commit,
@@ -1916,24 +1915,18 @@ carry_output = true
 - **No new trust.** Whoever may write a workflow may already set
   `test_command`, which is a command too.
 
-**A pass is read, not produced again.** The test step does not run the
-tests on a commit they have already passed on, in the same place: the step
-ends `success` from the record, says so (`Tests passed on 1a2b3c4d already
-... not run again.`), and its fact names the run it read (`reused_from`). A
-command step does the same when its workflow says `once_per_commit = true`.
-Say it for a command that shows something of the commit (a lint, a build, a
-group of tests) and leave it out for one that does something (a deploy):
-without it the command runs every time its step is reached.
+**A step that is entered runs.** The test step and a command step run their
+command every time a task enters them, whatever is on record: a failure is
+run again, and so is a pass. Which steps a task enters is the workflow's to
+say, in its routes ("Routes chosen by facts", above). No route reads a
+step's recorded result today: that fact would be added to the routes if the
+record showed runs worth sparing
+(`docs/adr/ADR-0054-a-test-result-is-established-once.md`, decision 5).
 
-- The record is the project's, about the commit: another task at the same
-  commit reads it too.
-- A failure is never read, and the latest run decides: after a failure on a
-  commit, an older pass on it is not read.
-- A tree with changes that are not committed is not the commit: the command
-  runs, and its record is marked `uncommitted` and never read.
-- A person who sends the task to the step (`foreman task move`) has it run,
-  whatever is on record
-  (`docs/adr/ADR-0054-a-test-result-is-established-once.md`).
+**The record says what the result is of.** On the server a command runs in
+the task's tree. When that tree had changes that were not committed, or the
+command itself changed files git tracks, its fact says `uncommitted: true`:
+a result of that tree, not of the commit it names.
 
 ### Outcomes
 

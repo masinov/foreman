@@ -123,7 +123,7 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - `foreman engine retry <project>` lifts the wait once the account serves
   again (MANUAL §15, "Backend quota exhaustion").
 
-## A workflow can run a command as a step, and a pass is not run twice (FOR-277, 2026-12-09)
+## A workflow can run a command as a step (FOR-277, 2026-12-09)
 
 - **A command step.** `_builtin:command` runs the `command` its step names,
   in the task's worktree, and ends `success` (exit 0) or `failure` (anything
@@ -138,30 +138,21 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - **Could not be run.** When no worker answers after the retries
   (`max_infra_retries`), the task is blocked, not failed; Unblock runs the
   step again.
-- **A pass is read, not run again.** The test step looks for the engine's
-  own latest run of the same command, in the same place, on the commit the
-  task is at. If that run passed, the command is not started: the step's
-  output says `... passed on <commit> already (step ..., <time>): not run
-  again.` and the fact has `reused_from`. This happens when a task comes
-  back to the step without a new commit, for example after a reviewer sent
-  it back and the developer answered without changing the code.
-- **A command step does so only when its workflow says `once_per_commit =
-  true`.** Without it the command runs every time, so a deploy is never
-  skipped. Set it on a lint, a build or a group of tests.
-- **When nothing is read.** After a failure on the commit (the latest run
-  decides); when the task's tree has changes that are not committed (the
-  record then says `uncommitted` and is never read either); and when a
-  person moved the task to the step.
-- **To have it run anyway,** move the task to the step by hand (`foreman task
-  move <task> <step> --reason ...`): a person's move always runs the step.
+- **A step that is entered runs.** Neither the test step nor a command step
+  skips its command because an earlier run passed on the same commit. A
+  first version of FOR-277 did; it was withdrawn the same day (ADR-0054
+  decision 5). Which steps a task enters is the workflow's routes' to say;
+  no route reads a step's recorded result today.
+- **A run on a tree that is not the commit alone says so.** When the task's
+  tree had changes that were not committed, or the command changed files git
+  tracks, the result's fact has `uncommitted: true`.
 - **In the dashboard.** The workflow editor's form shows a command step and
   its routes and keeps its command, but has no field for the command yet:
   write `command = "..."` in the workflow's text (the editor's text view, or
   `foreman workflow set`). A command step added in the form without one is
   refused when saved, with that said.
 - **What this does not change.** No shipped workflow has a command step, and
-  a project that changes nothing behaves as before, except that its test
-  step no longer repeats a pass on the same commit of a clean tree.
+  a project that changes nothing behaves as before.
 
 ## A task's whole test command runs once (2026-12-09)
 

@@ -140,24 +140,6 @@ class FactStore(StoreBase):
         self._write_immediate(_write)
         return run
 
-    def command_results(self, project_id: str, name: str, commit: str) -> list[Fact]:
-        """What the engine ran on ``commit`` and what came of it, the latest first.
-
-        ``name`` is the fact's (``tests.result``, ``command.result``). Every
-        run the engine made, passed or not, so that a failure after a pass is
-        seen; a result read from an earlier record is not a run, and is left
-        out.
-        """
-
-        rows = self._connection.execute(
-            "SELECT * FROM facts WHERE project_id = %s AND name = %s AND level = 'engine_ran' "
-            "AND subject_json ->> 'commit' = %s "
-            "AND value_json -> 'reused_from' IS NULL "
-            "ORDER BY seq DESC",
-            (project_id, name, commit),
-        ).fetchall()
-        return [_row_to_fact(row) for row in rows]
-
     def facts(self, owner_id: str, *, owner_kind: str = "task") -> list[Fact]:
         """An owner's facts, in the order they were written."""
 
