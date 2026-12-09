@@ -4,7 +4,7 @@ The count a step's cap reads is given back (an answered question, a quota)
 or set back (an unblock after a cap, ``--reset-visits``, a restart). The
 number a visit is known by is not: it grows by one each time the step is
 entered and is never reused, so the facts and moves of each visit are read
-apart (``by_step_and_visit``).
+apart (``foreman task timeline`` shows each visit with its own).
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest import mock
 
-from foreman.domain.facts import by_step_and_visit
 from foreman.mutations import Mutations
 from foreman.mutations.tasks import TaskMutations
 
@@ -25,9 +24,9 @@ def _visits(store, task_id: str, step: str) -> dict[int | None, list[str]]:
     """The names of a step's facts, by the visit each was written under."""
 
     grouped: dict[int | None, list[str]] = {}
-    for group in by_step_and_visit(store.facts(task_id)):
-        if group["step"] == step:
-            grouped.setdefault(group["visit"], []).extend(f["name"] for f in group["facts"])
+    for fact in store.facts(task_id):
+        if fact.step == step:
+            grouped.setdefault(fact.visit, []).append(fact.name)
     return grouped
 
 
