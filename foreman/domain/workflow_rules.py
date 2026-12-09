@@ -31,7 +31,10 @@ from .models import TASK_TYPES
 CHOSEN_BY_TASK = "task"
 CHOSEN_BY_RULE = "rule"
 CHOSEN_BY_PROJECT = "project"
-CHOSEN_BY: tuple[str, ...] = (CHOSEN_BY_TASK, CHOSEN_BY_RULE, CHOSEN_BY_PROJECT)
+#: A sprint's workflow the sprint named (ADR-0053 decision 1); a sprint that
+#: names none has the project's ``sprint_workflow`` (``project``).
+CHOSEN_BY_SPRINT = "sprint"
+CHOSEN_BY: tuple[str, ...] = (CHOSEN_BY_TASK, CHOSEN_BY_RULE, CHOSEN_BY_PROJECT, CHOSEN_BY_SPRINT)
 
 _RULE_KEYS = frozenset({"types", "labels", "workflow"})
 
@@ -163,6 +166,8 @@ class WorkflowChoice:
 
         if self.chosen_by == CHOSEN_BY_TASK:
             return "named by the task"
+        if self.chosen_by == CHOSEN_BY_SPRINT:
+            return "named by the sprint"
         if self.chosen_by == CHOSEN_BY_RULE:
             return f"chosen by workflow rule {self.rule_position}: {self.rule_text}"
         return "the project's"
@@ -195,6 +200,7 @@ __all__ = [
     "CHOSEN_BY",
     "CHOSEN_BY_PROJECT",
     "CHOSEN_BY_RULE",
+    "CHOSEN_BY_SPRINT",
     "CHOSEN_BY_TASK",
     "WorkflowChoice",
     "WorkflowRule",

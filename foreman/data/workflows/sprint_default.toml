@@ -1,0 +1,36 @@
+# A sprint's workflow (ADR-0053 decision 1): its tasks, run to their end;
+# then the decision to finish, a person's or the project's setting
+# (sprint_completion, ADR-0025); then the close: the sprint completed, its
+# checkpoint, tag, changelog and copies (ADR-0036, ADR-0037, ADR-0040).
+[workflow]
+id = "sprint_default"
+name = "A sprint: its tasks, the decision to finish, the close"
+methodology = "sprint"
+
+[[steps]]
+id = "tasks"
+role = "_builtin:run_tasks"
+
+[[steps]]
+id = "finish"
+role = "_builtin:human_gate"
+policy = "sprint_completion"
+
+[[steps]]
+id = "close"
+role = "_builtin:close_sprint"
+
+[[transitions]]
+from = "tasks"
+trigger = "completion:done"
+to = "finish"
+
+[[transitions]]
+from = "finish"
+trigger = "completion:approve"
+to = "close"
+
+[[transitions]]
+from = "finish"
+trigger = "completion:deny"
+to = "tasks"

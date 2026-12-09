@@ -34,6 +34,7 @@ class WorkflowLoaderTests(unittest.TestCase):
                 "development_planned",
                 "development_secure",
                 "development_tiered",
+                "sprint_default",
             },
         )
         tiered = workflows["development_tiered"]
@@ -342,5 +343,8 @@ class SoundnessTests(unittest.TestCase):
         from foreman.definitions.workflows import load_workflows
 
         loaded = load_workflows(available_role_ids=set(self.roles), role_outcomes=self.outcomes)
-        self.assertEqual(sorted(loaded), ["development", "development_planned", "development_secure", "development_tiered"])
+        self.assertEqual(
+            sorted(loaded),
+            ["development", "development_planned", "development_secure", "development_tiered", "sprint_default"],
+        )
 

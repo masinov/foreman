@@ -4,9 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
+import json
+
 from ..domain.errors import ForemanError
-from ..domain.workflow_instances import WorkflowInstance
+from ..domain.workflow_instances import SprintPlace, WorkflowInstance
 from .base import StoreBase
+from .facts import FactStore
+from .rows import _json_dumps
+from .transitions import TransitionStore
 
 
 #: A row's instance, in an insert: the one the caller names, else its task's
@@ -16,6 +21,10 @@ ROW_INSTANCE_SQL = (
     "COALESCE(CAST(%s AS TEXT), "
     "(SELECT id FROM workflow_instances WHERE owner_kind = 'task' AND owner_id = %s))"
 )
+
+
+class SprintMovedMeanwhile(ForemanError):
+    """A sprint's place another writer moved since it was read: nothing was written."""
 
 
 class NamedWorkflowChanged(ForemanError):
@@ -45,6 +54,14 @@ def _row_to_instance(row: Any) -> WorkflowInstance:
         rule_position=row["rule_position"] if "rule_position" in row.keys() else None,
         rule_text=row["rule_text"] if "rule_text" in row.keys() else None,
     )
+
+
+def _visits(value: Any) -> dict[str, int]:
+    if value is None or value == "":
+        return {}
+    if isinstance(value, str):
+        value = json.loads(value)
+    return {str(step): int(number) for step, number in dict(value).items()}
 
 
 class WorkflowInstanceStore(StoreBase):
@@ -153,3 +170,80 @@ class WorkflowInstanceStore(StoreBase):
         stored = self.workflow_instance(instance.owner_kind, instance.owner_id)
         assert stored is not None  # written above, and never deleted
         return stored
+
+    # ── A sprint's place in its workflow (ADR-0053 decision 1) ───────────
+
+    def sprint_place(self, sprint_id: str) -> SprintPlace | None:
+        """Where the sprint's instance is, or None when the sprint has none yet."""
+
+        row = self._connection.execute(
+            "SELECT * FROM workflow_instances WHERE owner_kind = 'sprint' AND owner_id = %s",
+            (sprint_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        instance = _row_to_instance(row)
+        step = row["current_step"] if "current_step" in row.keys() else None
+        return SprintPlace(
+            instance=instance,
+            sprint_id=sprint_id,
+            project_id=instance.project_id,
+            workflow_current_step=step,
+            step_visit_numbers=_visits(row["step_visit_numbers"] if "step_visit_numbers" in row.keys() else None),
+            read_step=step,
+        )
+
+    def write_sprint_place(self, place: SprintPlace) -> None:
+        """Write the sprint's step, its visits, and the moves and facts queued on it, in one transaction.
+
+        Only if the step is still the one ``place`` was read at: otherwise
+        nothing is written and :class:`SprintMovedMeanwhile` is raised. Inside
+        an enclosing ``atomic`` block it joins that transaction (a sprint's
+        status written with its move). The queues are emptied once written.
+        """
+
+        def _write(connection: Any) -> None:
+            cursor = connection.execute(
+                """
+                UPDATE workflow_instances SET current_step = %s, step_visit_numbers = %s
+                WHERE id = %s AND current_step IS NOT DISTINCT FROM %s
+                """,
+                (
+                    place.workflow_current_step,
+                    _json_dumps(place.step_visit_numbers),
+                    place.instance.id,
+                    place.read_step,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise SprintMovedMeanwhile(
+                    f"Sprint {place.sprint_id!r} was moved from step {place.read_step!r} by another "
+                    "writer meanwhile; nothing was written."
+                )
+            TransitionStore.write_moves(connection, list(place.pending_moves))
+            FactStore.write_facts(connection, list(place.pending_facts))
+
+        self._write_immediate(_write)
+        place.pending_moves.clear()
+        place.pending_facts.clear()
+        place.read_step = place.workflow_current_step
+
+    def workflows_named_by_waiting_sprints(self, project_id: str) -> dict[str, list[str]]:
+        """The workflows a project's sprints name that have not been activated, each with those sprints' titles."""
+
+        rows = self._connection.execute(
+            """
+            SELECT s.named_workflow_id, s.title FROM sprints s
+            WHERE s.project_id = %s AND s.named_workflow_id IS NOT NULL AND s.status = 'planned'
+              AND NOT EXISTS (
+                  SELECT 1 FROM workflow_instances w
+                  WHERE w.owner_kind = 'sprint' AND w.owner_id = s.id
+              )
+            ORDER BY s.order_index, s.title
+            """,
+            (project_id,),
+        ).fetchall()
+        named: dict[str, list[str]] = {}
+        for row in rows:
+            named.setdefault(row["named_workflow_id"], []).append(repr(row["title"]))
+        return named

@@ -10,7 +10,7 @@ import unittest
 from foreman.store import INTEGRITY_ERRORS
 
 from foreman.domain.models import Project, Sprint, Task, sprint_ready_to_finish
-from foreman.engine.sprints import SprintFlow
+from foreman.mutations.sprint_workflow import SprintSteps
 from foreman.history.records import RunRecords
 from foreman.notifications.delivery import NotificationDispatcher
 from foreman.services.sprints import SprintService
@@ -49,8 +49,8 @@ class SprintRecordsTests(RecordsTestCase):
     def test_a_sprint_ready_to_finish_is_the_sprints_own_record(self) -> None:
         sprint = self.sprint()
         self.task("t1", "s")
-        flow = SprintFlow(self.store, self.records, now)
-        self.assertEqual(flow.resolve(self.store.get_project("p"), sprint), "sprint_resolved")
+        flow = SprintSteps(self.store, self.records, now)
+        self.assertEqual(flow.advance(self.store.get_project("p"), sprint), "sprint_resolved")
         events = self.store.list_sprint_events("s")
         self.assertEqual(
             [e.event_type for e in events], ["engine.sprint_ready", "engine.attention_needed"]

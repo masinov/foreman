@@ -45,6 +45,8 @@ class SprintCreate(_Body):
     title: str = ""
     goal: str | None = None
     initial_tasks: list[dict[str, Any]] | None = None
+    #: The workflow the sprint runs through, if not the project's ``sprint_workflow`` (ADR-0053).
+    workflow: str | None = None
 
 
 class TaskCreate(_Body):

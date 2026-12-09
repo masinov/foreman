@@ -65,6 +65,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 title=body.title,
                 goal=body.goal,
                 initial_tasks=body.initial_tasks,
+                workflow=body.workflow,
             )
         )
 

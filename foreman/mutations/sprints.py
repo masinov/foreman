@@ -12,8 +12,17 @@ from ..domain.models import (
     Sprint,
     SprintStatus,
 )
-from .base import _RESOLVED_TASK_STATUSES, MutationBase, MutationError, slug_id
+from .base import MutationBase, MutationError, slug_id
+from ..definitions.sprint_workflow import SprintWorkflowError
+from ..definitions.layers import project_definitions
+from ..definitions.roles import RoleLoadError
+from ..definitions.workflow_choice import sprint_workflow_error
+from ..definitions.workflows import WorkflowLoadError
+from ..domain.actors import person_actor
+from ..domain.settings import SettingsError, settings_of
+from ..store.workflow_instances import SprintMovedMeanwhile
 from .checkpoint import SprintCheckpoints
+from .sprint_workflow import Closed, SprintSteps, SprintWorkflowRefused
 
 #: Where a sprint may go from each status.
 SPRINT_TRANSITIONS: dict[str, tuple[SprintStatus, ...]] = {
@@ -26,8 +35,9 @@ SPRINT_TRANSITIONS: dict[str, tuple[SprintStatus, ...]] = {
 }
 
 
-#: Sprint fields a person may edit outside its lifecycle.
-SPRINT_EDIT_FIELDS: tuple[str, ...] = ("title", "goal", "order_index")
+#: Sprint fields a person may edit outside its lifecycle. ``workflow`` is the
+#: workflow the sprint names, until it is activated (ADR-0053 decision 1).
+SPRINT_EDIT_FIELDS: tuple[str, ...] = ("title", "goal", "order_index", "workflow")
 
 
 @dataclass(frozen=True)
@@ -68,33 +78,49 @@ class SprintMutations(MutationBase):
                     f"Sprint '{active.title}' is already active. "
                     "Complete or cancel it before activating another sprint."
                 )
+        project = self.store.get_project(sprint.project_id)
+        if project is None:
+            raise MutationError(f"Sprint {sprint.title!r} belongs to no project.")
+        steps = SprintSteps(self.store, utc_now=self._now)
+        who = person_actor(self.person.id) if self.person is not None else self._who()
         if target_status == "completed":
-            unresolved = [
-                task.task_key or task.id
-                for task in self.store.list_tasks(sprint_id=sprint.id)
-                if task.status not in _RESOLVED_TASK_STATUSES
-            ]
-            if unresolved:
+            # The person's answer at the decision to finish (ADR-0053
+            # decision 1): the sprint's workflow closes it, as the engine's
+            # pass does where the setting decides.
+            if sprint.status != "active":
                 raise MutationError(
-                    "Sprint cannot be completed while unresolved tasks remain: "
-                    + ", ".join(unresolved)
-                    + ". Finish or cancel them, or cancel the sprint."
+                    f"Cannot transition sprint from '{sprint.status}' to 'completed'. "
+                    "Only an active sprint is finished, by its workflow."
                 )
+            try:
+                closed = steps.answer(project, sprint, actor=who)
+            except (SprintWorkflowRefused, SprintWorkflowError, SprintMovedMeanwhile) as exc:
+                raise MutationError(str(exc)) from exc
+            self._checkpoint(closed)
+            return closed.sprint
         now = self._now().isoformat()
+        was = sprint.status
         sprint.status = target_status  # type: ignore[assignment]
         if target_status == "active":
             sprint.started_at = sprint.started_at or now
             sprint.completed_at = None
-        if target_status in ("completed", "cancelled"):
-            sprint.started_at = sprint.started_at or (now if target_status == "completed" else None)
+        if target_status == "cancelled":
             sprint.completed_at = now
-        self.store.save_sprint(sprint)
-        if target_status in ("completed", "cancelled"):
-            # A block does not outlive what it was set on (ADR-0043): a
-            # reopened sprint starts unblocked.
-            self.store.delete_level_block("sprint", sprint.id)
-        if target_status == "completed":
-            self._checkpoint(sprint)
+        try:
+            with self._one_transaction():
+                self.store.save_sprint(sprint)
+                if target_status == "cancelled":
+                    # A block does not outlive what it was set on (ADR-0043).
+                    self.store.delete_level_block("sprint", sprint.id)
+                    steps.cancel(project, sprint, actor=who)
+                elif was == "completed":
+                    steps.reopen(project, sprint, actor=who)
+                else:
+                    # The sprint's workflow is pinned when it is activated.
+                    steps.start(project, sprint)
+        except (SprintWorkflowError, SprintMovedMeanwhile) as exc:
+            sprint.status = was  # type: ignore[assignment]
+            raise MutationError(str(exc)) from exc
         if target_status == "active":
             self._copies_on_start(sprint)
         return sprint
@@ -121,19 +147,15 @@ class SprintMutations(MutationBase):
         else:
             make()
 
-    def _checkpoint(self, sprint: Sprint) -> None:
-        """Tag the finished sprint, and commit its note first where asked (spec 6.4).
+    def _checkpoint(self, closed: Closed) -> None:
+        """Make the closed sprint's checkpoint (spec 6.4): its tag, and its note, changelog and copies.
 
         Work outside the database: a proposal applies it after its changes
         are written (``defer_side_effects``).
         """
 
-        project = self.store.get_project(sprint.project_id)
-        if project is None:
-            return
-
         def make() -> str | None:
-            made = SprintCheckpoints(self.store).record(project, sprint)
+            made = closed.checkpoint()
             return None if made.problem is None else f"The sprint is finished but not tagged: {made.problem}"
 
         if self.defer_side_effects:
@@ -141,8 +163,28 @@ class SprintMutations(MutationBase):
         else:
             make()
 
-    def create_sprint(self, project: Project, *, title: str, goal: str | None = None) -> Sprint:
-        """Create a planned sprint at the end of the project's queue."""
+    def _check_sprint_workflow(self, project: Project, wanted: object) -> str | None:
+        """The workflow a sprint is to name, or None for the project's: a sprint's workflow it can use."""
+
+        if wanted is None or (isinstance(wanted, str) and not wanted.strip()):
+            return None
+        if not isinstance(wanted, str):
+            raise MutationError(f"A workflow is named by its id, got {wanted!r}.")
+        workflow_id = wanted.strip()
+        try:
+            workflows = project_definitions(self.store, project.id).workflows
+            settings = settings_of(project)
+        except (RoleLoadError, WorkflowLoadError, SettingsError) as exc:
+            raise MutationError(f"The project's workflows could not be read: {exc}") from exc
+        refused = sprint_workflow_error(self.store, project, workflow_id, workflows, settings)
+        if refused is not None:
+            raise MutationError(refused)
+        return workflow_id
+
+    def create_sprint(
+        self, project: Project, *, title: str, goal: str | None = None, workflow: str | None = None
+    ) -> Sprint:
+        """Create a planned sprint at the end of the project's queue, naming its workflow or not."""
 
         clean = (title or "").strip()
         if not clean:
@@ -156,6 +198,7 @@ class SprintMutations(MutationBase):
             status="planned",
             order_index=max((s.order_index for s in existing), default=-1) + 1,
             created_at=self._now().isoformat(),
+            named_workflow=self._check_sprint_workflow(project, workflow),
         )
         self.store.save_sprint(sprint)
         return sprint
@@ -178,6 +221,16 @@ class SprintMutations(MutationBase):
         if "goal" in changes:
             value = changes["goal"]
             sprint.goal = str(value).strip() or None if value else None
+        if "workflow" in changes:
+            if self.store.sprint_place(sprint.id) is not None:
+                raise MutationError(
+                    f"Sprint {sprint.title!r} has its workflow pinned since it was activated; "
+                    "it keeps it."
+                )
+            project = self.store.get_project(sprint.project_id)
+            if project is None:
+                raise MutationError(f"Sprint {sprint.title!r} belongs to no project.")
+            sprint.named_workflow = self._check_sprint_workflow(project, changes["workflow"])
         if "order_index" in changes:
             try:
                 sprint.order_index = int(changes["order_index"])

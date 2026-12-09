@@ -265,16 +265,19 @@ class SprintAdvancementTests(unittest.TestCase):
                 self.assertEqual(self._attention(project.id), [])
                 self.assertNotIn("engine.sprint_completed", self._event_types(project.id))
 
-    def test_only_autonomous_path_completes_a_sprint(self) -> None:
+    def test_one_path_completes_a_sprint(self) -> None:
+        # A sprint is completed by the close step of its workflow, whoever
+        # made the decision to finish (ADR-0053 decision 1): no other code
+        # writes a sprint's completed status.
         import re
         root = Path(__file__).resolve().parent.parent / "foreman"
         hits = []
-        for path in (root / "engine").glob("*.py"):
+        for path in root.rglob("*.py"):
             for line in path.read_text().splitlines():
                 if re.search(r"""\.status\s*=\s*["']completed["']""", line) and "sprint" in line:
-                    hits.append((path.name, line.strip()))
-        self.assertEqual(hits, [("sprints.py", 'sprint.status = "completed"')])
-
+                    hits.append((path.relative_to(root).as_posix(), line.strip()))
+        self.assertEqual(hits, [("mutations/sprint_workflow.py", 'sprint.status = "completed"')])
+        self.assertFalse((root / "engine" / "sprints.py").exists())
 
 if __name__ == "__main__":
     unittest.main()

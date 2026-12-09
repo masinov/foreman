@@ -121,8 +121,9 @@ def test_nothing_but_move_task_changes_the_step_a_task_is_at() -> None:
                 writers.append(str(path.relative_to(ROOT)))
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and _sql_sets_the_step(node.value):
                 sql_writers.add(path)
-    # The one other is a task read from the store, made with its stored step.
-    assert writers == ["foreman/store/rows.py"], writers
+    # The others are a task read from the store, made with its stored step,
+    # and a sprint's place read from the store, made with its own (FOR-279).
+    assert writers == ["foreman/store/rows.py", "foreman/store/workflow_instances.py"], writers
     assert sql_writers == SQL_STEP_WRITERS, sql_writers
 
 

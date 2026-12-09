@@ -259,6 +259,10 @@ class ProjectSettings:
     # the engine finish it and start the next one. A sprint is not a task, so
     # this is the project's alone: no task override or rule applies.
     sprint_completion: str = "human"
+    # The workflow a sprint runs through (ADR-0053 decision 1): a sprint's
+    # workflow, with a tasks step and a close. A sprint may name another;
+    # each pins its own when it is activated.
+    sprint_workflow: str = "sprint_default"
     # Per-run cost ceiling that can lower a role's; 0 means the role's applies.
     runner_max_cost_usd: float = 0.0
     runner_permission_mode: str = "auto"
@@ -352,6 +356,7 @@ class ProjectSettings:
             triage=_validate_policy_default(raw, "triage"),
             notification=_validate_policy_default(raw, "notification"),
             sprint_completion=_validate_sprint_completion(raw.get("sprint_completion")),
+            sprint_workflow=_validate_sprint_workflow(raw.get("sprint_workflow")),
             policy_rules=_validate_policy_rules(raw.get("policy_rules")),
             runner_max_cost_usd=_validate_non_negative_float(
                 raw.get("runner_max_cost_usd"), default=0.0
@@ -620,6 +625,20 @@ def _validate_sprint_completion(value: Any) -> str:
             f"sprint_completion must be one of {', '.join(SPRINT_COMPLETION_VALUES)}, got {value!r}"
         )
     return str(value)
+
+
+#: The workflow a project's sprints run through unless it names another.
+DEFAULT_SPRINT_WORKFLOW = "sprint_default"
+
+
+def _validate_sprint_workflow(value: Any) -> str:
+    """A workflow's id; whether it is a sprint's is checked against the project's definitions."""
+
+    if value is None or value == "":
+        return DEFAULT_SPRINT_WORKFLOW
+    if not isinstance(value, str) or not value.strip():
+        raise SettingsError(f"sprint_workflow must be a workflow's id, got {value!r}")
+    return value.strip()
 
 
 def _validate_policy_default(raw: dict[str, Any], decision: str) -> str:

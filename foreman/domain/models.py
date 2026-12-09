@@ -248,6 +248,10 @@ class Sprint:
     completed_at: str | None = None
     #: ``backlog`` for the project's one backlog (ADR-0021).
     kind: SprintKind = "sprint"
+    #: The workflow the sprint names (ADR-0053 decision 1), or nothing: the
+    #: project's ``sprint_workflow``. Read when the sprint is activated and
+    #: its instance pins the definition; changed only before then.
+    named_workflow: str | None = None
 
     @property
     def is_backlog(self) -> bool:
@@ -378,6 +382,16 @@ class Task:
 
         number = self.step_visit_numbers.get(step) if step else None
         return int(number) if number else None
+
+    @property
+    def owner_kind(self) -> str:
+        """The kind of owner a task's workflow instance has (``domain/transitions.py``)."""
+
+        return "task"
+
+    @property
+    def owner_id(self) -> str:
+        return self.id
 
     def start_visit(self, step: str) -> int:
         """Number a new visit of ``step``: one more than any before it."""

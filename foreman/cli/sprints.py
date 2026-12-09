@@ -39,7 +39,9 @@ def handle_sprint_add(args: argparse.Namespace) -> int:
             return 1
 
         try:
-            sprint = cli_mutations(store).create_sprint(project, title=args.title, goal=args.goal)
+            sprint = cli_mutations(store).create_sprint(
+                project, title=args.title, goal=args.goal, workflow=args.workflow
+            )
         except MutationError as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -87,6 +89,18 @@ def handle_sprint_activate(args: argparse.Namespace) -> int:
     return 0
 
 
+def format_sprint_workflow(shown: dict | None) -> str:
+    """``workflow=sprint_default (the project's) | step=tasks``: the workflow a sprint runs through and its step."""
+
+    if not shown or not shown.get("workflow_id"):
+        return "workflow=none"
+    how = shown.get("how_chosen")
+    line = f"workflow={shown['workflow_id']}" + (f" ({how})" if how else "")
+    if not shown.get("pinned"):
+        return f"{line} | step=none: pinned when it is activated"
+    return f"{line} | step={shown.get('step') or 'none: ended'}"
+
+
 def handle_sprint_list(args: argparse.Namespace) -> int:
     """Handle ``foreman sprint list``."""
 
@@ -112,6 +126,7 @@ def handle_sprint_list(args: argparse.Namespace) -> int:
             f"goal={sprint['goal'] or 'n/a'} | {format_task_counts(sprint['task_counts'])} | "
             f"{format_run_totals(sprint['run_totals'])}"
         )
+        lines.append(format_sprint_workflow(sprint.get("workflow")))
 
     print_lines(*lines)
     return 0
@@ -173,6 +188,11 @@ def register_sprint(subparsers: argparse._SubParsersAction) -> None:
     sprint_add.add_argument("project_id", help="Project identifier.")
     sprint_add.add_argument("--title", required=True, help="Sprint title.")
     sprint_add.add_argument("--goal", required=True, help="Sprint goal.")
+    sprint_add.add_argument(
+        "--workflow",
+        help="The workflow the sprint runs through, if not the project's sprint_workflow "
+        "(a sprint's workflow: a tasks step and a close). Pinned when the sprint is activated.",
+    )
     add_db_option(
         sprint_add,
         help_text=f"The database containing the project. {DB_OPTION_NOTE}",

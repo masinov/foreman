@@ -47,7 +47,7 @@ from ..results import (
 from ..retention import Retention
 from ..selection import TaskSelector
 from ..signals import SignalHandler
-from ..sprints import SprintFlow
+from ...mutations.sprint_workflow import SprintSteps
 from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
 from ..workflow_runner import WorkflowRunner
@@ -154,7 +154,10 @@ class OrchestratorBase:
         self.runner_sleep = runner_sleep
         self.utc_now = utc_now or (lambda: datetime.now(timezone.utc))
         self.retention = Retention(store, self.records, self.utc_now)
-        self.sprints = SprintFlow(store, self.records, self.utc_now)
+        #: A sprint's moves through its workflow, and its steps (ADR-0053 decision 1).
+        self.sprints = SprintSteps(
+            store, self.records, self.utc_now, definitions=lambda: (self.roles, self.workflows)
+        )
         self.holder_id = holder_id or str(uuid4())
         if native_step_heartbeat_seconds is not None and native_step_heartbeat_seconds < 0:
             native_step_heartbeat_seconds = 0.0

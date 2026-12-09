@@ -58,7 +58,7 @@ from ...store import ForemanStore
 from ..errors import LeaseLostError, QuotaPauseError, TaskExecutionError
 from ..limits import resolve_project_settings
 from ..results import ProjectRunResult
-from ..selection import queue_holders
+from ..selection import PlaceChoice, queue_holders
 from .base import OrchestratorBase
 
 _LOGGER = get_logger("places")
@@ -381,7 +381,8 @@ class PlacesPass(OrchestratorBase):
                     ):
                         last_fill = now
                         resource_waits.clear()
-                        choice = self.selector.select_for_places(
+                        # Tasks start only while the sprint is at a tasks step.
+                        choice = PlaceChoice() if not self.sprints.runs_tasks(project) else self.selector.select_for_places(
                             project,
                             places=places,
                             running_ids=list(running),

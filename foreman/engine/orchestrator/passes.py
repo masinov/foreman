@@ -168,6 +168,9 @@ class ProjectPass(PlacesPass):
             self.recovery.recover_orphaned_tasks(project.id)
             self.task_worktrees.remove_stale_sandboxes(project)
 
+        # The active sprint has its instance, and is back at its tasks when
+        # work was added at its decision to finish (ADR-0053 decision 1).
+        self.sprints.adopt(project)
         places = self.places_for(project)
         executed_task_ids: list[str] = []
         blocked_task_ids: list[str] = []
@@ -253,10 +256,15 @@ class ProjectPass(PlacesPass):
                 detail = f"{waiting.task_key or waiting.id} waits for a decision."
                 break
             resource_waits.clear()
-            task = self.selector.select_next_task(
-                project,
-                waits_for_backend=self._waits_for_backend(spent_backends),
-                waits_for_resources=self._waits_for_resources(project, resource_waits),
+            # Tasks run only while the sprint is at a tasks step.
+            task = (
+                self.selector.select_next_task(
+                    project,
+                    waits_for_backend=self._waits_for_backend(spent_backends),
+                    waits_for_resources=self._waits_for_resources(project, resource_waits),
+                )
+                if self.sprints.runs_tasks(project)
+                else None
             )
             if task is not None:
                 try:
@@ -307,11 +315,13 @@ class ProjectPass(PlacesPass):
         )
 
     def _sprint_end_reason(self, project: Project) -> tuple[str, str] | None:
-        """Why a pass that can start nothing more ends, from the sprint's state.
+        """Why a pass that can start nothing more ends, from the sprint's place in its workflow.
 
-        Finishes a sprint whose tasks are all done or cancelled when the
-        project lets Foreman (``SprintFlow.resolve``), and returns None when
-        that started the next sprint: the pass goes on with it.
+        Moves the sprint on where no person is needed (``SprintSteps.advance``):
+        its tasks step ends once every task is done or cancelled, the
+        decision to finish is the setting's under ``sprint_completion=auto``,
+        and the close runs. Returns None when that started the next sprint:
+        the pass goes on with it.
         """
 
         sprint = self.store.get_active_sprint(project.id)
@@ -319,9 +329,10 @@ class ProjectPass(PlacesPass):
             # A blocked sprint, or workspace, holds what comes after it
             # too: it is not finished and the next one does not start.
             return "held", ""
-        if sprint is not None and self.sprints.fully_resolved(sprint):
-            result = self.sprints.resolve(project, sprint)
-            return None if result is None else (result, "")
+        if sprint is not None:
+            result = self.sprints.advance(project, sprint)
+            if result != "tasks":
+                return None if result is None else (result, "")
         remaining = self.store.list_tasks(sprint_id=sprint.id) if sprint is not None else []
         if any(t.status == "blocked" for t in remaining):
             return "blocked", ""

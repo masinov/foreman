@@ -41,8 +41,8 @@ class SprintStore(StoreBase):
                 """
                 INSERT INTO sprints (
                     id, project_id, title, goal, status, order_index, created_at,
-                    started_at, completed_at, kind
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    started_at, completed_at, kind, named_workflow_id
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(id) DO UPDATE SET
                     project_id = excluded.project_id,
                     title = excluded.title,
@@ -52,7 +52,8 @@ class SprintStore(StoreBase):
                     created_at = excluded.created_at,
                     started_at = excluded.started_at,
                     completed_at = excluded.completed_at,
-                    kind = excluded.kind
+                    kind = excluded.kind,
+                    named_workflow_id = excluded.named_workflow_id
                 """,
                 (
                     sprint.id,
@@ -65,6 +66,7 @@ class SprintStore(StoreBase):
                     sprint.started_at,
                     sprint.completed_at,
                     sprint.kind,
+                    sprint.named_workflow,
                 ),
             )
         return sprint

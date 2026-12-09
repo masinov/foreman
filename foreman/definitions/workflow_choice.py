@@ -26,14 +26,42 @@ from .needs import workflow_need_errors
 from .workflows import WorkflowDefinition
 
 
+def owner_error(workflow: WorkflowDefinition, owner_kind: str) -> str | None:
+    """Why ``workflow`` is not one an owner of ``owner_kind`` runs through, or None (ADR-0053 decision 1).
+
+    A workflow with a tasks step or a close is a sprint's; any other is a task's.
+    """
+
+    if workflow.owner_kind == owner_kind:
+        return None
+    if owner_kind == "task":
+        return (
+            f"workflow {workflow.id!r} is a sprint's (it runs tasks or closes a sprint): "
+            "a task does not run through it."
+        )
+    return (
+        f"workflow {workflow.id!r} is a task's: a sprint runs through a workflow with a "
+        "tasks step and a close."
+    )
+
+
 def workflow_use_errors(
     store: ForemanStore,
     project: Project,
     workflow: WorkflowDefinition,
     settings: ProjectSettings,
+    *,
+    owner_kind: str = "task",
 ) -> list[str]:
-    """Why ``project`` cannot run ``workflow``: names its routes or steps use that the project does not have."""
+    """Why ``project`` cannot run ``workflow``: names its routes or steps use that the project does not have.
 
+    And for whom: a task's workflow for a task, a sprint's for a sprint
+    (``owner_kind``).
+    """
+
+    wrong_owner = owner_error(workflow, owner_kind)
+    if wrong_owner is not None:
+        return [wrong_owner[0].upper() + wrong_owner[1:]]
     errors = workflow.route_project_errors(labels=settings.labels, path_groups=settings.path_groups)
     errors += workflow_need_errors(store, project, workflow, settings)
     return errors
@@ -51,6 +79,9 @@ def workflows_in_use(
     users: dict[str, list[str]] = {}
     if project.workflow_id:
         users.setdefault(project.workflow_id, []).append("the project")
+    users.setdefault(settings.sprint_workflow, []).append("the project's sprints")
+    for workflow_id, sprints in store.workflows_named_by_waiting_sprints(project.id).items():
+        users.setdefault(workflow_id, []).extend(f"sprint {name}" for name in sprints)
     for position, rule in enumerate(settings.workflow_rules, start=1):
         users.setdefault(rule.workflow, []).append(f"workflow rule {position}")
     for workflow_id, tasks in store.workflows_named_by_waiting_tasks(project.id).items():
@@ -103,8 +134,32 @@ def named_workflow_error(
     return None
 
 
+def sprint_workflow_error(
+    store: ForemanStore,
+    project: Project,
+    workflow_id: str,
+    workflows: Mapping[str, WorkflowDefinition],
+    settings: ProjectSettings,
+) -> str | None:
+    """Why a sprint of ``project`` may not run through ``workflow_id`` (the project's ``sprint_workflow``, or one a sprint names), or None."""
+
+    workflow = workflows.get(workflow_id)
+    if workflow is None:
+        known = ", ".join(sorted(w for w, d in workflows.items() if d.is_sprint_workflow)) or "none"
+        return (
+            f"There is no workflow {workflow_id!r} for project {project.id}. "
+            f"Its sprints' workflows are: {known}."
+        )
+    errors = workflow_use_errors(store, project, workflow, settings, owner_kind="sprint")
+    if errors:
+        return f"Workflow {workflow_id!r} cannot be a sprint's of project {project.id}: {' '.join(errors)}"
+    return None
+
+
 __all__ = [
     "named_workflow_error",
+    "owner_error",
+    "sprint_workflow_error",
     "rule_errors",
     "workflow_use_errors",
     "workflows_in_use",

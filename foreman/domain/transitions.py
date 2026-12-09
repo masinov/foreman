@@ -7,12 +7,14 @@ the visit's number and when. For a route a condition chose: the facts that
 held, with their values as they were, and the step the default route would
 have gone to.
 
-``move_task`` is the one function that changes the step a task is at. It
-sets the step on the task in memory and queues the transition on it; the
-store writes the step and the queued rows in one transaction
-(``TaskStore``), and writes the step only with them. Nothing else assigns
-``Task.workflow_current_step``: ``tests/test_transitions.py`` reads the
-source for any other writer.
+``move_task`` is the one function that changes the step a task, or a
+sprint's instance, is at (ADR-0053 decision 1: one kind of workflow, at the
+task and above it). It sets the step on its owner in memory and queues the
+transition on it; the store writes the step and the queued rows in one
+transaction (``TaskStore`` for a task, ``WorkflowInstanceStore`` for a
+sprint's place), and writes the step only with them. Nothing else assigns
+``workflow_current_step``: ``tests/test_transitions.py`` reads the source
+for any other writer.
 
 A step is a step's id, or ``None``: the task is at no step (before its first
 step, after its end, or blocked to start its workflow over).
@@ -32,6 +34,7 @@ from .models import utc_now_text
 
 if TYPE_CHECKING:  # pragma: no cover
     from .models import Task
+    from .workflow_instances import SprintPlace
 
 #: The step's own outcome chose the move: a declared route, the end of the
 #: workflow, a block for an end no route handles, a step run again. A
@@ -53,6 +56,8 @@ MADE_BY: tuple[str, ...] = (STEP, POLICY, OVERRIDE)
 
 #: The kind of owner a task's instance has.
 TASK_OWNER = "task"
+#: The kind of owner a sprint's instance has.
+SPRINT_OWNER = "sprint"
 
 #: A move's subject when the task has no commit: no branch, no merge on
 #: record (``history/subjects.py`` ``move_subject``). Written as it is, so a
@@ -139,7 +144,7 @@ class RouteRecord:
 
 
 def move_task(
-    task: "Task",
+    task: "Task | SprintPlace",
     to_step: str | None,
     *,
     made_by: str,
@@ -153,7 +158,7 @@ def move_task(
     led_to: Mapping[str, Any] | None = None,
     passed_over: tuple[Mapping[str, Any], ...] | None = None,
 ) -> Transition | None:
-    """Move ``task`` to ``to_step`` and queue the move's transition on it.
+    """Move ``task`` (a task, or a sprint's place) to ``to_step`` and queue the move's transition on it.
 
     The store writes the step with the queued rows, in one transaction. The
     engine putting a task back at the step it is at is no move, and nothing
@@ -183,8 +188,8 @@ def move_task(
     transition = Transition(
         id=f"tr-{uuid4().hex}",
         project_id=task.project_id,
-        owner_kind=TASK_OWNER,
-        owner_id=task.id,
+        owner_kind=task.owner_kind,
+        owner_id=task.owner_id,
         from_step=from_step,
         to_step=to_step,
         outcome=outcome,

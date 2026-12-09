@@ -13,7 +13,7 @@ import unittest
 from foreman.cli import main
 from foreman.domain.models import Event, Project, Sprint, Task
 from foreman.domain.settings import ProjectSettings, SettingsError
-from foreman.engine.sprints import SprintFlow
+from foreman.mutations.sprint_workflow import SprintSteps
 from foreman.history.records import RunRecords
 from foreman.mutations import Mutations
 from foreman.mutations.changelog import MARKER, Change, fold_section, parse_change, read_changes, render_section
@@ -98,8 +98,8 @@ class ChangelogTests(unittest.TestCase):
         project = self.project(generate_changelog=True, sprint_completion="auto")
         sprint = self.sprint()
         records = RunRecords(self.store, NotificationDispatcher(self.store))
-        flow = SprintFlow(self.store, records, lambda: datetime(2026, 11, 23, 12, tzinfo=timezone.utc))
-        self.assertEqual(flow.resolve(project, sprint), "idle")
+        flow = SprintSteps(self.store, records, lambda: datetime(2026, 11, 23, 12, tzinfo=timezone.utc))
+        self.assertEqual(flow.advance(project, sprint), "idle")
         (event,) = self.events("engine.checkpoint")
         self.assertIsNone(event.payload["note_path"])
         self.assertEqual(git(self.repo, "rev-parse", f"{event.payload['tag']}^{{commit}}"), git(self.repo, "rev-parse", "main"))

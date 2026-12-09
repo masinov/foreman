@@ -20,7 +20,8 @@ end").
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from .workflow_rules import (
     CHOSEN_BY,
@@ -41,6 +42,7 @@ __all__ = [
     "CHOSEN_BY_RULE",
     "CHOSEN_BY_TASK",
     "OWNER_KINDS",
+    "SprintPlace",
     "WorkflowInstance",
 ]
 
@@ -98,3 +100,55 @@ class WorkflowInstance:
             "started_at": self.started_at,
             "ended_at": self.ended_at,
         }
+
+
+@dataclass(slots=True)
+class SprintPlace:
+    """Where a sprint's instance is in its workflow: its step and its visits (ADR-0053 decision 1).
+
+    Kept on the instance's record (``workflow_instances.current_step`` and
+    ``step_visit_numbers``), not on the sprint: the place the ADR's "one
+    mechanism in the end" moves a task's to. It is moved only by
+    ``domain/transitions.py`` ``move_task``, the function that moves a task,
+    which queues the move on ``pending_moves``; the store writes the step,
+    the visits, the moves and the facts queued on ``pending_facts`` in one
+    transaction, and only if the step is still the one read
+    (``read_step``): two writers (an engine's pass and a person's answer)
+    never both move the sprint from the same step.
+    """
+
+    instance: WorkflowInstance
+    sprint_id: str
+    project_id: str
+    workflow_current_step: str | None = None
+    #: The number of each step's latest visit: one more each time the
+    #: sprint enters the step, never given back.
+    step_visit_numbers: dict[str, int] = field(default_factory=dict)
+    #: The step as it was read from the store; the write is refused if another moved it since.
+    read_step: str | None = None
+    pending_moves: list[Any] = field(default_factory=list)
+    pending_facts: list[Any] = field(default_factory=list)
+
+    @property
+    def owner_kind(self) -> str:
+        return "sprint"
+
+    @property
+    def owner_id(self) -> str:
+        return self.sprint_id
+
+    @property
+    def instance_id(self) -> str:
+        return self.instance.id
+
+    def visit_number(self, step: str | None) -> int | None:
+        """The number of ``step``'s latest visit, or None before its first."""
+
+        number = self.step_visit_numbers.get(step) if step else None
+        return int(number) if number else None
+
+    def enter(self, step: str | None) -> None:
+        """Count a visit of ``step``, which the sprint has just been moved to."""
+
+        if step:
+            self.step_visit_numbers[step] = int(self.step_visit_numbers.get(step, 0)) + 1

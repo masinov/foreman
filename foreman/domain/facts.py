@@ -48,6 +48,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from .blocks import Block
     from .models import Task
     from .transitions import Transition
+    from .workflow_instances import SprintPlace
 
 #: The engine ran it and read the result: a test command's exit code, a merge.
 ENGINE_RAN = "engine_ran"
@@ -399,6 +400,27 @@ REGISTRY: dict[str, FactEntry] = {
             "a hand merge (`person_said`); its subject is the merge commit",
         ),
         FactEntry(
+            "sprint.tag",
+            "The close of a sprint tagged the default branch (spec 6.4, ADR-0036): the "
+            "tag and the commit it points at, and the remote it was pushed to, if any.",
+            Shape(fields={"tag": _TEXT, "sha": _TEXT}, optional={"remote": _OPT_TEXT}),
+            (ENGINE_RAN,),
+            "when a sprint's close step makes its checkpoint; its subject is the tagged commit",
+        ),
+        FactEntry(
+            "sprint.commit",
+            "The close of a sprint committed onto the default branch: its checkpoint "
+            "note, the changelog folded from the change files, and the generated copies "
+            "(ADR-0040), as one commit; the paths it wrote.",
+            Shape(
+                fields={"sha": _TEXT, "paths": _LIST},
+                optional={"note_path": _OPT_TEXT, "changelog_path": _OPT_TEXT},
+            ),
+            (ENGINE_RAN,),
+            "when a sprint's close step commits its note, changelog or copies; its subject "
+            "is the commit",
+        ),
+        FactEntry(
             "block.started",
             "The task was blocked: the block's kind (`domain/blocks.py`), its scope, "
             "the step Unblock resumes at, and the reason a person reads.",
@@ -536,7 +558,7 @@ def _plain(value: Any) -> Any:
 
 
 def record_fact(
-    task: "Task",
+    task: "Task | SprintPlace",
     name: str,
     value: Any,
     *,
@@ -548,7 +570,7 @@ def record_fact(
     subject: "Subject | str | None" = None,
     at: str | None = None,
 ) -> Fact:
-    """Queue a fact of ``task`` on it, for the store to write with the task.
+    """Queue a fact of ``task`` (a task, or a sprint's place) on it, for the store to write with it.
 
     The store writes the queued facts in the transaction that writes the
     task, the step's move with them where there is one. ``visit`` defaults
@@ -560,7 +582,8 @@ def record_fact(
         visit = task.visit_number(step)
     fact = make_fact(
         project_id=task.project_id,
-        owner_id=task.id,
+        owner_id=task.owner_id,
+        owner_kind=task.owner_kind,
         name=name,
         value=value,
         level=level,
