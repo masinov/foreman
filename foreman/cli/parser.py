@@ -63,6 +63,7 @@ MANAGER_SESSION_COMMANDS: frozenset[str] = frozenset(
         "workflow list",
         "workflow show",
         "task show",
+        "task timeline",
         "task list",
         "sprint list",
         "backlog list",

@@ -437,21 +437,35 @@ def test_the_database_refuses_to_delete_or_change_a_transition(store: ForemanSto
 # --- Read back ---------------------------------------------------------------------------------
 
 
-def test_task_show_json_and_the_api_list_the_moves_in_order(database: str) -> None:
+def test_the_timeline_lists_the_moves_in_order(database: str) -> None:
     with ForemanStore(database) as store:
         store.initialize()
         _, olga, task = _under_way(store)
         people = Mutations(store, via="cli", actor="olga")
         people.block_task(task, "Stop.")
         people.unblock_task(store.get_task(task.id))
-        expected = [m.as_dict() for m in store.transitions(task.id)]
-    assert [m["outcome"] for m in expected] == ["start", "block", "unblock"]
+        expected = [m.id for m in store.transitions(task.id)]
+    assert len(expected) == 3
 
     out = StringIO()
     with redirect_stdout(out):
-        assert main(["task", "show", task.id, "--json", "--db", database]) == 0
-    assert json.loads(out.getvalue())["transitions"] == expected
+        assert main(["task", "timeline", task.id, "--json", "--db", database]) == 0
+    timeline = json.loads(out.getvalue())
 
-    response = _client(database, "olga").get(f"/api/v1/tasks/{task.id}")
+    def moves(entries):
+        found = []
+        for entry in entries:
+            if entry["kind"] == "move":
+                found.append(entry)
+            elif entry["kind"] == "visit":
+                found.extend(entry["moves"] + ([entry["move_out"]] if entry["move_out"] else []))
+        return found
+
+    listed = moves(timeline["entries"])
+    assert [m["id"] for m in listed] == expected
+    assert [m["outcome"] for m in listed] == ["start", "block", "unblock"]
+
+    response = _client(database, "olga").get(f"/api/v1/tasks/{task.id}/timeline")
     assert response.status_code == 200, response.text
-    assert response.json()["transitions"] == expected
+    assert response.json()["entries"] == timeline["entries"]
+    assert "transitions" not in _client(database, "olga").get(f"/api/v1/tasks/{task.id}").json()

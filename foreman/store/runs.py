@@ -481,6 +481,32 @@ class RunStore(StoreBase):
             )
         return int(cursor.rowcount)
 
+    def runs_kept(self, run_ids: Sequence[str]) -> dict[str, dict[str, bool]]:
+        """What is still kept of each run in ``run_ids``: its prompt and its events.
+
+        A run pruning removed is not in the result. Only whether each is kept
+        is read, not what it holds (a task's timeline marks the detail that is
+        gone; ``domain/timeline.py``).
+        """
+
+        ids = sorted({run_id for run_id in run_ids if run_id})
+        if not ids:
+            return {}
+        rows = self._connection.execute(
+            """
+            SELECT r.id,
+                   (r.prompt_text IS NOT NULL) AS prompt_kept,
+                   EXISTS (SELECT 1 FROM events AS e WHERE e.run_id = r.id) AS events_kept
+            FROM runs AS r
+            WHERE r.id = ANY(%s)
+            """,
+            (ids,),
+        ).fetchall()
+        return {
+            row["id"]: {"prompt": bool(row["prompt_kept"]), "events": bool(row["events_kept"])}
+            for row in rows
+        }
+
     def task_reviews_pruned(self, task_id: str) -> bool:
         """Whether retention has pruned completed ``review_verdict`` runs for ``task_id``."""
 

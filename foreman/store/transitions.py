@@ -186,6 +186,15 @@ class TransitionStore(StoreBase):
                     found.append(passed)
         return found
 
+    def revoked_overrides(self, owner_id: str, *, owner_kind: str = "task") -> set[str]:
+        """The ids of an owner's overrides whose pass-overs a person revoked."""
+
+        rows = self._connection.execute(
+            "SELECT transition_id FROM override_revocations WHERE owner_kind = %s AND owner_id = %s",
+            (owner_kind, owner_id),
+        ).fetchall()
+        return {row["transition_id"] for row in rows}
+
     def is_revoked(self, transition_id: str) -> bool:
         """Whether a person revoked what an override passed over."""
 

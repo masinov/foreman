@@ -219,7 +219,8 @@ older moves are not rebuilt.
 
 ## Reading it
 
-`foreman task show` lists the moves under **Moves**; `foreman task show
---json` and `GET /api/v1/tasks/<id>` give them in order as `transitions`.
-The dashboard does not show them yet: the views are drawn first
-(`docs/design/navigation-draft/`).
+`foreman task timeline <task> [--json]` and `GET /api/v1/tasks/<id>/timeline`
+show each move as the move out of the visit it left, with who made it, the
+conditions that held and a step passed over: `docs/guide/a-tasks-timeline.md`.
+`foreman task show` no longer lists them (FOR-276). The dashboard does not
+show them yet: the views are drawn first (`docs/design/navigation-draft/`).

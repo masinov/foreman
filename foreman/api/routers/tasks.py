@@ -27,6 +27,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def get_task(task_id: str) -> dict[str, Any]:
         return with_api(lambda api: api.tasks.get_task(task_id))
 
+    @router.get("/tasks/{task_id}/timeline")
+    def get_task_timeline(task_id: str) -> dict[str, Any]:
+        """A task's visits, moves and facts, as `foreman task timeline --json` prints them (ADR-0053)."""
+
+        return with_api(lambda api: api.reports.timeline(task_id))
+
     @router.delete("/tasks/{task_id}")
     def delete_task(task_id: str) -> dict[str, Any]:
         return with_api(lambda api: api.tasks.delete_task(task_id))

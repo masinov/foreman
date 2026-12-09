@@ -12,10 +12,10 @@ from typing import Any
 
 from ..history.blocks import blocked_kind, blocked_kind_counts
 from ..definitions.task_workflow import describe_task_workflow
-from ..domain.facts import by_step_and_visit
 from ..domain.given import STEP_SENT, given_by_run
 from ..domain.models import Event, Project, Run, Sprint, Task
 from ..domain.settings import places_in_force, settings_of
+from ..domain.timeline import RunKept, build_timeline
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_entry
 from ..engine.control import describe_engine
 from ..store import ForemanStore, redacted_address
@@ -329,6 +329,7 @@ class ReportService(Service):
             "database": redacted_address(str(self.store.db_path)),
             "task": {
                 "id": task.id,
+                "task_key": task.task_key,
                 "title": task.title,
                 "status": task.status,
                 "task_type": task.task_type,
@@ -379,12 +380,51 @@ class ReportService(Service):
                 for run in self.store.list_runs(task_id=task.id)
             ],
             "events": [event_payload(e) for e in self.store.list_events(task_id=task.id)],
-            # Every move through its workflow, in order, with who made it
-            # (ADR-0053 decision 2). Kept when its runs and events are pruned.
-            "transitions": [move.as_dict() for move in self.store.transitions(task.id)],
-            # Every fact its steps established, by step and visit, each with who
-            # established it and what it is about (ADR-0053 decision 3): the ledger.
-            "facts": by_step_and_visit(facts),
+        }
+
+    def timeline(self, task_id: str) -> dict[str, Any]:
+        """A task's visits, moves and facts, the engine's beside the agent's (`foreman task timeline`).
+
+        Read from the ledger (``transitions``, ``facts``, the revoked
+        overrides) and the task's workflow instance only, so a task whose runs
+        and events were pruned has its whole timeline; what is still kept of
+        each run is read to mark the detail that is gone (``domain/timeline.py``).
+        """
+
+        task = self.store.get_task(task_id)
+        if task is None:
+            raise NotFoundError(f"Unknown task: {task_id}")
+        transitions = self.store.transitions(task.id)
+        facts = self.store.facts(task.id)
+        instance = self.store.workflow_instance("task", task.id)
+        run_ids = [move.run_id for move in transitions if move.run_id] + [
+            fact.run_id for fact in facts if fact.run_id
+        ]
+        kept = {
+            run_id: RunKept(run=True, prompt=held["prompt"], events=held["events"])
+            for run_id, held in self.store.runs_kept(run_ids).items()
+        }
+        step = task.workflow_current_step
+        number = task.visit_number(step)
+        is_open = task.status not in ("done", "cancelled") and step is not None and number is not None
+        return {
+            "database": redacted_address(str(self.store.db_path)),
+            **build_timeline(
+                task={
+                    "id": task.id,
+                    "project_id": task.project_id,
+                    "task_key": task.task_key,
+                    "title": task.title,
+                    "status": task.status,
+                    "workflow_current_step": step,
+                    "open_visit": [step, number] if is_open else None,
+                },
+                instance=instance.as_dict() if instance is not None else None,
+                transitions=transitions,
+                facts=facts,
+                revoked=self.store.revoked_overrides(task.id),
+                kept=kept,
+            ),
         }
 
     def transcript(self, run_id: str) -> dict[str, Any]:

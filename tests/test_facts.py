@@ -438,7 +438,7 @@ def test_confirmed_commands_are_those_cited_and_seen_with_their_exits() -> None:
 # --- Read back ------------------------------------------------------------------------------------
 
 
-def test_task_show_json_and_the_api_list_the_facts_by_step_and_visit(database: str) -> None:
+def test_the_timeline_lists_the_facts_by_visit_and_task_show_points_to_it(database: str) -> None:
     with ForemanStore(database) as store:
         store.initialize()
         _, _, task = _under_way(store, at="test")
@@ -449,27 +449,33 @@ def test_task_show_json_and_the_api_list_the_facts_by_step_and_visit(database: s
         store.save_task(task)
         Mutations(store, via="cli", actor="olga").block_task(store.get_task(task.id), "Stop.")
         facts = store.facts(task.id)
-    expected = [
-        {"step": "test", "visit": 1, "facts": [facts[0].as_dict()]},
-        {"step": "test", "visit": None, "facts": [facts[1].as_dict()]},
-    ]
-    assert expected[0]["facts"][0]["level"] == ENGINE_RAN
-    assert expected[0]["facts"][0]["subject"] == {"commit": "abc123"}
-    assert expected[1]["facts"][0]["actor"] == "olga"
 
     out = StringIO()
     with redirect_stdout(out):
-        assert main(["task", "show", task.id, "--json", "--db", database]) == 0
-    assert json.loads(out.getvalue())["facts"] == expected
+        assert main(["task", "timeline", task.id, "--json", "--db", database]) == 0
+    timeline = json.loads(out.getvalue())
+    visit = next(entry for entry in timeline["entries"] if entry["kind"] == "visit")
+    assert (visit["step"], visit["visit"]) == ("test", 1)
+    assert [fact["id"] for fact in visit["engine"]] == [facts[0].id]
+    assert visit["engine"][0]["level"] == ENGINE_RAN
+    assert visit["engine"][0]["subject"] == {"commit": "abc123"}
+    block = next(entry for entry in timeline["entries"] if entry["kind"] == "block")
+    assert block["started"]["actor"] == "olga"
+
+    out = StringIO()
+    with redirect_stdout(out):
+        assert main(["task", "timeline", task.id, "--db", database]) == 0
+    assert "tests.result [engine_ran by _builtin:run_tests] about commit abc123" in out.getvalue()
 
     out = StringIO()
     with redirect_stdout(out):
         assert main(["task", "show", task.id, "--db", database]) == 0
-    assert "tests.result [engine_ran by _builtin:run_tests] about commit abc123" in out.getvalue()
+    assert f"Timeline: foreman task timeline {task.task_key or task.id}" in out.getvalue()
 
-    response = _client(database, "olga").get(f"/api/v1/tasks/{task.id}")
+    response = _client(database, "olga").get(f"/api/v1/tasks/{task.id}/timeline")
     assert response.status_code == 200, response.text
-    assert response.json()["facts"] == expected
+    assert response.json()["entries"] == timeline["entries"]
+    assert "facts" not in _client(database, "olga").get(f"/api/v1/tasks/{task.id}").json()
 
 
 def test_facts_are_written_only_with_the_records_they_record() -> None:
