@@ -304,6 +304,53 @@ class SprintCheckedTests(unittest.TestCase):
         self.assertEqual(self.step(), "tasks")
         self.assertEqual(self.moves(), [(None, "tasks", "start", "step")])
 
+    def test_a_check_left_running_by_an_engine_that_stopped_is_settled_and_run_again(self) -> None:
+        from foreman.domain.models import Run
+
+        self.project(test_command="test -f nothing")
+        self.sprint()
+        task = self.task("t1")
+        self.activate()
+        task.status = "done"
+        self.store.save_task(task)
+        place = self.store.sprint_place("s")
+        self.store.save_run(
+            Run(
+                id="run-left", task_id=None, project_id="p", role_id="_builtin:run_tests",
+                workflow_step="check", agent_backend="builtin", status="running",
+                instance_id=place.instance.id,
+            )
+        )
+
+        self.orchestrator(fixes=False).run_project("p")
+
+        left = self.store.get_run("run-left")
+        self.assertEqual((left.status, left.outcome), ("killed", "error"))
+        self.assertFalse([r for r in self.store.list_runs(project_id="p", status="running")])
+
+    def test_a_check_that_cannot_run_blocks_the_sprint_and_runs_again_when_unblocked(self) -> None:
+        self.project(test_command="")
+        self.sprint()
+        task = self.task("t1")
+        self.activate()
+        task.status = "done"
+        self.store.save_task(task)
+
+        result = self.orchestrator(fixes=False).run_project("p")
+
+        self.assertEqual(result.stop_reason, "held")
+        self.assertEqual(self.step(), "check")
+        block = self.store.get_sprint_block("s")
+        self.assertIn("no test command", block.reason)
+        self.assertEqual(block.set_by, "foreman")
+
+        project = self.store.get_project("p")
+        project.settings = {**project.settings, "test_command": "true"}
+        self.store.save_project(project)
+        self.mutations().unblock_sprint(self.store.get_sprint("s"))
+        self.orchestrator(fixes=False).run_project("p")
+        self.assertEqual(self.step(), "finish")
+
     # ── the caps, and a person at them ────────────────────────────────────
 
     def test_at_the_creating_cap_the_sprint_stops_for_a_person_and_finishing_is_an_override(self) -> None:
@@ -370,6 +417,45 @@ class SprintCheckedTests(unittest.TestCase):
         self.assertEqual(len(self.created()), 2)
         self.assertEqual(self.step(), "stuck")
 
+
+    def test_the_command_line_and_the_api_send_back_and_pass_over(self) -> None:
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+
+        from foreman.cli import main
+        from foreman.services.errors import InvalidRequestError
+
+        self.project()
+        self.sprint()
+        self.task("t1")
+        self.activate()
+        self.orchestrator(fixes=False).run_project("p")
+        db = str(self.root / "foreman.db")
+
+        # The API: refused without the name, and a send-back to the tasks.
+        with self.assertRaisesRegex(InvalidRequestError, "--pass-over check"):
+            Services(self.store).sprints.transition_sprint("s", target_status="completed")
+        sent = Services(self.store).sprints.send_back_sprint("s", note="looking")
+        self.assertEqual(sent["workflow"]["step"], "tasks")
+        self.orchestrator(fixes=False).run_project("p")
+        self.assertEqual(self.step(), "stuck")
+
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(main(["sprint", "complete", "s", "--db", db]), 1)
+        self.assertIn("--pass-over check", err.getvalue())
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(main(["sprint", "send-back", "s", "--note", "again", "--db", db]), 0)
+        self.assertIn("Sent the sprint back", out.getvalue())
+        self.assertEqual(self.step(), "tasks")
+        self.orchestrator(fixes=False).run_project("p")
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(
+                main(["sprint", "complete", "s", "--pass-over", "check", "--note", "known", "--db", db]), 0
+            )
+        self.assertEqual(self.store.get_sprint("s").status, "completed")
+        finish = [m for m in self.store.transitions("s", owner_kind="sprint") if m.to_step == "close"][-1]
+        self.assertEqual((finish.made_by, finish.reason, finish.passed_over[0]["check"]), ("override", "known", "check"))
 
     def test_at_the_tests_cap_the_sprint_stops_at_the_gate(self) -> None:
         text = (default_workflows_dir() / "sprint_checked.toml").read_text(encoding="utf-8")

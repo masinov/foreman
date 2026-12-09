@@ -68,6 +68,15 @@ class SprintCheckRunner:
     def run(self, project: Project, sprint: Sprint, place: SprintPlace, step: WorkflowStep) -> CheckEnd:
         """Run ``step`` on the default branch's head; record its run, its events and its fact."""
 
+        # A run an engine left running when it stopped (killed, or shut down
+        # mid-check) is settled: the sprint is still at its step, which runs again.
+        for stale in self.store.list_runs(instance_id=place.instance.id, status="running"):
+            self.records.complete_run(
+                stale,
+                status="killed",
+                outcome="error",
+                detail="The engine stopped while this step ran; the sprint runs it again.",
+            )
         now = utc_now_text()
         run = Run(
             id=f"run-{sprint.id[:24]}-{step.id[:24]}-{time.time_ns()}",

@@ -662,10 +662,11 @@ class SprintSteps:
 
         task_ids = sorted(t.id for t in self.store.list_tasks(sprint_id=sprint.id))
         previous = self.store.list_sprint_events(sprint.id, event_types=["engine.sprint_ready"])
-        if previous and (
-            previous[-1].payload.get("task_ids") == task_ids
-            and previous[-1].payload.get("step") == step
-            and previous[-1].payload.get("visit") == visit
+        said = previous[-1].payload if previous else None
+        if said is not None and said.get("task_ids") == task_ids and (
+            # One written before it named its gate is of the same wait: not said again.
+            "step" not in said
+            or (said.get("step") == step and said.get("visit") == visit)
         ):
             return
         payload: dict[str, Any] = {"sprint_id": sprint.id, "sprint_title": sprint.title, "task_ids": task_ids}
