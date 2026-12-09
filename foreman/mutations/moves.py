@@ -21,8 +21,10 @@ outcome had led and each check passed over (``domain/merge_checks.py``).
 - "No step is running" is checked twice: when the task is read, and in the
   transaction that writes the move, with the task's lease, as the engine's
   fenced writes check it (``LeaseStore.hold_task_for_change``). A task an
-  engine took in between, or whose status changed, is refused, and nothing
-  is written.
+  engine took in between, or whose status, step, step start or last move
+  changed, is refused, and nothing is written. What the checks of a cut-off
+  step find (a stored step start) is read before the hold and written after
+  it, in the same transaction.
 - A merge waiver (``waive_merge``) is such an override: it passes over one
   check and leaves the task where it is.
 
@@ -53,6 +55,7 @@ from ..domain.transitions import OVERRIDE, POLICY, STEP, Transition, move_task
 from ..definitions.workflows import WorkflowDefinition
 from ..history.blocks import block_of
 from ..repo.git import head_sha
+from ..store.leases import TaskAsRead
 from . import authority
 from .base import MutationBase, MutationError
 
@@ -158,6 +161,14 @@ class MoveMutations(MutationBase):
             raise MutationError("Say why the task is moved: a reason is required.")
         self._require_signed_in_person()
         current = self.store.get_task(task.id) or task
+        # What the move is made from, compared where it is written (``hold``).
+        read = TaskAsRead(
+            status=current.status,
+            step=current.workflow_current_step,
+            step_start_step=current.step_start_step,
+            step_start_head=current.step_start_head,
+            last_move=self.store.last_task_move(current.id),
+        )
         self._require_responsible_or_owner(current, to="move a task that is not yours")
         names = self._check_names(pass_over)
         self._refuse_unmovable(current)
@@ -188,18 +199,18 @@ class MoveMutations(MutationBase):
             for merge in workflow.merges_left_out(current.workflow_current_step, step.id):
                 passed.append(PassOver(check=MERGE_STEP, step=merge.id).as_dict())
         led_to = self._led_to(current)
-        read_status = current.status
 
         def hold() -> None:
             # "No step is running" is checked where the move is written: the
             # task's lease, taken in the write's own transaction as an engine
-            # takes it, and the status as it was read (``hold_task_for_change``).
+            # takes it, and the task as it was read: its status, its step, its
+            # step start and its last move (``hold_task_for_change``).
             try:
                 self.store.hold_task_for_change(
                     project_id=current.project_id,
                     task_id=current.id,
                     holder_id=self._person_who_moves(),
-                    status=read_status,
+                    read=read,
                 )
             except FencedWriteError as exc:
                 raise MutationError(
@@ -225,10 +236,17 @@ class MoveMutations(MutationBase):
             # checks of a step cut off, its event, no merge.
             closed = self.complete_task(current, clean_reason, mover=mover, hold=hold)
             return TaskMove(task=closed, transition=self._last_move(closed), closed=True)
-        account = self._account_step_start_full(current)
-        unchecked = self._accept_unchecked(current, account)
-        if account is not None and not unchecked:
-            self._refuse_unchecked_start(current, account, current.step_start_step, "moved")
+        # What a cut-off step did is checked here, in memory, and written
+        # with the move, after the hold: a move the hold refuses has written
+        # nothing, and a block made since is not written over.
+        settlement = self._settle_step_start(current)
+        if settlement.refusal is not None:
+            with self._one_transaction():
+                hold()
+                refused = self._write_settlement(current, settlement, "moved")
+            assert refused is not None
+            raise refused
+        unchecked = dict(settlement.unchecked)
         from_status, from_step = current.status, current.workflow_current_step
         current.status = "todo"
         current.blocked_reason = None
@@ -242,6 +260,7 @@ class MoveMutations(MutationBase):
         mover(current, step.id)
         with self._one_transaction():
             hold()
+            self._write_settlement(current, settlement, "moved")
             self.store.save_task(current)
             self.store.clear_task_hold(current.id)
             self._audit(

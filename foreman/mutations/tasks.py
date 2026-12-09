@@ -82,6 +82,23 @@ class TaskRemoval:
     changed: bool = True
 
 
+@dataclass(frozen=True)
+class StartSettlement:
+    """What the checks of a cut-off step's range found, read and not yet written (``_settle_step_start``).
+
+    ``account`` is what the checks returned, written as
+    :meth:`TaskMutations._record_step_start` writes it; ``unchecked`` is what a
+    person's event records when a range that could not be checked is accepted
+    (``accepted_unchecked``); ``refusal`` is what the checks found when it
+    blocks the task instead of the change asked for.
+    """
+
+    step: str | None = None
+    account: StartAccount | None = None
+    unchecked: Mapping[str, object] = dataclasses.field(default_factory=dict)
+    refusal: StartAccount | None = None
+
+
 class TaskMutations(MutationBase):
     """Changes to one task, checked and audited."""
 
@@ -229,10 +246,53 @@ class TaskMutations(MutationBase):
                 task, change.event_type, step=step, extra={**change.payload, "reason": change.line}
             )
 
+    def _settle_step_start(self, task: Task) -> StartSettlement:
+        """Run the checks of a cut-off step's range and decide, writing nothing.
+
+        ``task`` is changed in memory only (its start dropped, its frozen
+        files): a change made under a hold (``moves.py``) writes it, with
+        :meth:`_write_settlement`, in the transaction that writes the change,
+        after the hold, so that nothing of it is written when the hold
+        refuses. A range that could not be checked is accepted on the
+        person's word; anything else the checks find refuses the change.
+        """
+
+        step = task.step_start_step
+        account = self._check_step_start(task)
+        found = account if account is not None and account.reason is not None else None
+        if found is not None and found.unchecked:
+            task.clear_step_start()
+            return StartSettlement(
+                step=step,
+                account=account,
+                unchecked={"accepted_unchecked": {"step": step, "detail": found.reason}},
+            )
+        return StartSettlement(step=step, account=account, refusal=found)
+
+    def _write_settlement(self, task: Task, settlement: StartSettlement, verb: str) -> MutationError | None:
+        """Write what :meth:`_settle_step_start` decided; inside the change's own transaction.
+
+        Returns the refusal to raise once the transaction has committed (the
+        task is then blocked with what the checks found), or ``None`` when the
+        change goes on.
+        """
+
+        self._record_step_start(task, settlement.step, settlement.account)
+        if settlement.refusal is None:
+            return None
+        return self._block_for_start(task, settlement.refusal, settlement.step, verb)
+
     def _refuse_unchecked_start(
         self, task: Task, account: StartAccount, step: str | None, verb: str
     ) -> None:
-        """Block the task with what the check of its cut-off step found, and refuse ``verb``.
+        """Block the task with what the check of its cut-off step found, and refuse ``verb``."""
+
+        raise self._block_for_start(task, account, step, verb)
+
+    def _block_for_start(
+        self, task: Task, account: StartAccount, step: str | None, verb: str
+    ) -> MutationError:
+        """Block the task with what the check of its cut-off step found; the refusal of ``verb`` to raise.
 
         A task blocked already keeps its block's kind, with what the checks
         found added to it.
@@ -249,7 +309,7 @@ class TaskMutations(MutationBase):
         task.workflow_carried_output = None
         self.store.save_task(task)
         self.store.clear_task_hold(task.id)
-        raise MutationError(f"Task {task.id} was blocked, not {verb}: {reason}")
+        return MutationError(f"Task {task.id} was blocked, not {verb}: {reason}")
 
     def settle_requested_block(self, task: Task) -> None:
         """Check a cut-off step's range before a Block that waited for it is applied.
@@ -741,11 +801,17 @@ class TaskMutations(MutationBase):
             self._refuse_second_merge(task)
             project = self._hand_merge_project(task)
             hand_merge = (project, self._check_hand_merge(task, project, merged))
-        start_step = task.step_start_step
-        account = self._account_step_start_full(task)
-        unchecked = self._accept_unchecked(task, account)
-        if account is not None and not unchecked:
-            self._refuse_unchecked_start(task, account, start_step, "marked done")
+        # What a cut-off step did is checked here and written with the close,
+        # after the hold: a close the hold refuses has written nothing.
+        settlement = self._settle_step_start(task)
+        if settlement.refusal is not None:
+            with self._one_transaction():
+                if hold is not None:
+                    hold()
+                refused = self._write_settlement(task, settlement, "marked done")
+            assert refused is not None
+            raise refused
+        unchecked = dict(settlement.unchecked)
         from_status = task.status
         from_step = task.workflow_current_step
         task.status = "done"
@@ -765,6 +831,7 @@ class TaskMutations(MutationBase):
         with self._one_transaction():
             if hold is not None:
                 hold()
+            self._write_settlement(task, settlement, "marked done")
             if hand_merge is not None:
                 merge_event = self._write_hand_merge(task, hand_merge[0], hand_merge[1], reason)
             self.store.save_task(task)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
@@ -40,6 +41,26 @@ _INSERT_LEASE_SQL = f"""
     ON CONFLICT (project_id, resource_type, resource_id)
         WHERE status = 'active' AND resource_type <> 'resource' DO NOTHING
 """
+
+
+@dataclass(frozen=True)
+class TaskAsRead:
+    """What a person's change of a task is made from, compared where it is written (``hold_task_for_change``)."""
+
+    status: str
+    step: str | None
+    step_start_step: str | None
+    step_start_head: str | None
+    #: The id of the task's latest transition when it was read, or ``None``.
+    last_move: str | None
+
+
+def _last_move(connection: Any, task_id: str) -> str | None:
+    row = connection.execute(
+        "SELECT id FROM transitions WHERE owner_kind = 'task' AND owner_id = %s ORDER BY seq DESC LIMIT 1",
+        (task_id,),
+    ).fetchone()
+    return str(row["id"]) if row is not None else None
 
 
 class LeaseStore(StoreBase):
@@ -257,9 +278,12 @@ class LeaseStore(StoreBase):
             )
         return cursor.rowcount == 1
 
-    def hold_task_for_change(
-        self, *, project_id: str, task_id: str, holder_id: str, status: str
-    ) -> None:
+    def last_task_move(self, task_id: str) -> str | None:
+        """The id of the task's latest transition, or ``None`` when it has none: what a change reads it from."""
+
+        return _last_move(self._connection, task_id)
+
+    def hold_task_for_change(self, *, project_id: str, task_id: str, holder_id: str, read: TaskAsRead) -> None:
         """Hold the task's lease for a person's change, in the transaction that writes it.
 
         The engine's fenced writes check the task's lease in the write's own
@@ -269,8 +293,10 @@ class LeaseStore(StoreBase):
         gives it back at once, both uncommitted until the change commits.
         Refused, with ``FencedWriteError``, when another holder has the lease
         (an engine took the task since it was read), when a run of the task
-        is running, or when the task's status is no longer ``status``, the
-        one the change read. An engine that asks for the lease while the
+        is running, or when the task is no longer as the change read it
+        (``read``: its status, its step, its stored step start and its last
+        transition; the tasks table keeps no version of its rows, and every
+        move of a task writes a transition, ADR-0053). An engine that asks for the lease while the
         change is being written waits for it to commit, and then takes it.
 
         Only inside an ``atomic`` block: the change's write must be in the
@@ -291,10 +317,22 @@ class LeaseStore(StoreBase):
         )
         if taken.rowcount != 1:
             raise FencedWriteError(f"Task {task_id!r} is held by an engine: a step of it is running.")
-        row = connection.execute("SELECT status FROM tasks WHERE id = %s", (task_id,)).fetchone()
-        if row is None or row["status"] != status:
-            now = row["status"] if row is not None else "gone"
-            raise FencedWriteError(f"Task {task_id!r} is {now} now, not {status} as it was read.")
+        row = connection.execute(
+            "SELECT status, workflow_current_step, step_start_step, step_start_head FROM tasks WHERE id = %s",
+            (task_id,),
+        ).fetchone()
+        if row is None:
+            raise FencedWriteError(f"Task {task_id!r} is gone now, not {read.status} as it was read.")
+        if row["status"] != read.status:
+            raise FencedWriteError(f"Task {task_id!r} is {row['status']} now, not {read.status} as it was read.")
+        if row["workflow_current_step"] != read.step:
+            raise FencedWriteError(
+                f"Task {task_id!r} is at step {row['workflow_current_step']!r} now, not {read.step!r} as it was read."
+            )
+        if (row["step_start_step"], row["step_start_head"]) != (read.step_start_step, read.step_start_head):
+            raise FencedWriteError(f"Task {task_id!r} has another step start now than it was read with.")
+        if _last_move(connection, task_id) != read.last_move:
+            raise FencedWriteError(f"Task {task_id!r} was moved since it was read.")
         running = connection.execute(
             "SELECT id FROM runs WHERE task_id = %s AND status = 'running' LIMIT 1", (task_id,)
         ).fetchone()
