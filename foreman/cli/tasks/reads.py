@@ -97,6 +97,12 @@ def describe_finish(finished: dict | None) -> str | None:
             f"Finished: ended without a merge at {at}: its workflow has no merge step, nothing was "
             f"merged, and its branch is kept{f' at {sha}' if sha else ''}"
         )
+    if how == "merge_passed_over":
+        why = finished.get("reason")
+        return (
+            f"Finished: not merged, at {at}: {finished.get('by') or 'a person'} moved it past its "
+            f"merge{f' ({why})' if why else ''}, and its branch is kept{f' at {sha}' if sha else ''}"
+        )
     if how == "closed_by_hand":
         return f"Finished: closed by hand by {finished.get('by') or 'a person'} at {at}, without a merge"
     return None

@@ -6,6 +6,7 @@ from typing import Any
 from uuid import uuid4
 
 from . import fragments
+from ..domain.errors import FencedWriteError
 from ..domain.models import (
     EngineLockView,
     Lease,
@@ -18,6 +19,27 @@ from .base import (
 from .rows import (
     _row_to_lease,
 )
+
+
+#: Takes a lease: a fencing number one above the resource's highest, and only
+#: if no active lease holds the resource. The partial unique index settles two
+#: writers that arrive together: the later one finds the row taken and inserts
+#: nothing. Parameters: id, project, type, resource, holder, token, seconds,
+#: then project, type and resource again.
+_INSERT_LEASE_SQL = f"""
+    INSERT INTO leases (
+        id, project_id, resource_type, resource_id, holder_id,
+        lease_token, fencing_token, status,
+        acquired_at, heartbeat_at, expires_at, released_at
+    )
+    SELECT %s, %s, %s, %s, %s, %s, COALESCE(MAX(fencing_token), 0) + 1, 'active',
+           clock_timestamp(), clock_timestamp(),
+           {fragments.clock_offset("CAST(%s AS DOUBLE PRECISION)")}, NULL
+    FROM leases
+    WHERE project_id = %s AND resource_type = %s AND resource_id = %s
+    ON CONFLICT (project_id, resource_type, resource_id)
+        WHERE status = 'active' AND resource_type <> 'resource' DO NOTHING
+"""
 
 
 class LeaseStore(StoreBase):
@@ -139,20 +161,7 @@ class LeaseStore(StoreBase):
             # settles two writers that arrive together: the later one finds
             # the row taken and inserts nothing.
             cursor = self._connection.execute(
-                f"""
-                INSERT INTO leases (
-                    id, project_id, resource_type, resource_id, holder_id,
-                    lease_token, fencing_token, status,
-                    acquired_at, heartbeat_at, expires_at, released_at
-                )
-                SELECT %s, %s, %s, %s, %s, %s, COALESCE(MAX(fencing_token), 0) + 1, 'active',
-                       clock_timestamp(), clock_timestamp(),
-                       {fragments.clock_offset("CAST(%s AS DOUBLE PRECISION)")}, NULL
-                FROM leases
-                WHERE project_id = %s AND resource_type = %s AND resource_id = %s
-                ON CONFLICT (project_id, resource_type, resource_id)
-                    WHERE status = 'active' AND resource_type <> 'resource' DO NOTHING
-                """,
+                _INSERT_LEASE_SQL,
                 (
                     lease_id, project_id, resource_type, resource_id, holder_id,
                     lease_token, float(duration_seconds),
@@ -247,6 +256,54 @@ class LeaseStore(StoreBase):
                 (project_id, resource_type, resource_id, holder_id, lease_token),
             )
         return cursor.rowcount == 1
+
+    def hold_task_for_change(
+        self, *, project_id: str, task_id: str, holder_id: str, status: str
+    ) -> None:
+        """Hold the task's lease for a person's change, in the transaction that writes it.
+
+        The engine's fenced writes check the task's lease in the write's own
+        transaction (``check_task_fence``); a person's change that must find
+        no step running does the same with the same lease: it takes the
+        task's lease here, as an engine takes it (``_INSERT_LEASE_SQL``), and
+        gives it back at once, both uncommitted until the change commits.
+        Refused, with ``FencedWriteError``, when another holder has the lease
+        (an engine took the task since it was read), when a run of the task
+        is running, or when the task's status is no longer ``status``, the
+        one the change read. An engine that asks for the lease while the
+        change is being written waits for it to commit, and then takes it.
+
+        Only inside an ``atomic`` block: the change's write must be in the
+        same transaction, or nothing is held.
+        """
+
+        connection = self._connection
+        if not connection._atomic:
+            raise RuntimeError("hold_task_for_change runs inside the change's own transaction (atomic).")
+        self._expire_lapsed(project_id, "task", task_id)
+        lease_id = f"lease-{uuid4().hex[:12]}"
+        taken = connection.execute(
+            _INSERT_LEASE_SQL,
+            (
+                lease_id, project_id, "task", task_id, holder_id, uuid4().hex, 60.0,
+                project_id, "task", task_id,
+            ),
+        )
+        if taken.rowcount != 1:
+            raise FencedWriteError(f"Task {task_id!r} is held by an engine: a step of it is running.")
+        row = connection.execute("SELECT status FROM tasks WHERE id = %s", (task_id,)).fetchone()
+        if row is None or row["status"] != status:
+            now = row["status"] if row is not None else "gone"
+            raise FencedWriteError(f"Task {task_id!r} is {now} now, not {status} as it was read.")
+        running = connection.execute(
+            "SELECT id FROM runs WHERE task_id = %s AND status = 'running' LIMIT 1", (task_id,)
+        ).fetchone()
+        if running is not None:
+            raise FencedWriteError(f"Task {task_id!r} has a step running ({running['id']}).")
+        connection.execute(
+            "UPDATE leases SET status = 'released', released_at = clock_timestamp() WHERE id = %s",
+            (lease_id,),
+        )
 
     @retried_on_lock
     def expire_leases(

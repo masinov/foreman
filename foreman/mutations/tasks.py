@@ -685,6 +685,7 @@ class TaskMutations(MutationBase):
         *,
         merged: str | None = None,
         mover: Callable[[Task, str | None], None] | None = None,
+        hold: Callable[[], None] | None = None,
     ) -> Task:
         """Mark a task done on a person's word, without running its workflow.
 
@@ -708,7 +709,9 @@ class TaskMutations(MutationBase):
 
         ``mover`` writes the person's move instead of the close's own (a move
         to the step that ends the workflow, ``moves.py``, which records what
-        it passed over).
+        it passed over). ``hold`` runs first in the transaction that writes
+        the close, and refuses it by raising (``moves.py``: the task's lease
+        and status, checked where the move is written).
         """
 
         if merged is not None and task.status == "done":
@@ -760,6 +763,8 @@ class TaskMutations(MutationBase):
         task.completed_at = self._now().isoformat()
         merge_event = None
         with self._one_transaction():
+            if hold is not None:
+                hold()
             if hand_merge is not None:
                 merge_event = self._write_hand_merge(task, hand_merge[0], hand_merge[1], reason)
             self.store.save_task(task)

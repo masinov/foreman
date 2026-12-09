@@ -10,10 +10,19 @@ outcome had led and each check passed over (``domain/merge_checks.py``).
   refuses now must be passed over by its name, in the same command, or the
   move is refused. What the person passed over is recorded with the commit
   it was given at, and the merge step reads it there.
-- A move to the step that ends the workflow (``_builtin:mark_done``) closes
-  the task by hand, as ``foreman task done`` does. In a workflow that has a
-  merge, and for a task whose merge is not recorded, it is recorded as
-  passing over the merge.
+- A move that leaves out the merge (read from the workflow's graph,
+  ``WorkflowDefinition.merges_left_out``: the merge lies between where the
+  task is and where it is put, and none is on record) records the merge as
+  passed over, whatever the target step is called. The task is not merged:
+  a move to the step that ends the workflow (``_builtin:mark_done``) closes
+  it by hand, as ``foreman task done`` does, and a task moved to a step after
+  the merge runs on and ends saying it was not merged
+  (``engine/builtins/done.py``).
+- "No step is running" is checked twice: when the task is read, and in the
+  transaction that writes the move, with the task's lease, as the engine's
+  fenced writes check it (``LeaseStore.hold_task_for_change``). A task an
+  engine took in between, or whose status changed, is refused, and nothing
+  is written.
 - A merge waiver (``waive_merge``) is such an override: it passes over one
   check and leaves the task where it is.
 
@@ -29,7 +38,7 @@ from typing import Any
 
 from ..definitions.task_workflow import task_workflow
 from ..domain.actors import person_actor
-from ..domain.errors import ForemanError
+from ..domain.errors import FencedWriteError, ForemanError
 from ..domain.hand_merge import MERGE_ROLE
 from ..domain.merge_checks import (
     MERGE_CHECKS,
@@ -172,10 +181,31 @@ class MoveMutations(MutationBase):
         if step.role == MERGE_ROLE:
             passed, subject = self._meet_merge_checks(project, current, names, merge_refusals)
         closing = step.role == MARK_DONE_ROLE
-        if closing and workflow.has_merge_step and not self._recorded_merge_sha(current):
-            merge_steps = workflow.steps_of_role(MERGE_ROLE)
-            passed.append(PassOver(check=MERGE_STEP, step=merge_steps[0].id).as_dict())
+        # Whether the move leaves out the merge is read from the graph,
+        # whatever the target is called: a merge between where the task is
+        # and where it is put, and not behind it (none on record).
+        if self._recorded_merge_sha(current) is None:
+            for merge in workflow.merges_left_out(current.workflow_current_step, step.id):
+                passed.append(PassOver(check=MERGE_STEP, step=merge.id).as_dict())
         led_to = self._led_to(current)
+        read_status = current.status
+
+        def hold() -> None:
+            # "No step is running" is checked where the move is written: the
+            # task's lease, taken in the write's own transaction as an engine
+            # takes it, and the status as it was read (``hold_task_for_change``).
+            try:
+                self.store.hold_task_for_change(
+                    project_id=current.project_id,
+                    task_id=current.id,
+                    holder_id=self._person_who_moves(),
+                    status=read_status,
+                )
+            except FencedWriteError as exc:
+                raise MutationError(
+                    f"Task {current.task_key or current.id} was taken or changed since it was read "
+                    f"({exc}); nothing was moved. Stop its step first, then move it."
+                ) from exc
 
         def mover(moved: Task, target: str | None) -> None:
             move_task(
@@ -193,7 +223,7 @@ class MoveMutations(MutationBase):
         if closing:
             # Closed by hand, as ``foreman task done`` closes a task: its
             # checks of a step cut off, its event, no merge.
-            closed = self.complete_task(current, clean_reason, mover=mover)
+            closed = self.complete_task(current, clean_reason, mover=mover, hold=hold)
             return TaskMove(task=closed, transition=self._last_move(closed), closed=True)
         account = self._account_step_start_full(current)
         unchecked = self._accept_unchecked(current, account)
@@ -211,6 +241,7 @@ class MoveMutations(MutationBase):
         current.step_failures = {}
         mover(current, step.id)
         with self._one_transaction():
+            hold()
             self.store.save_task(current)
             self.store.clear_task_hold(current.id)
             self._audit(

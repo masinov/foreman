@@ -408,11 +408,15 @@ def _register_move(task_commands: argparse._SubParsersAction) -> None:
             "outcome had led, and each check of the merge you passed over. Only the task's "
             "responsible person or an owner of the project may move it. A move to the merge "
             "step still meets the merge's checks: each that refuses must be passed over by its "
-            "name with --pass-over, at the branch's current commit. A move to the step that "
-            "ends the workflow closes the task by hand, as `foreman task done` does; in a "
-            "workflow with a merge it is recorded as passing over the merge."
+            "name with --pass-over, at the branch's current commit; a check passed over lets "
+            "through what it names below, and nothing more. A move that leaves out the merge "
+            "(the merge lies between where the task is and the step you name, read from the "
+            "workflow's graph) is recorded as passing over the merge, and the task is not "
+            "merged: to the step that ends the workflow it is closed by hand, as `foreman task "
+            "done` does; to a step after the merge it runs on and ends saying it was not merged."
         ),
-        epilog="The merge's checks, by name:\n" + check_names_text(),
+        epilog="The merge's checks, by name, and what passing each over lets through:\n"
+        + check_names_text(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     task_move.add_argument("task_id", help="Task id or key (FOR-56).")

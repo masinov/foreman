@@ -679,6 +679,17 @@ describe("a task closed by hand", () => {
     expect(details).toHaveTextContent(/Status\s*Done · closed by hand/);
   });
 
+  it("says a task moved past its merge was not merged, with who and why", async () => {
+    const task = taskDetail({
+      status: "done",
+      finished: { how: "merge_passed_over", reason: "Shipped by the release team.", by: "alice", at: "2026-11-13T09:00:00Z", sha: COMMIT },
+    });
+    await renderTask(BASE, taskRoutes({ task }));
+    const details = await screen.findByRole("region", { name: "Details" });
+    expect(details).toHaveTextContent(/Not merged\s*Its merge passed over by alice on 13 Nov; not merged\. Shipped by the release team\./);
+    expect(details).toHaveTextContent(/Status\s*Done · merge passed over/);
+  });
+
   it("says nothing for a task the engine finished", async () => {
     const finished = { how: "merged", by: null, at: "2026-11-13T09:00:00Z", sha: COMMIT, reason: null };
     await renderTask(BASE, taskRoutes({ task: taskDetail({ status: "done", finished }) }));

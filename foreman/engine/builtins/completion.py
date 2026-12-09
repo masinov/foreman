@@ -139,6 +139,35 @@ def frozen_refusal_text(task: Task) -> str:
     )
 
 
+def proof_checks(evidence: CompletionEvidence) -> list[str]:
+    """The checks a proof that is not passed is refused by, in the guard's order (``PROOF_CHECKS``).
+
+    ``missing_acceptance_criteria`` when the task has no acceptance criteria;
+    ``tests_not_run`` when the test step has not run; ``proof`` for anything
+    else the proof lacks (tests that failed or ran on an older commit, a
+    review's approval of an older commit, criteria no approving review
+    covers yet), or when what it lacks cannot be told. Each is refused on
+    its own, so a pass-over of one never lets another through.
+    """
+
+    if evidence.proof_status == "passed":
+        return []
+    no_criteria = [r for r in evidence.failure_reasons if "no acceptance criteria" in r.lower()]
+    not_run = evidence.tests_status == "not_run"
+    rest = [
+        *(r for r in evidence.failure_reasons if "no acceptance criteria" not in r.lower()),
+        *(o for o in evidence.outstanding if "tests have not run" not in o.lower()),
+    ]
+    names = []
+    if no_criteria:
+        names.append("missing_acceptance_criteria")
+    if not_run:
+        names.append("tests_not_run")
+    if rest or not names:
+        names.append("proof")
+    return names
+
+
 def _ended(expires_at: str | None, now: datetime) -> bool:
     """Whether an end a pass-over had has passed (one that cannot be read has)."""
 
@@ -259,11 +288,12 @@ class CompletionGuard(BuiltinExecutorBase):
                 "docs_only_impl_task",
                 "Blocking merge because only docs or tests changed for an implementation task.",
             )
-        # Gate on proof status - require explicit "passed". When all it lacks
-        # is acceptance criteria, that is a check of its own.
+        # Gate on proof status - require explicit "passed". Each part of the
+        # proof that falls short is a check of its own, passed over by its
+        # own name (``PROOF_CHECKS``): passing over one lets the others refuse.
         if evidence.proof_status != "passed":
-            name = self._waiver_type_for_proof_failure(evidence.failure_reasons) or "proof"
-            check(name, proof_refusal_text(evidence))
+            for name in proof_checks(evidence):
+                check(name, proof_refusal_text(evidence))
         # Gate on code review approval - require explicit approve
         if evidence.review_outcome != "approve":
             check(
@@ -375,34 +405,6 @@ class CompletionGuard(BuiltinExecutorBase):
         ):
             return None
         return frozen_refusal_text(task)
-
-    def _waiver_type_for_proof_failure(self, failure_reasons: tuple[str, ...]) -> str | None:
-        """The check a proof that is not passed is refused by, when it is not ``proof``.
-
-        ``missing_acceptance_criteria`` only when every failure is that the
-        task has no acceptance criteria; never when a failure involves the
-        tests, a review or the security review.
-        """
-        non_waivable_markers = (
-            "tests failed",
-            "tests ran on",
-            "exit code",
-            "review",
-            "security",
-        )
-        reasons_lower = [r.lower() for r in failure_reasons]
-
-        for reason in reasons_lower:
-            if any(marker in reason for marker in non_waivable_markers):
-                return None
-
-        if not reasons_lower:
-            return None
-
-        if all("no acceptance criteria" in r for r in reasons_lower):
-            return "missing_acceptance_criteria"
-
-        return None
 
     def _waiver_applies(
         self,

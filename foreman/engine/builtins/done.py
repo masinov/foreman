@@ -8,6 +8,7 @@ from typing import Callable
 
 from ...domain.blocks import Block
 from ...domain.hand_merge import ENDED_WITHOUT_MERGE_EVENT
+from ...domain.merge_checks import PassOver, merge_passed_over
 from ...domain.models import CompletionEvidence, Project, Task, utc_now_text
 from ...domain.settings import settings_of
 from ...notifications.policy import resolve_notification_policy
@@ -44,7 +45,9 @@ class MarkDoneStep(BuiltinExecutorBase):
         has none ends without a merge (ADR-0053 decision 4): the merge's
         guard does not apply, its branch is kept as what it produced, and
         an ``engine.task_ended_without_merge`` event says so, so the task
-        is never read as merged.
+        is never read as merged. So does a task a person moved past its
+        merge (``domain/merge_checks.py`` ``merge_passed_over``): its guard
+        does not apply either, and the event names the move and the person.
         """
 
         task_dir = _task_worktree(project, task, working_dir)
@@ -67,6 +70,17 @@ class MarkDoneStep(BuiltinExecutorBase):
             merges = self._workflow_has_merge_step(project, task, store)
         if not merges:
             return self._done(project, task, ended=self._ended_without_merge_event(project, task))
+        # A person moved the task past its merge (``foreman task move``): it
+        # is not merged, and its end says so, with who passed the merge over.
+        passed = (
+            merge_passed_over(store.transitions(task.id), store.revoked_overrides(task.id))
+            if store is not None
+            else None
+        )
+        if passed is not None:
+            return self._done(
+                project, task, ended=self._ended_without_merge_event(project, task, passed_over=passed)
+            )
 
         if settings_of(project).completion_guard_enabled:
             # The guard evaluates completion evidence via git diff against the
@@ -158,12 +172,30 @@ class MarkDoneStep(BuiltinExecutorBase):
         )
 
     @staticmethod
-    def _ended_without_merge_event(project: Project, task: Task) -> BuiltinEventRecord:
-        """Record that the task ended through a workflow without a merge step: nothing was merged."""
+    def _ended_without_merge_event(
+        project: Project, task: Task, *, passed_over: PassOver | None = None
+    ) -> BuiltinEventRecord:
+        """Record that the task ended without a merge: nothing was merged.
+
+        Through a workflow without a merge step, or, with ``passed_over``,
+        past a merge a person passed over: the move that did it, its merge
+        step and the person are named.
+        """
 
         return BuiltinEventRecord(
             event_type=ENDED_WITHOUT_MERGE_EVENT,
             payload={
+                **(
+                    {
+                        "merge_passed_over": {
+                            "step": passed_over.step,
+                            "transition_id": passed_over.transition_id,
+                            "by": passed_over.actor,
+                        }
+                    }
+                    if passed_over is not None
+                    else {}
+                ),
                 "branch": task.branch_name,
                 # What the task produced: its branch's commit as it ended.
                 "head_sha": (

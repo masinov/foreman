@@ -2967,24 +2967,45 @@ outcome had led, and each check you passed over (`foreman task show`).
   checks are passed over only on a move to the merge step. Each check passed
   over is recorded with you and the branch's commit, and the merge step lets
   the merge past it at that commit (by the rule waivers have, below).
-- **To the step that ends the workflow** (`done` in the shipped workflows):
-  the task is closed by hand, as `foreman task done` closes one, and its
-  work is not merged by Foreman. In a workflow with a merge step, for a task
-  whose merge is not recorded, the move is recorded as passing over the
-  merge.
+- **Past the merge**: whether a move leaves out the merge is read from the
+  workflow's graph, whatever the steps are called. When the merge step lies
+  between where the task is and where you put it (the target comes after
+  the merge, and the task cannot reach it without passing through the
+  merge), and no merge of the task is on record, the move is recorded as
+  passing over the merge, and the task is not merged by Foreman. To the step
+  that ends the workflow (`done` in the shipped workflows) the task is closed
+  by hand, as `foreman task done` closes one. To a step after the merge (a
+  workflow that announces or deploys after it) the task runs on from there,
+  and its end says it was not merged: `foreman task show` reads "Finished:
+  not merged", naming you and your reason. Moving it back to the merge step
+  spends the pass-over: its merge then runs.
+- **Where it is checked**: that no step of the task is running is checked
+  when the task is read and again in the transaction that writes the move,
+  with the task's lease, as the engine's own writes check theirs: the move
+  takes the task's lease and gives it back as it is written. A task an
+  engine took in between, or whose status changed since it was read, is
+  refused and nothing is written.
 
 The merge's checks, by name (`foreman task move --help` lists them), in the
-order the guard reads them:
+order the guard reads them. A check passed over lets through what it names
+and nothing more: every other check is still read, and refuses on its own.
+The proof (the tests passed on the branch's head, and an approving code review
+of the head covers the criteria) is three checks, so that each part of it you
+pass over is named in the ledger: `missing_acceptance_criteria`,
+`tests_not_run` and `proof` for the rest of it. A task with no criteria whose
+tests never ran is refused by both of the first two, and passing over one
+leaves the other refusing.
 
-| Check | The merge is refused when |
+| Check | Passing it over lets through |
 |---|---|
-| `frozen_files_touched` | a file an earlier step froze was changed after the freeze (every kind of task, whatever the completion guard's setting) |
-| `no_code_delta` | the task branch has no file changes (feature, fix and refactor tasks) |
-| `docs_only_impl_task` | only documentation or tests changed, for a feature, fix or refactor task |
-| `missing_acceptance_criteria` | the task has no acceptance criteria, and that is all its proof lacks |
-| `proof` | the proof is not passed on the branch's head: the tests failed or did not run on it, or no code review approved it |
-| `code_review` | the code review's outcome is not an approval |
-| `security_review` | the workflow declares a security review, and its outcome is not an approval |
+| `frozen_files_touched` | files an earlier step froze, changed after the freeze (for every kind of task, whatever the completion guard's setting) |
+| `no_code_delta` | a feature, fix or refactor task whose branch has no file changes |
+| `docs_only_impl_task` | a feature, fix or refactor task whose change is only documentation or tests |
+| `missing_acceptance_criteria` | a feature, fix or refactor task with no acceptance criteria, and nothing else of its proof |
+| `tests_not_run` | a feature, fix or refactor task whose tests have not run at all; not tests that failed, nor tests that ran on an older commit |
+| `proof` | the rest of the proof: tests that failed or ran on an older commit than the branch's head, a code review's approval of an older commit, acceptance criteria no approving review covers yet; not missing criteria nor tests that never ran |
+| `code_review` | a code review whose outcome is not an approval, or no code review |
+| `security_review` | a security review the task's workflow declares whose outcome is not an approval, or none |
 
 A branch whose tests and review are only out of date is not refused: the
 merge step sends it to be tested and reviewed again. With the completion

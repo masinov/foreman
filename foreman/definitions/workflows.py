@@ -166,6 +166,52 @@ class WorkflowDefinition:
             if transition.from_step in merges and transition.trigger == "completion:conflict"
         )
 
+    def merges_left_out(self, from_step: str | None, to_step: str) -> tuple[WorkflowStep, ...]:
+        """The merge steps a move of a task from ``from_step`` to ``to_step`` leaves out.
+
+        Read from the graph, never from a step's id: a merge step is left
+        out when it lies between the two and is not behind the task, that
+        is when ``to_step`` comes after the merge (a merge's success leads
+        to it) and the task cannot reach ``to_step`` from ``from_step``
+        without passing through that merge. ``from_step`` ``None`` (no step:
+        before the first, or blocked to start over) is the entry step. A
+        move to the merge step itself leaves nothing out, and a task already
+        after the merge (``from_step`` reaches ``to_step`` around it) leaves
+        nothing out either. Whether the merge is on record already is the
+        caller's to read.
+        """
+
+        start = from_step if from_step and self.get_step(from_step) is not None else self.entry_step
+        left_out: list[WorkflowStep] = []
+        for merge in self.steps_of_role(MERGE_ROLE):
+            if to_step == merge.id:
+                continue
+            after = self._reachable(
+                [
+                    t.to_step
+                    for t in self.transitions
+                    if t.from_step == merge.id and t.trigger == "completion:success"
+                ],
+                avoiding=merge.id,
+            )
+            if to_step in after and to_step not in self._reachable([start], avoiding=merge.id):
+                left_out.append(merge)
+        return tuple(left_out)
+
+    def _reachable(self, sources: Collection[str], *, avoiding: str) -> set[str]:
+        """The steps reached from ``sources`` (themselves included) without entering ``avoiding``."""
+
+        reached = {source for source in sources if source != avoiding}
+        queue = list(reached)
+        while queue:
+            here = queue.pop()
+            for transition in self.transitions:
+                nxt = transition.to_step
+                if transition.from_step == here and nxt != avoiding and nxt not in reached:
+                    reached.add(nxt)
+                    queue.append(nxt)
+        return reached
+
     def get_step(self, step_id: str) -> WorkflowStep | None:
         """Return one step by identifier."""
 
