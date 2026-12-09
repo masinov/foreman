@@ -651,22 +651,6 @@ def _block_fact(
     )
 
 
-def by_step_and_visit(facts: Sequence[Fact]) -> list[dict[str, Any]]:
-    """A task's facts, grouped by step and visit in the order each was first reached.
-
-    Each group is ``{"step", "visit", "facts"}``; its facts are in the
-    ledger's order, each with who established it and its subject.
-    """
-
-    groups: dict[tuple[str | None, int | None], list[dict[str, Any]]] = {}
-    for fact in facts:
-        groups.setdefault((fact.step, fact.visit), []).append(fact.as_dict())
-    return [
-        {"step": step, "visit": visit, "facts": listed}
-        for (step, visit), listed in groups.items()
-    ]
-
-
 __all__ = [
     "AGENT_SAID",
     "ENGINE_ACTOR",
@@ -682,7 +666,6 @@ __all__ = [
     "Shape",
     "Subject",
     "block_facts",
-    "by_step_and_visit",
     "check_fact",
     "make_fact",
     "record_fact",

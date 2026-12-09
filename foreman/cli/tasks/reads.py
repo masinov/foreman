@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from typing import Any
 
 from ...domain.findings import STATE_WORDS
 from ...domain.rests_on import DocumentRef
@@ -103,69 +102,6 @@ def describe_finish(finished: dict | None) -> str | None:
     return None
 
 
-def describe_transitions(transitions: list[dict[str, Any]]) -> list[str]:
-    """The task's moves, one line each, oldest first (ADR-0053 decision 2)."""
-
-    if not transitions:
-        return []
-    lines = ["Moves:"]
-    for move in transitions:
-        by = move["made_by"] + (f" ({move['actor']})" if move.get("actor") else "")
-        line = (
-            f"  {move['at']} {move.get('from_step') or '(no step)'} -> "
-            f"{move.get('to_step') or '(no step)'} on {move['outcome']}, by {by}"
-        )
-        if move.get("made_by") == "override" and move.get("reason"):
-            line += f": {move['reason']}"
-        lines.append(line)
-    return lines
-
-
-def describe_facts(groups: list[dict[str, Any]]) -> list[str]:
-    """The task's facts by step and visit, one line each (ADR-0053 decision 3)."""
-
-    if not groups:
-        return []
-    lines = ["Facts:"]
-    for group in groups:
-        visit = f" (visit {group['visit']})" if group.get("visit") else ""
-        lines.append(f"  {group.get('step') or '(no step)'}{visit}:")
-        for fact in group["facts"]:
-            about = ", ".join(f"{kind} {str(value)[:12]}" for kind, value in fact["subject"].items())
-            lines.append(
-                f"    {fact['name']} [{fact['level']} by {fact['actor']}]"
-                + (f" about {about}" if about else "")
-                + f": {_fact_words(fact['value'], fact['name'])}"
-            )
-    return lines
-
-
-def _fact_words(value: Any, name: str | None = None) -> str:
-    """A fact's value on one line, cut to fit."""
-
-    if name == "step.given" and isinstance(value, dict):
-        # What a step was given: its parts by name, the files, the prompt's digest.
-        parts = ", ".join(str(part.get("name")) for part in value.get("parts") or [] if part.get("size"))
-        files = len(value.get("files") or [])
-        text = f"prompt {str(value.get('digest'))[:12]} ({value.get('size')} bytes)"
-        text += " resumes its session;" if value.get("resumes_session") else ";"
-        text += f" {files} file{'s' if files != 1 else ''}; parts: {parts}"
-        return text if len(text) <= 240 else text[:237] + "..."
-    if name == "step.sent" and isinstance(value, dict):
-        # What each attempt was sent, and what was added to it after the hand-over.
-        attempts = []
-        for attempt in value.get("attempts") or []:
-            added = ", ".join(f"{part.get('name')} by {part.get('by')}" for part in attempt.get("added") or [])
-            attempts.append(
-                f"{attempt.get('attempt')}: {attempt.get('sends')} {str(attempt.get('digest'))[:12]}"
-                + (f" + {added}" if added else "")
-            )
-        text = "attempts " + "; ".join(attempts)
-        return text if len(text) <= 240 else text[:237] + "..."
-    text = json.dumps(value, sort_keys=True, default=str)
-    return text if len(text) <= 160 else text[:157] + "..."
-
-
 def handle_task_show(args: argparse.Namespace) -> int:
     """Handle ``foreman task show``."""
 
@@ -234,8 +170,8 @@ def handle_task_show(args: argparse.Namespace) -> int:
         lines.append(finish_line)
     if task["workflow_current_step"]:
         lines.append(f"Current step: {task['workflow_current_step']}")
-    lines.extend(describe_transitions(history.get("transitions") or []))
-    lines.extend(describe_facts(history.get("facts") or []))
+    # Its moves and facts, by visit: `foreman task timeline` (ADR-0053).
+    lines.append(f"Timeline: foreman task timeline {task.get('task_key') or task['id']}")
     resource_wait = task.get("waits_for_resources")
     if resource_wait:
         lines.append(

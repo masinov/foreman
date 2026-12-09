@@ -29,6 +29,7 @@ from .lifecycle import (
     handle_task_unblock,
 )
 from .reads import handle_task_list, handle_task_show
+from .timeline import handle_task_timeline
 
 
 def register_task(subparsers: argparse._SubParsersAction) -> None:
@@ -47,6 +48,7 @@ def register_task(subparsers: argparse._SubParsersAction) -> None:
     _register_override(task_commands)
     _register_list(task_commands)
     _register_show(task_commands)
+    _register_timeline(task_commands)
     _register_block(task_commands)
     _register_unblock(task_commands)
     _register_scope(task_commands)
@@ -211,6 +213,25 @@ def _register_show(task_commands: argparse._SubParsersAction) -> None:
     )
     add_json_option(task_show)
     set_handler(task_show, handle_task_show, "task show")
+
+
+def _register_timeline(task_commands: argparse._SubParsersAction) -> None:
+    """`foreman task timeline`."""
+
+    timeline = task_commands.add_parser(
+        "timeline",
+        help=(
+            "Show a task's visits of its steps, in order: what each was given, what the engine "
+            "established beside what was said, and each move with who made it (ADR-0053)."
+        ),
+    )
+    timeline.add_argument("task_id", help="Task id or key (FOR-56).")
+    add_db_option(
+        timeline,
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
+    )
+    add_json_option(timeline)
+    set_handler(timeline, handle_task_timeline, "task timeline")
 
 
 def _register_block(task_commands: argparse._SubParsersAction) -> None:

@@ -11,7 +11,6 @@ from ..definitions.task_workflow import describe_task_workflow, task_workflow
 from ..history.blocks import blocked_kind
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
-from ..domain.facts import by_step_and_visit
 from ..domain.given import STEP_SENT, given_by_run
 from ..domain.guidance import guidance_notes
 from ..domain.gate_version import PLAN_APPROVAL, GateVersion
@@ -324,12 +323,6 @@ class TaskService(Service):
             # and whether the project's has changed since (ADR-0053 decision 1).
             "workflow": describe_task_workflow(self.store, task).as_dict(),
             "workflow_current_step": task.workflow_current_step,
-            # Every move through its workflow, in order, with who made it
-            # (ADR-0053 decision 2): the ledger, kept for good.
-            "transitions": [move.as_dict() for move in self.store.transitions(task.id)],
-            # Every fact its steps established, by step and visit, each with who
-            # established it and what it is about (ADR-0053 decision 3): the ledger.
-            "facts": by_step_and_visit(facts),
             "step_visit_counts": task.step_visit_counts or {},
             "depends_on_task_ids": task.depends_on_task_ids or [],
             "dependencies": self._dependencies(task),
