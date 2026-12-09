@@ -40,7 +40,6 @@ from foreman.domain.given import (
     placeholders,
 )
 from foreman.engine.orchestrator import ForemanOrchestrator
-from foreman.mutations import workers
 from foreman.runner.base import GIVEN_PART_EVENT, AgentEvent, InfrastructureError
 from foreman.store import ForemanStore
 
