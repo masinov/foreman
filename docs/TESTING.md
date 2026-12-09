@@ -357,7 +357,8 @@ The current suite covers:
   dependencies), `test_engine_signals.py`, `test_engine_selection.py`,
   `test_engine_model_selection.py`, `test_engine_evidence.py`,
   `test_engine_completion_guard.py`, `test_engine_prompts.py`,
-  `test_engine_sprints.py`
+  `test_engine_sprints.py`, `test_sprint_workflow.py` (a sprint's workflow: pinning,
+  adoption, its moves, the close's facts, soundness by owner)
 - `tests/test_git.py` for the git helpers against real repositories
 - `tests/test_store_concurrency.py` for several connections writing at once
   (lease races, event writes, task keys, cancel against engine writes)

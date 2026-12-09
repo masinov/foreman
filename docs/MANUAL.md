@@ -359,7 +359,7 @@ override uses is listed; a shipped model no role uses any more is not.
 ### Sprints
 
 ```bash
-foreman sprint add <project-id> --title TITLE --goal GOAL
+foreman sprint add <project-id> --title TITLE --goal GOAL [--workflow WORKFLOW]
 foreman sprint activate <sprint-id>
 foreman sprint list <project-id>
 foreman sprint complete <sprint-id>
@@ -368,6 +368,22 @@ foreman sprint complete <sprint-id>
 `sprint activate` also reopens a finished sprint (the dashboard's "Reopen
 sprint"), when no other sprint is active. A cancelled sprint cannot be
 reopened.
+
+A sprint runs through a workflow ([A sprint's workflow](#a-sprints-workflow)):
+the project's `sprint_workflow`, or the one `--workflow` names (the API's
+`workflow` on a new sprint, or a `PATCH` of `workflow` before the sprint is
+activated). `sprint activate` pins it. `sprint list` says, under each sprint,
+which workflow it runs through, how it was chosen and the step it is at:
+
+```
+workflow=sprint_default (the project's) | step=tasks
+workflow=sprint_default (the project's) | step=none: pinned when it is activated
+```
+
+(`--json`, and the sprint's API, give it as `workflow`: `workflow_id`,
+`pinned`, `chosen_by`, `digest`, `instance_id`, `step`, `visits`, `named`.)
+`sprint complete` is a person's answer at the sprint's decision to finish: it
+is refused while a task of the sprint is not done or cancelled, as before.
 
 ### Tasks
 
@@ -1340,12 +1356,61 @@ A workflow is a state machine over steps. Shipped workflows:
 | `development_planned` | `route` | route → (plan →) develop → test → review → merge_approval → merge → done; see [Planning a task first](#planning-a-task-first) |
 | `development_secure` | `develop` | develop → test → code_review → security_review → merge_approval → merge → done |
 | `development_tiered` | `develop` | develop → test → **triage** → (escalate) **frontier review** → merge_approval → merge → done |
+| `sprint_default` | `tasks` | a sprint's: tasks → finish (the decision, under `sprint_completion`) → close; see [A sprint's workflow](#a-sprints-workflow) |
 
 Tests run before any review so reviewers judge with real test results in the
 engine evidence, and a failing suite goes straight back to develop. Every
-shipped workflow ends in a `merge_approval` gate governed by policy (section
+shipped task workflow ends in a `merge_approval` gate governed by policy (section
 14). A workflow of a project's own need not merge at all: see
 [A workflow without a merge step](#a-workflow-without-a-merge-step).
+
+### A sprint's workflow
+
+A sprint runs through a workflow too (ADR-0053 decision 1, FOR-279): one
+kind of workflow, at the task and above it. Its steps are of three kinds:
+
+- `_builtin:run_tasks` runs the sprint's tasks to their end, each through
+  its own workflow, under `parallel_tasks`, their dependencies and their
+  resources. The engine runs a sprint's tasks only while the sprint is at
+  this step. It ends (outcome `done`) when every task of the sprint is done
+  or cancelled.
+- `_builtin:human_gate`, the decision to finish. With `policy =
+  "sprint_completion"`, the project's `sprint_completion=auto` answers it
+  (the move says `policy`, naming `sprint_completion=auto`); otherwise the
+  sprint waits for a person, who is told once (`engine.sprint_ready` and a
+  `sprint_resolved` attention turn), and `foreman sprint complete` is their
+  answer (`approve`, with a `gate.decision` fact). A task added to (or
+  reopened in) a sprint waiting there sends it back to its tasks step
+  (outcome `unfinished`): the decision is about finished work.
+- `_builtin:close_sprint`, what completing a sprint does: the sprint
+  completed and its block lifted, its checkpoint, tag, changelog and copies
+  (ADR-0036, ADR-0037, ADR-0040), recorded as `sprint.tag` and
+  `sprint.commit` facts (`engine_ran`). Where the setting decided, the
+  engine records `engine.sprint_completed` and starts the next planned
+  sprint, or raises a `sprint_resolved` turn when there is none; after a
+  person's decision the next sprint waits for a person to start it.
+
+The shipped `sprint_default` is the tasks, then the decision to finish, then
+the close; with it a sprint behaves as before. A project names its sprints'
+workflow with `sprint_workflow`, and a sprint may name another. The
+definition is pinned in the sprint's instance when the sprint is activated
+(`foreman sprint activate`, or the engine starting the next sprint), and a
+later edit of the workflow does not reach it. A sprint that was active
+before this gets its instance on the engine's next pass, at the step that
+matches its state: its tasks, or the decision when they are all finished.
+
+Every move of a sprint is a transition in the ledger of moves, written by
+the function that moves a task (`owner_kind` `sprint`): the start, the end
+of its tasks, the decision (`step` with the person, or `policy` with the
+setting), the close, and a person's cancel or reopen (`override`).
+
+**Sound for a sprint.** A workflow with a tasks step or a close is a
+sprint's: it needs no merge step, it has a close, every step is reached and
+can reach the close, and its gates take `sprint_completion` or no policy.
+An agent's step in it is refused for now (not built, ADR-0053), as is a
+task's own step (a merge, the tests, a command, marking a task done). A
+task's workflow may contain neither a tasks step nor a close, and a task, a
+workflow rule or the project's `workflow` cannot name a sprint's workflow.
 
 ### A task keeps the workflow it started with
 
@@ -3269,6 +3334,7 @@ not name, is refused.
 | `completion_guard_enabled` | `true` | enforce the merge proof gate |
 | `merge_approval` | `auto` | `auto` or `human`: whether the `merge_approval` gate needs a person (§14) |
 | `sprint_completion` | `human` | `auto` or `human`: whether the engine finishes a resolved sprint and starts the next (ADR-0025) |
+| `sprint_workflow` | `sprint_default` | the workflow a sprint runs through unless it names its own (`foreman sprint add --workflow`): a sprint's workflow, with a tasks step and a close (§8, [A sprint's workflow](#a-sprints-workflow)). Refused when it is not one of the project's sprint workflows. A sprint keeps the one it was activated with |
 | `plan_approval` | `human` | `auto` or `human`: whether a person confirms a plan the manager proposes (§14) |
 | `triage` | `human` | `auto` or `human`: whether filed work is runnable on arrival or waits in `triage` (§14) |
 | `notification` | `attention` | `none`, `attention`, or `all`: what the project wants to be told about (§14) |
