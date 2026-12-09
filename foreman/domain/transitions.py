@@ -2,7 +2,7 @@
 
 A **transition** is one move of a workflow instance from a step to a step:
 the two steps, the outcome that fired it, who made it, the actor, a reason,
-the subject (the commit the step ended on), the run whose outcome it was,
+the subject (the commit the move is about, or ``NO_COMMIT``), the run whose outcome it was,
 the visit's number and when. For a route a condition chose: the facts that
 held, with their values as they were, and the step the default route would
 have gone to.
@@ -53,6 +53,18 @@ MADE_BY: tuple[str, ...] = (STEP, POLICY, OVERRIDE)
 
 #: The kind of owner a task's instance has.
 TASK_OWNER = "task"
+
+#: A move's subject when the task has no commit: no branch, no merge on
+#: record (``history/subjects.py`` ``move_subject``). Written as it is, so a
+#: move about no commit is told from one written before moves named their
+#: subject, whose subject is empty (``NULL``). Not a sha: no hex digit spells it.
+NO_COMMIT = "no-commit"
+
+
+def commit_of(subject: str | None) -> str | None:
+    """The commit a move's subject names, or ``None`` (no commit, or none recorded)."""
+
+    return subject if subject and subject != NO_COMMIT else None
 
 
 class TransitionError(ValueError):

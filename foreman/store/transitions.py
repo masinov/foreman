@@ -12,7 +12,7 @@ import json
 from typing import Any
 
 from ..domain.merge_checks import PassOver
-from ..domain.transitions import Transition
+from ..domain.transitions import NO_COMMIT, Transition
 from .base import StoreBase
 from .rows import _json_dumps
 
@@ -124,8 +124,8 @@ class TransitionStore(StoreBase):
 
         row = connection.execute(
             "SELECT subject FROM transitions WHERE owner_kind = %s AND owner_id = %s "
-            "AND subject IS NOT NULL ORDER BY seq DESC LIMIT 1",
-            (owner_kind, owner_id),
+            "AND subject IS NOT NULL AND subject <> %s ORDER BY seq DESC LIMIT 1",
+            (owner_kind, owner_id, NO_COMMIT),
         ).fetchone()
         return row["subject"] if row is not None else None
 

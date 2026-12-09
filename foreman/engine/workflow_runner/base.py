@@ -19,6 +19,7 @@ from ...domain.outcomes import (
 )
 from ...domain.transitions import POLICY, STEP, move_task
 from ...history.routes import record_route_taken, resolve_route, route_record
+from ...history.subjects import move_subject
 from ...definitions.question import (
     ANSWER_ROLE,
     ASKED_EVENT,
@@ -1100,7 +1101,7 @@ class WorkflowRunnerBase:
         """
 
         self._settle_requested_block(project, task)
-        reason = self.store.apply_requested_block(task.id)
+        reason = self.store.apply_requested_block(task.id, subject=self._task_head(project, task))
         if reason is not None:
             self.leases.release(task, project)
             blocked = self.store.get_task(task.id) or task
@@ -1147,29 +1148,17 @@ class WorkflowRunnerBase:
                 after = None
         return cap_words(touched, after_step=after, needs_plan=needs_plan)
 
-    def _task_head(self, project: Project | None, task: Task) -> str | None:
-        """The commit the task is at: what an engine's move names as its subject (ADR-0053 decision 3).
+    def _task_head(self, project: Project | None, task: Task) -> str:
+        """The commit an engine's move names as its subject (ADR-0053 decision 3).
 
-        The task branch's head; before the branch exists, the default branch's
-        head it will start from; when neither can be read, the last commit a
-        run of the task recorded. A git error is no error here: a move is
-        never refused for its subject.
+        ``move_subject`` (``history/subjects.py``) decides it, the one rule
+        for the engine's moves and a person's: the branch head, else the
+        recorded merge, else the last commit a run recorded, else
+        ``NO_COMMIT``. A git error is no error here: a move is never refused
+        for its subject.
         """
 
-        if project is not None:
-            for ref in (task.branch_name, project.default_branch):
-                if not ref:
-                    continue
-                try:
-                    head = branch_head(project.repo_path, ref)
-                except (GitError, OSError):
-                    head = None
-                if head:
-                    return head
-        return next(
-            (run.commit_sha for run in reversed(self.store.list_runs(task_id=task.id)) if run.commit_sha),
-            None,
-        )
+        return move_subject(self.store, project, task)
 
     def _block_at_step(
         self,

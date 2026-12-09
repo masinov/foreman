@@ -9,6 +9,7 @@ from typing import Literal
 from ..domain.models import Project, Sprint, Task
 from ..domain.start_waits import StartWait
 from ..mutations import MutationError, Mutations
+from ..history.subjects import move_subject
 from ..store import ForemanStore
 from .errors import OrchestratorError
 from ..domain.holds import task_hold
@@ -766,7 +767,10 @@ class TaskSelector:
             if task.block_requested and task.id not in running:
                 # The cut step's range is checked before the Block is applied.
                 Mutations(self.store, via="engine").settle_requested_block(task)
-                self.store.apply_requested_block(task.id)
+                self.store.apply_requested_block(
+                    task.id,
+                    subject=move_subject(self.store, self.store.get_project(task.project_id), task),
+                )
 
     def pull_from_backlog(
         self,

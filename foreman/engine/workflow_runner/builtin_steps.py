@@ -11,6 +11,7 @@ from ...definitions.gate_steps import HUMAN_GATE_ROLE, steps_into
 from ...definitions.workflows import WorkflowDefinition, WorkflowStep, review_kinds
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.models import HumanGateDecision, Project, Run, Task, utc_now_text
+from ...domain.transitions import commit_of
 from ...domain.outcomes import (
     APPROVE,
     BLOCKED,
@@ -207,7 +208,7 @@ class BuiltinSteps(WorkflowRunnerBase):
             # every built-in step look instantaneous.
             duration_ms=int((time.monotonic() - builtin_started) * 1000),
             # What the step's move and facts are about (ADR-0053 decision 3).
-            commit_sha=self._builtin_subject(project, task, run, result.events),
+            commit_sha=commit_of(self._builtin_subject(project, task, run, result.events)),
         )
         # A merge's fact is written with its ``engine.merge`` event, so a merge
         # that landed is in the ledger even if the engine stops before the
@@ -285,7 +286,7 @@ class BuiltinSteps(WorkflowRunnerBase):
 
     def _builtin_subject(
         self, project: Project, task: Task, run: Run, events: tuple[BuiltinEventRecord, ...]
-    ) -> str | None:
+    ) -> str:
         """The commit a built-in step is about: the task branch's commit it tested or merged.
 
         Read from the step's own events where they name it (the head the

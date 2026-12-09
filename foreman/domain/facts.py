@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from .models import utc_now_text
+from .transitions import commit_of
 
 if TYPE_CHECKING:  # pragma: no cover
     from .blocks import Block
@@ -636,7 +637,7 @@ def _block_fact(
     subject: str | None = None,
 ) -> Fact:
     run_id = next((move.run_id for move in reversed(moves) if move.run_id), None)
-    subject = next((move.subject for move in reversed(moves) if move.subject), subject)
+    subject = next((commit_of(move.subject) for move in reversed(moves) if commit_of(move.subject)), subject)
     return make_fact(
         project_id=task.project_id,
         owner_id=task.id,
