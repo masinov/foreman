@@ -209,6 +209,10 @@ def _change_first(users: list[str]) -> str:
         asks.append("its workflow_rules")
     if any(user.startswith("task ") for user in users):
         asks.append("the workflow those tasks name (`foreman task edit --workflow` or `--no-workflow`)")
+    if "the project's sprints" in users:
+        asks.append("its sprint_workflow setting")
+    if any(user.startswith("sprint ") for user in users):
+        asks.append("the workflow those sprints name")
     return f"Change {' and '.join(asks)} first."
 
 

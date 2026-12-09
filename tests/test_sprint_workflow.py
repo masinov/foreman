@@ -12,7 +12,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from foreman.cli import main
-from foreman.definitions.layers import project_definitions, save_workflow
+from foreman.definitions.layers import DefinitionError, project_definitions, remove_definition, save_workflow
 from foreman.definitions.roles import default_roles_dir, load_roles
 from foreman.definitions.workflow_choice import named_workflow_error
 from foreman.definitions.workflows import (
@@ -219,6 +219,13 @@ class SprintWorkflowTests(unittest.TestCase):
         workflows = project_definitions(self.store, "p").workflows
         refused = named_workflow_error(self.store, project, "sprint_default", workflows, settings_of(project))
         self.assertIn("is a sprint's", refused or "")
+
+    def test_a_sprint_workflow_in_use_is_not_removed(self) -> None:
+        project = self.project()
+        save_workflow(self.store, "p", sprint_workflow_text("sprint_mine"), changed_by="olga")
+        self.mutations().change_project(project, settings={"sprint_workflow": "sprint_mine"}, host_level=True)
+        with self.assertRaisesRegex(DefinitionError, "the project's sprints.*its sprint_workflow setting"):
+            remove_definition(self.store, "p", "workflow", "sprint_mine", changed_by="olga")
 
     # ── adopted when it was active before ─────────────────────────────────
 
