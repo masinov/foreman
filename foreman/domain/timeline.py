@@ -1,46 +1,64 @@
-"""A task's timeline: its visits, moves and facts, the engine's beside the agent's (ADR-0053, FOR-276).
+"""A task's timeline: its visits, their runs, moves and facts, the engine's beside the agent's (ADR-0053, FOR-276).
 
 The ledger (``transitions``, ``facts``) and the task's workflow instance are
 read into one structure, :func:`build_timeline`, that ``foreman task
 timeline`` prints and ``GET /api/v1/tasks/<id>/timeline`` returns (and
-``--json`` prints, the same). Nothing else is read for it but whether a run's
-detail is still kept: pruning removes runs, their events and their prompts,
-never the ledger, so a pruned task still has every visit, and the detail no
-longer kept is marked.
+``--json`` prints, the same). Beside the ledger only the task's runs are
+read (:class:`RunOnRecord`): when each started and what of it is still kept.
+Pruning removes runs, their events and their prompts, never the ledger, so a
+pruned task still has every visit, and the detail no longer kept is marked.
 
 The timeline is a list of **entries** in the order they happened, each of
 one kind:
 
 - ``visit``: one visit of a step, keyed by the step and the visit's number
-  (``tasks.step_visit_numbers``). Its run(s), when it started (the move that
-  brought the task to the step, else its first record) and ended (its move
-  out), the commit it started from and the one it is about; what it was
-  given (``step.given``: the parts by name, each compared with the previous
-  visit of the same step that was given something); its facts in two
-  groups, what the engine established (``engine_ran``, ``engine_saw``) and
-  what was said (``agent_said``, ``person_said``), each with its actor, a
-  review's claims about its tests shown with what the review check saw of
-  them; the moves made while the task stayed at the step (a merge waiver);
-  and its move out, with who made it, the conditions that held and, for a
-  route a condition chose over the default, the default's step passed over
-  and why; and the checks a person passed over.
+  (``tasks.step_visit_numbers``). A visit has one or more **runs** (a
+  corrective retry is a second run of the same visit), and what was handed
+  over belongs to a run: each run is listed with every ``step.given`` of it,
+  every ``step.sent`` (what its attempts were sent after the hand-over) and
+  every ``step.added`` (what a worker says it added). The visit starts at
+  its own first record (its first run's ``workflow.step_started``, else that
+  run's start, else its first ledger record), not at the move that brought
+  the task to the step, so a visit after a question, a quota pause or a
+  block at the step starts after it. Its hand-over (its first run's
+  ``step.given``, read whole: the fallback of one that resumes a session)
+  is compared, part by part, with the step's last whole hand-over before
+  it, never with a retry's short message. Its facts are in two groups,
+  what the engine established (``engine_ran``, ``engine_saw``) and what was
+  said (``worker_said``, ``agent_said``, ``person_said``), each with its
+  actor, a review's claims about its tests shown with what the review check
+  saw of them; the moves made while the task stayed at the step (a merge
+  waiver); and its move out, with who made it, the conditions that held
+  and, for a route a condition chose over the default, the default's step
+  passed over and why; and the checks a person passed over.
 - ``block``: a block and its end (``block.started``, ``block.ended``), with
   the kind, the scope and who.
 - ``move``: a move out of no visit: the start of the workflow, an unblock
   from no step, a waiver given before the step was recorded, a move made
   from a step no visit of which had started, or after its visit had ended.
 - ``fact``: a fact of no visit (a merge recorded by hand).
+
+Rows written before migration 70 were numbered by the cap's count, which a
+question or a quota gave back, so two visits of a step may carry one number.
+They are read apart by their records (a fact after the visit's move out, or
+a new hand-over by another run after a block ended), and each is marked
+``shares_number``: since migration 70 no two visits share a number.
+
+The runs of the task that started before the ledger's first record and that
+it names nowhere are listed apart (``before_ledger``): a task that ran
+before the ledgers were kept has them, and nothing else.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from .activity import BUILTIN_PREFIX
 from .facts import AGENT_SAID, ENGINE_RAN, ENGINE_SAW, PERSON_SAID, WORKER_SAID, Fact
-from .given import STEP_GIVEN, STEP_SENT
+from .given import STEP_ADDED, STEP_GIVEN, STEP_SENT
 from .transitions import STEP, Transition, commit_of
 
 #: The levels of what the engine established, and of what was said.
@@ -51,11 +69,23 @@ SAID_LEVELS: tuple[str, ...] = (WORKER_SAID, AGENT_SAID, PERSON_SAID)
 BLOCK_STARTED = "block.started"
 BLOCK_ENDED = "block.ended"
 
+#: What was handed over to a run: listed with the run, not among the visit's facts.
+HANDED_OVER: tuple[str, ...] = (STEP_GIVEN, STEP_SENT, STEP_ADDED)
+
 #: The kinds of entry.
 VISIT = "visit"
 BLOCK = "block"
 MOVE = "move"
 FACT = "fact"
+
+#: Where a visit's or a run's start was read from, best first.
+FROM_STEP_STARTED = "step_started"  # the run's workflow.step_started event
+FROM_RUN = "run"  # the run's record: when it started, else when it was created
+FROM_LEDGER = "ledger"  # its first record in the ledger (the run and its events pruned)
+
+#: Which text of a hand-over a visit is compared by.
+FROM_PROMPT = "prompt"
+FROM_FALLBACK = "fallback"
 
 #: What the review check made of a test the review says it ran (``review.tests``),
 #: from what the engine saw of it (``review.command``, ``engine/verdict.py``).
@@ -67,18 +97,54 @@ NOT_COMPARED = "not_compared"  # said failed or could not run: the check compare
 
 
 @dataclass(frozen=True, slots=True)
-class RunKept:
-    """What is still kept of one run: its record, its prompt, its events."""
+class RunOnRecord:
+    """What is still on record of one run beside the ledger: who ran it, when it started, what is kept.
 
-    run: bool
+    ``started_at`` is the run's start (else when it was created);
+    ``step_started_at`` when its ``workflow.step_started`` event was written,
+    while its events are kept. ``prompt`` and ``events`` say whether its
+    prompt and its events are still kept.
+    """
+
+    id: str
+    role_id: str | None = None
+    step: str | None = None
+    status: str | None = None
+    started_at: str | None = None
+    step_started_at: str | None = None
     prompt: bool = False
     events: bool = False
 
-    def as_dict(self) -> dict[str, bool]:
-        return {"run": self.run, "prompt": self.prompt, "events": self.events}
+    @classmethod
+    def of(cls, row: Mapping[str, Any]) -> "RunOnRecord":
+        return cls(**{name: row.get(name) for name in cls.__dataclass_fields__ if name in row})
+
+    @property
+    def builtin(self) -> bool:
+        """A built-in step's run (the tests, a gate, the merge): it never had a prompt."""
+
+        return bool(self.role_id and self.role_id.startswith(BUILTIN_PREFIX))
+
+    def brief(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "role_id": self.role_id,
+            "step": self.step,
+            "status": self.status,
+            "started_at": self.started_at,
+        }
 
 
-GONE = RunKept(run=False)
+def _kept(record: RunOnRecord | None, *, given: bool) -> dict[str, bool | None]:
+    """What is still kept of a run: its record, its prompt and its events.
+
+    ``prompt`` is null for a run that never had one: a built-in step's, or a
+    pruned run with no ``step.given`` on record.
+    """
+
+    if record is None:
+        return {"run": False, "prompt": False if given else None, "events": False}
+    return {"run": True, "prompt": None if record.builtin else record.prompt, "events": record.events}
 
 
 def _when(text: str | None) -> datetime:
@@ -97,11 +163,14 @@ def _ends_visit(move: Transition) -> bool:
     """Whether ``move`` leaves the visit it is made from.
 
     A move to another step does; so does the step's own outcome sending it to
-    the same step again (a route back to itself, a retry with another model).
-    A person's move that leaves the task where it is (a merge waiver) does not.
+    the same step again (a route back to itself, a retry with another model,
+    a question answered). A person's move that leaves the task where it is (a
+    merge waiver) does not.
     """
 
     return move.to_step != move.from_step or move.made_by == STEP
+
+
 
 
 def _conditions(move: Transition) -> dict[str, Any] | None:
@@ -235,13 +304,96 @@ def _parts_compared(
     return compared, removed
 
 
+
+
 @dataclass(slots=True)
 class _Visit:
     step: str
     number: int
-    facts: list[Fact]
-    moves: list[Transition]
+    facts: list[Fact] = field(default_factory=list)
+    moves: list[Transition] = field(default_factory=list)
     out: Transition | None = None
+    #: Another visit of the step carries the same number (rows numbered before migration 70).
+    shares_number: bool = False
+
+    def run_ids(self) -> list[str | None]:
+        """The runs the visit's records name, in the order they first appear; None for a hand-over of no run."""
+
+        named: list[str | None] = []
+        records: list[Fact | Transition] = [*self.facts, *self.moves, *([self.out] if self.out else [])]
+        for record in records:
+            run_id = record.run_id
+            if run_id is None and not (isinstance(record, Fact) and record.name in HANDED_OVER):
+                continue
+            if run_id not in named:
+                named.append(run_id)
+        return named
+
+    def first_record(self) -> str | None:
+        times = [fact.at for fact in self.facts] + [move.at for move in self.moves]
+        if self.out is not None:
+            times.append(self.out.at)
+        return min(times, key=_when) if times else None
+
+
+def _record_order(record: Fact | Transition) -> tuple[datetime, int, int]:
+    # A fact is written before the move of the same write.
+    return (_when(record.at), 0 if isinstance(record, Fact) else 1, record.seq or 0)
+
+
+def _visits_of(
+    records: Sequence[Fact | Transition], block_ends: Sequence[datetime]
+) -> tuple[list[_Visit], list[Transition]]:
+    """The records of one step and number, read into visits; and the moves of none.
+
+    Since migration 70 they are one visit. Before it, one number could be two
+    visits': a fact after the visit's move out, or a new hand-over by another
+    run after a block ended, starts the next. A move made after the visit
+    ended is of no visit.
+    """
+
+    if not records:
+        return [], []
+    first = records[0]
+    step = first.step if isinstance(first, Fact) else first.from_step
+    number = first.visit
+    assert step is not None and number is not None
+    visits: list[_Visit] = []
+    loose: list[Transition] = []
+    current: _Visit | None = None
+    for record in sorted(records, key=_record_order):
+        if isinstance(record, Fact):
+            if current is None or current.out is not None or _new_hand_over(current, record, block_ends):
+                current = _Visit(step=step, number=number)
+                visits.append(current)
+            current.facts.append(record)
+            continue
+        if current is None:
+            current = _Visit(step=step, number=number)
+            visits.append(current)
+        if current.out is not None:
+            # Made from the step after its visit had ended (before the next began).
+            loose.append(record)
+        elif _ends_visit(record):
+            current.out = record
+        else:
+            current.moves.append(record)
+    if len(visits) > 1:
+        for visit in visits:
+            visit.shares_number = True
+    return visits, loose
+
+
+def _new_hand_over(visit: _Visit, fact: Fact, block_ends: Sequence[datetime]) -> bool:
+    """Whether ``fact`` is a hand-over to another run after a block that ended since ``visit``'s facts."""
+
+    if fact.name != STEP_GIVEN or not visit.facts:
+        return False
+    if fact.run_id in {earlier.run_id for earlier in visit.facts}:
+        return False
+    last = max(_when(earlier.at) for earlier in visit.facts)
+    at = _when(fact.at)
+    return any(last < ended <= at for ended in block_ends)
 
 
 def build_timeline(
@@ -251,43 +403,29 @@ def build_timeline(
     transitions: Sequence[Transition],
     facts: Sequence[Fact],
     revoked: Iterable[str] = (),
-    kept: Mapping[str, RunKept] | None = None,
+    runs: Iterable[RunOnRecord] = (),
 ) -> dict[str, Any]:
-    """The timeline of one task, from its ledger and its instance (see the module).
+    """The timeline of one task, from its ledger, its instance and its runs (see the module).
 
     ``task`` is what names the task (``id``, ``task_key``, ``title``,
     ``status``, ``workflow_current_step``, ``open_visit``: the step and the
-    number of the visit the task is at, or None). ``kept`` says, by run id,
-    what is still kept of each run the ledger names; a run not in it is gone.
+    number of the visit the task is at, or None). ``runs`` are the runs
+    still on record of the task and of the ledger; a run the ledger names
+    that is not among them is gone.
     """
 
     revoked_ids = frozenset(revoked)
-    kept = kept or {}
-    visits: dict[tuple[str, int], _Visit] = {}
-    order: list[tuple[str, int]] = []
+    records = {run.id: run for run in runs}
 
-    def visit_of(step: str, number: int) -> _Visit:
-        key = (step, number)
-        if key not in visits:
-            visits[key] = _Visit(step=step, number=number, facts=[], moves=[])
-            order.append(key)
-        return visits[key]
-
+    groups: dict[tuple[str, int], list[Fact | Transition]] = {}
     entries: list[tuple[datetime, int, dict[str, Any]]] = []
     loose_moves: list[Transition] = []
     for move in transitions:
         if move.from_step is None or move.visit is None:
             # From no step, or from a step no visit of which had started.
             loose_moves.append(move)
-            continue
-        visit = visit_of(move.from_step, move.visit)
-        if visit.out is not None:
-            # Made from the step after its visit had ended (before the next began).
-            loose_moves.append(move)
-        elif _ends_visit(move):
-            visit.out = move
         else:
-            visit.moves.append(move)
+            groups.setdefault((move.from_step, move.visit), []).append(move)
 
     block_facts: list[Fact] = []
     for fact in facts:
@@ -296,46 +434,39 @@ def build_timeline(
         elif fact.step is None or fact.visit is None:
             entries.append((_when(fact.at), 2, {"kind": FACT, **_fact(fact)}))
         else:
-            visit_of(fact.step, fact.visit).facts.append(fact)
+            groups.setdefault((fact.step, fact.visit), []).append(fact)
+    block_ends = sorted(_when(fact.at) for fact in block_facts if fact.name == BLOCK_ENDED)
+
+    visits: list[_Visit] = []
+    for group in groups.values():
+        read, loose = _visits_of(group, block_ends)
+        visits.extend(read)
+        loose_moves.extend(loose)
+    starts = {id(visit): _visit_start(visit, records) for visit in visits}
+    visits.sort(key=lambda visit: (_when(starts[id(visit)][0]), visit.number))
 
     open_visit = task.get("open_visit")
-    arrivals = [move for move in transitions if move.to_step is not None]
-    given_before: dict[str, tuple[int | None, list[Mapping[str, Any]]]] = {}
+    open_key = tuple(open_visit) if open_visit is not None else None
+    last_of_key = {(visit.step, visit.number): visit for visit in visits}
+    handed_over: dict[str, dict[str, Any]] = {}
     shown_visits: list[dict[str, Any]] = []
-    for key in sorted(order, key=lambda key: _visit_sort_key(visits[key])):
-        visit = visits[key]
-        first = _first_record(visit)
-        ended = visit.out.at if visit.out is not None else None
-        previous_end = next(
-            (item["ended_at"] for item in reversed(shown_visits) if item["step"] == visit.step),
-            None,
-        )
-        arrival = next(
-            (
-                move
-                for move in reversed(arrivals)
-                if move.to_step == visit.step
-                and (first is None or _when(move.at) <= _when(first))
-                and (previous_end is None or _when(move.at) >= _when(previous_end))
-            ),
-            None,
-        )
-        started = arrival.at if arrival is not None else first
+    for visit in visits:
+        started, read_from = starts[id(visit)]
         shown = _show_visit(
             visit,
             started=started,
-            ended=ended,
+            start_read_from=read_from,
             is_open=(
                 visit.out is None
-                and open_visit is not None
-                and (visit.step, visit.number) == tuple(open_visit)
+                and open_key == (visit.step, visit.number)
+                and last_of_key[(visit.step, visit.number)] is visit
             ),
-            given_before=given_before,
+            handed_over=handed_over,
             revoked=revoked_ids,
-            kept=kept,
+            records=records,
         )
         shown_visits.append(shown)
-        entries.append((_when(started or ended), 1, shown))
+        entries.append((_when(started or shown["ended_at"]), 1, shown))
 
     for move in loose_moves:
         entries.append((_when(move.at), 0, {"kind": MOVE, **_move(move, revoked_ids)}))
@@ -343,73 +474,146 @@ def build_timeline(
         entries.append((_when(block["at"]), 3, block))
 
     entries.sort(key=lambda item: (item[0], item[1]))
-    listed = [entry for _, _, entry in entries]
-    runs_named = {
-        run_id for entry in shown_visits for run_id in entry["runs"]
-    }
-    gone = sorted(run_id for run_id in runs_named if not kept.get(run_id, GONE).run)
+    named = {run["id"] for entry in shown_visits for run in entry["runs"] if run["id"]}
+    named |= {move.run_id for move in transitions if move.run_id}
+    named |= {fact.run_id for fact in facts if fact.run_id}
+    gone = sorted(
+        run["id"] for entry in shown_visits for run in entry["runs"] if run["id"] and not run["kept"]["run"]
+    )
     return {
         "task": dict(task),
         "instance": dict(instance) if instance is not None else None,
-        "entries": listed,
+        "entries": [entry for _, _, entry in entries],
         # Runs the ledger names whose record pruning removed: the ledger keeps
         # every visit, but their prompts, transcripts and events are gone.
-        "runs_not_kept": gone,
+        "runs_not_kept": sorted(set(gone)),
+        # Runs the ledger names nowhere that started before its first record:
+        # a task that ran before the ledgers were kept has only these.
+        "before_ledger": _before_ledger(records.values(), named, transitions, facts),
     }
 
 
-def _first_record(visit: _Visit) -> str | None:
-    times = [fact.at for fact in visit.facts] + [move.at for move in visit.moves]
-    if visit.out is not None:
-        times.append(visit.out.at)
-    return min(times, key=_when) if times else None
+def _before_ledger(
+    runs: Iterable[RunOnRecord],
+    named: set[str],
+    transitions: Sequence[Transition],
+    facts: Sequence[Fact],
+) -> list[dict[str, Any]]:
+    times = [_when(move.at) for move in transitions] + [_when(fact.at) for fact in facts]
+    first = min(times) if times else None
+    return [
+        run.brief()
+        for run in runs
+        if run.id not in named and (first is None or _when(run.started_at) < first)
+    ]
 
 
-def _visit_sort_key(visit: _Visit) -> tuple[datetime, int]:
-    return (_when(_first_record(visit)), visit.number)
+def _run_start(
+    run_id: str | None, visit: _Visit, records: Mapping[str, RunOnRecord]
+) -> tuple[str | None, str | None]:
+    """When a run of ``visit`` started, and where that was read from."""
+
+    record = records.get(run_id) if run_id else None
+    if record is not None and record.step_started_at:
+        return record.step_started_at, FROM_STEP_STARTED
+    if record is not None and record.started_at:
+        return record.started_at, FROM_RUN
+    times = [fact.at for fact in visit.facts if fact.run_id == run_id] + [
+        move.at for move in [*visit.moves, *([visit.out] if visit.out else [])] if move.run_id == run_id
+    ]
+    return (min(times, key=_when), FROM_LEDGER) if times else (None, None)
+
+
+def _visit_start(visit: _Visit, records: Mapping[str, RunOnRecord]) -> tuple[str | None, str | None]:
+    """The visit's own first record: its first run's start, else its first record in the ledger."""
+
+    starts = [
+        start
+        for start in (_run_start(run_id, visit, records) for run_id in visit.run_ids())
+        if start[0] is not None and start[1] != FROM_LEDGER
+    ]
+    if starts:
+        return min(starts, key=lambda start: _when(start[0]))
+    first = visit.first_record()
+    return (first, FROM_LEDGER) if first is not None else (None, None)
+
+
+def _hand_over_whole(value: Mapping[str, Any]) -> tuple[list[Mapping[str, Any]], str] | None:
+    """The parts of a hand-over read whole, and from which text; None for a short message with no fallback.
+
+    A hand-over that resumes a session is the next message of it (an answer,
+    a retry's instruction); its fallback is the whole prompt the step starts
+    with if the backend refuses the session.
+    """
+
+    if not value.get("resumes_session"):
+        return list(value.get("parts") or []), FROM_PROMPT
+    fallback = value.get("fallback")
+    if isinstance(fallback, Mapping):
+        return list(fallback.get("parts") or []), FROM_FALLBACK
+    return None
+
+
+def _show_run(
+    run_id: str | None, visit: _Visit, records: Mapping[str, RunOnRecord]
+) -> dict[str, Any]:
+    mine = [fact for fact in visit.facts if fact.run_id == run_id]
+    given = [_fact(fact) for fact in mine if fact.name == STEP_GIVEN]
+    started, read_from = _run_start(run_id, visit, records)
+    record = records.get(run_id) if run_id else None
+    return {
+        "id": run_id,
+        "role_id": record.role_id if record is not None else None,
+        "started_at": started,
+        "start_read_from": read_from,
+        "given": given,
+        "sent": [_fact(fact) for fact in mine if fact.name == STEP_SENT],
+        "added": [_fact(fact) for fact in mine if fact.name == STEP_ADDED],
+        # What is still kept of it: pruning removes a run's record, prompt
+        # and events, never the ledger this is read from.
+        "kept": _kept(record, given=bool(given)),
+    }
 
 
 def _show_visit(
     visit: _Visit,
     *,
     started: str | None,
-    ended: str | None,
+    start_read_from: str | None,
     is_open: bool,
-    given_before: dict[str, tuple[int | None, list[Mapping[str, Any]]]],
+    handed_over: dict[str, dict[str, Any]],
     revoked: frozenset[str],
-    kept: Mapping[str, RunKept],
+    records: Mapping[str, RunOnRecord],
 ) -> dict[str, Any]:
-    runs: list[str] = []
-    for run_id in [fact.run_id for fact in visit.facts] + [
-        move.run_id for move in [*visit.moves, *([visit.out] if visit.out else [])]
-    ]:
-        if run_id and run_id not in runs:
-            runs.append(run_id)
-    given_facts = [fact for fact in visit.facts if fact.name == STEP_GIVEN]
-    sent = {fact.run_id: fact.value for fact in visit.facts if fact.name == STEP_SENT}
+    runs = [_show_run(run_id, visit, records) for run_id in visit.run_ids()]
+    runs.sort(key=lambda run: _when(run["started_at"]))
+
     given = None
-    if given_facts:
-        latest = given_facts[-1]
-        value = latest.value if isinstance(latest.value, Mapping) else {}
-        parts = list(value.get("parts") or [])
-        before = given_before.get(visit.step)
-        compared, removed = _parts_compared(parts, before[1] if before else None)
+    hand_over = next((run for run in runs if run["given"]), None)
+    if hand_over is not None:
+        fact = hand_over["given"][0]
+        value = fact["value"] if isinstance(fact["value"], Mapping) else {}
+        whole = _hand_over_whole(value)
+        before = handed_over.get(visit.step)
+        if whole is None:
+            # A short message with no whole text to read: nothing to compare it with.
+            parts, read_from = list(value.get("parts") or []), FROM_PROMPT
+            compared, removed = _parts_compared(parts, None)
+            before = None
+        else:
+            parts, read_from = whole
+            compared, removed = _parts_compared(parts, before["parts"] if before else None)
+            handed_over[visit.step] = {"visit": visit.number, "run_id": hand_over["id"], "parts": parts}
         given = {
-            "run_id": latest.run_id,
-            "digest": value.get("digest"),
-            "size": value.get("size"),
-            "resumes_session": bool(value.get("resumes_session")),
-            "compared_with_visit": before[0] if before else None,
+            "run_id": hand_over["id"],
+            "read_from": read_from,
+            "compared_with_visit": before["visit"] if before else None,
+            "compared_with_run": before["run_id"] if before else None,
             "parts": compared,
             "removed": removed,
-            "files": list(value.get("files") or []),
-            "fallback": value.get("fallback"),
-            "sent": sent.get(latest.run_id),
-            "started_from": latest.subject.commit,
         }
-        given_before[visit.step] = (visit.number, parts)
 
-    listed = [fact for fact in visit.facts if fact.name not in (STEP_GIVEN, STEP_SENT)]
+    listed = [fact for fact in visit.facts if fact.name not in HANDED_OVER]
     seen = [fact for fact in listed if fact.name == "review.command"]
     engine: list[dict[str, Any]] = []
     said: list[dict[str, Any]] = []
@@ -424,25 +628,27 @@ def _show_visit(
         subject = next(
             (fact.subject.commit for fact in reversed(listed) if fact.subject.commit), None
         )
+    started_from = None
+    if hand_over is not None:
+        started_from = (hand_over["given"][0]["subject"] or {}).get("commit")
     return {
         "kind": VISIT,
         "step": visit.step,
         "visit": visit.number,
-        "run_id": runs[-1] if runs else None,
+        "shares_number": visit.shares_number,
+        "run_id": runs[-1]["id"] if runs else None,
         "runs": runs,
         "started_at": started,
-        "ended_at": ended,
+        "start_read_from": start_read_from,
+        "ended_at": visit.out.at if visit.out is not None else None,
         "open": is_open,
-        "started_from": given["started_from"] if given is not None else None,
+        "started_from": started_from,
         "subject": subject,
         "given": given,
         "engine": engine,
         "said": said,
         "moves": [_move(move, revoked) for move in visit.moves],
         "move_out": _move(visit.out, revoked) if visit.out is not None else None,
-        # What is still kept of each of its runs: pruning removes a run's
-        # record, prompt and events, never the ledger this is read from.
-        "kept": {run_id: kept.get(run_id, GONE).as_dict() for run_id in runs},
     }
 
 
@@ -509,18 +715,25 @@ def _blocks(facts: Sequence[Fact]) -> list[dict[str, Any]]:
     return blocks
 
 
+
+
 __all__ = [
     "BLOCK",
     "CONFIRMED",
     "CONTRADICTED",
     "ENGINE_LEVELS",
     "FACT",
-    "GONE",
+    "FROM_FALLBACK",
+    "FROM_LEDGER",
+    "FROM_PROMPT",
+    "FROM_RUN",
+    "FROM_STEP_STARTED",
+    "HANDED_OVER",
     "MOVE",
     "NOT_COMPARED",
     "NOT_SEEN",
     "NO_EXIT",
-    "RunKept",
+    "RunOnRecord",
     "SAID_LEVELS",
     "VISIT",
     "build_timeline",

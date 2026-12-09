@@ -12,6 +12,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from ...domain.facts import REGISTRY
 from ...services import Services
 from ...store import redacted_address
 from ..common import print_json, print_lines, read_or_print, resolve_task_or_print
@@ -61,8 +62,7 @@ def describe_timeline(timeline: Mapping[str, Any]) -> list[str]:
             f"Pruned: {len(gone)} run{'s' if len(gone) != 1 else ''} no longer kept "
             "(their prompts, transcripts and events); the ledger keeps every visit."
         )
-    if not timeline["entries"]:
-        lines.append("Nothing on record yet.")
+    lines.extend(_before_ledger_lines(task, timeline.get("before_ledger") or [], bool(timeline["entries"])))
     for entry in timeline["entries"]:
         lines.append("")
         kind = entry["kind"]
@@ -85,14 +85,21 @@ def _short(sha: Any) -> str:
 def _visit_lines(visit: Mapping[str, Any]) -> list[str]:
     number = f", visit {visit['visit']}" if visit.get("visit") is not None else ""
     ended = visit.get("ended_at") or ("still at the step" if visit.get("open") else "not on record")
-    lines = [
-        f"{visit['step']}{number}: {visit.get('started_at') or 'not on record'} -> {ended}",
-        f"  Run: {', '.join(visit['runs']) or 'none'} | from {_short(visit.get('started_from'))} "
-        f"| about {_short(visit.get('subject'))}",
-    ]
+    started = visit.get("started_at") or "not on record"
+    if visit.get("start_read_from") == "ledger":
+        started += " (its first record: its run is not kept)"
+    lines = [f"{visit['step']}{number}: {started} -> {ended}"]
+    if visit.get("shares_number"):
+        lines.append(
+            f"  Numbered before migration 70: another visit of {visit['step']} has this number too "
+            "(then a visit's number was the cap's count); read apart by its records"
+        )
+    lines.append(f"  From {_short(visit.get('started_from'))} | about {_short(visit.get('subject'))}")
     given = visit.get("given")
     if given is not None:
         lines.append("  Given: " + _given_words(given))
+    for run in visit.get("runs") or []:
+        lines.extend(_run_lines(run))
     lines.append("  Engine established:" + ("" if visit["engine"] else " nothing"))
     for fact in visit["engine"]:
         lines.append("    " + _fact_line(fact))
@@ -116,38 +123,95 @@ def _visit_lines(visit: Mapping[str, Any]) -> list[str]:
     if move is not None:
         lines.append("  Move out: " + _move_line(move))
         lines.extend(_move_detail(move, indent="    "))
-    gone = [run_id for run_id, kept in (visit.get("kept") or {}).items() if not kept["run"]]
-    lost = [
-        f"{run_id} ({', '.join(name for name in ('prompt', 'events') if not kept[name])})"
-        for run_id, kept in (visit.get("kept") or {}).items()
-        if kept["run"] and not (kept["prompt"] and kept["events"])
-    ]
-    if gone:
-        lines.append(f"  No longer kept: run {', '.join(gone)} (pruned: its prompt, transcript and events)")
-    if lost:
-        lines.append(f"  No longer kept of run {'; '.join(lost)}")
     return lines
 
 
+def _run_lines(run: Mapping[str, Any]) -> list[str]:
+    """One run of a visit: who ran it, when, what it was given and sent after, and what is no longer kept."""
+
+    who = f" ({run['role_id']})" if run.get("role_id") else ""
+    when = f", started {run['started_at']}" if run.get("started_at") else ""
+    lines = [f"  Run {run.get('id') or '(no run named)'}{who}{when}"]
+    for given in run.get("given") or []:
+        value = given.get("value") if isinstance(given.get("value"), Mapping) else {}
+        lines.append("    Given: " + _prompt_words(value, files=True))
+        fallback = value.get("fallback")
+        if isinstance(fallback, Mapping):
+            lines.append("    Fallback: " + _prompt_words(fallback))
+    for sent in run.get("sent") or []:
+        lines.append("    Sent: " + _sent_words(sent.get("value")))
+    for added in run.get("added") or []:
+        lines.append(f"    Added, said by {added['actor']}: " + _added_words(added.get("value")))
+    kept = run.get("kept") or {}
+    if run.get("id") and kept and not kept.get("run"):
+        lost = ", ".join(["its record", *(["prompt"] if kept.get("prompt") is False else []), "transcript and events"])
+        lines.append(f"    No longer kept: pruned ({lost})")
+    elif kept:
+        lost = [name for name in ("prompt", "events") if kept.get(name) is False]
+        if lost:
+            lines.append(f"    No longer kept: its {' and '.join(lost)}")
+    return lines
+
+
+def _prompt_words(value: Mapping[str, Any], *, files: bool = False) -> str:
+    """A prompt as ``task show`` printed it: its digest and size, files, and its parts of any size."""
+
+    text = f"prompt {str(value.get('digest'))[:12]} ({value.get('size')} bytes)"
+    text += " resumes its session;" if value.get("resumes_session") else ";"
+    if files:
+        count = len(value.get("files") or [])
+        text += f" {count} file{'s' if count != 1 else ''};"
+    parts = ", ".join(str(part.get("name")) for part in value.get("parts") or [] if part.get("size"))
+    return text + f" parts: {parts or 'none'}"
+
+
+def _sent_words(value: Any) -> str:
+    """What each attempt of a run was sent after the hand-over (``step.sent``)."""
+
+    attempts = value.get("attempts") if isinstance(value, Mapping) else None
+    shown = [
+        f"{attempt.get('attempt')}: {attempt.get('sends')} {str(attempt.get('digest'))[:12]}"
+        + (f" ({attempt.get('size')} bytes)" if attempt.get("size") is not None else "")
+        for attempt in attempts or []
+        if isinstance(attempt, Mapping)
+    ]
+    return "attempts " + ("; ".join(shown) or "none")
+
+
+def _added_words(value: Any) -> str:
+    """What a worker says it added to an attempt's text (``step.added``)."""
+
+    if not isinstance(value, Mapping):
+        return _value_words("step.added", value)
+    names = ", ".join(str(part.get("name")) for part in value.get("added") or [] if isinstance(part, Mapping))
+    return (
+        f"attempt {value.get('attempt')}: {names or 'nothing'}; "
+        f"text {str(value.get('digest'))[:12]} ({value.get('size')} bytes)"
+    )
+
+
 def _given_words(given: Mapping[str, Any]) -> str:
-    compared = given.get("compared_with_visit")
+    """A visit's hand-over by its parts, against the step's last whole hand-over before it.
+
+    A part of size 0 was given nothing and is not listed.
+    """
+
     names = []
     for part in given.get("parts") or []:
+        if not part.get("size"):
+            continue
         change = part.get("change")
         names.append(f"{part['name']} ({change})" if change and change != "same" else str(part["name"]))
     text = ", ".join(names) or "no parts"
     if given.get("removed"):
         text += f"; not given now: {', '.join(given['removed'])}"
-    text += (
-        f" [compared with visit {compared}]"
-        if compared is not None
-        else " [first visit given anything]"
-    )
-    files = len(given.get("files") or [])
-    if files:
-        text += f"; {files} file{'s' if files != 1 else ''}"
-    if given.get("resumes_session"):
-        text += "; resumes its session"
+    compared = given.get("compared_with_visit")
+    if compared is not None:
+        text += f" [against visit {compared}, run {given.get('compared_with_run')}]"
+    else:
+        text += " [the step's first whole hand-over]"
+    if given.get("read_from") == "fallback":
+        text += " (read from its fallback: the run resumes its session)"
     return text
 
 
@@ -176,6 +240,9 @@ def _move_detail(move: Mapping[str, Any], *, indent: str) -> list[str]:
             lines.append(
                 f"{indent}Did not hold: " + "; ".join(_condition(item) for item in conditions["not_held"])
             )
+        changes = conditions.get("changes") or {}
+        if changes.get("head"):
+            lines.append(f"{indent}Read at commit {_short(changes['head'])}")
         passed = conditions.get("passed_over_step")
         if passed:
             why = "; ".join(_condition(item) for item in passed["why"]) or "-"
@@ -203,13 +270,99 @@ def _fact_line(fact: Mapping[str, Any]) -> str:
     return (
         f"{fact['name']} [{fact['level']} by {fact['actor']}]"
         + (f" about {about}" if about else "")
-        + f": {_value_words(fact['value'])}"
+        + f": {_value_words(fact['name'], fact['value'])}"
     )
 
 
-def _value_words(value: Any) -> str:
-    text = json.dumps(value, sort_keys=True, default=str)
-    return text if len(text) <= 160 else text[:157] + "..."
+#: The longest a fact's value is printed, and the longest one field of it.
+VALUE_LIMIT = 240
+FIELD_LIMIT = 100
+#: The mark a value cut short carries: what was left out, and where it is whole.
+CUT_MARK = "[cut: {what}; --json has it whole]"
+
+
+def _value_words(name: str, value: Any) -> str:
+    """A fact's value on one line, so that what it records is not cut away.
+
+    The fields its registry entry names first (``domain/facts.py``: what it
+    must hold, then what it may), then the rest by name, each ``field=value``.
+    The fields it must hold are always printed, each cut to
+    :data:`FIELD_LIMIT` with ``...``; the others while the line is shorter
+    than :data:`VALUE_LIMIT`, and those left out are named in a mark
+    (:data:`CUT_MARK`). A list of objects is printed the same way, item by
+    item.
+    """
+
+    entry = REGISTRY.get(name)
+    shape = entry.shape if entry is not None else None
+    if isinstance(value, Mapping):
+        return _object_words(value, shape)
+    if isinstance(value, (list, tuple)):
+        items = [
+            "{" + _object_words(item, shape, limit=FIELD_LIMIT * 2) + "}"
+            if isinstance(item, Mapping)
+            else _cut(_json(item))
+            for item in value
+        ]
+        text, left = "", 0
+        for number, item in enumerate(items):
+            if text and len(text) + len(item) + 2 > VALUE_LIMIT:
+                left = len(items) - number
+                break
+            text = f"{text}, {item}" if text else item
+        text = f"{len(items)} item{'s' if len(items) != 1 else ''}: {text or '-'}"
+        if left:
+            text += " " + CUT_MARK.format(what=f"{left} more item{'s' if left != 1 else ''}")
+        return text
+    return _cut(_json(value), VALUE_LIMIT)
+
+
+def _object_words(value: Mapping[str, Any], shape: Any, *, limit: int = VALUE_LIMIT) -> str:
+    required = [key for key in (shape.fields if shape is not None else ()) if key in value]
+    optional = [key for key in (shape.optional if shape is not None else ()) if key in value and key not in required]
+    rest = sorted(key for key in value if key not in required and key not in optional)
+    text = ", ".join(f"{key}={_cut(_json(value[key]))}" for key in required)
+    left: list[str] = []
+    for key in [*optional, *rest]:
+        piece = f"{key}={_cut(_json(value[key]))}"
+        if text and len(text) + len(piece) + 2 > limit:
+            left.append(key)
+            continue
+        text = f"{text}, {piece}" if text else piece
+    if left:
+        text += " " + CUT_MARK.format(what=", ".join(left))
+    return text or "{}"
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, default=str)
+
+
+def _cut(text: str, limit: int = FIELD_LIMIT) -> str:
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def _before_ledger_lines(task: Mapping[str, Any], runs: list[Mapping[str, Any]], any_entry: bool) -> list[str]:
+    """The runs the ledger names nowhere that started before its first record."""
+
+    key = task.get("task_key") or task["id"]
+    if not runs:
+        return [] if any_entry else ["Nothing on record yet."]
+    count = f"{len(runs)} run{'s' if len(runs) != 1 else ''}"
+    if any_entry:
+        lines = [f"Before the ledger: {count} of this task ran before its first record, and the ledger names none of them:"]
+    else:
+        lines = [
+            f"Nothing in the ledger: this task ran before its moves and facts were kept; {count} on record.",
+        ]
+    for run in runs:
+        role = f" ({run['role_id']})" if run.get("role_id") else ""
+        lines.append(
+            f"  {run['id']} {run.get('step') or '(no step)'}{role} {run.get('status') or '-'}, "
+            f"started {run.get('started_at') or '-'}"
+        )
+    lines.append(f"  Its runs: foreman task show {key}; one run's record and events: foreman transcript <run>")
+    return lines
 
 
 def _block_lines(block: Mapping[str, Any]) -> list[str]:

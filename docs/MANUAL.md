@@ -1523,10 +1523,10 @@ step's previous visit.
 
 answer the question "what has been done at every step, and what has been
 passed as evidence" (ADR-0053; FOR-276). It reads the ledger (the moves, the
-facts, the revoked overrides) and the task's workflow instance, and nothing
-else but whether each run's detail is still kept: a task whose runs and
-events were pruned still has every visit, and the detail no longer kept is
-marked. `--json` prints the same document the API returns. Before it,
+facts, the revoked overrides) and the task's workflow instance, and beside
+them only the task's runs still on record (when each started, and whether
+its prompt and events are still kept): a task whose runs and events were
+pruned still has every visit, and the detail no longer kept is marked. `--json` prints the same document the API returns. Before it,
 `foreman task show` listed the moves and the facts (**Moves**, **Facts**) and
 `foreman task show --json` and `GET /api/v1/tasks/<id>` carried them as
 `transitions` and `facts`; those are gone, and `task show` names the command.
@@ -1539,6 +1539,7 @@ The document:
 | `instance` | The workflow it runs through as it was pinned (`id`, `workflow_id`, `digest`, `chosen_by`, `rule_position`, `rule_text`, `started_at`, `ended_at`), or null before its first step. |
 | `entries` | What happened, in order of time, each with a `kind` (below). |
 | `runs_not_kept` | The runs the ledger names that pruning removed, sorted. |
+| `before_ledger` | The task's runs the ledger names nowhere that started before its first record, each `{id, role_id, step, status, started_at}`: all of a task that ran before moves and facts were kept (migrations 68 and 69). |
 | `database` | The database read, its password hidden. |
 
 An entry of kind **`visit`** is one visit of a step, known by the step and
@@ -1547,16 +1548,18 @@ the visit's own number:
 | Key | What it is |
 |---|---|
 | `step`, `visit` | The step, and the visit's number (one more each time the engine enters the step, never reused). |
-| `run_id`, `runs` | The run of the visit (the last), and every run it names. |
-| `started_at`, `ended_at` | When the task was moved to the step (or, with no such move, the visit's first record), and when it left (its move out); `ended_at` is null while it has not left. |
+| `shares_number` | True when another visit of the step carries the same number: rows written before migration 70, numbered by the cap's count, which a question or a quota gave back. Such rows are read apart by their records (a fact after the move out, or a hand-over to another run after a block ended). |
+| `run_id` | The visit's last run. |
+| `runs` | Each run of the visit (a corrective retry is a second run of it), in the order they started: `{id, role_id, started_at, start_read_from, given, sent, added, kept}`. `given`, `sent` and `added` are every `step.given`, `step.sent` and `step.added` of the run, each as a fact (below), so nothing of them is left out. `kept` is `{run, prompt, events}`: whether the run's record, its prompt and its events are still kept; `prompt` is null for a run that never had one (a built-in step's, or a pruned run with no `step.given`). |
+| `started_at`, `start_read_from` | When the visit started: its own first record, its earliest run's `workflow.step_started` (`step_started`), else that run's start (`run`), else, its runs pruned, its first record in the ledger (`ledger`); not the move that brought the task to the step. |
+| `ended_at` | When it left (its move out); null while it has not. |
 | `open` | Whether the task is at this visit now. |
-| `started_from`, `subject` | The commit the step started from (its `step.given`), and the one it is about: its move out's, else its latest fact's. |
-| `given` | What it was given (`step.given`), or null (a built-in step, a run before FOR-274): `run_id`, `digest`, `size`, `resumes_session`, `files`, `fallback`, `sent` (the run's `step.sent`, or null), `started_from`; `parts`, each `{name, place, digest, size, records?, change}` where `change` is `same`, `changed` or `added` against the previous visit of the same step that was given anything (`compared_with_visit`, its number), or null on the first; and `removed`, the names given then and not now. |
+| `started_from`, `subject` | The commit the step started from (its hand-over's), and the one it is about: its move out's, else its latest fact's. |
+| `given` | Its hand-over (its first run's `step.given`), compared with the step's last whole hand-over before it, or null (a built-in step, a run before FOR-274): `run_id`; `read_from`, `prompt`, or `fallback` for a hand-over that resumes a session (an answer, an instruction), read whole by its fallback; `compared_with_visit` and `compared_with_run`, the hand-over it is compared with (never a retry's short message), or null on the first; `parts`, each `{name, place, digest, size, records?, change}` where `change` is `same`, `changed`, `added`, or null when nothing is compared; and `removed`, the names given then and not now. |
 | `engine` | The facts the engine established (`engine_ran`, `engine_saw`), in the ledger's order, each `{id, seq, at, name, level, actor, run_id, subject, value}`. |
 | `said` | What was said (`agent_said`, `person_said`), the same way. A review's `review.tests` also carries `checks`: for each test the review says it ran, `{command, said, engine_saw, check}`, where `engine_saw` is what the review check saw of the command (`exit_code`, `failed`, `ran`; from `review.command`, or null) and `check` is `confirmed` (said passed, exited 0), `contradicted` (said passed, failed), `no_exit_recorded`, `not_seen` (the engine did not see the review run it) or `not_compared` (said failed or could not run: the check reads a pass only). |
 | `moves` | Moves made while the task stayed at the step (a merge waiver), in order. |
 | `move_out` | The move that left the visit, or null. |
-| `kept` | For each of its runs, `{run, prompt, events}`: whether the run's record, its prompt and its events are still kept. |
 
 A **move** (a visit's `moves` and `move_out`, and an entry of kind `move`)
 is `{id, seq, at, from_step, to_step, outcome, made_by, actor, reason,
@@ -1586,11 +1589,33 @@ ledger named its step, a move from a step no visit of which had started.
 An entry of kind **`fact`** is a fact of no visit (a merge recorded by hand),
 with the keys of a fact above.
 
-The text form prints the same, one visit after another: its time, run and
-commits, its parts (`(changed)`, `(added)`, and what is not given now),
-**Engine established** and **Said** with the review check's result under each
-test, the move out with its conditions, the step passed over and the checks
-passed over, and what of its runs is no longer kept.
+The text form prints the same, one visit after another: its time, the
+commit it started from and the one it is about; **Given**, its hand-over's
+parts against the visit it is compared with (`(changed)`, `(added)`, what is
+not given now; a part of size 0 is not listed); each **Run**, with its role
+and start, and under it what it was given, its fallback and what it was sent
+after, as `task show` printed them before (`Given: prompt <digest> (<size>
+bytes) resumes its session; 4 files; parts: ...`, `Fallback: prompt ...`,
+`Sent: attempts 1: prompt <digest>; 2: fallback <digest>`), and what of it
+is no longer kept (a built-in step never had a prompt and is not marked for
+one); **Engine established** and **Said** with the review check's result
+under each test; the move out with its conditions, the commit they were
+read at, the step passed over and the checks passed over. A fact's value is
+printed `field=value`, the fields its registry entry names first (what it
+must hold, then what it may), then the rest: the fields it must hold always,
+each cut to 100 characters with `...`, the others while the line is under
+240 characters, and those left out are named, `[cut: ...; --json has it
+whole]`; so a test result shows its exit code and whether it timed out, a
+merge its commit and target. A visit whose number another shares says so. A
+task that ran before the ledger says so, lists its runs and points to
+`foreman task show` and `foreman transcript`; "Nothing on record yet." is
+for a task that never ran.
+
+A move does not name the facts its outcome rested on: a route a condition
+chose keeps the conditions it read and their values (`conditions`), which
+are not facts of the ledger, with no level or actor, and a move names no
+fact. The timeline lists the visit's facts beside its move, and does not
+say which of them the outcome rested on.
 
 ### Workflow TOML anatomy
 
