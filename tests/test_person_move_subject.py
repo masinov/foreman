@@ -12,7 +12,6 @@ function the engine's moves use too. A task with no commit says so
 from __future__ import annotations
 
 import ast
-import subprocess
 from pathlib import Path
 
 from foreman.definitions.question import QUESTION_KIND
