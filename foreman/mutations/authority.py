@@ -89,6 +89,8 @@ REQUIRED: dict[str, str] = {
     "plan_tasks": MEMBER,
     "unplan_task": MEMBER,
     "transition_sprint": MEMBER,
+    # The other answer at a sprint's gate: as completing it.
+    "send_back_sprint": MEMBER,
     "create_sprint": MEMBER,
     "edit_sprint": MEMBER,
     "move_sprint": MEMBER,

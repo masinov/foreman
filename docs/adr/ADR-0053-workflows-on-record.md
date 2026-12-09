@@ -222,6 +222,14 @@ checked by reading):
   `workflow.step_started` events or the runs that retention prunes; the
   events are read only for a task without a key and a task whose steps
   started before instances were recorded.
+- **As built** (FOR-280). The cap is `max_tasks`, required, counted over
+  the tasks the step created in the instance (`task_origins`); a creating
+  step routes `created` and `capped`. A sprint's step with `max_visits`
+  counts its entries since a person last decided (a gate a person answered,
+  or a person's move), so a person who sends the sprint back gets the check
+  again. "Since the check last passed" is in the sprint (since its start
+  when it has not). A sprint's check runs on the server in a clone at the
+  default branch's head; on a worker is left for later.
 
 ### 6. A block holds what depends on it
 

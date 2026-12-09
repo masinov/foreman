@@ -144,9 +144,13 @@ checks on task branches.
 Landed (FOR-279): a sprint runs through a declarative workflow, pinned when
 it is activated: its tasks (`_builtin:run_tasks`), the decision to finish,
 the close (`_builtin:close_sprint`); `sprint_default` behaves as the code it
-replaced. Still to come: a step that creates fix tasks and a check on the
-integrated branch in a shipped sprint workflow, and an agent's step at the
-sprint's level (refused in a sprint's workflow until it is built).
+replaced. Landed (FOR-280): a step that creates tasks under a cap
+(`_builtin:create_tasks`, from templates or a check's failure), a command or
+test step of a sprint run on the default branch's head in a tree of its own,
+and the shipped `sprint_checked` (the tests after the tasks, a fix and back
+to the tasks when they fail, a person at the caps). Still to come: an
+agent's step at the sprint's level (refused in a sprint's workflow until it
+is built), and a sprint's check on a worker (it runs on the server for now).
 
 ### Stage 9 — memory
 

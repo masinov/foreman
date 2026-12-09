@@ -284,6 +284,8 @@ class RunRecords:
             timestamp=timestamp or utc_now_text(),
             role_id=role_id or run.role_id,
             payload=payload,
+            # A run of a sprint's instance has no task: its events name the instance.
+            instance_id=run.instance_id if run.task_id is None else None,
         )
 
     def emit_sprint_event(

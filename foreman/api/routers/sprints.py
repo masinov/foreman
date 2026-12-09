@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from ...services.sprints import (
@@ -166,6 +166,13 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def move_sprint(sprint_id: str, body: SprintMove = Depends(body_as(SprintMove))) -> dict[str, Any]:
         return with_api(lambda api: api.sprints.move_sprint(sprint_id, direction=body.direction))
 
+    @router.post("/sprints/{sprint_id}/send-back")
+    def send_back_sprint(sprint_id: str, data: dict[str, Any] = Depends(read_json_body)) -> dict[str, Any]:
+        """A person sends the sprint back from the gate it waits at (its ``deny``), with a note."""
+
+        note = data.get("note")
+        return with_api(lambda api: api.sprints.send_back_sprint(sprint_id, note=str(note) if note else None))
+
     @router.delete("/sprints/{sprint_id}")
     def delete_sprint(sprint_id: str) -> dict[str, Any]:
         return with_api(lambda api: api.sprints.delete_sprint(sprint_id))
@@ -174,8 +181,17 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def patch_sprint(sprint_id: str, data: dict[str, Any] = Depends(read_json_body)) -> dict[str, Any]:
         if "status" in data:
             target_status = data["status"]
+            pass_over = data.get("pass_over") or []
+            if not isinstance(pass_over, list) or not all(isinstance(name, str) for name in pass_over):
+                raise HTTPException(status_code=400, detail="pass_over is a list of checks' step names.")
+            note = data.get("note")
             return with_api(
-                lambda api: api.sprints.transition_sprint(sprint_id, target_status=str(target_status))
+                lambda api: api.sprints.transition_sprint(
+                    sprint_id,
+                    target_status=str(target_status),
+                    pass_over=tuple(pass_over),
+                    note=str(note) if note else None,
+                )
             )
         field_updates = {k: v for k, v in data.items()}
         return with_api(lambda api: api.sprints.update_sprint_fields(sprint_id, updates=field_updates))

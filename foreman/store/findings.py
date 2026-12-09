@@ -334,6 +334,34 @@ class FindingStore(StoreBase):
             for row in rows
         ]
 
+    def merges_since(self, project_id: str, since: str | None = None) -> list[TaskMerge]:
+        """The project's merges on record, in the order they were recorded; with ``since``, those after it."""
+
+        where = "WHERE m.project_id = %s"
+        params: list[Any] = [project_id]
+        if since:
+            where += " AND m.merged_at >= %s"
+            params.append(since)
+        rows = self._connection.execute(
+            f"SELECT m.* FROM task_merges m {_MERGE_EVENT} {where} ORDER BY {_MERGE_ORDER}",
+            tuple(params),
+        ).fetchall()
+        return [
+            TaskMerge(
+                event_id=row["event_id"],
+                project_id=row["project_id"],
+                task_key=row["task_key"],
+                merged_at=(
+                    row["merged_at"].isoformat()
+                    if hasattr(row["merged_at"], "isoformat")
+                    else str(row["merged_at"])
+                ),
+                sha=row["sha"],
+                target_before=row["target_before"],
+            )
+            for row in rows
+        ]
+
     def task_keys_merged_as(self, project_id: str, sha: str) -> list[str]:
         """The keys of the project's tasks that have ``sha`` on record as their merge."""
 

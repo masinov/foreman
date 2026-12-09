@@ -23,6 +23,7 @@ from foreman.definitions.task_workflow import (
     task_workflow,
 )
 from foreman.definitions.workflows import (
+    TaskTemplate,
     WorkflowDefinition,
     WorkflowFallback,
     WorkflowGate,
@@ -278,7 +279,10 @@ def test_a_workflows_text_writes_every_field_and_loads_back_the_same() -> None:
     ]
     assert [f.name for f in dataclasses.fields(WorkflowStep)] == [
         "id", "role", "policy", "max_visits", "freeze", "needs",
-        "command", "timeout_seconds",
+        "command", "timeout_seconds", "max_tasks", "tasks", "from_failure",
+    ]
+    assert [f.name for f in dataclasses.fields(TaskTemplate)] == [
+        "title", "task_type", "description", "criteria", "labels", "workflow",
     ]
     assert [f.name for f in dataclasses.fields(WorkflowTransition)] == [
         "from_step", "trigger", "to_step", "carry_output", "when",
@@ -312,3 +316,34 @@ def test_a_workflows_text_writes_every_field_and_loads_back_the_same() -> None:
     back = load_workflow_text(workflow_text(full), "full.toml")
     assert back == full
     assert workflow_digest(back) == workflow_digest(full)
+
+    # A sprint's creating step: its cap, its templates, and a fix from a failure.
+    checked = load_workflow_text(
+        (WORKFLOWS_DIR / "sprint_checked.toml").read_text(encoding="utf-8"), "sprint_checked.toml"
+    )
+    sprint_full = dataclasses.replace(
+        checked,
+        steps=(
+            *checked.steps,
+            WorkflowStep(
+                id="more", role="_builtin:create_tasks", max_tasks=4,
+                tasks=(
+                    TaskTemplate(
+                        title='A "docs" pass', task_type="docs", description="Line one\nline two",
+                        criteria="The guide says it.", labels=("docs",), workflow="development",
+                    ),
+                    TaskTemplate(title="Plain"),
+                ),
+            ),
+        ),
+        transitions=(
+            *checked.transitions,
+            WorkflowTransition(from_step="finish", trigger="completion:steer", to_step="more"),
+            WorkflowTransition(from_step="more", trigger="completion:created", to_step="tasks"),
+            WorkflowTransition(from_step="more", trigger="completion:capped", to_step="stuck"),
+        ),
+        source_path=Path("sprint_full.toml"),
+    )
+    back = load_workflow_text(workflow_text(sprint_full), "sprint_full.toml")
+    assert back == sprint_full
+    assert workflow_digest(back) == workflow_digest(sprint_full)

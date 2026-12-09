@@ -1,0 +1,94 @@
+# A sprint whose integrated branch is checked (ADR-0053 decisions 1 and 5):
+# its tasks; then the project's tests on the default branch's head, in a tree
+# of their own; when they pass, the decision to finish (sprint_completion)
+# and the close. When they fail, a fix task is filed from the failure and the
+# sprint goes back to its tasks, which runs only what is not finished, then
+# the tests again. The tests run at most `max_visits` times and the fixes are
+# at most `max_tasks` between two decisions of a person; at either cap the
+# sprint waits at `stuck` for a person, who sends it back to its tasks
+# (`foreman sprint send-back`) or finishes it (`foreman sprint complete`),
+# which with the tests failing passes over them (`--pass-over check`).
+#
+# Not the default: a project chooses it with `sprint_workflow = "sprint_checked"`.
+[workflow]
+id = "sprint_checked"
+name = "A sprint: its tasks, the tests on the default branch, a fix when they fail, the decision to finish, the close"
+methodology = "sprint"
+
+[[steps]]
+id = "tasks"
+role = "_builtin:run_tasks"
+
+[[steps]]
+id = "check"
+role = "_builtin:run_tests"
+max_visits = 3
+
+[[steps]]
+id = "fix"
+role = "_builtin:create_tasks"
+from_failure = "check"
+max_tasks = 2
+
+[[steps]]
+id = "finish"
+role = "_builtin:human_gate"
+policy = "sprint_completion"
+
+[[steps]]
+id = "stuck"
+role = "_builtin:human_gate"
+
+[[steps]]
+id = "close"
+role = "_builtin:close_sprint"
+
+[[transitions]]
+from = "tasks"
+trigger = "completion:done"
+to = "check"
+
+[[transitions]]
+from = "check"
+trigger = "completion:success"
+to = "finish"
+
+[[transitions]]
+from = "check"
+trigger = "completion:failure"
+to = "fix"
+
+[[transitions]]
+from = "check"
+trigger = "completion:capped"
+to = "stuck"
+
+[[transitions]]
+from = "fix"
+trigger = "completion:created"
+to = "tasks"
+
+[[transitions]]
+from = "fix"
+trigger = "completion:capped"
+to = "stuck"
+
+[[transitions]]
+from = "finish"
+trigger = "completion:approve"
+to = "close"
+
+[[transitions]]
+from = "finish"
+trigger = "completion:deny"
+to = "tasks"
+
+[[transitions]]
+from = "stuck"
+trigger = "completion:approve"
+to = "close"
+
+[[transitions]]
+from = "stuck"
+trigger = "completion:deny"
+to = "tasks"

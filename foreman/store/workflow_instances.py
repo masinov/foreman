@@ -7,7 +7,7 @@ from typing import Any
 import json
 
 from ..domain.errors import ForemanError
-from ..domain.workflow_instances import SprintPlace, WorkflowInstance
+from ..domain.workflow_instances import SprintPlace, TaskOrigin, WorkflowInstance
 from .base import StoreBase
 from .facts import FactStore
 from .rows import _json_dumps
@@ -53,6 +53,22 @@ def _row_to_instance(row: Any) -> WorkflowInstance:
         ended_at=_text(row["ended_at"]),
         rule_position=row["rule_position"] if "rule_position" in row.keys() else None,
         rule_text=row["rule_text"] if "rule_text" in row.keys() else None,
+    )
+
+
+def _row_to_origin(row: Any) -> TaskOrigin:
+    created = row["created_at"]
+    return TaskOrigin(
+        task_id=row["task_id"],
+        project_id=row["project_id"],
+        instance_id=row["instance_id"],
+        owner_kind=row["owner_kind"],
+        owner_id=row["owner_id"],
+        step=row["step"],
+        visit=row["visit"],
+        made_from=row["made_from"],
+        failed_step=row["failed_step"],
+        created_at=created.isoformat() if hasattr(created, "isoformat") else (str(created) if created else None),
     )
 
 
@@ -227,6 +243,53 @@ class WorkflowInstanceStore(StoreBase):
         place.pending_moves.clear()
         place.pending_facts.clear()
         place.read_step = place.workflow_current_step
+
+    # ── Tasks a step created (ADR-0053 decision 5) ───────────────────────
+
+    def record_task_origin(self, origin: TaskOrigin) -> None:
+        """Write which step of which sprint made a task; inside an ``atomic`` block, in its transaction."""
+
+        def _write(connection: Any) -> None:
+            connection.execute(
+                """
+                INSERT INTO task_origins (
+                    task_id, project_id, instance_id, owner_kind, owner_id, step, visit,
+                    made_from, failed_step
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    origin.task_id,
+                    origin.project_id,
+                    origin.instance_id,
+                    origin.owner_kind,
+                    origin.owner_id,
+                    origin.step,
+                    origin.visit,
+                    origin.made_from,
+                    origin.failed_step,
+                ),
+            )
+
+        self._write_immediate(_write)
+
+    def task_origin(self, task_id: str) -> TaskOrigin | None:
+        """Which step of which sprint made the task, or None when a person, an agent or a system filed it."""
+
+        if "task_origins" not in self._table_names():
+            return None
+        row = self._connection.execute(
+            "SELECT * FROM task_origins WHERE task_id = %s", (task_id,)
+        ).fetchone()
+        return _row_to_origin(row) if row is not None else None
+
+    def tasks_created_by_step(self, instance_id: str, step: str) -> list[TaskOrigin]:
+        """The tasks ``step`` of the instance created, in the order it created them: what its cap counts."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM task_origins WHERE instance_id = %s AND step = %s ORDER BY created_at, task_id",
+            (instance_id, step),
+        ).fetchall()
+        return [_row_to_origin(row) for row in rows]
 
     def workflows_named_by_waiting_sprints(self, project_id: str) -> dict[str, list[str]]:
         """The workflows a project's sprints name that have not been activated, each with those sprints' titles."""

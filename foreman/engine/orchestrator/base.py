@@ -28,7 +28,7 @@ from ...domain.models import (
 from ...history.logs import get_logger
 from ...history.records import RunRecords
 from ...notifications.delivery import NotificationDispatcher
-from ...runner import ClaudeCodeRunner, CodexRunner
+from ...runner import ClaudeCodeRunner, CodexRunner, process
 from ...runner.base import AgentRunner as NativeAgentRunner
 from ...store import ForemanStore
 from ..agent_step import DEFAULT_NATIVE_STEP_HEARTBEAT_SECONDS, AgentStepRunner
@@ -48,6 +48,7 @@ from ..retention import Retention
 from ..selection import TaskSelector
 from ..signals import SignalHandler
 from ...mutations.sprint_workflow import SprintSteps
+from ..sprint_checks import SprintCheckRunner
 from ..task_worktrees import TaskWorktrees
 from ..task_writes import TaskWrites
 from ..workflow_runner import WorkflowRunner
@@ -156,7 +157,14 @@ class OrchestratorBase:
         self.retention = Retention(store, self.records, self.utc_now)
         #: A sprint's moves through its workflow, and its steps (ADR-0053 decision 1).
         self.sprints = SprintSteps(
-            store, self.records, self.utc_now, definitions=lambda: (self.roles, self.workflows)
+            store,
+            self.records,
+            self.utc_now,
+            definitions=lambda: (self.roles, self.workflows),
+            # A sprint's check runs in a tree of its own (``engine/sprint_checks.py``).
+            checks=lambda project, sprint, place, step: SprintCheckRunner(
+                self.store, self.records, interrupt_poll=process.raise_if_shutting_down
+            ).run(project, sprint, place, step),
         )
         self.holder_id = holder_id or str(uuid4())
         if native_step_heartbeat_seconds is not None and native_step_heartbeat_seconds < 0:

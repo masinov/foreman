@@ -87,6 +87,9 @@ SANDBOX_WORKTREE_PREFIX = "_sandbox-"
 SANDBOX_CLONE_MARKER = "foreman-sandbox-clone"
 #: The name a sandboxed step's own temporary directory starts with.
 SANDBOX_TEMP_PREFIX = "foreman-sbx-"
+#: What follows the sandbox prefix in the name of a sprint's check tree
+#: (``check_tree``): ``_sandbox-sprint-<sprint>``.
+SPRINT_CHECK_PREFIX = "sprint-"
 
 
 def _short_temp_root() -> str:
@@ -500,11 +503,7 @@ class WorktreeManager:
                 "nothing to open a sandbox on."
             )
         path = self.root / f"{SANDBOX_WORKTREE_PREFIX}{task_slug(task)}"
-        if path.exists() or self._is_registered(path):
-            self._remove_clone(path)
-            if path.exists():
-                raise WorktreeError(f"{path} exists and is not a Foreman sandbox. Remove it.")
-        path.parent.mkdir(parents=True, exist_ok=True)
+        self._replace_leftover(path)
         box: Sandbox | None = None
         temp_dir: Path | None = None
         try:
@@ -530,6 +529,46 @@ class WorktreeManager:
                 self._remove_clone(path)
                 if temp_dir is not None:
                     shutil.rmtree(temp_dir, ignore_errors=True)
+
+    @contextmanager
+    def check_tree(self, sprint_id: str) -> Iterator[tuple[Path, str]]:
+        """Open a tree of its own at the default branch's head, for a check of a sprint (ADR-0053 decision 1).
+
+        Yields the tree and the commit it is at. Provisioned as a review's
+        tree is (``sandbox``): a clone of the repository with no remote,
+        detached at the commit, linked (``worktree_link_paths``) and set up
+        (``worktree_setup_command``), and removed on the way out however the
+        check ended. It is never the tree the engine merges in
+        (``ensure_integration``): a check does not see a merge half-made, and
+        what it leaves behind does not reach the next merge. A tree an
+        earlier engine left under the same name is replaced.
+        """
+
+        branch = self.project.default_branch
+        commit = head_sha(self.repo_path, f"refs/heads/{branch}")
+        if not commit:
+            raise WorktreeError(
+                f"The default branch {branch!r} has no commit, so there is nothing to check."
+            )
+        slug = _SLUG_SAFE.sub("-", sprint_id).strip("-.") or "sprint"
+        path = self.root / f"{SANDBOX_WORKTREE_PREFIX}{SPRINT_CHECK_PREFIX}{slug}"
+        self._replace_leftover(path)
+        try:
+            self._clone_without_remote(path, commit)
+            self._link_shared_paths(path)
+            self._run_setup_command(path)
+            yield path, commit
+        finally:
+            self._remove_clone(path)
+
+    def _replace_leftover(self, path: Path) -> None:
+        """Remove a clone an earlier engine left at ``path``; refuse a folder Foreman did not make."""
+
+        if path.exists() or self._is_registered(path):
+            self._remove_clone(path)
+            if path.exists():
+                raise WorktreeError(f"{path} exists and is not a Foreman sandbox. Remove it.")
+        path.parent.mkdir(parents=True, exist_ok=True)
 
     def _clone_without_remote(self, path: Path, commit: str) -> None:
         """Make ``path`` a clone of the repository at ``commit``, with no remote."""
@@ -1216,6 +1255,11 @@ def prune_project_worktrees(
     manager = WorktreeManager(project)
     manager.prune_registrations()
     slugs_to_keep: set[str] = set()
+    # A sprint's check tree is kept while the sprint is active: its check
+    # may be running in it (``check_tree``), and it is removed when it ends.
+    for sprint in store.list_sprints(project.id):
+        if sprint.status == "active":
+            slugs_to_keep.add(SPRINT_CHECK_PREFIX + (_SLUG_SAFE.sub("-", sprint.id).strip("-.") or "sprint"))
     for task in store.list_tasks(project_id=project.id):
         if task.status in {"done", "cancelled"}:
             continue

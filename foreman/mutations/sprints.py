@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -56,8 +56,20 @@ class SprintRemoval:
 class SprintMutations(MutationBase):
     """Changes to sprints."""
 
-    def transition_sprint(self, sprint: Sprint, target_status: str) -> Sprint:
-        """Move a sprint to ``target_status``. Moving it where it already is changes nothing."""
+    def transition_sprint(
+        self,
+        sprint: Sprint,
+        target_status: str,
+        *,
+        pass_over: Sequence[str] = (),
+        note: str | None = None,
+    ) -> Sprint:
+        """Move a sprint to ``target_status``. Moving it where it already is changes nothing.
+
+        Completing it is a person's decision at its gate: ``pass_over`` names
+        each check of the sprint whose last result is a failure that the
+        decision passes over (``SprintSteps.answer``), and ``note`` is its reason.
+        """
 
         if sprint.is_backlog:
             raise MutationError(
@@ -93,7 +105,7 @@ class SprintMutations(MutationBase):
                     "Only an active sprint is finished, by its workflow."
                 )
             try:
-                closed = steps.answer(project, sprint, actor=who)
+                closed = steps.answer(project, sprint, actor=who, note=note, pass_over=pass_over)
             except (SprintWorkflowRefused, SprintWorkflowError, SprintMovedMeanwhile) as exc:
                 raise MutationError(str(exc)) from exc
             self._checkpoint(closed)
@@ -123,6 +135,23 @@ class SprintMutations(MutationBase):
             raise MutationError(str(exc)) from exc
         if target_status == "active":
             self._copies_on_start(sprint)
+        return sprint
+
+    def send_back_sprint(self, sprint: Sprint, *, note: str | None = None) -> Sprint:
+        """A person sends an active sprint back from the gate it waits at (its ``deny``): to its tasks."""
+
+        if sprint.is_backlog or sprint.status != "active":
+            raise MutationError("Only an active sprint waiting at a gate can be sent back.")
+        project = self.store.get_project(sprint.project_id)
+        if project is None:
+            raise MutationError(f"Sprint {sprint.title!r} belongs to no project.")
+        who = person_actor(self.person.id) if self.person is not None else self._who()
+        try:
+            SprintSteps(self.store, utc_now=self._now).send_back(
+                project, sprint, actor=who, note=(note or "").strip() or None
+            )
+        except (SprintWorkflowRefused, SprintWorkflowError, SprintMovedMeanwhile) as exc:
+            raise MutationError(str(exc)) from exc
         return sprint
 
     def _copies_on_start(self, sprint: Sprint) -> None:

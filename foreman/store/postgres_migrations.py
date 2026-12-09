@@ -1321,4 +1321,31 @@ CREATE TRIGGER sprints_workflow_instance_ended AFTER UPDATE OF status ON sprints
     FOR EACH ROW EXECUTE FUNCTION sprints_workflow_instance_ended();
 """,
     ),
+    (
+        76,
+        "a step of a sprint's workflow creates tasks: which step of which sprint made each "
+        "task, from what, kept for good (task_origins; ADR-0053 decision 5, FOR-280)",
+        """
+-- One row per task a step created: the instance and its owner (the sprint),
+-- the step and its visit, and whether it was made from the step's own
+-- declaration (a template) or from the recorded failure of a check. Written
+-- with the task, in one transaction. No reference to the task: a creating
+-- step's cap counts what it created, and a task deleted since still counts.
+-- An engine of the version before creates no task from a step and never
+-- reads it.
+CREATE TABLE task_origins (
+    task_id      TEXT PRIMARY KEY,
+    project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    instance_id  TEXT NOT NULL REFERENCES workflow_instances(id),
+    owner_kind   TEXT NOT NULL CHECK (owner_kind IN ('sprint')),
+    owner_id     TEXT NOT NULL,
+    step         TEXT NOT NULL,
+    visit        INTEGER,
+    made_from    TEXT NOT NULL CHECK (made_from IN ('template', 'failure')),
+    failed_step  TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX idx_task_origins_instance ON task_origins (instance_id, step);
+""",
+    ),
 ]

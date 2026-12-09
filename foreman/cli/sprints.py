@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from ..definitions.sprint_workflow import sprint_workflow_shown
 from ..mutations import MutationError
 from ..services import Services
 from ..store import ForemanStore, redacted_address
@@ -144,7 +145,9 @@ def handle_sprint_complete(args: argparse.Namespace) -> int:
         if sprint is None:
             return 1
         try:
-            cli_mutations(store).transition_sprint(sprint, "completed")
+            cli_mutations(store).transition_sprint(
+                sprint, "completed", pass_over=tuple(args.pass_over or ()), note=args.note
+            )
         except MutationError as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -169,6 +172,31 @@ def handle_sprint_complete(args: argparse.Namespace) -> int:
         if checkpoint.get("changelog_path"):
             lines.append(f"Changelog: {checkpoint['changelog_path']}")
     print_lines(*lines)
+    return 0
+
+
+def handle_sprint_send_back(args: argparse.Namespace) -> int:
+    """Handle ``foreman sprint send-back``: a person's ``deny`` at the gate the sprint waits at."""
+
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        sprint = resolve_sprint_or_print(store, args.sprint_id)
+        if sprint is None:
+            return 1
+        try:
+            cli_mutations(store).send_back_sprint(sprint, note=args.note)
+        except MutationError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        shown = sprint_workflow_shown(store, sprint)
+    print_lines(
+        "Sent the sprint back",
+        f"Sprint: {sprint.id} | {sprint.title}",
+        format_sprint_workflow(shown),
+    )
     return 0
 
 
@@ -224,9 +252,30 @@ def register_sprint(subparsers: argparse._SubParsersAction) -> None:
         help="Complete a sprint.",
     )
     sprint_complete.add_argument("sprint_id", help="Sprint identifier.")
+    sprint_complete.add_argument(
+        "--pass-over",
+        action="append",
+        metavar="STEP",
+        help="A check of the sprint (a command or test step of its workflow) whose last result "
+        "is a failure, passed over by this decision: recorded as an override that names it. "
+        "Repeat it for each failing check. Without it a sprint with a failing check is not finished.",
+    )
+    sprint_complete.add_argument("--note", help="Why: recorded with the decision.")
     add_db_option(
         sprint_complete,
         help_text=f"The database containing the sprint. {DB_OPTION_NOTE}",
     )
     set_handler(sprint_complete, handle_sprint_complete, "sprint complete")
+
+    sprint_send_back = sprint_commands.add_parser(
+        "send-back",
+        help="Send an active sprint back from the gate it waits at, to its tasks (the gate's deny).",
+    )
+    sprint_send_back.add_argument("sprint_id", help="Sprint identifier.")
+    sprint_send_back.add_argument("--note", help="Why: recorded with the decision.")
+    add_db_option(
+        sprint_send_back,
+        help_text=f"The database containing the sprint. {DB_OPTION_NOTE}",
+    )
+    set_handler(sprint_send_back, handle_sprint_send_back, "sprint send-back")
 

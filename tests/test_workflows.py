@@ -34,6 +34,7 @@ class WorkflowLoaderTests(unittest.TestCase):
                 "development_planned",
                 "development_secure",
                 "development_tiered",
+                "sprint_checked",
                 "sprint_default",
             },
         )
@@ -345,6 +346,6 @@ class SoundnessTests(unittest.TestCase):
         loaded = load_workflows(available_role_ids=set(self.roles), role_outcomes=self.outcomes)
         self.assertEqual(
             sorted(loaded),
-            ["development", "development_planned", "development_secure", "development_tiered", "sprint_default"],
+            ["development", "development_planned", "development_secure", "development_tiered", "sprint_checked", "sprint_default"],
         )
 

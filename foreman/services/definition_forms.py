@@ -666,6 +666,14 @@ def workflow_text_from_fields(base_text: str, workflow_id: str, fields: Mapping[
                     table["max_visits"] = int(step["max_visits"])
             elif prior is not None and "max_visits" in prior:
                 table["max_visits"] = prior["max_visits"]
+        if step_role == "_builtin:create_tasks":
+            # A creating step's cap and what it creates (ADR-0053 decision 5):
+            # from the form when it carries them, else kept as they were.
+            for name in ("max_tasks", "from_failure", "tasks"):
+                if step.get(name) is not None:
+                    table[name] = step[name]
+                elif name not in step and prior is not None and name in prior:
+                    table[name] = prior[name]
         if step_role == "_builtin:command":
             # What the step runs: from the form when it carries it, else kept
             # as it was, so a form that does not edit it never drops it.

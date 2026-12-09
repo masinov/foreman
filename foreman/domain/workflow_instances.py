@@ -154,3 +154,38 @@ class SprintPlace:
 
         if step:
             self.step_visit_numbers[step] = int(self.step_visit_numbers.get(step, 0)) + 1
+
+
+#: How a step made a task: from its own declaration, or from a check's recorded failure.
+MADE_FROM_TEMPLATE = "template"
+MADE_FROM_FAILURE = "failure"
+
+
+@dataclass(frozen=True, slots=True)
+class TaskOrigin:
+    """Which step of which sprint made a task, and from what (ADR-0053 decision 5)."""
+
+    task_id: str
+    project_id: str
+    instance_id: str
+    #: The instance's owner: a sprint.
+    owner_kind: str
+    owner_id: str
+    step: str
+    visit: int | None
+    made_from: str
+    #: For a fix made from a failure: the check that failed.
+    failed_step: str | None = None
+    created_at: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "instance_id": self.instance_id,
+            "owner_kind": self.owner_kind,
+            "sprint_id": self.owner_id if self.owner_kind == "sprint" else None,
+            "step": self.step,
+            "visit": self.visit,
+            "made_from": self.made_from,
+            "failed_step": self.failed_step,
+            "created_at": self.created_at,
+        }

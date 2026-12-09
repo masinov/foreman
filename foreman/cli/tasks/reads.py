@@ -39,6 +39,20 @@ def describe_filed_from(created_by: str | None, filed_from: dict | None) -> str 
     return f"Filed by {who} while working on {filed_from['task_key'] or filed_from['task_id']}"
 
 
+def describe_created_by_step(origin: dict | None) -> str | None:
+    """"Created by step fix (visit 2) of sprint s1, from the failure of check", or None."""
+
+    if not origin:
+        return None
+    visit = f" (visit {origin['visit']})" if origin.get("visit") else ""
+    made = (
+        f", from the failure of {origin['failed_step']}"
+        if origin.get("made_from") == "failure"
+        else ", from its declaration"
+    )
+    return f"Created by step {origin['step']}{visit} of sprint {origin.get('sprint_id')}{made}; accepted by the workflow"
+
+
 def describe_dependencies(dependencies: list[dict]) -> str:
     """"Waits for: FOR-1 (done), FOR-2 (todo)", or "Waits for: nothing".
 
@@ -164,6 +178,9 @@ def handle_task_show(args: argparse.Namespace) -> int:
     filed_from_line = describe_filed_from(task["created_by"], history["filed_from"])
     if filed_from_line:
         lines.append(filed_from_line)
+    created_by_step = describe_created_by_step(task.get("created_by_step"))
+    if created_by_step:
+        lines.append(created_by_step)
     if task["branch_name"]:
         lines.append(f"Branch: {task['branch_name']}")
     if task["worktree_path"]:
