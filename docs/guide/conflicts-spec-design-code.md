@@ -232,3 +232,11 @@ were then.
   task say: a waiver, a move of a task and revoking a waiver ask for the
   task's responsible person or an owner, signed in. Decided by ADR-0053 and
   FOR-275's description; the FOR-260 test was changed to hold the new rule.
+- 2026-12-09, the developer's tests. The specification's developer prompt
+  (`docs/specs/engine-design-v3.md`, "When the task is fully complete, run the
+  test suite yourself to confirm all tests pass") asks for the whole suite
+  before the hand-over. The shipped prompt now asks for the tests the change
+  touches, because the engine's test step runs the whole command once on the
+  commit and its result is the one the review and the merge read. Decided by
+  the owner (`docs/directions/tests-established-once-by-the-engine.md`),
+  `docs/adr/ADR-0054-a-test-result-is-established-once.md`. The specification is not edited.

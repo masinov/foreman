@@ -99,10 +99,14 @@ Read it if you need to understand the broader product direction.
   waiting after `--wait-seconds` (600; exit status 75). A refusal (exit
   status 3) says why: do not ask again in a loop; report it. Without
   `FOREMAN_HOLD_URL` nothing is held: run the command as it is.
-- When the task is fully complete, run the test suite yourself to confirm
-  all tests pass. The engine may also run tests independently after review.
-  Write a short completion summary, then your report as described below,
-  and end your message with:
+- While you work, run the tests your change touches: the test files you add
+  or change, and the tests of the modules you change. Do not run the
+  project's whole test command to prove the task. After your step the engine
+  runs it once on your commit and records the result, which is the one the
+  review and the merge read; if it fails, the task comes back to you with
+  its output.
+- When the task is fully complete, write a short completion summary, then
+  your report as described below, and end your message with:
   `{completion_marker}`
 - Defects you find, and which report to use (see the signals above):
   - in this task's own change: fix it in this task; do not report it;

@@ -123,7 +123,28 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - `foreman engine retry <project>` lifts the wait once the account serves
   again (MANUAL §15, "Backend quota exhaustion").
 
+## A task's whole test command runs once (2026-12-09)
+
+- The test step's run is the one that counts: its result is recorded for the
+  commit, and the review and the merge read it (`docs/adr/ADR-0054-a-test-result-is-established-once.md`).
+- The developer is asked to run the tests its change touches while it works,
+  no longer the whole command before it hands over. Expect a few more
+  failures at the test step; they come back to the developer with the output.
+- The reviewer does not run the whole command again when the evidence says
+  the tests passed at the branch head. It still has to run something of its
+  own to approve: the tests the change adds or changes, a test it doubts, a
+  fix's new test without the fix.
+- A reviewer that runs the whole command anyway is not refused. `foreman task
+  timeline <task>` shows the commands a review ran.
+- Give the project's `test_command` its report
+  (`--junitxml="$FOREMAN_TEST_REPORT_DIR/pytest.xml"` for pytest; the manual
+  lists others), so the record and the Checks tab have the counts and the
+  tests that failed.
+
 ## A review runs the change's tests, and a refused review is done again (FOR-221, 2026-12-07)
+
+(What the review runs changed on 2026-12-09: see the section above.)
+
 
 - The `code_reviewer` step now builds and runs what it reviews. In its
   sandbox it reads the change and runs the tests that cover it (or the
