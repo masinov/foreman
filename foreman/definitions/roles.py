@@ -8,19 +8,17 @@ import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from string import Formatter
 from typing import Any
 
 from ..domain.outcomes import ASK, CANONICAL_OUTCOMES
 from ..definitions.question import question_instructions
 from ..domain.errors import ForemanError
 from ..domain.findings import FIELD_LIMITS
+from ..domain.given import UnaccountedText, placeholders
 from ..domain.labels import LabelError, check_pattern, matches_pattern, patterns_may_overlap
 from ..domain.sandbox import ACCEPT_OPEN_READS_FLAG
 from ..data import ROLES_DIR
 from .records import RecordDeclaration, RecordDeclarationError, parse_record_declaration
-
-_FORMATTER = Formatter()
 
 #: How each signal is written, as a role's prompt shows it (``{signal_format}``).
 SIGNAL_FORMATS: dict[str, str] = {
@@ -302,6 +300,12 @@ def parse_role(data: Mapping[str, Any], role_path: Path, *, text: str = "") -> R
     output_data = _as_mapping(completion_data.get("output"), default={})
     signals_data = _as_mapping(data.get("signals"), default={})
     prompt_template = _require_string(prompt_data, "template", role_path)
+    try:
+        # The check the prompt is composed by (``domain/given.placeholders``):
+        # a template it cannot fill is refused here, not when a step runs.
+        template_variables = placeholders(prompt_template)
+    except UnaccountedText as exc:
+        raise RoleLoadError(f"{role_path}: [prompt] template: {exc}") from exc
 
     extract_decision = _require_bool(output_data, "extract_decision", role_path, default=False)
     outcomes = tuple(_require_string_list(completion_data, "outcomes", role_path, default=()))
@@ -433,7 +437,7 @@ def parse_role(data: Mapping[str, Any], role_path: Path, *, text: str = "") -> R
             record=record,
         ),
         source_path=role_path,
-        template_variables=_extract_template_variables(prompt_template),
+        template_variables=template_variables,
         signals=allowed_signals,
         run_scope=run_scope,
         write_scope=write_scope,
@@ -709,6 +713,9 @@ def render_prompt_parts(
             template = re.sub(
                 rf"^[ \t]*\{{{name}\}}[ \t]*\n", "", template, flags=re.MULTILINE
             )
+    # A role loaded before its template was checked (``placeholders``) is
+    # refused here with the same words (``UnaccountedText``), before anything renders.
+    names = placeholders(template)
     try:
         rendered = template.format_map(values)
     except (KeyError, ValueError) as exc:
@@ -716,17 +723,9 @@ def render_prompt_parts(
             f"Failed to render role {role.id!r} from {role.source_path}: {exc}"
         ) from exc
     parts = [("template", template)]
-    for name in _extract_template_variables(template):
+    for name in names:
         parts.append((name, values.get(name, "")))
     return rendered, parts
-
-
-def _extract_template_variables(template: str) -> tuple[str, ...]:
-    values: list[str] = []
-    for _, field_name, _, _ in _FORMATTER.parse(template):
-        if field_name and field_name not in values:
-            values.append(field_name)
-    return tuple(values)
 
 
 def _stringify_prompt_value(value: Any) -> str:

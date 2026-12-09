@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
-from ...definitions.roles import RoleDefinition, role_digest
+from ...definitions.roles import PromptRenderError, RoleDefinition, role_digest
 from ...definitions.workflows import WorkflowStep
 from ...domain.guidance import (
     GUIDANCE_DELIVERED_EVENT,
@@ -15,7 +15,7 @@ from ...domain.guidance import (
     guidance_section,
     pending_guidance,
 )
-from ...domain.given import AssembledPrompt, GivenFile, PromptPart, Source
+from ...domain.given import AssembledPrompt, GivenFile, PromptPart, Source, UnaccountedText
 from ...domain.models import Project, Run, Task
 from ...definitions.question import ANSWER_ROLE, answer_message, earlier_answers_section
 from ...domain.outcomes import (
@@ -175,25 +175,19 @@ class AgentSteps(WorkflowRunnerBase):
             carried_output=carried_output,
             mirror_dirs=context_mirror_dirs(project, task),
         )
-        prompt, guidance = self._prompt_with_notes(
-            role, project, task, carried_output, context_projection, freezes=step_def.freeze
-        )
         session_key = (role.id, role.agent.backend)
         session_id = self._step_session(role, task, session_ids, session_key)
-        runs = self.store.list_runs(task_id=task.id)
-        # What other rounds and steps were answered: every task context, so a
-        # reviewer or a round after a send-back does not ask it again.
-        full_prompt = self._prompt_with_earlier_answers(prompt, runs, step)
-        prompt = self._prompt_with_answer(
-            full_prompt, guidance, task, step, resumes=bool(session_id), carried_output=carried_output
-        )
-        # A resumed session the backend refuses starts fresh: with the whole
-        # prompt, not only the answer it was resumed with.
-        fallback_prompt = (
-            self._prompt_with_answer(full_prompt, guidance, task, step, resumes=False)
-            if session_id and prompt.text != full_prompt.text
-            else None
-        )
+        # A prompt the parts cannot make (a role stored before its template
+        # was checked) is refused: the step opens its run and ends with the
+        # reason, never handing anything over (FOR-298).
+        refused: str | None = None
+        try:
+            prompt, fallback_prompt, guidance = self._step_prompts(
+                role, project, task, step, step_def, carried_output, context_projection, session_id
+            )
+        except (UnaccountedText, PromptRenderError) as exc:
+            refused = f"The prompt of role {role.id!r} cannot be made: {exc}"
+            prompt, fallback_prompt, guidance = AssembledPrompt(), None, []
         model_selection = resolve_step_model_selection(
             task=task,
             role=role,
@@ -222,7 +216,7 @@ class AgentSteps(WorkflowRunnerBase):
             visit=task.visit_number(step),
         )
         result = self._execute_and_record(
-            attempt, run, prompt, session_id, fallback_prompt=fallback_prompt, files=files
+            attempt, run, prompt, session_id, fallback_prompt=fallback_prompt, files=files, refused=refused
         )
         run, result = self._corrective_retry(
             attempt,
@@ -256,6 +250,38 @@ class AgentSteps(WorkflowRunnerBase):
             self._settled_outcome(role, project, task, run, result, visit=task.visit_number(step)),
             result.detail,
         )
+
+    def _step_prompts(
+        self,
+        role: RoleDefinition,
+        project: Project,
+        task: Task,
+        step: str,
+        step_def: WorkflowStep,
+        carried_output: str | None,
+        context_projection: Any,
+        session_id: str | None,
+    ) -> tuple[AssembledPrompt, AssembledPrompt | None, list[Any]]:
+        """The step's prompt, its fallback, and the notes it delivers."""
+
+        prompt, guidance = self._prompt_with_notes(
+            role, project, task, carried_output, context_projection, freezes=step_def.freeze
+        )
+        runs = self.store.list_runs(task_id=task.id)
+        # What other rounds and steps were answered: every task context, so a
+        # reviewer or a round after a send-back does not ask it again.
+        full_prompt = self._prompt_with_earlier_answers(prompt, runs, step)
+        prompt = self._prompt_with_answer(
+            full_prompt, guidance, task, step, resumes=bool(session_id), carried_output=carried_output
+        )
+        # A resumed session the backend refuses starts fresh: with the whole
+        # prompt, not only the answer it was resumed with.
+        fallback_prompt = (
+            self._prompt_with_answer(full_prompt, guidance, task, step, resumes=False)
+            if session_id and prompt.text != full_prompt.text
+            else None
+        )
+        return prompt, fallback_prompt, guidance
 
     def _prompt_with_answer(
         self,
@@ -486,6 +512,7 @@ class AgentSteps(WorkflowRunnerBase):
         reread_prompt: str | None = None,
         fallback_prompt: AssembledPrompt | None = None,
         files: list[GivenFile] | None = None,
+        refused: str | None = None,
     ) -> AgentExecutionResult:
         """Run the role once under *run* and complete the run with what it did.
 
@@ -494,6 +521,8 @@ class AgentSteps(WorkflowRunnerBase):
         for a person. ``files`` are the ones written for the run to read:
         with the prompt's parts, they are the fact of what it was given,
         written when the prompt is handed over (``step_given.py``).
+        ``refused`` says why the step's prompt could not be made: nothing is
+        handed over, and the run ends with it as an error.
         """
 
         role, project, task = attempt.role, attempt.project, attempt.task
@@ -512,7 +541,11 @@ class AgentSteps(WorkflowRunnerBase):
             commit=head_before,
         )
         handover = Handover(
-            prompt=assembled, fallback=fallback_prompt, write=write_given, write_sent=write_sent
+            prompt=assembled,
+            fallback=fallback_prompt,
+            write=write_given,
+            write_sent=write_sent,
+            refused=refused,
         )
         result = self.agent_steps.execute_guarded(
             run=run,

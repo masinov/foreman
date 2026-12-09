@@ -16,7 +16,10 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
+from collections.abc import Mapping
+
 from .errors import ForemanError
+from .given import REPORTED_PART_EVENT, UnaccountedText, reported_part
 from .models import utc_now_text
 
 #: The one-time token an administrator hands to a new worker.
@@ -39,8 +42,46 @@ POLL_SECONDS = 50.0
 WORKER_SEEN_EVERY = timedelta(seconds=10)
 #: The most events one batch carries.
 MAX_EVENTS_PER_BATCH = 500
-#: The event types the engine alone writes; a worker's stream may not carry one (FOR-F121).
-ENGINE_EVENT_PREFIX = "engine."
+#: What a worker's stream may carry (FOR-298): what its agent did
+#: (``agent.*``, as the runner reads the harness), what the agent signalled
+#: (``signal.*``) and what a command it ran printed (``command.*``). Nothing
+#: else: not the engine's types (``engine.*``, FOR-F121), nor a workflow's,
+#: a gate's or a task's, which would read as something the engine ran or saw.
+WORKER_EVENT_PREFIXES: tuple[str, ...] = ("agent.", "signal.", "command.")
+#: The ``agent.*`` types the server says itself about a step on a worker, and
+#: a worker may not: the text it handed over (``agent.prompt``), its retry
+#: loop's failed attempt and which text the next is sent
+#: (``agent.infra_error``'s ``next_sends``, ``runner/base.run_with_retry``),
+#: and the worker that took the step, the wait for one, the heartbeat
+#: (``runner/worker_steps.py``).
+SERVER_AGENT_EVENTS: frozenset[str] = frozenset(
+    {"agent.prompt", "agent.infra_error", "agent.worker_acquired", "agent.worker_waiting", "agent.tick"}
+)
+
+def refused_worker_event(event_type: str, payload: Mapping[str, Any]) -> str | None:
+    """Why a worker's stream may not carry this event, or None when it may.
+
+    The one check of what a worker reports (``mutations/workers.record_step_events``):
+    its type is one of :data:`WORKER_EVENT_PREFIXES` and not one of
+    :data:`SERVER_AGENT_EVENTS`, and a part it says it added
+    (``agent.given_part``) is a message after the text, by itself
+    (``domain/given.reported_part``).
+    """
+
+    if not event_type.startswith(WORKER_EVENT_PREFIXES):
+        return (
+            f"A worker may not post an event of the type {event_type!r}: its stream carries "
+            f"{', '.join(prefix + '*' for prefix in WORKER_EVENT_PREFIXES)} only."
+        )
+    if event_type in SERVER_AGENT_EVENTS:
+        return f"A worker may not post {event_type!r}: the server says it of the step itself."
+    if event_type == REPORTED_PART_EVENT:
+        try:
+            reported_part(payload)
+        except UnaccountedText as exc:
+            return str(exc)
+    return None
+
 
 STEP_STATES: tuple[str, ...] = ("queued", "running", "finished", "lost", "cancelled")
 
