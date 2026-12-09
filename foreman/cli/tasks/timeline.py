@@ -54,6 +54,9 @@ def describe_timeline(timeline: Mapping[str, Any]) -> list[str]:
             + (f", ended {instance['ended_at']}" if instance.get("ended_at") else "")
             + ")"
         )
+    elif timeline["entries"] or any(run.get("as") != "filing" for run in timeline.get("runs_apart") or []):
+        # It ran: no instance was pinned for it (a task that ran before they were).
+        lines.append("Workflow: none on record")
     else:
         lines.append("Workflow: not pinned (no step has started)")
     gone = timeline.get("runs_not_kept") or []
@@ -62,7 +65,7 @@ def describe_timeline(timeline: Mapping[str, Any]) -> list[str]:
             f"Pruned: {len(gone)} run{'s' if len(gone) != 1 else ''} no longer kept "
             "(their prompts, transcripts and events); the ledger keeps every visit."
         )
-    lines.extend(_before_ledger_lines(task, timeline.get("before_ledger") or [], bool(timeline["entries"])))
+    lines.extend(_runs_apart_lines(task, timeline.get("runs_apart") or [], bool(timeline["entries"])))
     for entry in timeline["entries"]:
         lines.append("")
         kind = entry["kind"]
@@ -87,7 +90,9 @@ def _visit_lines(visit: Mapping[str, Any]) -> list[str]:
     ended = visit.get("ended_at") or ("still at the step" if visit.get("open") else "not on record")
     started = visit.get("started_at") or "not on record"
     if visit.get("start_read_from") == "ledger":
-        started += " (its first record: its run is not kept)"
+        # Its earliest record is in the ledger; a run it names that is gone is said so.
+        gone = [run for run in visit.get("runs") or [] if run.get("id") and not (run.get("kept") or {}).get("run")]
+        started += " (its first record in the ledger" + ("; its run is not kept)" if gone else ")")
     lines = [f"{visit['step']}{number}: {started} -> {ended}"]
     if visit.get("shares_number"):
         lines.append(
@@ -97,7 +102,7 @@ def _visit_lines(visit: Mapping[str, Any]) -> list[str]:
     lines.append(f"  From {_short(visit.get('started_from'))} | about {_short(visit.get('subject'))}")
     given = visit.get("given")
     if given is not None:
-        lines.append("  Given: " + _given_words(given))
+        lines.append("  Given: " + _given_words(given, first=visit.get("visit") == 1))
     for run in visit.get("runs") or []:
         lines.extend(_run_lines(run))
     lines.append("  Engine established:" + ("" if visit["engine"] else " nothing"))
@@ -190,10 +195,12 @@ def _added_words(value: Any) -> str:
     )
 
 
-def _given_words(given: Mapping[str, Any]) -> str:
+def _given_words(given: Mapping[str, Any], *, first: bool) -> str:
     """A visit's hand-over by its parts, against the step's last whole hand-over before it.
 
-    A part of size 0 was given nothing and is not listed.
+    A part of size 0 was given nothing and is not listed. One compared with
+    nothing is the step's first only when it is the step's visit 1; a later
+    visit's has no earlier hand-over on record.
     """
 
     names = []
@@ -208,10 +215,10 @@ def _given_words(given: Mapping[str, Any]) -> str:
     compared = given.get("compared_with_visit")
     if compared is not None:
         text += f" [against visit {compared}, run {given.get('compared_with_run')}]"
-    else:
-        # Every hand-over is read whole (domain/timeline.py): one compared
-        # with nothing is the step's first.
+    elif first:
         text += " [the step's first hand-over]"
+    else:
+        text += " [no earlier hand-over of the step on record]"
     if given.get("read_from") == "fallback":
         text += " (read from its fallback: the run resumes its session)"
     return text
@@ -344,27 +351,47 @@ def _cut(text: str, limit: int = FIELD_LIMIT) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def _before_ledger_lines(task: Mapping[str, Any], runs: list[Mapping[str, Any]], any_entry: bool) -> list[str]:
-    """The runs the ledger names nowhere that started before its first record."""
+def _runs_apart_lines(task: Mapping[str, Any], runs: list[Mapping[str, Any]], any_entry: bool) -> list[str]:
+    """The runs of no visit, each with what it is: the filing, a run before the ledger, a run of no visit."""
 
     key = task.get("task_key") or task["id"]
-    if not runs:
-        return [] if any_entry else ["Nothing on record yet."]
-    count = f"{len(runs)} run{'s' if len(runs) != 1 else ''}"
-    if any_entry:
-        lines = [f"Before the ledger: {count} of this task ran before its first record, and the ledger names none of them:"]
-    else:
-        lines = [
-            f"Nothing in the ledger: this task ran before its moves and facts were kept; {count} on record.",
-        ]
+    lines: list[str] = []
     for run in runs:
-        role = f" ({run['role_id']})" if run.get("role_id") else ""
-        lines.append(
-            f"  {run['id']} {run.get('step') or '(no step)'}{role} {run.get('status') or '-'}, "
-            f"started {run.get('started_at') or '-'}"
-        )
-    lines.append(f"  Its runs: foreman task show {key}; one run's record and events: foreman transcript <run>")
+        if run.get("as") == "filing":
+            role = f" by {run['role_id']}" if run.get("role_id") else ""
+            lines.append(f"Filed: {run.get('started_at') or '-'}{role} (run {run['id']})")
+    before = [run for run in runs if run.get("as") == "before_ledger"]
+    other = [run for run in runs if run.get("as") == "of_no_visit"]
+    if not any_entry and not before and not other:
+        lines.append("Not started: nothing in the ledger yet." if lines else "Nothing on record yet.")
+        return lines
+    if before:
+        count = f"{len(before)} run{'s' if len(before) != 1 else ''}"
+        if any_entry:
+            lines.append(
+                f"Before the ledger: {count} of this task ran before its first record, and the ledger names none of them:"
+            )
+        else:
+            lines.append(f"Nothing in the ledger: this task ran before its moves and facts were kept; {count} on record.")
+        lines.extend(_run_brief(run) for run in before)
+    if other:
+        lines.append(f"Of no visit: {len(other)} run{'s' if len(other) != 1 else ''} no visit's record names:")
+        for run in other:
+            named = f"; named by {', '.join(run['named_by'])}" if run.get("named_by") else ""
+            lines.append(_run_brief(run) + named)
+    if before or other:
+        lines.append(f"  Their records: foreman task show {key}; one run's record and events: foreman transcript <run>")
     return lines
+
+
+def _run_brief(run: Mapping[str, Any]) -> str:
+    role = f" ({run['role_id']})" if run.get("role_id") else ""
+    if not (run.get("kept") or {}).get("run", True):
+        return f"  {run['id']} (pruned: its record is not kept)"
+    return (
+        f"  {run['id']} {run.get('step') or '(no step)'}{role} {run.get('status') or '-'}, "
+        f"started {run.get('started_at') or '-'}"
+    )
 
 
 def _block_lines(block: Mapping[str, Any]) -> list[str]:

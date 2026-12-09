@@ -28,6 +28,9 @@ from .task_finish import task_finish
 from .views import dependencies_of, serialize_backend_waits, task_filed_from
 from .resources import resource_waits
 
+#: The migration since which a visit's number is its own (``tasks.step_visit_numbers``).
+VISITS_NUMBERED_AT = 70
+
 
 def _names(ref: DocumentRef, wanted: DocumentRef) -> bool:
     """Whether a task's document is the wanted one: the path, and the heading when one is asked for."""
@@ -388,9 +391,10 @@ class ReportService(Service):
         Read from the ledger (``transitions``, ``facts``, the revoked
         overrides) and the task's workflow instance, so a task whose runs and
         events were pruned has its whole timeline; beside them, the task's
-        runs still on record: when each started (a visit starts at its own
-        first run) and what of it is still kept, to mark the detail that is
-        gone (``domain/timeline.py``).
+        runs still on record: when each started (a visit starts at its
+        earliest record) and what of it is still kept, to mark the detail
+        that is gone; and when migration 70 was applied, before which two
+        visits could share a number (``domain/timeline.py``).
         """
 
         task = self.store.get_task(task_id)
@@ -423,6 +427,9 @@ class ReportService(Service):
                 facts=facts,
                 revoked=self.store.revoked_overrides(task.id),
                 runs=runs,
+                # Since migration 70 no two visits of a step share a number
+                # (FOR-F120); a row written before it may.
+                numbered_since=self.store.migration_applied_at(VISITS_NUMBERED_AT),
             ),
         }
 

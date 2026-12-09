@@ -24,7 +24,13 @@ content. A pruned task's timeline is the same as it was but for when each
 visit started (read from its first ledger record once its runs are gone,
 `start_read_from: ledger`), its runs' `kept` marks, and its runs listed
 under `runs_not_kept`. `tests/test_task_timeline.py` prunes a task and
-compares.
+compares. And it reads when migration 70 was applied
+(`schema_migrations.applied_at`, below).
+
+The rule: the timeline is a reading of the record and adds nothing to it
+(FOR-302). A visit is the records of one step and one number; every run of
+the task on record is shown once; a sentence is printed only when the
+record says it.
 
 The code: `foreman/domain/timeline.py` (`build_timeline`, pure),
 `ReportService.timeline` (`foreman/services/reports.py`), the text in
@@ -36,7 +42,9 @@ The code: `foreman/domain/timeline.py` (`build_timeline`, pure),
 - A **visit** is a step and the visit's own number (`tasks.step_visit_numbers`:
   one more each time the engine enters the step, never given back; FOR-F120).
   Every fact written under a step and a number, and every move made from
-  one, belong to that visit. A move from no step, or from a step no visit
+  one, belong to that visit, in whatever order a write put them: a gate a
+  person decides writes its move, then its `gate.decision`, and both are
+  the gate's one visit. A move from no step, or from a step no visit
   of which had started (no number), and a fact with no step or no number,
   are entries of their own (`move`, `fact`).
 - The **move out** is the visit's first move that leaves it: to another
@@ -45,9 +53,15 @@ The code: `foreman/domain/timeline.py` (`build_timeline`, pure),
   under the visit's `moves`. A move written under the visit's number after
   it was left (a person's move from a step the engine had not entered
   again) is an entry of its own.
-- **Its runs**: every run its records name, in the order they started. A
-  corrective retry is a second run of the same visit, and an answer's
-  record is the run of its move out. What was handed over belongs to a run:
+- **Its runs**: every run its records name, and every run on record that
+  no record names and that started while the visit was open (from the end
+  of the step's visit before it to its own move out; a visit with no move
+  out was open until the step's next visit began, or still is): the run
+  that entered a gate and waited for the person, a step still running.
+  The visit the task is at now is shown, with its run, before the ledger
+  holds anything of it. In the order they started. A corrective retry is a
+  second run of the same visit, and an answer's record is the run of its
+  move out. What was handed over belongs to a run:
   each run lists every `step.given` of it (with the fallback), every
   `step.sent` (what its attempts were sent after the hand-over) and every
   `step.added` (what a worker says it added), each as the fact itself, so
@@ -55,12 +69,14 @@ The code: `foreman/domain/timeline.py` (`build_timeline`, pure),
   facts. A run's `kept` says whether its record, its prompt and its events
   are still kept; `prompt` is null for a run that never had one (a
   built-in step's, or a pruned run with no `step.given`).
-- **When it started** is its own first record, not the move that brought
-  the task to the step: its earliest run's `workflow.step_started`, else
-  that run's start (`runs.started_at`, else `created_at`), else, its runs
-  pruned, its first record in the ledger (`start_read_from`). So a visit
-  after a question, a quota pause (which leaves no move) or a block at the
-  step starts after it. **When it ended**: its move out.
+- **When it started** is its earliest record, not the move that brought
+  the task to the step: the earliest of its runs' `workflow.step_started`
+  (else a run's start, `runs.started_at`, else `created_at`) and its first
+  record in the ledger (`start_read_from`: `step_started`, `run`,
+  `ledger`). So a gate's visit starts when the gate was entered, not when
+  the person decided, and a visit after a question, a quota pause (which
+  leaves no move) or a block at the step starts after it. **When it
+  ended**: its move out.
 - **What it was given** (`given`) is its hand-over, its first run's first
   `step.given`, read whole (`read_from`): for a short message to a session
   it resumes (an answer, a retry's instruction), which carries a fallback,
@@ -70,14 +86,23 @@ The code: `foreman/domain/timeline.py` (`build_timeline`, pure),
   review's deny). Its parts are compared by name, in order, with the step's
   last hand-over before it (`compared_with_visit`, `compared_with_run`):
   never a retry's short message, which is a later run's. A visit compared
-  with nothing is the step's first. `same`, `changed`, `added`; the names
+  with nothing is called the step's first only when it is the step's visit
+  1; a later one (the ledger began after the step's first visits) has no
+  earlier hand-over on record, and the text says that. `same`, `changed`, `added`; the names
   not given now are `removed`.
-- **Rows numbered before migration 70** were numbered by the cap's count,
-  which a question or a quota gave back: one number may be two visits'.
-  They are read apart: a fact after the visit's move out, or a hand-over to
-  another run after a block ended since the visit's facts, starts the next.
-  Each visit of such a number is marked `shares_number`; since migration 70
-  no two visits share one.
+- **Rows written before migration 70** was applied were numbered by the
+  cap's count, which a question, a quota or a set-back gave back: one
+  number may be two visits'. The ledger began at migrations 68 and 69, and
+  a database that ran an engine between them and 70 holds such rows
+  (Foreman's own did, for some hours on 2026-12-08), so they are still read
+  apart, but only they: whether a record was written before is read from
+  the database's own record of when migration 70 was applied
+  (`schema_migrations.applied_at`), never from the order of two writes. In
+  such a number a fact after the visit's move out starts the next visit
+  unless it names the run the move names (the same write: a gate's
+  decision and its move), and so does a hand-over to another run after a
+  block ended since the visit's facts. Each visit of such a number is
+  marked `shares_number`; records written since are one visit.
 - **The engine's facts and what was said**: `engine_ran` and `engine_saw`
   under `engine`, `worker_said` (a worker's `step.added`), `agent_said` and
   `person_said` under `said`, in the
@@ -93,17 +118,37 @@ The code: `foreman/domain/timeline.py` (`build_timeline`, pure),
   default's step as passed over, with the conditions that held and their
   values as they were read.
 
-## Runs before the ledger
+## Runs apart
 
-The runs of the task that the ledger names nowhere and that started before
-its first record are listed apart (`before_ledger`): a task that ran before
-moves (migration 68) and facts (69) were kept has only these, and the text
-says so and points to `foreman task show` and `foreman transcript`, instead
-of "Nothing on record yet.", which is kept for a task that never ran.
+Every run of the task on record is in a visit's `runs` or in `runs_apart`,
+once (`tests/test_timeline_adds_nothing.py` counts them for a task with a
+gate waited at, a block and its end, a person's move and a step still
+running). A run no visit holds is listed apart with what it is (`as`):
+
+- `filing`: the task's `file` (or `intake`) run, the filing of the task,
+  not a step it ran. The text prints it as `Filed: <when> by <role>`; a
+  task filed and not started reads `Not started: nothing in the ledger
+  yet.`, and once started its filing is not a run before the ledger.
+- `before_ledger`: a run the ledger names nowhere that started before its
+  first record. A task that ran before moves (migration 68) and facts (69)
+  were kept has only these, and the text says so and points to `foreman
+  task show` and `foreman transcript`.
+- `of_no_visit`: a run named only by a move or a fact of no visit
+  (`named_by`), or one that started when no visit of its step was open (a
+  person's record of a block, an unblock or a move, when it is a run of
+  its own).
+
+"Nothing on record yet." is kept for a task with no run and no record.
 
 ## The text
 
-The text prints the same. A fact's value is printed `field=value`, the
+The text prints the same, and says only what the record says: a visit
+whose start is read from the ledger says "its run is not kept" only when
+it names a run that is not there (a visit whose only record is a person's
+move names none); "the step's first hand-over" only for visit 1; and a
+task with no workflow instance that has run reads `Workflow: none on
+record`, not "no step has started", which is kept for a task that has
+not. A fact's value is printed `field=value`, the
 fields its registry entry names first (what it must hold, then what it
 may), then the rest by name; the fields it must hold are always printed,
 each cut to 100 characters with `...`, the others while the line is under

@@ -461,6 +461,19 @@ class StoreBase:
             return 0
         return int(row["v"])
 
+    def migration_applied_at(self, version: int) -> str | None:
+        """When migration ``version`` was applied to this database, as recorded; None if it was not."""
+
+        if "schema_migrations" not in self._table_names():
+            return None
+        row = self._connection.execute(
+            "SELECT applied_at FROM schema_migrations WHERE version = %s", (version,)
+        ).fetchone()
+        if row is None or row["applied_at"] is None:
+            return None
+        value = row["applied_at"]
+        return value if isinstance(value, str) else value.isoformat()
+
     def check_schema(self) -> None:
         """Raise ``SchemaVersionError`` unless the schema is the code's version.
 
