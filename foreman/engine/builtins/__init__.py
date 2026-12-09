@@ -3,7 +3,8 @@
 One part per built-in step, composed into ``BuiltinExecutor``:
 
 - ``base``: dispatching a role to its step, the human gate, writing context,
-- ``run_tests``: the project's test command, in the task's worktree,
+- ``command``: a command a step names, and the project's test command, run in
+  the task's worktree and recorded (ADR-0053 decision 4),
 - ``merge``: merging a task's branch, and bringing a branch that is behind up
   to date first (ADR-0026, ADR-0031),
 - ``completion``: the completion guard, which decides from the evidence
@@ -16,13 +17,13 @@ from __future__ import annotations
 from .completion import CompletionGuard
 from .done import MarkDoneStep
 from .merge import MergeStep
-from .run_tests import RunTestsStep
+from .command import CommandStep
 
 __all__ = ["BuiltinExecutor"]
 
 
 class BuiltinExecutor(
-    RunTestsStep,
+    CommandStep,
     MergeStep,
     CompletionGuard,
     MarkDoneStep,

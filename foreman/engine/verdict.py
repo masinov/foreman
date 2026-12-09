@@ -693,9 +693,10 @@ def check_verdict(
         if needs_tests and not listed_tests(fields):
             return (
                 f"{VERDICT_PROBLEM_PREFIX}: the reviewer returned APPROVE without running the "
-                "tests that cover the change. Run them (the project's test command when you "
-                "cannot tell which tests cover it) and list each command under `tests`, exactly "
-                "as you ran it, with its result."
+                "tests that cover the change. Run them (the test files the change adds or "
+                "changes; the project's whole test command only when the completion evidence "
+                "shows no test run at the branch head) and list each command under `tests`, "
+                "exactly as you ran it, with its result."
             )
         if needs_tests and commands is None:
             return (

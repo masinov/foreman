@@ -68,8 +68,8 @@ only partly read is not a review.
 
 Use Read, Glob, Grep and Bash to verify:
 1. The claimed files exist and match the summary
-2. Tests exist and are plausible, and they pass when you run them (see
-   "Running the tests" below)
+2. Tests exist and are plausible: they would fail if the change were wrong
+   (see "Running the tests" below)
 3. Relevant docs are updated if they exist (ARCHITECTURE.md, ADRs)
 4. The work matches the acceptance criteria
 5. No obvious regressions, leftover debug code, or hardcoded credentials
@@ -119,13 +119,18 @@ can produce yourself.
   run and did not is a criterion `not_verified`, not a pass.
 
 ### Running the tests
-Build and run what you review; reading the change is not enough. Before you
-decide, run the tests that cover the change: the test files it adds or
-changes, and the tests of the modules it changes. When you cannot tell which
-tests cover it, run the project's test command exactly as written (it may run
-in parallel): `{test_command}`
-The completion evidence above saying the tests passed does not replace this:
-run them yourself, in your sandbox, on the branch head.
+Build and run what you review; reading the change is not enough.
+The project's test command is `{test_command}`. When the completion evidence
+above says the tests passed at the branch head, the engine has run that
+command on the commit you review and its result is a fact: do not run the
+whole command again. Run what the engine has not, to judge the change: the
+test files the change adds or changes, the tests of a module you doubt, and,
+where the change fixes a defect, its new test against the code without the
+fix. It must fail there; then put the fix back and run it again, because the
+last run of a command is the one Foreman reads.
+When the evidence shows no test run at the branch head, the result is not on
+record: run the tests that cover the change yourself, and the project's test
+command exactly as written when you cannot tell which they are.
 A test that uses a resource the project shares between its tasks (a device
 or screen, a test environment, a licence; the task or the repository's
 instructions name it) runs as `foreman resource hold <name> -- <command>`

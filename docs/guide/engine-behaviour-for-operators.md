@@ -123,7 +123,59 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - `foreman engine retry <project>` lifts the wait once the account serves
   again (MANUAL §15, "Backend quota exhaustion").
 
+## A workflow can run a command as a step (FOR-277, 2026-12-09)
+
+- **A command step.** `_builtin:command` runs the `command` its step names,
+  in the task's worktree, and ends `success` (exit 0) or `failure` (anything
+  else, a timeout included). Its limit is the step's `timeout_seconds`
+  (1800 when left out, 0 for none). The manual's "A command as a step" has
+  the example.
+- **Where it runs.** On the server, or on a worker when the project's steps
+  run on one (`steps_run_on=worker`); the tests still follow `tests_run_on`.
+- **Its record.** `foreman task timeline <task>` shows the step with its
+  fact, `command.result`; `foreman task show` prints its output
+  (`engine.command_output`, `engine.command_run`).
+- **Could not be run.** When no worker answers after the retries
+  (`max_infra_retries`), the task is blocked, not failed; Unblock runs the
+  step again.
+- **A step that is entered runs.** Neither the test step nor a command step
+  skips its command because an earlier run passed on the same commit. A
+  first version of FOR-277 did; it was withdrawn the same day (ADR-0054
+  decision 5). Which steps a task enters is the workflow's routes' to say;
+  no route reads a step's recorded result today.
+- **A run on a tree that is not the commit alone says so.** When the task's
+  tree had changes that were not committed, or the command changed files git
+  tracks, the result's fact has `uncommitted: true`.
+- **In the dashboard.** The workflow editor's form shows a command step and
+  its routes and keeps its command, but has no field for the command yet:
+  write `command = "..."` in the workflow's text (the editor's text view, or
+  `foreman workflow set`). A command step added in the form without one is
+  refused when saved, with that said.
+- **What this does not change.** No shipped workflow has a command step, and
+  a project that changes nothing behaves as before.
+
+## A task's whole test command runs once (2026-12-09)
+
+- The test step's run is the one that counts: its result is recorded for the
+  commit, and the review and the merge read it (`docs/adr/ADR-0054-a-test-result-is-established-once.md`).
+- The developer is asked to run the tests its change touches while it works,
+  no longer the whole command before it hands over. Expect a few more
+  failures at the test step; they come back to the developer with the output.
+- The reviewer does not run the whole command again when the evidence says
+  the tests passed at the branch head. It still has to run something of its
+  own to approve: the tests the change adds or changes, a test it doubts, a
+  fix's new test without the fix.
+- A reviewer that runs the whole command anyway is not refused. `foreman task
+  timeline <task>` shows the commands a review ran.
+- Give the project's `test_command` its report
+  (`--junitxml="$FOREMAN_TEST_REPORT_DIR/pytest.xml"` for pytest; the manual
+  lists others), so the record and the Checks tab have the counts and the
+  tests that failed.
+
 ## A review runs the change's tests, and a refused review is done again (FOR-221, 2026-12-07)
+
+(What the review runs changed on 2026-12-09: see the section above.)
+
 
 - The `code_reviewer` step now builds and runs what it reviews. In its
   sandbox it reads the change and runs the tests that cover it (or the

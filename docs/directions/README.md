@@ -37,6 +37,7 @@ The roadmap's later stages (2026-11-18):
 Tests and how work runs:
 
 - [Tests that are designed, not only watched](tests-designed-not-only-watched.md)
+- [A test result is established once, by the engine](tests-established-once-by-the-engine.md) (2026-12-09)
 - [Test tiers and a parallel suite](test-tiers-and-a-parallel-suite.md)
 - [Several tasks at once in one project](several-tasks-at-once.md)
 - [Dependencies across sprints](dependencies-across-sprints.md)

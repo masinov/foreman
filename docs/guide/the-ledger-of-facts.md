@@ -40,7 +40,8 @@ result is `engine_ran`, and can never be written as said by an agent.
 
 | Name | Levels | When it is written | Value | Subject |
 |---|---|---|---|---|
-| `tests.result` | `engine_ran` | With each test run's `engine.test_run` event, on the test step's own run (`_builtin:run_tests`). | `command`, `exit_code` (null when it timed out or could not run), `timed_out`, `duration_seconds`, `counts` read from the JUnit reports (ADR-0035; null when none could be read), `on` and `worker` for a run on a worker. | The commit tested. |
+| `tests.result` | `engine_ran` | With each test run's `engine.test_run` event, on the test step's own run (`_builtin:run_tests`). | `command`, `exit_code` (null when it timed out or could not run), `timed_out`, `duration_seconds`, `counts` read from the JUnit reports (ADR-0035; null when none could be read), `on` and `worker` for a run on a worker, `output_digest` (sha256 of the whole output) and `output_tail` (its last lines); `uncommitted` when the tree it ran in was not the commit alone (see "A command's result" below). | The commit tested. |
+| `command.result` | `engine_ran` | With each `engine.command_run` event, on a command step's own run (`_builtin:command`, ADR-0053 decision 4). | As `tests.result` without `counts`: `command`, `exit_code`, `timed_out`, `duration_seconds`, `on` and `worker`, `output_digest`, `output_tail`, and `uncommitted` when the tree it ran in was not the commit alone. | The commit it ran on. |
 | `step.given` | `engine_ran` | **When the step's prompt is handed over** (to the backend on the server, or into the queue for a worker), not when the step ends; one per run of an agent step, a corrective retry's run included. See "What a step was given" below. | `digest` and `size` of the whole prompt; `parts`, in order, each with `name`, `place` (`template`, `field`, `section`, `message`), `digest`, `size` and, where it came from a record, `records`; `files` written for it to read, each with `path`, `digest` and `size`; `resumes_session`; `fallback` for a step that resumes a session. | The commit the step starts from and the prompt's digest (`artefact`). |
 | `step.sent` | `engine_ran` | **When the run's agent ends**, however it ends, and only when the engine's own retry (`runner/base.py` `run_with_retry`, on the server) sent an attempt anything but the prompt as it was handed over: the message to go on in the session after a failure of its own, or the fallback when the backend refused the session. Written by the server from what its retry loop said in the run's stream (`engine/step_given.py` `SentLog`), never from an event read back; a worker may not post what it is read from (`agent.infra_error`). See "What a step was given" below. | `attempts`, in order, each with `attempt` (from 1), `sends` (`prompt`, `fallback`, `resume_message`), and `digest` and `size` of the text the engine sent. | The commit the step starts from and the first attempt's digest (`artefact`). |
 | `step.added` | `worker_said` | **When the run's agent ends**, one for each attempt of a step on a worker that the worker reported a part for (`agent.given_part`, accepted at the route: see "What a worker may report" below). The worker's word, by the worker (`worker:<name>`, the name the server gave when it handed it the step); never the engine's. | `attempt`, `added` (each message added after the text, with `name`, `place` (`message`), `digest` and `size`), and `digest` and `size` of the text the worker says the agent was sent. | The commit the step starts from and that text's digest (`artefact`). |
@@ -54,6 +55,33 @@ result is `engine_ran`, and can never be written as said by an agent.
 | `merge.landed` | `engine_ran`, `person_said` | With the `engine.merge` event, when the merge step lands the branch or names the merge that carried its work (`engine_ran`); when a person records a merge they made outside the engine with `foreman task done --merged` (`person_said`). | `sha`, `target`, `target_before`, `branch`, `branch_head`, `commits` (at most 50) and `commits_total`, `changes`, and `carried_by` for work another merge carried. | The merge commit. |
 | `block.started` | `engine_ran`, `agent_said`, `person_said` | In the write that blocks the task, or that replaces its block with one of another kind: `person_said` for a person's Block (named, also when it waited for the step to end), `agent_said` for an agent's blocker or question (the role), else `engine_ran` (`foreman`). | `kind` (`domain/blocks.py`), `scope`, `resume_at`, `reason`, and `replaced` (the kind before) for a replacement. | None. |
 | `block.ended` | `engine_ran`, `person_said` | In the write that takes the task out of blocked: `person_said` when a person ended it (Unblock, a gate's answer, a question answered, a cancel, a close by hand), named; `engine_ran` when a setting let a gate's wait go (the setting named) or the engine itself did. | `kind` of the block that ended, `status` after it, `how` (the move's outcome: `unblock`, `approve`, `answered`, `released`, ...). | None. |
+
+## A command's result
+
+The test step and a command step are one implementation
+(`engine/builtins/command.py`), and their facts have one shape: `tests.result`
+is a `command.result` with the counts of the test report. Both are written
+from the step's closing event (`engine.test_run`, `engine.command_run`) in
+the transaction that saves it, and only on a built-in step's own run.
+
+- `output_digest` is `sha256:` and the digest of the whole output (standard
+  output, then standard error). The whole output is in the event, as it was
+  before; the fact keeps the digest and `output_tail`, the last 20 lines and
+  at most 2000 characters.
+- **`uncommitted`.** On the server a command runs in the task's tree. When
+  that tree had changes that were not committed (files git ignores do not
+  count), the fact says `uncommitted: true`: a result of that tree, not of
+  the commit it names. The same when the command itself moved the branch or
+  changed files git tracks (a fixer); what it leaves beside them (a report,
+  a build) is no change. A tree git cannot read is not taken for its
+  commit. A worker runs in a copy of the commit, so its results never carry
+  the mark.
+- **Every result is a run.** A step that is entered runs its command; no
+  result is copied from an earlier one (ADR-0054 decision 5).
+
+To count how often a command ran again on a commit it had already run on:
+facts named `tests.result` or `command.result` of one task with the same
+subject.
 
 ## What a step was given
 

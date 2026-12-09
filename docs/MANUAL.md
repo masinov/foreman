@@ -222,7 +222,8 @@ A single step executes like this:
    on — or blocks/pauses/finishes.
 
 Built-in (non-agent) steps are prefixed `_builtin:` — `_builtin:run_tests`,
-`_builtin:merge`, `_builtin:mark_done`, `_builtin:human_gate`.
+`_builtin:command`, `_builtin:merge`, `_builtin:mark_done`,
+`_builtin:human_gate`, `_builtin:route`.
 
 ### What an agent is given (the runner)
 
@@ -1193,10 +1194,15 @@ The shipped `code_reviewer` builds and runs what it reviews (FOR-221,
    `timeout_minutes` and `max_cost_usd`; a project's own limits win).
 2. It reads the change: the diff in its prompt, and the changed files in full
    when the diff was cut.
-3. It runs the tests that cover the change: the test files the change adds or
-   changes and the tests of the modules it changes, or the project's
-   `test_command` exactly as written when it cannot tell which. The test
-   step's result in the completion evidence does not replace this.
+3. It runs tests of its own. When the completion evidence says the tests
+   passed at the branch head, the engine has run the project's `test_command`
+   on that commit and the result is a fact: the reviewer does not run the
+   whole command again. It runs what the engine has not: the test files the
+   change adds or changes, the tests of a module it doubts, and a fix's new
+   test against the code without the fix. When the evidence shows no test run
+   at the branch head, it runs the tests that cover the change, or the
+   `test_command` exactly as written when it cannot tell which
+   (`docs/adr/ADR-0054-a-test-result-is-established-once.md`).
 4. It checks each acceptance criterion and returns its verdict: each
    criterion's status and basis, the findings with their severities, and
    `tests`, each test command it ran with its result:
@@ -1858,6 +1864,69 @@ Every route taken is recorded on the task with the facts that chose it, and the
 task's Activity shows it as a "Took a route" row: "Took the route to plan: no
 criteria"; when none of the facts held, "No route's facts held: the default, to
 develop".
+
+### A command as a step: `_builtin:command`
+
+A workflow can run a command of its own as a step: a lint, a build, a
+deploy, a group of tests (ADR-0053 decision 4). It is an ordinary step, with
+an outcome, a record and a place in the graph.
+
+```toml
+[[steps]]
+id = "unit"
+role = "_builtin:command"
+command = "./venv/bin/python -m pytest tests/unit -q"
+timeout_seconds = 600           # optional; 1800 when left out, 0 for no limit
+needs = ["test-db"]             # optional, as on any step
+
+[[transitions]]
+from = "unit"
+trigger = "completion:success"  # the command ended with 0
+to = "review"
+
+[[transitions]]
+from = "unit"
+trigger = "completion:failure"  # anything else, a timeout included
+to = "develop"
+carry_output = true
+```
+
+- **`command` is required,** one line, given to the shell of the place it
+  runs in, exactly as the project's `test_command` is. A workflow whose
+  command step names none is refused when it is saved. Only a command step
+  names a `command` or a `timeout_seconds`.
+- **Where it runs.** In the task's worktree, at the commit the task is at;
+  never in the tree the engine merges in. On a worker when the project's
+  steps run on one (`steps_run_on=worker`), in a copy of the task's commit,
+  as the tests do there; a step that needs a worker's resource (`needs`) is
+  refused for a project whose steps run on the server.
+- **What it records.** A fact the engine ran, `command.result`: the command,
+  the exit code, whether it timed out, how long it took, where it ran, the
+  digest of its whole output and the output's last lines, about the commit
+  it ran on. The whole output is kept with the step's run
+  (`foreman task timeline`, the task's page).
+- **A Stop** ends the command and what it started, and nothing else.
+- **A command that could not be run** (no worker answered) is not a failure:
+  the task waits for a person, and Unblock runs the step again.
+- **It is not the tests.** A merge is still reached only with the test step
+  (`_builtin:run_tests`) having passed since the code last changed; a
+  command step's failure is not counted as a test failure against the step
+  it sends the work back to.
+- **No new trust.** Whoever may write a workflow may already set
+  `test_command`, which is a command too.
+
+**A step that is entered runs.** The test step and a command step run their
+command every time a task enters them, whatever is on record: a failure is
+run again, and so is a pass. Which steps a task enters is the workflow's to
+say, in its routes ("Routes chosen by facts", above). No route reads a
+step's recorded result today: that fact would be added to the routes if the
+record showed runs worth sparing
+(`docs/adr/ADR-0054-a-test-result-is-established-once.md`, decision 5).
+
+**The record says what the result is of.** On the server a command runs in
+the task's tree. When that tree had changes that were not committed, or the
+command itself changed files git tracks, its fact says `uncommitted: true`:
+a result of that tree, not of the commit it names.
 
 ### Outcomes
 
@@ -3789,7 +3858,7 @@ absolute path puts it on another filesystem).
 | Step | Working directory |
 |---|---|
 | developer, reviewers (native role steps) | the task's worktree |
-| `_builtin:run_tests` | the task's worktree |
+| `_builtin:run_tests`, `_builtin:command` | the task's worktree (on a worker: a copy of the task's commit) |
 | refresh-before-develop, conflict-recovery merges | the task's worktree |
 | `_builtin:merge` (`--no-ff` into the default branch) | the integration worktree |
 | context projection | your `context_dir` **and** the worktree's own `.foreman/` |

@@ -209,7 +209,7 @@ class CodeAnAgentWroteTests(unittest.TestCase):
         ProjectSettings.from_raw({"worktree_link_paths": ["frontend/node_modules"]})
 
     def test_the_test_command_does_not_get_foreman_db(self) -> None:
-        from foreman.engine.builtins import run_tests
+        from foreman.engine import commands
 
         import subprocess
 
@@ -222,16 +222,17 @@ class CodeAnAgentWroteTests(unittest.TestCase):
                 super().__init__(*args, **kwargs)
 
         with mock.patch.dict(os.environ, {DB_ENV: "/live/.foreman.db"}), \
-                mock.patch.object(run_tests.subprocess, "Popen", Spy):
+                mock.patch.object(commands.subprocess, "Popen", Spy):
             with tempfile.TemporaryDirectory() as tmp:
-                run_tests.RunTestsStep._run_command(
-                    mock.Mock(),
-                    command="true",
-                    timeout_seconds=30,
-                    working_dir=Path(tmp),
-                    report_dir=Path(tmp),
-                    emit=lambda *_: None,
-                    emitted_events=[],
+                commands.run_to_end(
+                    commands.ServerCommands(),
+                    commands.CommandRequest(
+                        command="true",
+                        working_dir=Path(tmp),
+                        timeout_seconds=30,
+                        report_dir=Path(tmp),
+                    ),
+                    on_output=lambda *_: None,
                 )
         self.assertTrue(seen, "the test command was not started")
         self.assertNotIn(DB_ENV, seen)

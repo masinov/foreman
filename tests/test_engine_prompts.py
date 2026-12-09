@@ -175,13 +175,17 @@ class ReviewerPromptHardeningTests(RepoTestCase):
                 "test_command": "./venv/bin/python -m pytest tests -n auto -q",
             }
             prompt = self._render_reviewer_prompt(store, project, task)
-        # It runs the change's tests itself, whatever the evidence says, or the
-        # project's test command when it cannot tell which (FOR-221).
+        # It still builds and runs something of its own (FOR-221). With the
+        # engine's result on record for the branch head it does not run the
+        # whole command again; with none, it runs the tests as before.
         self.assertIn("Build and run what you review", prompt)
-        self.assertIn("run the tests that cover the change", prompt)
-        self.assertIn("does not replace this", prompt)
-        self.assertNotIn("not run the whole suite again", prompt)
+        self.assertIn("its result is a fact: do not run the\nwhole command again", prompt)
+        self.assertIn("Run what the engine has not", prompt)
+        self.assertIn("the\ntest files the change adds or changes", prompt)
+        self.assertNotIn("does not replace this", prompt)
         self.assertIn("`./venv/bin/python -m pytest tests -n auto -q`", prompt)
+        self.assertIn("When the evidence shows no test run at the branch head", prompt)
+        self.assertIn("run the tests that cover the change yourself", prompt)
         self.assertIn("exactly as written", prompt)
         self.assertIn("under `tests`", prompt)
         self.assertIn("limit is 30 minutes", prompt)

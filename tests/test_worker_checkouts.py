@@ -570,6 +570,134 @@ def _tests_on_the_worker(site: _Site, checkout: Path):
     return result, recorded
 
 
+_A_CHECK = """\
+import os, pathlib, sys
+print("in", os.getcwd())
+sys.exit(0 if pathlib.Path("ok").exists() else 3)
+"""
+
+
+def _command_on_the_worker(site: _Site, checkout: Path, command: str):
+    """Run a command step with a real worker and a real command; its result and events."""
+
+    from foreman.engine.builtins import BuiltinExecutor
+    from foreman.runner.command import CommandRunner
+
+    recorded = []
+    stop = threading.Event()
+    worker = Worker(
+        "https://testserver",
+        site.credential,
+        runners={"command": CommandRunner(tick_seconds=0.2)},
+        checkouts=site.checkouts,
+        call=_call_through(site.app),
+        poll_seconds=0.2,
+        flush_seconds=0.05,
+    )
+    thread = threading.Thread(target=worker.run, args=(stop,), daemon=True)
+    thread.start()
+    try:
+        with ForemanStore(site.database) as store:
+            project = store.get_project(site.project.id)
+            # A command step runs where the project's steps run, as an agent's does.
+            project.settings.update({"steps_run_on": "worker"})
+            result = BuiltinExecutor().execute(
+                "_builtin:command",
+                project=project,
+                task=site.task,
+                step_id="check",
+                carried_output=None,
+                store=store,
+                working_dir=checkout,
+                command=command,
+                timeout_seconds=60,
+                event_recorder=recorded.append,
+            )
+    finally:
+        stop.set()
+        thread.join(timeout=10)
+    return result, recorded
+
+
+def test_a_command_step_runs_on_a_worker_in_a_copy_of_the_tasks_commit(
+    database: str, server_repo, tmp_path
+) -> None:
+    import sys
+
+    _, checkout = server_repo
+    _commit(checkout, "check.py", _A_CHECK, "A check")
+    # Not committed: the worker runs what the server holds as commits.
+    (checkout / "ok").write_text("x", encoding="utf-8")
+    site = _Site(database, checkout, tmp_path / "worker")
+    command = f'"{sys.executable}" check.py'
+
+    result, recorded = _command_on_the_worker(site, checkout, command)
+
+    assert result.outcome == "failure", result.detail
+    assert "Command failed in" in result.detail and "on the worker box (exit 3)" in result.detail
+    [started] = [r for r in recorded if r.event_type == "engine.command_started"]
+    assert (started.payload["on"], started.payload["timeout_seconds"]) == ("worker", 60)
+    ran = [r for r in recorded if r.event_type == "engine.command_run"][0].payload
+    assert (ran["on"], ran["worker"], ran["exit_code"], ran["passed"]) == ("worker", "box", 3, False)
+    assert ran["head_sha"] == head_sha(checkout)
+    assert ran["output_digest"].startswith("sha256:")
+    # A command step reads no test report: its record has none.
+    assert "report" not in ran
+    said = [r.payload["text"] for r in recorded if r.event_type == "engine.command_output"]
+    where = Path(next(line for line in said if line.startswith("in "))[3:])
+    assert tmp_path / "worker" in where.parents
+    assert not where.exists()
+
+    _git(checkout, "add", "ok")
+    _git(checkout, "commit", "--quiet", "-m", "What the check asks for")
+    result, recorded = _command_on_the_worker(site, checkout, command)
+
+    assert result.outcome == "success", result.detail
+    assert "Command succeeded in" in result.detail
+    ran = [r for r in recorded if r.event_type == "engine.command_run"][0].payload
+    assert (ran["exit_code"], ran["passed"], ran["head_sha"]) == (0, True, head_sha(checkout))
+
+
+def test_a_command_step_no_worker_could_run_waits_for_a_person(
+    database: str, server_repo, tmp_path, monkeypatch
+) -> None:
+    from foreman.engine import commands
+    from foreman.engine.builtins import BuiltinExecutor
+    from foreman.runner.base import AgentEvent
+
+    _, checkout = server_repo
+    site = _Site(database, checkout, tmp_path / "worker")
+
+    class _Lost:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def run(self, config):
+            yield AgentEvent(
+                "agent.error",
+                payload={"error": "The worker box stopped answering.", "lease_expired": True},
+            )
+
+    monkeypatch.setattr(commands, "WorkerStepRunner", _Lost)
+    recorded = []
+    with ForemanStore(site.database) as store:
+        project = store.get_project(site.project.id)
+        project.settings.update({"steps_run_on": "worker", "max_infra_retries": 1})
+        result = BuiltinExecutor().execute(
+            "_builtin:command", project=project, task=site.task, step_id="check",
+            carried_output=None, store=store, working_dir=checkout, command="anything",
+            event_recorder=recorded.append,
+        )  # fmt: skip
+
+    # Not the command failing: the task waits, and the step is run again on unblock.
+    assert result.outcome == "blocked"
+    assert result.detail == "The command could not be run on a worker: The worker box stopped answering."
+    said = [r.payload["text"] for r in recorded if r.event_type == "engine.command_output"]
+    assert [line for line in said if "again" in line] == [
+        "The worker box stopped answering. Sending the command to a worker again (attempt 2 of 2)."
+    ]
+
+
 def test_the_test_step_runs_its_command_on_a_worker_in_a_copy_of_the_tasks_commit(
     database: str, server_repo, tmp_path
 ) -> None:
@@ -639,7 +767,8 @@ def test_tests_no_worker_could_run_block_the_task_and_are_not_a_failure(
 def test_tests_whose_worker_stopped_answering_are_sent_to_a_worker_again(
     database: str, server_repo, tmp_path, monkeypatch
 ) -> None:
-    from foreman.engine.builtins import BuiltinExecutor, run_tests
+    from foreman.engine import commands
+    from foreman.engine.builtins import BuiltinExecutor
     from foreman.runner import command as command_step
     from foreman.runner.base import AgentEvent
 
@@ -665,7 +794,7 @@ def test_tests_whose_worker_stopped_answering_are_sent_to_a_worker_again(
                 return
             yield AgentEvent(command_step.FINISHED, payload={"exit_code": 0, "timed_out": False})
 
-    monkeypatch.setattr(run_tests, "WorkerStepRunner", _LosesItsFirstWorkers)
+    monkeypatch.setattr(commands, "WorkerStepRunner", _LosesItsFirstWorkers)
 
     def run(retries: int):
         sent.clear()

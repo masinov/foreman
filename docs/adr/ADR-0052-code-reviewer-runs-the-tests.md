@@ -8,6 +8,9 @@
 - Amends: ADR-0023 (decision 2, as already amended by ADR-0041 section 5),
   ADR-0041 section 2 (what an approval needs)
 - Builds on: ADR-0042 (a step's record), ADR-0041 section 5 (the sandbox)
+- Amended by: `docs/adr/ADR-0054-a-test-result-is-established-once.md` (decision 1: with the engine's result on record for
+  the branch head, the reviewer runs the tests of the change and not the
+  project's whole test command; decisions 2 to 4 stand)
 
 ## Context
 

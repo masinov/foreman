@@ -604,9 +604,10 @@ class TestsRunTests(unittest.TestCase):
         self.assertEqual([(f.name, f.required) for f in fields["tests"].fields], [("command", True), ("result", True), ("detail", True)])
         self.assertEqual(fields["tests"].fields[1].choices, ("passed", "failed", "could_not_run"))
         prompt = self.role.render_prompt({"test_command": "make test", "developer_report": "r"})
-        self.assertIn("run the tests that cover the change", prompt)
-        self.assertIn("run the project's test command exactly as written", prompt)
-        self.assertIn("`make test`", prompt)
+        self.assertIn("The project's test command is `make test`", prompt)
+        self.assertIn("do not run the\nwhole command again", prompt)
+        self.assertIn("run the tests that cover the change yourself", prompt)
+        self.assertIn("command exactly as written when you cannot tell which they are", prompt)
         self.assertIn("with its result", prompt)
         self.assertIn("refused a\nsecond time, the task stops for a person", prompt)
 

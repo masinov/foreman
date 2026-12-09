@@ -103,6 +103,7 @@ ENGINE_RECORD_ROLE = "_builtin:orchestrator"
 #: about: the event, and the field of it that holds the commit.
 STEP_COMMIT_EVENTS: tuple[tuple[str, str], ...] = (
     ("engine.test_run", "head_sha"),
+    ("engine.command_run", "head_sha"),
     ("engine.merge", "sha"),
 )
 
