@@ -187,14 +187,17 @@ class WorkflowDefinition:
         before the first, or blocked to start over) is the entry step. A
         move to the merge step itself leaves nothing out, and a task already
         after the merge (``from_step`` reaches ``to_step`` around it) leaves
-        nothing out either. Whether the merge is on record already is the
-        caller's to read.
+        nothing out either. A step the entry reaches without the merge is
+        before it, even when a step after the merge leads back to it (a
+        workflow that sends a task back once merged): a move there, a move
+        backwards, leaves nothing out. Whether the merge is on record
+        already is the caller's to read.
         """
 
         start = from_step if from_step and self.get_step(from_step) is not None else self.entry_step
         left_out: list[WorkflowStep] = []
         for merge in self.steps_of_role(MERGE_ROLE):
-            if to_step == merge.id:
+            if to_step == merge.id or to_step in self._reachable([self.entry_step], avoiding=merge.id):
                 continue
             after = self._reachable(
                 [

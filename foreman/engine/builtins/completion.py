@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 from datetime import datetime, timezone
 from pathlib import Path
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any, Callable
 
 from ...definitions.layers import project_definitions
@@ -20,6 +20,7 @@ from ...definitions.task_workflow import task_workflow
 from ...definitions.workflows import WorkflowDefinition, load_workflows, review_kinds
 from ...domain.errors import ForemanError
 from ...domain.frozen import touched_text
+from ...domain.merge_checks import PROOF_CHECKS
 from ...domain.settings import settings_of
 from ...domain.models import CompletionEvidence, Project, Task
 from ...repo.frozen import refresh_touched
@@ -55,26 +56,41 @@ def only_stale(evidence: CompletionEvidence) -> bool:
     return not any("no acceptance criteria" in r.lower() for r in evidence.failure_reasons)
 
 
-def proof_refusal_text(evidence: CompletionEvidence) -> str:
+def proof_refusal_text(
+    evidence: CompletionEvidence,
+    *,
+    check: str | None = None,
+    refusing: Collection[str] | None = None,
+) -> str:
     """Say in plain sentences why a merge is refused for lack of proof.
+
+    ``refusing`` names the parts of the proof that refuse (``PROOF_CHECKS``:
+    those ``proof_checks`` gives, less any a person passed over; all of them
+    when ``None``): a part passed over is not said. ``check`` heads the text
+    with that part, the check the refusal is of; without it the most pressing
+    part that refuses heads it.
 
     The first sentence is the heading a person reads; then the facts, each
     said once; the last says what they can do. The structured evidence is
     unchanged for the API and the reviewer's prompt.
     """
 
+    parts = set(PROOF_CHECKS if refusing is None else refusing)
+    rest = "proof" in parts
     head = evidence.head_sha
-    tests_stale = evidence.tests_status == "stale"
-    review_stale = bool(
+    tests_stale = rest and evidence.tests_status == "stale"
+    review_stale = rest and bool(
         evidence.review_outcome == "approve"
         and evidence.reviewed_sha
         and head
         and evidence.reviewed_sha != head
     )
-    tests_failed = evidence.tests_status == "failed"
-    tests_not_run = evidence.tests_status == "not_run"
-    review_missing = evidence.review_outcome != "approve"
-    no_criteria = any("no acceptance criteria" in r.lower() for r in evidence.failure_reasons)
+    tests_failed = rest and evidence.tests_status == "failed"
+    tests_not_run = "tests_not_run" in parts and evidence.tests_status == "not_run"
+    review_missing = rest and evidence.review_outcome != "approve"
+    no_criteria = "missing_acceptance_criteria" in parts and any(
+        "no acceptance criteria" in r.lower() for r in evidence.failure_reasons
+    )
 
     details: list[str] = []
     if tests_stale and review_stale and evidence.tested_sha == evidence.reviewed_sha:
@@ -100,7 +116,13 @@ def proof_refusal_text(evidence: CompletionEvidence) -> str:
     if no_criteria:
         details.append("The task has no acceptance criteria.")
 
-    if tests_stale or review_stale:
+    if check == "missing_acceptance_criteria" and no_criteria:
+        heading = "Not merged: the task has no acceptance criteria."
+        step = "Add acceptance criteria to the task, then unblock it."
+    elif check == "tests_not_run" and tests_not_run:
+        heading = "Not merged: the tests have not run."
+        step = "Unblock it to run the tests."
+    elif tests_stale or review_stale:
         what = (
             "tested and reviewed" if tests_stale and review_stale else "tested" if tests_stale else "reviewed"
         )
@@ -119,9 +141,9 @@ def proof_refusal_text(evidence: CompletionEvidence) -> str:
         heading = "Not merged: the task has no acceptance criteria."
         step = "Add acceptance criteria to the task, then unblock it."
     else:
+        # Nothing said above is left: the proof lacks what cannot be told here.
         heading = "Not merged: the checks have not all passed."
         step = "Unblock it to run the checks again."
-        details = []
     return " ".join([heading, *details, step])
 
 
@@ -246,7 +268,14 @@ class CompletionGuard(BuiltinExecutorBase):
         refused = self.refused_checks(
             task, evidence, project, store, merge_commit, review_kinds=review_kinds
         )
-        return refused[0][1] if refused else None
+        if not refused:
+            return None
+        if refused[0][0] in PROOF_CHECKS:
+            # A block says the most pressing part of the proof that refuses
+            # first (the tests that failed before the criteria that are missing).
+            proof = [name for name, _ in refused if name in PROOF_CHECKS]
+            return proof_refusal_text(evidence, refusing=proof)
+        return refused[0][1]
 
     def refused_checks(
         self,
@@ -291,9 +320,16 @@ class CompletionGuard(BuiltinExecutorBase):
         # Gate on proof status - require explicit "passed". Each part of the
         # proof that falls short is a check of its own, passed over by its
         # own name (``PROOF_CHECKS``): passing over one lets the others refuse.
+        # Each refusal is headed by its own check, and says nothing of a
+        # part passed over.
         if evidence.proof_status != "passed":
-            for name in proof_checks(evidence):
-                check(name, proof_refusal_text(evidence))
+            refusing = [
+                name
+                for name in proof_checks(evidence)
+                if not self._waiver_applies(store, task, evidence.head_sha, name, project=project)
+            ]
+            for name in refusing:
+                refused.append((name, proof_refusal_text(evidence, check=name, refusing=refusing)))
         # Gate on code review approval - require explicit approve
         if evidence.review_outcome != "approve":
             check(

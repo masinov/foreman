@@ -3047,8 +3047,9 @@ outcome had led, and each check you passed over (`foreman task show`).
 - **Past the merge**: whether a move leaves out the merge is read from the
   workflow's graph, whatever the steps are called. When the merge step lies
   between where the task is and where you put it (the target comes after
-  the merge, and the task cannot reach it without passing through the
-  merge), and no merge of the task is on record, the move is recorded as
+  the merge and nothing reaches it from the start of the workflow but
+  through the merge, and the task cannot reach it without passing through
+  the merge; a move back to a step before the merge leaves nothing out), and no merge of the task is on record, the move is recorded as
   passing over the merge, and the task is not merged by Foreman. To the step
   that ends the workflow (`done` in the shipped workflows) the task is closed
   by hand, as `foreman task done` closes one. To a step after the merge (a
@@ -3060,8 +3061,10 @@ outcome had led, and each check you passed over (`foreman task show`).
   when the task is read and again in the transaction that writes the move,
   with the task's lease, as the engine's own writes check theirs: the move
   takes the task's lease and gives it back as it is written. A task an
-  engine took in between, or whose status changed since it was read, is
-  refused and nothing is written.
+  engine took in between, or whose status, step, step start or last move
+  changed since it was read, is refused and nothing is written: what the
+  checks of a step that was cut off find is written with the move, never
+  before it.
 
 The merge's checks, by name (`foreman task move --help` lists them), in the
 order the guard reads them. A check passed over lets through what it names
@@ -3071,7 +3074,10 @@ of the head covers the criteria) is three checks, so that each part of it you
 pass over is named in the ledger: `missing_acceptance_criteria`,
 `tests_not_run` and `proof` for the rest of it. A task with no criteria whose
 tests never ran is refused by both of the first two, and passing over one
-leaves the other refusing.
+leaves the other refusing. Each refusal is headed by its own check (the
+missing criteria, the tests that have not run, or what else the proof
+lacks) and says nothing of a part passed over; a blocked merge says the
+most pressing part that refuses first.
 
 | Check | Passing it over lets through |
 |---|---|
