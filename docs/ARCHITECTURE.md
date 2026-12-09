@@ -153,19 +153,38 @@ by a unix socket (the owner's decision of 2026-12-03; `docs/TESTING.md`).
 
 Foreman's runtime source of truth is Postgres.
 
-Sprint lifecycle at the end of a sprint (ADR-0025, `SprintFlow.resolve`): when
-every task of the active sprint is `done` or `cancelled`, a project whose
-`sprint_completion` setting is `auto` has the sprint completed by the engine
-(`engine.sprint_completed`) and the next planned sprint activated, or stops
-`idle` with a `sprint_resolved` attention turn. Otherwise (`human`, the
-default) the project keeps the sprint `active`; the pass stops
-with `sprint_resolved`, and `engine.sprint_ready` plus one attention turn are
-recorded once per resolution (not on every pass). Only a person finishes it, via
-`MutationService.transition_sprint`. The engine activates a planned sprint
-only when it has just completed the one before (`auto`); otherwise a planned
-sprint waits for a person to activate it, so a sprint created while the
-engine runs is never started before it is planned (ADR-0025 amendment,
-2026-11-21).
+A sprint's life is its workflow (ADR-0053 decision 1, FOR-279): the
+definition its instance pinned when it was activated, the project's
+`sprint_workflow` (shipped: `sprint_default`) or the one the sprint names
+(`sprints.named_workflow_id`). `mutations/sprint_workflow.py` `SprintSteps`
+runs its steps; `definitions/sprint_workflow.py` chooses and pins the
+workflow. The engine's pass adopts an active sprint with no instance
+(`SprintSteps.adopt`, at its tasks step), runs tasks only while the sprint
+is at a `_builtin:run_tasks` step (`runs_tasks`, in the one-place loop and
+in `PlacesPass`), and when nothing more can start moves the sprint on
+(`advance`): its tasks step ends once every task is done or cancelled; the
+decision to finish (a `_builtin:human_gate` under `sprint_completion`) is
+answered by the setting (`policy`) under `auto`, else the pass stops
+`sprint_resolved` with `engine.sprint_ready` and one attention turn per set
+of finished tasks; the close (`_builtin:close_sprint`) completes the sprint,
+lifts its block, makes its checkpoint (`mutations/checkpoint.py`, whose
+`engine.checkpoint` event is written with the close's `sprint.tag` and
+`sprint.commit` facts) and, where the setting decided, records
+`engine.sprint_completed` and starts the next planned sprint (pinning its
+workflow) or stops `idle` with a `sprint_resolved` turn. A person's
+`transition_sprint(completed)` (`foreman sprint complete`) is the gate's
+`approve` (`SprintSteps.answer`), and runs the same close; after a person's
+decision the next sprint waits for a person to activate it (ADR-0025
+amendment, 2026-11-21). A sprint at a gate whose tasks are no longer all
+finished goes back to its tasks step (outcome `unfinished`). The sprint's
+place (step and visit numbers) is on its instance
+(`workflow_instances.current_step`, `step_visit_numbers`, migration 75),
+moved only by `domain/transitions.py` `move_task` and written with its
+moves and facts in one transaction, compared with the step it was read at
+(`store.write_sprint_place`). A trigger ends a sprint's instance when the
+sprint is completed or cancelled, whoever writes it. `SprintFlow` and
+`engine/sprints.py` are gone: the close is the one code path that completes
+a sprint (`tests/test_engine_sprints.py` guards it).
 
 Primary persisted entities:
 
@@ -506,8 +525,9 @@ Foreman now has:
   and a command's resource hold is refused (holds are a task's). The
   transitions and facts ledgers already took `owner_kind` `sprint`. Readers
   of one task's runs (its timeline, history, sessions, outcome numbers, the
-  sprint's activity list, the wait list) stay the tasks'. No engine code
-  writes a sprint's row yet.
+  sprint's activity list, the wait list) stay the tasks'. A sprint's
+  workflow (FOR-279) writes its moves and facts; no step of it runs an
+  agent yet, so no sprint's run is written.
 - a workflow without a merge step (ADR-0053 decision 4, FOR-271):
   `WorkflowDefinition.has_merge_step` (a `_builtin:merge` step, told by its
   role) decides whether `_soundness_errors` applies ADR-0027's rules 4 and 5;

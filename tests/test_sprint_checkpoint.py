@@ -13,7 +13,7 @@ import unittest
 from foreman.cli import main
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.domain.settings import ProjectSettings, SettingsError
-from foreman.engine.sprints import SprintFlow
+from foreman.mutations.sprint_workflow import SprintSteps
 from foreman.history.records import RunRecords
 from foreman.notifications.delivery import NotificationDispatcher
 from foreman.mutations import Mutations
@@ -188,8 +188,8 @@ class SprintCheckpointTests(unittest.TestCase):
         project = self.project(sprint_completion="auto")
         sprint = self.sprint()
         records = RunRecords(self.store, NotificationDispatcher(self.store))
-        flow = SprintFlow(self.store, records, lambda: datetime(2026, 11, 23, 12, tzinfo=timezone.utc))
-        self.assertEqual(flow.resolve(project, sprint), "idle")
+        flow = SprintSteps(self.store, records, lambda: datetime(2026, 11, 23, 12, tzinfo=timezone.utc))
+        self.assertEqual(flow.advance(project, sprint), "idle")
         (event,) = self.events("engine.checkpoint")
         self.assertEqual(event.payload["tag"], "checkpoint-20261123-weight-of-evidence")
         self.assertEqual(git(self.repo, "rev-parse", "checkpoint-20261123-weight-of-evidence^{commit}"), git(self.repo, "rev-parse", "main"))

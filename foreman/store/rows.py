@@ -121,6 +121,7 @@ def _row_to_sprint(row: Row) -> Sprint:
         started_at=row["started_at"],
         completed_at=row["completed_at"],
         kind=row["kind"] if "kind" in row.keys() else "sprint",
+        named_workflow=row["named_workflow_id"] if "named_workflow_id" in row.keys() else None,
     )
 
 

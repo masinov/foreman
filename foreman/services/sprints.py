@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from ..definitions.sprint_workflow import sprint_workflow_shown
+
 from typing import Any, Sequence
 
 from ..definitions.task_workflow import open_task_instances
@@ -152,6 +154,9 @@ class SprintService(Service):
             "ready_to_finish": sprint_ready_to_finish(sprint.status, counts),
             "totals": self.store.run_totals(sprint_id=sprint.id),
             "checkpoint": self._checkpoint(sprint),
+            # The workflow it runs through, pinned when it was activated, and
+            # the step it is at (ADR-0053 decision 1).
+            "workflow": sprint_workflow_shown(self.store, sprint, project),
             # A user's block on this sprint, and on the workspace (ADR-0043).
             "block": serialize_level_block(self.store.get_sprint_block(sprint.id)),
             "workspace_block": serialize_level_block(self.store.get_workspace_block()),
@@ -191,8 +196,9 @@ class SprintService(Service):
         title: str,
         goal: str | None = None,
         initial_tasks: list[dict[str, Any]] | None = None,
+        workflow: str | None = None,
     ) -> dict[str, Any]:
-        """Create one sprint for a project, optionally with an initial task list."""
+        """Create one sprint for a project, optionally with an initial task list and the workflow it names."""
 
         project = self.store.get_project(project_id)
         if project is None:
@@ -207,7 +213,7 @@ class SprintService(Service):
         mutations = self._mutations()
         try:
             with self.store.atomic():
-                sprint = mutations.create_sprint(project, title=title, goal=goal)
+                sprint = mutations.create_sprint(project, title=title, goal=goal, workflow=workflow)
                 for i, task_data in enumerate(initial_tasks or []):
                     task_title = str(task_data.get("title", "")).strip()
                     if not task_title:

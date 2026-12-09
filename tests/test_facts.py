@@ -75,7 +75,7 @@ def test_every_entry_has_a_shape_and_levels_of_the_list() -> None:
     assert set(REGISTRY) == {
         "tests.result", "command.result", "step.given", "step.sent", "step.added", "step.changes", "review.verdict", "review.criteria", "review.tests",
         "review.command", "report.claims", "gate.decision", "merge.landed", "block.started",
-        "block.ended",
+        "block.ended", "sprint.tag", "sprint.commit",
     }
     for entry in REGISTRY.values():
         assert entry.levels and set(entry.levels) <= set(LEVELS), entry.name
@@ -487,9 +487,10 @@ def test_facts_are_written_only_with_the_records_they_record() -> None:
     # With the task (a block, a gate's decision), with the event or the run
     # the engine records a step's work on (FOR-F119), with a hand merge's
     # event (FOR-F113), and what a step was given when its prompt is handed
-    # over (FOR-274).
+    # over (FOR-274); with a sprint's move (a person's decision to finish,
+    # FOR-279).
     assert writers == {
         "store/facts.py", "store/tasks.py", "store/holds.py", "history/records.py",
-        "mutations/merges.py", "engine/step_given.py",
+        "mutations/merges.py", "engine/step_given.py", "store/workflow_instances.py",
     }
     assert FactStore.write_facts.__doc__

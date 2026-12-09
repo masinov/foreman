@@ -3,8 +3,11 @@ and a note, the generated ``CHANGELOG.md`` and the generated copies
 (``docs/STATUS.md``, ``docs/sprints/current.md``, ``docs/sprints/backlog.md``
 and the sprint's archive copy) committed before it where the project asks for them (one commit).
 
-Whoever finishes a sprint, a user (``transition_sprint``) or the engine
-(``SprintFlow``), the same checkpoint follows. The sprint is finished
+A sprint is finished by the close step of its workflow
+(``mutations/sprint_workflow.py``), whoever made the decision to finish: a
+person (``foreman sprint complete``) or the project's setting. The close
+records the tag and the commit as its facts (``sprint.tag``,
+``sprint.commit``, ``engine_ran``). The sprint is finished
 whatever happens here: a tag, a note or a changelog that could not be made is recorded
 as ``engine.checkpoint_failed``, with the reason, and the sprint stays
 completed.
@@ -12,12 +15,14 @@ completed.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 import re
 from typing import Any
 
+from ..domain.facts import Fact
 from ..domain.models import Project, Sprint, Task, same_instant
 from ..domain.settings import SettingsError, settings_of
 from ..history.records import RunRecords
@@ -53,6 +58,11 @@ class Checkpoint:
     note_path: str | None = None
     changelog_path: str | None = None
     problem: str | None = None
+    #: The commit of the note, the changelog and the copies, when one was made, and the paths it wrote.
+    commit_sha: str | None = None
+    committed_paths: tuple[str, ...] = ()
+    #: The remote the tag was pushed to, when it was.
+    remote: str | None = None
 
 
 def tag_name(sprint: Sprint, completed: datetime) -> str:
@@ -117,8 +127,19 @@ class SprintCheckpoints:
         self.store = store
         self.records = records or RunRecords(store, NotificationDispatcher(store))
 
-    def record(self, project: Project, sprint: Sprint) -> Checkpoint:
-        """Make the checkpoint of a completed sprint, once per time it is completed."""
+    def record(
+        self,
+        project: Project,
+        sprint: Sprint,
+        *,
+        facts: Callable[[Checkpoint], Sequence[Fact]] | None = None,
+    ) -> Checkpoint:
+        """Make the checkpoint of a completed sprint, once per time it is completed.
+
+        ``facts`` gives the facts a checkpoint made is the record of (the
+        close's ``sprint.tag`` and ``sprint.commit``): written with its
+        ``engine.checkpoint`` event, in one transaction.
+        """
 
         done = self._already(sprint)
         if done is not None:
@@ -155,7 +176,8 @@ class SprintCheckpoints:
                     },
                 )
             )
-        self._emit(project, sprint, records)
+        made_facts = facts(checkpoint) if facts is not None and checkpoint.problem is None else ()
+        self._emit(project, sprint, records, facts=made_facts)
         return checkpoint
 
     def _already(self, sprint: Sprint) -> Checkpoint | None:
@@ -185,6 +207,8 @@ class SprintCheckpoints:
 
         note_path: str | None = None
         changelog_path: str | None = None
+        commit_sha: str | None = None
+        committed_paths: tuple[str, ...] = ()
         integration: Path | None = None
         if settings.write_checkpoint_notes or settings.generate_changelog or settings.generate_copies:
             integration = WorktreeManager(project).ensure_integration()
@@ -202,7 +226,9 @@ class SprintCheckpoints:
             )
             if isinstance(committed, Checkpoint):
                 return committed
-            sha, changelog_path = committed
+            sha, changelog_path, committed_paths = committed
+            if committed_paths:
+                commit_sha = sha
             followed = _checkout_record(project, sha)
             if followed is not None:
                 records.append(followed)
@@ -222,7 +248,15 @@ class SprintCheckpoints:
                 records.append(_push_record(pushed, {"remote": remote, "branch": branch, "sha": sha}))
             pushed = push_tag(repo, remote=remote, tag=tag)
             records.append(_push_record(pushed, {"remote": remote, "tag": tag, "sha": sha}))
-        return Checkpoint(tag=tag, sha=sha, note_path=note_path, changelog_path=changelog_path)
+        return Checkpoint(
+            tag=tag,
+            sha=sha,
+            note_path=note_path,
+            changelog_path=changelog_path,
+            commit_sha=commit_sha,
+            committed_paths=committed_paths,
+            remote=remote or None,
+        )
 
     @staticmethod
     def _free_tag(repo: Path, name: str) -> str:
@@ -245,11 +279,12 @@ class SprintCheckpoints:
         note_path: str | None,
         changelog: bool,
         copies: bool = False,
-    ) -> tuple[str, str | None] | Checkpoint:
+    ) -> tuple[str, str | None, tuple[str, ...]] | Checkpoint:
         """Write and commit the note, the changelog and the copies on the default branch.
 
-        One commit. The new head and the changelog's path (``None`` when there
-        were no change files), or why not.
+        One commit. The new head, the changelog's path (``None`` when there
+        were no change files) and the paths committed (none: no commit was
+        made, and the head is as it was), or why not.
         """
 
         paths: list[str] = []
@@ -288,7 +323,7 @@ class SprintCheckpoints:
         done = self._commit(integration, paths, written, what, f"docs: {what}, {sprint.title}")
         if isinstance(done, Checkpoint):
             return done
-        return done, changelog_path
+        return done, changelog_path, tuple(paths)
 
     def _commit(
         self, integration: Path, paths: list[str], written: list[Path], what: str, message: str
@@ -350,7 +385,7 @@ class SprintCheckpoints:
             )
             if isinstance(committed, Checkpoint):
                 return committed
-            sha, changelog_path = committed
+            sha, changelog_path, _ = committed
             if changelog_path is None:
                 return Checkpoint(sha=sha)
             followed = _checkout_record(project, sha)
@@ -445,11 +480,21 @@ class SprintCheckpoints:
                     found.append(filed)
         return found
 
-    def _emit(self, project: Project, sprint: Sprint, records: list[tuple[str, dict[str, Any]]]) -> None:
-        """Keep the records as the sprint's own (ADR-0037)."""
+    def _emit(
+        self,
+        project: Project,
+        sprint: Sprint,
+        records: list[tuple[str, dict[str, Any]]],
+        *,
+        facts: Sequence[Fact] = (),
+    ) -> None:
+        """Keep the records as the sprint's own (ADR-0037); ``facts`` with the ``engine.checkpoint`` event."""
 
         for event_type, payload in records:
-            self.records.emit_sprint_event(sprint, event_type, payload)
+            if event_type == "engine.checkpoint" and facts:
+                self.records.emit_sprint_event(sprint, event_type, payload, facts=facts)
+            else:
+                self.records.emit_sprint_event(sprint, event_type, payload)
 
 
 def _checkout_record(project: Project, sha: str) -> tuple[str, dict[str, Any]] | None:

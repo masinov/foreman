@@ -96,6 +96,17 @@ class HigherFirstTests(RepoTestCase):
         self.assertEqual(task.id, f"{backlog.id}-high")
 
 
+def _old_sprint(store: ForemanStore) -> None:
+    """An active sprint as it was written at schema 58 (``save_sprint`` writes columns that came later)."""
+
+    with store._connection:
+        store._connection.execute(
+            "INSERT INTO sprints (id, project_id, title, status, order_index, created_at, started_at, kind) "
+            "VALUES ('s', 'proj', 'Sprint', 'active', 0, %s, %s, 'sprint')",
+            (NOW, NOW),
+        )
+
+
 class TheMigrationKeepsEverySprintsOrderTests(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
@@ -120,7 +131,7 @@ class TheMigrationKeepsEverySprintsOrderTests(unittest.TestCase):
         return {t.id.removeprefix(f"{sprint_id}-"): t.priority for t in self.store.list_tasks(sprint_id=sprint_id)}
 
     def test_an_unfinished_sprint_keeps_its_order(self) -> None:
-        self.store.save_sprint(Sprint(id="s", project_id="proj", title="Sprint", status="active"))
+        _old_sprint(self.store)
         # Before: lower number first. "low" (-2) ran first, then the two 0s, then "high" (5).
         _file(self.store, "s")
         before = ["low", "middle", "also-middle", "high"]
@@ -138,7 +149,7 @@ class TheMigrationKeepsEverySprintsOrderTests(unittest.TestCase):
         )
 
     def test_finished_tasks_and_the_backlog_are_left_as_they_were(self) -> None:
-        self.store.save_sprint(Sprint(id="s", project_id="proj", title="Sprint", status="active"))
+        _old_sprint(self.store)
         _file(self.store, "s", status="done", rows=(("done", 4),))
         _file(self.store, "s", status="cancelled", rows=(("cancelled", -4),))
         backlog = self.store.ensure_backlog("proj", created_at=NOW)

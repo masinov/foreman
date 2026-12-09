@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..definitions.layers import project_definitions
-from ..definitions.workflow_choice import rule_errors, workflow_use_errors
+from ..definitions.workflow_choice import rule_errors, sprint_workflow_error, workflow_use_errors
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.actors import person_actor
@@ -281,6 +281,20 @@ class ProjectMutations(MutationBase):
                         f"{' '.join(unnamed)}",
                         field=field,
                     )
+        if "sprint_workflow" in (settings or {}):
+            # The workflow the project's sprints run through: a sprint's
+            # (ADR-0053 decision 1), among the project's definitions. A
+            # sprint already active keeps the one it started with.
+            try:
+                workflows = project_definitions(self.store, project.id).workflows
+            except (RoleLoadError, WorkflowLoadError) as exc:
+                raise MutationError(f"The workflow could not be loaded: {exc}") from exc
+            named = ProjectSettings.from_raw(merged)
+            refused_sprint = sprint_workflow_error(
+                self.store, project, named.sprint_workflow, workflows, named
+            )
+            if refused_sprint is not None:
+                raise SettingError(f"Invalid settings: {refused_sprint}", field="sprint_workflow")
         if "autonomy_level" in fields:
             value = str(fields["autonomy_level"])
             if value not in AUTONOMY_LEVELS:

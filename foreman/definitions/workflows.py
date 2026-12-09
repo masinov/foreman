@@ -34,7 +34,24 @@ _BUILTIN_OUTCOMES: dict[str, set[str]] = {
     # A routing step has no agent; its outcome is always ``go``, and the
     # routes from it are chosen by facts (ADR-0041).
     "_builtin:route": {"go"},
+    # A sprint's steps (ADR-0053 decision 1): its tasks, run to their end,
+    # and the close.
+    "_builtin:run_tasks": {"done"},
+    "_builtin:close_sprint": {"success"},
 }
+
+#: The step that runs its owner's tasks to their end (ADR-0053 decision 1).
+RUN_TASKS_ROLE = "_builtin:run_tasks"
+#: The step that closes a sprint: what completing a sprint does (ADR-0025, ADR-0036, ADR-0037, ADR-0040).
+CLOSE_SPRINT_ROLE = "_builtin:close_sprint"
+#: The step kinds only a sprint's workflow has: a workflow with one of them is a sprint's.
+SPRINT_ONLY_ROLES: frozenset[str] = frozenset({RUN_TASKS_ROLE, CLOSE_SPRINT_ROLE})
+#: The step kinds a sprint's workflow may have for now: an agent's step at
+#: the sprint's level is not built (ADR-0053 decision 1).
+SPRINT_STEP_ROLES: frozenset[str] = frozenset({RUN_TASKS_ROLE, CLOSE_SPRINT_ROLE, "_builtin:human_gate"})
+#: Who owns an instance of a workflow, told from its steps.
+TASK_OWNER = "task"
+SPRINT_OWNER = "sprint"
 
 
 def review_kinds(workflow: WorkflowDefinition, roles: Mapping[str, RoleDefinition]) -> frozenset[str]:
@@ -144,6 +161,20 @@ class WorkflowDefinition:
         """Return the workflow entry step."""
 
         return self.steps[0].id
+
+    @property
+    def owner_kind(self) -> str:
+        """Whose workflow this is: ``sprint`` when it has a tasks step or a close, else ``task``.
+
+        Told by the steps' roles (ADR-0053 decision 1): a sprint's workflow
+        runs its tasks and closes it; a task's may contain neither.
+        """
+
+        return SPRINT_OWNER if any(step.role in SPRINT_ONLY_ROLES for step in self.steps) else TASK_OWNER
+
+    @property
+    def is_sprint_workflow(self) -> bool:
+        return self.owner_kind == SPRINT_OWNER
 
     def steps_of_role(self, role_id: str) -> tuple[WorkflowStep, ...]:
         """The steps that run one role, in the workflow's order."""
@@ -289,10 +320,10 @@ class WorkflowDefinition:
             outgoing.setdefault(transition.from_step, []).append(transition)
 
         for step in self.steps:
-            if step.role == "_builtin:mark_done":
+            if step.role in ("_builtin:mark_done", CLOSE_SPRINT_ROLE):
                 if step.id in outgoing and outgoing[step.id]:
                     errors.append(
-                        f"Terminal step {step.id!r} (_builtin:mark_done) has "
+                        f"Terminal step {step.id!r} ({step.role}) has "
                         f"{len(outgoing[step.id])} outgoing transition(s); it should be terminal."
                     )
                 continue
@@ -327,8 +358,89 @@ class WorkflowDefinition:
                             f"unrecognized outcome {trigger_outcome!r}."
                         )
 
+        errors.extend(self._owner_errors())
         if not errors:
-            errors.extend(self._soundness_errors(contracts))
+            if self.is_sprint_workflow:
+                errors.extend(self._sprint_soundness_errors())
+            else:
+                errors.extend(self._soundness_errors(contracts))
+        return errors
+
+    def _owner_errors(self) -> list[str]:
+        """What a workflow may contain by whose it is (ADR-0053 decision 1).
+
+        A workflow with a tasks step or a close is a sprint's: every step of
+        it is one a sprint's workflow may have (its tasks, a person's or a
+        setting's decision, the close); an agent's step is refused there for
+        now (not built), and a task's own steps (a merge, marking it done,
+        the tests, a command, a route) belong to a task's workflow. A gate's
+        policy is the owner's: ``sprint_completion`` in a sprint's workflow,
+        the others in a task's.
+        """
+
+        errors: list[str] = []
+        if self.is_sprint_workflow:
+            for step in self.steps:
+                if step.role in SPRINT_STEP_ROLES:
+                    if step.policy is not None and step.policy not in SPRINT_GATE_POLICIES:
+                        errors.append(
+                            f"Step {step.id!r} is a gate of a sprint's workflow, and its policy "
+                            f"{step.policy!r} is a task's: a sprint's gate takes "
+                            f"{' or '.join(SPRINT_GATE_POLICIES)}, or none."
+                        )
+                    continue
+                if not step.role.startswith("_builtin:"):
+                    errors.append(
+                        f"Step {step.id!r} runs the role {step.role!r}, an agent's step: a workflow "
+                        "with a tasks step or a close is a sprint's, and an agent's step in a "
+                        "sprint's workflow is not built yet (ADR-0053)."
+                    )
+                else:
+                    errors.append(
+                        f"Step {step.id!r} ({step.role}) is a task's step: a workflow with a tasks "
+                        "step or a close is a sprint's, and a task's workflow may not contain "
+                        f"either ({RUN_TASKS_ROLE}, {CLOSE_SPRINT_ROLE})."
+                    )
+            return errors
+        for step in self.steps:
+            if step.policy in SPRINT_GATE_POLICIES:
+                errors.append(
+                    f"Step {step.id!r} takes the policy {step.policy!r}, a sprint's: a task's "
+                    "workflow decides with merge_approval or plan_approval."
+                )
+        return errors
+
+    def _sprint_soundness_errors(self) -> list[str]:
+        """Say why a sprint could not get through this workflow properly.
+
+        A sprint's workflow needs no merge step (its tasks merge in their
+        own): it starts at the first step, which may not be the close;
+        every step is reached from there; there is a close, and from every
+        step a close can be reached.
+        """
+
+        errors: list[str] = []
+        entry = self.steps[0]
+        if entry.role == CLOSE_SPRINT_ROLE:
+            errors.append(
+                f"A sprint starts at the first step, {entry.id!r}, and that step is the close: "
+                "nothing has run yet to close."
+            )
+        reached = self._reachable([entry.id], avoiding="")
+        for step in self.steps:
+            if step.id not in reached:
+                errors.append(f"Step {step.id!r} is never reached: no step leads to it.")
+        closes = [step.id for step in self.steps if step.role == CLOSE_SPRINT_ROLE]
+        if not closes:
+            errors.append(
+                f"No step closes the sprint ({CLOSE_SPRINT_ROLE}), so a sprint would never finish."
+            )
+        else:
+            for step in self.steps:
+                if step.id in reached and not any(
+                    close in self._reachable([step.id], avoiding="") for close in closes
+                ):
+                    errors.append(f"From step {step.id!r} a sprint can never reach the close.")
         return errors
 
     def _route_errors(
@@ -811,7 +923,9 @@ def _is_frozen_touched(text: object) -> bool:
     return fact.kind == FROZEN_TOUCHED and not fact.negated
 
 
-GATE_POLICIES: tuple[str, ...] = ("merge_approval", "plan_approval")
+GATE_POLICIES: tuple[str, ...] = ("merge_approval", "plan_approval", "sprint_completion")
+#: The policies of a sprint's gate: the project setting that answers it in a person's place.
+SPRINT_GATE_POLICIES: tuple[str, ...] = ("sprint_completion",)
 
 
 def _optional_policy(step_data: Mapping[str, Any], workflow_path: Path) -> str | None:

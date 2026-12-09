@@ -32,12 +32,15 @@ from foreman.definitions.workflows import WorkflowLoadError, default_workflows_d
 
 
 def _shipped_workflows():
+    """The shipped workflows of a task (a sprint's has no merge to gate: ``test_sprint_workflow.py``)."""
+
     roles = load_roles(default_roles_dir())
-    return load_workflows(
+    loaded = load_workflows(
         default_workflows_dir(),
         available_role_ids=set(roles),
         role_outcomes={rid: role.completion.outcomes for rid, role in roles.items()},
     )
+    return {wid: workflow for wid, workflow in loaded.items() if not workflow.is_sprint_workflow}
 
 
 class ShippedWorkflowShapeTests(unittest.TestCase):

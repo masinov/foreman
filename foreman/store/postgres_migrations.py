@@ -1287,4 +1287,38 @@ CREATE TRIGGER gateway_usage_belongs_to_its_instance BEFORE INSERT OR UPDATE OF 
     ON gateway_usage FOR EACH ROW EXECUTE FUNCTION rows_belong_to_their_instance();
 """,
     ),
+    (
+        75,
+        "a sprint runs through a workflow: a sprint may name its workflow "
+        "(sprints.named_workflow_id), a sprint's instance keeps its place "
+        "(workflow_instances.current_step, step_visit_numbers), and a sprint's instance "
+        "ends when the sprint does (ADR-0053 decision 1, FOR-279)",
+        """
+-- Written when a sprint is made or edited before it is activated; read when
+-- its instance pins the definition. An engine of the version before never
+-- reads it, and runs every sprint as it did.
+ALTER TABLE sprints ADD COLUMN named_workflow_id TEXT;
+-- Where a sprint's instance is in its workflow, and the number of each
+-- step's latest visit. A task's place stays on the task until it moves here.
+ALTER TABLE workflow_instances ADD COLUMN current_step TEXT;
+ALTER TABLE workflow_instances ADD COLUMN step_visit_numbers JSON NOT NULL DEFAULT '{}';
+-- A sprint's instance ends when the sprint is completed or cancelled, and
+-- goes on when it is reopened, whoever wrote the status: an engine of the
+-- version before, which completes a sprint in its own code, included.
+CREATE FUNCTION sprints_workflow_instance_ended() RETURNS trigger LANGUAGE plpgsql AS $body$
+BEGIN
+    IF NEW.status IN ('completed', 'cancelled') AND OLD.status NOT IN ('completed', 'cancelled') THEN
+        UPDATE workflow_instances SET ended_at = clock_timestamp()
+        WHERE owner_kind = 'sprint' AND owner_id = NEW.id AND ended_at IS NULL;
+    ELSIF NEW.status NOT IN ('completed', 'cancelled') AND OLD.status IN ('completed', 'cancelled') THEN
+        UPDATE workflow_instances SET ended_at = NULL
+        WHERE owner_kind = 'sprint' AND owner_id = NEW.id;
+    END IF;
+    RETURN NEW;
+END
+$body$;
+CREATE TRIGGER sprints_workflow_instance_ended AFTER UPDATE OF status ON sprints
+    FOR EACH ROW EXECUTE FUNCTION sprints_workflow_instance_ended();
+""",
+    ),
 ]

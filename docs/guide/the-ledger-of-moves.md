@@ -7,6 +7,15 @@ taken, `workflow.transition`), the gate decisions and fields on the task;
 events are deleted with old runs, so what moved a task, and on what facts,
 was not kept.
 
+A sprint's moves are transitions too (FOR-279, `owner_kind` `sprint`),
+written by the same function, `move_task`: its start (`start`; an adopted
+sprint says so in the reason), the end of its tasks (`done`), the decision to
+finish (`approve`, by `step` naming the person, or by `policy` naming
+`sprint_completion=auto`), a return to its tasks when they are no longer all
+finished (`unfinished`), the close (`success`), and a person's `cancel` and
+`reopen` (`override`). Its subject is the default branch's head. See
+`docs/guide/a-sprints-life.md`.
+
 ## What a transition records
 
 | Field | What it is |

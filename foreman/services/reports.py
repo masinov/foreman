@@ -7,6 +7,8 @@ sprint and its tasks) are taken from those services rather than read again.
 
 from __future__ import annotations
 
+from ..definitions.sprint_workflow import sprint_workflow_shown
+
 from dataclasses import asdict
 from typing import Any
 
@@ -168,6 +170,8 @@ class ReportService(Service):
                     "completed_at": sprint.completed_at,
                     "task_counts": self.store.task_counts(sprint_id=sprint.id),
                     "run_totals": self.store.run_totals(project_id=project.id, sprint_id=sprint.id),
+                    # The workflow it runs through and the step it is at (ADR-0053 decision 1).
+                    "workflow": sprint_workflow_shown(self.store, sprint, project),
                 }
                 for sprint in self.store.list_sprints(project.id)
             ],

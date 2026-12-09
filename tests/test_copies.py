@@ -14,7 +14,7 @@ import unittest
 from foreman.cli import main
 from foreman.domain.models import Project, Sprint, Task
 from foreman.domain.settings import ProjectSettings, SettingsError
-from foreman.engine.sprints import SprintFlow
+from foreman.mutations.sprint_workflow import SprintSteps
 from foreman.history.records import RunRecords
 from foreman.mutations import Mutations
 from foreman.mutations.copies import archive_path, render_backlog, render_current, render_status, sprint_number
@@ -231,8 +231,8 @@ class CopiesTests(unittest.TestCase):
         one, _ = self.sprints()
         self.resolve_tasks()
         records = RunRecords(self.store, NotificationDispatcher(self.store))
-        flow = SprintFlow(self.store, records, lambda: datetime(2026, 11, 23, 12, tzinfo=timezone.utc))
-        self.assertIsNone(flow.resolve(project, one))
+        flow = SprintSteps(self.store, records, lambda: datetime(2026, 11, 23, 12, tzinfo=timezone.utc))
+        self.assertIsNone(flow.advance(project, one))
         self.assertEqual(self.store.get_sprint("s2").status, "active")
         self.assertIn("## Sprint 8: sources", self.text(CURRENT))
 

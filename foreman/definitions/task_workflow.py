@@ -107,7 +107,7 @@ def _load_pinned(instance: WorkflowInstance, roles: Mapping[str, RoleDefinition]
         return found
     workflow = load_workflow_text(
         instance.definition_text,
-        f"workflow {instance.workflow_id!r} as task {instance.owner_id!r} started with it",
+        f"workflow {instance.workflow_id!r} as {instance.owner_kind} {instance.owner_id!r} started with it",
         available_role_ids=set(roles),
         role_outcomes={role_id: role.completion.outcomes for role_id, role in roles.items()},
         branch_roles=branch_role_ids(roles),

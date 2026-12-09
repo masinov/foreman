@@ -287,9 +287,18 @@ class RunRecords:
         )
 
     def emit_sprint_event(
-        self, sprint: Sprint, event_type: str, payload: dict[str, Any]
+        self,
+        sprint: Sprint,
+        event_type: str,
+        payload: dict[str, Any],
+        *,
+        facts: Sequence[Fact] = (),
     ) -> Event:
-        """Record one event of a sprint: it started, finished, is ready to finish, was tagged."""
+        """Record one event of a sprint: it started, finished, is ready to finish, was tagged.
+
+        ``facts`` are the facts the event is the record of (the close's tag
+        and commit): written in the transaction that saves it.
+        """
 
         event = Event(
             id=new_id("event"),
@@ -301,7 +310,10 @@ class RunRecords:
             role_id=ENGINE_ROLE,
             payload=payload,
         )
-        return self._keep(event)
+        if not facts:
+            return self._keep(event)
+        self.store.save_event_with_facts(event, facts)
+        return self.announce(event)
 
     def emit_project_event(
         self, project_id: str, event_type: str, payload: dict[str, Any]
