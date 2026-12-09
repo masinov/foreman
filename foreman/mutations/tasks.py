@@ -770,8 +770,10 @@ class TaskMutations(MutationBase):
         ``mover`` writes the person's move instead of the close's own (a move
         to the step that ends the workflow, ``moves.py``, which records what
         it passed over). ``hold`` runs first in the transaction that writes
-        the close, and refuses it by raising (``moves.py``: the task's lease
-        and status, checked where the move is written).
+        the close, and refuses it by raising (``moves.py``: the task's lease,
+        and the task as it was read, checked where the move is written).
+        What the checks of a cut-off step find is read before it and written
+        after it, in that transaction: a close the hold refuses writes nothing.
         """
 
         if merged is not None and task.status == "done":
