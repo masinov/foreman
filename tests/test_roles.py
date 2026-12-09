@@ -8,7 +8,6 @@ import textwrap
 import unittest
 
 from foreman.definitions.roles import (
-    PromptRenderError,
     RoleLoadError,
     default_roles_dir,
     load_roles,
@@ -206,7 +205,7 @@ class RoleLoaderTests(unittest.TestCase):
         with self.assertRaises(RoleLoadError):
             load_roles(roles_dir)
 
-    def test_render_prompt_wraps_invalid_templates(self) -> None:
+    def test_a_template_with_a_placeholder_the_composer_cannot_fill_is_refused_when_loaded(self) -> None:
         roles_dir = self.create_directory()
         invalid_role = textwrap.dedent(
             """
@@ -236,10 +235,9 @@ class RoleLoaderTests(unittest.TestCase):
         ).strip()
         role_path = roles_dir / "invalid.toml"
         role_path.write_text(invalid_role, encoding="utf-8")
-        role = load_roles(roles_dir)["invalid_template"]
-
-        with self.assertRaises(PromptRenderError):
-            role.render_prompt({"task_title": "Broken"})
+        # Refused where it enters, naming the placeholder (FOR-298), not when a step renders it.
+        with self.assertRaisesRegex(RoleLoadError, r"\{task_title!z\}"):
+            load_roles(roles_dir)
 
 
 if __name__ == "__main__":

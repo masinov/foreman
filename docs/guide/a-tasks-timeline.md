@@ -51,7 +51,8 @@ The code: `foreman/domain/timeline.py` (`build_timeline`, pure),
   are `removed`). `step.given` and `step.sent` are not listed again among
   its facts.
 - **The engine's facts and what was said**: `engine_ran` and `engine_saw`
-  under `engine`, `agent_said` and `person_said` under `said`, in the
+  under `engine`, `worker_said` (a worker's `step.added`), `agent_said` and
+  `person_said` under `said`, in the
   ledger's order. A `review.tests` (what the review says of each test it
   ran) carries the review check's comparison from the visit's
   `review.command` facts (what the engine saw it run, with the exit):

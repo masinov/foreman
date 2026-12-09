@@ -10,6 +10,7 @@ import time
 from typing import Any, Protocol
 
 from ..domain.errors import ForemanError
+from ..domain.given import REPORTED_PART_EVENT
 from ..domain.models import utc_now_text
 from ..domain.sandbox import SandboxPolicy
 
@@ -130,9 +131,9 @@ SENDS_FALLBACK = "fallback"
 SENDS_RESUME = "resume_message"
 SENDS_SAME = "same"
 
-#: The event by which whoever adds to the text after the hand-over (a worker)
-#: reports the part it added: its ``name``, ``text``, ``place`` and ``by``.
-GIVEN_PART_EVENT = "agent.given_part"
+#: The event by which a worker reports a part it added to the text after the
+#: hand-over: its ``name``, ``text``, ``place`` and ``by`` (``domain/given.reported_part``).
+GIVEN_PART_EVENT = REPORTED_PART_EVENT
 
 _UNKNOWN_SESSION_PATTERN = re.compile(
     r"no conversation found|session (?:id )?.{0,80}(?:not found|does not exist|unknown)"

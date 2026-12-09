@@ -1179,4 +1179,18 @@ WHERE w.revoked_at IS NOT NULL
 ON CONFLICT (transition_id) DO NOTHING;
 """,
     ),
+    (
+        73,
+        "a worker's word is a level of its own: facts.level may be 'worker_said', what a "
+        "worker says it did on its machine (a message it added to the text a step was "
+        "handed: step.added), by the worker (FOR-298)",
+        """
+-- The levels are the code's list (foreman/domain/facts.py LEVELS). An engine
+-- of the version before writes no worker_said fact; one reading a row of it
+-- shows it as said, not as the engine's.
+ALTER TABLE facts DROP CONSTRAINT IF EXISTS facts_level_check;
+ALTER TABLE facts ADD CONSTRAINT facts_level_check
+    CHECK (level IN ('engine_ran', 'engine_saw', 'worker_said', 'agent_said', 'person_said'));
+""",
+    ),
 ]

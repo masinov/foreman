@@ -12,15 +12,21 @@ database the step was not given, a Postgres its backend cannot reach) is
 added to it as a part, and the text is what the parts make. A text that is
 not is refused (``AssembledPrompt.accounts_for``).
 
-What is sent after the hand-over is not the engine's to build: the runner, on
-a failure of its own, sends the session a message to go on, or starts afresh
-with the fallback; a worker adds a note about conflict markers in its
-checkout. Each says so in the run's stream (``agent.infra_error``'s
-``next_sends``, ``agent.given_part``), and :class:`SentLog` keeps, for each
-attempt, which text it was sent and the parts added to it. When the agent
-ends, a run whose attempts were sent anything but the prompt as it was handed
-over gets the fact ``step.sent``, and its kept text is the first attempt's as
-it was sent (:func:`step_given_writer`).
+What is sent after the hand-over is not the prompt's: the runner's retry
+loop, on the server, on a failure of its own sends the session a message to
+go on, or starts afresh with the fallback (``agent.infra_error``'s
+``next_sends``); a worker adds a note about conflict markers in its checkout
+(``agent.given_part``). :class:`SentLog` reads both from the run's stream and
+keeps them apart, by who said them (FOR-298). The retry's choice is the
+engine's own: a worker's stream may not carry ``agent.infra_error``
+(``domain/workers.refused_worker_event``), so every one read here is the
+server's, and ``step.sent`` is ``engine_ran``. A part a worker added is the
+worker's word: it is read only on a step a worker took (after the server's
+``agent.worker_acquired``, which names the worker), only as a message after
+the text (``domain/given.reported_part``), and is written as ``step.added``,
+``worker_said`` by ``worker:<name>``. Neither changes the run's kept text:
+``runs.prompt_text`` is the text the server handed over, the one
+``step.given``'s digest is of (:func:`step_given_writer`).
 """
 
 from __future__ import annotations
@@ -29,10 +35,10 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from ..domain.facts import ENGINE_ACTOR, ENGINE_RAN, Subject, make_fact
+from ..domain.facts import ENGINE_ACTOR, ENGINE_RAN, WORKER_SAID, Subject, make_fact, worker_actor
 from ..domain.given import (
     MESSAGE,
-    PLACES,
+    STEP_ADDED,
     STEP_GIVEN,
     STEP_SENT,
     AssembledPrompt,
@@ -41,6 +47,7 @@ from ..domain.given import (
     UnaccountedText,
     digest,
     given_value,
+    reported_part,
     size,
 )
 from ..domain.models import Run, Task
@@ -56,32 +63,50 @@ from ..store import ForemanStore
 
 #: The name of the part an attempt that resumes its session after a failure is sent.
 RESUME_PART = "resume_after_infra_error"
+#: The server's own event naming the worker that took a step (``runner/worker_steps.py``).
+WORKER_ACQUIRED_EVENT = "agent.worker_acquired"
 
 
 @dataclass(slots=True)
 class SentAttempt:
-    """One attempt of a run: which text it was sent, and what was added to that text after the hand-over."""
+    """One attempt of a run: which text the engine sent it, and what a worker says it added to that text.
+
+    ``base`` is the engine's: the text its retry chose (``sends``). ``added``
+    and ``worker`` are the worker's word, kept apart from it.
+    """
 
     number: int
     sends: str
     base: AssembledPrompt
-    added: list[tuple[PromptPart, str]] = field(default_factory=list)
+    added: list[PromptPart] = field(default_factory=list)
+    #: The worker that took this attempt, as the server named it.
+    worker: str | None = None
+    on_worker: bool = False
 
     @property
     def prompt(self) -> AssembledPrompt:
+        """The text the attempt's agent was sent: the engine's, with what the worker says it added."""
+
         prompt = self.base
-        for part, _ in self.added:
+        for part in self.added:
             prompt = prompt.with_part(part)
         return prompt
 
     def entry(self) -> dict[str, Any]:
+        """The attempt as ``step.sent`` names it: the engine's text, by digest and size."""
+
+        text = self.base.text
+        return {"attempt": self.number, "sends": self.sends, "digest": digest(text), "size": size(text)}
+
+    def added_value(self) -> dict[str, Any]:
+        """The value of the worker's ``step.added`` fact for this attempt."""
+
         text = self.prompt.text
         return {
             "attempt": self.number,
-            "sends": self.sends,
+            "added": [part.entry() for part in self.added],
             "digest": digest(text),
             "size": size(text),
-            "added": [{**part.entry(), "by": by} for part, by in self.added],
         }
 
 
@@ -101,16 +126,23 @@ class SentLog:
         self.attempts = [SentAttempt(1, SENDS_PROMPT, prompt)]
 
     def take(self, event_type: str, payload: Mapping[str, Any]) -> None:
-        """Read one event of the run's stream: a new attempt, or a part added to this one."""
+        """Read one event of the run's stream: a new attempt, the worker that took it, or a part it added."""
 
         if not self.attempts:
             return
+        current = self.attempts[-1]
         if event_type == "agent.infra_error" and payload.get("next_sends"):
             self._next(str(payload["next_sends"]))
-        elif event_type == GIVEN_PART_EVENT:
-            part = _part_of(payload)
-            if part is not None:
-                self.attempts[-1].added.append((part, str(payload.get("by") or "worker")))
+        elif event_type == WORKER_ACQUIRED_EVENT:
+            current.on_worker = True
+            current.worker = str(payload.get("worker") or "") or None
+        elif event_type == GIVEN_PART_EVENT and current.on_worker:
+            # Only a worker adds to the text after the hand-over, and only a
+            # message after it; anything else was refused where it came in.
+            try:
+                current.added.append(reported_part(payload))
+            except UnaccountedText:
+                pass
 
     def _next(self, sends: str) -> None:
         current = self.attempts[-1]
@@ -124,23 +156,26 @@ class SentLog:
             sends, base = SENDS_PROMPT, self.prompt or current.base
         self.attempts.append(SentAttempt(len(self.attempts) + 1, sends, base))
 
-    def to_record(self) -> bool:
-        """Whether an attempt was sent anything but the prompt as it was handed over."""
+    def engine_sent_otherwise(self) -> bool:
+        """Whether the engine's retry sent an attempt anything but the prompt as it was handed over."""
 
-        return any(attempt.sends != SENDS_PROMPT or attempt.added for attempt in self.attempts)
+        return any(attempt.sends != SENDS_PROMPT for attempt in self.attempts)
+
+    def worker_added(self) -> list[SentAttempt]:
+        """The attempts a worker says it added to."""
+
+        return [attempt for attempt in self.attempts if attempt.added]
+
+    def to_record(self) -> bool:
+        """Whether there is anything to record: the engine's retry's texts, or a worker's word."""
+
+        return self.engine_sent_otherwise() or bool(self.worker_added())
 
     def value(self) -> dict[str, Any]:
         return {"attempts": [attempt.entry() for attempt in self.attempts]}
 
-    def first_text(self) -> str | None:
-        return self.attempts[0].prompt.text if self.attempts else None
-
-
-def _part_of(payload: Mapping[str, Any]) -> PromptPart | None:
-    name, text, place = payload.get("name"), payload.get("text"), payload.get("place") or MESSAGE
-    if not isinstance(name, str) or not name or not isinstance(text, str) or place not in PLACES:
-        return None
-    return PromptPart(name, text, place=place)
+    def first_digest(self) -> str:
+        return self.attempts[0].entry()["digest"] if self.attempts else digest("")
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +191,9 @@ class Handover:
     write: Callable[["Handover"], None]
     write_sent: Callable[["SentLog"], None] | None = None
     sent: SentLog = field(default_factory=SentLog)
+    #: Why the step's prompt could not be made (a role's template the
+    #: composer cannot fill): nothing is handed over, and the step ends with it.
+    refused: str | None = None
 
     @classmethod
     def unrecorded(cls, prompt: str, fallback: str | None) -> "Handover":
@@ -173,6 +211,8 @@ class Handover:
     def accounts_for(self, prompt: str, fallback: str | None) -> None:
         """Refuse texts that are not the ones these parts make (:class:`UnaccountedText`)."""
 
+        if self.refused is not None:
+            raise UnaccountedText(self.refused)
         self.prompt.accounts_for(prompt)
         if self.fallback is not None:
             self.fallback.accounts_for(fallback if fallback is not None else "")
@@ -226,18 +266,21 @@ def step_given_writer(
 
     ``step.given``'s subject is the commit the step starts from and the
     prompt's digest; with it the run keeps the text handed over and the
-    fallback's. ``step.sent``'s subject is the first attempt's text, which
-    the run then keeps.
+    fallback's. ``step.sent``'s subject is the first attempt's digest, and
+    each ``step.added``'s the digest of the text the worker says it sent; no
+    write after the hand-over changes the run's kept texts.
     """
 
-    def fact(name: str, value: dict[str, Any], artefact: str) -> Any:
+    def fact(
+        name: str, value: dict[str, Any], artefact: str, *, level: str = ENGINE_RAN, actor: str = ENGINE_ACTOR
+    ) -> Any:
         return make_fact(
             project_id=task.project_id,
             owner_id=task.id,
             name=name,
             value=value,
-            level=ENGINE_RAN,
-            actor=ENGINE_ACTOR,
+            level=level,
+            actor=actor,
             step=step,
             visit=visit,
             run_id=run.id,
@@ -262,14 +305,19 @@ def step_given_writer(
             store.record_facts([given])
 
     def write_sent(sent: SentLog) -> None:
-        first = sent.first_text()
-        with store.atomic():
-            if first is not None and first != run.prompt_text:
-                run.prompt_text = first
-                store.save_run(run)
-            store.record_facts([fact(STEP_SENT, sent.value(), digest(first or ""))])
+        facts = []
+        if sent.engine_sent_otherwise():
+            facts.append(fact(STEP_SENT, sent.value(), sent.first_digest()))
+        for attempt in sent.worker_added():
+            value = attempt.added_value()
+            facts.append(
+                fact(STEP_ADDED, value, value["digest"], level=WORKER_SAID, actor=worker_actor(attempt.worker))
+            )
+        if facts:
+            with store.atomic():
+                store.record_facts(facts)
 
     return write, write_sent
 
 
-__all__ = ["Handover", "RESUME_PART", "SentAttempt", "SentLog", "step_given_writer"]
+__all__ = ["Handover", "RESUME_PART", "STEP_ADDED", "SentAttempt", "SentLog", "step_given_writer"]

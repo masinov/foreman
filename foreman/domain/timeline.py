@@ -39,13 +39,13 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from .facts import AGENT_SAID, ENGINE_RAN, ENGINE_SAW, PERSON_SAID, Fact
+from .facts import AGENT_SAID, ENGINE_RAN, ENGINE_SAW, PERSON_SAID, WORKER_SAID, Fact
 from .given import STEP_GIVEN, STEP_SENT
 from .transitions import STEP, Transition, commit_of
 
 #: The levels of what the engine established, and of what was said.
 ENGINE_LEVELS: tuple[str, ...] = (ENGINE_RAN, ENGINE_SAW)
-SAID_LEVELS: tuple[str, ...] = (AGENT_SAID, PERSON_SAID)
+SAID_LEVELS: tuple[str, ...] = (WORKER_SAID, AGENT_SAID, PERSON_SAID)
 
 #: A block's facts: shown between visits, not as a visit's facts.
 BLOCK_STARTED = "block.started"

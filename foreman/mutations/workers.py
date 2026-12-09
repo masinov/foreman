@@ -23,7 +23,7 @@ from ..domain.resources import Resource
 from ..domain.workers import (
     ENROL_LIFETIME,
     ENROL_TOKEN_PREFIX,
-    ENGINE_EVENT_PREFIX,
+    refused_worker_event,
     MAX_EVENTS_PER_BATCH,
     STEP_LEASE_SECONDS,
     STEP_TOKEN_PREFIX,
@@ -411,14 +411,13 @@ def record_step_events(
             raise MutationError(
                 "An event carries `seq` (a number from 1), `event_type` and a `payload` object."
             )
-        if event_type.startswith(ENGINE_EVENT_PREFIX):
-            # What the engine records is the engine's: a worker's stream is an
-            # agent's or a command's, and an engine's type on it would read as
-            # something the engine ran or saw (FOR-F121).
-            raise MutationError(
-                f"A worker may not post an event of the engine's type {event_type!r}: "
-                f"`{ENGINE_EVENT_PREFIX}*` types are written by the engine alone."
-            )
+        refusal = refused_worker_event(event_type, payload)
+        if refusal is not None:
+            # A worker's stream is its agent's or a command's: an engine's
+            # type on it would read as something the engine ran or saw
+            # (FOR-F121), and a part it added is its word, a message after the
+            # text and nothing else (FOR-298). The batch is refused whole.
+            raise MutationError(refusal)
         event = WorkerStepEvent(seq=seq, event_type=event_type, payload=dict(payload))
         if isinstance(item.get("timestamp"), str) and item["timestamp"]:
             event.timestamp = item["timestamp"]

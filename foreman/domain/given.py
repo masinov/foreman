@@ -18,13 +18,15 @@ bytes, and the records it came from where there are any (a document the
 task rests on, at its commit; the run whose words it carries; a person's
 note or answer); and the files the engine wrote for the step to read, with
 theirs. What is sent after the hand-over (the runner's message to go on, the
-fallback, a worker's note) is ``step.sent`` (``engine/step_given.py``).
+fallback) is ``step.sent``, and a worker's note is the worker's word,
+``step.added`` (``engine/step_given.py``).
 :func:`rebuild` makes a recorded prompt's text again from its parts' texts.
 """
 
 from __future__ import annotations
 
 import hashlib
+import string
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +36,15 @@ from typing import Any
 STEP_GIVEN = "step.given"
 #: The name of the fact of what a run's attempts were sent, when it is not the prompt handed over.
 STEP_SENT = "step.sent"
+#: The name of the fact of what a worker says it added to an attempt's text (FOR-298).
+STEP_ADDED = "step.added"
+
+#: The event by which a worker reports a part it added after the hand-over (FOR-298).
+REPORTED_PART_EVENT = "agent.given_part"
+#: Who a reported part may name as its author: the worker that ran the step.
+REPORTED_BY = "worker"
+#: What a reported part's payload holds, and nothing else.
+_REPORTED_KEYS = frozenset({"name", "text", "place", "by"})
 
 #: What a record a part came from can be.
 RECORD_KINDS: tuple[str, ...] = ("role", "document", "run", "note")
@@ -128,7 +139,8 @@ def compose(parts: Sequence[PromptPart]) -> str:
     """The text ``parts`` make, in order: the one function every prompt's text is built by.
 
     The template, when there is one, is the first part, and its placeholders
-    are filled with the ``field`` parts; each ``section`` or ``message`` part
+    are filled with the ``field`` parts (a placeholder is a name alone in
+    braces: :func:`placeholders`, the one check); each ``section`` or ``message`` part
     is then placed after the text before it (:func:`section_after`,
     :func:`message_after`). Parts that cannot make a text (a field with no
     template, a template that is not first, a placeholder with no field) are
@@ -149,6 +161,7 @@ def compose(parts: Sequence[PromptPart]) -> str:
             fields[part.name] = part.text
     for part in parts:
         if part.place == TEMPLATE:
+            placeholders(part.text)
             try:
                 text = part.text.format_map(_Fields(fields))
             except (KeyError, IndexError, ValueError, AttributeError) as exc:
@@ -160,9 +173,79 @@ def compose(parts: Sequence[PromptPart]) -> str:
     return text
 
 
+_FORMATTER = string.Formatter()
+
+
+def placeholders(template: str) -> tuple[str, ...]:
+    """The placeholders of ``template`` a ``field`` part fills, in the order it first names them.
+
+    A placeholder :func:`compose` can fill is a name alone in braces,
+    ``{task_title}``: its field's text is placed as it is. One with an index
+    (``{task_title[0]}``), an attribute (``{task_title.upper}``), a
+    conversion (``{task_title!r}``), a format spec (``{task_title:>9}``, a
+    nested one ``{a:{b}}``) or no name (``{}``, ``{0}``) is refused with
+    :class:`UnaccountedText`, naming it, as is a brace that opens or closes
+    nothing. The one check: :func:`compose` makes it before it fills a
+    template, and a role's template is refused by it when the role is loaded
+    or saved (``definitions/roles.py``), so the two cannot disagree.
+    """
+
+    names: list[str] = []
+    try:
+        parsed = list(_FORMATTER.parse(template))
+    except ValueError as exc:
+        raise UnaccountedText(f"The template is not one a prompt can be made from: {exc}.") from exc
+    for _, name, spec, conversion in parsed:
+        if name is None:
+            continue
+        if not name.isidentifier() or spec or conversion:
+            written = "{" + name + (f"!{conversion}" if conversion else "") + (f":{spec}" if spec else "") + "}"
+            raise UnaccountedText(
+                f"The placeholder {written} cannot be filled: a placeholder is a name alone in "
+                "braces, such as {task_title}, with no index, attribute, conversion or format spec. "
+                "Write a literal brace as {{ or }}."
+            )
+        if name not in names:
+            names.append(name)
+    return tuple(names)
+
+
 class _Fields(dict):
     def __missing__(self, key: str) -> str:
         raise KeyError(f"no field named {key!r}")
+
+
+def reported_part(payload: Mapping[str, Any]) -> PromptPart:
+    """The part a worker reports it added (``agent.given_part``), or :class:`UnaccountedText` saying why not.
+
+    A worker may report one thing about what a step was given: a message it
+    added after the text handed over (``place`` ``message``), with a name and
+    a text, by itself (``by`` ``worker``, or not said). Any other place, an
+    author other than the worker, or another field is refused: the worker's
+    word is its own, and is never a part of the engine's (FOR-298). The
+    route a worker posts to refuses with this, and the engine reads a part
+    by it.
+    """
+
+    unknown = sorted(set(payload) - _REPORTED_KEYS)
+    if unknown:
+        raise UnaccountedText(
+            f"A reported part holds a name, a text, a place and who added it; not {', '.join(unknown)}."
+        )
+    name, text = payload.get("name"), payload.get("text")
+    place, by = payload.get("place", MESSAGE), payload.get("by", REPORTED_BY)
+    if not isinstance(name, str) or not name.strip() or not isinstance(text, str) or not text:
+        raise UnaccountedText("A reported part has a name and a text.")
+    if place != MESSAGE:
+        raise UnaccountedText(
+            f"A worker may add a message after the text it was handed, and nothing else: "
+            f"not a part placed as {place!r}."
+        )
+    if by != REPORTED_BY:
+        raise UnaccountedText(
+            f"A worker reports what it added itself: a part said to be added by {by!r} is not its to report."
+        )
+    return PromptPart(name, text, place=MESSAGE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,9 +405,14 @@ __all__ = [
     "UnaccountedText",
     "compose",
     "message_after",
+    "placeholders",
     "rebuild",
     "section_after",
     "RECORD_KINDS",
+    "REPORTED_BY",
+    "REPORTED_PART_EVENT",
+    "reported_part",
+    "STEP_ADDED",
     "STEP_GIVEN",
     "STEP_SENT",
     "Source",

@@ -347,7 +347,9 @@ Foreman now has:
   event or the run, `save_event_with_facts`, `save_run_with_facts`):
   `tests.result` with `engine.test_run` and `merge.landed` with
   `engine.merge` on a built-in step's own run (`is_engine_run`; never from an
-  agent's run, and a worker may not post an `engine.*` event),
+  agent's run, and a worker's stream carries only `agent.*`, `signal.*`
+  and `command.*` types, not the server's own: `domain/workers.py`
+  `refused_worker_event`, FOR-298),
   `step.changes` with `engine.step_changes`, the review's with
   `engine.review_recorded`, a developer's report with its run. Nothing waits
   in memory for the step's closing write (FOR-290). A
@@ -401,13 +403,21 @@ Foreman now has:
   and of its fallback, and in `_execute_in` writes the run's `step.given`
   fact (`engine_ran`) with the run's kept texts (`runs.prompt_text`,
   `runs.fallback_text`) in one transaction, before the prompt goes to the
-  backend or into a worker's queue. What is sent after the hand-over is
-  reported back in the run's stream: the runner's `agent.infra_error` says
-  which text the next attempt is sent (`next_sends`: the prompt, the
-  fallback, or the message to go on), a worker reports the note it adds
-  (`agent.given_part`, `worker/checkouts.py` `Checkout.added`); the
-  server's `SentLog` reads them and, when the agent ends, writes `step.sent`
-  (an attempt each) and keeps the first attempt's text as it was sent. The
+  backend or into a worker's queue. A role's template is checked where it
+  enters, by the check `compose` makes (`domain/given.py` `placeholders`,
+  from `definitions/roles.py` `parse_role`, FOR-298): one with a
+  placeholder that cannot be filled is refused when the role is loaded or
+  saved, and a step on one stored anyway opens its run and ends as an error
+  (`Handover.refused`). What is sent after the hand-over is
+  reported back in the run's stream: the server's retry loop's
+  `agent.infra_error` says which text the next attempt is sent
+  (`next_sends`: the prompt, the fallback, or the message to go on), a
+  worker reports the note it adds (`agent.given_part`, `worker/checkouts.py`
+  `Checkout.added`, accepted at the route only as a message after the text,
+  `domain/given.py` `reported_part`); the server's `SentLog` reads them and,
+  when the agent ends, writes `step.sent` (the engine's, an attempt each)
+  and `step.added` (the worker's word: level `worker_said`, actor
+  `worker:<name>`). Neither changes `runs.prompt_text`. The
   text handed over is unchanged: `tests/test_step_given.py` compares it
   with the text rendered before, for fixed inputs (`tests/prompt_scenarios.py`,
   `tests/data/prompts_before/`), and `tests/test_given_is_what_was_sent.py`

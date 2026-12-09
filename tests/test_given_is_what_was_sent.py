@@ -4,7 +4,8 @@ The text an agent is sent is built from named parts by one function
 (``domain/given.compose``), and the record is of that text: a note the engine
 adds is a part, a text the parts do not make is refused, what the runner or a
 worker adds after the hand-over is reported back and written with the run
-(``step.sent``), and the run keeps the text the digests are of.
+(``step.sent``, the engine's; ``step.added``, the worker's word, FOR-298), and
+the run keeps the text the digests are of.
 """
 
 from __future__ import annotations
@@ -325,10 +326,10 @@ class SentAfterTheHandOver(unittest.TestCase):
             [sent] = _facts(store, task.id, STEP_SENT)
             self.assertEqual(sent.run_id, given.run_id)
             first, second = sent.value["attempts"]
-            self.assertEqual((first["attempt"], first["sends"], first["added"]), (1, "prompt", []))
+            self.assertEqual((first["attempt"], first["sends"]), (1, "prompt"))
             self.assertEqual(first["digest"], given.value["digest"])
             self.assertEqual(first["digest"], _sha(runner.configs[0].prompt))
-            self.assertEqual((second["attempt"], second["sends"], second["added"]), (2, "resume_message", []))
+            self.assertEqual((second["attempt"], second["sends"]), (2, "resume_message"))
             self.assertEqual(second["digest"], _sha(runner.configs[1].prompt))
             # The message is a part of the function's: its text is in the code, and rebuilds the digest.
             self.assertEqual(
@@ -378,13 +379,15 @@ class SentAfterTheHandOver(unittest.TestCase):
             self.assertEqual(_sha(run.fallback_text), retry.value["fallback"]["digest"])
             self.assertEqual(run.fallback_text, runner.configs[3].prompt)
 
-    def test_a_worker_s_note_is_a_part_on_record_and_the_run_keeps_the_text_it_was_sent(self) -> None:
+    def test_a_part_said_added_on_a_step_no_worker_took_is_not_read_and_the_run_keeps_its_text(self) -> None:
+        # Only a worker adds to the text after the hand-over (FOR-298): a step the
+        # server ran has no worker's word, and the run keeps the text handed over.
+        # A worker's note, through the route, is ``test_what_enters_is_accounted_for``.
         repo, db_path = self._workspace()
         note = "Note from the worker's machine: shared.txt carries conflict markers."
         developer = self._developer(repo)
 
-        def noted_by_the_worker(config: AgentRunConfig):
-            # What a worker reports when its checkout added a note (``worker/program.py``).
+        def noted_on_the_server(config: AgentRunConfig):
             yield AgentEvent(
                 GIVEN_PART_EVENT, {"name": CONFLICT_NOTE_PART, "text": note, "place": MESSAGE, "by": "worker"}
             )
@@ -393,28 +396,17 @@ class SentAfterTheHandOver(unittest.TestCase):
         with ForemanStore(db_path) as store:
             store.initialize()
             project, task = self._seed(store, repo)
-            runner = _Recorder([noted_by_the_worker, _reviewer_runs_its_tests_then_approves])
+            runner = _Recorder([noted_on_the_server, _reviewer_runs_its_tests_then_approves])
             ForemanOrchestrator(store, agent_runners={"claude_code": runner}).run_project(project.id)
             self.assertEqual(store.get_task(task.id).status, "done")
 
             _prune_everything(store, project.id)
             given = next(f for f in _facts(store, task.id, STEP_GIVEN) if f.step == "develop")
-            [sent] = _facts(store, task.id, STEP_SENT)
-            [attempt] = sent.value["attempts"]
-            [added] = attempt["added"]
-            self.assertEqual(
-                added,
-                {"name": CONFLICT_NOTE_PART, "place": MESSAGE, "digest": _sha(note),
-                 "size": len(note.encode()), "by": "worker"},
-            )
-            # The text sent is the handed-over prompt and the note, by the one function;
-            # the run keeps it, and step.sent's digest is of it.
+            self.assertEqual(_facts(store, task.id, STEP_SENT), [])
+            self.assertEqual(_facts(store, task.id, "step.added"), [])
             run = _run_of(store, given)
-            handed = runner.configs[0].prompt
-            self.assertEqual(_sha(handed), given.value["digest"])
-            self.assertEqual(run.prompt_text, compose([PromptPart("prompt", handed), PromptPart(CONFLICT_NOTE_PART, note)]))
-            self.assertEqual(_sha(run.prompt_text), attempt["digest"])
-            self.assertEqual(sent.subject.artefact, attempt["digest"])
+            self.assertEqual(run.prompt_text, runner.configs[0].prompt)
+            self.assertEqual(_sha(run.prompt_text), given.value["digest"])
 
     def test_a_run_given_a_plain_prompt_has_no_record_of_what_was_sent(self) -> None:
         repo, db_path = self._workspace()

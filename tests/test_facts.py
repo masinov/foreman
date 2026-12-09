@@ -62,7 +62,7 @@ def test_the_table_has_the_fields_named_and_the_levels_are_a_closed_list(store: 
         "instance_id", "step", "visit", "run_id", "name", "value_json", "level", "actor",
         "subject_json", "at",
     } <= columns
-    assert LEVELS == ("engine_ran", "engine_saw", "agent_said", "person_said")
+    assert LEVELS == ("engine_ran", "engine_saw", "worker_said", "agent_said", "person_said")
     with pytest.raises(Exception):
         with store._connection:
             store._connection.execute(
@@ -73,7 +73,7 @@ def test_the_table_has_the_fields_named_and_the_levels_are_a_closed_list(store: 
 
 def test_every_entry_has_a_shape_and_levels_of_the_list() -> None:
     assert set(REGISTRY) == {
-        "tests.result", "step.given", "step.sent", "step.changes", "review.verdict", "review.criteria", "review.tests",
+        "tests.result", "step.given", "step.sent", "step.added", "step.changes", "review.verdict", "review.criteria", "review.tests",
         "review.command", "report.claims", "gate.decision", "merge.landed", "block.started",
         "block.ended",
     }
@@ -143,7 +143,7 @@ def test_the_guide_lists_every_fact_with_its_levels() -> None:
     for entry in REGISTRY.values():
         row = next((line for line in text.splitlines() if line.startswith(f"| `{entry.name}`")), None)
         assert row is not None, entry.name
-        listed = set(re.findall(r"`(engine_ran|engine_saw|agent_said|person_said)`", row))
+        listed = set(re.findall(r"`(engine_ran|engine_saw|worker_said|agent_said|person_said)`", row))
         assert listed == set(entry.levels), entry.name
 
 

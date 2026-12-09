@@ -10,11 +10,13 @@ a person's decision at a gate, a merge, a block and its end. Each says:
 - its **value**, of the shape its entry gives;
 - its **level**, who established it: ``engine_ran`` (the engine ran it and
   read the result), ``engine_saw`` (the engine saw it in an agent's
-  session), ``agent_said`` (an agent's statement or judgement) or
+  session), ``worker_said`` (a worker's statement of what it did on its
+  machine), ``agent_said`` (an agent's statement or judgement) or
   ``person_said`` (a named person's decision or statement). An entry names
   the levels it may have, and a fact with another is refused: the tests'
   result is ``engine_ran`` and is never written as said by an agent;
-- its **actor**: the role, the person, or ``foreman`` for the engine itself;
+- its **actor**: the role, the person, the worker (``worker:<name>``), or
+  ``foreman`` for the engine itself;
 - its **subject**, what it is about: a commit by default, or an artefact's
   digest, a dataset's snapshot, a job, or several of them together;
 - when.
@@ -52,6 +54,9 @@ ENGINE_RAN = "engine_ran"
 #: The engine saw it in an agent's session: the commits it made, a command it
 #: ran and its exit code.
 ENGINE_SAW = "engine_saw"
+#: A worker's statement of what it did on its machine, which the server did not
+#: see: a message it added to the text a step was handed (FOR-298).
+WORKER_SAID = "worker_said"
 #: An agent's statement or judgement: a review's verdict, a criterion marked
 #: covered, a report's claims.
 AGENT_SAID = "agent_said"
@@ -59,10 +64,16 @@ AGENT_SAID = "agent_said"
 PERSON_SAID = "person_said"
 
 #: Every level, from the strongest to the weakest; the table's check holds the same list.
-LEVELS: tuple[str, ...] = (ENGINE_RAN, ENGINE_SAW, AGENT_SAID, PERSON_SAID)
+LEVELS: tuple[str, ...] = (ENGINE_RAN, ENGINE_SAW, WORKER_SAID, AGENT_SAID, PERSON_SAID)
 
 #: The actor of a fact the engine established on its own account.
 ENGINE_ACTOR = "foreman"
+
+
+def worker_actor(name: str | None) -> str:
+    """The actor of a fact a worker established: ``worker:<name>``, or ``worker`` when its name is not known."""
+
+    return f"worker:{name}" if name else "worker"
 
 #: What a fact can be about.
 SUBJECT_KINDS: tuple[str, ...] = ("commit", "artefact", "dataset", "job")
@@ -255,19 +266,31 @@ REGISTRY: dict[str, FactEntry] = {
         ),
         FactEntry(
             "step.sent",
-            "What the attempts of an agent's run were sent, when that is not the prompt "
-            "`step.given` describes as it was handed over (`engine/step_given.py`): for each "
-            "attempt, which text it was sent (`prompt`, `fallback` when the backend refused "
-            "the session, `resume_message` when the runner asked the session to go on after "
-            "a failure of its own), the parts added to that text after the hand-over, each "
-            "with its name, place, digest, size and who added it (`worker`: a note about "
-            "conflict markers in its checkout), and the whole text's digest and size. The "
-            "run keeps the first attempt's text as it was sent.",
+            "What the attempts of an agent's run were sent, when the engine's own retry "
+            "sent anything but the prompt `step.given` describes (`engine/step_given.py`): "
+            "for each attempt, which text it was sent (`prompt`, `fallback` when the backend "
+            "refused the session, `resume_message` when the runner asked the session to go "
+            "on after a failure of its own) and that text's digest and size. The engine "
+            "chose each; what a worker added on its machine is `step.added`.",
             Shape(fields={"attempts": _LIST}),
             (ENGINE_RAN,),
             "when the run's agent ends, if an attempt was sent anything but the prompt as it "
             "was handed over; its subject is the commit the step started from and the first "
             "attempt's digest",
+        ),
+        FactEntry(
+            "step.added",
+            "What a worker says it added, on its machine, to the text an attempt of an "
+            "agent's run was handed (FOR-298): the attempt, each message added after the "
+            "text (its name, place, digest and size; a note about conflict markers in its "
+            "checkout), and the digest and size of the text the worker says the agent was "
+            "sent. The worker's word, by the worker (`worker:<name>`): the server did not "
+            "see the text, and the run keeps the text it handed over (`step.given`'s).",
+            Shape(fields={"attempt": _INT, "added": _LIST, "digest": _TEXT, "size": _INT}),
+            (WORKER_SAID,),
+            "when the run's agent ends, one for each attempt a worker reported a part for "
+            "(`agent.given_part`); its subject is the commit the step started from and the "
+            "digest of the text the worker says it sent",
         ),
         FactEntry(
             "review.verdict",
@@ -654,6 +677,8 @@ def _block_fact(
 
 __all__ = [
     "AGENT_SAID",
+    "WORKER_SAID",
+    "worker_actor",
     "ENGINE_ACTOR",
     "ENGINE_RAN",
     "ENGINE_SAW",
