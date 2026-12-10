@@ -49,10 +49,10 @@ of `foreman/` belongs to no layer and fails the check.
 |---|---|---|
 | entry | `__main__`, `cli/` | |
 | HTTP | `api/`: `app`, `routers/` (one module per resource), `schemas`, `context`, `streaming`, `guard` (browser-origin defences), `assets` (the frontend bundle), `runtime` (bind, security posture, the server) | |
-| services | `services/`: one service per area (`projects`, `engine`, `sprints`, `tasks`, `backlog`, `findings`, `intake`, `proposals`, `decision_gates`, `worktrees`, `definitions`, `workspace`) over `base`, put together by `Services`; the reads they use (`task_reads`, `workflow_reads`, `definition_forms`, `access`, `views`); `errors` | |
+| services | `services/`: one service per area (`projects`, `engine`, `sprints`, `tasks`, `backlog`, `findings`, `notes`, `intake`, `proposals`, `decision_gates`, `worktrees`, `definitions`, `workspace`) over `base`, put together by `Services`; the reads they use (`task_reads`, `workflow_reads`, `definition_forms`, `access`, `views`); `errors` | |
 | manager | `manager/`: `agent` (a manager turn, its session and history), `proposals`, `planning`, `digest` | |
 | engine | `engine/` | Orchestrator, Workflow Engine |
-| changes | `mutations/`: a part per area (`projects`, `tasks`, `gates`, `backlog`, `sprints`, `decision_gates`, `holds`, `findings`) over `base`, composed into `Mutations`. The only writer of those rows: no surface saves or builds one (`tests/test_layers.py`) | |
+| changes | `mutations/`: a part per area (`projects`, `tasks`, `gates`, `backlog`, `sprints`, `decision_gates`, `holds`, `findings`, `notes`) over `base`, composed into `Mutations`. The only writer of those rows: no surface saves or builds one (`tests/test_layers.py`) | |
 | history | `history/`: `RunRecords`, the one writer of runs and events, and the JSON-lines process log | |
 | parts | `definitions/`, `repo/`, `notifications/` (`policy`, `destinations`, `notice`, `transport`, `delivery`), `runner/` | Role System; Agent Runner |
 | store | `store/` | |
@@ -1555,6 +1555,43 @@ task key). Only the decision is stored; the state is worked out.
   mutation's `activity` callback) and logged and notified after the commit
   with `RunRecords.announce`. `domain/text.py` replaces lone surrogates in a
   verdict's record and a signal as they are parsed.
+
+### Notes for whoever works next (ADR-0053 decision 7)
+
+A note is a short "when ..., do ..." text, a table of its own (migration
+77: `notes`, `note_projects`, `projects.note_key_seq`), with a key per project
+(`FOR-N3`).
+
+- `foreman/domain/notes.py` — the `Note` record, its closed lists (what it is
+  about, who wrote it, its states, its reasons), the text's limit
+  (`NOTE_TEXT_LIMIT`), and `note_state()`, which works out that a standing
+  note has ended (its date passed, its finding no longer open) when it is
+  read; nothing writes `ended` for that.
+- `foreman/store/notes.py` — `NoteStore`: the rows, the key sequence, the
+  projects a note is kept for, the count of a task's agents' notes (added to
+  `agent_filings_count`), and `note_candidates()`, the query below.
+- `foreman/mutations/notes.py` — the only writer, two ways in: `add_note`
+  (a person; kept from the start) and `write_note_by_signal` (an agent's
+  `note` signal, or a finding's note, under `max_filings_per_task`);
+  `report_note_wrong` hides a note. The engine writes none of its own
+  (`tests/test_notes.py` holds that nothing else writes the table).
+- `foreman/engine/step_notes.py` — `notes_for_step()`, the one function that
+  answers which notes a step may be shown, and the one reader of notes for a
+  step: within its project until a person keeps it for another; only kept
+  ones where `note_acceptance = "kept"`; never one discarded, reported wrong
+  or ended; none where `notes` is off. Delivering them to a prompt is a later
+  task's, through it.
+- Signals: `runner/signals.py` parses `note`, `note_wrong` and a finding's
+  `note` field; `engine/signals.py` refuses them as `signal.invalid` where
+  `notes` is off (a finding carrying a note whole), resolves what an agent's
+  note is about (the step's worker, its backend, a resource by name) and
+  writes through the mutations. `definitions/roles.py`'s `signal_format_doc`
+  names the note signals, and what a note is for (`NOTE_SIGNAL_NOTE`), only
+  with `notes=True`, which `engine/prompts.py` passes where the project has
+  notes on: off, the prompt is the text kept in `tests/data/prompts_before/`.
+- `foreman/services/notes.py` — the read shared by `GET
+  /projects/{id}/notes[/{note}]` and `foreman note list|show --json`, and a
+  person's `POST`; `foreman/api/routers/notes.py`, `foreman/cli/notes.py`.
 
 ### Labels and path groups (ADR-0041 section 1)
 

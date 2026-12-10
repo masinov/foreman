@@ -579,6 +579,47 @@ backlog work at once. `backlog accept` turns a request into backlog work,
 which matters where Foreman starts backlog work itself; `backlog plan` puts
 a request or backlog work into a sprint, and planning a request accepts it.
 
+### Notes
+
+A **note** is a short text for whoever works next, written as "when ...,
+do ..." (ADR-0053 decision 7), with a key of its own (`FOR-N3`). It is
+about the project, a machine (a worker), a resource or a backend. An agent
+writes one by a signal when it judges the next agent would want it; a person
+writes one here; the engine writes none. Notes are off by default (`notes`,
+§16): with them off the signals are refused and an agent's prompt is what it
+was, character for character. What notes are and how they are contained is
+in [docs/guide/notes.md](guide/notes.md).
+
+```bash
+foreman note add <project-id> --text "When ..., do ..." \
+    [--about project|worker:<name>|resource:<name>|backend:<name>] \
+    [--until 2026-12-31] [--for <project> ...] [--json]
+foreman note list <project-id> [--state STATE ...] [--about KIND ...] [--json]
+foreman note show <note> [--project P] [--json]
+```
+
+- **The record.** The text (500 characters at most), what it is about, who
+  wrote it (the run and its role, of which task, or a person), its state
+  (`reported` by an agent, `kept` by a person, `discarded`, `reported_wrong`,
+  `ended`), its reasons (an open finding it is tied to, a date it ends, a
+  person keeping it), its project, and the other projects a person kept a
+  note about a worker, a resource or a backend for.
+- **A person's note is kept from the start**, by them. `--for` keeps a note
+  about a worker, a resource or a backend for other projects too; the person
+  must be of each. A note about the project stays in it.
+- **An agent's note is `reported`** until a person decides it (keeping,
+  turning it into a fix or discarding it come in a later task).
+- **Ending.** A note with a date ends after it (a date alone is the end of
+  that day, UTC); a note tied to a finding ends once the finding is fixed,
+  closed by hand or declined. This is worked out when the note is read.
+- **The list** shows the notes waiting for a person first: reported wrong,
+  then reported, then the rest, newest first.
+- The API: `GET /api/v1/projects/<id>/notes` (`?state=`, `?about=`),
+  `POST /api/v1/projects/<id>/notes` (`text`, `about`, `until`, `kept_for`;
+  the signed-in person writes it) and `GET /api/v1/projects/<id>/notes/<note>`.
+  The dashboard does not show notes yet: its views are drawn first
+  (`docs/design/navigation-draft/`).
+
 ### Findings
 
 What agents, reviews and people find wrong is a finding (ADR-0045), not a
@@ -704,6 +745,23 @@ on. A path is stored relative to the repository, whichever checkout it came
 from; a path outside it is kept in the detail. The same signal from the same
 task and step seen again is one finding.
 
+Where the project has notes on (`notes`, §16), a role that may send `note`
+writes notes for whoever works next (§ Notes above):
+`{"type": "note", "text": "When ..., do ...", "about": "project|worker|backend|resource:<name>", "until": "YYYY-MM-DD"}`.
+`worker` is the worker the step runs on (refused when it runs on none),
+`backend` the run's backend, `resource:<name>` the project's resource of
+that name, else the server's the project names, else the step's worker's;
+`worker:<name>` and `backend:<name>` name one. A finding's signal may carry
+a `note` ("until this is fixed, ..."): a note about the project, tied to
+that finding. `{"type": "note_wrong", "note": "<key>", "reason": "..."}`
+reports a note of the project (or kept for it) wrong: it is hidden from
+steps and waits for a person. With notes off each of the three is refused
+as a malformed signal is (`signal.invalid`, "notes are off") and nothing is
+written: a finding that carries a note is refused whole. A role whose
+`[signals] allowed` does not name `note` may send neither a note nor a
+finding with one. Shipped roles that list no signals (the developer, the
+planner) may; the reviewers, which name theirs, may not.
+
 When a task merges, the S3 and S4 findings of its reviews become findings,
 once per task (ADR-0045 section 2): for each review step, its last approving
 verdict that Foreman accepted, from before the merge. A later deny, steer or
@@ -732,6 +790,7 @@ person retries a failed or waiting collecting with `foreman finding collect
 "requested_by": ...}`); nobody else may, who did it is recorded, and a
 collected one is refused. The line that says a collecting failed gives the
 command, with `--project`; a retry that fails answers with its reason.
+
 
 `foreman task answer <task> --option <n> | --text <words>` answers the question
 an agent asked ([Asking a person](#asking-a-person-the-ask-outcome)). `task
@@ -775,7 +834,7 @@ foreman serve <project-id> [--poll-seconds N] [--once] [--db DB]
 Every read command takes `--json` and prints one JSON document instead of
 text: `projects`, `project`, `status`, `board`, `cost`, `outcomes`,
 `history`, `transcript`, `sprint list`, `task list`, `task show`, `task timeline`,
-`backlog list`, `proposal list`, `proposal show`, `worktree list`,
+`backlog list`, `note list`, `note show`, `proposal list`, `proposal show`, `worktree list`,
 `token list`, `user list`, `member list`, `notify list`, `notify deliveries`, `engine status`,
 `roles`,
 `workflows`, `role list`, `role show`, `workflow list`, `workflow show` and
@@ -1331,17 +1390,21 @@ lines are ignored, and the same signal is applied once per step.
 
 #### What agents may file
 
-An agent's `signal.finding` and `signal.task_created` are limited so that one
-step cannot flood the backlog (ADR-0045 section 4):
+An agent's `signal.finding`, `signal.task_created` and `signal.note` are
+limited so that one step cannot flood the backlog (ADR-0045 section 4,
+ADR-0053 decision 7):
 
 - **A limit per task.** One task's agents may file `max_filings_per_task`
-  (default 10) findings and tasks together, counted over all the task's runs:
+  (default 10) findings, tasks and notes together, counted over all the task's runs:
   a retry, a resumed session, an Unblock or a loop gets no fresh allowance,
   and a worker restart does not reset it. Past it a filing is refused: a
   `signal.rejected` event says so, the task's Activity shows it, and the step
   carries on. The count comes from what is kept for good (the tasks the
-  signals filed, and the findings' own events, by the task's key), so pruning
-  events or deleting a filed task does not lower it.
+  signals filed, the findings' own events and the notes, by the task's key),
+  so pruning events or deleting a filed task does not lower it. A finding
+  that carries a note counts as two: the finding first, then its note, which
+  alone is refused when the finding took the last place. A `note_wrong` does
+  not count.
 - **What does not count.** A sighting of a finding already there, a refused
   filing, a finding collected from a review at the merge, and anything a
   person or the intake API files.
@@ -3398,7 +3461,9 @@ not name, is refused.
 | `parallel_tasks` | 1 | how many of the project's tasks may be under way at once (ADR-0051): each holds a place from its start until it is done, cancelled, blocked or waiting for an answer; a task at a gate keeps its place; a blocked or asking task still holds what depends on it or conflicts with it, and a block of the project's scope holds the queue (ADR-0053 decision 6); "Run next" waits for a free place. Above 1, a value at or above `max_live_worktrees` is refused. `docs/guide/several-tasks-at-once.md` |
 | `max_parallel_tasks` | 3 | the ceiling on `parallel_tasks` on this server: a project's value above it is cut to it. Host-level |
 | `max_step_visits` | 5 | loop-limit per workflow step |
-| `max_filings_per_task` | 10 | the most findings and tasks one task's agents may file by signal, over all its runs (0 to 1000; 0 lets them file none; see "What agents may file") |
+| `max_filings_per_task` | 10 | the most findings, tasks and notes one task's agents may file by signal, over all its runs (0 to 1000; 0 lets them file none; see "What agents may file") |
+| `notes` | `false` | notes for whoever works next (ADR-0053 decision 7, `docs/guide/notes.md`): on, a role that may send `note` is told what a note is for and may write one, and `note_wrong`; off, those signals (and a finding that carries a note) are refused and the prompt is what it was |
+| `note_acceptance` | `reported` | which notes a step may be shown: `reported`, an agent's note at once; `kept`, only those a person kept |
 | `test_command` | `""` | command run by `_builtin:run_tests`; while it is empty, the test step blocks the task for a person |
 | `test_timeout_seconds` | 1800 | wall-clock cap for `_builtin:run_tests`; the process group is killed on expiry; 0 disables |
 | `time_limit_per_run_minutes` | 0 (each role's `timeout_minutes`) | an agent step's wall-clock cap, in minutes: above 0, for every step; 0, each role's own; `off`, no limit at all (see "A step that reaches its time limit") |
@@ -3742,7 +3807,11 @@ Events are the append-only truth of what happened. Families:
   `token_name` — never the secret.
 - **`gate.*`** — `cost_exceeded`, `time_exceeded`.
 - **`signal.*`** — agent-emitted signals the engine consumes: `task_created`,
-  `blocker`, `finding`; `invalid` (with `signal` and `reason`), `rejected`.
+  `blocker`, `finding`, `note`, `note_wrong`; `invalid` (with `signal` and
+  `reason`), `rejected`.
+- **`engine.note_written`** (`note_key`, `about_kind`, `about_id`, `state`,
+  and `finding_key` for a finding's note) / **`engine.note_reported_wrong`**
+  (`note_key`, `reason`) — on the run that sent the signal.
 - **`engine.finding_reported`** / **`engine.finding_sighted`** — on the run
   that sent `signal.finding`: the finding's key, title and severity.
   **`engine.review_findings_collected`** (`count`, `reported`, `sighted`,
