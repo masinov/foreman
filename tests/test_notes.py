@@ -21,7 +21,7 @@ import prompt_scenarios as scenarios
 from engine_support import OrchestratorTestCase
 from foreman.cli import main
 from foreman.definitions.roles import NOTE_SIGNAL_NOTE, NOTE_SIGNALS, signal_format_doc
-from foreman.domain.models import Project, Run, Sprint, Task
+from foreman.domain.models import Project, Run, Sprint
 from foreman.domain.notes import (
     DISCARDED,
     ENDED,
