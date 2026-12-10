@@ -14,6 +14,7 @@ from ..domain.outcomes import ASK, CANONICAL_OUTCOMES
 from ..definitions.question import question_instructions
 from ..domain.errors import ForemanError
 from ..domain.findings import FIELD_LIMITS
+from ..domain.notes import NOTE_TEXT_LIMIT
 from ..domain.given import UnaccountedText, placeholders
 from ..domain.labels import LabelError, check_pattern, matches_pattern, patterns_may_overlap
 from ..domain.sandbox import ACCEPT_OPEN_READS_FLAG
@@ -32,10 +33,19 @@ SIGNAL_FORMATS: dict[str, str] = {
         'FOREMAN_SIGNAL: {"type": "finding", "title": "...", "severity": "S1|S2|S3|S4", '
         '"detail": "...", "evidence": "...", "path": "..."}'
     ),
+    "note": (
+        'FOREMAN_SIGNAL: {"type": "note", "text": "When ..., do ...", '
+        '"about": "project|worker|backend|resource:<name>", "until": "YYYY-MM-DD"}'
+    ),
+    "note_wrong": 'FOREMAN_SIGNAL: {"type": "note_wrong", "note": "<its key>", "reason": "..."}',
 }
 
 #: Every signal an agent may emit; roles narrow this with ``[signals] allowed``.
 ALL_SIGNALS: tuple[str, ...] = tuple(SIGNAL_FORMATS)
+
+#: The signals of notes (ADR-0053 decision 7): a prompt names them only where
+#: the project has notes on (``notes``), and the engine refuses them elsewhere.
+NOTE_SIGNALS: frozenset[str] = frozenset({"note", "note_wrong"})
 
 #: What the prompt says of ``finding`` (ADR-0045 section 2), wherever a role may send it.
 FINDING_SIGNAL_NOTE = (
@@ -51,10 +61,40 @@ FINDING_SIGNAL_NOTE = (
 )
 
 
-def signal_format_doc(signals: tuple[str, ...] | list[str] = ALL_SIGNALS) -> str:
-    """The ``{signal_format}`` text: the signals a role may send, and how to write each."""
+#: What the prompt says of notes, to a role that may write one, where the
+#: project has notes on (ADR-0053 decision 7): what a note is for, and what is
+#: not one.
+NOTE_SIGNAL_NOTE = (
+    "A note is for whoever works next: one short sentence, \"when ..., do ...\", about\n"
+    "the project, the worker (machine) your step runs on, your backend, or a resource\n"
+    "by name. Write one only when you judge the next agent would want it; nothing\n"
+    "requires one. A finding may carry one (\"note\": \"until this is fixed, ...\"), which\n"
+    "ends when the finding is closed; \"until\" ends a note on a date. What is not a\n"
+    "note: knowledge about the code goes in the repository, a defect is a finding,\n"
+    "and knowledge about the product is not a note. A person decides each note.\n"
+    f"Limit: text {NOTE_TEXT_LIMIT} characters."
+)
 
-    allowed = [name for name in ALL_SIGNALS if name in signals]
+#: What the prompt says of ``note_wrong``, beside the note's own text.
+NOTE_WRONG_SIGNAL_NOTE = (
+    "A note you were given that is wrong is reported with note_wrong, by its key and\n"
+    "why: it is hidden until a person looks at it."
+)
+
+
+def signal_format_doc(
+    signals: tuple[str, ...] | list[str] = ALL_SIGNALS, *, notes: bool = False
+) -> str:
+    """The ``{signal_format}`` text: the signals a role may send, and how to write each.
+
+    The signals of notes, and what a note is for, are in it only with
+    ``notes`` (the project's setting): without, the text is what it was
+    before notes, character for character.
+    """
+
+    allowed = [
+        name for name in ALL_SIGNALS if name in signals and (notes or name not in NOTE_SIGNALS)
+    ]
     if not allowed:
         return "This role sends no signals."
     lines = ["Available signals:", *(f"- {SIGNAL_FORMATS[name]}" for name in allowed)]
@@ -65,6 +105,10 @@ def signal_format_doc(signals: tuple[str, ...] | list[str] = ALL_SIGNALS) -> str
             if "task_created" in allowed
             else "Work that is not a defect is not a finding: say it in your final message."
         )
+    if "note" in allowed:
+        lines.extend(["", NOTE_SIGNAL_NOTE])
+    if "note_wrong" in allowed:
+        lines.extend(["", NOTE_WRONG_SIGNAL_NOTE])
     return "\n".join(lines)
 
 

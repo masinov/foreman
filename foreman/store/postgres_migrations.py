@@ -1348,4 +1348,70 @@ CREATE TABLE task_origins (
 CREATE INDEX idx_task_origins_instance ON task_origins (instance_id, step);
 """,
     ),
+    (
+        77,
+        "notes for whoever works next: a note's text, what it is about, who wrote it, its "
+        "state and reasons, and the projects a person kept it for (notes, note_projects, "
+        "projects.note_key_seq; ADR-0053 decision 7, FOR-281)",
+        """
+-- A note (foreman/domain/notes.py). Written by an agent's signal or by a
+-- person; the engine writes none. The closed lists are the code's
+-- (ABOUT_KINDS, AUTHOR_KINDS, NOTE_STATES). An engine of the version before
+-- writes no note and never reads one.
+ALTER TABLE projects ADD COLUMN note_key_seq INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE notes (
+    id             TEXT PRIMARY KEY,
+    project_id     TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    note_key       TEXT NOT NULL,
+    text           TEXT NOT NULL CHECK (char_length(text) BETWEEN 1 AND 500),
+    about_kind     TEXT NOT NULL CHECK (about_kind IN ('project', 'worker', 'resource', 'backend')),
+    about_id       TEXT,
+    author_kind    TEXT NOT NULL CHECK (author_kind IN ('run', 'person')),
+    run_id         TEXT,
+    role_id        TEXT,
+    task_key       TEXT,
+    person         TEXT,
+    state          TEXT NOT NULL
+                   CHECK (state IN ('reported', 'kept', 'discarded', 'reported_wrong', 'ended')),
+    finding_id     TEXT REFERENCES findings(id) ON DELETE SET NULL,
+    ends_at        TIMESTAMPTZ,
+    kept_by        TEXT,
+    kept_at        TIMESTAMPTZ,
+    wrong_reason   TEXT,
+    wrong_run_id   TEXT,
+    wrong_role_id  TEXT,
+    wrong_at       TIMESTAMPTZ,
+    signal_digest  TEXT,
+    created_at     TIMESTAMPTZ NOT NULL,
+    updated_at     TIMESTAMPTZ NOT NULL,
+    CONSTRAINT notes_about_names_one
+        CHECK ((about_kind = 'project') = (about_id IS NULL)),
+    CONSTRAINT notes_written_by
+        CHECK ((author_kind = 'run' AND run_id IS NOT NULL AND role_id IS NOT NULL AND person IS NULL)
+            OR (author_kind = 'person' AND person IS NOT NULL AND run_id IS NULL)),
+    CONSTRAINT notes_kept_by_a_person
+        CHECK (state <> 'kept' OR kept_by IS NOT NULL)
+);
+CREATE UNIQUE INDEX idx_notes_key ON notes (project_id, note_key);
+CREATE UNIQUE INDEX idx_notes_signal ON notes (project_id, signal_digest)
+    WHERE signal_digest IS NOT NULL;
+CREATE INDEX idx_notes_about ON notes (about_kind, about_id);
+CREATE INDEX idx_notes_task ON notes (project_id, task_key) WHERE run_id IS NOT NULL;
+-- The other projects a person kept a note about a worker, a resource or a
+-- backend for: such a note reaches them only from then.
+-- project_id is the note's own project, so that a copy of one project's
+-- rows keeps its notes' rows whole; for_project_id is the project it is kept
+-- for, by id, with no reference: such a copy carries no other project.
+CREATE TABLE note_projects (
+    note_id         TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    for_project_id  TEXT NOT NULL,
+    kept_by         TEXT NOT NULL,
+    kept_at         TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (note_id, for_project_id),
+    CHECK (for_project_id <> project_id)
+);
+CREATE INDEX idx_note_projects_for ON note_projects (for_project_id);
+""",
+    ),
 ]

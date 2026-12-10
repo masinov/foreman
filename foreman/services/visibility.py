@@ -50,6 +50,7 @@ SCOPES: dict[str, tuple[Callable[[ForemanStore, str], str | None], str]] = {
 UNSCOPED: frozenset[str] = frozenset(
     {
         "finding",
+        "note",
         "task",
         "person_id",
         "secret",

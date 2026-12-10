@@ -1,0 +1,214 @@
+"""Notes for whoever works next (ADR-0053 decision 7): the records, their keys, and who they are kept for.
+
+A note's state as stored is what an agent or a person made it; whether one
+that stands has ended (its date passed, its finding closed) is worked out by
+``foreman.domain.notes.note_state`` when it is read. Which notes a step may
+be shown is answered by ``foreman.engine.step_notes.notes_for_step`` alone;
+:meth:`NoteStore.note_candidates` is the query it reads.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from typing import Any
+
+from ..domain.notes import ABOUT_PROJECT, Note
+from .base import StoreBase
+
+_NOTE_COLUMNS = (
+    "id",
+    "project_id",
+    "note_key",
+    "text",
+    "about_kind",
+    "about_id",
+    "author_kind",
+    "run_id",
+    "role_id",
+    "task_key",
+    "person",
+    "state",
+    "finding_id",
+    "ends_at",
+    "kept_by",
+    "kept_at",
+    "wrong_reason",
+    "wrong_run_id",
+    "wrong_role_id",
+    "wrong_at",
+    "signal_digest",
+    "created_at",
+    "updated_at",
+)
+
+#: What may change once a note is recorded: its state and why. The text,
+#: what it is about and who wrote it are not edited.
+_MUTABLE_COLUMNS = (
+    "state",
+    "kept_by",
+    "kept_at",
+    "wrong_reason",
+    "wrong_run_id",
+    "wrong_role_id",
+    "wrong_at",
+    "updated_at",
+)
+
+
+def _row_to_note(row: Any, kept_for: Sequence[str] = ()) -> Note:
+    values = {column: row[column] for column in _NOTE_COLUMNS}
+    return Note(**values, kept_for=tuple(kept_for))
+
+
+class NoteStore(StoreBase):
+    """Notes, their keys and the projects a person kept each for."""
+
+    def save_note(self, note: Note) -> Note:
+        """Insert a note, or write its state; inside the caller's transaction when there is one.
+
+        A new note gets the next key of its project's own sequence
+        (``FOR-N3``), allocated in the same transaction as the insert, and
+        its ``kept_for`` rows. An existing one keeps what was written; only
+        its state and the columns that say why change.
+        """
+
+        def _write(connection: Any) -> str:
+            exists = connection.execute(
+                "SELECT note_key FROM notes WHERE id = %s", (note.id,)
+            ).fetchone()
+            if exists is not None:
+                assignments = ", ".join(f"{column} = %s" for column in _MUTABLE_COLUMNS)
+                connection.execute(
+                    f"UPDATE notes SET {assignments} WHERE id = %s",  # noqa: S608 - fixed columns
+                    (*(getattr(note, column) for column in _MUTABLE_COLUMNS), note.id),
+                )
+                return str(exists["note_key"])
+            key = note.note_key or self._next_note_key(note.project_id)
+            values = {column: getattr(note, column) for column in _NOTE_COLUMNS}
+            values["note_key"] = key
+            values["updated_at"] = note.updated_at or note.created_at
+            connection.execute(
+                f"INSERT INTO notes ({', '.join(_NOTE_COLUMNS)}) "  # noqa: S608 - fixed columns
+                f"VALUES ({', '.join('%s' for _ in _NOTE_COLUMNS)})",
+                tuple(values[column] for column in _NOTE_COLUMNS),
+            )
+            for project_id in note.kept_for:
+                connection.execute(
+                    "INSERT INTO note_projects (note_id, project_id, for_project_id, kept_by, kept_at) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (note.id, note.project_id, project_id, note.kept_by, note.kept_at or note.created_at),
+                )
+            return key
+
+        note.note_key = self._write(_write)
+        return note
+
+    def _next_note_key(self, project_id: str) -> str:
+        """Allocate the project's next ``PREFIX-N<n>``; inside the caller's transaction."""
+
+        prefix = self._ensure_project_key_prefix(project_id)  # type: ignore[attr-defined]
+        while True:
+            row = self._connection.execute(
+                "UPDATE projects SET note_key_seq = note_key_seq + 1 WHERE id = %s "
+                "RETURNING note_key_seq",
+                (project_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Project not found: {project_id}")
+            candidate = f"{prefix}-N{int(row['note_key_seq'])}"
+            taken = self._connection.execute(
+                "SELECT 1 FROM notes WHERE project_id = %s AND note_key = %s LIMIT 1",
+                (project_id, candidate),
+            ).fetchone()
+            if taken is None:
+                return candidate
+
+    def _with_kept_for(self, rows: Sequence[Any]) -> list[Note]:
+        ids = [row["id"] for row in rows]
+        kept: dict[str, list[str]] = {note_id: [] for note_id in ids}
+        if ids:
+            for found in self._connection.execute(
+                "SELECT note_id, for_project_id FROM note_projects WHERE note_id = ANY(%s) "
+                "ORDER BY kept_at, for_project_id",
+                (ids,),
+            ).fetchall():
+                kept[found["note_id"]].append(found["for_project_id"])
+        return [_row_to_note(row, kept[row["id"]]) for row in rows]
+
+    def get_note(self, note_id: str) -> Note | None:
+        row = self._connection.execute("SELECT * FROM notes WHERE id = %s", (note_id,)).fetchone()
+        return self._with_kept_for([row])[0] if row is not None else None
+
+    def find_notes_by_key(self, key: str, *, project_id: str | None = None) -> list[Note]:
+        """The notes carrying ``key`` (``FOR-N3``), one per project; case is ignored."""
+
+        sql = "SELECT * FROM notes WHERE lower(note_key) = lower(%s)"
+        params: list[Any] = [key.strip()]
+        if project_id is not None:
+            sql += " AND project_id = %s"
+            params.append(project_id)
+        sql += " ORDER BY project_id, id"
+        return self._with_kept_for(self._connection.execute(sql, params).fetchall())
+
+    def list_notes(self, project_id: str) -> list[Note]:
+        """A project's own notes, newest first."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM notes WHERE project_id = %s ORDER BY created_at DESC, id DESC",
+            (project_id,),
+        ).fetchall()
+        return self._with_kept_for(rows)
+
+    def note_of_signal(self, project_id: str, signal_digest: str) -> Note | None:
+        """The note an agent's signal with this digest wrote, if it did."""
+
+        row = self._connection.execute(
+            "SELECT * FROM notes WHERE project_id = %s AND signal_digest = %s",
+            (project_id, signal_digest),
+        ).fetchone()
+        return self._with_kept_for([row])[0] if row is not None else None
+
+    def agent_notes_count(self, project_id: str, task_key: str) -> int:
+        """How many notes the agents of a task wrote by signal (they count against its filing limit)."""
+
+        row = self._connection.execute(
+            "SELECT COUNT(*) FROM notes WHERE project_id = %s AND task_key = %s "
+            "AND author_kind = 'run' AND signal_digest IS NOT NULL",
+            (project_id, task_key),
+        ).fetchone()
+        return int(row[0])
+
+    def note_candidates(
+        self,
+        project_id: str,
+        *,
+        subjects: Iterable[tuple[str, str]],
+        states: Iterable[str],
+    ) -> list[Note]:
+        """The notes in ``states`` about the project or one of ``subjects``, of the project or kept for it.
+
+        ``subjects`` are ``(about_kind, about_id)`` pairs. A note of another
+        project is read only when a person kept it for this one; the rules
+        on what a step is shown are applied by ``notes_for_step``, not here.
+        """
+
+        pairs = [(kind, about_id) for kind, about_id in subjects if kind != ABOUT_PROJECT]
+        state_list = list(states)
+        clauses = ["(n.project_id = %s AND n.about_kind = 'project')"]
+        params: list[Any] = [project_id]
+        for kind, about_id in pairs:
+            clauses.append("(n.about_kind = %s AND n.about_id = %s)")
+            params.extend((kind, about_id))
+        rows = self._connection.execute(
+            f"""
+            SELECT n.* FROM notes n
+            WHERE n.state = ANY(%s)
+              AND ({' OR '.join(clauses)})
+              AND (n.project_id = %s OR EXISTS (
+                    SELECT 1 FROM note_projects p
+                    WHERE p.note_id = n.id AND p.for_project_id = %s))
+            ORDER BY n.created_at DESC, n.id DESC
+            """,  # noqa: S608 - fixed clauses
+            (state_list, *params, project_id, project_id),
+        ).fetchall()
+        return self._with_kept_for(rows)

@@ -263,6 +263,16 @@ class WorkerStore(StoreBase):
         ).fetchone()
         return row[0] if row else None
 
+    def running_worker_of_task(self, task_id: str) -> str | None:
+        """The worker a step of the task runs on now, if one does."""
+
+        row = self._connection.execute(
+            "SELECT worker_id FROM worker_steps WHERE task_id = %s AND state = 'running' "
+            "AND worker_id IS NOT NULL ORDER BY acquired_at DESC NULLS LAST LIMIT 1",
+            (task_id,),
+        ).fetchone()
+        return row[0] if row else None
+
     def acquire_worker_step(
         self,
         step_id: str,

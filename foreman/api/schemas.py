@@ -136,6 +136,18 @@ class FindingReport(RequestedBy):
     missing_check: str | None = None
 
 
+class NoteAdd(RequestedBy):
+    """A note a person writes (ADR-0053 decision 7): kept from the start."""
+
+    text: str = ""
+    #: ``project`` (the default), ``worker:<name>``, ``resource:<name>`` or ``backend:<name>``.
+    about: str | None = None
+    #: The date (``2026-12-31``) or time it ends.
+    until: str | None = None
+    #: Other projects a note about a worker, a resource or a backend is kept for.
+    kept_for: list[str] = []
+
+
 class FindingCollect(RequestedBy):
     """A task whose review findings a person retries collecting (ADR-0045 section 2)."""
 

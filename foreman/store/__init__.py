@@ -22,6 +22,7 @@ connection and write helper in ``base`` (``postgres`` is the connection,
 - ``outcomes``: ``OutcomeStore``, the records outcome numbers are computed from (ADR-0034)
 - ``holds``: ``HoldStore``, a user's pauses and blocks (ADR-0043)
 - ``findings``: ``FindingStore``, what is found wrong and its decision (ADR-0045)
+- ``notes``: ``NoteStore``, notes for whoever works next (ADR-0053 decision 7)
 - ``workers``: ``WorkerStore``, workers and the steps sent to them (ADR-0047 section 4)
 - ``people``: ``PeopleStore``, people, their sessions and one-time password links (ADR-0050)
 - ``resources``: ``ResourceStore``, the registry of resources and the server's a project names (ADR-0051)
@@ -34,6 +35,7 @@ from .commands import BackendWaitStore, EngineCommandStore
 from .definitions import DefinitionStore
 from .events import EventStore
 from .findings import FindingStore
+from .notes import NoteStore
 from .gates import GateStore
 from .holds import HoldStore
 from .leases import LeaseStore
@@ -78,6 +80,7 @@ class ForemanStore(
     OutcomeStore,
     HoldStore,
     FindingStore,
+    NoteStore,
     PeopleStore,
     WorkerStore,
     ResourceStore,

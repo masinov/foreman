@@ -13,6 +13,7 @@ One service per area, each in its own module:
 - ``tasks``: a task's page and a person's actions on a task,
 - ``backlog``: the backlog's reads and actions (ADR-0021),
 - ``findings``: findings, their worked-out state and a person's decisions (ADR-0045),
+- ``notes``: notes for whoever works next, and a person writing one (ADR-0053 decision 7),
 - ``intake``: work filed by another system (ADR-0013),
 - ``members``: a project's owners and members (ADR-0050 section 2),
 - ``proposals``: the manager's proposals (ADR-0022),
@@ -42,6 +43,7 @@ from .decision_gates import DecisionGateService
 from .definitions import DefinitionService
 from .engine import EngineService
 from .findings import FindingService
+from .notes import NoteService
 from .holds import HoldService
 from .intake import IntakeService
 from .members import MemberService
@@ -79,6 +81,7 @@ class Services:
         self.tasks = TaskService(store, **clock)
         self.backlog = BacklogService(store, tasks=self.tasks, **clock)
         self.findings = FindingService(store, **clock)
+        self.notes = NoteService(store, **clock)
         self.intake = IntakeService(store, tasks=self.tasks, **clock)
         self.proposals = ProposalService(store, **clock)
         self.decision_gates = DecisionGateService(store, **clock)

@@ -40,6 +40,7 @@ from .holds import HoldMutations
 from .members import MemberMutations
 from .merges import MergeMutations
 from .moves import MoveMutations
+from .notes import NoteMutations
 from .projects import ProjectMutations
 from .questions import QuestionMutations
 from .sprints import SprintMutations
@@ -62,6 +63,7 @@ class Mutations(
     DecisionGateMutations,
     HoldMutations,
     FindingMutations,
+    NoteMutations,
 ):
     """Operator changes to the tasks and sprints of one store.
 
