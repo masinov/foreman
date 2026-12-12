@@ -518,6 +518,27 @@ This check covers local worker execution and event delivery. Server
 authentication, scheduling, database storage and git transport need
 separate integration tests.
 
+### Run a complete Codex task
+
+Use a dedicated test account on a trusted machine. The developer role can
+run commands, including Git commits. The test reviewer explicitly accepts
+Codex's open reads (ADR-0044). Keep unrelated secrets off that machine.
+This uses real quota for development and review, including any retries.
+
+Set up a throwaway Postgres as in [Testing](../TESTING.md), set
+`FOREMAN_LIVE_CODEX_MODEL` to a model available to the worker user, then run
+
+    FOREMAN_REQUIRE_POSTGRES=1 ./venv/bin/python -m pytest -q tests/live_codex_worker.py
+
+The file is outside default test discovery. Without a model it skips.
+The test loads Codex variants of the shipped developer and reviewer roles
+only for the fixture. The engine runs the development workflow on a temporary
+repository. A worker enrols, takes steps and exchanges Git bundles through
+the application routes using an in-process HTTP client. The test checks the
+merged file on the fixture's main branch, the task status, worker events,
+session IDs and stored usage. It does not start a network listener or
+exercise TLS.
+
 ## The repository travels as git bundles
 
 Only the server talks to the forge (ADR-0047 section 6, FOR-202). A worker
