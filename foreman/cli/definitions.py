@@ -15,7 +15,7 @@ from ..definitions.layers import (
     save_role,
     save_workflow,
 )
-from ..definitions.roles import RoleLoadError
+from ..definitions.roles import BACKENDS, RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..runner.model_check import check_model
 from ..store import ForemanStore
@@ -91,11 +91,22 @@ def handle_list(args: argparse.Namespace) -> int:
             }
             for definition_id, definition in loaded.items()
         ]
+        if args.kind == ROLE:
+            for row in rows:
+                agent = loaded[row["id"]].agent
+                row.update(backend=agent.backend, model=agent.model, model_ladder=list(agent.model_ladder))
+                if row["id"] not in own and row["id"] in definitions.default_roles:
+                    row["origin"] = "workspace default"
         if args.as_json:
             print_json({"scope": _scope(args), "kind": args.kind, args.kind + "s": rows})
             return 0
         lines = [f"{args.kind.capitalize()}s of {_label(args)}"]
-        lines.extend(f"{row['id']} | {row['name']} | {row['origin']}" for row in rows)
+        for row in rows:
+            line = f"{row['id']} | {row['name']} | {row['origin']}"
+            if args.kind == ROLE:
+                model = " -> ".join(row["model_ladder"]) or row["model"] or "project default"
+                line += f" | {row['backend']} | {model}"
+            lines.append(line)
         print_lines(*lines)
     return 0
 
@@ -112,7 +123,8 @@ def handle_show(args: argparse.Namespace) -> int:
         if args.definition_id not in loaded:
             print(f"Unknown {args.kind}: {args.definition_id}", file=sys.stderr)
             return 1
-        text = own.get(args.definition_id)
+        defaults = definitions.default_roles if args.kind == ROLE else definitions.default_workflows
+        text = own.get(args.definition_id, defaults.get(args.definition_id))
         if text is None:
             text = Path(loaded[args.definition_id].source_path).read_text(encoding="utf-8")
         if args.as_json:
@@ -120,12 +132,41 @@ def handle_show(args: argparse.Namespace) -> int:
                 {
                     "id": args.definition_id,
                     "kind": args.kind,
-                    "origin": _origin(args.definition_id, own, shipped, args.workspace),
+                    "origin": (
+                        "workspace default" if args.definition_id not in own and args.definition_id in defaults
+                        else _origin(args.definition_id, own, shipped, args.workspace)
+                    ),
                     "text": text,
                 }
             )
             return 0
         sys.stdout.write(text if text.endswith("\n") else text + "\n")
+    return 0
+
+
+def handle_use(args: argparse.Namespace) -> int:
+    from ..services.definition_forms import role_with_backend
+
+    store = _open(args)
+    if store is None:
+        return 1
+    with store:
+        definitions = _definitions(store, _scope(args))
+        if definitions is None:
+            return 1
+        try:
+            text = role_with_backend(
+                definitions, args.definition_id, args.backend, args.model,
+                accept_open_reads=args.accept_open_reads,
+            )
+            saved = save_role(
+                store, _scope(args), text, expected_id=args.definition_id,
+                changed_by=acting_name(store), check_model=check_model,
+            )
+        except DefinitionError as exc:
+            print(f"Not saved: {exc}", file=sys.stderr)
+            return 1
+        print(f"{saved.id} for {_label(args)} now uses {saved.agent.backend} with {saved.agent.model}.")
     return 0
 
 
@@ -219,6 +260,16 @@ def _register(subparsers: argparse._SubParsersAction, kind: str) -> None:
             add_json_option(sub)
         sub.set_defaults(kind=kind)
         set_handler(sub, handler, f"{kind} {name}")
+        return sub
+
+    if kind == ROLE:
+        use = add("use", "Select a backend and replace the role's model or ladder with one model.",
+                  handle_use, definition=True)
+        use.add_argument("--backend", required=True, choices=BACKENDS)
+        use.add_argument("--model", required=True)
+        use.add_argument("--accept-open-reads", action="store_true", help=(
+            "Allow a sandboxed Codex role to read outside its checkout, including the worker user's home."
+        ))
 
     add(
         "list",

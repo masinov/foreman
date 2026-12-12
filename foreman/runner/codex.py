@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Iterator
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import shlex
@@ -18,6 +19,7 @@ from .base import (
     AgentRunner,
     InfrastructureError,
     PreflightError,
+    QuotaExhaustedError,
 )
 from .env import agent_environment
 from .process import DEFAULT_TICK_SECONDS, ManagedProcess, popen_kwargs
@@ -52,6 +54,43 @@ class CodexRunner(AgentRunner):
 
         return [self.executable, "app-server", "--listen", "stdio://"]
 
+    def available_models(self, cwd: Path) -> list[str]:
+        """Ask this worker's configured app-server without starting a turn."""
+        self._preflight()
+        client = None
+        try:
+            client = _JsonRpcClient(
+                self.build_command(), cwd=cwd, popen_factory=self._popen_factory,
+                startup_timeout_seconds=self.startup_timeout_seconds,
+            )
+            auth = client.call("account/read", {"refreshToken": False})
+            if auth.get("requiresOpenaiAuth") is not False and not auth.get("account"):
+                raise PreflightError("Sign in with codex login as the worker user.")
+            cursor = None
+            seen = set()
+            models = []
+            while True:
+                page = client.call("model/list", {"cursor": cursor})
+                for item in page.get("data") or []:
+                    if isinstance(item, dict) and (model := _optional_string(item.get("model"))):
+                        models.append(model)
+                cursor = page.get("nextCursor")
+                if not cursor:
+                    break
+                if cursor in seen:
+                    raise PreflightError("Codex repeated a model list page.")
+                seen.add(cursor)
+            if not models:
+                raise PreflightError("Codex returned no available models.")
+            return models
+        except PreflightError:
+            raise
+        except (RuntimeError, InfrastructureError) as exc:
+            raise PreflightError("Codex could not read the account or model catalog.") from exc
+        finally:
+            if client is not None:
+                client.close()
+
     def run(self, config: AgentRunConfig) -> Iterator[AgentEvent]:
         """Run one Codex turn and yield normalized agent events."""
 
@@ -59,6 +98,7 @@ class CodexRunner(AgentRunner):
         client: _JsonRpcClient | None = None
         start_time = self._clock()
         thread_id: str | None = None
+        resets: dict[str, int] = {}
         token_count = 0
         token_baseline = None if config.session_id else 0
         saw_terminal_event = False
@@ -110,6 +150,7 @@ class CodexRunner(AgentRunner):
                 },
             )
             started = True
+            yield AgentEvent("agent.session", payload={"session_id": thread_id})
 
             while True:
                 message = client.next_message()
@@ -132,13 +173,19 @@ class CodexRunner(AgentRunner):
                 if not isinstance(message, dict):
                     continue
 
+                # Worker account notifications can contain private account
+                # metadata. Keep only the reset times needed for quota pauses.
+                method = _optional_string(message.get("method"))
+                if method and method.startswith("account/") and "id" not in message:
+                    if method == "account/rateLimits/updated":
+                        _remember_limits(resets, message.get("params"))
+                    continue
                 yield AgentEvent(
                     "agent.raw_output",
                     payload={"stream": "rpc", "message": message},
                 )
 
                 request_id = message.get("id")
-                method = _optional_string(message.get("method"))
                 if method is None:
                     continue
 
@@ -216,6 +263,7 @@ class CodexRunner(AgentRunner):
                         )
                     else:
                         error_payload = completed_turn.get("error")
+                        _check_refusal(error_payload, thread_id, token_count, resets)
                         error_message = _turn_error_message(error_payload)
                         yield AgentEvent(
                             "agent.error",
@@ -230,6 +278,9 @@ class CodexRunner(AgentRunner):
                     saw_terminal_event = True
                     return
                 elif method == "error":
+                    if params.get("willRetry") is True or params.get("turnId") not in (None, turn_id):
+                        continue
+                    _check_refusal(params.get("error"), thread_id, token_count, resets)
                     detail = _turn_error_message(params.get("error"))
                     raise InfrastructureError(detail)
 
@@ -248,6 +299,11 @@ class CodexRunner(AgentRunner):
         except RuntimeError as exc:
             if started:
                 raise InfrastructureError(str(exc)) from exc
+            if config.session_id and "thread/resume" in str(exc) and any(
+                phrase in str(exc).lower() for phrase in ("not found", "no rollout found", "unknown thread")
+            ):
+                # Let the shared retry policy restore the full prompt in a new session.
+                raise InfrastructureError("Codex thread was not found.") from exc
             raise PreflightError(f"Codex preflight failed: {exc}") from exc
         finally:
             if client is not None:
@@ -386,7 +442,11 @@ class _JsonRpcClient:
         self.startup_timeout_seconds = startup_timeout_seconds
         self._next_id = 1
         self._pending_messages: deque[dict[str, Any]] = deque()
-        self.call("initialize", {"clientInfo": {"name": "foreman", "version": "0.1.0"}})
+        try:
+            self.call("initialize", {"clientInfo": {"name": "foreman", "version": "0.1.0"}})
+        except Exception:
+            self.close()
+            raise
 
     def call(
         self,
@@ -665,6 +725,41 @@ def _approval_response(
         }
 
     return None
+
+
+def _remember_limits(resets: dict[str, int], params: Any) -> None:
+    limits = params.get("rateLimits") if isinstance(params, dict) else None
+    if not isinstance(limits, dict):
+        return
+    for name in ("primary", "secondary"):
+        window = limits.get(name)
+        if isinstance(window, dict):
+            resets.pop(name, None)
+            used, reset = window.get("usedPercent"), window.get("resetsAt")
+            if isinstance(used, int) and used >= 100 and isinstance(reset, int):
+                resets[name] = reset
+
+
+def _check_refusal(error: Any, thread_id: str, tokens: int, resets: dict[str, int]) -> None:
+    """Only structured backend refusals can pause a usage window."""
+    if not isinstance(error, dict):
+        return
+    code = error.get("codexErrorInfo")
+    if code in ("usageLimitExceeded", "apiKeySpendLimitExceeded", "projectSpendLimitExceeded",
+                "organizationSpendLimitExceeded"):
+        retry_after = None
+        reset = max(resets.values(), default=0)
+        if code == "usageLimitExceeded" and time.time() < reset < 253402300800:
+            retry_after = datetime.fromtimestamp(reset, timezone.utc).isoformat()
+        raise QuotaExhaustedError(
+            "Codex usage limit reached. Check the worker account before resuming.",
+            retry_after=retry_after,
+            payload={"session_id": thread_id, "token_count": tokens, "cost_usd": 0.0},
+        )
+    if code == "unauthorized":
+        raise PreflightError("Codex sign-in failed. Run codex login as the worker user.")
+    if code == "modelNotFound":
+        raise PreflightError("Codex cannot use this model. Run foreman worker check-codex on the worker.")
 
 
 def _turn_error_message(error_payload: Any) -> str:

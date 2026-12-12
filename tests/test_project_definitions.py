@@ -353,6 +353,28 @@ class CliTests(_Workspace):
             code = main([*argv, "--db", str(self.db_path)])
         return code, out.getvalue(), err.getvalue()
 
+    def test_workspace_codex_selection_is_visible_from_inheriting_project(self) -> None:
+        code, _, _ = self.run_cli("role", "use", "--workspace", "developer", "--backend", "codex",
+                                  "--model", "gpt-test")
+        self.assertEqual(code, 0)
+        self.assertIn("workspace default | codex | gpt-test", self.run_cli("role", "list", "p1")[1])
+        self.assertIn('backend = "codex"', self.run_cli("role", "show", "p1", "developer")[1])
+
+    def test_select_codex_for_a_project_without_changing_workspace_policy(self) -> None:
+        args = ("role", "use", "p1", "code_reviewer", "--backend", "codex", "--model", "gpt-test")
+        self.assertEqual(self.run_cli(*args)[0], 1)
+        self.assertEqual(self.run_cli(*args, "--accept-open-reads")[0], 0)
+        role = project_definitions(self.store, "p1").roles["code_reviewer"]
+        other = project_definitions(self.store, "p2").roles["code_reviewer"]
+        self.assertEqual((role.agent.backend, role.agent.model), ("codex", "gpt-test"))
+        self.assertEqual(other.agent.backend, "claude_code")
+        self.assertEqual(role.agent.tools, other.agent.tools)
+        self.assertTrue(role.agent.flags["accept_open_reads"])
+        self.assertNotIn("role use", MANAGER_SESSION_COMMANDS)
+        self.assertEqual(self.run_cli(*args[:4], "--backend", "claude_code", "--model", "claude-test")[0], 0)
+        restored = project_definitions(self.store, "p1").roles["code_reviewer"]
+        self.assertNotIn("accept_open_reads", restored.agent.flags)
+
     def test_set_list_show_and_reset_a_role(self) -> None:
         path = Path(self._temp.name) / "reviewer.toml"
         path.write_text(reviewer_on("claude-opus-5-5"), encoding="utf-8")
@@ -470,6 +492,21 @@ class FormTests(_Workspace):
         by_id = {role["id"]: role for role in describe_project_definitions(self.store, "p1")["roles"]}
         self.assertEqual(by_id["code_reviewer"]["run_scope"], "sandbox")
         self.assertEqual(by_id["developer"]["run_scope"], "branch")
+
+    def test_sandboxed_codex_form_requires_explicit_consent_and_retains_tools(self) -> None:
+        roles = describe_project_definitions(self.store, "p1")["roles"]
+        reviewer = next(role for role in roles if role["id"] == "code_reviewer")
+        fields = dict(fields_of(reviewer), backend="codex", models=["gpt-test"])
+        with self.assertRaisesRegex(RoleLoadError, "accept_open_reads"):
+            load_role_text(role_text_from_fields(reviewer["text"], reviewer["id"], fields), "test")
+        fields["accept_open_reads"] = True
+        text = role_text_from_fields(reviewer["text"], reviewer["id"], fields)
+        saved = save_role(self.store, "p1", text, changed_by="test")
+        self.assertEqual(saved.agent.tools, load_roles()["code_reviewer"].agent.tools)
+        roles = describe_project_definitions(self.store, "p1")["roles"]
+        current = next(role for role in roles if role["id"] == "code_reviewer")
+        self.assertTrue(current["accept_open_reads"])
+        self.assertEqual(current["tools"], reviewer["tools"])
 
     def test_every_shipped_role_survives_the_form_unchanged(self) -> None:
         described = describe_project_definitions(self.store, "p1")

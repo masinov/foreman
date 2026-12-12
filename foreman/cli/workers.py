@@ -451,6 +451,28 @@ def handle_worker_forget(args: argparse.Namespace) -> int:
     return 0
 
 
+def handle_check_codex(args: argparse.Namespace) -> int:
+    """Print model names only. Account details stay on the worker."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from ..runner import CodexRunner
+
+    try:
+        with TemporaryDirectory() as directory:
+            models = CodexRunner().available_models(Path(directory))
+    except ForemanError as exc:
+        print(f"Codex check failed: {exc}", file=sys.stderr)
+        return 1
+    if args.model and args.model not in models:
+        print("The requested model is absent from this worker's Codex catalog.", file=sys.stderr)
+        return 1
+    print("Codex account and model catalog available.")
+    if not args.model:
+        print("\n".join(models))
+    return 0
+
+
 def register_worker(subparsers: argparse._SubParsersAction) -> None:
     """Add `foreman worker` to the parser."""
 
@@ -497,6 +519,10 @@ def register_worker(subparsers: argparse._SubParsersAction) -> None:
     )
     add_db_option(change, help_text=server_db)
     set_handler(change, handle_worker_change, "worker change")
+
+    check = commands.add_parser("check-codex", help="Check local Codex sign-in and list available models.")
+    check.add_argument("--model", help="Check one model against the catalog without spending a turn.")
+    set_handler(check, handle_check_codex, "worker check-codex")
 
     listing = commands.add_parser("list", help="List the server's workers.")
     add_json_option(listing)

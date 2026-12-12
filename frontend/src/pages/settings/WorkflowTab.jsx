@@ -8,7 +8,7 @@ import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
 import { ChangeWorkflowDialog } from "./ChangeWorkflowDialog";
-import { ORIGIN } from "./definitionWords";
+import { BACKEND_NAMES, ORIGIN } from "./definitionWords";
 import { decider } from "./settingsWords";
 import { BLANK, StartFrom } from "./StartFrom";
 import { WorkflowEditor } from "./WorkflowEditor";
@@ -84,7 +84,6 @@ function Requirements({ workflow }) {
   );
 }
 
-const BACKEND_NAMES = { claude_code: "Claude Code", codex: "Codex" };
 
 function roleModels(role) {
   const list = role.model_ladder?.length ? role.model_ladder : role.model ? [role.model] : [];
