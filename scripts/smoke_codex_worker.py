@@ -52,7 +52,7 @@ def run_step(config: AgentRunConfig) -> str:
     if not payload.get("token_count"):
         raise SystemExit("Codex did not report usage.")
     print(
-        f"Turn completed in {payload['duration_ms']} ms. Reported thread tokens {payload['token_count']}."
+        f"Turn completed in {payload['duration_ms']} ms. Turn tokens {payload['token_count']}."
     )
     return session
 
