@@ -497,6 +497,26 @@ An agent on a worker reaches its model through the server (ADR-0047 section
 - **Codex is not relayed yet.** A Codex step on a worker uses the machine's
   own sign-in.
 
+## Check Codex on a worker machine
+
+From a Foreman checkout, run `codex login status` as the worker user and
+confirm it reports ChatGPT if testing a subscription. Then run
+
+    ./venv/bin/python scripts/smoke_codex_worker.py
+
+This spends two real turns on the configured account. Pass `--model NAME`
+to select a model. The worker starts Codex in a temporary workspace with
+its workspace-write sandbox, checks a file edit, then resumes the thread
+and checks that it can write an identifier given only in the first turn.
+The workspace is removed. Codex may keep its normal session history.
+
+The script checks completion and positive usage on both turns. The CLI
+reports cumulative thread tokens, so do not sum the two readings. It
+provides no dollar price. An in-memory server handles worker requests.
+This check covers local worker execution and event delivery. Server
+authentication, scheduling, database storage and git transport need
+separate integration tests.
+
 ## The repository travels as git bundles
 
 Only the server talks to the forge (ADR-0047 section 6, FOR-202). A worker
