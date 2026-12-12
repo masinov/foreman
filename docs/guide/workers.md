@@ -510,8 +510,9 @@ its workspace-write sandbox, checks a file edit, then resumes the thread
 and checks that it can write an identifier given only in the first turn.
 The workspace is removed. Codex may keep its normal session history.
 
-The script checks completion and positive usage on both turns. The CLI
-reports cumulative thread tokens, so do not sum the two readings. It
+The script checks completion and positive usage on both turns. Codex
+reports a cumulative thread total. Foreman removes prior turns from each
+run using the first current model call as its baseline. Codex
 provides no dollar price. An in-memory server handles worker requests.
 This check covers local worker execution and event delivery. Server
 authentication, scheduling, database storage and git transport need

@@ -60,6 +60,7 @@ class CodexRunner(AgentRunner):
         start_time = self._clock()
         thread_id: str | None = None
         token_count = 0
+        token_baseline = None if config.session_id else 0
         saw_terminal_event = False
         message_buffers: dict[str, list[str]] = {}
         started = False
@@ -161,21 +162,33 @@ class CodexRunner(AgentRunner):
                     if item_id and delta:
                         message_buffers.setdefault(item_id, []).append(delta)
                 elif method == "thread/tokenUsage/updated":
-                    total = params.get("tokenUsage")
-                    if isinstance(total, dict):
-                        total_usage = total.get("total")
-                        if isinstance(total_usage, dict):
-                            token_count = _coerce_int(
-                                total_usage.get("totalTokens"),
-                                default=token_count,
-                            )
-                            yield AgentEvent(
-                                "agent.cost_update",
-                                payload={
-                                    "cumulative_usd": 0.0,
-                                    "cumulative_tokens": token_count,
-                                },
-                            )
+                    if params.get("turnId") not in (None, turn_id):
+                        continue
+                    usage = params.get("tokenUsage")
+                    if not isinstance(usage, dict) or not isinstance(usage.get("total"), dict):
+                        continue
+                    total = _coerce_int(usage["total"].get("totalTokens"), default=-1)
+                    if total < 0:
+                        continue
+                    if token_baseline is None:
+                        # On resume, total includes earlier turns. The first
+                        # update's last counts just this model call. Keep
+                        # the offset fixed across tool calls and repeated updates.
+                        last = usage.get("last")
+                        if not isinstance(last, dict):
+                            continue
+                        first = _coerce_int(last.get("totalTokens"), default=-1)
+                        if not 0 <= first <= total:
+                            continue
+                        token_baseline = total - first
+                    token_count = max(token_count, total - token_baseline)
+                    yield AgentEvent(
+                        "agent.cost_update",
+                        payload={
+                            "cumulative_usd": 0.0,
+                            "cumulative_tokens": token_count,
+                        },
+                    )
                 elif method in {"item/started", "item/completed"}:
                     item = params.get("item")
                     if isinstance(item, dict):

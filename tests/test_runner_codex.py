@@ -396,6 +396,34 @@ class CodexRunnerTests(unittest.TestCase):
         self.assertEqual(requests[2]["params"]["threadId"], "thread-123")
         self.assertEqual(requests[2]["params"]["effort"], "medium")
 
+    def test_resumed_usage_counts_only_this_turn_including_tool_round_trips(self) -> None:
+        def update(turn, total, last):
+            return {"method": "thread/tokenUsage/updated", "params": {
+                "threadId": "thread", "turnId": turn,
+                "tokenUsage": {"total": {"totalTokens": total}, "last": {"totalTokens": last}},
+            }}
+
+        messages = [
+            {"id": 1, "result": {}},
+            {"id": 2, "result": {"thread": {"id": "thread"}}},
+            update("previous", 100, 50),
+            {"id": 3, "result": {"turn": {"id": "current"}}},
+            update("current", 120, 20),
+            update("current", 120, 20),
+            update("current", 150, 30),
+            {"method": "turn/completed", "params": {
+                "threadId": "thread", "turn": {"id": "current", "status": "completed"},
+            }},
+        ]
+        process = _FakeProcess(lines=[json.dumps(message) + "\n" for message in messages])
+        runner = CodexRunner(popen_factory=_PopenRecorder(process), which=lambda _: "codex")
+        events = list(runner.run(self.create_config(Path.cwd(), session_id="thread")))
+        self.assertEqual(
+            [e.payload["cumulative_tokens"] for e in events if e.event_type == "agent.cost_update"],
+            [20, 20, 50],
+        )
+        self.assertEqual(events[-1].payload["token_count"], 50)
+
     def test_run_resumes_existing_thread_and_auto_denies_disallowed_commands(self) -> None:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
