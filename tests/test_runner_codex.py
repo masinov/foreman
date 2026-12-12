@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from foreman.runner import AgentRunConfig, CodexRunner, InfrastructureError, PreflightError
+from foreman.runner.base import QuotaExhaustedError
 from foreman.runner.env import NON_INTERACTIVE_ENV
 from foreman.definitions.roles import COMMAND_TOOLS
 from foreman.domain.sandbox import SandboxPolicy
@@ -114,6 +115,63 @@ class CodexRunnerTests(unittest.TestCase):
             timeout_seconds=60,
             max_cost_usd=10.0,
         )
+
+    def _runner_with(self, messages):
+        process = _FakeProcess(lines=[json.dumps(message) + "\n" for message in messages])
+        return CodexRunner(popen_factory=_PopenRecorder(process), which=lambda _: "codex")
+
+    def test_catalog_requires_sign_in_and_reads_all_pages(self) -> None:
+        init = {"id": 1, "result": {}}
+        runner = self._runner_with([init, {"id": 2, "result": {"requiresOpenaiAuth": True}}])
+        with self.assertRaisesRegex(PreflightError, "codex login"):
+            runner.available_models(Path.cwd())
+        runner = self._runner_with([
+            init, {"id": 2, "result": {"account": {"type": "chatgpt"}}},
+            {"id": 3, "result": {"data": [{"model": "one"}], "nextCursor": "next"}},
+            {"id": 4, "result": {"data": [{"model": "two"}]}},
+        ])
+        self.assertEqual(runner.available_models(Path.cwd()), ["one", "two"])
+
+    def test_usage_pause_keeps_tokens_and_reset_without_forwarding_account_data(self) -> None:
+        error = {"codexErrorInfo": "usageLimitExceeded", "message": "limit"}
+        runner = self._runner_with([
+            {"id": 1, "result": {}},
+            {"id": 2, "result": {"thread": {"id": "session"}}},
+            {"id": 3, "result": {"turn": {"id": "turn"}}},
+            {"method": "account/rateLimits/updated", "params": {"rateLimits": {
+                "primary": {"usedPercent": 100, "resetsAt": 4102444800},
+            }}},
+            {"method": "error", "params": {"willRetry": True, "error": error}},
+            {"method": "thread/tokenUsage/updated", "params": {
+                "tokenUsage": {"total": {"totalTokens": 21}},
+            }},
+            {"method": "turn/completed", "params": {"turn": {"status": "failed", "error": error}}},
+        ])
+        events = []
+        with self.assertRaises(QuotaExhaustedError) as caught:
+            events.extend(runner.run(self.create_config(Path.cwd())))
+        self.assertEqual(caught.exception.payload["token_count"], 21)
+        self.assertEqual(caught.exception.retry_after, "2100-01-01T00:00:00+00:00")
+        self.assertNotIn("rateLimits", str(events))
+
+    def test_missing_thread_reaches_the_shared_session_recovery_path(self) -> None:
+        runner = self._runner_with([
+            {"id": 1, "result": {}},
+            {"id": 2, "error": {"message": "no rollout found for thread id"}},
+        ])
+        with self.assertRaisesRegex(InfrastructureError, "thread was not found"):
+            list(runner.run(self.create_config(Path.cwd(), session_id="expired")))
+
+    def test_auth_and_model_refusals_do_not_retry(self) -> None:
+        for code in ("unauthorized", "modelNotFound"):
+            runner = self._runner_with([
+                {"id": 1, "result": {}},
+                {"id": 2, "result": {"thread": {"id": "session"}}},
+                {"id": 3, "result": {"turn": {"id": "turn"}}},
+                {"method": "error", "params": {"error": {"codexErrorInfo": code}}},
+            ])
+            with self.assertRaises(PreflightError):
+                list(runner.run(self.create_config(Path.cwd())))
 
     def test_build_command_uses_app_server_stdio(self) -> None:
         runner = CodexRunner()
@@ -353,6 +411,7 @@ class CodexRunnerTests(unittest.TestCase):
             [event.event_type for event in events],
             [
                 "agent.started",
+                "agent.session",
                 "agent.raw_output",
                 "agent.raw_output",
                 "agent.command",
@@ -368,19 +427,20 @@ class CodexRunnerTests(unittest.TestCase):
                 "agent.completed",
             ],
         )
-        self.assertEqual(events[1].payload["stream"], "rpc")
+        self.assertEqual(events[1].payload["session_id"], "thread-123")
         self.assertEqual(events[2].payload["stream"], "rpc")
-        self.assertEqual(events[3].payload["command"], "pytest -q")
-        self.assertEqual(events[4].payload["stream"], "rpc")
-        self.assertEqual(events[5].payload, {"tool": "codex.fileChange", "path": "README.md"})
-        self.assertEqual(events[7].payload["stream"], "rpc")
-        self.assertEqual(events[8].payload["cumulative_tokens"], 30)
-        self.assertEqual(events[9].payload["stream"], "rpc")
-        self.assertEqual(events[10].payload["text"], "Working on the task.\nTASK_COMPLETE")
-        self.assertEqual(events[11].payload, {"message": "halfway"})
-        self.assertEqual(events[12].payload["stream"], "rpc")
-        self.assertEqual(events[13].payload["session_id"], "thread-123")
-        self.assertEqual(events[13].payload["token_count"], 30)
+        self.assertEqual(events[3].payload["stream"], "rpc")
+        self.assertEqual(events[4].payload["command"], "pytest -q")
+        self.assertEqual(events[5].payload["stream"], "rpc")
+        self.assertEqual(events[6].payload, {"tool": "codex.fileChange", "path": "README.md"})
+        self.assertEqual(events[8].payload["stream"], "rpc")
+        self.assertEqual(events[9].payload["cumulative_tokens"], 30)
+        self.assertEqual(events[10].payload["stream"], "rpc")
+        self.assertEqual(events[11].payload["text"], "Working on the task.\nTASK_COMPLETE")
+        self.assertEqual(events[12].payload, {"message": "halfway"})
+        self.assertEqual(events[13].payload["stream"], "rpc")
+        self.assertEqual(events[14].payload["session_id"], "thread-123")
+        self.assertEqual(events[14].payload["token_count"], 30)
 
         requests = [
             json.loads(line)
@@ -496,11 +556,12 @@ class CodexRunnerTests(unittest.TestCase):
 
         self.assertEqual(
             [event.event_type for event in events],
-            ["agent.started", "agent.raw_output", "agent.raw_output", "agent.error"],
+            ["agent.started", "agent.session", "agent.raw_output", "agent.raw_output", "agent.error"],
         )
-        self.assertEqual(events[1].payload["stream"], "rpc")
+        self.assertEqual(events[1].payload["session_id"], "thread-123")
         self.assertEqual(events[2].payload["stream"], "rpc")
-        self.assertEqual(events[3].payload["error"], "Command approval denied.")
+        self.assertEqual(events[3].payload["stream"], "rpc")
+        self.assertEqual(events[4].payload["error"], "Command approval denied.")
         requests = [
             json.loads(line)
             for line in process.stdin.lines

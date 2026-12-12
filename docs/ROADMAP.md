@@ -130,9 +130,10 @@ one backend's steps at once (item 8) is the server's resource
 
 ### Stage 7 — a fleet of harnesses
 
-Codex made real (smoke test, recorded cost, the same task through both),
-then others; harness and model chosen per role, step or task type by
-capability or price, judged by stage 1's numbers.
+Codex runs development and review with the worker's own sign-in
+(FOR-310–313, [configuration and live tests](guide/workers.md#configure-codex-roles)).
+Foreman records per-turn tokens. Dollar pricing, a comparison of the
+same task across harnesses and routing by capability or price remain open.
 
 ### Stage 8 — above the task (`docs/directions/releases-and-deployment-through-ci-cd.md` and `docs/directions/workflows-above-the-task.md`)
 

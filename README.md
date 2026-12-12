@@ -172,6 +172,19 @@ Example:
 ./venv/bin/foreman init /path/to/repo --name "Secure Project" --spec docs/spec.md --workflow development_secure
 ```
 
+## Use Codex with ChatGPT
+
+On the machine running the agent, sign in with `codex login` as the worker
+user. Run `foreman worker check-codex` to check the account and list model IDs.
+In **Settings → Roles**, edit **Developer**, choose **Codex** under **Runs on**
+and enter one of those IDs. Save the role. Repeat for **Code Reviewer** on a
+trusted worker if you accept that Codex can read files outside the checkout.
+
+The CLI equivalent and the live checks are in
+[Configure Codex roles](docs/guide/workers.md#configure-codex-roles).
+The worker uses its own sign-in. Foreman records tokens, and a dollar limit
+cannot stop a Codex run.
+
 ## Native backend preflight
 
 Foreman now validates native backend prerequisites before long-running agent
@@ -180,8 +193,9 @@ execution starts.
 - Claude Code requires a `claude` executable in `PATH`.
 - Codex requires a `codex` executable in `PATH` plus a working app-server
   initialize and thread-start handshake.
-- Preflight failures stop before `agent.started`, produce one explicit failed
-  run, and do not consume infrastructure retries.
+- Missing executables fail before `agent.started`. Codex may report a
+  rejected login or model after a turn starts. These configuration errors
+  stop the run without spending infrastructure retries.
 
 Operator recovery:
 

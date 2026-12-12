@@ -8,8 +8,8 @@ pointed at) is the program itself, so it is asked: one short question to the
 model. A model that does not exist is refused in about two seconds at no
 cost; one that exists answers for a fraction of a cent.
 
-Claude Code is checked. Codex is not yet: nothing here has been tried
-against it.
+This save-time probe is for Claude Code. Codex models depend on the worker's
+sign-in. Use foreman worker check-codex on that machine to query its catalog.
 """
 
 from __future__ import annotations

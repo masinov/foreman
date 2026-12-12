@@ -3,6 +3,7 @@ import React, { useEffect, useId, useState } from "react";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { humanize } from "../../ui/format";
+import { BACKEND_NAMES } from "./definitionWords";
 import { DefinitionDialog } from "./DefinitionDialog";
 
 function Ticks({ legend, names, chosen, onChange, label = (name) => name }) {
@@ -102,8 +103,6 @@ function scopeMode(scope) {
   return Array.isArray(scope) ? "paths" : scope;
 }
 
-const BACKEND_NAMES = { claude_code: "Claude Code", codex: "Codex" };
-
 export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, existingIds = [], onClose, onSaved }) {
   const backendId = useId();
   const escalateId = useId();
@@ -113,6 +112,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
   const scopeId = useId();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [openReads, setOpenReads] = useState(false);
   const [backend, setBackend] = useState("claude_code");
   // Its models, cheapest first; the first may be empty (the project's default).
   const [models, setModels] = useState([""]);
@@ -154,6 +154,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
     setName(initName);
     setDescription(initDescription);
     setBackend(initBackend);
+    setOpenReads(!isNew && Boolean(role.accept_open_reads));
     setModels(initModels);
     setEscalateAfter(initEscalate);
     setEvery(initEvery);
@@ -171,6 +172,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
         name: initName,
         description: initDescription,
         backend: initBackend,
+        openReads: !isNew && Boolean(role.accept_open_reads),
         models: initModels,
         escalateAfter: initEscalate,
         every: initEvery,
@@ -192,12 +194,17 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
   if (!role) return null;
   const known = vocabulary.tools?.[backend] ?? [];
   const backends = vocabulary.backends ?? ["claude_code", "codex"];
+  const codexSandbox = backend === "codex" && role.run_scope === "sandbox";
+  const modelOptions = vocabulary.models.filter((model) =>
+    backend === "codex" ? !model.startsWith("claude-") : !model.startsWith("gpt-"),
+  );
   const dirty =
     Boolean(initialSnapshot) &&
     JSON.stringify({
       name,
       description,
       backend,
+      openReads,
       models,
       escalateAfter,
       every,
@@ -213,12 +220,10 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
     }) !== initialSnapshot;
 
   function changeBackend(nextBackend) {
-    const nextKnown = vocabulary.tools?.[nextBackend] ?? [];
     setBackend(nextBackend);
-    setTools((current) => current.filter((item) => nextKnown.includes(item)));
-    if (nextKnown.length === 0 && !every && tools.length > 0) {
-      setEvery(true);
-    }
+    if (every) setTools([]);
+    setOpenReads(false);
+    setModels([""]);
   }
 
   function fields() {
@@ -227,6 +232,11 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
     const named = models.map((entry) => entry.trim());
     const hasLadder = named.length > 1;
     const failures = hasLadder ? Number(escalateAfter) : 2;
+    if (codexSandbox && !openReads) throw new Error("Review and accept open reads before saving this Codex role.");
+    const first = named[0] || vocabulary.default_model || "";
+    if (backend === "codex" && first.startsWith("claude-")) {
+      throw new Error("Choose a Codex model. The current model is for Claude Code.");
+    }
     if (!name.trim()) throw new Error("A role needs a name.");
     if (named.slice(1).some((entry) => !entry)) throw new Error("Name each model it moves up to, or remove it.");
     if (hasLadder && !named[0]) throw new Error("Name the first model before the ones it moves up to.");
@@ -246,6 +256,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
       name: name.trim(),
       description: description.trim(),
       ...(backend && backend !== role.backend ? { backend } : {}),
+      ...(codexSandbox ? { accept_open_reads: openReads } : {}),
       models: named.filter(Boolean),
       escalate_after: failures,
       tools: { every, chosen: every ? [] : tools },
@@ -293,12 +304,26 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
           ))}
         </select>
       </div>
+      {backend === "codex" ? (
+        <div className="field">
+          <span className="field__hint">
+            Run <code>foreman worker check-codex</code> as the worker user to list models. Codex reports tokens only.
+            The dollar limit cannot stop a Codex run.
+          </span>
+          {codexSandbox ? (
+            <label className="ticks__label">
+              <input type="checkbox" className="checkbox" checked={openReads} onChange={(event) => setOpenReads(event.target.checked)} />
+              I accept open reads. Codex can read outside the checkout, including credentials and other projects on the worker.
+            </label>
+          ) : null}
+        </div>
+      ) : null}
       <ModelPicker
         // A different role starts the pickers over, so a typed model id is read again.
-        key={`${role.id}-${isNew}-first`}
+        key={`${role.id}-${backend}-${isNew}-first`}
         label="Model"
         value={models[0] ?? ""}
-        models={vocabulary.models}
+        models={modelOptions}
         defaultLabel={
           vocabulary.default_model
             ? `The project's default, ${vocabulary.default_model}`
@@ -310,10 +335,10 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
       />
       {models.slice(1).map((entry, index) => (
         <ModelPicker
-          key={`${role.id}-${isNew}-${index}`}
+          key={`${role.id}-${backend}-${isNew}-${index}`}
           label={`Moves up to ${index + 1}`}
           value={entry}
-          models={vocabulary.models}
+          models={modelOptions}
           defaultLabel={null}
           onChange={(value) => setModels((all) => all.map((one, at) => (at === index + 1 ? value : one)))}
           onRemove={() => setModels((all) => all.filter((_, at) => at !== index + 1))}
@@ -361,7 +386,7 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
           <Ticks legend="Tools it may use" names={known} chosen={tools} onChange={setTools} />
         ) : (
           <span className="field__hint">
-            {BACKEND_NAMES[backend] ?? backend} does not list individual tools here; unticking Every tool runs it with no tools at all.
+            {tools.length ? `Keeps the role's tool list: ${tools.join(", ")}. Codex uses the shell for reads.` : "No tools selected."}
           </span>
         )}
         {!every && known.length > 0 && !tools.length ? (

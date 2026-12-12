@@ -1,3 +1,5 @@
+export const BACKEND_NAMES = { claude_code: "Claude Code", codex: "Codex" };
+
 import { humanize } from "../../ui/format";
 
 // The words of the role and workflow editors.
