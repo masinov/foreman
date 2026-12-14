@@ -3568,7 +3568,10 @@ whole of it):
   `Secure`). A browser keeps it only over HTTPS, so a dashboard bound with
   `--host` to a network address needs a TLS proxy in front; `foreman
   dashboard` says so when it starts. Opened as `http://localhost` (on the
-  server or through a port forward) it works as it is.
+  server or through a port forward) it works as it is, and so it does at each
+  address named with `--plain-http-host` (or `FOREMAN_DASHBOARD_PLAIN_HTTP_HOSTS`),
+  for a VPN or a private network: there passwords and session cookies travel
+  unencrypted, and HTTPS keeps working beside it (`docs/guide/signing-in.md`).
 - A request that changes something carries the `X-Foreman-Csrf` header, which
   the dashboard sends and a page on another origin cannot.
 - The **manager chat** runs an agent session with a shell on the server. It is

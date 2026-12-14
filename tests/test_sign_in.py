@@ -8,7 +8,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from foreman.api.app import create_dashboard_app
-from foreman.api.sessions import CSRF_HEADER, LOCAL_SESSION_COOKIE, SESSION_COOKIE
+from foreman.api.sessions import CSRF_HEADER, PLAIN_SESSION_COOKIE, SESSION_COOKIE
 from foreman.cli import main
 from foreman.domain import people as rules
 from foreman.domain.actors import person_actor
@@ -255,11 +255,11 @@ def test_over_plain_http_on_this_machine_the_cookie_has_no_prefix_a_browser_woul
     client = TestClient(create_dashboard_app(database), base_url=f"http://{host}")
 
     cookie = _sign_in(client).headers["set-cookie"]
-    assert cookie.startswith(f"{LOCAL_SESSION_COOKIE}=") and "HttpOnly" in cookie
+    assert cookie.startswith(f"{PLAIN_SESSION_COOKIE}=") and "HttpOnly" in cookie
     assert "Secure" not in cookie
     assert client.get(f"{BASE}/session").json()["login"] == "ada"
     cleared = client.post(f"{BASE}/auth/sign-out", headers=CSRF).headers.get_list("set-cookie")
-    assert any(value.startswith(f"{LOCAL_SESSION_COOKIE}=") for value in cleared)
+    assert any(value.startswith(f"{PLAIN_SESSION_COOKIE}=") for value in cleared)
     assert client.get(f"{BASE}/session").status_code == 401
 
 
@@ -271,8 +271,84 @@ def test_over_plain_http_to_another_host_only_the_secure_cookie_is_set_or_read(d
     client = TestClient(create_dashboard_app(database), base_url="http://foreman.example")
 
     assert _sign_in(client).headers["set-cookie"].startswith(f"{SESSION_COOKIE}=")
-    plain = client.get(f"{BASE}/session", headers={"Cookie": f"{LOCAL_SESSION_COOKIE}={secret}"})
+    plain = client.get(f"{BASE}/session", headers={"Cookie": f"{PLAIN_SESSION_COOKIE}={secret}"})
     assert plain.status_code == 401
+
+
+def _plain_http_client(database: str, base_url: str, hosts: tuple[str, ...]) -> TestClient:
+    with ForemanStore(database) as store:
+        store.initialize()
+        _add(store)
+    return TestClient(create_dashboard_app(database, plain_http_hosts=hosts), base_url=base_url)
+
+
+@pytest.mark.parametrize(
+    ("base_url", "hosts"),
+    [
+        ("http://10.20.30.40:8080", ("10.20.30.40",)),
+        ("http://foreman.lan", ("FOREMAN.lan:8080",)),
+        ("http://foreman.lan:8080", ("10.20.30.40, foreman.lan",)),
+    ],
+)
+def test_at_a_named_plain_http_host_the_cookie_has_no_prefix_and_signs_in(
+    database: str, base_url: str, hosts: tuple[str, ...]
+) -> None:
+    client = _plain_http_client(database, base_url, hosts)
+
+    cookie = _sign_in(client).headers["set-cookie"]
+    assert cookie.startswith(f"{PLAIN_SESSION_COOKIE}=") and "HttpOnly" in cookie
+    assert "Secure" not in cookie and "Domain" not in cookie
+    assert client.get(f"{BASE}/session").json()["login"] == "ada"
+    assert client.get(f"{BASE}/projects").status_code == 200
+    cleared = client.post(f"{BASE}/auth/sign-out", headers=CSRF).headers.get_list("set-cookie")
+    assert any(value.startswith(f"{PLAIN_SESSION_COOKIE}=") for value in cleared)
+    assert client.get(f"{BASE}/session").status_code == 401
+
+
+def test_over_https_at_a_named_plain_http_host_the_cookie_is_still_the_secure_one(database: str) -> None:
+    client = _plain_http_client(database, "https://10.20.30.40:8443", ("10.20.30.40",))
+
+    cookie = _sign_in(client).headers["set-cookie"]
+    assert cookie.startswith(f"{SESSION_COOKIE}=") and "Secure" in cookie
+    assert client.get(f"{BASE}/session").json()["login"] == "ada"
+    # Over HTTPS the plain cookie is never read, even at a named host.
+    secret = client.cookies[SESSION_COOKIE]
+    client.cookies.clear()
+    plain = client.get(f"{BASE}/session", headers={"Cookie": f"{PLAIN_SESSION_COOKIE}={secret}"})
+    assert plain.status_code == 401
+
+
+def test_a_host_that_is_not_named_still_needs_https(database: str) -> None:
+    client = _plain_http_client(database, "http://10.20.30.41:8080", ("10.20.30.40",))
+    with ForemanStore(database) as store:
+        secret = people.sign_in(store, "ada", PASSWORD).secret
+
+    assert _sign_in(client).headers["set-cookie"].startswith(f"{SESSION_COOKIE}=")
+    plain = client.get(f"{BASE}/session", headers={"Cookie": f"{PLAIN_SESSION_COOKIE}={secret}"})
+    assert plain.status_code == 401
+
+
+@pytest.mark.parametrize("value", ["http://10.20.30.40", "*.lan", "10.20.30.0/24", "0.0.0.0", "ada@foreman.lan"])
+def test_a_plain_http_host_that_is_not_a_host_name_is_refused(database: str, value: str) -> None:
+    with pytest.raises(ValueError, match="plain-http host"):
+        create_dashboard_app(database, plain_http_hosts=(value,))
+
+
+def test_the_reload_factory_reads_the_plain_http_hosts_from_the_environment(
+    database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from foreman.api.app import create_dashboard_app_from_env
+    from foreman.api.sessions import PLAIN_HTTP_HOSTS_VARIABLE
+
+    with ForemanStore(database) as store:
+        store.initialize()
+        _add(store)
+    monkeypatch.setenv("FOREMAN_DASHBOARD_DB_PATH", database)
+    monkeypatch.setenv(PLAIN_HTTP_HOSTS_VARIABLE, "foreman.lan,10.20.30.40")
+    client = TestClient(create_dashboard_app_from_env(), base_url="http://foreman.lan")
+
+    assert _sign_in(client).headers["set-cookie"].startswith(f"{PLAIN_SESSION_COOKIE}=")
+    assert client.get(f"{BASE}/session").json()["login"] == "ada"
 
 
 def test_a_wrong_password_answers_401_and_sets_no_cookie(signed_out: TestClient) -> None:

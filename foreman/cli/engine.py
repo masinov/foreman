@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
 from ..api.runtime import DEFAULT_FRONTEND_DEV_URL, run_dashboard_server
+from ..api.sessions import PLAIN_HTTP_HOSTS_VARIABLE
 from ..definitions.roles import BACKENDS
 from ..domain.errors import EngineCommandInterrupt
 from ..engine.errors import OrchestratorError
@@ -259,14 +261,23 @@ def handle_dashboard(args: argparse.Namespace) -> int:
             reload=args.reload,
             allowed_origins=tuple(args.allowed_origins),
             allow_remote_manager=args.allow_remote_manager,
+            plain_http_hosts=_plain_http_hosts_setting(args.plain_http_hosts),
         )
     except SchemaVersionError as exc:
         print(f"Dashboard not started: {exc}", file=sys.stderr)
         return EXIT_SCHEMA_REFUSED
-    except (OSError, RuntimeError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         print(f"Failed to start dashboard: {exc}", file=sys.stderr)
         return 1
     return 0
+
+
+def _plain_http_hosts_setting(flags: list[str]) -> tuple[str, ...]:
+    """``--plain-http-host`` when given, else the environment variable's list."""
+
+    if flags:
+        return tuple(flags)
+    return (os.environ.get(PLAIN_HTTP_HOSTS_VARIABLE, ""),)
 
 
 def _format_command_row(command: dict) -> str:
@@ -634,6 +645,19 @@ def register_dashboard(subparsers: argparse._SubParsersAction) -> None:
         help=(
             "Keep the manager chat enabled on a non-loopback bind. Its agent "
             "session reads the repository and runs foreman commands on this host; off by default off-loopback."
+        ),
+    )
+    dashboard_parser.add_argument(
+        "--plain-http-host",
+        dest="plain_http_hosts",
+        action="append",
+        default=[],
+        metavar="HOST",
+        help=(
+            "Let people sign in over plain http at HOST, the host name or IP address they open "
+            "the dashboard at (repeatable, or comma-separated). Passwords and session cookies then "
+            "cross the network unencrypted: only for a VPN or a trusted network. HTTPS works as "
+            f"before. Default: ${PLAIN_HTTP_HOSTS_VARIABLE}, else none."
         ),
     )
     set_handler(dashboard_parser, handle_dashboard, "dashboard")

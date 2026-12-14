@@ -123,6 +123,14 @@ network address (`--host 0.0.0.0`, or the machine's private address), not to
 refuses requests that carry `foreman.example.org`. Off loopback, the manager
 chat is off unless `foreman dashboard --allow-remote-manager`.
 
+**Or, on a VPN or a private network, name the address instead.** Where people
+reach the server at a private IP address or a local name and no public
+certificate can be had, `FOREMAN_DASHBOARD_PLAIN_HTTP_HOSTS=<that address>` in
+`~/.config/foreman/server.env` (or `foreman dashboard --plain-http-host`)
+lets them sign in over plain http there, with nothing installed on their
+computers. Passwords and session cookies then travel unencrypted on that
+network; `docs/guide/signing-in.md` "The browser" has the rest.
+
 Now open the link from step 3.
 
 Whole topics: `docs/guide/running-the-server-as-services.md` (the units, the
