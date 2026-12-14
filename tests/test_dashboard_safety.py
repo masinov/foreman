@@ -12,8 +12,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import io
+import os
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import httpx
@@ -163,6 +165,34 @@ class SecurityPolicyTests(unittest.TestCase):
         local = dashboard_security_policy("localhost")
         self.assertTrue(local.manager_enabled)
         self.assertEqual(local.notices, ())
+
+    def test_named_plain_http_hosts_are_warned_about_at_start(self) -> None:
+        policy = dashboard_security_policy(
+            "0.0.0.0", plain_http_hosts=frozenset({"10.20.30.40", "foreman.lan"})
+        )
+        self.assertEqual(policy.plain_http_hosts, frozenset({"10.20.30.40", "foreman.lan"}))
+        plain = [n for n in policy.notices if "plain http at 10.20.30.40, foreman.lan" in n]
+        self.assertEqual(len(plain), 1)
+        self.assertIn("unencrypted", plain[0])
+        self.assertFalse(any("TLS proxy" in n for n in policy.notices))
+        without = dashboard_security_policy("0.0.0.0")
+        self.assertTrue(any("--plain-http-host" in n for n in without.notices))
+
+    def test_the_plain_http_hosts_come_from_the_flag_else_the_environment(self) -> None:
+        from foreman.api.sessions import PLAIN_HTTP_HOSTS_VARIABLE
+        from foreman.cli.engine import _plain_http_hosts_setting
+
+        parser = build_parser()
+        args = parser.parse_args(
+            ["dashboard", "--plain-http-host", "10.20.30.40", "--plain-http-host", "foreman.lan"]
+        )
+        self.assertEqual(args.plain_http_hosts, ["10.20.30.40", "foreman.lan"])
+        self.assertEqual(parser.parse_args(["dashboard"]).plain_http_hosts, [])
+        with mock.patch.dict(os.environ, {PLAIN_HTTP_HOSTS_VARIABLE: "foreman.lan"}):
+            self.assertEqual(_plain_http_hosts_setting([]), ("foreman.lan",))
+            self.assertEqual(_plain_http_hosts_setting(["10.20.30.40"]), ("10.20.30.40",))
+        with mock.patch.dict(os.environ, clear=True):
+            self.assertEqual(_plain_http_hosts_setting([]), ("",))
 
     def test_cli_exposes_the_security_flags(self) -> None:
         parser = build_parser()

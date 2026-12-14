@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from .app import create_dashboard_app
 from .assets import normalize_frontend_dev_url, prepare_dashboard_assets
 from .guard import trusted_hosts_for_bind
+from .sessions import PLAIN_HTTP_HOSTS_VARIABLE, parse_plain_http_hosts
 from ..store import ForemanStore, redacted_address
 
 
@@ -38,23 +39,40 @@ class DashboardSecurity:
     host: str
     manager_enabled: bool
     notices: tuple[str, ...] = field(default_factory=tuple)
+    #: Host names, besides this machine's, signed in to over plain http.
+    plain_http_hosts: frozenset[str] = frozenset()
 
 
-def dashboard_security_policy(host: str, *, allow_remote_manager: bool = False) -> DashboardSecurity:
+def dashboard_security_policy(
+    host: str,
+    *,
+    allow_remote_manager: bool = False,
+    plain_http_hosts: frozenset[str] = frozenset(),
+) -> DashboardSecurity:
     """Decide what a bind host is allowed to expose.
 
-    People sign in on any bind (ADR-0050). The manager chat, whose agent
+    People sign in on any bind (ADR-0050): over HTTPS, and over plain http at
+    localhost and at the ``plain_http_hosts`` the operator named
+    (docs/adr/new-plain-http-sign-in.md). The manager chat, whose agent
     session reads the repository and runs foreman commands on the server,
     stays loopback-only unless explicitly allowed.
     """
 
     loopback = is_loopback_host(host)
     notices: list[str] = []
-    if not loopback:
+    if plain_http_hosts:
+        names = ", ".join(sorted(plain_http_hosts))
+        notices.append(
+            f"People sign in over plain http at {names}: their passwords and session cookies "
+            "cross the network unencrypted, so name only addresses on a network that is itself "
+            "encrypted (a VPN) or trusted. Every other address needs HTTPS."
+        )
+    elif not loopback:
         notices.append(
             f"The dashboard is reachable on {host}. A browser keeps the session cookie only "
-            "over HTTPS: put a TLS proxy in front of this address. Plain http works at "
-            "http://localhost on this machine only."
+            "over HTTPS: put a TLS proxy in front of this address, or, on a VPN or a trusted "
+            "network, name the address people open with --plain-http-host. Plain http works "
+            "at http://localhost on this machine."
         )
     manager_enabled = loopback or allow_remote_manager
     if not manager_enabled:
@@ -68,7 +86,12 @@ def dashboard_security_policy(host: str, *, allow_remote_manager: bool = False) 
             "person can start an agent session that reads the project repositories and runs "
             "foreman commands on this host."
         )
-    return DashboardSecurity(host=host, manager_enabled=manager_enabled, notices=tuple(notices))
+    return DashboardSecurity(
+        host=host,
+        manager_enabled=manager_enabled,
+        notices=tuple(notices),
+        plain_http_hosts=plain_http_hosts,
+    )
 
 
 def run_dashboard_server(
@@ -81,10 +104,19 @@ def run_dashboard_server(
     reload: bool = False,
     allowed_origins: tuple[str, ...] = (),
     allow_remote_manager: bool = False,
+    plain_http_hosts: tuple[str, ...] = (),
 ) -> None:
-    """Run the dashboard web server through the FastAPI backend."""
+    """Run the dashboard web server through the FastAPI backend.
 
-    security = dashboard_security_policy(host, allow_remote_manager=allow_remote_manager)
+    ``plain_http_hosts`` are host names or IP addresses, each of them or a
+    comma-separated list; a value that is not one raises ``ValueError``.
+    """
+
+    security = dashboard_security_policy(
+        host,
+        allow_remote_manager=allow_remote_manager,
+        plain_http_hosts=parse_plain_http_hosts(plain_http_hosts),
+    )
 
     try:
         import uvicorn
@@ -129,6 +161,7 @@ def run_dashboard_server(
         os.environ["FOREMAN_DASHBOARD_FRONTEND_MODE"] = frontend_mode
         os.environ["FOREMAN_DASHBOARD_ALLOWED_ORIGINS"] = ",".join(allowed_origins)
         os.environ["FOREMAN_DASHBOARD_MANAGER"] = "1" if security.manager_enabled else "0"
+        os.environ[PLAIN_HTTP_HOSTS_VARIABLE] = ",".join(sorted(security.plain_http_hosts))
         if trusted_hosts is None:
             os.environ.pop("FOREMAN_DASHBOARD_TRUSTED_HOSTS", None)
         else:
@@ -147,6 +180,7 @@ def run_dashboard_server(
             allowed_origins=allowed_origins,
             manager_enabled=security.manager_enabled,
             trusted_hosts=trusted_hosts,
+            plain_http_hosts=security.plain_http_hosts,
         )
         app_kwargs = {}
 

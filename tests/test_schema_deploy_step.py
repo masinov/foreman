@@ -81,7 +81,7 @@ class SchemaCheckTests(unittest.TestCase):
             args = argparse.Namespace(
                 db=path, host="127.0.0.1", port=0,
                 frontend_mode="dist", frontend_dev_url=None, reload=False,
-                allowed_origins=[], allow_remote_manager=False,
+                allowed_origins=[], allow_remote_manager=False, plain_http_hosts=[],
             )
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
