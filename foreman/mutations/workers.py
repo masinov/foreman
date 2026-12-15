@@ -11,7 +11,7 @@ server's, not a project's, so these are functions of the store like
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
@@ -41,6 +41,7 @@ from ..domain.workers import (
 )
 from ..store import INTEGRITY_ERRORS, ForemanStore
 from ..domain.settings import SettingsError, settings_of
+from ..engine.step_notes import apply_worker_claim_notes
 from .base import MutationError
 from .resources import check_worker_resources, set_worker_resources
 
@@ -295,7 +296,14 @@ def acquire_step(
     )
     if taken is None:
         raise WorkerRefused("This step was taken by another worker, or is no longer waiting.")
-    return AcquiredStep(step=taken, step_token=token, gateway_token=gateway_token)
+    # Machine notes are added here, on the server, for the worker that claimed
+    # the step (ADR-0053 decision 7), and server-only handover metadata is stripped.
+    claimed_config = apply_worker_claim_notes(store, worker, taken, now=moment)
+    return AcquiredStep(
+        step=replace(taken, config=claimed_config),
+        step_token=token,
+        gateway_token=gateway_token,
+    )
 
 
 def step_of_token(

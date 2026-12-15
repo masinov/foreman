@@ -1444,4 +1444,13 @@ CREATE TABLE note_projects (
 CREATE INDEX idx_note_projects_for ON note_projects (for_project_id);
 """,
     ),
+    (
+        79,
+        "index step.given facts by run and seq so reading which steps a note was given to "
+        "scans only step hand-overs (ADR-0053 decision 7, FOR-283)",
+        """
+-- Additive index only: an engine of the version before keeps working unchanged.
+CREATE INDEX idx_facts_step_given ON facts (run_id, seq DESC) WHERE name = 'step.given';
+""",
+    ),
 ]

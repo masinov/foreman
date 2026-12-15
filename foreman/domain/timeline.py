@@ -755,7 +755,7 @@ def _show_visit(
     given = None
     hand_over = next((run for run in runs if run["given"]), None)
     if hand_over is not None:
-        fact = hand_over["given"][0]
+        fact = hand_over["given"][-1]
         value = fact["value"] if isinstance(fact["value"], Mapping) else {}
         parts, read_from = _hand_over_whole(value)
         before = handed_over.get(visit.step)

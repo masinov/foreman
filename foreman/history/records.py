@@ -230,6 +230,13 @@ class RunRecords:
         run.verdict_refused = verdict_refused
         run.duration_ms = duration_ms
         run.completed_at = utc_now_text()
+        # A worker claim may have updated the run's kept prompt text on the
+        # server when adding machine notes; preserve what is stored rather
+        # than clobbering it with the pre-claim in-memory copy.
+        stored = self.store.get_run(run.id)
+        if stored is not None:
+            run.prompt_text = stored.prompt_text
+            run.fallback_text = stored.fallback_text
         if facts is None:
             self.store.save_run(run)
         else:

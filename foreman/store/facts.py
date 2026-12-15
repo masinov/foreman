@@ -148,3 +148,18 @@ class FactStore(StoreBase):
             (owner_kind, owner_id),
         ).fetchall()
         return [_row_to_fact(row) for row in rows]
+
+    def latest_step_given_digests(self, run_id: str) -> tuple[str | None, str | None]:
+        """The prompt and fallback digests of ``run_id``'s latest ``step.given`` fact, or ``(None, None)``."""
+
+        row = self._connection.execute(
+            "SELECT value_json FROM facts WHERE name = 'step.given' AND run_id = %s "
+            "ORDER BY seq DESC LIMIT 1",
+            (run_id,),
+        ).fetchone()
+        if row is None:
+            return None, None
+        value = _json(row["value_json"]) or {}
+        fallback = value.get("fallback")
+        fallback_digest = fallback.get("digest") if isinstance(fallback, dict) else None
+        return value.get("digest"), fallback_digest

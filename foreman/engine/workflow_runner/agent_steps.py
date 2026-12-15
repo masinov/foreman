@@ -30,7 +30,7 @@ from ..errors import OrchestratorError, QuotaPauseError
 from ..limits import step_time_limit
 from ..model_selection import ModelSelection, resolve_step_model_selection
 from ..results import AgentExecutionResult
-from ..step_given import Handover, step_given_writer
+from ..step_given import GivenMeta, Handover, step_given_writer
 from ..step_facts import facts_of_changes, facts_of_report, facts_of_review
 from ..limits import resolve_project_settings
 from ...repo.facts import step_changes_payload
@@ -546,6 +546,14 @@ class AgentSteps(WorkflowRunnerBase):
             write=write_given,
             write_sent=write_sent,
             refused=refused,
+            meta=GivenMeta(
+                run_id=run.id,
+                step=attempt.step,
+                visit=attempt.visit,
+                files=tuple(files or ()),
+                resumes_session=bool(session_id),
+                commit=head_before,
+            ),
         )
         result = self.agent_steps.execute_guarded(
             run=run,

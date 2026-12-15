@@ -212,3 +212,81 @@ class NoteStore(StoreBase):
             (state_list, *params, project_id, project_id),
         ).fetchall()
         return self._with_kept_for(rows)
+
+    def note_given_summary(self, note_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        """For each note id, how many steps were given it and the last one, read from ``step.given`` facts.
+
+        When a worker claims a step and machine notes are added on the server,
+        a second ``step.given`` fact is written for the same run; taking the
+        latest ``step.given`` per run counts what was actually handed to each
+        step, once, and leaves out notes bumped by machine notes before claim.
+        """
+
+        ids = [note_id for note_id in note_ids if note_id]
+        if not ids:
+            return {}
+        rows = self._connection.execute(
+            """
+            WITH latest_given AS (
+                SELECT DISTINCT ON (COALESCE(run_id, id))
+                    id, seq, project_id, owner_kind, owner_id, step, visit, run_id, value_json, at
+                FROM facts
+                WHERE name = 'step.given'
+                ORDER BY COALESCE(run_id, id), seq DESC
+            ),
+            matched AS (
+                SELECT
+                    rec->>'id' AS note_id,
+                    lg.seq,
+                    lg.project_id,
+                    lg.owner_kind,
+                    lg.owner_id,
+                    lg.step,
+                    lg.visit,
+                    lg.run_id,
+                    lg.at,
+                    t.task_key,
+                    t.title AS task_title
+                FROM latest_given lg
+                LEFT JOIN tasks t ON lg.owner_kind = 'task' AND t.id = lg.owner_id
+                CROSS JOIN LATERAL jsonb_array_elements(COALESCE(lg.value_json->'parts', '[]'::jsonb)) AS part
+                CROSS JOIN LATERAL jsonb_array_elements(COALESCE(part->'records', '[]'::jsonb)) AS rec
+                WHERE rec->>'kind' = 'note' AND rec->>'id' = ANY(%s)
+            )
+            SELECT
+                note_id,
+                COUNT(DISTINCT COALESCE(run_id, owner_id || ':' || COALESCE(step, '') || ':' || seq::text)) AS given_count,
+                (ARRAY_AGG(project_id ORDER BY seq DESC))[1] AS last_project_id,
+                (ARRAY_AGG(owner_kind ORDER BY seq DESC))[1] AS last_owner_kind,
+                (ARRAY_AGG(owner_id ORDER BY seq DESC))[1] AS last_owner_id,
+                (ARRAY_AGG(step ORDER BY seq DESC))[1] AS last_step,
+                (ARRAY_AGG(visit ORDER BY seq DESC))[1] AS last_visit,
+                (ARRAY_AGG(run_id ORDER BY seq DESC))[1] AS last_run_id,
+                (ARRAY_AGG(at ORDER BY seq DESC))[1] AS last_at,
+                (ARRAY_AGG(task_key ORDER BY seq DESC))[1] AS last_task_key,
+                (ARRAY_AGG(task_title ORDER BY seq DESC))[1] AS last_task_title
+            FROM matched
+            GROUP BY note_id
+            """,
+            (ids,),
+        ).fetchall()
+        found: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            last_at = row["last_at"]
+            at_text = last_at if (last_at is None or isinstance(last_at, str)) else last_at.isoformat()
+            found[row["note_id"]] = {
+                "count": int(row["given_count"]),
+                "last": {
+                    "project_id": row["last_project_id"],
+                    "owner_kind": row["last_owner_kind"],
+                    "task_id": row["last_owner_id"] if row["last_owner_kind"] == "task" else None,
+                    "owner_id": row["last_owner_id"],
+                    "task_key": row["last_task_key"],
+                    "task_title": row["last_task_title"],
+                    "step": row["last_step"],
+                    "visit": int(row["last_visit"]) if row["last_visit"] is not None else None,
+                    "run_id": row["last_run_id"],
+                    "at": at_text,
+                },
+            }
+        return found
