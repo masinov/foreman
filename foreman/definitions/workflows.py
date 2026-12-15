@@ -478,11 +478,11 @@ class WorkflowDefinition:
         if self.is_sprint_workflow:
             for step in self.steps:
                 if step.role in SPRINT_STEP_ROLES:
-                    if step.needs:
+                    if step.needs and step.role not in CHECK_ROLES:
                         errors.append(
-                            f"Step {step.id!r} of a sprint's workflow needs resources "
-                            f"({', '.join(step.needs)}): a resource is held for a task's step, "
-                            "and a sprint's step holds none yet."
+                            f"Step {step.id!r} ({step.role}) of a sprint's workflow needs resources "
+                            f"({', '.join(step.needs)}): only a check step "
+                            f"({', '.join(sorted(CHECK_ROLES))}) holds resources in a sprint's workflow."
                         )
                     if step.policy is not None and step.policy not in SPRINT_GATE_POLICIES:
                         errors.append(

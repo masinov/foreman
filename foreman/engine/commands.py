@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ..domain.settings import without_database_env
-from ..repo.git import GitError, head_sha, run_git
+from ..repo.git import GitError, head_sha, merge_bases, run_git
 from ..repo.transport import repository_of
 from ..runner import command as command_step
 from ..runner.base import AgentRunConfig
@@ -56,6 +56,10 @@ class CommandRequest:
     #: Where the JUnit reports the command writes end up on the server
     #: (ADR-0035); None for a command whose reports nobody reads.
     report_dir: Path | None = None
+    #: The task's single merge base with the project's default branch, handed
+    #: to the command as ``FOREMAN_TASK_BASE``; None for a sprint step or when
+    #: there is no single base.
+    task_base: str | None = None
     #: What is being run, for the words a wait is said in ("the tests").
     what: str = "the command"
 
@@ -147,6 +151,9 @@ class ServerCommands:
 
     def start(self, request: CommandRequest) -> _ServerRun:
         env = dict(without_database_env(os.environ))
+        env.pop(command_step.TASK_BASE_ENV, None)
+        if request.task_base is not None:
+            env[command_step.TASK_BASE_ENV] = request.task_base
         if request.report_dir is not None:
             env[command_step.REPORT_DIR_ENV] = str(request.report_dir)
         proc = subprocess.Popen(
@@ -253,27 +260,39 @@ class WorkerCommands:
         store: ForemanStore,
         *,
         project_id: str,
-        task_id: str,
+        task_id: str | None = None,
+        instance_id: str | None = None,
         labels: tuple[str, ...] = (),
         tick_seconds: float | None = None,
     ) -> None:
+        if task_id is None and instance_id is None:
+            raise ValueError("WorkerCommands requires a task_id or an instance_id.")
         self.store = store
         self.project_id = project_id
         self.task_id = task_id
+        self.instance_id = instance_id
         self.labels = tuple(labels)
         self._tick_seconds = tick_seconds
 
     def start(self, request: CommandRequest) -> _WorkerRun:
         repository = repository_of(request.working_dir, accepts_commits=False)
         if repository is None:
-            raise CommandNotStarted("the task has no checkout")
+            raise CommandNotStarted(
+                "the task has no checkout" if self.task_id is not None else "the step has no checkout"
+            )
         runner = WorkerStepRunner(
             self.store,
             project_id=self.project_id,
             task_id=self.task_id,
+            instance_id=self.instance_id,
             labels=self.labels,
             repository=repository,
             tick_seconds=TICK_SECONDS if self._tick_seconds is None else self._tick_seconds,
+        )
+        env = (
+            {command_step.TASK_BASE_ENV: request.task_base}
+            if request.task_base is not None
+            else {}
         )
         events = runner.run(
             AgentRunConfig(
@@ -283,6 +302,7 @@ class WorkerCommands:
                 working_dir=request.working_dir,
                 session_id=None,
                 permission_mode="",
+                env=env,
                 timeout_seconds=request.timeout_seconds,
             )
         )
@@ -309,9 +329,11 @@ class WorkerCommands:
                 elif kind == "agent.worker_acquired":
                     worker = payload.get("worker")
                 elif kind == "agent.worker_waiting":
+                    pinned = payload.get("worker")
+                    who = f"worker {pinned}" if pinned else "a worker"
                     yield CommandOutput(
                         "foreman",
-                        f"Waiting for a worker to run {request.what}"
+                        f"Waiting for {who} to run {request.what}"
                         + (f" (labels: {', '.join(self.labels)})" if self.labels else "")
                         + ".",
                     )
@@ -367,6 +389,24 @@ def head_of(working_dir: Path) -> str | None:
         return head_sha(working_dir) or None
     except OSError:
         return None
+
+
+def task_base_of(working_dir: Path, default_branch: str | None) -> str | None:
+    """The single merge base of ``working_dir``'s HEAD and ``default_branch``, or None.
+
+    None when ``default_branch`` is empty or cannot be read, when the two
+    share no history, when they have several merge bases (a criss-cross), or
+    when ``working_dir`` is not a checkout.
+    """
+
+    branch = (default_branch or "").strip()
+    if not branch:
+        return None
+    try:
+        bases = merge_bases(working_dir, f"refs/heads/{branch}", "HEAD")
+    except (GitError, OSError):
+        return None
+    return bases[0] if len(bases) == 1 else None
 
 
 def is_the_commit(working_dir: Path, *, untracked: bool = True) -> bool:

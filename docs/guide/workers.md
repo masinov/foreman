@@ -166,14 +166,39 @@ installed program, a licence) runs them there:
 - **Output comes back as it is written,** and the JUnit reports the command
   wrote to `FOREMAN_TEST_REPORT_DIR` are sent to the server and counted there
   as a local run's are (4 MB of reports at most).
+- **The task's base commit travels in `FOREMAN_TASK_BASE`.** A worker's copy
+  is a detached checkout of the task's commit and holds no local or remote
+  branches, so a command there cannot ask git for a merge base against the
+  default branch. For every task command—both `tests_run_on=worker` and a
+  `_builtin:command` step with `steps_run_on=worker`—the server works out the
+  single merge base of the task's `HEAD` and the project's default branch and
+  sends it in the step's environment (`AgentRunConfig.env`, which already
+  travels to the worker and is merged with `FOREMAN_TEST_REPORT_DIR` by
+  `CommandRunner`). Because the base is an ancestor of `HEAD`, the commit is
+  already in the worker's copy and `git diff --name-only "$FOREMAN_TASK_BASE"
+  HEAD` works there just as on the server. When there is no single base
+  (unreadable default branch, unrelated histories, or several merge bases),
+  `FOREMAN_TASK_BASE` is not set and the command still runs.
 - **The command has the worker's own environment,** so a variable set on
   that machine reaches the tests.
 - **A worker that is lost is tried again; one that stays lost, or a command
   that cannot be started, blocks the task.** That is not the tests failing,
   and the developer is not sent back. Unblock runs the tests again, not
   develop ("When the link to a worker drops").
-- The time limit (`test_timeout_seconds`) is kept by the worker, and a
-  person's Stop ends the command and what it started.
+- **A sprint's check runs on a worker too** (FOR-309,
+  `docs/adr/ADR-0057-sprint-step-on-a-worker.md`): a sprint workflow's
+  `_builtin:run_tests` step follows `tests_run_on` and its `_builtin:command`
+  step follows `steps_run_on`, running its own `command` line (not
+  `test_command`) in a throwaway copy of the default branch's head under the
+  project's `worker_labels` (without `FOREMAN_TASK_BASE`). Its run, events and
+  result fact belong to the sprint's workflow instance with no task. With no
+  matching worker running, the sprint waits and says what it waits for until
+  one arrives; a worker lost mid-check retries and leaves the sprint at its
+  step rather than failing the check. Declared `needs` resources are held and
+  renewed under the sprint's instance (pinning to the resource's worker when
+  applicable), and `foreman resource hold` works inside a sprint step as well.
+- The time limit (`test_timeout_seconds`, or a command step's `timeout_seconds`)
+  is kept by the worker, and a person's Stop ends the command and what it started.
 
 A copy is removed when its step ends and before the next one is made. Git
 writes its objects read-only and Windows will not delete a read-only file, so
@@ -366,11 +391,14 @@ Its limits:
   that would leave a gap.
 - **A step belongs to a task, or to a sprint's workflow instance.** Poll and
   acquire answer its `task_id` and its `instance_id`; a step of a sprint's
-  instance has no task (`task_id` null). Its events, renewals and end are
-  taken as a task's; the worker keeps its checkout under the instance, the
-  gateway counts its tokens by its sprint, and a command's resource hold is
-  refused, since a hold is a task's (FOR-278). No engine sends such a step
-  yet.
+  instance has no task (`task_id` null). Its events, renewals, resource holds
+  and end are taken as a task's; the worker keeps its copy under the instance,
+  and the gateway counts its tokens by its sprint (FOR-278, FOR-309,
+  `docs/adr/ADR-0057-sprint-step-on-a-worker.md`). A sprint's command and test
+  checks travel this path when `tests_run_on=worker` or `steps_run_on=worker`;
+  workers of the version before run them cleanly in a throwaway copy (or, if
+  too old to have a `command` runner, refuse with a clear reason), leaving
+  nothing running or leased.
 - **A task stays on its worker.** Its later steps go only to the worker its
   earlier steps ran on, where its session is. If that worker is revoked, the
   next step goes to any worker that can take it.

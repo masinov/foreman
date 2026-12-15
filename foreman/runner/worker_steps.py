@@ -42,14 +42,15 @@ class WorkerLostError(InfrastructureError):
 
 
 class WorkerStepRunner:
-    """Sends one task's agent steps to a worker and yields what comes back."""
+    """Sends one task's or sprint's steps to a worker and yields what comes back."""
 
     def __init__(
         self,
         store: ForemanStore,
         *,
         project_id: str,
-        task_id: str,
+        task_id: str | None = None,
+        instance_id: str | None = None,
         labels: Sequence[str] = (),
         repository: Mapping[str, Any] | None = None,
         sleep: Callable[[float], None] = time.sleep,
@@ -59,9 +60,12 @@ class WorkerStepRunner:
         tick_seconds: float = TICK_SECONDS,
         raise_when_lost: bool = False,
     ) -> None:
+        if task_id is None and instance_id is None:
+            raise ValueError("WorkerStepRunner requires a task_id or an instance_id.")
         self.store = store
         self.project_id = project_id
         self.task_id = task_id
+        self.instance_id = instance_id
         self.labels = list(labels)
         #: The commit the step works on, for a worker with a disk of its own
         #: (``repo.transport.repository_of``; ADR-0047 section 6).
@@ -77,21 +81,29 @@ class WorkerStepRunner:
         self.raise_when_lost = raise_when_lost
 
     def run(self, config: AgentRunConfig) -> Iterator[AgentEvent]:
+        if self.task_id is not None:
+            # A step that holds a worker's resource runs on that worker
+            # (ADR-0051 decision 9). Otherwise a task stays on its
+            # worker: its session and its worktree are there.
+            pinned_worker_id = (
+                self.store.worker_held_by_task(self.task_id)
+                or self.store.last_worker_of_task(self.task_id)
+            )
+        else:
+            assert self.instance_id is not None
+            # A sprint's step has no task session or branch worktree: it pins
+            # only to the worker whose resource it holds, if any.
+            pinned_worker_id = self.store.worker_held_by_instance(self.instance_id)
         step = self.store.queue_worker_step(
             WorkerStep(
                 id=f"wstep-{uuid4().hex[:16]}",
                 project_id=self.project_id,
                 task_id=self.task_id,
+                instance_id=self.instance_id,
                 backend=config.backend,
                 config=_for_a_worker(config, self.repository),
                 labels=self.labels,
-                # A step that holds a worker's resource runs on that worker
-                # (ADR-0051 decision 9). Otherwise a task stays on its
-                # worker: its session and its worktree are there.
-                pinned_worker_id=(
-                    self.store.worker_held_by_task(self.task_id)
-                    or self.store.last_worker_of_task(self.task_id)
-                ),
+                pinned_worker_id=pinned_worker_id,
                 created_at=instant_text(self._now()),
             )
         )
@@ -148,6 +160,8 @@ class WorkerStepRunner:
                 lost = (
                     f"The worker {name} stopped answering while it ran this step. "
                     "The step is lost; what it had committed is on the task's branch."
+                    if self.task_id is not None
+                    else f"The worker {name} stopped answering while it ran this step. The step is lost."
                 )
                 if self.raise_when_lost:
                     raise WorkerLostError(lost)

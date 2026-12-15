@@ -544,13 +544,21 @@ Foreman now has:
   acquire answer `task_id` null and its `instance_id`, its events and its
   end are taken as a task's, the worker keeps its checkout under the
   instance, the gateway counts it by its sprint (`foreman gateway usage`),
-  and a command's resource hold is refused (holds are a task's). The
+  and the gateway counts it by its sprint (`foreman gateway usage`). The
   transitions and facts ledgers already took `owner_kind` `sprint`. Readers
   of one task's runs (its timeline, history, sessions, outcome numbers, the
   sprint's activity list, the wait list) stay the tasks'. A sprint's
   workflow (FOR-279) writes its moves and facts; no step of it runs an
-  agent yet. A sprint's check (FOR-280) is the first sprint's run written:
-  a built-in run with no task, on the server.
+  agent yet. A sprint's check (FOR-280, FOR-309) runs on the server or on a
+  worker according to `tests_run_on` (`_builtin:run_tests`) and `steps_run_on`
+  (`_builtin:command`), under the project's `worker_labels`, with
+  `task_id` null and `instance_id` set on its run, events, worker step, and
+  resource holds/waits (migration 77 adds `instance_id` to `leases` and
+  `resource_waits`, allowing `resource_waits.task_id` to be null and sharing
+  `rows_belong_to_their_instance`; `docs/adr/ADR-0057-sprint-step-on-a-worker.md`).
+  `SprintCheckRunner` holds declared `needs` resources via `StepResources.take_for_sprint`
+  and `ResourceLeaseHeartbeat`, and `/worker/steps/{id}/holds/{action}` accepts
+  command holds for sprint steps as well as tasks.
 - a workflow without a merge step (ADR-0053 decision 4, FOR-271):
   `WorkflowDefinition.has_merge_step` (a `_builtin:merge` step, told by its
   role) decides whether `_soundness_errors` applies ADR-0027's rules 4 and 5;
@@ -579,7 +587,7 @@ The current runtime supports:
 - Claude Code via `stream-json`,
 - Codex via `codex app-server` JSON-RPC,
 - agy (the Antigravity CLI) via print mode and `stream-json`, its permission
-  rules set from the role for each run (`docs/adr/new-agy-backend.md`),
+  rules set from the role for each run (`docs/adr/ADR-0055-agy-backend.md`),
 - explicit non-retryable backend preflight before `agent.started`,
 - normalized event capture into Foreman `events`,
 - role-level approval policy and disallowed-tool handling,
@@ -801,7 +809,7 @@ The current runtime supports:
 - agy: `runner/agy.py` cannot keep a step to the sandbox (agy's web search and
   a working copy's hooks run regardless), so the role loader refuses
   `run_scope = "sandbox"`, no tools, and a role without `WebSearch` on agy
-  (`docs/adr/new-agy-backend.md`).
+  (`docs/adr/ADR-0055-agy-backend.md`).
 - Not covered: the developer step (unsandboxed, a separate task).
 - **A command, run and recorded, through one seam** (ADR-0053 decision 4).
   `engine/builtins/command.py` (`CommandStep`) is the one implementation of
@@ -815,12 +823,17 @@ The current runtime supports:
   `ServerCommands` (a process group of its own on the engine's machine) and
   `WorkerCommands` (a worker, in a copy of the commit) are behind it, and
   `run_to_end` is the only caller: it polls for a Stop on each tick and
-  cancels when one comes. A job on an outside manager (ADR-0051 decision 9)
-  fits behind the same three calls; that is not built. The step's closing
-  event (`engine.test_run`, `engine.command_run`) is the record its fact is
-  written from (`engine/step_facts.py`, `tests.result` and
-  `command.result`). A step that is entered runs its command: no result
-  is read from an earlier run in place of one (ADR-0054 decision 5).
+  cancels when one comes. For a task's step, the server computes the single
+  merge base of the task's `HEAD` and the project's default branch
+  (`task_base_of`), passes it in `FOREMAN_TASK_BASE` (via `AgentRunConfig.env`
+  on a worker, needing no worker protocol change), and omits it when there is
+  no single base or for a sprint workflow's step. A job on an outside manager
+  (ADR-0051 decision 9) fits behind the same three calls; that is not built.
+  The step's closing event (`engine.test_run`, `engine.command_run`) is the
+  record its fact is written from (`engine/step_facts.py`, `tests.result` and
+  `command.result`, carrying `task_base` when given). A step that is entered
+  runs its command: no result is read from an earlier run in place of one
+  (ADR-0054 decision 5).
 - A test result is established once, by the test step (`tests.result`,
   `engine_ran`), and read by the steps after it: the developer is asked for
   the tests its change touches, and the reviewer does not run the whole test
@@ -1566,7 +1579,7 @@ task key). Only the decision is stored; the state is worked out.
 ### Notes for whoever works next (ADR-0053 decision 7)
 
 A note is a short "when ..., do ..." text, a table of its own (migration
-77: `notes`, `note_projects`, `projects.note_key_seq`), with a key per project
+78: `notes`, `note_projects`, `projects.note_key_seq`), with a key per project
 (`FOR-N3`).
 
 - `foreman/domain/notes.py` — the `Note` record, its closed lists (what it is

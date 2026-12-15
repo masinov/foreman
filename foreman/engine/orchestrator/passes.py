@@ -284,7 +284,7 @@ class ProjectPass(PlacesPass):
             if ended is None:
                 # Autonomous mode: next sprint now active — keep looping.
                 continue
-            stop_reason = ended[0]
+            stop_reason, detail = ended
             if stop_reason == "blocked":
                 # Nothing more can start: say what holds it, a block of the
                 # project's scope or a question waiting for an answer.
@@ -336,7 +336,8 @@ class ProjectPass(PlacesPass):
                 # A step created tasks and the sprint is back at them: run them.
                 return None
             if result != "tasks":
-                return None if result is None else (result, "")
+                detail = self.sprints.last_wait_detail if result == "waiting" else ""
+                return None if result is None else (result, detail)
         remaining = self.store.list_tasks(sprint_id=sprint.id) if sprint is not None else []
         if any(t.status == "blocked" for t in remaining):
             return "blocked", ""

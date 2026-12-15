@@ -26,6 +26,20 @@ from ..domain.resources import (
 )
 from .base import StoreBase, retried_on_lock
 from .rows import _json_dumps, _load_json_dict, _optional, _row_to_lease
+from .workflow_instances import ROW_INSTANCE_SQL
+
+
+def _owner_clause(
+    task_id: str | None, instance_id: str | None, *, alias: str = ""
+) -> tuple[str, tuple[Any, ...]]:
+    """SQL clause identifying the owner of a resource lease or wait: a task, or a sprint's instance."""
+
+    prefix = f"{alias}." if alias else ""
+    if task_id is not None:
+        return f"{prefix}task_id = %s", (task_id,)
+    if instance_id is not None:
+        return f"{prefix}task_id IS NULL AND {prefix}instance_id = %s", (instance_id,)
+    raise ValueError("A resource hold or wait must name a task or a workflow instance.")
 
 
 def _row_to_resource(row: Any) -> Resource:
@@ -62,6 +76,7 @@ def _row_to_wait(row: Any) -> ResourceWait:
         ended_at=row["ended_at"],
         outcome=row["outcome"],
         kind=_optional(row, "kind") or HOLD_KIND_STEP,
+        instance_id=_optional(row, "instance_id"),
     )
 
 
@@ -290,7 +305,8 @@ class ResourceStore(StoreBase):
         self,
         *,
         project_id: str,
-        task_id: str,
+        task_id: str | None = None,
+        instance_id: str | None = None,
         step: str,
         holder_id: str,
         lease_token: str,
@@ -329,6 +345,7 @@ class ResourceStore(StoreBase):
         for nothing: two tasks could each hold what the other waits for.
         """
 
+        owner_sql, owner_params = _owner_clause(task_id, instance_id)
         command = kind == HOLD_KIND_COMMAND
 
         all_ids = sorted({resource_id for plan in plans for resource_id in plan})
@@ -360,13 +377,13 @@ class ResourceStore(StoreBase):
                 (RESOURCE_LEASE_TYPE, all_ids, now),
             )
             if take and not command:
-                # A task runs one step at a time: a hold its task still has
+                # A task or sprint runs one step at a time: a hold it still has
                 # is a step's that ended without giving it back (its engine
                 # stopped), not one to wait for.
                 connection.execute(
-                    "UPDATE leases SET status = 'expired' WHERE resource_type = %s "
-                    "AND task_id = %s AND status = 'active'",
-                    (RESOURCE_LEASE_TYPE, task_id),
+                    f"UPDATE leases SET status = 'expired' WHERE resource_type = %s "
+                    f"AND {owner_sql} AND status = 'active'",
+                    (RESOURCE_LEASE_TYPE, *owner_params),
                 )
             holders: dict[str, list[Lease]] = {}
             for row in connection.execute(
@@ -377,7 +394,7 @@ class ResourceStore(StoreBase):
                 lease = _row_to_lease(row)
                 holders.setdefault(lease.resource_id, []).append(lease)
 
-            wait = self._open_wait(task_id, lock=True, kind=kind)
+            wait = self._open_wait(task_id=task_id, instance_id=instance_id, lock=True, kind=kind)
             if wait is not None and (
                 wait.step != step
                 or (command and sorted(wait.resource_ids) != all_ids)
@@ -388,7 +405,7 @@ class ResourceStore(StoreBase):
                 self._end_wait(wait.id, now, "left", wait.waited)
                 wait = None
 
-            ahead = self._waits_ahead(all_ids, task_id, wait, now, lapse_seconds)
+            ahead = self._waits_ahead(all_ids, task_id, instance_id, wait, now, lapse_seconds)
 
             def free(resource_id: str) -> bool:
                 if resource_id in uncounted:
@@ -420,16 +437,16 @@ class ResourceStore(StoreBase):
             if command and chosen is None:
                 # A backend's cap (``steps.<backend>``) is left out: it is
                 # only ever taken at a step's start, holding nothing else, so
-                # no task waits for it while holding what this one waits for.
+                # no step waits for it while holding what this one waits for.
                 holding = tuple(
                     row["resource_id"]
                     for row in connection.execute(
-                        "SELECT DISTINCT resource_id FROM leases WHERE resource_type = %s "
-                        "AND task_id = %s AND status = 'active' "
+                        f"SELECT DISTINCT resource_id FROM leases WHERE resource_type = %s "
+                        f"AND {owner_sql} AND status = 'active' "
                         "AND expires_at >= CAST(%s AS TIMESTAMPTZ) "
                         "AND NOT (resource_id = ANY(%s)) AND resource_id NOT LIKE %s "
                         "ORDER BY resource_id",
-                        (RESOURCE_LEASE_TYPE, task_id, now, all_ids, BACKEND_STEPS_ID_PATTERN),
+                        (RESOURCE_LEASE_TYPE, *owner_params, now, all_ids, BACKEND_STEPS_ID_PATTERN),
                     ).fetchall()
                 )
                 if holding:
@@ -456,7 +473,7 @@ class ResourceStore(StoreBase):
                             id, project_id, resource_type, resource_id, holder_id,
                             lease_token, fencing_token, status,
                             acquired_at, heartbeat_at, expires_at, released_at, task_id,
-                            run_id, hold_kind, limit_at
+                            run_id, hold_kind, limit_at, instance_id
                         )
                         SELECT %s, %s, %s, %s, %s, %s, COALESCE(MAX(fencing_token), 0) + 1,
                                'active', clock_timestamp(), clock_timestamp(),
@@ -467,7 +484,8 @@ class ResourceStore(StoreBase):
                                NULL, %s, %s, %s,
                                CASE WHEN %s THEN
                                    {fragments.clock_offset("CAST(%s AS DOUBLE PRECISION)")}
-                               END
+                               END,
+                               {ROW_INSTANCE_SQL}
                         FROM leases WHERE resource_type = %s AND resource_id = %s
                         """,
                         (
@@ -476,6 +494,7 @@ class ResourceStore(StoreBase):
                             float(limit if limit is not None else lease_seconds),
                             task_id, run_id, kind,
                             limit is not None, float(limit or 0.0),
+                            instance_id, task_id,
                             RESOURCE_LEASE_TYPE, resource_id,
                         ),
                     )
@@ -499,16 +518,17 @@ class ResourceStore(StoreBase):
                     return ResourceTake(plan=chosen, missing=missing)
                 wait_id = f"rwait-{uuid4().hex[:12]}"
                 connection.execute(
-                    """
+                    f"""
                     INSERT INTO resource_waits (
                         id, project_id, task_id, step, holder_id, needs, resource_ids,
-                        blocking_ids, waited, asked_at, seen_at, kind
+                        blocking_ids, waited, asked_at, seen_at, kind, instance_id
                     ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, CAST(%s AS JSONB),
-                              CAST(%s AS TIMESTAMPTZ), CAST(%s AS TIMESTAMPTZ), %s)
+                              CAST(%s AS TIMESTAMPTZ), CAST(%s AS TIMESTAMPTZ), %s,
+                              {ROW_INSTANCE_SQL})
                     """,
                     (
                         wait_id, project_id, task_id, step, holder_id, list(needs), all_ids,
-                        list(blocking), _json_dumps({}), now, now, kind,
+                        list(blocking), _json_dumps({}), now, now, kind, instance_id, task_id,
                     ),
                 )
                 started = True
@@ -542,13 +562,21 @@ class ResourceStore(StoreBase):
     def _waits_ahead(
         self,
         resource_ids: list[str],
-        task_id: str,
+        task_id: str | None,
+        instance_id: str | None,
         wait: ResourceWait | None,
         now: str,
         lapse_seconds: float,
     ) -> dict[str, int]:
-        """For each resource, the live waits of other tasks that asked before this one."""
+        """For each resource, the live waits of other tasks or sprints that asked before this one."""
 
+        if task_id is not None:
+            other_sql, other_params = "w.task_id IS DISTINCT FROM %s", (task_id,)
+        else:
+            other_sql, other_params = (
+                "(w.task_id IS NOT NULL OR w.instance_id IS DISTINCT FROM %s)",
+                (instance_id,),
+            )
         clause, params = "", ()
         if wait is not None:
             clause = " AND (w.asked_at, w.id) < (CAST(%s AS TIMESTAMPTZ), %s)"
@@ -556,22 +584,28 @@ class ResourceStore(StoreBase):
         rows = self._connection.execute(
             "SELECT r AS resource_id, count(*) AS waiting "
             "FROM resource_waits w, unnest(w.resource_ids) AS r "
-            "WHERE w.ended_at IS NULL AND w.task_id <> %s AND r = ANY(%s) "
+            f"WHERE w.ended_at IS NULL AND {other_sql} AND r = ANY(%s) "
             "AND w.seen_at >= CAST(%s AS TIMESTAMPTZ) "
             "- CAST(%s AS DOUBLE PRECISION) * interval '1 second'"
             + clause
             + " GROUP BY r",
-            (task_id, resource_ids, now, float(lapse_seconds), *params),
+            (*other_params, resource_ids, now, float(lapse_seconds), *params),
         ).fetchall()
         return {row["resource_id"]: int(row["waiting"]) for row in rows}
 
     def _open_wait(
-        self, task_id: str, *, lock: bool = False, kind: str = HOLD_KIND_STEP
+        self,
+        task_id: str | None = None,
+        *,
+        instance_id: str | None = None,
+        lock: bool = False,
+        kind: str = HOLD_KIND_STEP,
     ) -> ResourceWait | None:
+        owner_sql, owner_params = _owner_clause(task_id, instance_id)
         row = self._connection.execute(
-            "SELECT * FROM resource_waits WHERE task_id = %s AND kind = %s AND ended_at IS NULL"
+            f"SELECT * FROM resource_waits WHERE {owner_sql} AND kind = %s AND ended_at IS NULL"
             + (" FOR UPDATE" if lock else ""),
-            (task_id, kind),
+            (*owner_params, kind),
         ).fetchone()
         return _row_to_wait(row) if row else None
 
@@ -588,15 +622,23 @@ class ResourceStore(StoreBase):
             (now, outcome, _json_dumps(waited), wait_id),
         )
 
-    def leave_resource_wait(self, task_id: str, *, kind: str = HOLD_KIND_STEP) -> bool:
-        """End a task's open wait (its step's, or its command's) without taking anything."""
+    def leave_resource_wait(
+        self,
+        task_id: str | None = None,
+        *,
+        instance_id: str | None = None,
+        kind: str = HOLD_KIND_STEP,
+    ) -> bool:
+        """End a task's or sprint's open wait (its step's, or its command's) without taking anything."""
+
+        owner_sql, owner_params = _owner_clause(task_id, instance_id)
 
         def _leave(connection: Any) -> bool:
             return (
                 connection.execute(
-                    "UPDATE resource_waits SET ended_at = clock_timestamp(), outcome = 'left', "
-                    "blocking_ids = '{}' WHERE task_id = %s AND kind = %s AND ended_at IS NULL",
-                    (task_id, kind),
+                    f"UPDATE resource_waits SET ended_at = clock_timestamp(), outcome = 'left', "
+                    f"blocking_ids = '{{}}' WHERE {owner_sql} AND kind = %s AND ended_at IS NULL",
+                    (*owner_params, kind),
                 ).rowcount
                 > 0
             )
@@ -608,10 +650,11 @@ class ResourceStore(StoreBase):
         *,
         project_id: str | None = None,
         task_id: str | None = None,
+        instance_id: str | None = None,
         lapse_seconds: float = RESOURCE_WAIT_LAPSE_SECONDS,
         kind: str | None = HOLD_KIND_STEP,
     ) -> list[ResourceWait]:
-        """The waits still kept, of a project or a task, the first asked first.
+        """The waits still kept, of a project, task or sprint instance, the first asked first.
 
         A step's by default; ``kind=None`` gives its commands' too.
         """
@@ -627,6 +670,9 @@ class ResourceStore(StoreBase):
         if task_id is not None:
             conditions.append("task_id = %s")
             params.append(task_id)
+        if instance_id is not None:
+            conditions.append("instance_id = %s")
+            params.append(instance_id)
         if kind is not None:
             conditions.append("kind = %s")
             params.append(kind)
@@ -641,7 +687,8 @@ class ResourceStore(StoreBase):
     def renew_resource_leases(
         self,
         *,
-        task_id: str,
+        task_id: str | None = None,
+        instance_id: str | None = None,
         holder_id: str,
         lease_token: str,
         duration_seconds: float = RESOURCE_LEASE_SECONDS,
@@ -652,56 +699,83 @@ class ResourceStore(StoreBase):
         another step's by now.
         """
 
+        owner_sql, owner_params = _owner_clause(task_id, instance_id)
         with self._connection:
             cursor = self._connection.execute(
                 f"""
                 UPDATE leases
                 SET heartbeat_at = clock_timestamp(),
                     expires_at = {fragments.clock_offset("CAST(%s AS DOUBLE PRECISION)")}
-                WHERE resource_type = %s AND task_id = %s AND holder_id = %s
+                WHERE resource_type = %s AND {owner_sql} AND holder_id = %s
                   AND lease_token = %s AND status = 'active' AND hold_kind = 'step'
                   AND expires_at >= clock_timestamp()
                 """,
-                (float(duration_seconds), RESOURCE_LEASE_TYPE, task_id, holder_id, lease_token),
+                (float(duration_seconds), RESOURCE_LEASE_TYPE, *owner_params, holder_id, lease_token),
             )
             return int(cursor.rowcount)
 
     @retried_on_lock
-    def release_resource_leases(self, *, task_id: str, holder_id: str, lease_token: str) -> int:
+    def release_resource_leases(
+        self,
+        *,
+        task_id: str | None = None,
+        instance_id: str | None = None,
+        holder_id: str,
+        lease_token: str,
+    ) -> int:
         """Give back a step's resources; the number given back."""
 
+        owner_sql, owner_params = _owner_clause(task_id, instance_id)
         with self._connection:
             cursor = self._connection.execute(
-                """
+                f"""
                 UPDATE leases SET status = 'released', released_at = clock_timestamp()
-                WHERE resource_type = %s AND task_id = %s AND holder_id = %s
+                WHERE resource_type = %s AND {owner_sql} AND holder_id = %s
                   AND lease_token = %s AND status = 'active'
                 """,
-                (RESOURCE_LEASE_TYPE, task_id, holder_id, lease_token),
+                (RESOURCE_LEASE_TYPE, *owner_params, holder_id, lease_token),
             )
             return int(cursor.rowcount)
 
-    def note_run_on_resource_leases(self, task_id: str, run_id: str) -> None:
-        """Name the run of the step that holds the task's resources now."""
+    def note_run_on_resource_leases(
+        self,
+        task_id: str | None = None,
+        run_id: str = "",
+        *,
+        instance_id: str | None = None,
+    ) -> None:
+        """Name the run of the step that holds the task's or sprint's resources now."""
 
+        owner_sql, owner_params = _owner_clause(task_id, instance_id)
         self._write(
             lambda connection: connection.execute(
-                "UPDATE leases SET run_id = %s WHERE resource_type = %s AND task_id = %s "
+                f"UPDATE leases SET run_id = %s WHERE resource_type = %s AND {owner_sql} "
                 "AND status = 'active' AND hold_kind = 'step'",
-                (run_id, RESOURCE_LEASE_TYPE, task_id),
+                (run_id, RESOURCE_LEASE_TYPE, *owner_params),
             )
         )
 
     def worker_held_by_task(self, task_id: str) -> str | None:
         """The worker whose resource the task's step holds now: only it may run the step."""
 
+        return self._worker_held_by(task_id=task_id)
+
+    def worker_held_by_instance(self, instance_id: str) -> str | None:
+        """The worker whose resource a sprint's step holds now: only it may run the step."""
+
+        return self._worker_held_by(instance_id=instance_id)
+
+    def _worker_held_by(
+        self, *, task_id: str | None = None, instance_id: str | None = None
+    ) -> str | None:
+        owner_sql, owner_params = _owner_clause(task_id, instance_id, alias="l")
         row = self._connection.execute(
             "SELECT r.worker_id FROM leases l JOIN resources r ON r.id = l.resource_id "
-            "WHERE l.resource_type = %s AND l.task_id = %s AND l.status = 'active' "
+            f"WHERE l.resource_type = %s AND {owner_sql} AND l.status = 'active' "
             "AND l.hold_kind = 'step' "
             "AND l.expires_at >= clock_timestamp() AND r.place = %s "
             "ORDER BY l.acquired_at LIMIT 1",
-            (RESOURCE_LEASE_TYPE, task_id, PLACE_WORKER),
+            (RESOURCE_LEASE_TYPE, *owner_params, PLACE_WORKER),
         ).fetchone()
         return row["worker_id"] if row else None
 
@@ -711,7 +785,8 @@ class ResourceStore(StoreBase):
     def renew_command_hold(
         self,
         *,
-        task_id: str,
+        task_id: str | None = None,
+        instance_id: str | None = None,
         lease_token: str,
         duration_seconds: float,
     ) -> tuple[int, float | None]:
@@ -722,14 +797,15 @@ class ResourceStore(StoreBase):
         renewed: the resource may be another's by now.
         """
 
+        owner_sql, owner_params = _owner_clause(task_id, instance_id)
         with self._connection:
             connection = self._connection
             connection.execute(
                 "UPDATE leases SET status = 'released', released_at = clock_timestamp() "
-                "WHERE resource_type = %s AND task_id = %s AND lease_token = %s "
+                f"WHERE resource_type = %s AND {owner_sql} AND lease_token = %s "
                 "AND hold_kind = 'command' AND status = 'active' "
                 "AND limit_at <= clock_timestamp()",
-                (RESOURCE_LEASE_TYPE, task_id, lease_token),
+                (RESOURCE_LEASE_TYPE, *owner_params, lease_token),
             )
             rows = connection.execute(
                 f"""
@@ -738,61 +814,79 @@ class ResourceStore(StoreBase):
                     expires_at = LEAST(
                         {fragments.clock_offset("CAST(%s AS DOUBLE PRECISION)")}, limit_at
                     )
-                WHERE resource_type = %s AND task_id = %s AND lease_token = %s
+                WHERE resource_type = %s AND {owner_sql} AND lease_token = %s
                   AND hold_kind = 'command' AND status = 'active'
                   AND expires_at >= clock_timestamp()
                 RETURNING EXTRACT(EPOCH FROM (limit_at - clock_timestamp())) AS left_seconds
                 """,
-                (float(duration_seconds), RESOURCE_LEASE_TYPE, task_id, lease_token),
+                (float(duration_seconds), RESOURCE_LEASE_TYPE, *owner_params, lease_token),
             ).fetchall()
             if not rows:
                 return 0, None
             return len(rows), min(float(row["left_seconds"]) for row in rows)
 
     @retried_on_lock
-    def release_command_hold(self, *, task_id: str, lease_token: str) -> list[Lease]:
+    def release_command_hold(
+        self,
+        *,
+        task_id: str | None = None,
+        instance_id: str | None = None,
+        lease_token: str,
+    ) -> list[Lease]:
         """Give back a command's hold; the leases it had (those still active given back)."""
 
+        owner_sql, owner_params = _owner_clause(task_id, instance_id)
         with self._connection:
             connection = self._connection
             connection.execute(
                 "UPDATE leases SET status = 'released', released_at = clock_timestamp() "
-                "WHERE resource_type = %s AND task_id = %s AND lease_token = %s "
+                f"WHERE resource_type = %s AND {owner_sql} AND lease_token = %s "
                 "AND hold_kind = 'command' AND status = 'active'",
-                (RESOURCE_LEASE_TYPE, task_id, lease_token),
+                (RESOURCE_LEASE_TYPE, *owner_params, lease_token),
             )
             rows = connection.execute(
-                "SELECT * FROM leases WHERE resource_type = %s AND task_id = %s "
+                f"SELECT * FROM leases WHERE resource_type = %s AND {owner_sql} "
                 "AND lease_token = %s AND hold_kind = 'command' ORDER BY resource_id",
-                (RESOURCE_LEASE_TYPE, task_id, lease_token),
+                (RESOURCE_LEASE_TYPE, *owner_params, lease_token),
             ).fetchall()
             return [_row_to_lease(row) for row in rows]
 
     @retried_on_lock
-    def release_command_holds(self, task_id: str) -> int:
-        """Give back every command's hold of a task (its step ended); the number given back."""
+    def release_command_holds(
+        self, task_id: str | None = None, *, instance_id: str | None = None
+    ) -> int:
+        """Give back every command's hold of a task or sprint instance (its step ended); the number given back."""
 
+        owner_sql, owner_params = _owner_clause(task_id, instance_id)
         with self._connection:
             cursor = self._connection.execute(
                 "UPDATE leases SET status = 'released', released_at = clock_timestamp() "
-                "WHERE resource_type = %s AND task_id = %s AND hold_kind = 'command' "
+                f"WHERE resource_type = %s AND {owner_sql} AND hold_kind = 'command' "
                 "AND status = 'active'",
-                (RESOURCE_LEASE_TYPE, task_id),
+                (RESOURCE_LEASE_TYPE, *owner_params),
             )
             self._connection.execute(
                 "UPDATE resource_waits SET ended_at = clock_timestamp(), outcome = 'left', "
-                "blocking_ids = '{}' WHERE task_id = %s AND kind = %s AND ended_at IS NULL",
-                (task_id, HOLD_KIND_COMMAND),
+                f"blocking_ids = '{{}}' WHERE {owner_sql} AND kind = %s AND ended_at IS NULL",
+                (*owner_params, HOLD_KIND_COMMAND),
             )
             return int(cursor.rowcount)
 
     def task_resource_holds(self, task_id: str) -> list[Lease]:
         """The resources a task holds now, its step's and its commands', the oldest first."""
 
+        return self.resource_holds(task_id=task_id)
+
+    def resource_holds(
+        self, *, task_id: str | None = None, instance_id: str | None = None
+    ) -> list[Lease]:
+        """The resources a task or sprint instance holds now, its step's and its commands', oldest first."""
+
+        owner_sql, owner_params = _owner_clause(task_id, instance_id)
         rows = self._connection.execute(
-            "SELECT * FROM leases WHERE resource_type = %s AND task_id = %s "
+            f"SELECT * FROM leases WHERE resource_type = %s AND {owner_sql} "
             "AND status = 'active' AND expires_at >= clock_timestamp() "
             "ORDER BY acquired_at, id",
-            (RESOURCE_LEASE_TYPE, task_id),
+            (RESOURCE_LEASE_TYPE, *owner_params),
         ).fetchall()
         return [_row_to_lease(row) for row in rows]

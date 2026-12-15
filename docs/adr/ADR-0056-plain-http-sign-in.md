@@ -1,4 +1,4 @@
-# ADR-XXXX: People may sign in over plain http at addresses the operator names
+# ADR-0056: People may sign in over plain http at addresses the operator names
 
 - Status: accepted
 - Date: 2026-12-14

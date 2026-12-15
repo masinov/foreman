@@ -1350,6 +1350,36 @@ CREATE INDEX idx_task_origins_instance ON task_origins (instance_id, step);
     ),
     (
         77,
+        "a sprint's workflow step may hold and wait for resources: leases and resource_waits "
+        "carry instance_id, resource_waits.task_id may be null, and a row belongs to its task "
+        "or its sprint's workflow instance (FOR-309)",
+        """
+-- A resource's lease and wait carry the workflow instance they belong to, as
+-- runs, events and worker_steps do (migration 74). A task's row keeps its
+-- task_id (and carries its task's instance once started); a sprint's row has
+-- no task and carries its sprint's instance. An engine of the version before
+-- writes task_id with instance_id NULL, which stays valid.
+ALTER TABLE leases ADD COLUMN instance_id TEXT REFERENCES workflow_instances(id);
+CREATE INDEX idx_leases_instance_resources ON leases (instance_id)
+    WHERE status = 'active' AND resource_type = 'resource' AND instance_id IS NOT NULL;
+CREATE TRIGGER leases_belong_to_their_instance BEFORE INSERT OR UPDATE OF instance_id, task_id, project_id
+    ON leases FOR EACH ROW EXECUTE FUNCTION rows_belong_to_their_instance();
+
+ALTER TABLE resource_waits ADD COLUMN instance_id TEXT REFERENCES workflow_instances(id);
+ALTER TABLE resource_waits ALTER COLUMN task_id DROP NOT NULL;
+ALTER TABLE resource_waits ADD CONSTRAINT resource_waits_task_or_instance
+    CHECK (task_id IS NOT NULL OR instance_id IS NOT NULL);
+DROP INDEX idx_resource_waits_open_task;
+CREATE UNIQUE INDEX idx_resource_waits_open_task ON resource_waits (task_id, kind)
+    WHERE ended_at IS NULL AND task_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_resource_waits_open_instance ON resource_waits (instance_id, kind)
+    WHERE ended_at IS NULL AND task_id IS NULL;
+CREATE TRIGGER resource_waits_belong_to_their_instance BEFORE INSERT OR UPDATE OF instance_id, task_id, project_id
+    ON resource_waits FOR EACH ROW EXECUTE FUNCTION rows_belong_to_their_instance();
+""",
+    ),
+    (
+        78,
         "notes for whoever works next: a note's text, what it is about, who wrote it, its "
         "state and reasons, and the projects a person kept it for (notes, note_projects, "
         "projects.note_key_seq; ADR-0053 decision 7, FOR-281)",

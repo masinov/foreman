@@ -658,6 +658,127 @@ def test_a_command_step_runs_on_a_worker_in_a_copy_of_the_tasks_commit(
     assert (ran["exit_code"], ran["passed"], ran["head_sha"]) == (0, True, head_sha(checkout))
 
 
+_TASK_BASE_PROBE = """\
+import os, subprocess
+base = os.environ.get("FOREMAN_TASK_BASE")
+print("BASE=" + ("UNSET" if base is None else base))
+branches = subprocess.check_output(
+    ["git", "for-each-ref", "refs/heads", "refs/remotes"], text=True
+).strip()
+print("BRANCHES=" + (branches or "NONE"))
+if base is not None:
+    changed = subprocess.check_output(["git", "diff", "--name-only", base, "HEAD"], text=True).strip()
+    print("CHANGED=" + ",".join(changed.splitlines()))
+"""
+
+
+def test_worker_commands_receive_task_base_and_git_diff_works_in_the_detached_copy(
+    database: str, server_repo, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    from foreman.domain.models import Event, Run
+    from foreman.engine.step_facts import facts_of_engine_event
+
+    repo, checkout = server_repo
+    base_sha = head_sha(repo, "refs/heads/main")
+    assert base_sha
+    _commit(checkout, "run_tests.py", _TASK_BASE_PROBE, "Add probe script")
+    _commit(checkout, "feature.py", "VALUE = 1\n", "Add feature")
+    # Default branch moves on after the task branched off.
+    _commit(repo, "on_main.py", "MAIN = 1\n", "Main moves on")
+    assert head_sha(repo, "refs/heads/main") != base_sha
+
+    site = _Site(database, checkout, tmp_path / "worker")
+
+    # 1. Test step on the worker.
+    test_result, test_recorded = _tests_on_the_worker(site, checkout)
+    assert test_result.outcome == "success", test_result.detail
+    test_ran = [r for r in test_recorded if r.event_type == "engine.test_run"][0].payload
+    assert test_ran["task_base"] == base_sha
+    assert test_ran["stdout"].splitlines() == [
+        f"BASE={base_sha}",
+        "BRANCHES=NONE",
+        "CHANGED=feature.py,run_tests.py",
+    ]
+    test_run = Run(
+        id="r-test",
+        task_id=site.task.id,
+        project_id=site.project.id,
+        role_id="_builtin:run_tests",
+        workflow_step="test",
+        agent_backend="builtin",
+    )
+    [test_fact] = facts_of_engine_event(
+        site.task,
+        test_run,
+        Event(
+            id="e-test",
+            run_id=test_run.id,
+            task_id=site.task.id,
+            project_id=site.project.id,
+            event_type="engine.test_run",
+            payload=test_ran,
+        ),
+        step="test",
+        visit=1,
+    )
+    assert test_fact.name == "tests.result"
+    assert test_fact.value["task_base"] == base_sha
+
+    # 2. Command step on the worker sees the exact same FOREMAN_TASK_BASE and diff.
+    cmd_result, cmd_recorded = _command_on_the_worker(
+        site, checkout, f'"{sys.executable}" run_tests.py'
+    )
+    assert cmd_result.outcome == "success", cmd_result.detail
+    cmd_ran = [r for r in cmd_recorded if r.event_type == "engine.command_run"][0].payload
+    assert cmd_ran["task_base"] == base_sha
+    assert cmd_ran["stdout"].splitlines() == [
+        f"BASE={base_sha}",
+        "BRANCHES=NONE",
+        "CHANGED=feature.py,run_tests.py",
+    ]
+    cmd_run = Run(
+        id="r-cmd",
+        task_id=site.task.id,
+        project_id=site.project.id,
+        role_id="_builtin:command",
+        workflow_step="check",
+        agent_backend="builtin",
+    )
+    [cmd_fact] = facts_of_engine_event(
+        site.task,
+        cmd_run,
+        Event(
+            id="e-cmd",
+            run_id=cmd_run.id,
+            task_id=site.task.id,
+            project_id=site.project.id,
+            event_type="engine.command_run",
+            payload=cmd_ran,
+        ),
+        step="check",
+        visit=1,
+    )
+    assert cmd_fact.name == "command.result"
+    assert cmd_fact.value["task_base"] == base_sha
+
+    # 3. When there is no single base (default branch unreadable), the variable is unset
+    # on the worker even if the host environment has one, and task_base is omitted.
+    monkeypatch.setenv("FOREMAN_TASK_BASE", "stale-worker-host-base")
+    with ForemanStore(site.database) as store:
+        project = store.get_project(site.project.id)
+        project.default_branch = "no-such-branch"
+        store.save_project(project)
+    no_base_result, no_base_recorded = _command_on_the_worker(
+        site, checkout, f'"{sys.executable}" run_tests.py'
+    )
+    assert no_base_result.outcome == "success", no_base_result.detail
+    no_base_ran = [r for r in no_base_recorded if r.event_type == "engine.command_run"][0].payload
+    assert "task_base" not in no_base_ran
+    assert no_base_ran["stdout"].splitlines() == ["BASE=UNSET", "BRANCHES=NONE"]
+
+
 def test_a_command_step_no_worker_could_run_waits_for_a_person(
     database: str, server_repo, tmp_path, monkeypatch
 ) -> None:

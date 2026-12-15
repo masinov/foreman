@@ -49,7 +49,11 @@ def _held_words(resource: dict[str, Any]) -> str:
         else (
             f"{holder['task_key']} (engine {holder['holder_id']})"
             if holder.get("task_key")
-            else holder["holder_id"]
+            else (
+                f"sprint {holder['sprint_id']} (engine {holder['holder_id']})"
+                if holder.get("sprint_id")
+                else holder["holder_id"]
+            )
         )
         for holder in held
     )
@@ -261,7 +265,15 @@ def handle_resource_show(args: argparse.Namespace) -> int:
         f"Who decides its use: {_decided_words(resource)}",
     ]
     for holder in resource["held_by"]:
-        who = "another project's task" if holder["another_project"] else holder["holder_id"]
+        who = (
+            "another project's step"
+            if holder["another_project"]
+            else (
+                f"sprint {holder['sprint_id']} ({holder['holder_id']})"
+                if holder.get("sprint_id")
+                else holder["holder_id"]
+            )
+        )
         lines.append(f"  - {who}, since {holder['acquired_at']}, until {holder['expires_at']}")
     if resource["description"]:
         lines.append(f"Description: {resource['description']}")

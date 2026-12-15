@@ -242,7 +242,7 @@ def workflow_need_errors(
 def projects_needing(
     store: ForemanStore,
     resource: Resource,
-    workflow_of: Callable[[Project], WorkflowDefinition | None],
+    workflow_of: Callable[[Project], WorkflowDefinition | Iterable[WorkflowDefinition] | None],
 ) -> list[str]:
     """The projects whose workflow or label needs name ``resource`` (to refuse its removal)."""
 
@@ -251,16 +251,19 @@ def projects_needing(
         if resource.place == PLACE_PROJECT and resource.project_id != project.id:
             continue
         try:
-            workflow = workflow_of(project)
+            loaded = workflow_of(project)
         except Exception:  # noqa: BLE001 - a project that does not load is refused where it loads
             continue
-        if workflow is None:
+        if loaded is None:
+            continue
+        workflows = [loaded] if isinstance(loaded, WorkflowDefinition) else [w for w in loaded if w is not None]
+        if not workflows:
             continue
         try:
             settings = ProjectSettings.from_raw(project.settings or {})
         except ValueError:
             continue
-        named = {name for step in workflow.steps for name in step.needs}
+        named = {name for workflow in workflows for step in workflow.steps for name in step.needs}
         for by_step in settings.label_needs.values():
             for names in by_step.values():
                 named.update(names)
@@ -272,13 +275,13 @@ def projects_needing(
 def plans_for_step(
     store: ForemanStore,
     project: Project,
-    task: Task,
+    task: Task | None,
     step: WorkflowStep,
     settings: ProjectSettings,
     *,
     backend: str | None = None,
 ) -> StepPlans:
-    """The sets of resources that would do for a task's step, in the order to try them.
+    """The sets of resources that would do for a task's or sprint's step, in the order to try them.
 
     Only what is held is in a plan: the resources Foreman counts, and a
     worker's (whose lease says which worker runs the step). The project's or
@@ -286,10 +289,11 @@ def plans_for_step(
     recorded: a step uses them without a hold.
 
     ``backend`` is the backend of an agent step (its role's): where the
-    server caps that backend's steps, the cap is in every plan.
+    server caps that backend's steps, the cap is in every plan. For a
+    sprint's step (``task`` is None), only ``step.needs`` apply.
     """
 
-    names = task_step_needs(step, task, settings)
+    names = task_step_needs(step, task, settings) if task is not None else tuple(step.needs)
     resources: dict[str, Resource] = {}
     base: list[str] = []
     cap = _backend_cap(store, backend) if backend and not step.role.startswith("_builtin:") else None
@@ -319,7 +323,7 @@ def plans_for_step(
             needs=names, plans=(tuple(sorted(base)),), resources=resources, unknown=tuple(unknown)
         )
     workers = _workers_with_all(usable, worker_names)
-    own_worker = store.last_worker_of_task(task.id)
+    own_worker = store.last_worker_of_task(task.id) if task is not None else None
     if own_worker in workers:
         workers = [own_worker, *[w for w in workers if w != own_worker]]
     plans: list[tuple[str, ...]] = []

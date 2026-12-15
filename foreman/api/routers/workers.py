@@ -292,15 +292,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
         if hold_action not in HOLD_ACTIONS:
             raise InvalidRequestError(f"No hold action {hold_action!r}.", field="hold_action")
         step = the_running_step(request, step_id, body.fencing)
-        if step.task_id is None:
-            # A hold is its task's (its lease, its waits): a step of a
-            # sprint's workflow instance has none to hold it under yet.
-            raise workers.WorkerRefused(
-                "A step of a sprint's workflow holds no resource: holds are a task's for now."
-            )
+        if step.task_id is None and step.instance_id is None:
+            raise workers.WorkerRefused("This step has neither a task nor a workflow instance.")
         place = HoldPlace(
             project_id=step.project_id,
             task_id=step.task_id,
+            instance_id=step.instance_id if step.task_id is None else None,
             worker_id=step.worker_id,
             holder_id=f"worker-step:{step.id}",
         )

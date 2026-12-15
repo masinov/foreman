@@ -1,4 +1,4 @@
-# ADR-XXXX: agy, The Antigravity CLI, As A Third Backend
+# ADR-0055: agy, The Antigravity CLI, As A Third Backend
 
 - **Status:** accepted (owner, 2026-12-15: "implement agy support on foreman")
 - **Date:** 2026-12-15

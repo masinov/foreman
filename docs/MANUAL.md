@@ -1499,15 +1499,31 @@ that pass alone and fail together. A sprint's workflow can check that, and
 file the fix (ADR-0053 decisions 1 and 5, FOR-280).
 
 **A check of the sprint.** A command step or a test step in a sprint's
-workflow runs on the **default branch's head**, in a tree of its own: a
-clone made for it, provisioned as a review's tree is (linked with
-`worktree_link_paths`, set up with `worktree_setup_command`), and removed
-when it ends. It never runs in the tree the engine merges in, nor in a
-task's. It runs on the server (a worker takes a task's steps, not a
-sprint's yet), its run belongs to the sprint's instance, and its result is
-a `tests.result` or `command.result` fact of the sprint. One that cannot
-run (no `test_command`, a tree that cannot be made) blocks the sprint with
-the reason; `foreman unblock <project> --sprint <sprint>` runs it again.
+workflow runs on the **default branch's head**, wherever the project says its
+tests (`tests_run_on`, for `_builtin:run_tests`) or steps (`steps_run_on`, for
+`_builtin:command`) run (FOR-309, `docs/adr/ADR-0057-sprint-step-on-a-worker.md`):
+
+- **On the server:** in a tree of its own, a clone made for it, provisioned as
+  a review's tree is (linked with `worktree_link_paths`, set up with
+  `worktree_setup_command`), and removed when it ends. It never runs in the
+  tree the engine merges in, nor in a task's.
+- **On a worker:** in a throwaway copy of the default branch's head on a
+  worker matching the project's `worker_labels` (and pinned to the worker
+  whose resource the step holds, if any), removed when it ends. With no
+  matching worker running, the sprint waits and says what it waits for until
+  one arrives. A worker lost mid-check is retried (`max_infra_retries`) while
+  the sprint keeps its step; if retries are exhausted or the worker is
+  revoked, the sprint stays at its step, blocked, and unblocking runs the
+  check again. A command step runs its own `command` line (never
+  `test_command`), so a sprint can run a full suite where tasks run a subset.
+- **Records and resources:** its run and events belong to the sprint's
+  workflow instance with no task, its result is a `tests.result` or
+  `command.result` fact of the sprint, and it holds any shared resources
+  declared in `needs` (waiting in turn when another task or sprint holds them,
+  and renewing its holds on a timer until the check ends). One that cannot run
+  (no `test_command`, a tree that cannot be made, an unusable resource) blocks
+  the sprint with the reason; `foreman unblock <project> --sprint <sprint>`
+  runs it again.
 
 **A step that creates tasks.** `_builtin:create_tasks` creates tasks in
 its sprint, either the ones it declares or one fix from a check's failure:
@@ -1578,11 +1594,11 @@ for a person (no setting answers it), who either:
 (`foreman config <project> --set sprint_workflow=sprint_checked`, or
 `foreman sprint add --workflow sprint_checked` for one sprint) when tasks
 merge in parallel or in quick succession and their combination can break
-what each passed alone, and the project's `test_command` runs on the
-server in a fresh clone (with `worktree_setup_command` to build what it
-needs). Keep `sprint_default` when tasks merge one at a time, each tested
-on a branch already up to date, or when the tests need a worker's machine:
-a sprint's check runs on the server for now.
+what each passed alone, or when tasks run only the tests their change touches
+and leave the full suite to the sprint's check on the server or on a worker
+(`tests_run_on=worker`, or a custom sprint workflow with `_builtin:command`
+and `steps_run_on=worker`). Keep `sprint_default` when tasks merge one at a
+time, each already tested in full on a branch up to date.
 
 ### A task keeps the workflow it started with
 
@@ -2144,10 +2160,23 @@ carry_output = true
   steps run on one (`steps_run_on=worker`), in a copy of the task's commit,
   as the tests do there; a step that needs a worker's resource (`needs`) is
   refused for a project whose steps run on the server.
+- **What it is told (`FOREMAN_TASK_BASE`).** For a task's command step,
+  Foreman works out the single merge base of the task's `HEAD` and the
+  project's default branch on the server and sets `FOREMAN_TASK_BASE` to that
+  commit's SHA, on the server and on a worker alike (sent in the step's
+  environment, `AgentRunConfig.env`). Because the base is an ancestor of
+  `HEAD`, `git diff --name-only "$FOREMAN_TASK_BASE" HEAD` works in a
+  worker's detached copy as well as on the server, without needing any branch
+  ref in the copy. When there is no single base (the default branch cannot be
+  read, the histories are unrelated, or there are several merge bases),
+  `FOREMAN_TASK_BASE` is not set and the command still runs; a command that
+  needs it says so itself. A command step in a sprint's workflow has no task
+  and gets no `FOREMAN_TASK_BASE`.
 - **What it records.** A fact the engine ran, `command.result`: the command,
   the exit code, whether it timed out, how long it took, where it ran, the
-  digest of its whole output and the output's last lines, about the commit
-  it ran on. The whole output is kept with the step's run
+  digest of its whole output and the output's last lines, and `task_base`
+  (the commit handed in `FOREMAN_TASK_BASE`, absent when none was given),
+  about the commit it ran on. The whole output is kept with the step's run
   (`foreman task timeline`, the task's page).
 - **A Stop** ends the command and what it started, and nothing else.
 - **A command that could not be run** (no worker answered) is not a failure:
@@ -2290,9 +2319,10 @@ for each resource when it took them (`engine.resource_waited`).
 
 Where a resource is a worker's, the step runs on that worker only: taking
 the resource picks the worker (the task's own worker first, when it has the
-resource). Only an agent's step (with `steps_run_on = worker`) or the test
-step (with `tests_run_on = worker`) can need a worker's resource; the
-merge and the other built-in steps run on the server. A resource nobody
+resource). Only an agent's step (with `steps_run_on = worker`), a command step
+(with `steps_run_on = worker`), or the test step (with `tests_run_on = worker`)
+can need a worker's resource — in a task's workflow or as a sprint's check;
+the merge and the other built-in steps run on the server. A resource nobody
 decides, or a manager outside decides, is not counted: a step that names a
 project's or the server's such resource takes nothing for it.
 
@@ -3492,8 +3522,8 @@ not name, is refused.
 | `sandbox_allow_unix_sockets` | `false` | lets a review sandbox's commands create unix sockets, which a browser needs for the screenshots script; the host's `/run` and temporary directories are closed to it (host-level; §24) |
 | `sandbox_database_copy` | `false` | gives a review sandbox a copy of this project's records (a database of its own whose address is in `.review/live.url`, dropped when the step ends), without other projects, tokens, notification destinations or the manager's conversations (host-level; §24) |
 | `agent_test_postgres` | `false` | gives every agent step of this project a Postgres to test against: a container of the step's own that Foreman starts with Docker or Podman (no network, a unix socket, no trusted role) and removes when the step ends, and a login in it that is not the superuser, as `FOREMAN_TEST_POSTGRES_URL` with `FOREMAN_REQUIRE_POSTGRES=1`, so the Postgres cases fail instead of skipping. A review sandbox reaches it through the socket and no host is opened; a step that cannot be given one is refused; a Codex step is not given one and is told so. Host-level (docs/TESTING.md, "A Postgres for an agent's steps") |
-| `steps_run_on` | `engine` | where an agent's step runs: `engine` (the engine starts the harness itself) or `worker` (the step is sent to a worker, `foreman worker run`; with none running the step waits). Host-level (`docs/guide/workers.md`) |
-| `tests_run_on` | `engine` | where the test step runs `test_command`: `engine` (on the server, in the task's worktree) or `worker` (on a worker with the project's labels, in a throwaway copy of the task's commit; its output and JUnit reports come back). Host-level |
+| `steps_run_on` | `engine` | where an agent's step and a `_builtin:command` step (for a task or a sprint) run: `engine` (the engine starts the harness or command itself) or `worker` (the step is sent to a worker, `foreman worker run`; with none running the step waits). Host-level (`docs/guide/workers.md`) |
+| `tests_run_on` | `engine` | where the test step (for a task or a sprint's check) runs `test_command`: `engine` (on the server, in the task's worktree or a sprint check tree) or `worker` (on a worker with the project's labels, in a throwaway copy of the task's commit or the default branch's head; its output and JUnit reports come back). Host-level |
 | `sandboxed_steps_run_on` | `worker` | with `steps_run_on=worker`, where a step that must be sandboxed runs: `worker` (where the others go), `engine` (the server runs it), for a project whose workers have no sandbox (Windows), or `worker_unsandboxed` (on a worker, without the sandbox where its machine has none and its owner ran `foreman worker allow-unsandboxed`). Host-level |
 | `worker_labels` | none | the labels a worker must have to take this project's steps, as a list or comma-separated (`windows,cad`). Host-level |
 | `write_checkpoint_notes` | `false` | when a sprint is finished, commit a note of its goal, tasks and follow-ups to `docs/checkpoints/<tag>.md` on the default branch before the sprint is tagged (ADR-0036). The tag is made either way |
@@ -4167,6 +4197,35 @@ npx vitest run --reporter=default --reporter=junit --outputFile.junit="$FOREMAN_
 # unittest, with unittest-xml-reporting installed
 python -m xmlrunner discover -s tests -o "$FOREMAN_TEST_REPORT_DIR"
 ```
+
+### What the task changed (`FOREMAN_TASK_BASE`)
+
+Beside `FOREMAN_TEST_REPORT_DIR`, Foreman sets `FOREMAN_TASK_BASE` for every
+task command it runs—both the test step (`_builtin:run_tests`) and a command
+step (`_builtin:command`), on the server and on a worker alike. Its value is
+the single merge base of the task's `HEAD` and the project's default branch,
+worked out on the server (so it remains the commit the task grew from even
+after the default branch moves on).
+
+A `test_command` or command script that runs only the tests a task's change
+touches can ask git directly:
+
+```bash
+git diff --name-only "$FOREMAN_TASK_BASE" HEAD
+```
+
+That works on a worker too: the worker runs commands in a detached copy of
+the task's commit that has no local or remote branch refs, and the merge base
+is already an ancestor of `HEAD` in that copy.
+
+When there is no single base—the default branch cannot be read, the task's
+branch and the default branch share no history, or a criss-cross merge leaves
+several merge bases—`FOREMAN_TASK_BASE` is not set and the command still
+runs; a command that requires it should check for it and say so itself. A
+test or command step in a sprint's workflow has no task and gets no
+`FOREMAN_TASK_BASE`. The base commit handed to the command is recorded as
+`task_base` on `tests.result` and `command.result` (absent when none was
+given).
 
 ### Giving each worktree its own environment
 

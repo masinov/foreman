@@ -900,7 +900,8 @@ class Lease:
     expires_at: str = field(default_factory=utc_now_text)
     released_at: str | None = None
     #: For a resource's lease (ADR-0051 decision 9): the task whose step holds
-    #: it, and that step's run once it has one.
+    #: it (None for a sprint's step), its workflow instance, and that step's
+    #: run once it has one.
     task_id: str | None = None
     run_id: str | None = None
     #: For a resource's lease: ``step`` when a step holds it, ``command``
@@ -908,6 +909,7 @@ class Lease:
     #: then the time by which it is given back, whatever its renewals.
     hold_kind: str = "step"
     limit_at: str | None = None
+    instance_id: str | None = None
 
 
 #: ``pause``, ``resume`` and ``stop_task`` were retired by ADR-0043: a user's
