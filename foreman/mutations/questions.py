@@ -5,17 +5,17 @@ blocked, at the step that asked. The answer is recorded here with who gave it
 and when: a run of its own, so the Activity lists it, an event, and the task
 left ``in_progress`` at the same step for the project's engine to run again
 with the answer (ADR-0011). Nothing runs here.
+
+The person may also keep the answer as a note (ADR-0053 decision 7), written
+by the person and kept from the start, in the same transaction.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from ..history.blocks import block_of
-from ..domain.models import Run, Task
-from ..store import ForemanStore
-from ..domain.outcomes import ASK
 from ..definitions.question import (
     ANSWER_BACKEND,
     ANSWER_KIND,
@@ -26,19 +26,35 @@ from ..definitions.question import (
     question_of,
     resolve_answer,
 )
+from ..domain.models import Run, Task
+from ..domain.notes import Note
+from ..domain.outcomes import ASK
+from ..domain.transitions import STEP, move_task
+from ..history.blocks import block_of
 from ..history.records import RunRecords
 from ..notifications.delivery import NotificationDispatcher
-from ..domain.transitions import STEP, move_task
+from ..store import ForemanStore
 from .base import MutationBase, MutationError
 
 
 @dataclass(frozen=True)
 class QuestionAnswer:
-    """An answer recorded, and where the task goes on."""
+    """An answer recorded, where the task goes on, and the note kept from it if any."""
 
     task: Task
     step: str
     answer: dict[str, Any]
+    note: Note | None = None
+
+
+def _default_note_text_from_answer(answer: dict[str, Any]) -> str:
+    """The answer's own words as a note's text when the person gave no separate note text."""
+
+    option_text = (answer.get("option_text") or "").strip()
+    words = (answer.get("text") or "").strip()
+    if option_text and words:
+        return f"{option_text}: {words}"
+    return words or option_text
 
 
 def pending_question(store: ForemanStore, task: Task) -> tuple[Run, dict[str, Any]] | None:
@@ -62,12 +78,23 @@ class QuestionMutations(MutationBase):
     """Answering an agent's question."""
 
     def answer_question(
-        self, task: Task, *, option: int | None = None, text: str | None = None
+        self,
+        task: Task,
+        *,
+        option: int | None = None,
+        text: str | None = None,
+        keep_note_about: tuple[str, str | None] | None = None,
+        note_text: str | None = None,
+        note_until: str | None = None,
+        note_for: Iterable[str] = (),
+        note_for_all: bool = False,
     ) -> QuestionAnswer:
         """Answer the question a task waits on with an option, with words, or both.
 
         The task is left at the step that asked, for the project's engine to
-        run again with the answer.
+        run again with the answer. When ``keep_note_about`` is given
+        (``(about_kind, about_id)``), the answer is also written as a note
+        kept from the start by the person, in the same transaction.
         """
 
         found = pending_question(self.store, task)
@@ -78,51 +105,92 @@ class QuestionMutations(MutationBase):
             answer = resolve_answer(question, option=option, text=text)
         except AnswerError as exc:
             raise MutationError(str(exc)) from exc
+
+        project = None
+        final_note_text: str | None = None
+        if keep_note_about is not None:
+            project = self.store.get_project(task.project_id)
+            if project is None:
+                raise MutationError(f"Project not found: {task.project_id}")
+            final_note_text = (
+                note_text if note_text is not None else _default_note_text_from_answer(answer)
+            )
+            # Validate before claiming the question so an invalid note leaves
+            # the question waiting untouched.
+            self._require_person_for_note("write")  # type: ignore[attr-defined]
+            self._note_text(final_note_text)  # type: ignore[attr-defined]
+            kind, subject = self._about(keep_note_about[0], keep_note_about[1])  # type: ignore[attr-defined]
+            self._ends_at(note_until)  # type: ignore[attr-defined]
+            self._validate_kept_for(project.id, kind, note_for, note_for_all)  # type: ignore[attr-defined]
+
         who = (self.actor or "").strip() or self.via
         # What the answer is about, read before anything is written (git).
-        subject = self._subject(task)
-        if not self.store.claim_answered_question(task.id, by=who):
-            raise MutationError(
-                f"Task {task.id}'s question was answered meanwhile, or the task no longer waits."
+        subject_commit = self._subject(task)
+        kept_note: Note | None = None
+        with self._one_transaction():
+            if not self.store.claim_answered_question(task.id, by=who):
+                raise MutationError(
+                    f"Task {task.id}'s question was answered meanwhile, or the task no longer waits."
+                )
+            now = self._now().isoformat()
+            answer = {**answer, "answered_by": who, "answered_via": self.via, "answered_at": now}
+            step = asked.workflow_step or task.workflow_current_step or ""
+            records = RunRecords(self.store, NotificationDispatcher(self.store))
+            run = records.create_system_run(
+                task,
+                workflow_step=step,
+                outcome="answered",
+                detail=answer_words(answer),
+                role_id=ANSWER_ROLE,
+                agent_backend=ANSWER_BACKEND,
             )
-        now = self._now().isoformat()
-        answer = {**answer, "answered_by": who, "answered_via": self.via, "answered_at": now}
-        step = asked.workflow_step or task.workflow_current_step or ""
-        records = RunRecords(self.store, NotificationDispatcher(self.store))
-        run = records.create_system_run(
-            task,
-            workflow_step=step,
-            outcome="answered",
-            detail=answer_words(answer),
-            role_id=ANSWER_ROLE,
-            agent_backend=ANSWER_BACKEND,
-        )
-        run.record = {
-            "kind": ANSWER_KIND,
-            "fields": {**answer, "question": question["question"], "question_run_id": asked.id},
-        }
-        self.store.save_run(run)
-        records.emit_event(
-            run,
-            ANSWERED_EVENT,
-            {"step": step, "question_run_id": asked.id, "question": question["question"], **answer},
-        )
-        task.status = "in_progress"
-        task.blocked_reason = None
-        task.block = None
-        # The task stays at the step that asked. The answer is the question's
-        # outcome, the person's, as a gate's answer is: a move from the visit
-        # that asked to the step again, naming them and the commit it is about.
-        move_task(
-            task,
-            step or None,
-            made_by=STEP,
-            outcome="answered",
-            actor=who,
-            run_id=run.id,
-            subject=subject,
-            again=True,
-        )
-        self.store.save_task(task)
-        decided = self.store.get_task(task.id) or task
-        return QuestionAnswer(task=decided, step=step, answer=answer)
+            run.record = {
+                "kind": ANSWER_KIND,
+                "fields": {**answer, "question": question["question"], "question_run_id": asked.id},
+            }
+            self.store.save_run(run)
+            if keep_note_about is not None and project is not None and final_note_text is not None:
+                kept_note = self.add_note(  # type: ignore[attr-defined]
+                    project,
+                    text=final_note_text,
+                    about_kind=keep_note_about[0],
+                    about_id=keep_note_about[1],
+                    until=note_until,
+                    kept_for=note_for,
+                    kept_for_all=note_for_all,
+                    task_key=task.task_key or None,
+                    from_answer=True,
+                )
+                run.record["fields"]["note_key"] = kept_note.note_key
+                run.record["fields"]["note_id"] = kept_note.id
+                self.store.save_run(run)
+            records.emit_event(
+                run,
+                ANSWERED_EVENT,
+                {
+                    "step": step,
+                    "question_run_id": asked.id,
+                    "question": question["question"],
+                    **answer,
+                    **({"note_key": kept_note.note_key, "note_id": kept_note.id} if kept_note else {}),
+                },
+            )
+            task.status = "in_progress"
+            task.blocked_reason = None
+            task.block = None
+            # The task stays at the step that asked. The answer is the question's
+            # outcome, the person's, as a gate's answer is: a move from the visit
+            # that asked to the step again, naming them and the commit it is about.
+            move_task(
+                task,
+                step or None,
+                made_by=STEP,
+                outcome="answered",
+                actor=who,
+                run_id=run.id,
+                subject=subject_commit,
+                again=True,
+            )
+            self.store.save_task(task)
+            decided = self.store.get_task(task.id) or task
+        return QuestionAnswer(task=decided, step=step, answer=answer, note=kept_note)
