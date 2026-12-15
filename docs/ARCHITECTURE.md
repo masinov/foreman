@@ -1622,7 +1622,7 @@ per project (`FOR-N3`).
   `apply_notes_to_handover()` attaches them right before hand-over in
   `engine/agent_step.py` (with the step's held resources from
   `task_resource_holds`), and `apply_worker_claim_notes()` (called by
-  `mutations/workers.py` `acquire_step` on the server) re-runs
+  `api/routers/workers.py` at `POST /worker/steps/{step_id}/acquire` on the server) re-runs
   `notes_for_step()` with the claiming worker's id, strips server-only
   handover metadata, and delegates to `engine/step_given.py`
   `record_claimed_step_given()` to record the updated `step.given` fact and

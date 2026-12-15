@@ -211,7 +211,7 @@ def _for_a_worker(
 
     ``repository`` goes with it: what a worker with a disk of its own needs
     to work on the same commit (section 6). ``notes_handover`` stays on the
-    server (stripped at ``acquire_step``) to late-bind machine notes.
+    server (stripped at ``POST /worker/steps/{step_id}/acquire``) to late-bind machine notes.
     """
 
     data = wire.config_to_wire(config)
