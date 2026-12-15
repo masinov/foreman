@@ -64,6 +64,10 @@ MERGE_CHECKS: dict[str, str] = {
         "a security review the task's workflow declares whose outcome is not an approval, "
         "or none"
     ),
+    "merge_approved": (
+        "a merge approval the task's workflow requires that neither a person nor policy gave "
+        "for the commit"
+    ),
 }
 
 #: The checks the proof is read as, in the guard's order: each part of it

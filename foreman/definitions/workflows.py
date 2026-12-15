@@ -14,6 +14,7 @@ from .roles import RoleDefinition, WriteScope, scopes_may_overlap, write_scope_t
 from .routes import CHANGE_FACTS, FROZEN_TOUCHED, VISITS, FactError, parse_fact, project_route_errors
 from ..domain.errors import ForemanError
 from ..domain.hand_merge import MERGE_ROLE
+from ..domain.merge_requirements import MergeRequirement, MergeRequirementError, parse_requirement
 from ..domain.resources import ResourceError, clean_resource_name
 from ..data import WORKFLOWS_DIR
 
@@ -90,6 +91,29 @@ def review_kinds(workflow: WorkflowDefinition, roles: Mapping[str, RoleDefinitio
     return frozenset(kinds)
 
 
+def legacy_merge_requirements(
+    workflow: WorkflowDefinition,
+    roles: Mapping[str, RoleDefinition] | None = None,
+) -> tuple[MergeRequirement, ...]:
+    """The requirements the old guard rules applied to a merge step that declares none.
+
+    THIS IS THE ONLY PLACE THE OLD GUARD RULES REMAIN (ADR-0053 decision 3,
+    FOR-284). A stored workflow (a project's or the workspace's own, ADR-0024,
+    or a pinned workflow instance written before merge steps declared
+    ``requires``) whose ``_builtin:merge`` step omits ``requires`` is given
+    these requirements when it is loaded, and saving the workflow writes
+    them out.
+    """
+
+    reqs: list[MergeRequirement] = [
+        MergeRequirement("tests_passed"),
+        MergeRequirement("code_review"),
+    ]
+    if roles is not None and "security" in review_kinds(workflow, roles):
+        reqs.append(MergeRequirement("security_review"))
+    return tuple(reqs)
+
+
 class WorkflowLoadError(ForemanError):
     """Raised when a workflow definition cannot be loaded or validated."""
 
@@ -145,6 +169,10 @@ class WorkflowStep:
     tasks: tuple[TaskTemplate, ...] = ()
     #: Or the check (a command or test step) whose recorded failure it makes one fix task from.
     from_failure: str | None = None
+    #: Named merge requirements declared on a ``_builtin:merge`` step (ADR-0053 decision 3).
+    #: ``None`` on a non-merge step; on a stored merge step that omits ``requires``,
+    #: filled on load by :func:`legacy_merge_requirements`.
+    requires: tuple[MergeRequirement, ...] | None = None
 
 
 @dataclass(slots=True)
@@ -231,6 +259,17 @@ class WorkflowDefinition:
         """
 
         return bool(self.steps_of_role(MERGE_ROLE))
+
+    @property
+    def merge_requires(self) -> tuple[MergeRequirement, ...]:
+        """The declared requirements of this workflow's merge step(s), in declaration order."""
+
+        seen: dict[str, MergeRequirement] = {}
+        for step in self.steps_of_role(MERGE_ROLE):
+            for req in step.requires or ():
+                if req.name not in seen:
+                    seen[req.name] = req
+        return tuple(seen.values())
 
     def merge_conflict_steps(self) -> frozenset[str]:
         """The steps a merge conflict sends a task back to: where its branch is reconciled.
@@ -1247,6 +1286,40 @@ def _optional_needs(step_data: Mapping[str, Any], workflow_path: Path) -> tuple[
     return tuple(names)
 
 
+def _optional_requires(
+    step_data: Mapping[str, Any], workflow_path: Path
+) -> tuple[MergeRequirement, ...] | None:
+    """A merge step's ``requires``: named requirements from ``domain/merge_requirements.py``.
+
+    Returns ``None`` when omitted (for non-merge steps, or for a stored
+    workflow's merge step whose list is filled by :func:`legacy_merge_requirements`
+    on load). An explicit ``requires = []`` on a merge step returns ``()``.
+    """
+
+    if "requires" not in step_data or step_data.get("requires") is None:
+        return None
+    where = f"{workflow_path}: step {step_data.get('id')!r}"
+    if step_data.get("role") != MERGE_ROLE:
+        raise WorkflowLoadError(f"{where}: only a {MERGE_ROLE} step declares `requires`.")
+    value = step_data["requires"]
+    if not isinstance(value, list):
+        raise WorkflowLoadError(
+            f"{where}: requires must be a list of requirement names, got {value!r}."
+        )
+    reqs: list[MergeRequirement] = []
+    seen: set[str] = set()
+    for item in value:
+        try:
+            req = parse_requirement(item)
+        except MergeRequirementError as exc:
+            raise WorkflowLoadError(f"{where}: requires: {exc}.") from exc
+        if req.name in seen:
+            raise WorkflowLoadError(f"{where}: requires names {req.name!r} twice.")
+        seen.add(req.name)
+        reqs.append(req)
+    return tuple(reqs)
+
+
 def default_workflows_dir() -> Path:
     """Return the shipped workflows directory."""
 
@@ -1261,6 +1334,7 @@ def load_workflow(
     branch_roles: Collection[str] | None = None,
     write_scopes: Mapping[str, WriteScope | None] | None = None,
     ladder_room: Mapping[str, int] | None = None,
+    roles: Mapping[str, RoleDefinition] | None = None,
 ) -> WorkflowDefinition:
     """Load one workflow definition from disk."""
 
@@ -1273,6 +1347,7 @@ def load_workflow(
         branch_roles=branch_roles,
         write_scopes=write_scopes,
         ladder_room=ladder_room,
+        roles=roles,
     )
 
 
@@ -1285,6 +1360,7 @@ def load_workflow_text(
     branch_roles: Collection[str] | None = None,
     write_scopes: Mapping[str, WriteScope | None] | None = None,
     ladder_room: Mapping[str, int] | None = None,
+    roles: Mapping[str, RoleDefinition] | None = None,
 ) -> WorkflowDefinition:
     """Load one workflow definition from TOML text; ``source`` names it in errors."""
 
@@ -1300,6 +1376,7 @@ def load_workflow_text(
         branch_roles=branch_roles,
         write_scopes=write_scopes,
         ladder_room=ladder_room,
+        roles=roles,
     )
 
 
@@ -1312,6 +1389,7 @@ def parse_workflow(
     branch_roles: Collection[str] | None = None,
     write_scopes: Mapping[str, WriteScope | None] | None = None,
     ladder_room: Mapping[str, int] | None = None,
+    roles: Mapping[str, RoleDefinition] | None = None,
 ) -> WorkflowDefinition:
     """Build one workflow definition from decoded TOML."""
 
@@ -1345,6 +1423,7 @@ def parse_workflow(
             max_tasks=_optional_max_tasks(step_data, workflow_path),
             tasks=_optional_templates(step_data, workflow_path),
             from_failure=_optional_from_failure(step_data, workflow_path),
+            requires=_optional_requires(step_data, workflow_path),
         )
         for step_data in steps_data
     )
@@ -1429,6 +1508,24 @@ def parse_workflow(
         source_path=workflow_path,
     )
 
+    # A stored workflow whose merge step omits ``requires`` gets the list the
+    # old guard rules would have applied to it (the one place they remain).
+    resolved_roles = (
+        roles
+        if roles is not None
+        else (
+            available_role_ids
+            if isinstance(available_role_ids, Mapping)
+            and all(isinstance(v, RoleDefinition) for v in available_role_ids.values())
+            else None
+        )
+    )
+    if any(step.role == MERGE_ROLE and step.requires is None for step in definition.steps):
+        default_requires = legacy_merge_requirements(definition, resolved_roles)
+        for step in definition.steps:
+            if step.role == MERGE_ROLE and step.requires is None:
+                step.requires = default_requires
+
     validation_errors = definition.validate(
         role_outcomes=role_outcomes, branch_roles=branch_roles, write_scopes=write_scopes,
         ladder_room=ladder_room,
@@ -1449,6 +1546,7 @@ def load_workflows(
     branch_roles: Collection[str] | None = None,
     write_scopes: Mapping[str, WriteScope | None] | None = None,
     ladder_room: Mapping[str, int] | None = None,
+    roles: Mapping[str, RoleDefinition] | None = None,
 ) -> dict[str, WorkflowDefinition]:
     """Load all workflow definitions from one directory."""
 
@@ -1464,7 +1562,8 @@ def load_workflows(
             role_outcomes=role_outcomes,
             branch_roles=branch_roles,
             write_scopes=write_scopes,
-        ladder_room=ladder_room,
+            ladder_room=ladder_room,
+            roles=roles,
         )
         if workflow.id in workflows:
             raise WorkflowLoadError(
@@ -1540,6 +1639,8 @@ def workflow_text(workflow: WorkflowDefinition) -> str:
             pairs.append(("max_tasks", step.max_tasks))
         if step.from_failure is not None:
             pairs.append(("from_failure", step.from_failure))
+        if step.requires is not None:
+            pairs.append(("requires", tuple(req.to_toml() for req in step.requires)))
         lines += table("[[steps]]", pairs)
         for template in step.tasks:
             fields: list[tuple[str, object]] = [("title", template.title), ("type", template.task_type)]

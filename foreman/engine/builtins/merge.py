@@ -15,6 +15,7 @@ the merge, that no other task holds the merge.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from ...domain.blocks import Block
 
 from ...domain.errors import FencedWriteError
 from ...domain.hand_merge import DEFAULT_MERGE_STEP, MERGE_ROLE
+from ...domain.merge_requirements import GuardEvaluation, MergeRequirement
 from ...domain.models import CompletionEvidence, Project, Task
 from ...domain.settings import settings_of
 from ...repo.adrs import Settlement, settle, touches_adrs
@@ -459,7 +461,7 @@ class MergeStep(BuiltinExecutorBase):
         working_dir: Path | None = None,
         merge_commit: str | None = None,
         step_id: str = DEFAULT_MERGE_STEP,
-        review_kinds: frozenset[str] | None = None,
+        requires: Sequence[MergeRequirement] | None = None,
     ) -> BuiltinResult:
         if not task.branch_name:
             return _merge_failed("", "Task branch is not set.")
@@ -556,15 +558,16 @@ class MergeStep(BuiltinExecutorBase):
                 },
             )
 
+        guard_eval: GuardEvaluation | None = None
         if settings_of(project).completion_guard_enabled:
-            refused = self._guard_completion(
+            refused, guard_eval = self._guard_completion(
                 project=project,
                 task=task,
                 store=store,
                 evidence_builder=evidence_builder,
                 merge_commit=judged,
                 approved=merge_commit is not None,
-                review_kinds=review_kinds,
+                requires=requires,
             )
             if refused is not None:
                 return refused
@@ -668,9 +671,13 @@ class MergeStep(BuiltinExecutorBase):
                         "Returning to test before marking done."
                     ),
                     events=(*landed.events, retest_event),
+                    guard_result=guard_eval,
                 )
+            landed.guard_result = guard_eval
             return landed
-        return _not_landed(project, task, result)
+        not_landed = _not_landed(project, task, result)
+        not_landed.guard_result = guard_eval
+        return not_landed
 
     def _guard_frozen(
         self, *, project: Project, task: Task, store: ForemanStore | None, merge_commit: str | None = None
@@ -712,14 +719,15 @@ class MergeStep(BuiltinExecutorBase):
         evidence_builder: Callable[[Task, Project], CompletionEvidence | None] | None,
         merge_commit: str | None = None,
         approved: bool = False,
-        review_kinds: frozenset[str] | None = None,
-    ) -> BuiltinResult | None:
-        """Build the task's evidence and refuse the merge when it falls short.
+        requires: Sequence[MergeRequirement] | None = None,
+    ) -> tuple[BuiltinResult | None, GuardEvaluation | None]:
+        """Build the task's evidence and refuse the merge when declared requirements fall short.
 
         ``merge_commit`` is the commit the merge lands; ``approved`` says a
         gate approved it. A branch head read for the merge that is not the
         head the evidence was built from moved meanwhile: it is tested and
         reviewed again, as a branch that moved after its tests is.
+        Returns ``(refusal_result_or_None, guard_evaluation_or_None)``.
         """
 
         evidence = self._build_completion_evidence(
@@ -730,11 +738,14 @@ class MergeStep(BuiltinExecutorBase):
         )
         task.completion_evidence = evidence
         if evidence is None:
-            return self._block_task(
-                task,
-                detail="Completion evidence could not be built. Cannot merge.",
-                event_type="engine.completion_guard",
-                payload={"error": "evidence_build_failed"},
+            return (
+                self._block_task(
+                    task,
+                    detail="Completion evidence could not be built. Cannot merge.",
+                    event_type="engine.completion_guard",
+                    payload={"error": "evidence_build_failed"},
+                ),
+                None,
             )
         moved = (
             not approved
@@ -746,40 +757,55 @@ class MergeStep(BuiltinExecutorBase):
             # The branch moved after its tests and review (a commit while the
             # task waited at its gate): it goes back to be tested and
             # reviewed, as a branch brought up to date does, not to a person.
-            return BuiltinResult(
-                outcome="updated",
-                detail=(
-                    f"Branch {task.branch_name!r} changed after it was tested and reviewed "
-                    f"(it is now at {evidence.head_sha[:7]}). It is tested and reviewed again "
-                    "before it is merged."
-                ),
-                events=(
-                    BuiltinEventRecord(
-                        event_type="engine.completion_guard",
-                        payload={**_completion_guard_payload(evidence), "retest": True},
+            return (
+                BuiltinResult(
+                    outcome="updated",
+                    detail=(
+                        f"Branch {task.branch_name!r} changed after it was tested and reviewed "
+                        f"(it is now at {evidence.head_sha[:7]}). It is tested and reviewed again "
+                        "before it is merged."
+                    ),
+                    events=(
+                        BuiltinEventRecord(
+                            event_type="engine.completion_guard",
+                            payload={**_completion_guard_payload(evidence), "retest": True},
+                        ),
                     ),
                 ),
+                None,
             )
+        captured: list[GuardEvaluation] = []
         block_reason = self._completion_guard_block_reason(
-            task, evidence, project, store, merge_commit, review_kinds=review_kinds
+            task,
+            evidence,
+            project,
+            store,
+            merge_commit,
+            requires=requires,
+            _out=captured,
         )
+        evaluation = captured[0] if captured else None
         if block_reason is not None:
             task.status = "blocked"
             task.blocked_reason = block_reason
             task.block = Block(kind="no_route", step=task.workflow_current_step)
             # The step stays: the runner moves the task on from it (``move_task``).
             task.workflow_carried_output = None
-            return BuiltinResult(
-                outcome="blocked",
-                detail=block_reason,
-                events=(
-                    BuiltinEventRecord(
-                        event_type="engine.completion_guard",
-                        payload={**_completion_guard_payload(evidence), **_frozen_payload(task)},
+            return (
+                BuiltinResult(
+                    outcome="blocked",
+                    detail=block_reason,
+                    events=(
+                        BuiltinEventRecord(
+                            event_type="engine.completion_guard",
+                            payload={**_completion_guard_payload(evidence), **_frozen_payload(task)},
+                        ),
                     ),
+                    guard_result=evaluation,
                 ),
+                evaluation,
             )
-        return None
+        return None, evaluation
 
     def _update_behind_branch(
         self,

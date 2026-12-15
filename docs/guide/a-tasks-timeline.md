@@ -112,7 +112,12 @@ The code: `foreman/domain/timeline.py` (`build_timeline`, pure),
   `confirmed`, `contradicted`, `no_exit_recorded`, `not_seen`, or
   `not_compared` for a result other than passed, which the check does not
   compare (`foreman/engine/verdict.py` `exit_contradicts`). Nothing is
-  judged again: the comparison reads what the check recorded.
+  judged again: the comparison reads what the check recorded. A merge step's
+  `merge.guard` fact carries `guard`, grouping its declared requirements into
+  `met_by_engine` (`engine_ran`, `engine_saw`), `met_by_said` (`agent_said`,
+  `person_said`, `worker_said`, `policy`), `passed_over` (with who passed it
+  over), `unmet`, and `not_applicable`; the text prints each requirement on
+  its own line with its level and actor or override.
 - **A step passed over**: a move whose route a condition chose
   (`facts_json`) and that did not go where the default route goes names the
   default's step as passed over, with the conditions that held and their

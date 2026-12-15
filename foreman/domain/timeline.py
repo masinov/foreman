@@ -71,6 +71,7 @@ from typing import Any
 from .activity import BUILTIN_PREFIX
 from .facts import AGENT_SAID, ENGINE_RAN, ENGINE_SAW, PERSON_SAID, WORKER_SAID, Fact
 from .given import STEP_ADDED, STEP_GIVEN, STEP_SENT
+from .merge_requirements import MERGE_GUARD_FACT
 from .transitions import STEP, Transition, commit_of
 
 #: The levels of what the engine established, and of what was said.
@@ -265,6 +266,41 @@ def _fact(fact: Fact) -> dict[str, Any]:
         "subject": fact.subject.as_dict(),
         "value": fact.value,
     }
+
+
+def _merge_guard_summary(fact: Fact) -> dict[str, list[dict[str, Any]]]:
+    """Group a ``merge.guard`` fact's requirements by how each was settled.
+
+    Separates requirements met by what the engine ran or saw (``ENGINE_LEVELS``)
+    from those met by what was said (``agent_said``, ``person_said``,
+    ``worker_said``, or ``policy``), beside any passed over, unmet, or not
+    applicable.
+    """
+
+    value = fact.value if isinstance(fact.value, Mapping) else {}
+    entries = value.get("requirements") if isinstance(value.get("requirements"), list) else []
+    summary: dict[str, list[dict[str, Any]]] = {
+        "met_by_engine": [],
+        "met_by_said": [],
+        "passed_over": [],
+        "unmet": [],
+        "not_applicable": [],
+    }
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            continue
+        item = dict(entry)
+        status = item.get("status")
+        if status == "met":
+            bucket = "met_by_engine" if item.get("level") in ENGINE_LEVELS else "met_by_said"
+            summary[bucket].append(item)
+        elif status == "passed_over":
+            summary["passed_over"].append(item)
+        elif status == "not_applicable":
+            summary["not_applicable"].append(item)
+        else:
+            summary["unmet"].append(item)
+    return summary
 
 
 def _test_checks(said: Fact, seen: Sequence[Fact]) -> list[dict[str, Any]]:
@@ -778,6 +814,8 @@ def _show_visit(
         shown = _fact(fact)
         if fact.name == "review.tests":
             shown["checks"] = _test_checks(fact, seen)
+        elif fact.name == MERGE_GUARD_FACT:
+            shown["guard"] = _merge_guard_summary(fact)
         (engine if fact.level in ENGINE_LEVELS else said).append(shown)
 
     subject = commit_of(visit.out.subject) if visit.out is not None else None

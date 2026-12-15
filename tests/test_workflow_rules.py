@@ -485,8 +485,12 @@ def test_two_tasks_of_one_sprint_run_through_their_own_workflows(tmp_path: Path)
 
         # Its own merge checks: only the secure task's merge needs a security approval.
         guard = CompletionGuard()
-        assert "security" not in guard._workflow_review_kinds(project, at_gate, store)
-        assert "security" in guard._workflow_review_kinds(project, capped_task, store)
+        assert "security_review" not in {
+            r.name for r in guard._workflow_merge_requirements(project, at_gate, store)
+        }
+        assert "security_review" in {
+            r.name for r in guard._workflow_merge_requirements(project, capped_task, store)
+        }
 
         instances = {i.owner_id: i for i in store.workflow_instances(project.id)}
         assert (instances[plain.id].workflow_id, instances[plain.id].chosen_by) == ("development", "project")

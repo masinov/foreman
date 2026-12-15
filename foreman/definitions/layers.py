@@ -21,7 +21,10 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+import tomlkit
+
 from ..domain.errors import ForemanError
+from ..domain.hand_merge import MERGE_ROLE
 from ..domain.models import utc_now_text
 from ..domain.settings import ProjectSettings, SettingsError
 from ..store import ForemanStore
@@ -102,7 +105,10 @@ def _assemble(project_id: str | None, own: Texts, default: Texts = ({}, {})) -> 
                 _source(scope, WORKFLOW, workflow_id),
                 available_role_ids=set(roles),
                 role_outcomes=outcomes,
-                branch_roles=branch_role_ids(roles), write_scopes=write_scopes_of(roles), ladder_room=ladder_room_of(roles),
+                branch_roles=branch_role_ids(roles),
+                write_scopes=write_scopes_of(roles),
+                ladder_room=ladder_room_of(roles),
+                roles=roles,
             )
             if workflow.id != workflow_id:
                 raise WorkflowLoadError(
@@ -117,7 +123,12 @@ def _assemble(project_id: str | None, own: Texts, default: Texts = ({}, {})) -> 
 
     outcomes = _role_outcomes(roles)
     workflows = load_workflows(
-        available_role_ids=set(roles), role_outcomes=outcomes, branch_roles=branch_role_ids(roles), write_scopes=write_scopes_of(roles), ladder_room=ladder_room_of(roles)
+        available_role_ids=set(roles),
+        role_outcomes=outcomes,
+        branch_roles=branch_role_ids(roles),
+        write_scopes=write_scopes_of(roles),
+        ladder_room=ladder_room_of(roles),
+        roles=roles,
     )
     lay_workflows(None, default_workflows)
     below_workflows = frozenset(workflows)
@@ -357,6 +368,31 @@ def _check_projects_using(
         )
 
 
+def _with_declared_requires(text: str, workflow: WorkflowDefinition) -> str:
+    """Write resolved ``requires`` into any ``_builtin:merge`` step that omitted it.
+
+    When a stored workflow without a ``requires`` declaration is loaded,
+    ``legacy_merge_requirements`` gives its merge step the list the old guard
+    rules applied. Saving the workflow writes that list out into the stored
+    TOML so the declaration is explicit from then on.
+    """
+
+    if not workflow.has_merge_step:
+        return text
+    doc = tomlkit.parse(text)
+    changed = False
+    for step_table in doc.get("steps", ()):
+        if not isinstance(step_table, dict):
+            continue
+        if step_table.get("role") != MERGE_ROLE or "requires" in step_table:
+            continue
+        step = workflow.get_step(str(step_table.get("id", "")))
+        if step is not None and step.requires is not None:
+            step_table["requires"] = [req.to_toml() for req in step.requires]
+            changed = True
+    return tomlkit.dumps(doc) if changed else text
+
+
 def save_workflow(
     store: ForemanStore,
     project_id: str | None,
@@ -376,7 +412,10 @@ def save_workflow(
             "the workflow",
             available_role_ids=set(current.roles),
             role_outcomes=_role_outcomes(current.roles),
-            branch_roles=branch_role_ids(current.roles), write_scopes=write_scopes_of(current.roles), ladder_room=ladder_room_of(current.roles),
+            branch_roles=branch_role_ids(current.roles),
+            write_scopes=write_scopes_of(current.roles),
+            ladder_room=ladder_room_of(current.roles),
+            roles=current.roles,
         )
     except WorkflowLoadError as exc:
         raise DefinitionError(str(exc)) from exc
@@ -385,14 +424,15 @@ def save_workflow(
         raise DefinitionError(
             f"A workflow id is lower-case letters, digits and underscores, starting with a letter; got {workflow.id!r}."
         )
-    own_workflows[workflow.id] = text
+    written = _with_declared_requires(text, workflow)
+    own_workflows[workflow.id] = written
     definitions = _checked(store, project_id, (own_roles, own_workflows))
     _check_projects_using(store, project_id, workflow)
     store.add_definition_revision(
         project_id=project_id,
         kind=WORKFLOW,
         definition_id=workflow.id,
-        body=text,
+        body=written,
         removed=False,
         changed_by=changed_by,
         changed_at=utc_now_text(),

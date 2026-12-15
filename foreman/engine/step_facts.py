@@ -26,6 +26,7 @@ from typing import Any
 
 from ..domain.facts import AGENT_SAID, ENGINE_RAN, ENGINE_SAW, Fact, make_fact
 from ..domain.hand_merge import MERGE_EVENT, is_hand_merge_payload
+from ..domain.merge_requirements import MERGE_GUARD_FACT, GuardEvaluation
 from ..domain.models import Event, Run, Task
 from ..domain.workflow_instances import SprintPlace
 from .report_words import DEVELOPER_REPORT
@@ -170,6 +171,29 @@ def facts_of_changes(task: Task, run: Run, event: Event, *, step: str, visit: in
         level=ENGINE_SAW,
         subject=str(payload.get("to_sha") or "") or None,
         at=event.timestamp,
+    )
+    return found.facts
+
+
+def facts_of_guard(
+    task: Task,
+    run: Run,
+    evaluation: GuardEvaluation | None,
+    *,
+    step: str,
+    visit: int | None,
+) -> list[Fact]:
+    """The ``merge.guard`` fact recording the merge guard's evaluation of declared requirements."""
+
+    if evaluation is None or not is_engine_run(run):
+        return []
+    found = _StepFacts(task, step=step, visit=visit)
+    found.add(
+        run,
+        MERGE_GUARD_FACT,
+        evaluation.fact_value(),
+        level=ENGINE_RAN,
+        subject=evaluation.commit,
     )
     return found.facts
 
@@ -404,6 +428,7 @@ __all__ = [
     "confirmed_commands",
     "facts_of_changes",
     "facts_of_engine_event",
+    "facts_of_guard",
     "facts_of_report",
     "facts_of_review",
     "is_engine_run",

@@ -1885,7 +1885,7 @@ the visit's own number:
 | `open` | Whether the task is at this visit now. |
 | `started_from`, `subject` | The commit the step started from (its hand-over's), and the one it is about: its move out's, else its latest fact's. |
 | `given` | Its hand-over (its first run's `step.given`), compared with the step's last whole hand-over before it, or null (a built-in step, a run before FOR-274): `run_id`; `read_from`, `fallback` for a short message to a session it resumes (an answer, a retry's instruction), read whole by its fallback, else `prompt` (a hand-over that resumes its session with the whole prompt has no fallback and is read by its own); `compared_with_visit` and `compared_with_run`, the hand-over it is compared with (never a retry's short message), or null on the first; `parts`, each `{name, place, digest, size, records?, change}` where `change` is `same`, `changed`, `added`, or null when nothing is compared; and `removed`, the names given then and not now. |
-| `engine` | The facts the engine established (`engine_ran`, `engine_saw`), in the ledger's order, each `{id, seq, at, name, level, actor, run_id, subject, value}`. |
+| `engine` | The facts the engine established (`engine_ran`, `engine_saw`), in the ledger's order, each `{id, seq, at, name, level, actor, run_id, subject, value}`. A merge step's `merge.guard` also carries `guard`: `{met_by_engine, met_by_said, passed_over, unmet, not_applicable}`, separating requirements met by what the engine ran or saw from those met by what was said (or policy) and any passed over with who passed them over. |
 | `said` | What was said (`agent_said`, `person_said`), the same way. A review's `review.tests` also carries `checks`: for each test the review says it ran, `{command, said, engine_saw, check}`, where `engine_saw` is what the review check saw of the command (`exit_code`, `failed`, `ran`; from `review.command`, or null) and `check` is `confirmed` (said passed, exited 0), `contradicted` (said passed, failed), `no_exit_recorded`, `not_seen` (the engine did not see the review run it) or `not_compared` (said failed or could not run: the check reads a pass only). |
 | `moves` | Moves made while the task stayed at the step (a merge waiver), in order. |
 | `move_out` | The move that left the visit, or null. |
@@ -3009,21 +3009,74 @@ visit_count, source}` where `source` is `override|ladder|role|project_default`.
 
 ---
 
-## 10. Completion evidence & the proof gate
+## 10. Completion evidence, declared merge requirements & the proof gate
 
 Before a decision role reviews — and before a merge — the engine builds a
 **completion evidence** object: changed files, branch diff stat, criteria
-checklist, score, verdict, builtin test result, and a `proof_status` of
-`pending | passed | failed`. It is built **only for decision roles** and is
-invalidated when the task branch head moves (so a second review cycle never sees
-stale evidence).
+checklist, builtin test result, and a `proof_status` of
+`pending | passed | failed` (ADR-0018). It is built **only for decision roles**
+and is rebuilt afresh for each review and merge.
+
+### Declared merge requirements (`requires`, ADR-0053 decision 3)
+
+A workflow's `_builtin:merge` step declares the ledger-backed requirements it
+needs in `requires`, naming entries from the closed registry
+(`foreman/domain/merge_requirements.py`; no expression language):
+
+```toml
+[[steps]]
+id = "merge"
+role = "_builtin:merge"
+requires = ["tests_passed", "code_review"]
+```
+
+| Requirement | Ledger facts read | Lowest level | Policy allowed |
+|---|---|---|---|
+| `tests_passed` | `tests.result` | `engine_ran` | No |
+| `code_review` | `review.verdict` (`code`) | `agent_said` | No |
+| `security_review` | `review.verdict` (`security`) | `agent_said` | No |
+| `merge_approved` | `gate.decision` | `person_said` | Yes (at `person_said`, via a `policy` transition) |
+
+A workflow may ask for a higher establishment level than the registry's floor
+(e.g. `"code_review:person_said"` or `{ name = "code_review", level = "person_said" }`,
+ordered `engine_ran > engine_saw > person_said > worker_said > agent_said`),
+never a lower one: asking for a lower level is refused when loaded and when
+saved.
+
+Shipped workflows declare what the guard required of them before:
+
+| Shipped workflow | Merge step `requires` |
+|---|---|
+| `development` | `["tests_passed", "code_review"]` |
+| `development_planned` | `["tests_passed", "code_review"]` |
+| `development_tiered` | `["tests_passed", "code_review"]` |
+| `development_secure` | `["tests_passed", "code_review", "security_review"]` |
+
+A stored project or workspace workflow whose merge step omits `requires` is
+given the list the old rules would have applied to it when loaded (by one
+function, `legacy_merge_requirements`), and saving the workflow writes the
+list out into the stored TOML.
 
 The merge-time **completion guard** (`completion_guard_enabled`, default on)
-refuses to merge an implementation task (`feature`/`fix`/`refactor`) when:
+evaluates the declared requirements against the ledger of facts for the commit
+to be merged (naming no workflow, step, or review kind in code), and records
+its evaluation as a `merge.guard` fact (`engine_ran`) showing each requirement,
+the fact or policy that met it and at what level, or who passed it over.
+`foreman task timeline` displays which requirements were met by what the engine
+ran or saw (`Met by engine:`) and which by what was said (`Met by said:` /
+`Passed over:`).
 
-- the branch has no material file changes,
-- only docs/tests changed for an implementation task, or
-- `proof_status != "passed"`.
+Four repository and task-state checks that do not read the `facts` ledger stay
+unchanged outside `requires`:
+
+- `frozen_files_touched`: files frozen by an earlier step changed after the freeze (for every task type, even with `completion_guard_enabled = false`),
+- `no_code_delta`: an implementation task (`feature`/`fix`/`refactor`) whose branch has no file changes,
+- `docs_only_impl_task`: an implementation task whose change is only documentation or tests, and
+- `missing_acceptance_criteria`: an implementation task with no acceptance criteria.
+
+Implementation-task scoping (`feature`/`fix`/`refactor`) applies to the
+declared requirements as before so existing projects see no change in merge
+decisions.
 
 A blocked guard emits `engine.completion_guard` and raises an
 `engine.attention_needed` supervision turn tagged `evidence_failed` (when the
@@ -3429,6 +3482,7 @@ most pressing part that refuses first.
 | `proof` | the rest of the proof: tests that failed or ran on an older commit than the branch's head, a code review's approval of an older commit, acceptance criteria no approving review covers yet; not missing criteria nor tests that never ran |
 | `code_review` | a code review whose outcome is not an approval, or no code review |
 | `security_review` | a security review the task's workflow declares whose outcome is not an approval, or none |
+| `merge_approved` | a merge approval the task's workflow requires that neither a person nor policy gave for the commit |
 
 A branch whose tests and review are only out of date is not refused: the
 merge step sends it to be tested and reviewed again. With the completion

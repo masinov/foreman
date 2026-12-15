@@ -17,6 +17,7 @@ from pathlib import Path
 from foreman.data import WORKFLOWS_DIR
 from foreman.definitions.layers import project_definitions, save_workflow
 from foreman.definitions.workflows import review_kinds
+from foreman.domain.merge_requirements import MergeRequirement
 from foreman.domain.models import CompletionEvidence, Task
 from foreman.engine.builtins import BuiltinExecutor
 from foreman.engine.orchestrator import ForemanOrchestrator
@@ -101,10 +102,14 @@ class StepsKnownByRoleTests(OrchestratorTestCase):
             approved = replace(evidence, security_review_outcome="approve")
             self.assertIsNone(guard._completion_guard_block_reason(task, approved, project, store))
 
-            # The engine hands the guard the reviews of the workflow it runs.
+            # The engine hands the guard the declared requirements of the workflow it runs.
             self.assertIsNone(
                 guard._completion_guard_block_reason(
-                    task, evidence, project, store, review_kinds=frozenset({"code"})
+                    task,
+                    evidence,
+                    project,
+                    store,
+                    requires=(MergeRequirement("tests_passed"), MergeRequirement("code_review")),
                 )
             )
 

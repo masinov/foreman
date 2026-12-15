@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
 from ...domain.blocks import Block
+from ...domain.merge_requirements import GuardEvaluation, MergeRequirement
 from ...domain.models import CompletionEvidence, Project, Task
 from ...repo.context import (
     context_directory,
@@ -47,6 +49,9 @@ class BuiltinResult:
     #: has changed nothing outside the database. It returns the events that
     #: record what it did, and may set the task's fields it changed.
     after_close: Callable[[], tuple[BuiltinEventRecord, ...]] | None = None
+    #: The merge guard's evaluation of declared requirements, written to the
+    #: ledger as a ``merge.guard`` fact with the step's completed run (ADR-0053).
+    guard_result: GuardEvaluation | None = None
 
 
 def _task_dir(project: Project, task: Task) -> Path:
@@ -114,7 +119,7 @@ class BuiltinExecutorBase:
         working_dir: Path | None = None,
         interrupt_poll: Callable[[], None] | None = None,
         merge_commit: str | None = None,
-        review_kinds: frozenset[str] | None = None,
+        requires: Sequence[MergeRequirement] | None = None,
         merges: bool | None = None,
         command: str | None = None,
         timeout_seconds: int | None = None,
@@ -138,10 +143,9 @@ class BuiltinExecutorBase:
         — use it so they see what the agent actually produced, and never the
         operator's checkout.
 
-        ``review_kinds`` are the reviews the running workflow's steps declare
-        (``foreman.definitions.workflows.review_kinds``): the merge guard asks
-        for an approval of each. Without them the guard reads the project's
-        workflow from the store.
+        ``requires`` are the merge requirements declared on the running
+        workflow's merge step (ADR-0053 decision 3). Without them the guard
+        reads the task's own workflow from the store.
 
         ``merges`` says whether the running workflow has a merge step
         (:attr:`WorkflowDefinition.has_merge_step`): the mark-done step of
@@ -189,7 +193,7 @@ class BuiltinExecutorBase:
                 working_dir=task_dir,
                 merge_commit=merge_commit,
                 step_id=step_id,
-                review_kinds=review_kinds,
+                requires=requires,
             )
         if role_id == "_builtin:mark_done":
             return self._mark_done(
@@ -198,7 +202,7 @@ class BuiltinExecutorBase:
                 store=store,
                 evidence_builder=evidence_builder,
                 working_dir=task_dir,
-                review_kinds=review_kinds,
+                requires=requires,
                 merges=merges,
             )
         if role_id == "_builtin:route":

@@ -128,6 +128,7 @@ def describe_workflow(
                 "policy": step.policy,
                 "freeze": step.freeze,
                 "max_visits": step.max_visits,
+                "requires": [req.as_dict() for req in step.requires] if step.requires is not None else None,
                 # A creating step's cap, and what it creates (ADR-0053 decision 5).
                 "max_tasks": step.max_tasks,
                 "from_failure": step.from_failure,
