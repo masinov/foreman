@@ -21,6 +21,13 @@ from typing import Any, Callable
 
 from ...domain.models import Project, Task
 from ...domain.settings import settings_of
+from ...repo.git import (
+    GitError,
+    branch_exists,
+    commits_behind,
+    is_worktree_clean,
+    sync_branch_with_base,
+)
 from ...store import ForemanStore
 from ..commands import (
     CommandEnd,
@@ -35,7 +42,7 @@ from ..commands import (
     run_to_end,
     task_base_of,
 )
-from .base import BuiltinEventRecord, BuiltinExecutorBase, BuiltinResult
+from .base import BuiltinEventRecord, BuiltinExecutorBase, BuiltinResult, _task_worktree
 from .test_report import read_reports
 
 DEFAULT_TEST_TIMEOUT_SECONDS = 1800
@@ -138,8 +145,15 @@ class CommandStep(BuiltinExecutorBase):
         step_id: str | None = None,
         event_recorder: Callable[[BuiltinEventRecord], None] | None = None,
         interrupt_poll: Callable[[], None] | None = None,
+        merges: bool | None = None,
     ) -> BuiltinResult:
-        """The test step: the project's ``test_command``, where its tests run."""
+        """The test step: the project's ``test_command``, where its tests run.
+
+        For a task whose workflow merges into the default branch, a task branch
+        behind the default branch is brought up to date in the task's own
+        worktree first so the tests run on the merged commit (and a conflict
+        returns to develop without running the tests).
+        """
 
         settings = settings_of(project)
         command = settings.test_command.strip()
@@ -165,6 +179,18 @@ class CommandStep(BuiltinExecutorBase):
                 event_recorder(record)
                 return BuiltinResult(outcome="blocked", detail=detail)
             return BuiltinResult(outcome="blocked", detail=detail, events=(record,))
+        pre_events: list[BuiltinEventRecord] = []
+        if task is not None and task.branch_name and merges is not False:
+            stopped = self._sync_branch_before_tests(
+                project=project,
+                task=task,
+                working_dir=working_dir,
+                step_id=step_id,
+                event_recorder=event_recorder,
+                emitted_events=pre_events,
+            )
+            if stopped is not None:
+                return stopped
         return self._run_recorded(
             _TESTS,
             project=project,
@@ -178,6 +204,123 @@ class CommandStep(BuiltinExecutorBase):
             working_dir=working_dir,
             event_recorder=event_recorder,
             interrupt_poll=interrupt_poll,
+            pre_events=tuple(pre_events),
+        )
+
+    def _sync_branch_before_tests(
+        self,
+        *,
+        project: Project,
+        task: Task,
+        working_dir: Path,
+        step_id: str | None,
+        event_recorder: Callable[[BuiltinEventRecord], None] | None,
+        emitted_events: list[BuiltinEventRecord],
+    ) -> BuiltinResult | None:
+        """Bring a behind task branch up to date before running tests.
+
+        Returns ``None`` when the branch is up to date or was cleanly merged
+        (so the caller proceeds to run the tests on the updated worktree), or
+        a ``BuiltinResult`` when a conflict or worktree problem stops the step
+        before any test runs.
+        """
+
+        branch = task.branch_name or ""
+        step = step_id or "test"
+
+        def emit(event_type: str, payload: dict[str, Any]) -> None:
+            record = BuiltinEventRecord(event_type=event_type, payload=payload)
+            if event_recorder is not None:
+                event_recorder(record)
+            else:
+                emitted_events.append(record)
+
+        try:
+            if not Path(project.repo_path).is_dir() or not branch_exists(project.repo_path, branch):
+                return None
+            behind = commits_behind(project.repo_path, branch, project.default_branch)
+        except (GitError, OSError):
+            return None
+        if behind <= 0:
+            return None
+
+        task_dir = _task_worktree(project, task, working_dir)
+        if task_dir is None:
+            # The operator's checkout and the integration worktree are not
+            # places to update a task branch (ADR-0012).
+            return BuiltinResult(
+                outcome="blocked",
+                detail=(
+                    f"Branch {branch!r} is {behind} commit(s) behind "
+                    f"{project.default_branch!r} and the task has no worktree of its own "
+                    "to update it in before tests."
+                ),
+                events=tuple(emitted_events),
+            )
+        if not is_worktree_clean(task_dir):
+            return BuiltinResult(
+                outcome="blocked",
+                detail=(
+                    f"Task worktree {task_dir} has uncommitted changes. Commit or discard "
+                    f"them before updating branch {branch!r} against "
+                    f"{project.default_branch!r} for tests."
+                ),
+                events=tuple(emitted_events),
+            )
+
+        sync = sync_branch_with_base(task_dir, branch, project.default_branch)
+        if sync.success:
+            emit(
+                "engine.branch_sync",
+                {
+                    "step": step,
+                    "branch": branch,
+                    "target": project.default_branch,
+                    **({"target_sha": sync.source_sha} if sync.source_sha else {}),
+                    "mode": "test_update",
+                    "commits_behind": behind,
+                    "detail": sync.detail,
+                },
+            )
+            return None
+        if sync.conflict:
+            detail = (
+                f"Merge conflict against {project.default_branch!r}. Reconcile branch "
+                f"{branch!r} with the latest {project.default_branch!r}, then "
+                "complete another develop pass. Conflict-resolution changes must go back "
+                "through code review before merge.\n\n"
+                f"{sync.detail}"
+            )
+            emit(
+                "engine.merge_conflict",
+                {
+                    "step": step,
+                    "branch": branch,
+                    "target": project.default_branch,
+                    **({"target_sha": sync.source_sha} if sync.source_sha else {}),
+                    "error": sync.detail,
+                },
+            )
+            return BuiltinResult(
+                outcome="conflict",
+                detail=detail,
+                events=tuple(emitted_events),
+            )
+        emit(
+            "engine.merge_failed",
+            {
+                "step": step,
+                "branch": branch,
+                "error": sync.detail,
+            },
+        )
+        return BuiltinResult(
+            outcome="blocked",
+            detail=(
+                f"Could not bring branch {branch!r} up to date with "
+                f"{project.default_branch!r} before tests: {sync.detail}"
+            ),
+            events=tuple(emitted_events),
         )
 
     def _command(
@@ -237,6 +380,7 @@ class CommandStep(BuiltinExecutorBase):
         working_dir: Path,
         event_recorder: Callable[[BuiltinEventRecord], None] | None,
         interrupt_poll: Callable[[], None] | None,
+        pre_events: tuple[BuiltinEventRecord, ...] = (),
     ) -> BuiltinResult:
         """Run ``command`` where it runs, stream its output, and record how it ended.
 
@@ -247,7 +391,7 @@ class CommandStep(BuiltinExecutorBase):
         """
 
         settings = settings_of(project)
-        emitted_events: list[BuiltinEventRecord] = []
+        emitted_events: list[BuiltinEventRecord] = list(pre_events)
 
         def emit(event_type: str, payload: dict[str, Any]) -> None:
             record = BuiltinEventRecord(event_type=event_type, payload=payload)

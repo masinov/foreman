@@ -24,7 +24,7 @@ from ..data import WORKFLOWS_DIR
 # ``role_outcomes`` so the validator never hardcodes role ids.
 _BUILTIN_OUTCOMES: dict[str, set[str]] = {
     "_builtin:merge": {"success", "failure", "conflict", "updated"},
-    "_builtin:run_tests": {"success", "failure"},
+    "_builtin:run_tests": {"success", "failure", "conflict"},
     # A command the step names (ADR-0053 decision 4): 0 is success, anything
     # else, a timeout included, is failure.
     "_builtin:command": {"success", "failure"},
@@ -275,15 +275,15 @@ class WorkflowDefinition:
         """The steps a merge conflict sends a task back to: where its branch is reconciled.
 
         Read from the workflow's edges: the target of every ``completion:conflict``
-        transition out of a ``_builtin:merge`` step. A task's branch is brought up
-        to date with the default branch before each of these steps runs.
+        transition out of a ``_builtin:merge`` or ``_builtin:run_tests`` step. A task's
+        branch is brought up to date with the default branch before each of these steps runs.
         """
 
-        merges = {step.id for step in self.steps_of_role(MERGE_ROLE)}
+        sources = {step.id for step in self.steps if step.role in {MERGE_ROLE, RUN_TESTS_ROLE}}
         return frozenset(
             transition.to_step
             for transition in self.transitions
-            if transition.from_step in merges and transition.trigger == "completion:conflict"
+            if transition.from_step in sources and transition.trigger == "completion:conflict"
         )
 
     def merges_left_out(self, from_step: str | None, to_step: str) -> tuple[WorkflowStep, ...]:

@@ -156,6 +156,12 @@ to = "develop"
 carry_output = true
 
 [[transitions]]
+from = "test"
+trigger = "completion:conflict"
+to = "develop"
+carry_output = true
+
+[[transitions]]
 from = "review"
 trigger = "completion:approve"
 to = "merge"
