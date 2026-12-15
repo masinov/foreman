@@ -835,7 +835,15 @@ The current runtime supports:
   `ServerCommands` (a process group of its own on the engine's machine) and
   `WorkerCommands` (a worker, in a copy of the commit) are behind it, and
   `run_to_end` is the only caller: it polls for a Stop on each tick and
-  cancels when one comes. For a task's step, the server computes the single
+  cancels when one comes. Before `_builtin:run_tests` runs for a task in a
+  workflow that merges, it checks whether the task branch is behind the
+  default branch: a clean merge updates the task's own worktree (recording
+  `engine.branch_sync` with `step` and `mode: "test_update"`) so server and
+  worker test steps alike test the merged commit; a conflict emits
+  `engine.merge_conflict`, runs no test, and returns `conflict` to send the
+  task back to develop with guidance (FOR-315). `_builtin:merge` keeps its
+  own behind-branch check (ADR-0026) for when the default branch moves during
+  test, review, or approval. For a task's step, the server computes the single
   merge base of the task's `HEAD` and the project's default branch
   (`task_base_of`), passes it in `FOREMAN_TASK_BASE` (via `AgentRunConfig.env`
   on a worker, needing no worker protocol change), and omits it when there is

@@ -27,6 +27,23 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   Brought in; Session works for every run. A path in Changed is text: the
   Changes tab cannot be opened at a file.
 
+## A branch is brought up to date before its test step (FOR-315, 2026-12-15)
+
+- When a task enters its test step (`_builtin:run_tests`) in a workflow that
+  merges, the engine checks whether the task branch is behind the default
+  branch before starting the test command.
+- If behind and the merge is clean, it merges the default branch into the
+  task's worktree, records `engine.branch_sync` with the test step
+  (`mode: "test_update"`), and runs the test command on that merged commit
+  (packing and sending the updated commit to the worker when
+  `tests_run_on = "worker"`).
+- If the merge conflicts, the test step emits `engine.merge_conflict`, runs
+  no test command, and routes back to develop (`completion:conflict`) with
+  the conflict as guidance.
+- Up-to-date branches enter the test step unchanged. The merge step keeps
+  its own check (ADR-0026) for commits that land on the default branch while
+  tests, review, or merge approval are under way.
+
 ## A task names its workflow, or the project's rules choose it (FOR-270, 2026-12-08)
 
 - When a task's first step starts its workflow is the one it names (`foreman
