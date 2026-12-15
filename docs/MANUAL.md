@@ -2081,10 +2081,23 @@ carry_output = true
   steps run on one (`steps_run_on=worker`), in a copy of the task's commit,
   as the tests do there; a step that needs a worker's resource (`needs`) is
   refused for a project whose steps run on the server.
+- **What it is told (`FOREMAN_TASK_BASE`).** For a task's command step,
+  Foreman works out the single merge base of the task's `HEAD` and the
+  project's default branch on the server and sets `FOREMAN_TASK_BASE` to that
+  commit's SHA, on the server and on a worker alike (sent in the step's
+  environment, `AgentRunConfig.env`). Because the base is an ancestor of
+  `HEAD`, `git diff --name-only "$FOREMAN_TASK_BASE" HEAD` works in a
+  worker's detached copy as well as on the server, without needing any branch
+  ref in the copy. When there is no single base (the default branch cannot be
+  read, the histories are unrelated, or there are several merge bases),
+  `FOREMAN_TASK_BASE` is not set and the command still runs; a command that
+  needs it says so itself. A command step in a sprint's workflow has no task
+  and gets no `FOREMAN_TASK_BASE`.
 - **What it records.** A fact the engine ran, `command.result`: the command,
   the exit code, whether it timed out, how long it took, where it ran, the
-  digest of its whole output and the output's last lines, about the commit
-  it ran on. The whole output is kept with the step's run
+  digest of its whole output and the output's last lines, and `task_base`
+  (the commit handed in `FOREMAN_TASK_BASE`, absent when none was given),
+  about the commit it ran on. The whole output is kept with the step's run
   (`foreman task timeline`, the task's page).
 - **A Stop** ends the command and what it started, and nothing else.
 - **A command that could not be run** (no worker answered) is not a failure:
@@ -4098,6 +4111,35 @@ npx vitest run --reporter=default --reporter=junit --outputFile.junit="$FOREMAN_
 # unittest, with unittest-xml-reporting installed
 python -m xmlrunner discover -s tests -o "$FOREMAN_TEST_REPORT_DIR"
 ```
+
+### What the task changed (`FOREMAN_TASK_BASE`)
+
+Beside `FOREMAN_TEST_REPORT_DIR`, Foreman sets `FOREMAN_TASK_BASE` for every
+task command it runs—both the test step (`_builtin:run_tests`) and a command
+step (`_builtin:command`), on the server and on a worker alike. Its value is
+the single merge base of the task's `HEAD` and the project's default branch,
+worked out on the server (so it remains the commit the task grew from even
+after the default branch moves on).
+
+A `test_command` or command script that runs only the tests a task's change
+touches can ask git directly:
+
+```bash
+git diff --name-only "$FOREMAN_TASK_BASE" HEAD
+```
+
+That works on a worker too: the worker runs commands in a detached copy of
+the task's commit that has no local or remote branch refs, and the merge base
+is already an ancestor of `HEAD` in that copy.
+
+When there is no single base—the default branch cannot be read, the task's
+branch and the default branch share no history, or a criss-cross merge leaves
+several merge bases—`FOREMAN_TASK_BASE` is not set and the command still
+runs; a command that requires it should check for it and say so itself. A
+test or command step in a sprint's workflow has no task and gets no
+`FOREMAN_TASK_BASE`. The base commit handed to the command is recorded as
+`task_base` on `tests.result` and `command.result` (absent when none was
+given).
 
 ### Giving each worktree its own environment
 

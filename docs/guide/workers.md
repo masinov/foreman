@@ -166,6 +166,19 @@ installed program, a licence) runs them there:
 - **Output comes back as it is written,** and the JUnit reports the command
   wrote to `FOREMAN_TEST_REPORT_DIR` are sent to the server and counted there
   as a local run's are (4 MB of reports at most).
+- **The task's base commit travels in `FOREMAN_TASK_BASE`.** A worker's copy
+  is a detached checkout of the task's commit and holds no local or remote
+  branches, so a command there cannot ask git for a merge base against the
+  default branch. For every task command—both `tests_run_on=worker` and a
+  `_builtin:command` step with `steps_run_on=worker`—the server works out the
+  single merge base of the task's `HEAD` and the project's default branch and
+  sends it in the step's environment (`AgentRunConfig.env`, which already
+  travels to the worker and is merged with `FOREMAN_TEST_REPORT_DIR` by
+  `CommandRunner`). Because the base is an ancestor of `HEAD`, the commit is
+  already in the worker's copy and `git diff --name-only "$FOREMAN_TASK_BASE"
+  HEAD` works there just as on the server. When there is no single base
+  (unreadable default branch, unrelated histories, or several merge bases),
+  `FOREMAN_TASK_BASE` is not set and the command still runs.
 - **The command has the worker's own environment,** so a variable set on
   that machine reaches the tests.
 - **A worker that is lost is tried again; one that stays lost, or a command

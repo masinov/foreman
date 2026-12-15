@@ -815,12 +815,17 @@ The current runtime supports:
   `ServerCommands` (a process group of its own on the engine's machine) and
   `WorkerCommands` (a worker, in a copy of the commit) are behind it, and
   `run_to_end` is the only caller: it polls for a Stop on each tick and
-  cancels when one comes. A job on an outside manager (ADR-0051 decision 9)
-  fits behind the same three calls; that is not built. The step's closing
-  event (`engine.test_run`, `engine.command_run`) is the record its fact is
-  written from (`engine/step_facts.py`, `tests.result` and
-  `command.result`). A step that is entered runs its command: no result
-  is read from an earlier run in place of one (ADR-0054 decision 5).
+  cancels when one comes. For a task's step, the server computes the single
+  merge base of the task's `HEAD` and the project's default branch
+  (`task_base_of`), passes it in `FOREMAN_TASK_BASE` (via `AgentRunConfig.env`
+  on a worker, needing no worker protocol change), and omits it when there is
+  no single base or for a sprint workflow's step. A job on an outside manager
+  (ADR-0051 decision 9) fits behind the same three calls; that is not built.
+  The step's closing event (`engine.test_run`, `engine.command_run`) is the
+  record its fact is written from (`engine/step_facts.py`, `tests.result` and
+  `command.result`, carrying `task_base` when given). A step that is entered
+  runs its command: no result is read from an earlier run in place of one
+  (ADR-0054 decision 5).
 - A test result is established once, by the test step (`tests.result`,
   `engine_ran`), and read by the steps after it: the developer is asked for
   the tests its change touches, and the reviewer does not run the whole test
