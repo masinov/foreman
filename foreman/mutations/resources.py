@@ -269,13 +269,22 @@ def _refuse_while_needed(
 
     from ..definitions.layers import project_definitions
     from ..definitions.needs import projects_needing
+    from ..domain.settings import ProjectSettings
 
-    def workflow_of(project):  # noqa: ANN001, ANN202 - a Project
-        return project_definitions(store, project.id).workflows.get(project.workflow_id)
+    def workflows_of(project):  # noqa: ANN001, ANN202 - a Project
+        defs = project_definitions(store, project.id).workflows
+        ids = [project.workflow_id]
+        try:
+            sprint_wf = ProjectSettings.from_raw(project.settings or {}).sprint_workflow
+            if sprint_wf and sprint_wf not in ids:
+                ids.append(sprint_wf)
+        except ValueError:
+            pass
+        return [defs[wf_id] for wf_id in ids if wf_id in defs]
 
     needing = [
         found
-        for found in projects_needing(store, resource, workflow_of)
+        for found in projects_needing(store, resource, workflows_of)
         if project_id is None or found == project_id
     ]
     if resource.place == PLACE_SERVER and project_id is None:

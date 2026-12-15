@@ -394,6 +394,9 @@ class CommandHandling(ResidentEngineBase):
             detail = (
                 f"Shut down during task {task_id!r}: the agent process group was "
                 "terminated, its run settled as killed, and the task is resumable."
+                if task_id
+                else "Shut down during a sprint step: the running step was stopped, "
+                "its run settled as killed, and the sprint keeps its step."
             )
         self._finish_command(command, "completed", detail, task_id=task_id)
 

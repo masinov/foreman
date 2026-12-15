@@ -156,17 +156,6 @@ class OrchestratorBase:
         self.runner_sleep = runner_sleep
         self.utc_now = utc_now or (lambda: datetime.now(timezone.utc))
         self.retention = Retention(store, self.records, self.utc_now)
-        #: A sprint's moves through its workflow, and its steps (ADR-0053 decision 1).
-        self.sprints = SprintSteps(
-            store,
-            self.records,
-            self.utc_now,
-            definitions=lambda: (self.roles, self.workflows),
-            # A sprint's check runs in a tree of its own (``engine/sprint_checks.py``).
-            checks=lambda project, sprint, place, step: SprintCheckRunner(
-                self.store, self.records, interrupt_poll=process.raise_if_shutting_down
-            ).run(project, sprint, place, step),
-        )
         self.holder_id = holder_id or str(uuid4())
         if native_step_heartbeat_seconds is not None and native_step_heartbeat_seconds < 0:
             native_step_heartbeat_seconds = 0.0
@@ -177,6 +166,21 @@ class OrchestratorBase:
         )
         self.leases = TaskLeases(
             store, self.holder_id, heartbeat_seconds=self._TASK_LEASE_HEARTBEAT_SECONDS
+        )
+        #: A sprint's moves through its workflow, and its steps (ADR-0053 decision 1).
+        self.sprints = SprintSteps(
+            store,
+            self.records,
+            self.utc_now,
+            definitions=lambda: (self.roles, self.workflows),
+            # A sprint's check runs on the server or on a worker (``engine/sprint_checks.py``).
+            checks=lambda project, sprint, place, step: SprintCheckRunner(
+                self.store,
+                self.records,
+                executor=self.builtin_executor,
+                interrupt_poll=self._poll_sprint_interrupt,
+                leases=self.leases,
+            ).run(project, sprint, place, step),
         )
         # Every task write carries the number of the lease it is made under.
         self.tasks = TaskWrites(
@@ -270,6 +274,13 @@ class OrchestratorBase:
         """Stop the background work this orchestrator started."""
 
         self.leases.close()
+
+    def _poll_sprint_interrupt(self) -> None:
+        """Give a shutdown signal or resident engine shutdown command a chance to stop a sprint check."""
+
+        process.raise_if_shutting_down()
+        if self.command_poll is not None:
+            self.command_poll("")
 
     def run_workflow_from_step(
         self,

@@ -333,6 +333,7 @@ def _row_to_lease(row: Row) -> Lease:
         run_id=_optional(row, "run_id"),
         hold_kind=_optional(row, "hold_kind") or "step",
         limit_at=_optional(row, "limit_at"),
+        instance_id=_optional(row, "instance_id"),
     )
 
 

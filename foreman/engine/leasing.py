@@ -173,6 +173,81 @@ class TaskLeaseHeartbeat:
 TASK_LEASE_HEARTBEAT_SECONDS = 20.0
 
 
+class ResourceLeaseHeartbeat:
+    """Renew one sprint step's resource leases on a timer until stopped."""
+
+    def __init__(
+        self,
+        *,
+        db_path: str,
+        project_id: str,
+        instance_id: str,
+        holder_id: str,
+        lease_token: str,
+        interval_seconds: float = TASK_LEASE_HEARTBEAT_SECONDS,
+        store_factory: Callable[[], ForemanStore] | None = None,
+        logger: logging.Logger | None = None,
+    ) -> None:
+        self.project_id = project_id
+        self.instance_id = instance_id
+        self.holder_id = holder_id
+        self.interval_seconds = interval_seconds
+        self._token = lease_token
+        self._store_factory = store_factory or (lambda: ForemanStore(db_path))
+        self._logger = logger or logging.getLogger("foreman.task_lease")
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self.interval_seconds <= 0 or self._thread is not None:
+            return
+        self._thread = threading.Thread(
+            target=self._loop,
+            name=f"foreman-resource-lease-{self.instance_id}",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Stop renewing. Safe to call more than once and from any thread."""
+
+        self._stop.set()
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=5.0)
+
+    def _loop(self) -> None:
+        store: ForemanStore | None = None
+        try:
+            store = self._store_factory()
+            while not self._stop.wait(self.interval_seconds):
+                try:
+                    renewed = store.renew_resource_leases(
+                        instance_id=self.instance_id,
+                        holder_id=self.holder_id,
+                        lease_token=self._token,
+                        duration_seconds=RESOURCE_LEASE_SECONDS,
+                    )
+                except Exception as exc:  # noqa: BLE001 - the next beat tries again
+                    log_event(
+                        self._logger,
+                        "sprint_resource_lease.renew_failed",
+                        level=logging.WARNING,
+                        project_id=self.project_id,
+                        instance_id=self.instance_id,
+                        reason=str(exc),
+                    )
+                    continue
+                if renewed == 0:
+                    return
+        finally:
+            if store is not None:
+                try:
+                    store.close()
+                except Exception:  # noqa: BLE001 - shutdown must not raise
+                    pass
+
+
 class TaskLeases:
     """Task leases held by one engine (one ``holder_id``)."""
 

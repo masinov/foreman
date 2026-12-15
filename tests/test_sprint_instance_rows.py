@@ -462,13 +462,16 @@ def test_a_worker_takes_a_sprints_step_sends_its_events_and_ends_it(database: st
         f"{BASE}/worker/steps/wstep-sprint/renew", json={"fencing": fencing}, headers=as_step
     )
     assert renewed.status_code == 200 and renewed.json()["cancel"] is False
-    # A hold is a task's: a sprint's step is told so, not failed.
+    # A sprint step's command hold uses the sprint's workflow instance (FOR-309);
+    # with no running run for the sprint instance yet, it is refused clearly.
     held = client.post(
         f"{BASE}/worker/steps/wstep-sprint/holds/ask",
         json={"fencing": fencing, "name": "screen"},
         headers=as_step,
     )
-    assert held.status_code == 409 and "holds are a task's" in held.json()["error"]
+    assert held.status_code == 200
+    assert held.json()["state"] == "refused"
+    assert "No step of this sprint is running" in held.json()["reason"]
 
     with ForemanStore(database) as store:
         step = store.get_worker_step("wstep-sprint")

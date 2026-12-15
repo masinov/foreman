@@ -83,3 +83,6 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0052 | The code reviewer runs the change's tests, on the project's model, and a refused review is done again once | accepted |
 | ADR-0053 | Workflows On Record | Accepted |
 | ADR-0054 | A test result is established once, by the engine, and the steps after it read it | accepted |
+| ADR-0055 | agy, The Antigravity CLI, As A Third Backend | accepted |
+| ADR-0056 | People may sign in over plain http at addresses the operator names | accepted |
+| ADR-0057 | How a step with no task is queued, leased and held for a worker | accepted |

@@ -102,6 +102,8 @@ _STEP_LIMIT = 32
 MORE_TASKS = "more_tasks"
 #: What ``advance`` returns when a check could not run and blocked the sprint.
 HELD = "held"
+#: What ``advance`` returns when a check waits for its resources (not blocked).
+WAITING = "waiting"
 
 
 class SprintWorkflowRefused(ForemanError):
@@ -142,6 +144,8 @@ class SprintSteps:
         #: (``engine/sprint_checks.py``). Without it a sprint at a check waits
         #: for an engine.
         self.checks = checks
+        #: Why ``advance`` last returned ``waiting`` (a check waiting for its resources).
+        self.last_wait_detail: str = ""
 
     def _pin(self, project: Project, sprint: Sprint):
         """The sprint's instance and definition, pinned from the engine's definitions, else the project's."""
@@ -257,6 +261,7 @@ class SprintSteps:
             "idle"            — closed with no sprint after it, or the sprint ended.
         """
 
+        self.last_wait_detail = ""
         created = False
         for _ in range(_STEP_LIMIT):
             place, workflow = self.start(project, sprint)
@@ -284,6 +289,9 @@ class SprintSteps:
                     if self.checks is None:
                         return "check"
                     ended = self.checks(project, sprint, place, step)
+                    if ended.outcome == WAITING:
+                        self.last_wait_detail = ended.detail
+                        return WAITING
                     if ended.outcome not in ("success", "failure"):
                         self._block(sprint, step, ended.detail)
                         return HELD

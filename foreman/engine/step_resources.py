@@ -23,8 +23,9 @@ from dataclasses import dataclass
 from ..definitions.needs import StepPlans, plans_for_step
 from ..definitions.workflows import WorkflowDefinition, WorkflowStep
 from ..domain.leases import generate_lease_token
-from ..domain.models import Lease, Project, Task
+from ..domain.models import Lease, Project, Sprint, Task
 from ..domain.resources import ResourceTake, backend_of_steps_resource, backend_steps_words
+from ..domain.workflow_instances import SprintPlace
 from ..history.records import RunRecords
 from ..store import ForemanStore
 from .leasing import TaskLeases
@@ -50,13 +51,21 @@ class StepHold:
     ready: bool
     #: Words for a wait: "staging is held by FOR-40".
     reason: str = ""
+    #: The lease token of a sprint step's held resources (None when nothing is held or for a task, whose TaskLeases keeps it).
+    token: str | None = None
 
 
 def holder_words(store: ForemanStore, lease: Lease, project_id: str) -> str:
-    """Who holds a resource, as a task of this project or another's says it."""
+    """Who holds a resource, as a task or sprint of this project or another's says it."""
 
     if lease.project_id != project_id:
-        return "a task of another project"
+        return "another project" if lease.task_id is None else "a task of another project"
+    if lease.task_id is None and lease.instance_id:
+        instance = store.get_workflow_instance(lease.instance_id)
+        if instance is not None and instance.owner_kind == "sprint":
+            sprint = store.get_sprint(instance.owner_id)
+            return f"sprint {sprint.title!r}" if sprint is not None else f"sprint {instance.owner_id}"
+        return "a step that is ending"
     task = store.get_task(lease.task_id) if lease.task_id else None
     if task is None:
         return "a step that is ending"
@@ -211,6 +220,115 @@ class StepResources:
         except Exception:  # noqa: BLE001 - the step's own end must stand; the holds lapse
             pass
         return given
+
+    def take_for_sprint(
+        self, project: Project, sprint: Sprint, place: SprintPlace, step: WorkflowStep
+    ) -> StepHold:
+        """Take every resource a sprint's check step needs, or say what it waits for.
+
+        Raises ``StepResourcesError`` for a resource the project can no longer
+        use (removed, or no longer usable since the workflow loaded).
+        """
+
+        settings = resolve_project_settings(project)
+        plans = plans_for_step(self.store, project, None, step, settings)
+        if not plans.needs:
+            self.store.leave_resource_wait(instance_id=place.instance.id)
+            return StepHold(ready=True)
+        if plans.unknown:
+            raise StepResourcesError(
+                f"Step {step.id!r} needs {', '.join(plans.unknown)}, which project "
+                f"{project.id} can no longer use. Name the resource again (`foreman resource "
+                "use` or `add`) or change the step's needs, then unblock the sprint."
+            )
+        if not plans.holds_anything:
+            self.store.leave_resource_wait(instance_id=place.instance.id)
+            return StepHold(ready=True)
+        token = generate_lease_token()
+        take = self.store.take_resources(
+            project_id=project.id,
+            instance_id=place.instance.id,
+            step=step.id,
+            holder_id=self.leases.holder_id,
+            lease_token=token,
+            needs=plans.needs,
+            plans=plans.plans,
+        )
+        if take.missing:
+            raise StepResourcesError(
+                f"Step {step.id!r} needs a resource that is no longer in the registry "
+                f"({', '.join(take.missing)}). Name it again or change the step's needs, "
+                "then unblock the sprint."
+            )
+        if take.ready:
+            if take.wait is not None:
+                self._record_sprint_waited(sprint, step, take, plans)
+            return StepHold(ready=True, token=token)
+        reason = wait_words(self.store, take, plans, project.id)
+        if take.started_waiting:
+            self._record_sprint_wait(sprint, step, take, plans, reason)
+        return StepHold(ready=False, reason=reason)
+
+    def give_back_for_sprint(self, instance_id: str, token: str | None) -> int:
+        """Give back what a sprint's check step holds, and any command holds left behind."""
+
+        given = 0
+        if token is not None:
+            try:
+                given = self.store.release_resource_leases(
+                    instance_id=instance_id,
+                    holder_id=self.leases.holder_id,
+                    lease_token=token,
+                )
+            except Exception:  # noqa: BLE001 - the step's own end must stand; the holds lapse
+                pass
+        try:
+            self.store.release_command_holds(instance_id=instance_id)
+        except Exception:  # noqa: BLE001 - the step's own end must stand; the holds lapse
+            pass
+        return given
+
+    def _record_sprint_wait(
+        self, sprint: Sprint, step: WorkflowStep, take: ResourceTake, plans: StepPlans, reason: str
+    ) -> None:
+        line = f"Step {step.id} waits for its resources: {reason}."
+        self.records.emit_sprint_event(
+            sprint,
+            RESOURCE_WAIT_EVENT,
+            {
+                "sprint_id": sprint.id,
+                "step": step.id,
+                "needs": list(plans.needs),
+                "waits_for": self._names(plans, take.blocking),
+                "wait_id": take.wait.id if take.wait else None,
+                "reason": line,
+            },
+        )
+
+    def _record_sprint_waited(
+        self, sprint: Sprint, step: WorkflowStep, take: ResourceTake, plans: StepPlans
+    ) -> None:
+        waited = [
+            {**named, "seconds": round(float(take.waited.get(named["resource_id"], 0.0)), 1)}  # type: ignore[arg-type]
+            for named in self._names(plans, sorted(take.waited))
+        ]
+        longest = max((float(item["seconds"]) for item in waited), default=0.0)  # type: ignore[arg-type]
+        words = ", ".join(f"{item['name']} {item['seconds']}s" for item in waited) or "nothing"
+        line = f"Step {step.id} took its resources after waiting: {words}."
+        self.records.emit_sprint_event(
+            sprint,
+            RESOURCE_WAITED_EVENT,
+            {
+                "sprint_id": sprint.id,
+                "step": step.id,
+                "needs": list(plans.needs),
+                "taken": self._names(plans, take.taken),
+                "waited": waited,
+                "longest_seconds": round(longest, 1),
+                "asked_at": take.wait.asked_at if take.wait else None,
+                "reason": line,
+            },
+        )
 
     def _names(self, plans: StepPlans, resource_ids: object) -> list[dict[str, object]]:
         return [

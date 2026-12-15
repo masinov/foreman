@@ -133,6 +133,7 @@ class CommandStep(BuiltinExecutorBase):
         project: Project,
         working_dir: Path,
         task: Task | None = None,
+        instance_id: str | None = None,
         store: ForemanStore | None = None,
         step_id: str | None = None,
         event_recorder: Callable[[BuiltinEventRecord], None] | None = None,
@@ -168,6 +169,7 @@ class CommandStep(BuiltinExecutorBase):
             _TESTS,
             project=project,
             task=task,
+            instance_id=instance_id,
             store=store,
             step_id=step_id,
             command=command,
@@ -186,6 +188,7 @@ class CommandStep(BuiltinExecutorBase):
         command: str | None,
         timeout_seconds: int | None = None,
         task: Task | None = None,
+        instance_id: str | None = None,
         store: ForemanStore | None = None,
         step_id: str | None = None,
         event_recorder: Callable[[BuiltinEventRecord], None] | None = None,
@@ -206,6 +209,7 @@ class CommandStep(BuiltinExecutorBase):
             _COMMAND,
             project=project,
             task=task,
+            instance_id=instance_id,
             store=store,
             step_id=step_id,
             command=line,
@@ -224,6 +228,7 @@ class CommandStep(BuiltinExecutorBase):
         *,
         project: Project,
         task: Task | None,
+        instance_id: str | None,
         store: ForemanStore | None,
         step_id: str | None,
         command: str,
@@ -254,7 +259,7 @@ class CommandStep(BuiltinExecutorBase):
         def said(output: CommandOutput) -> None:
             emit(kind.output, {"command": command, "stream": output.stream, "text": output.text})
 
-        on_a_worker = on_a_worker and store is not None and task is not None
+        on_a_worker = on_a_worker and store is not None and (task is not None or instance_id is not None)
         # A task's base commit is worked out on the server, where both HEAD
         # and the project's default branch are known. A sprint's step has no
         # task and gets no base.
@@ -270,9 +275,13 @@ class CommandStep(BuiltinExecutorBase):
 
         executor: CommandExecutor
         if on_a_worker:
-            assert store is not None and task is not None
+            assert store is not None and (task is not None or instance_id is not None)
             executor = WorkerCommands(
-                store, project_id=project.id, task_id=task.id, labels=settings.worker_labels
+                store,
+                project_id=project.id,
+                task_id=task.id if task is not None else None,
+                instance_id=instance_id,
+                labels=settings.worker_labels,
             )
         else:
             executor = ServerCommands(name=kind.name)

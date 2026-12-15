@@ -185,8 +185,20 @@ installed program, a licence) runs them there:
   that cannot be started, blocks the task.** That is not the tests failing,
   and the developer is not sent back. Unblock runs the tests again, not
   develop ("When the link to a worker drops").
-- The time limit (`test_timeout_seconds`) is kept by the worker, and a
-  person's Stop ends the command and what it started.
+- **A sprint's check runs on a worker too** (FOR-309,
+  `docs/adr/ADR-0057-sprint-step-on-a-worker.md`): a sprint workflow's
+  `_builtin:run_tests` step follows `tests_run_on` and its `_builtin:command`
+  step follows `steps_run_on`, running its own `command` line (not
+  `test_command`) in a throwaway copy of the default branch's head under the
+  project's `worker_labels` (without `FOREMAN_TASK_BASE`). Its run, events and
+  result fact belong to the sprint's workflow instance with no task. With no
+  matching worker running, the sprint waits and says what it waits for until
+  one arrives; a worker lost mid-check retries and leaves the sprint at its
+  step rather than failing the check. Declared `needs` resources are held and
+  renewed under the sprint's instance (pinning to the resource's worker when
+  applicable), and `foreman resource hold` works inside a sprint step as well.
+- The time limit (`test_timeout_seconds`, or a command step's `timeout_seconds`)
+  is kept by the worker, and a person's Stop ends the command and what it started.
 
 A copy is removed when its step ends and before the next one is made. Git
 writes its objects read-only and Windows will not delete a read-only file, so
@@ -379,11 +391,14 @@ Its limits:
   that would leave a gap.
 - **A step belongs to a task, or to a sprint's workflow instance.** Poll and
   acquire answer its `task_id` and its `instance_id`; a step of a sprint's
-  instance has no task (`task_id` null). Its events, renewals and end are
-  taken as a task's; the worker keeps its checkout under the instance, the
-  gateway counts its tokens by its sprint, and a command's resource hold is
-  refused, since a hold is a task's (FOR-278). No engine sends such a step
-  yet.
+  instance has no task (`task_id` null). Its events, renewals, resource holds
+  and end are taken as a task's; the worker keeps its copy under the instance,
+  and the gateway counts its tokens by its sprint (FOR-278, FOR-309,
+  `docs/adr/ADR-0057-sprint-step-on-a-worker.md`). A sprint's command and test
+  checks travel this path when `tests_run_on=worker` or `steps_run_on=worker`;
+  workers of the version before run them cleanly in a throwaway copy (or, if
+  too old to have a `command` runner, refuse with a clear reason), leaving
+  nothing running or leased.
 - **A task stays on its worker.** Its later steps go only to the worker its
   earlier steps ran on, where its session is. If that worker is revoked, the
   next step goes to any worker that can take it.
