@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskBlockScope, TaskDenial, TaskMove, TaskResponsible, TaskUnblock, body_as
+from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, MergeWaiver, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskBlockScope, TaskComplete, TaskDenial, TaskMove, TaskResponsible, TaskUnblock, body_as
 from ...services.task_reads import TaskReads
 from ...services.task_models import FileDiff, RunOutput, TaskDocument, TaskDocumentChange, TaskChanges, TaskChecks, TaskRuns
 from ..context import (
@@ -88,6 +88,10 @@ def build_router(ctx: ApiContext) -> APIRouter:
             )
         )
 
+    @router.get("/tasks/{task_id}/frozen")
+    def get_touched_frozen(task_id: str) -> dict[str, Any]:
+        return with_api(lambda api: api.tasks.touched_frozen(task_id))
+
     @router.post("/tasks/{task_id}/accept-frozen")
     def accept_frozen(
         task_id: str, body: FrozenAcceptance = Depends(body_as(FrozenAcceptance))
@@ -102,12 +106,31 @@ def build_router(ctx: ApiContext) -> APIRouter:
         )
 
     @router.post("/tasks/{task_id}/complete")
-    def complete_task(task_id: str, body: TaskBlock = Depends(body_as(TaskBlock))) -> dict[str, Any]:
+    def complete_task(
+        task_id: str, body: TaskComplete = Depends(body_as(TaskComplete))
+    ) -> dict[str, Any]:
         return with_api(
             lambda api: api.tasks.complete_task(
-                task_id, reason=body.reason, requested_by=body.requested_by
+                task_id, reason=body.reason, merged=body.merged, requested_by=body.requested_by
             )
         )
+
+    @router.post("/tasks/{task_id}/waivers")
+    def waive_merge(
+        task_id: str, body: MergeWaiver = Depends(body_as(MergeWaiver))
+    ) -> dict[str, Any]:
+        return with_api(
+            lambda api: api.tasks.waive_merge(
+                task_id,
+                waiver_type=body.waiver_type,
+                reason=body.reason,
+                approved_by=body.approved_by,
+            )
+        )
+
+    @router.post("/waivers/{waiver_id}/revoke")
+    def revoke_waiver(waiver_id: str) -> dict[str, Any]:
+        return with_api(lambda api: api.tasks.revoke_waiver(waiver_id))
 
     @router.post("/tasks/{task_id}/reopen")
     def reopen_task(
@@ -128,7 +151,9 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def approve_task(
         task_id: str, body: TaskApproval = Depends(body_as(TaskApproval))
     ) -> dict[str, Any]:
-        return with_api(lambda api: api.tasks.approve_task(task_id, version=body.version))
+        return with_api(
+            lambda api: api.tasks.approve_task(task_id, note=body.note, version=body.version)
+        )
 
     @router.post("/tasks/{task_id}/answer")
     def answer_task(

@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
+from ...domain.actors import person_actor
 from ...domain.gateway import configured_providers
 from ...engine.command_holds import ACTIONS as HOLD_ACTIONS
 from ...engine.command_holds import CommandHolds, HoldPlace, answer_action
@@ -34,6 +35,7 @@ from ..context import ACTING_PERSON, ApiContext, open_store, presented_token
 from ...repo.git import GitError
 from ...repo.transport import MAX_BUNDLE_BYTES, MODE_BRANCH, apply_commits, write_bundle
 from ..schemas import (
+    WorkerCreate,
     WorkerEnrol,
     WorkerEvents,
     WorkerFinish,
@@ -95,6 +97,45 @@ def build_router(ctx: ApiContext) -> APIRouter:
         if person is None or not person.is_administrator:
             raise NotAllowed("Only an administrator sees the server's workers.")
         return ctx.with_store(worker_reads.list_workers)
+
+    @router.post("/workers", status_code=201)
+    def create_worker(body: WorkerCreate = Depends(body_as(WorkerCreate))) -> dict[str, Any]:
+        person = ACTING_PERSON.get()
+        if person is None or not person.is_administrator:
+            raise NotAllowed("Only an administrator adds workers.")
+
+        def _add(store: ForemanStore) -> dict[str, Any]:
+            try:
+                added = workers.add_worker(
+                    store,
+                    name=body.name,
+                    labels=body.labels,
+                    project_ids=body.project_ids,
+                    actor=person_actor(person.id),
+                )
+            except MutationError as exc:
+                raise InvalidRequestError(str(exc)) from exc
+            return {
+                "worker": worker_reads.worker_payload(added.worker),
+                "enrol_token": added.enrol_token,
+            }
+
+        return ctx.with_store(_add)
+
+    @router.post("/workers/{worker_name}/revoke")
+    def revoke_worker(worker_name: str) -> dict[str, Any]:
+        person = ACTING_PERSON.get()
+        if person is None or not person.is_administrator:
+            raise NotAllowed("Only an administrator revokes workers.")
+
+        def _revoke(store: ForemanStore) -> dict[str, Any]:
+            try:
+                worker = workers.revoke_worker(store, worker_name)
+            except MutationError as exc:
+                raise InvalidRequestError(str(exc)) from exc
+            return {"worker": worker_reads.worker_payload(worker)}
+
+        return ctx.with_store(_revoke)
 
     @router.post("/worker/enrol")
     def enrol(body: WorkerEnrol = Depends(body_as(WorkerEnrol))) -> dict[str, Any]:

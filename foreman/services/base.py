@@ -32,6 +32,7 @@ from ..mutations.gates import current_gate_version
 from ..mutations.questions import pending_question
 from ..store import ForemanStore
 from .errors import NotFoundError
+from .visibility import resolve_task_ref
 
 #: Recorded as the requester on commands queued with nobody signed in and no
 #: name given: the surface is the best attribution there is.
@@ -102,7 +103,7 @@ class Service:
         return project
 
     def _require_task(self, task_id: str) -> Task:
-        task = self.store.get_task(task_id)
+        task = resolve_task_ref(self.store, task_id, person=self.person)
         if task is None:
             raise NotFoundError(f"Task not found: {task_id}")
         return task

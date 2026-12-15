@@ -246,6 +246,7 @@ def test_every_route_names_the_project_it_is_about_or_is_listed_here(database: s
         "/people", "/people/{person_id}/reset-password", "/people/{person_id}/disable",
         "/people/{person_id}/enable", "/people/{person_id}/administrator",
         "/projects", "/workspace", "/needs-you", "/milestones", "/tokens",
+        "/reports/status", "/reports/projects",
         "/notification-channels",
         "/workspace/pause", "/workspace/stop", "/workspace/resume", "/workspace/block",
         "/workspace/unblock",
@@ -254,16 +255,18 @@ def test_every_route_names_the_project_it_is_about_or_is_listed_here(database: s
         "/auth/device", "/auth/device/token", "/auth/device/codes/{user_code}",
         "/auth/device/codes/{user_code}/approve", "/auth/device/codes/{user_code}/deny",
         "/session/tokens", "/session/tokens/{personal_token_id}/revoke",
-        # The worker protocol: a worker's own secrets open it, never a person.
-        "/workers", "/worker/enrol", "/worker/poll", "/worker/self-update", "/worker/steps/{step_id}/acquire",
+        # The worker protocol: a worker's own secrets open it, never a person;
+        # worker management is an administrator's.
+        "/workers", "/workers/{worker_name}/revoke",
+        "/worker/enrol", "/worker/poll", "/worker/self-update", "/worker/steps/{step_id}/acquire",
         "/worker/steps/{step_id}/renew", "/worker/steps/{step_id}/events",
         "/worker/steps/{step_id}/finish", "/worker/steps/{step_id}/repository",
         "/worker/steps/{step_id}/commits", "/worker/steps/{step_id}/holds/{hold_action}",
         # The model gateway: an administrator's page, and the relay a step's
         # gateway credential opens.
-        "/gateway", "/gateway/{provider}/{upstream_path:path}",
+        "/gateway", "/gateway-usage", "/gateway/{provider}/{upstream_path:path}",
         # The whole registry of resources: an administrator's.
-        "/resources",
+        "/resources", "/resources/{resource_name}",
     }  # fmt: skip
     app = create_dashboard_app(database)
     # FastAPI keeps an included router as one entry; its routes are inside.

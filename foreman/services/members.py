@@ -48,18 +48,26 @@ class MemberService(Service):
             raise InvalidRequestError(str(exc), field="login") from exc
         return self.list_members(project.id)
 
+    def _resolve_person_id(self, person_id: str) -> str:
+        person = self.store.get_person(person_id) or self.store.get_person_by_login(person_id)
+        if person is None:
+            raise InvalidRequestError(f"There is no person with the login {person_id!r}.")
+        return person.id
+
     def set_role(self, project_id: str, person_id: str, *, role: str) -> dict[str, Any]:
         project = self._require_project(project_id)
+        resolved = self._resolve_person_id(person_id)
         try:
-            self._mutations().set_member_role(project, person_id, role)
+            self._mutations().set_member_role(project, resolved, role)
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
         return self.list_members(project.id)
 
     def remove_member(self, project_id: str, person_id: str) -> dict[str, Any]:
         project = self._require_project(project_id)
+        resolved = self._resolve_person_id(person_id)
         try:
-            self._mutations().remove_member(project, person_id)
+            self._mutations().remove_member(project, resolved)
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
         return self.list_members(project.id)

@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 
 from ...manager.proposals import PROPOSAL_PAGE_LIMIT
-from ..context import MAX_PAGE_LIMIT, ApiContext, split_values
+from ..context import MAX_PAGE_LIMIT, ApiContext, read_json_body, split_values
 from ..schemas import RequestedBy, body_as
 
 
@@ -28,6 +28,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
         return with_api(
             lambda api: api.proposals.list_proposals(project_id, states=states, limit=limit, offset=offset)
         )
+
+    @router.post("/projects/{project_id}/proposals", status_code=201)
+    def create_proposal(
+        project_id: str, data: dict[str, Any] = Depends(read_json_body)
+    ) -> dict[str, Any]:
+        return with_api(lambda api: api.proposals.create_proposal(project_id, document=data))
 
     @router.get("/proposals/{proposal_id}")
     def get_proposal(proposal_id: str) -> dict[str, Any]:

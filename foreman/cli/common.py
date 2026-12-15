@@ -22,6 +22,7 @@ from ..repo.scaffold import (
 from ..services.actors import named_person, show_actors
 from ..services.errors import InvalidRequestError, NotFoundError
 from ..store import ForemanStore, NotADatabaseAddressError, redact_text, require_database_address
+from .remote import api_call_or_print, resolve_api_client
 
 #: Exit code of ``foreman run`` when the pass stopped because the agent backend's
 #: usage quota ran out (BSD ``EX_TEMPFAIL``): nothing is broken, try again later.
@@ -181,8 +182,10 @@ def resolve_db_path(
         return require_database_address(configured)
 
     raise CliResolutionError(
-        "No database is set up for Foreman. Run `foreman db setup --container` (Foreman's own "
-        "Postgres) or `foreman db setup --existing`, or pass `--db` a postgresql:// address."
+        "No database is set up on this machine. Run `foreman login --server <address>` to "
+        "work against a Foreman server over its API, or on the server run "
+        "`foreman db setup --container` / `foreman db setup --existing`, "
+        "or pass `--db` a postgresql:// address."
     )
 
 
@@ -564,9 +567,17 @@ def token_split_parts(usage: dict[str, int] | None) -> list[str]:
 
 
 def read_or_print(
-    args: argparse.Namespace, read: Callable[[ForemanStore], dict[str, Any]]
+    args: argparse.Namespace,
+    read: Callable[[ForemanStore], dict[str, Any]],
+    *,
+    api_read: Callable[[Any], dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
-    """Run one service read against the store, or print what was not found and return None."""
+    """Run one service read via the server API (when signed in) or the local store."""
+
+    if api_read is not None:
+        client = resolve_api_client(args)
+        if client is not None:
+            return api_call_or_print(lambda: api_read(client))
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:

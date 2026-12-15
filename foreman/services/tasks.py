@@ -29,7 +29,7 @@ from ..engine.document_changes import changes_by_document
 from ..engine.plan import plan_payload
 from ..mutations import THE_FILER, MutationError
 from ..mutations.gates import GateVersionChanged, GateVersionInvalid
-from ..repo.frozen import branch_head
+from ..repo.frozen import branch_head, judge_touched
 from ..repo.git import GitError
 from ..repo.rests_on import default_branch_commit
 from .actors import PeopleShown, named_person
@@ -221,9 +221,7 @@ class TaskService(Service):
     def get_task(self, task_id: str) -> dict[str, Any]:
         """Return one task detail payload including run history."""
 
-        task = self.store.get_task(task_id)
-        if task is None:
-            raise NotFoundError(f"Task not found: {task_id}")
+        task = self._require_task(task_id)
 
         project = self.store.get_project(task.project_id)
         gates = self._gate_steps(task)
@@ -236,7 +234,7 @@ class TaskService(Service):
             if event.event_type == "engine.test_run"
         }
         runs_data = []
-        runs = self.store.list_runs(task_id=task_id)
+        runs = self.store.list_runs(task_id=task.id)
         # Who did a run a person did: the gate's decider, the hand merge's merger.
         actors = run_actors(self.store, runs)
         facts = self.store.facts(task.id)
@@ -385,7 +383,7 @@ class TaskService(Service):
             self._mutations().set_responsible(task, named if isinstance(named, str) else None)
         except MutationError as exc:
             raise InvalidRequestError(str(exc), field="responsible") from exc
-        return self.get_task(task_id)
+        return self.get_task(task.id)
 
     def create_task(
         self,
@@ -458,7 +456,7 @@ class TaskService(Service):
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
 
-        return self.get_task(task_id)
+        return self.get_task(task.id)
 
     def restamp_document(self, task_id: str, *, path: str, heading: str = "") -> dict[str, Any]:
         """Mark one document the task rests on as read at the default branch's commit now
@@ -469,7 +467,7 @@ class TaskService(Service):
             self._mutations().restamp_document(task, {"path": path, "heading": heading})
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
-        return self.get_task(task_id)
+        return self.get_task(task.id)
 
     def _task_workflow_step_ids(self, task: Task) -> set[str] | None:
         """Return the step ids of the task's workflow (the one it started with), or ``None`` if unresolved."""
@@ -611,8 +609,36 @@ class TaskService(Service):
             raise InvalidRequestError(str(exc)) from exc
         return self.get_task(task.id)
 
+    def touched_frozen(self, task_id: str) -> dict[str, Any]:
+        """Return the frozen files touched by ``task_id`` and its current branch head."""
+
+        task = self._require_task(task_id)
+        project = self.store.get_project(task.project_id)
+        head = ""
+        touched: list[str] = []
+        if task.frozen and project is not None and task.branch_name:
+            try:
+                head = branch_head(project.repo_path, task.branch_name) or ""
+                touched = judge_touched(project.repo_path, task, project.default_branch)
+            except GitError as exc:
+                raise ActionFailedError(f"Git could not say what is touched: {exc}") from exc
+        return {
+            "task_id": task.id,
+            "task_key": task.task_key,
+            "title": task.title,
+            "branch_name": task.branch_name,
+            "head": head,
+            "frozen_commit": task.frozen.commit if task.frozen else None,
+            "touched": touched,
+        }
+
     def complete_task(
-        self, task_id: str, *, reason: str, requested_by: str | None = None
+        self,
+        task_id: str,
+        *,
+        reason: str,
+        merged: str | None = None,
+        requested_by: str | None = None,
     ) -> dict[str, Any]:
         """Mark one task done by hand (see ``Mutations.complete_task``)."""
 
@@ -620,11 +646,66 @@ class TaskService(Service):
         normalized = (reason or "").strip()
         if not normalized:
             raise InvalidRequestError("Say why the task is done.")
+        merged_commit = (merged or "").strip() or None
+        was_done = task.status == "done"
         try:
-            self._mutations(requested_by).complete_task(task, normalized)
+            self._mutations(requested_by).complete_task(task, normalized, merged=merged_commit)
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
-        return self.get_task(task.id)
+        payload = self.get_task(task.id)
+        if merged_commit:
+            merge = self.store.latest_task_event(task.id, "engine.merge")
+            payload["was_done"] = was_done
+            payload["merge"] = dict(merge.payload) if merge is not None else None
+        return payload
+
+    def waive_merge(
+        self,
+        task_id: str,
+        *,
+        waiver_type: str,
+        reason: str,
+        approved_by: str | None = None,
+    ) -> dict[str, Any]:
+        """Let a task merge past one check at its current commit (ADR-0053)."""
+
+        task = self._require_task(task_id)
+        try:
+            move = self._mutations(approved_by).waive_merge(
+                task,
+                waiver_type=waiver_type,
+                reason=reason,
+                approved_by=approved_by,
+            )
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        passed = (move.passed_over or ({},))[0]
+        return {
+            "id": move.id,
+            "task_id": task.id,
+            "project_id": task.project_id,
+            "waiver_type": waiver_type,
+            "reason": move.reason,
+            "actor": move.actor,
+            "branch": passed.get("branch"),
+            "commit": passed.get("commit"),
+        }
+
+    def revoke_waiver(self, waiver_id: str) -> dict[str, Any]:
+        """Withdraw a merge waiver (or a move's pass-overs)."""
+
+        try:
+            move = self._mutations().revoke_waiver(waiver_id)
+        except MutationError as exc:
+            if "not found" in str(exc).lower():
+                raise NotFoundError(str(exc)) from exc
+            raise InvalidRequestError(str(exc)) from exc
+        return {
+            "id": waiver_id,
+            "task_id": move.owner_id,
+            "project_id": move.project_id,
+            "revoked": True,
+        }
 
     def reopen_task(self, task_id: str, *, requested_by: str | None = None) -> dict[str, Any]:
         """Return a done or cancelled task to the queue (see ``Mutations.reopen_task``)."""
@@ -645,19 +726,21 @@ class TaskService(Service):
             removal = self._mutations().delete_task(task)
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
-        payload: dict[str, Any] = {"ok": "deleted", "task_id": task_id, "project_id": project_id}
+        payload: dict[str, Any] = {"ok": "deleted", "task_id": task.id, "project_id": project_id}
         if removal.warning is not None:
             payload["warning"] = removal.warning
         return payload
 
-    def approve_task(self, task_id: str, *, version: str | None = None) -> dict[str, Any]:
+    def approve_task(
+        self, task_id: str, *, note: str | None = None, version: str | None = None
+    ) -> dict[str, Any]:
         """Resume one human gate with an approval outcome.
 
         ``version`` is what the person saw (``gate_version`` of the task); an
         approval of a version that has changed is refused with the new one.
         """
 
-        return self._decide_human_gate(task_id, outcome="approve", note=None, version=version)
+        return self._decide_human_gate(task_id, outcome="approve", note=note, version=version)
 
     def deny_task(self, task_id: str, *, note: str | None = None) -> dict[str, Any]:
         """Resume one human gate with a denial outcome."""
@@ -687,11 +770,17 @@ class TaskService(Service):
         except MutationError as exc:
             raise ActionFailedError(f"Failed to {outcome}: {exc}") from exc
         resident = self.store.get_engine_lock(task.project_id) is not None
-        held = HoldReader(self.store).hold(self.store.get_task(task_id) or task) is not None
+        updated = self.store.get_task(task.id) or task
+        held = HoldReader(self.store).hold(updated) is not None
         return {
             "status": "approved" if outcome == "approve" else "denied",
-            "task_id": task_id,
+            "task_id": task.id,
+            "project_id": task.project_id,
+            "paused_step": result.paused_step,
             "next_step": result.next_step,
+            "task_status": updated.status,
+            "workflow_current_step": updated.workflow_current_step,
+            "blocked_reason": updated.blocked_reason,
             "deferred": result.deferred,
             "engine_resident": resident,
             "version": result.version.to_dict(),

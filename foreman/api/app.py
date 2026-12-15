@@ -75,6 +75,7 @@ from .routers import (
     notes,
     projects,
     proposals,
+    reports,
     resources,
     roles,
     sprints,
@@ -86,6 +87,7 @@ from .routers import (
 #: Mounted in this order under every API prefix.
 ROUTERS = (
     projects,
+    reports,
     intake,
     backlog,
     findings,

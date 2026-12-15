@@ -12,19 +12,21 @@ envelope (ADR-0019).
 from __future__ import annotations
 
 from typing import Any
+from uuid import uuid4
 
 from .. import __version__
 from ..definitions.layers import project_definitions, workspace_definitions
 from ..definitions.roles import RoleLoadError
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.api_tokens import API_TOKEN_SCOPES, ApiTokenError
-from ..domain.models import ApiToken, NotificationDestination
+from ..domain.models import ApiToken, Event, NotificationDelivery, NotificationDestination
 from ..notifications.destinations import (
     DESTINATION_KINDS,
     NotificationError,
     add_destination,
 )
-from ..notifications.policy import resolve_notification_policy
+from ..notifications.policy import ATTENTION, resolve_notification_policy
+from ..notifications.transport import TransportError, build_payload, build_transport
 from ..runner.discovery import describe_runners
 from ..domain.actors import person_actor
 from ..domain.people import Person
@@ -32,7 +34,7 @@ from ..mutations import authority
 from ..store import ForemanStore, database_display
 from .actors import PeopleShown, named_person
 from .base import visible_projects
-from .errors import InvalidRequestError, NotFoundError
+from .errors import ActionFailedError, InvalidRequestError, NotFoundError
 
 #: Recorded as the creator of a token made with nobody signed in.
 CREATED_BY = "dashboard"
@@ -208,6 +210,7 @@ def create_channel(
     name: str,
     url: str,
     kind: str | None = None,
+    headers: dict[str, str] | None = None,
     secret_env: str | None = None,
     person: Person | None = None,
 ) -> dict[str, Any]:
@@ -221,13 +224,68 @@ def create_channel(
     )
     try:
         destination = add_destination(
-            store, project.id, name=name, url=url, kind=kind, secret_env=secret_env
+            store,
+            project.id,
+            name=name,
+            url=url,
+            kind=kind,
+            headers=headers,
+            secret_env=secret_env,
         )
     except (NotificationError, ValueError) as exc:
         message = str(exc)
         field = "name" if "name" in message.lower() else "url" if "target" in message or "URL" in message else None
         raise InvalidRequestError(message, field=field) from exc
-    return _channel_payload(destination, {project.id: project.name})
+    return {
+        **_channel_payload(destination, {project.id: project.name}),
+        "secret_env": destination.config.get("secret_env"),
+        "notification": resolve_notification_policy(project),
+    }
+
+
+def test_channel(
+    store: ForemanStore, channel_id: str, person: Person | None = None
+) -> dict[str, Any]:
+    """Send one test notification to a channel immediately."""
+
+    destination = store.get_notification_destination(channel_id)
+    if destination is None:
+        raise NotFoundError(f"Notification channel not found: {channel_id}")
+    project = store.get_project(destination.project_id)
+    if project is None:
+        raise NotFoundError(f"Project not found: {destination.project_id}")
+    authority.require(
+        store, person, destination.project_id, authority.OWNER, to="test a notification channel"
+    )
+    probe_event = Event(
+        id=f"test-{uuid4().hex[:10]}",
+        project_id=project.id,
+        event_type="notification.test",
+        payload={"message": "Test notification from Foreman."},
+    )
+    probe_delivery = NotificationDelivery(
+        id=f"test-delivery-{uuid4().hex[:10]}",
+        project_id=project.id,
+        destination_id=destination.id,
+        event_id=probe_event.id,
+        kind="notification.test",
+        level=ATTENTION,
+    )
+    payload = build_payload(probe_delivery, project, probe_event)
+    try:
+        transport = build_transport(destination)
+        transport.send(destination, payload)
+    except TransportError as exc:
+        raise ActionFailedError(f"Test notification failed: {exc}") from exc
+    return {
+        "id": destination.id,
+        "name": destination.name,
+        "kind": destination.kind,
+        "target": destination.target,
+        "project_id": project.id,
+        "project_name": project.name,
+        "sent": True,
+    }
 
 
 def delete_channel(

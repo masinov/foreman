@@ -36,6 +36,33 @@ class ProposalService(Service):
         except ProposalError as exc:
             raise InvalidRequestError(str(exc), field="state") from exc
 
+    def create_proposal(
+        self,
+        project_id: str,
+        *,
+        document: dict[str, Any],
+        requested_by: str | None = None,
+    ) -> dict[str, Any]:
+        """Record one validated proposal for a project (ADR-0022)."""
+
+        project = self._require_project(project_id)
+        proposals = Proposals(
+            self.store,
+            via="dashboard",
+            actor=self._actor(requested_by),
+            now=self._now,
+            person=self.person,
+        )
+        try:
+            proposal = proposals.create(
+                project,
+                document,
+                proposed_by=self._actor(requested_by) or "human",
+            )
+        except ProposalError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return serialize_proposal(proposal)
+
     def get_proposal(self, proposal_id: str) -> dict[str, Any]:
         proposal = self.store.get_proposal(proposal_id)
         if proposal is None:

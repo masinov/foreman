@@ -258,6 +258,7 @@ class TaskApproval(_Body):
     #: The version the person saw: the branch's head commit (a merge approval)
     #: or the plan's fingerprint (a plan approval), from the task's `gate_version`.
     version: str | None = None
+    note: str | None = None
 
 
 class TaskAnswer(_Body):
@@ -284,6 +285,17 @@ class TaskDenial(_Body):
 class TaskBlock(_Body):
     reason: str = ""
     requested_by: str | None = None
+
+
+class TaskComplete(TaskBlock):
+    #: A commit already on the default branch carrying this task's work (hand merge).
+    merged: str | None = None
+
+
+class MergeWaiver(_Body):
+    waiver_type: str = ""
+    reason: str = ""
+    approved_by: str | None = None
 
 
 class TaskUnblock(_Body):
@@ -435,7 +447,14 @@ class ChannelCreate(_Body):
     name: str = ""
     url: str = ""
     kind: str | None = None
+    headers: dict[str, str] | None = None
     secret_env: str | None = None
+
+
+class WorkerCreate(_Body):
+    name: str = ""
+    labels: list[str] = Field(default_factory=list)
+    project_ids: list[str] = Field(default_factory=list)
 
 
 class SignIn(_Body):
