@@ -1,10 +1,11 @@
 # Notes: what one agent leaves for whoever works next
 
 ADR-0053 decision 7 defines notes. This topic says how they work today: the
-record, how one is written, what keeps a reported note in its place, and the
-settings. Delivering notes to the steps they concern, and a person's
-decisions on a note (keep it, keep it for other projects, turn it into a
-fix, discard it), come in the next tasks. The survey behind the decision is
+record, how one is written, a person's decisions on a note (keep, keep for
+other projects or all, turn into a fix, discard), how a note ends, what keeps
+a reported note in its place, and the settings. Delivering notes to the steps
+they concern, and recording which step was given which, come in the next task.
+The survey behind the decision is
 `docs/proposals/2026-12-08-memory-between-agents-survey.md`.
 
 ## What a note is, and what is not one
@@ -31,21 +32,20 @@ What is not a note:
 A note has a key of its own per project, `FOR-N3`, never given twice. It
 records its text; what it is about (the worker, resource or backend, by id);
 who wrote it (the run, its role and its task, or a person); its state; its
-reasons; its project; and, for a note about a worker, a resource or a
-backend, the other projects a person kept it for.
+reasons; its project; the other projects (or all projects, `kept_for_all`) a
+person kept a shared note for; and its decision history (`note_decisions`),
+each entry recording who made it, what, why and when.
 
 | State | Meaning |
 |---|---|
 | `reported` | an agent wrote it; no person has decided it |
 | `kept` | a person keeps it (a person's own note is kept from the start) |
-| `discarded` | a person discarded it |
+| `discarded` | a person discarded it, with a reason |
 | `reported_wrong` | a later agent said it is wrong: hidden, and waiting for a person |
-| `ended` | its reason has passed |
+| `ended` | its reason has passed (its finding closed, or its date passed) |
 
 Its **reasons** to stand: an open finding it is tied to, a date it ends, a
-person keeping it. A note whose date has passed, or whose finding is fixed,
-closed by hand or declined, has ended: that is worked out when it is read,
-never written by the engine. What was written is not edited.
+person keeping it. What was written is not edited.
 
 ## Writing a note
 
@@ -65,22 +65,70 @@ never written by the engine. What was written is not edited.
 - **A person** writes one with `foreman note add` or
   `POST /api/v1/projects/<id>/notes`. It is kept from the start. `--for
   <project>` keeps a note about a worker, a resource or a backend for other
-  projects; the person must be of each.
-- **The engine writes none.** Only the two ways above write the table.
+  projects (the person must be of each); `--for all` or `--all` keeps it for
+  every project (requires an administrator).
+- **Keeping an answer as a note**: `foreman task answer <task> ... --keep-note
+  <about>` (and `POST /api/v1/tasks/<id>/answer` with `keep_note`) answers
+  the question and writes the answer as a kept note written by the person in
+  one atomic transaction.
+- **The engine writes none.** Only an agent's signal or a person writes a
+  note.
 
 An agent's notes count with its findings and filed tasks against the task's
 `max_filings_per_task`; a finding that carries a note counts as two, the
 finding first. The same signal sent again (a resumed stream, a retried step)
 writes nothing new.
 
+## A person's decisions
+
+Only a person makes a note stand (ADR-0053 decision 7). Keeping, discarding
+and turning a note into a fix need the authority a finding's decision needs
+(ADR-0050): a member, owner or administrator of the note's project, acting as
+a person (never an agent, the engine, a policy, the manager or a proposal).
+
+- **Keep (`foreman note keep <note>` / `POST .../notes/<note>/keep`)**:
+  keeps a `reported`, `reported_wrong` or already `kept` note. When the note
+  is about a worker, a resource or a backend, `--for <project>` adds named
+  projects (the person must be a member of each) and `--for all` / `--all`
+  (`kept_for_all: true`) keeps it for every project on the server (requires
+  an administrator). Keeping a note that was reported wrong restores it to
+  `kept` and keeps the wrong report in its history.
+- **Discard (`foreman note discard <note> --reason TEXT` / `POST .../notes/<note>/discard`)**:
+  discards a `reported`, `kept` or `reported_wrong` note with a required
+  reason.
+- **Turn into a fix (`foreman note fix <note>` / `POST .../notes/<note>/fix`)**:
+  files a finding from the note (ADR-0045; `--severity` defaults to `S3`,
+  `--title` defaults to the note's text), ties the note to that finding, and
+  keeps the note until the finding is closed. Refused if the note is already
+  tied to a finding, reported wrong, discarded or ended.
+
+Each decision appends an entry to `note_decisions` with who made it, when,
+and its reason or details; `foreman note show` prints who wrote the note and
+its full decision history.
+
+## How a note ends
+
+- **Tied to a finding**: when the finding is closed (declined, marked a
+  duplicate of a closed finding, or its accepted fix task reaches `done` via
+  the workflow runner or `foreman task done`), the code that closes findings
+  marks every non-terminal note tied to that finding (and its duplicates)
+  `ended` and records an `ended` entry in `note_decisions`. Reading a note
+  also checks `finding_open` so notes whose finding closed under an older
+  engine still read as `ended`.
+- **With a date (`until`)**: a note with an end date stands before `ends_at`
+  and reads as `ended` once `ends_at` has passed; it is excluded from steps
+  and from `--to-decide`, and cannot be kept, discarded or turned into a fix.
+
 ## A note reported wrong
 
     FOREMAN_SIGNAL: {"type": "note_wrong", "note": "FOR-N3", "reason": "..."}
 
-A later agent reports a note of its project (or one kept for it) wrong, with
-why. The note is hidden from every step at once, and `foreman note list`
-shows it first, as waiting for a person. Only a note that stands (reported
-or kept) can be reported wrong.
+A later agent reports a note of its project (or one kept for it or for all)
+wrong, with why. The note is hidden from every step at once, recorded in
+`note_decisions`, and listed by `foreman note list <project> --to-decide`
+(first, ahead of `reported` notes). A person then keeps it again with
+`foreman note keep` or discards it with `foreman note discard --reason`. Only
+a note that stands (reported or kept) can be reported wrong.
 
 ## What contains a reported note
 
@@ -89,7 +137,8 @@ which notes a step may be shown, and nothing else reads notes for a step. Its
 rules are part of the decision, not options:
 
 - a note is shown only within its project, until a person keeps it for
-  another (only a note about a worker, a resource or a backend can be);
+  another project or for all (only a note about a worker, a resource or a
+  backend can be);
 - where the project's `note_acceptance` is `kept`, only kept notes are shown;
 - a note discarded, reported wrong or ended is never shown.
 
@@ -113,12 +162,17 @@ the working role was told (ADR-0033).
 
 ## Commands
 
-    foreman note add <project> --text "When ..., do ..." [--about KIND[:NAME]] [--until DATE] [--for PROJECT ...]
-    foreman note list <project> [--state STATE ...] [--about KIND ...] [--json]
+    foreman note add <project> --text "When ..., do ..." [--about KIND[:NAME]] [--until DATE] [--for PROJECT|all ...] [--all] [--json]
+    foreman note list <project> [--to-decide] [--state STATE ...] [--about KIND ...] [--json]
     foreman note show <note> [--project P] [--json]
+    foreman note keep <note> [--project P] [--for PROJECT|all ...] [--all] [--json]
+    foreman note discard <note> --reason TEXT [--project P] [--json]
+    foreman note fix <note> [--project P] [--severity S1..S4] [--title TITLE] [--json]
+    foreman task answer <task> (--option N | --text WORDS) --keep-note KIND[:NAME] [--note-text TEXT] [--until DATE] [--for PROJECT|all ...] [--all]
 
 `list` and `show` print the same document as `GET
 /api/v1/projects/<id>/notes[/<note>]`: each note's state as it is now
-(`state`), as recorded (`recorded_state`), its reasons, who wrote it, and,
-when reported wrong, by which run and why. The dashboard shows no notes yet:
-the views are drawn first (`docs/design/navigation-draft/`).
+(`state`), as recorded (`recorded_state`), its reasons, who wrote it,
+`kept_for` / `kept_for_all`, discard and end details, and (on `show`) its
+decision `history`. The dashboard shows no notes yet: the views are drawn
+first (`docs/design/navigation-draft/`).

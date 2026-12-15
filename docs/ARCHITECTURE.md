@@ -1579,28 +1579,40 @@ task key). Only the decision is stored; the state is worked out.
 ### Notes for whoever works next (ADR-0053 decision 7)
 
 A note is a short "when ..., do ..." text, a table of its own (migration
-78: `notes`, `note_projects`, `projects.note_key_seq`), with a key per project
-(`FOR-N3`).
+78: `notes`, `note_projects`, `projects.note_key_seq`; migration 79:
+`notes.kept_for_all`, discard/end columns, and `note_decisions`), with a key
+per project (`FOR-N3`).
 
-- `foreman/domain/notes.py` — the `Note` record, its closed lists (what it is
-  about, who wrote it, its states, its reasons), the text's limit
-  (`NOTE_TEXT_LIMIT`), and `note_state()`, which works out that a standing
-  note has ended (its date passed, its finding no longer open) when it is
-  read; nothing writes `ended` for that.
+- `foreman/domain/notes.py` — the `Note` and `NoteDecision` records, their
+  closed lists (what a note is about, who wrote it, its states, its reasons,
+  decision kinds), text/reason limits (`NOTE_TEXT_LIMIT`,
+  `NOTE_WRONG_REASON_LIMIT`, `NOTE_DISCARD_REASON_LIMIT`), and
+  `note_state()`, which works out that a note whose date passed or whose
+  finding is closed has ended when it is read.
 - `foreman/store/notes.py` — `NoteStore`: the rows, the key sequence, the
-  projects a note is kept for, the count of a task's agents' notes (added to
+  projects a note is kept for (`note_projects` and `kept_for_all`), the
+  decision history (`note_decisions`), notes tied to findings
+  (`notes_for_findings`), the count of a task's agents' notes (added to
   `agent_filings_count`), and `note_candidates()`, the query below.
-- `foreman/mutations/notes.py` — the only writer, two ways in: `add_note`
-  (a person; kept from the start) and `write_note_by_signal` (an agent's
-  `note` signal, or a finding's note, under `max_filings_per_task`);
-  `report_note_wrong` hides a note. The engine writes none of its own
-  (`tests/test_notes.py` holds that nothing else writes the table).
+- `foreman/mutations/notes.py` — the only writer of `notes`, `note_projects`
+  and `note_decisions` (`tests/test_notes.py` holds that nothing else writes
+  them): `add_note` (a person; kept from the start, including from
+  `QuestionMutations.answer_question`), `write_note_by_signal` (an agent's
+  `note` signal, or a finding's note, under `max_filings_per_task`),
+  `report_note_wrong` (hides a note), a person's decisions (`keep_note` with
+  named projects or `kept_for_all`, `discard_note` with a reason, `fix_note`
+  filing a finding and tying the note to it; authority matches finding
+  decisions in `authority.py`, plus `MEMBER` per named project and
+  `ADMINISTRATOR` for all), and `_end_notes_for_closed_findings` /
+  `end_notes_for_closed_task` (called by `FindingMutations.decline_finding`,
+  `FindingMutations.mark_duplicate`, `TaskMutations.complete_task` and
+  `WorkflowRunner._follow_transition` when a task reaches `done`).
 - `foreman/engine/step_notes.py` — `notes_for_step()`, the one function that
   answers which notes a step may be shown, and the one reader of notes for a
-  step: within its project until a person keeps it for another; only kept
-  ones where `note_acceptance = "kept"`; never one discarded, reported wrong
-  or ended; none where `notes` is off. Delivering them to a prompt is a later
-  task's, through it.
+  step: within its project until a person keeps it for another or for all;
+  only kept ones where `note_acceptance = "kept"`; never one discarded,
+  reported wrong or ended; none where `notes` is off. Delivering them to a
+  prompt is a later task's, through it.
 - Signals: `runner/signals.py` parses `note`, `note_wrong` and a finding's
   `note` field; `engine/signals.py` refuses them as `signal.invalid` where
   `notes` is off (a finding carrying a note whole), resolves what an agent's
@@ -1610,8 +1622,13 @@ A note is a short "when ..., do ..." text, a table of its own (migration
   with `notes=True`, which `engine/prompts.py` passes where the project has
   notes on: off, the prompt is the text kept in `tests/data/prompts_before/`.
 - `foreman/services/notes.py` — the read shared by `GET
-  /projects/{id}/notes[/{note}]` and `foreman note list|show --json`, and a
-  person's `POST`; `foreman/api/routers/notes.py`, `foreman/cli/notes.py`.
+  /projects/{id}/notes[/{note}]` (`?to_decide=true`, `history`) and
+  `foreman note list|show --json`, plus `add_note`, `keep_note`,
+  `discard_note` and `fix_note`; `foreman/api/routers/notes.py`,
+  `foreman/cli/notes.py`. `QuestionMutations.answer_question`,
+  `TaskService.answer_question`, `POST /tasks/{id}/answer` and
+  `foreman task answer --keep-note` keep an answer as a note in one
+  transaction.
 
 ### Labels and path groups (ADR-0041 section 1)
 
