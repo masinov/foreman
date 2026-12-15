@@ -23,10 +23,8 @@ from sign_in_support import signed_in_dashboard_app
 from test_workers import _enrolled, _start_worker
 from foreman.api.app import create_dashboard_app
 from foreman.cli import main
-from foreman.definitions.workflows import WorkflowDefinition, WorkflowStep, WorkflowTransition
-from foreman.domain.given import STEP_GIVEN, rebuild
-from foreman.domain.guidance import GUIDANCE_EVENT
-from foreman.domain.models import Event, Project, Task
+from foreman.definitions.workflows import WorkflowTransition
+from foreman.domain.given import STEP_GIVEN
 from foreman.domain.notes import (
     DISCARDED,
     KEPT,
@@ -36,7 +34,7 @@ from foreman.domain.notes import (
 )
 from foreman.domain.resources import DECIDED_BY_FOREMAN, PLACE_PROJECT, Resource
 from foreman.domain.settings import ProjectSettings, SettingsError
-from foreman.domain.workers import Worker, WorkerStep
+from foreman.domain.workers import WorkerStep
 from foreman.engine.builtins.completion import merge_refusals
 from foreman.engine.evidence import EvidenceBuilder
 from foreman.engine.orchestrator import ForemanOrchestrator
@@ -44,7 +42,6 @@ from foreman.engine.step_notes import (
     NOTES_HANDOVER_KEY,
     STEP_NOTES_PART,
     WORKING_ROLE_NOTES_PART,
-    notes_for_step,
 )
 from foreman.history.routes import resolve_route
 from foreman.mutations import Mutations
