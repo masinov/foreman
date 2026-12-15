@@ -50,6 +50,12 @@ to = "develop"
 carry_output = true
 
 [[transitions]]
+from = "test"
+trigger = "completion:conflict"
+to = "develop"
+carry_output = true
+
+[[transitions]]
 from = "triage"
 trigger = "completion:approve"
 to = "merge_approval"

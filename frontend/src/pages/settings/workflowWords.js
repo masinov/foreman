@@ -31,7 +31,7 @@ const OUTCOMES = {
     blocked: "it is blocked",
     error: "it fails to run",
   },
-  run_tests: { success: "the tests pass", failure: "the tests fail" },
+  run_tests: { success: "the tests pass", failure: "the tests fail", conflict: "the branch conflicts" },
   merge: {
     success: "the merge succeeds",
     conflict: "the merge conflicts",

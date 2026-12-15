@@ -678,7 +678,16 @@ def test_a_check_that_fails_with_no_route_for_it_leaves_the_task_for_a_person(tm
 
 
 def _recorded_builtin(
-    store, project, task, tree: Path, *, role: str, step_id: str, run_id: str, command: str | None = None
+    store,
+    project,
+    task,
+    tree: Path,
+    *,
+    role: str,
+    step_id: str,
+    run_id: str,
+    command: str | None = None,
+    merges: bool | None = None,
 ):
     """Run ``_builtin:command`` or ``_builtin:run_tests`` with events and facts persisted as the engine does."""
 
@@ -704,6 +713,7 @@ def _recorded_builtin(
         store=store,
         working_dir=tree,
         command=command,
+        merges=merges,
         event_recorder=lambda record: runner.persist_builtin_event(run, record, task=current),
     )
 
@@ -722,27 +732,31 @@ def test_server_test_and_command_steps_receive_task_base_after_default_branch_mo
 
         # Advance the default branch after the task branched off.
         _commit(repo, "on_main.py", "M = 1\n")
-        assert head_sha(repo, "refs/heads/main") != base_sha
+        main_head = head_sha(repo, "refs/heads/main")
+        assert main_head and main_head != base_sha
 
         task = _task(sprint, project, "task-base", branch_name="feat/task-base", worktree_path=str(tree))
         store.save_task(task)
 
-        test_result = _recorded_builtin(
-            store, project, task, tree, role="_builtin:run_tests", step_id="test", run_id="run-test"
-        )
+        # A command step runs on the branch as it is, so FOREMAN_TASK_BASE is the branch point.
         cmd_result = _recorded_builtin(
             store, project, task, tree, role="_builtin:command", step_id="lint", run_id="run-cmd", command=probe
         )
+        # The test step brings a behind branch up to date first, so FOREMAN_TASK_BASE moves
+        # to the merged default branch head and the diff still names only the task's own file.
+        test_result = _recorded_builtin(
+            store, project, task, tree, role="_builtin:run_tests", step_id="test", run_id="run-test"
+        )
 
-        assert test_result.outcome == "success", test_result.detail
         assert cmd_result.outcome == "success", cmd_result.detail
+        assert test_result.outcome == "success", test_result.detail
 
-        [test_fact] = [f for f in store.facts(task.id) if f.name == "tests.result"]
         [cmd_fact] = [f for f in store.facts(task.id) if f.name == "command.result"]
-        for fact in (test_fact, cmd_fact):
-            assert fact.value["task_base"] == base_sha
-            lines = fact.value["output_tail"].splitlines()
-            assert lines == [f"BASE={base_sha}", "task_work.py"]
+        [test_fact] = [f for f in store.facts(task.id) if f.name == "tests.result"]
+        assert cmd_fact.value["task_base"] == base_sha
+        assert cmd_fact.value["output_tail"].splitlines() == [f"BASE={base_sha}", "task_work.py"]
+        assert test_fact.value["task_base"] == main_head
+        assert test_fact.value["output_tail"].splitlines() == [f"BASE={main_head}", "task_work.py"]
     finally:
         store.close()
 
@@ -792,7 +806,15 @@ def test_no_single_base_leaves_task_base_unset_and_still_runs_the_command(
             ("_builtin:command", "lint", "r2", check_unset, "command.result"),
         ):
             res = _recorded_builtin(
-                store, project, task, orphan_tree, role=role, step_id=step_id, run_id=run_id, command=cmd
+                store,
+                project,
+                task,
+                orphan_tree,
+                role=role,
+                step_id=step_id,
+                run_id=run_id,
+                command=cmd,
+                merges=False,
             )
             assert res.outcome == "success", res.detail
             [fact] = [f for f in store.facts(task.id) if f.name == fact_name]
@@ -823,7 +845,15 @@ def test_no_single_base_leaves_task_base_unset_and_still_runs_the_command(
             ("_builtin:command", "lint", "r2", check_unset, "command.result"),
         ):
             res = _recorded_builtin(
-                store, project, task, cross_tree, role=role, step_id=step_id, run_id=run_id, command=cmd
+                store,
+                project,
+                task,
+                cross_tree,
+                role=role,
+                step_id=step_id,
+                run_id=run_id,
+                command=cmd,
+                merges=False,
             )
             assert res.outcome == "success", res.detail
             [fact] = [f for f in store.facts(task.id) if f.name == fact_name]

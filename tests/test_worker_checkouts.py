@@ -1671,3 +1671,260 @@ class EngineOnAWorkerWithItsOwnDiskTests(OrchestratorTestCase):
             run_git(repo_path, "show", "main:shared.txt").stdout,
             "resolved after merge conflict",
         )
+
+    def test_worker_test_step_updates_behind_branch_and_tests_merged_commit(self) -> None:
+        from engine_support import DEV_REPORT
+        from foreman.runner.command import CommandRunner
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        worker_root = Path(repo_path).parent / "the-workers-disk"
+        dev_head: list[str] = []
+        main_after_dev: list[str] = []
+
+        def develop_one(config):
+            work_dir = Path(config.working_dir)
+            self.write_text(work_dir / "feature.txt", "implemented on worker\n")
+            self.write_text(work_dir / "ready.txt", "ready\n")
+            self.commit_all(work_dir, "feat: add feature on worker")
+            dev_head.append(head_sha(work_dir) or "")
+            # Default branch advances cleanly while the developer is working.
+            self.git(repo_path, "checkout", "-q", "main")
+            self.write_text(repo_path / "from_main.txt", "landed while developing\n")
+            self.commit_all(repo_path, "feat: main advances while developing")
+            main_after_dev.append(head_sha(repo_path, "refs/heads/main") or "")
+            return (
+                AgentEvent(
+                    "agent.message",
+                    payload={"text": "Implemented.\n" + DEV_REPORT + "\nTASK_COMPLETE", "phase": "assistant"},
+                ),
+                AgentEvent("agent.completed", payload={"session_id": "dev-1", "cost_usd": 0.1}),
+            )
+
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            project.settings["default_model"] = "claude-sonnet-4-6"
+            project.settings["steps_run_on"] = "worker"
+            project.settings["tests_run_on"] = "worker"
+            project.settings["merge_approval"] = "auto"
+            project.settings["completion_guard_enabled"] = False
+            project.settings["test_command"] = (
+                "test -f from_main.txt && test -f feature.txt && git rev-parse HEAD"
+            )
+            store.save_project(project)
+            _, credential = _enrolled(store)
+            app = create_dashboard_app(str(db_path))
+            stop = threading.Event()
+            worker = Worker(
+                "https://testserver",
+                credential,
+                runners={
+                    "claude_code": ScriptedNativeRunner(
+                        {
+                            1: develop_one,
+                            2: self._native_reviewer_approve,
+                        }
+                    ),
+                    "command": CommandRunner(tick_seconds=0.2),
+                },
+                checkouts=Checkouts(worker_root, _Through(app)),
+                call=_call_through(app),
+                poll_seconds=0.2,
+                flush_seconds=0.05,
+            )
+            thread = threading.Thread(target=worker.run, args=(stop,), daemon=True)
+            thread.start()
+            try:
+                orchestrator = ForemanOrchestrator(
+                    store,
+                    roles=self.roles,
+                    workflows=self.workflows,
+                    agent_runners={"claude_code": ScriptedNativeRunner({})},
+                    runner_sleep=lambda _seconds: None,
+                )
+                orchestrator.run_project(project.id)
+            finally:
+                stop.set()
+                thread.join(timeout=15)
+
+            done = store.get_task(task.id)
+            assert done is not None
+            self.assertEqual(done.status, "done", done.blocked_reason)
+            step_runs = [
+                r
+                for r in store.list_runs(task_id=task.id)
+                if r.role_id not in {"_builtin:orchestrator", "_builtin:human_gate"}
+            ]
+            # Updated at test on the server, sent to the worker, and merged directly with no update round.
+            self.assertEqual(
+                [(r.workflow_step, r.outcome) for r in step_runs],
+                [
+                    ("develop", "done"),
+                    ("test", "success"),
+                    ("review", "approve"),
+                    ("merge", "success"),
+                    ("done", "success"),
+                ],
+            )
+            sync_events = [
+                e.payload
+                for e in store.list_events(task_id=task.id)
+                if e.event_type == "engine.branch_sync"
+            ]
+            self.assertEqual(len(sync_events), 1)
+            self.assertEqual(sync_events[0]["step"], "test")
+            self.assertEqual(sync_events[0]["mode"], "test_update")
+            self.assertEqual(sync_events[0]["commits_behind"], 1)
+            self.assertEqual(sync_events[0]["target_sha"], main_after_dev[0])
+
+            [test_run_event] = [
+                e.payload
+                for e in store.list_events(task_id=task.id)
+                if e.event_type == "engine.test_run"
+            ]
+            merged_sha = test_run_event["stdout"].strip().splitlines()[-1]
+            self.assertNotEqual(merged_sha, dev_head[0])
+            self.assertEqual(test_run_event["on"], "worker")
+            self.assertEqual(test_run_event["head_sha"], merged_sha)
+            self.assertEqual(test_run_event["task_base"], main_after_dev[0])
+            self.assertEqual(
+                run_git(repo_path, "merge-base", "--is-ancestor", main_after_dev[0], merged_sha, check=False).returncode,
+                0,
+            )
+            [test_fact] = [f for f in store.facts(task.id) if f.name == "tests.result"]
+            self.assertEqual(test_fact.subject.commit, merged_sha)
+        self.assertEqual(run_git(repo_path, "show", "main:feature.txt").stdout, "implemented on worker")
+        self.assertEqual(run_git(repo_path, "show", "main:from_main.txt").stdout, "landed while developing")
+
+    def test_worker_test_step_conflict_sends_back_to_develop_without_running_tests(self) -> None:
+        from engine_support import DEV_REPORT
+        from foreman.runner.command import CommandRunner
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        self.write_text(repo_path / "shared.txt", "base\n")
+        self.commit_all(repo_path, "chore: baseline shared file")
+        worker_root = Path(repo_path).parent / "the-workers-disk"
+        expected_ref = base_ref_for("main")
+        main_after_dev: list[str] = []
+        test_invocations: list[str] = []
+
+        class CountingCommandRunner(CommandRunner):
+            def run(self, config):
+                test_invocations.append(config.prompt)
+                yield from super().run(config)
+
+        def develop_one(config):
+            work_dir = Path(config.working_dir)
+            self.write_text(work_dir / "shared.txt", "worker task version\n")
+            self.write_text(work_dir / "ready.txt", "ready\n")
+            self.commit_all(work_dir, "feat: worker edits shared file")
+            # Default branch moves with a conflicting edit while develop runs.
+            self.git(repo_path, "checkout", "-q", "main")
+            self.write_text(repo_path / "shared.txt", "main conflicting version\n")
+            self.commit_all(repo_path, "feat: main edits shared file")
+            main_after_dev.append(head_sha(repo_path, "refs/heads/main") or "")
+            return (
+                AgentEvent(
+                    "agent.message",
+                    payload={"text": "First pass done.\n" + DEV_REPORT + "\nTASK_COMPLETE", "phase": "assistant"},
+                ),
+                AgentEvent("agent.completed", payload={"session_id": "dev-1", "cost_usd": 0.1}),
+            )
+
+        def develop_two(config):
+            work_dir = Path(config.working_dir)
+            target_sha = main_after_dev[0]
+            # No test ran on the worker before this conflict-resolution pass.
+            self.assertEqual(test_invocations, [])
+            self.assertIn("Merge conflict against 'main'.", config.prompt)
+            self.assertIn(expected_ref, config.prompt)
+            self.assertEqual(head_sha(work_dir, expected_ref), target_sha)
+            merge = run_git(work_dir, "merge", expected_ref, check=False)
+            self.assertNotEqual(merge.returncode, 0)
+            self.write_text(work_dir / "shared.txt", "resolved on worker\n")
+            self.git(work_dir, "add", "shared.txt")
+            self.git(work_dir, "commit", "-q", "--no-edit")
+            return (
+                AgentEvent(
+                    "agent.message",
+                    payload={"text": "Resolved conflict.\n" + DEV_REPORT + "\nTASK_COMPLETE", "phase": "assistant"},
+                ),
+                AgentEvent("agent.completed", payload={"session_id": "dev-1", "cost_usd": 0.1}),
+            )
+
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            project.settings["default_model"] = "claude-sonnet-4-6"
+            project.settings["steps_run_on"] = "worker"
+            project.settings["tests_run_on"] = "worker"
+            project.settings["merge_approval"] = "auto"
+            project.settings["completion_guard_enabled"] = False
+            project.settings["test_command"] = "grep -q 'resolved on worker' shared.txt && git rev-parse HEAD"
+            store.save_project(project)
+            _, credential = _enrolled(store)
+            app = create_dashboard_app(str(db_path))
+            stop = threading.Event()
+            worker = Worker(
+                "https://testserver",
+                credential,
+                runners={
+                    "claude_code": ScriptedNativeRunner(
+                        {
+                            1: develop_one,
+                            2: develop_two,
+                            3: self._native_reviewer_approve,
+                        }
+                    ),
+                    "command": CountingCommandRunner(tick_seconds=0.2),
+                },
+                checkouts=Checkouts(worker_root, _Through(app)),
+                call=_call_through(app),
+                poll_seconds=0.2,
+                flush_seconds=0.05,
+            )
+            thread = threading.Thread(target=worker.run, args=(stop,), daemon=True)
+            thread.start()
+            try:
+                orchestrator = ForemanOrchestrator(
+                    store,
+                    roles=self.roles,
+                    workflows=self.workflows,
+                    agent_runners={"claude_code": ScriptedNativeRunner({})},
+                    runner_sleep=lambda _seconds: None,
+                )
+                orchestrator.run_project(project.id)
+            finally:
+                stop.set()
+                thread.join(timeout=15)
+
+            done = store.get_task(task.id)
+            assert done is not None
+            self.assertEqual(done.status, "done", done.blocked_reason)
+            step_runs = [
+                r
+                for r in store.list_runs(task_id=task.id)
+                if r.role_id not in {"_builtin:orchestrator", "_builtin:human_gate"}
+            ]
+            self.assertEqual(
+                [(r.workflow_step, r.outcome) for r in step_runs],
+                [
+                    ("develop", "done"),
+                    ("test", "conflict"),
+                    ("develop", "done"),
+                    ("test", "success"),
+                    ("review", "approve"),
+                    ("merge", "success"),
+                    ("done", "success"),
+                ],
+            )
+            # The worker ran the test command exactly once, after conflict resolution.
+            self.assertEqual(len(test_invocations), 1)
+            # The branch was up to date on the second test entry, so no test_update sync ran.
+            self.assertEqual(
+                [e for e in store.list_events(task_id=task.id) if e.event_type == "engine.branch_sync"],
+                [],
+            )
+        self.assertEqual(run_git(repo_path, "show", "main:shared.txt").stdout, "resolved on worker")

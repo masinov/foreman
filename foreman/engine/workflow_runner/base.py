@@ -738,11 +738,25 @@ class WorkflowRunnerBase:
             # is none of this task's business. ADR-0012.
             leaked_commits: tuple[str, ...] = ()
             if step_def.role != "_builtin:merge" and current_task.branch_name:
+                synced_default_shas = (
+                    tuple(
+                        str(event.payload["target_sha"])
+                        for event in self.store.list_events(run_id=run.id)
+                        if event.event_type == "engine.branch_sync"
+                        and event.payload.get("target_sha")
+                    )
+                    if step_def.role == "_builtin:run_tests"
+                    else ()
+                )
                 leaked_commits = task_commits_on_default_branch(
                     project.repo_path,
                     task_branch=current_task.branch_name,
                     default_branch=default_branch,
-                    default_shas_seen=(original_default_sha, refreshed_default_sha),
+                    default_shas_seen=(
+                        original_default_sha,
+                        refreshed_default_sha,
+                        *synced_default_shas,
+                    ),
                     worktree_path=current_task.worktree_path,
                 )
             if leaked_commits:

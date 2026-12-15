@@ -163,6 +163,7 @@ class BuiltinExecutorBase:
                 working_dir=task_dir,
                 event_recorder=event_recorder,
                 interrupt_poll=interrupt_poll,
+                merges=merges,
             )
         if role_id == "_builtin:command":
             return self._command(
