@@ -19,6 +19,9 @@
 - The views of ADR-0053 (a task's timeline, a workflow as a graph, a sprint's
   workflow, notes) and questions 16 to 30 were added by FOR-264 on
   2026-12-08, also for the owner to correct.
+- The workflow editor's command-step fields (`15-workflow-editor-command.html`)
+  and question 31 were added by FOR-305 on 2026-12-15, for the owner to
+  approve before they are built.
 
 The starting recommendations, from the direction: **the left bar is a tree and
 is the navigation; the path is a small line above the page's title, mainly for
@@ -51,6 +54,7 @@ product. Each drawing is the same file at both widths: the layout changes at
 | `12-project-notes.html` | Notes beside findings: a tab of Backlog, where a person keeps a note, makes a fix of it or discards it (ADR-0053, decision 7) |
 | `13-worker-notes.html` | A machine's page (a worker), with the notes about it (ADR-0053, decision 7) |
 | `14-resource-notes.html` | A resource's page, with the notes about it (ADR-0053, decision 7) |
+| `15-workflow-editor-command.html` | The workflow editor with a command step selected: `Command` (one line) and `Time limit, seconds`, plus the inline loader error when saved without a command (ADR-0053, decision 4; FOR-305) |
 
 ## The frame on every page
 
@@ -291,6 +295,25 @@ until someone diagnoses it.
   with a filled dot. The first action on a reported note is gold, because it
   waits for you.
 
+### The workflow editor's command step (15): ADR-0053 decision 4
+
+In the workflow editor's step column, directly under **Done by** (where a
+human gate shows *It stops for a user when*), selecting **A command**
+(`_builtin:command`) shows two fields:
+
+- **Command**: a one-line monospace text input (`spellcheck="false"`), with the
+  hint *"One line, run in the task's working copy. Put a longer script in a
+  file."* Sent as the step's `command`.
+- **Time limit, seconds**: a numeric text input (`inputmode="numeric"`),
+  placeholder `1800`, with the hint *"Empty: 1800 seconds (30 minutes). 0: no
+  limit."* Sent as `timeout_seconds` (`null` when empty so the step uses the
+  default, `0` for no limit, or a whole number of seconds).
+
+When a command step is saved without a command, the loader's refusal message is
+shown inline directly under the **Command** field (outlined in red,
+`aria-invalid="true"`), and that step is selected if another step was open when
+Save was pressed. Nothing else of the workflow editor changes.
+
 ## Questions for the owner
 
 Each with Claude's recommendation. Answer by number; "as recommended" is fine.
@@ -451,6 +474,18 @@ Questions on the views of ADR-0053:
     *Alternatives:* two words only ("Checked" and "Claimed"); a small icon for
     each level, explained once.
 
+### Question added on 2026-12-15 (FOR-305)
+
+31. **The workflow editor's command-step fields** (15). *Proposed:* two fields
+    directly under **Done by** when a step is **A command** (`_builtin:command`):
+    **Command** (one-line monospace input) and **Time limit, seconds** (numeric
+    input; empty = default 1800s, `0` = no limit), with the loader's refusal
+    shown inline at the **Command** field when saved without a command, and
+    nothing else of the editor changed. *Alternatives:* keep the timeout in
+    minutes to match RoleEditor and GeneralTab (converting to seconds on save);
+    put the two fields side by side on one row; or show the loader's refusal
+    only in the dialog's footer alert.
+
 ## Next
 
 When the owner has answered, the agreed tree and frame go into
@@ -469,7 +504,8 @@ same pages as 01 and 04 here, since the switches decide. The views added on
 2026-12-08 are reached from the tree and the pages: a task's Timeline tab (09),
 the project's Settings (10), the sprint's Checks and releases tab (11), Backlog
 (12), [worker-c] in Machines and workers (13), and Staging environment in
-Resources (14). Serve the directory
+Resources (14). The workflow editor's command-step drawing (15, added on
+2026-12-15) is reached from **Edit steps** in Settings (10). Serve the directory
 and open it (a file opened from disk cannot load the others):
 
     python -m http.server 8765 --bind 127.0.0.1
