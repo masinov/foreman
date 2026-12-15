@@ -33,6 +33,7 @@ from foreman.definitions.workflows import (
     workflow_digest,
     workflow_text,
 )
+from foreman.domain.merge_requirements import MergeRequirement
 from foreman.domain.models import Task
 from foreman.engine.builtins.base import BuiltinResult
 from foreman.engine.orchestrator import ForemanOrchestrator
@@ -279,7 +280,7 @@ def test_a_workflows_text_writes_every_field_and_loads_back_the_same() -> None:
     ]
     assert [f.name for f in dataclasses.fields(WorkflowStep)] == [
         "id", "role", "policy", "max_visits", "freeze", "needs",
-        "command", "timeout_seconds", "max_tasks", "tasks", "from_failure",
+        "command", "timeout_seconds", "max_tasks", "tasks", "from_failure", "requires",
     ]
     assert [f.name for f in dataclasses.fields(TaskTemplate)] == [
         "title", "task_type", "description", "criteria", "labels", "workflow",
@@ -299,7 +300,17 @@ def test_a_workflows_text_writes_every_field_and_loads_back_the_same() -> None:
         steps=tuple(
             dataclasses.replace(step, max_visits=3, freeze=True, needs=("db",))
             if step.id == "develop"
-            else step
+            else (
+                dataclasses.replace(
+                    step,
+                    requires=(
+                        MergeRequirement("tests_passed"),
+                        MergeRequirement("code_review", "person_said"),
+                    ),
+                )
+                if step.id == "merge"
+                else step
+            )
             for step in shipped.steps
         ),
         transitions=(

@@ -16,6 +16,7 @@ from foreman.cli import main
 from foreman.definitions.workflows import WorkflowLoadError, load_workflow_text, load_workflows
 from foreman.domain.frozen import Frozen, FrozenPin, FrozenTouch
 from foreman.domain.labels import patterns_may_overlap
+from foreman.domain.merge_requirements import MergeRequirement
 from foreman.domain.models import CompletionEvidence
 from foreman.engine.builtins import BuiltinExecutor
 from foreman.engine.builtins.completion import CompletionGuard
@@ -534,11 +535,15 @@ class MergeRefusalTests(_Engine):
         Mutations(self.store, via="cli", actor="mario").waive_merge(
             task, waiver_type="frozen_files_touched", reason="The change to the plan is right."
         )
-        # The reviews the engine hands the guard: the task's workflow (pinned
-        # with this test's roles, ADR-0053) declares none.
+        # The requirements the engine hands the guard: the task's workflow (pinned
+        # with this test's roles, ADR-0053) requires tests and code review only.
         self.assertIsNone(
             guard._completion_guard_block_reason(
-                task, evidence, self.project, self.store, review_kinds=frozenset()
+                task,
+                evidence,
+                self.project,
+                self.store,
+                requires=(MergeRequirement("tests_passed"), MergeRequirement("code_review")),
             )
         )
 
