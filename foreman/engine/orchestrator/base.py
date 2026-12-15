@@ -28,7 +28,7 @@ from ...domain.models import (
 from ...history.logs import get_logger
 from ...history.records import RunRecords
 from ...notifications.delivery import NotificationDispatcher
-from ...runner import ClaudeCodeRunner, CodexRunner, process
+from ...runner import AgyRunner, ClaudeCodeRunner, CodexRunner, process
 from ...runner.base import AgentRunner as NativeAgentRunner
 from ...store import ForemanStore
 from ..agent_step import DEFAULT_NATIVE_STEP_HEARTBEAT_SECONDS, AgentStepRunner
@@ -140,6 +140,7 @@ class OrchestratorBase:
             else {
                 "claude_code": ClaudeCodeRunner(),
                 "codex": CodexRunner(),
+                "agy": AgyRunner(),
             }
         )
         self.builtin_executor = builtin_executor or BuiltinExecutor()

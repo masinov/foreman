@@ -578,6 +578,8 @@ The current runtime supports:
 
 - Claude Code via `stream-json`,
 - Codex via `codex app-server` JSON-RPC,
+- agy (the Antigravity CLI) via print mode and `stream-json`, its permission
+  rules set from the role for each run (`docs/adr/new-agy-backend.md`),
 - explicit non-retryable backend preflight before `agent.started`,
 - normalized event capture into Foreman `events`,
 - role-level approval policy and disallowed-tool handling,
@@ -796,6 +798,10 @@ The current runtime supports:
   request, and checks what the app server says it applied. The role loader
   refuses `run_scope = "sandbox"` on Codex unless the role sets
   `accept_open_reads`.
+- agy: `runner/agy.py` cannot keep a step to the sandbox (agy's web search and
+  a working copy's hooks run regardless), so the role loader refuses
+  `run_scope = "sandbox"`, no tools, and a role without `WebSearch` on agy
+  (`docs/adr/new-agy-backend.md`).
 - Not covered: the developer step (unsandboxed, a separate task).
 - **A command, run and recorded, through one seam** (ADR-0053 decision 4).
   `engine/builtins/command.py` (`CommandStep`) is the one implementation of
@@ -849,7 +855,8 @@ repositories (Claude Code 2.1.331):
 | `CLAUDE.md` without the import, and `AGENTS.md` | `CLAUDE.md` only |
 
 Codex reads `AGENTS.md` natively (its documented behaviour; not re-checked
-here, see above). When not pasted, the prompt says the agent program loads it.
+here, see above). agy reads it too (checked live with agy 1.5.27 on
+2026-12-15). When not pasted, the prompt says the agent program loads it.
 `environment_rules` is still derived from the file's text.
 
 ### Several tasks at once: the places of a pass (ADR-0051, FOR-253)

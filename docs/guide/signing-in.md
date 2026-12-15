@@ -212,19 +212,37 @@ the database.
 ## The browser
 
 The browser holds one cookie, `__Host-foreman-session`: `HttpOnly`, `Secure`,
-`SameSite=Lax`. Two things follow.
+`SameSite=Lax`. Three things follow.
 
 - **A browser keeps it only over HTTPS.** A server that people reach over a
-  network needs a TLS proxy in front (`foreman dashboard` says so when it
+  network either has a TLS proxy in front (`foreman dashboard` says so when it
   binds to anything but loopback), and the proxy must pass the `Host` header
-  on.
-- **Plain http works on this machine only.** A dashboard opened as
-  `http://localhost` or `http://127.0.0.1` (on the server, or through an SSH
-  or editor port forward) gets the same cookie under the name
+  on, or names the addresses where plain http signs in (next).
+- **Plain http works at `localhost` and at the addresses the server names.** A
+  dashboard opened over plain http gets the same cookie under the name
   `foreman-session`, without the prefix and without `Secure`, because a
-  browser refuses a `__Host-` cookie over http. That cookie is neither set nor
-  read for a request to any other host name. Checked in Chrome on both
-  addresses (2026-12-04).
+  browser refuses a `__Host-` cookie over http. That is so at
+  `http://localhost` or `http://127.0.0.1` (on the server, or through an SSH or
+  editor port forward), checked in Chrome on both (2026-12-04), and at each
+  address named with `foreman dashboard --plain-http-host` (ADR
+  `docs/adr/new-plain-http-sign-in.md`). The plain cookie is neither set nor
+  read over HTTPS or for any other host name.
+- **Naming an address drops HTTPS there, nothing else.** For a team on a VPN
+  or a private network, reaching the server at its private IP address or a
+  local name, where no public certificate can be had:
+
+      foreman dashboard --host 0.0.0.0 --plain-http-host 10.20.30.40 --plain-http-host foreman.lan
+
+  or, for the service, a line in `~/.config/foreman/server.env`:
+
+      FOREMAN_DASHBOARD_PLAIN_HTTP_HOSTS=10.20.30.40,foreman.lan
+
+  Name the host name or address people type, without a port; the flag wins
+  over the variable. Passwords and session cookies then cross the network
+  unencrypted at those addresses, which the dashboard prints when it starts:
+  name only addresses on a network that is itself encrypted (the VPN) or
+  trusted. HTTPS keeps working beside it, with the `Secure` cookie, for
+  whoever comes through a TLS proxy.
 - **A request that changes something carries `X-Foreman-Csrf`.** The
   dashboard sends it; a page on another origin cannot.
 

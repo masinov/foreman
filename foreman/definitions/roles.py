@@ -10,6 +10,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..domain.agy import (
+    AGY_TOOLS,
+    NO_SANDBOX_REASON,
+    NO_SEARCH_LIMIT_REASON,
+    NO_TOOLS_REASON,
+    SEARCH_TOOL_NAME,
+)
 from ..domain.outcomes import ASK, CANONICAL_OUTCOMES
 from ..definitions.question import question_instructions
 from ..domain.errors import ForemanError
@@ -288,9 +295,12 @@ CLAUDE_CODE_TOOLS: tuple[str, ...] = (
 #: them all, not only Bash.
 COMMAND_TOOLS: tuple[str, ...] = ("Bash", "Monitor", "PowerShell")
 
-KNOWN_TOOLS: dict[str, tuple[str, ...]] = {"claude_code": CLAUDE_CODE_TOOLS}
+KNOWN_TOOLS: dict[str, tuple[str, ...]] = {"claude_code": CLAUDE_CODE_TOOLS, "agy": AGY_TOOLS}
 
-BACKENDS: tuple[str, ...] = ("claude_code", "codex")
+BACKENDS: tuple[str, ...] = ("claude_code", "codex", "agy")
+#: Backends whose roles name tools by Claude Code's names, and run commands
+#: only through the command tools among them.
+CLAUDE_TOOL_NAME_BACKENDS: frozenset[str] = frozenset({"claude_code", "agy"})
 
 
 def load_role(path: str | Path) -> RoleDefinition:
@@ -435,6 +445,14 @@ def parse_role(data: Mapping[str, Any], role_path: Path, *, text: str = "") -> R
             "network, but not from reading your home directory, your credentials and "
             "other projects. Run this role on claude_code, or accept the open reads "
             f"with {ACCEPT_OPEN_READS_FLAG} = true under [agent.flags]."
+        )
+    if agent_data.get("backend") == "agy":
+        _check_agy_role(
+            role_path,
+            run_scope=run_scope,
+            no_tools=no_tools,
+            allowed=_require_string_list(tools_data, "allowed", role_path, default=()),
+            disallowed=_require_string_list(tools_data, "disallowed", role_path, default=()),
         )
 
     role = RoleDefinition(
@@ -647,13 +665,38 @@ def ladder_room_of(roles: Mapping[str, "RoleDefinition"]) -> dict[str, int]:
     }
 
 
+def _check_agy_role(
+    role_path: Path,
+    *,
+    run_scope: str,
+    no_tools: bool,
+    allowed: Iterable[str],
+    disallowed: Iterable[str],
+) -> None:
+    """Refuse a role on agy that asks for a limit agy cannot keep (docs/adr/new-agy-backend.md)."""
+
+    allowed = list(allowed)
+    if run_scope == "sandbox":
+        raise RoleLoadError(
+            f"{role_path}: agent.run_scope is sandbox, and {NO_SANDBOX_REASON}. "
+            "Run this role on claude_code."
+        )
+    if no_tools:
+        raise RoleLoadError(f"{role_path}: agent.tools says none, and {NO_TOOLS_REASON}.")
+    if SEARCH_TOOL_NAME in disallowed or (allowed and SEARCH_TOOL_NAME not in allowed):
+        raise RoleLoadError(
+            f"{role_path}: agent.tools leaves out {SEARCH_TOOL_NAME}, and {NO_SEARCH_LIMIT_REASON}. "
+            f"List {SEARCH_TOOL_NAME} among the allowed tools, or run this role on claude_code."
+        )
+
+
 def _can_run_commands(role: RoleDefinition) -> bool:
-    """Whether a role's agent can run a command (Claude Code's command tools; Codex always can)."""
+    """Whether a role's agent can run a command (the command tools by Claude Code's names; Codex always can)."""
 
     tools = role.agent.tools
     if tools.none:
         return False
-    if role.agent.backend != "claude_code":
+    if role.agent.backend not in CLAUDE_TOOL_NAME_BACKENDS:
         return True
     usable = [tool for tool in COMMAND_TOOLS if tool not in tools.disallowed]
     if not usable:

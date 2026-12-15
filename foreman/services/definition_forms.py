@@ -40,6 +40,7 @@ from ..definitions.roles import (
     load_role_text,
 )
 from ..domain.settings import settings_of
+from ..domain.sandbox import ACCEPT_OPEN_READS_FLAG
 from ..definitions.routes import FactError, parse_facts
 from ..definitions.workflows import _BUILTIN_OUTCOMES, WorkflowDefinition, load_workflow_text
 
@@ -210,7 +211,7 @@ def _text(definition_id: str, own: Mapping[str, str], default: Mapping[str, str]
 
 
 def _tools(role: RoleDefinition) -> dict[str, Any]:
-    known = KNOWN_TOOLS.get(role.agent.backend, ())
+    known = KNOWN_TOOLS.get(role.agent.backend, role.agent.tools.allowed)
     allowed, disallowed = role.agent.tools.allowed, role.agent.tools.disallowed
     if role.agent.tools.none:
         return {"every": False, "chosen": []}
@@ -227,6 +228,7 @@ def _describe_role(role: RoleDefinition, definitions: ProjectDefinitions) -> dic
         "name": role.name,
         "description": role.description,
         "backend": role.agent.backend,
+        ACCEPT_OPEN_READS_FLAG: role.agent.flags.get(ACCEPT_OPEN_READS_FLAG) is True,
         "model": role.agent.model,
         # Its models, cheapest first; none means the project's default.
         "models": list(role.agent.model_ladder) or ([role.agent.model] if role.agent.model else []),
@@ -464,6 +466,37 @@ def _role_models(fields: Mapping[str, Any]) -> list[str]:
     return cleaned
 
 
+def _open_reads(agent, consent: object, previous_backend: str) -> None:
+    """Keep consent scoped to the sandboxed Codex role that received it."""
+    if consent is not None and not isinstance(consent, bool):
+        raise DefinitionError("accept_open_reads must be true or false.")
+    sandboxed = agent.get("backend") == "codex" and agent.get("run_scope") == "sandbox"
+    if consent is True:
+        if not sandboxed:
+            raise DefinitionError("Only a sandboxed Codex role can accept open reads.")
+        _table(agent, "flags")[ACCEPT_OPEN_READS_FLAG] = True
+    elif consent is False or previous_backend != agent.get("backend"):
+        if "flags" in agent:
+            agent["flags"].pop(ACCEPT_OPEN_READS_FLAG, None)
+
+
+def role_with_backend(
+    definitions: ProjectDefinitions, role_id: str, backend: str, model: str, *, accept_open_reads: bool
+) -> str:
+    """Change only the harness and model, preserving prompts, tools and role policy."""
+    if not model.strip():
+        raise DefinitionError("Name the model to run on this backend.")
+    doc = tomlkit.parse(_base_text(ROLE, definitions, role_id, None))
+    agent = doc["agent"]
+    previous = agent["backend"]
+    agent["backend"] = backend
+    agent["model"] = model.strip()
+    agent.pop("model_ladder", None)
+    agent.pop("escalate_after", None)
+    _open_reads(agent, True if accept_open_reads else None, previous)
+    return tomlkit.dumps(doc)
+
+
 def role_text_from_fields(base_text: str, role_id: str, fields: Mapping[str, Any]) -> str:
     """Return ``base_text`` with the form's fields written into it."""
 
@@ -480,6 +513,7 @@ def role_text_from_fields(base_text: str, role_id: str, fields: Mapping[str, Any
         if backend not in BACKENDS:
             raise DefinitionError(f"'backend' must be one of {', '.join(BACKENDS)}.")
         agent["backend"] = backend
+    _open_reads(agent, fields.get(ACCEPT_OPEN_READS_FLAG), previous_backend)
     models = _role_models(fields)
     agent["model"] = models[0] if models else ""
     # One model never moves up, so it is the role's model and no ladder.
@@ -516,7 +550,7 @@ def role_text_from_fields(base_text: str, role_id: str, fields: Mapping[str, Any
     existing_allowed = [str(item) for item in (tools_table.get("allowed") or [])]
     existing_disallowed = (
         []
-        if current_backend != previous_backend and not known
+        if current_backend != previous_backend and not known and not tools.get("chosen")
         else [str(item) for item in (tools_table.get("disallowed") or [])]
     )
     existing_none = bool(tools_table.get("none"))

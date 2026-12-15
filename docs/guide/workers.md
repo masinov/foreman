@@ -497,6 +497,96 @@ An agent on a worker reaches its model through the server (ADR-0047 section
 - **Codex is not relayed yet.** A Codex step on a worker uses the machine's
   own sign-in.
 
+## Configure Codex roles
+
+Install Codex on each machine eligible to take these steps. For ChatGPT,
+run `codex login` and `codex login status` as the user that runs the worker
+service. For local execution use the engine user instead. Keep sign-in
+files on that machine. Never copy them into the role, repository or server.
+
+Run `foreman worker check-codex` there to check the app-server account and
+list model IDs. Add `--model "$MODEL"` to check a single ID. This reads the
+catalog without starting a turn. A listed model can still fail at run time
+if the account has no remaining quota or permission to use it.
+
+In project **Settings → Roles**, edit **Developer**. Choose **Codex** under
+**Runs on**, then **Type a model id…** under **Model** and enter a listed ID.
+Save. Choose a model explicitly when the project's default is for Claude.
+The backend belongs to the role. Changing the project model alone does
+not switch the backend. A workflow can use both programs.
+
+For **Code Reviewer**, use the same steps on a trusted worker only.
+The reviewer runs in a temporary checkout. Codex restricts writes and
+network access there but can read the worker user's home, credentials
+and other repositories. The form requires explicit acceptance of open
+reads (ADR-0044). Use a dedicated machine or account with limited access.
+The developer can execute commands and commit changes on the task branch.
+
+From the server CLI, set `PROJECT` and `MODEL` to the project ID and the
+worker's model ID. Run the reviewer command only if you accept open reads.
+
+    foreman role use "$PROJECT" developer --backend codex --model "$MODEL"
+    foreman role use "$PROJECT" code_reviewer --backend codex --model "$MODEL" --accept-open-reads
+    foreman role list "$PROJECT"
+
+Use `--workspace` in place of the project ID to set defaults for all
+projects that inherit these roles. The command replaces any model ladder
+with one model and keeps the prompt, tool policy and workflow. Set a
+ladder in the form if needed. Review any backend-specific environment
+or flags in the role before switching. To change back, use
+`--backend claude_code` with a Claude model. Use `role reset` only if you
+want to discard all local edits to that role. The next task loads the
+saved definitions. Set `steps_run_on` to `worker` for worker execution.
+
+Foreman pauses Codex steps on an explicit usage-limit refusal. It uses
+a reported reset time when available. Check the worker account if no
+reset was reported. Sign-in and unavailable-model errors call for a login
+or a role update. Run `foreman worker check-codex` again on that machine.
+Codex reports tokens without a dollar price. Dollar gates cannot bound
+these runs. Use time limits and the account's own controls.
+
+## Check Codex on a worker machine
+
+From a Foreman checkout, run `codex login status` as the worker user and
+confirm it reports ChatGPT if testing a subscription. Then run
+
+    ./venv/bin/python scripts/smoke_codex_worker.py
+
+This spends two real turns on the configured account. Pass `--model NAME`
+to select a model. The worker starts Codex in a temporary workspace with
+its workspace-write sandbox, checks a file edit, then resumes the thread
+and checks that it can write an identifier given only in the first turn.
+The workspace is removed. Codex may keep its normal session history.
+
+The script checks completion and positive usage on both turns. Codex
+reports a cumulative thread total. Foreman removes prior turns from each
+run using the first current model call as its baseline. Codex
+provides no dollar price. An in-memory server handles worker requests.
+This check covers local worker execution and event delivery. Server
+authentication, scheduling, database storage and git transport need
+separate integration tests.
+
+### Run a complete Codex task
+
+Use a dedicated test account on a trusted machine. The developer role can
+run commands, including Git commits. The test reviewer explicitly accepts
+Codex's open reads (ADR-0044). Keep unrelated secrets off that machine.
+This uses real quota for development and review, including any retries.
+
+Set up a throwaway Postgres as in [Testing](../TESTING.md), set
+`FOREMAN_LIVE_CODEX_MODEL` to a model available to the worker user, then run
+
+    FOREMAN_REQUIRE_POSTGRES=1 ./venv/bin/python -m pytest -q tests/live_codex_worker.py
+
+The file is outside default test discovery. Without a model it skips.
+The test saves the developer through `role use` and the reviewer through
+the dashboard form service in the disposable database. The engine runs the development workflow on a temporary
+repository. A worker enrols, takes steps and exchanges Git bundles through
+the application routes using an in-process HTTP client. The test checks the
+merged file on the fixture's main branch, the task status, worker events,
+session IDs and stored usage. It does not start a network listener or
+exercise TLS.
+
 ## The repository travels as git bundles
 
 Only the server talks to the forge (ADR-0047 section 6, FOR-202). A worker

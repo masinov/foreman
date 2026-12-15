@@ -86,8 +86,9 @@ Two hard commitments shape everything:
   disposable.
 
 Roles and workflows are **declarative TOML** (`foreman/data/roles/*.toml`,
-`foreman/data/workflows/*.toml`), not hard-coded. Both **Claude Code and Codex** are
-first-class agent backends.
+`foreman/data/workflows/*.toml`), not hard-coded. **Claude Code and Codex** are
+first-class agent backends, and **agy** (the Antigravity CLI) runs roles that
+need no sandbox (`docs/guide/agy.md`).
 
 ---
 
@@ -109,6 +110,8 @@ Backend prerequisites (validated by preflight before any long run):
 - **Claude Code backend:** a `claude` executable on `PATH`.
 - **Codex backend:** a `codex` executable on `PATH` plus a working app-server
   initialize + thread-start handshake.
+- **agy backend:** an `agy` executable on `PATH`, signed in (`agy login`);
+  `foreman worker check-agy` checks it and lists its models.
 
 Preflight failures stop *before* `agent.started`, produce exactly one failed
 run, and consume no infrastructure retries — so a missing backend never burns
@@ -1182,7 +1185,7 @@ id = "developer"
 name = "Developer"
 
 [agent]
-backend = "claude_code"            # or "codex"
+backend = "claude_code"            # or "codex", or "agy"
 model = "claude-sonnet-4-6"        # "" → project default_model
 session_persistence = true         # reuse --resume session across runs
 permission_mode = "bypassPermissions"
@@ -3633,7 +3636,10 @@ whole of it):
   `Secure`). A browser keeps it only over HTTPS, so a dashboard bound with
   `--host` to a network address needs a TLS proxy in front; `foreman
   dashboard` says so when it starts. Opened as `http://localhost` (on the
-  server or through a port forward) it works as it is.
+  server or through a port forward) it works as it is, and so it does at each
+  address named with `--plain-http-host` (or `FOREMAN_DASHBOARD_PLAIN_HTTP_HOSTS`),
+  for a VPN or a private network: there passwords and session cookies travel
+  unencrypted, and HTTPS keeps working beside it (`docs/guide/signing-in.md`).
 - A request that changes something carries the `X-Foreman-Csrf` header, which
   the dashboard sends and a page on another origin cannot.
 - The **manager chat** runs an agent session with a shell on the server. It is

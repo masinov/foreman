@@ -6,7 +6,7 @@ import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
-import { endsWords, originWords, toolsWords } from "./definitionWords";
+import { BACKEND_NAMES, endsWords, originWords, toolsWords } from "./definitionWords";
 import { RoleEditor } from "./RoleEditor";
 import { BLANK, StartFrom } from "./StartFrom";
 import { OWNERS_ONLY, useCanEditDefinitions } from "./useCanChangeProject";
@@ -82,6 +82,7 @@ export function RolesTab({ projectId = null }) {
             render: (role) =>
               role.used_by.length ? role.used_by.join(", ") : <span className="setting-row__none">No workflow</span>,
           },
+          { key: "backend", header: "Runs on", render: (role) => BACKEND_NAMES[role.backend] ?? role.backend },
           ...(canEdit
             ? [
                 {

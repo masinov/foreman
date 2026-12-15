@@ -40,13 +40,14 @@ _CLAUDE_FILES = ("CLAUDE.md", ".claude/CLAUDE.md")
 def backend_loads_agents_md(repo_path: str, backend: str) -> bool:
     """Whether the agent program reads the repository's AGENTS.md by itself.
 
-    Codex always does. Claude Code reads CLAUDE.md, following its ``@`` imports,
+    Codex always does, and so does agy (checked live with agy 1.5.27 on
+    2026-12-15). Claude Code reads CLAUDE.md, following its ``@`` imports,
     and falls back to AGENTS.md only when the repository has no CLAUDE.md. A
     CLAUDE.md that does not import AGENTS.md leaves it unread. Observed with
     Claude Code 2.1.331 (docs/ARCHITECTURE.md, Native runner boundary).
     """
 
-    if backend == "codex":
+    if backend in ("codex", "agy"):
         return True
     if backend != "claude_code":
         return False

@@ -42,6 +42,7 @@ Tests and how work runs:
 - [Several tasks at once in one project](several-tasks-at-once.md)
 - [Dependencies across sprints](dependencies-across-sprints.md)
 - [Which models and harnesses run which work](models-and-harnesses-set-by-the-user.md)
+- [agy, the Antigravity CLI, as a backend](agy-backend.md) (2026-12-15)
 - [The size label goes, and a step moves up only after failures](the-size-label-goes-and-a-step-moves-up-after-failures.md)
 
 The dashboard and its views:
@@ -50,6 +51,7 @@ The dashboard and its views:
 - [A task's Activity, step by step](a-tasks-activity-step-by-step.md)
 - [A task merged by hand shows its merge, and who did it](a-hand-merge-shows-as-the-tasks-merge.md) (2026-12-03)
 - [The sign-in page looks like one](sign-in-page.md) (2026-12-05)
+- [Signing in over plain http, on a VPN or a private network](sign-in-over-plain-http.md) (2026-12-14)
 - [The sprint page, step by step](the-sprint-page-step-by-step.md)
 - [Activity, one stream at three depths](activity-one-stream-at-three-depths.md)
 

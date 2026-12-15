@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import mimetypes
 import os
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +54,13 @@ from .context import (
     open_store,
     presented_token,
 )
-from .sessions import CSRF_HEADER, SIGN_IN_REQUIRED, presented_session
+from .sessions import (
+    CSRF_HEADER,
+    PLAIN_HTTP_HOSTS_VARIABLE,
+    SIGN_IN_REQUIRED,
+    parse_plain_http_hosts,
+    presented_session,
+)
 from .routers import (
     access,
     auth,
@@ -179,6 +186,7 @@ def create_dashboard_app(
     allowed_origins: tuple[str, ...] | list[str] = (),
     manager_enabled: bool = True,
     trusted_hosts: tuple[str, ...] | list[str] | None = None,
+    plain_http_hosts: Iterable[str] = (),
 ) -> FastAPI:
     """Create the FastAPI application used for dashboard delivery.
 
@@ -191,7 +199,8 @@ def create_dashboard_app(
     unless explicitly allowed. ``trusted_hosts`` lists the host names the API
     answers to; the runtime sets it on a loopback bind, so a hostile name
     re-pointed at this machine is refused. ``None`` leaves the ``Host`` header
-    unchecked.
+    unchecked. ``plain_http_hosts`` names the host names, besides this
+    machine's, where a person signs in over plain http (``sessions``).
     """
 
     frontend_dev_url = _checked_frontend_mode(frontend_mode, frontend_dev_url)
@@ -217,6 +226,7 @@ def create_dashboard_app(
     app.state.manager_enabled = bool(manager_enabled)
     origins = tuple(origin.strip() for origin in allowed_origins if origin and origin.strip())
     app.state.trusted_hosts = tuple(trusted_hosts) if trusted_hosts is not None else None
+    app.state.plain_http_hosts = parse_plain_http_hosts(plain_http_hosts)
     # In dev mode the browser talks to the Vite server, which proxies /api
     # here and forwards its own origin.
     guard_origins = origins + ((frontend_dev_url,) if frontend_mode == "dev" and frontend_dev_url else ())
@@ -594,4 +604,5 @@ def create_dashboard_app_from_env() -> FastAPI:
         allowed_origins=allowed_origins,
         manager_enabled=manager_enabled,
         trusted_hosts=trusted_hosts,
+        plain_http_hosts=(os.environ.get(PLAIN_HTTP_HOSTS_VARIABLE, ""),),
     )

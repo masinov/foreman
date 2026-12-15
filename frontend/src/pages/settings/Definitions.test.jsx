@@ -605,19 +605,39 @@ describe("Editing a workflow's steps", () => {
 });
 
 describe("Definition editor safety and Codex backend support", () => {
-  it("switches a role's backend to Codex and shows the Codex tool hint when unticking every tool", async () => {
-    const { fetchImpl, dialog } = await openRole();
-    fetchImpl.routes[`PUT ${ROLE_URL}/code_reviewer`] = definitionsPayload();
-    fireEvent.change(within(dialog).getByLabelText("Runs on"), { target: { value: "codex" } });
-    expect(within(dialog).getByLabelText("Every tool the agent program has")).toBeChecked();
-
+  it("shows which roles use Codex and allows switching an unrestricted role to no tools", async () => {
+    const routes = settingsRoutes();
+    routes[DEFINITIONS_URL] = definitionsPayload({ roles: [
+      editableRole({ backend: "codex", models: ["gpt-test"], tools: { every: true, chosen: [] } }),
+    ] });
+    const { dialog } = await openRole("Code Reviewer", routes);
+    expect(screen.getByRole("cell", { name: "Codex" })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByLabelText("Every tool the agent program has"));
-    expect(within(dialog).getByText(/Codex does not list individual tools here/)).toBeInTheDocument();
-    expect(within(dialog).queryByLabelText("Read")).toBeNull();
+    expect(within(dialog).getByText("No tools selected.")).toBeInTheDocument();
+  });
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  it("keeps reviewer restrictions and asks for sandbox consent when switching to Codex", async () => {
+    const routes = settingsRoutes();
+    routes[DEFINITIONS_URL] = definitionsPayload({ roles: [editableRole({ run_scope: "sandbox" })] });
+    const { fetchImpl, dialog } = await openRole("Code Reviewer", routes);
+    fetchImpl.routes[`PUT ${ROLE_URL}/code_reviewer`] = definitionsPayload();
+    const form = within(dialog);
+    fireEvent.change(form.getByLabelText("Runs on"), { target: { value: "codex" } });
+    expect(form.getByLabelText("Every tool the agent program has")).not.toBeChecked();
+    expect(form.getByText(/Keeps the role's tool list/)).toBeInTheDocument();
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    expect(await form.findByText(/Review and accept open reads/)).toBeInTheDocument();
+    fireEvent.click(form.getByLabelText(/I accept open reads/));
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    expect(await form.findByText(/Choose a Codex model/)).toBeInTheDocument();
+    fireEvent.change(form.getByLabelText("Model"), { target: { value: "_other" } });
+    fireEvent.change(form.getByLabelText("Model id"), { target: { value: "gpt-example" } });
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
-    expect(sent(fetchImpl, "PUT")[0].body.fields.backend).toBe("codex");
+    expect(sent(fetchImpl, "PUT")[0].body.fields).toMatchObject({
+      backend: "codex", models: ["gpt-example"], accept_open_reads: true,
+      tools: { every: false, chosen: ["Read", "Grep", "Glob"] },
+    });
   });
 
   it("warns before discarding unsaved edits on Cancel or Edit as text, and blocks duplicate new names", async () => {

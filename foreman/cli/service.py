@@ -58,7 +58,7 @@ Runner = Callable[[Sequence[str]], int]
 RunningUnits = Callable[[], list[str] | None]
 #: The agent programs an engine starts, and what builds the dashboard's pages;
 #: where each is must be on the units' PATH.
-NEEDED_PROGRAMS = ("claude", "codex", "npm")
+NEEDED_PROGRAMS = ("claude", "codex", "agy", "npm")
 
 NOT_LINUX = (
     "foreman service runs the server as systemd user services, which only Linux has. "

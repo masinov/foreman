@@ -137,7 +137,7 @@ GIVEN_PART_EVENT = REPORTED_PART_EVENT
 
 _UNKNOWN_SESSION_PATTERN = re.compile(
     r"no conversation found|session (?:id )?.{0,80}(?:not found|does not exist|unknown)"
-    r"|(?:unknown|invalid) session|thread .{0,80}not found",
+    r"|(?:unknown|invalid) session|thread .{0,80}not found|conversation .{0,80}not found",
     re.IGNORECASE,
 )
 

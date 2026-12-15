@@ -68,7 +68,7 @@ _CAUSE_OF_BUILTIN: dict[str, str] = {
 }
 
 #: Backends whose runs are an agent's, not the engine's or a person's records.
-AGENT_BACKENDS: frozenset[str] = frozenset({"claude_code", "codex"})
+AGENT_BACKENDS: frozenset[str] = frozenset({"claude_code", "codex", "agy"})
 
 _FAILED_RUN_STATUSES = frozenset({"failed", "killed"})
 
