@@ -162,7 +162,12 @@ class RoleContractTests(unittest.TestCase):
         self.assertEqual(roles["triage_reviewer"].completion.outcomes, ("approve", "deny", "escalate"))
         self.assertEqual(roles["security_reviewer"].completion.outcomes, ("approve", "deny"))
         self.assertEqual(roles["code_reviewer"].signals, ("progress", "blocker", "finding"))
-        self.assertEqual(roles["developer"].signals, ("task_created", "progress", "blocker", "finding"))
+        # The developer names no signals, so it has every one: the note signals
+        # too, which its prompt names only where a project has notes on (ADR-0053 decision 7).
+        self.assertEqual(
+            roles["developer"].signals,
+            ("task_created", "progress", "blocker", "finding", "note", "note_wrong"),
+        )
         self.assertEqual(roles["developer"].completion.outcomes, ("done", "blocked", "error", "ask"))
 
     def test_unknown_outcome_or_signal_in_role_file_is_rejected(self) -> None:

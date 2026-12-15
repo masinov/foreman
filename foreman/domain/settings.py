@@ -120,6 +120,13 @@ class ProjectSettings:
     # The most findings and tasks one task's agents may file by signal,
     # over all its runs (ADR-0045 section 4). 0 lets them file none.
     max_filings_per_task: int = 10
+    # Notes for whoever works next (ADR-0053 decision 7): off, an agent's
+    # ``note`` and ``note_wrong`` signals, and a finding's note, are refused
+    # and its prompt says nothing of notes. ``note_acceptance``: which notes
+    # a step may be shown, ``reported`` (an agent's at once) or ``kept``
+    # (only those a person kept).
+    notes: bool = False
+    note_acceptance: str = "reported"
     test_command: str = ""
     # Wall-clock cap for _builtin:run_tests; 0 disables the timeout.
     test_timeout_seconds: int = 1800
@@ -282,6 +289,8 @@ class ProjectSettings:
             max_parallel_tasks=_validate_positive_int(raw.get("max_parallel_tasks"), default=3),
             max_step_visits=_validate_positive_int(raw.get("max_step_visits"), default=5),
             max_filings_per_task=_validate_filing_limit(raw.get("max_filings_per_task")),
+            notes=_validate_bool(raw.get("notes"), key="notes"),
+            note_acceptance=_validate_note_acceptance(raw.get("note_acceptance")),
             test_command=str(raw.get("test_command", "") or ""),
             test_timeout_seconds=_validate_non_negative_int(
                 raw.get("test_timeout_seconds"), default=1800
@@ -611,6 +620,20 @@ def _validate_worktree_link_paths(value: Any) -> tuple[str, ...]:
 
 
 GATE_POLICY_VALUES: tuple[str, ...] = ("auto", "human")
+
+
+def _validate_note_acceptance(value: Any) -> str:
+    """``note_acceptance``: ``reported`` (the default) or ``kept``."""
+
+    from .notes import ACCEPT_REPORTED, NOTE_ACCEPTANCE_VALUES
+
+    if value is None or value == "":
+        return ACCEPT_REPORTED
+    if value not in NOTE_ACCEPTANCE_VALUES:
+        raise SettingsError(
+            f"note_acceptance must be one of {', '.join(NOTE_ACCEPTANCE_VALUES)}, got {value!r}"
+        )
+    return str(value)
 
 
 #: Who may finish a sprint: a person, or the engine.

@@ -14,7 +14,7 @@ from ..domain.given import FIELD, TEMPLATE, AssembledPrompt, PromptPart, Source
 from ..domain.models import CompletionEvidence, Project, Run, Task
 from ..domain.rests_on import pointers_text
 from .document_changes import changes_by_document
-from ..definitions.roles import RoleDefinition, render_prompt_parts
+from ..definitions.roles import RoleDefinition, render_prompt_parts, signal_format_doc
 from ..store import ForemanStore
 from .branch_sync import task_working_dir
 from .evidence import EvidenceBuilder, branch_diff_content
@@ -361,6 +361,11 @@ class PromptBuilder:
                 "completion_builtin_test_result": evidence.builtin_test_result,
                 "completion_builtin_test_detail": evidence.builtin_test_detail,
             })
+        if resolve_project_settings(project).notes:
+            # Where the project has notes on, a role that may write one is
+            # told how and what a note is for, in its signals' part; off,
+            # the part is what it always was (ADR-0053 decision 7).
+            context["signal_format"] = signal_format_doc(role.signals, notes=True)
         documents = pointers_text(task.rests_on, changes_by_document(self.store, task) if task.rests_on else None)
         context["task_documents"] = documents
         # The planner's plan (the checks and the expected files) for the roles

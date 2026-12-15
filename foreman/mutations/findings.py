@@ -496,7 +496,7 @@ class FindingMutations(MutationBase):
         filed = self.store.agent_filings_count(project.id, task_key)
         if filed >= limit:
             raise FilingRefused(
-                f"Refused: task {task_key} has filed {filed} findings and tasks by signal, "
+                f"Refused: task {task_key} has filed {filed} findings, tasks and notes by signal, "
                 f"which is its limit (max_filings_per_task = {limit}); this {what} was not "
                 "filed. Say it in your report, or leave it for a person."
             )

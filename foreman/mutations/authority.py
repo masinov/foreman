@@ -121,6 +121,11 @@ REQUIRED: dict[str, str] = {
     "set_escape": MEMBER,
     "record_check_added": MEMBER,
     "clear_check_added": MEMBER,
+    # Notes (ADR-0053 decision 7). A person who keeps a note for other
+    # projects must be of each too, asked for inside ``add_note``.
+    "add_note": MEMBER,
+    "write_note_by_signal": MEMBER,
+    "report_note_wrong": MEMBER,
 }
 
 _WHO = {

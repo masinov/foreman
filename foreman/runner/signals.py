@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
-from ..domain.findings import FIELD_LIMITS, SEVERITIES, has_visible, too_long
+from ..domain.findings import FIELD_LIMITS, SEVERITIES, has_visible, parse_time, too_long
+from ..domain.notes import NOTE_TEXT_LIMIT, NOTE_WRONG_REASON_LIMIT, NoteError, split_about
 from ..domain.text import clean_incoming, without_lone_surrogates
 from .base import AgentEvent
 
@@ -17,6 +19,8 @@ _SIGNAL_TYPES = {
     "progress": "signal.progress",
     "blocker": "signal.blocker",
     "finding": "signal.finding",
+    "note": "signal.note",
+    "note_wrong": "signal.note_wrong",
 }
 
 # Canonical signal type names.
@@ -24,6 +28,8 @@ SIGNAL_TASK_CREATED = "signal.task_created"
 SIGNAL_PROGRESS = "signal.progress"
 SIGNAL_BLOCKER = "signal.blocker"
 SIGNAL_FINDING = "signal.finding"
+SIGNAL_NOTE = "signal.note"
+SIGNAL_NOTE_WRONG = "signal.note_wrong"
 SIGNAL_INVALID = "signal.invalid"
 SIGNAL_UNKNOWN = "signal.unknown"
 
@@ -223,6 +229,18 @@ SIGNAL_FIELDS: dict[str, dict[str, _Field]] = {
         "detail": _Field(True, FIELD_LIMITS["detail"], hard=True),
         "evidence": _Field(True, FIELD_LIMITS["evidence"], hard=True),
         "path": _Field(False, FIELD_LIMITS["path"], hard=True),
+        # A note tied to the finding ("until this is fixed, ..."), ADR-0053
+        # decision 7; the engine refuses it where notes are off.
+        "note": _Field(False, NOTE_TEXT_LIMIT, hard=True),
+    },
+    SIGNAL_NOTE: {
+        "text": _Field(True, NOTE_TEXT_LIMIT, hard=True),
+        "about": _Field(True, 300, hard=True),
+        "until": _Field(False, 50, hard=True),
+    },
+    SIGNAL_NOTE_WRONG: {
+        "note": _Field(True, 100, hard=True),
+        "reason": _Field(True, NOTE_WRONG_REASON_LIMIT, hard=True),
     },
 }
 
@@ -434,9 +452,44 @@ def validate_finding_payload(payload: dict[str, Any]) -> str | None:
     return None
 
 
+def validate_note_payload(payload: dict[str, Any]) -> str | None:
+    """Required: text (something visible), about (``project``, ``worker``, ``backend`` or ``resource:<name>``). Optional: until, a date or a time.
+
+    Whether the date is still to come, and what ``worker``, ``backend`` or
+    the resource's name stand for, is the engine's to check: it knows the run.
+    """
+
+    if not has_visible(payload.get("text")):
+        return "note missing required 'text'"
+    try:
+        split_about(payload.get("about"))
+    except NoteError as exc:
+        return f"note's 'about': {exc}"
+    until = (payload.get("until") or "").strip()
+    if until:
+        try:
+            date.fromisoformat(until)
+        except ValueError:
+            if parse_time(until) is None:
+                return f"note's 'until' is not a date (2026-12-31) or a time: {_cut(until, 50)!r}"
+    return None
+
+
+def validate_note_wrong_payload(payload: dict[str, Any]) -> str | None:
+    """Required: note (its key, ``FOR-N3``) and reason."""
+
+    if not (payload.get("note") or "").strip():
+        return "note_wrong missing required 'note'"
+    if not has_visible(payload.get("reason")):
+        return "note_wrong missing required 'reason'"
+    return None
+
+
 _VALIDATORS: dict[str, Any] = {
     SIGNAL_TASK_CREATED: validate_task_created_payload,
     SIGNAL_PROGRESS: validate_progress_payload,
     SIGNAL_BLOCKER: validate_blocker_payload,
     SIGNAL_FINDING: validate_finding_payload,
+    SIGNAL_NOTE: validate_note_payload,
+    SIGNAL_NOTE_WRONG: validate_note_wrong_payload,
 }

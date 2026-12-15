@@ -19,7 +19,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from foreman.definitions.roles import ALL_SIGNALS, SIGNAL_FORMATS, signal_format_doc
+from foreman.definitions.roles import ALL_SIGNALS, NOTE_SIGNALS, SIGNAL_FORMATS, signal_format_doc
 from foreman.domain.findings import description_for, match_key, review_match_text, review_title
 from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.engine.orchestrator import ForemanOrchestrator
@@ -165,6 +165,8 @@ VALID: dict[str, dict[str, str]] = {
     "progress": {"message": "m"},
     "blocker": {"message": "m"},
     "finding": {"title": "T", "severity": "S3", "detail": "d", "evidence": "e", "path": "a.py"},
+    "note": {"text": "When the GPU is busy, wait.", "about": "resource:gpu", "until": "2027-01-01"},
+    "note_wrong": {"note": "FOR-N1", "reason": "r"},
 }
 
 
@@ -554,10 +556,15 @@ class InstructionsAgree(unittest.TestCase):
         template = (ROOT / "foreman/data/templates/agents_md.md.j2").read_text(encoding="utf-8")
         section = template.split("## Signals", 1)[1].split("\n## ", 1)[0]
         listed = re.findall(r"^- `(\w+)`", section, re.MULTILINE)
-        self.assertEqual(listed, list(ALL_SIGNALS))
+        # The signals of notes are told in the prompt only where a project
+        # has notes on (ADR-0053 decision 7); the template, written for every
+        # project, names the others.
+        always = [name for name in ALL_SIGNALS if name not in NOTE_SIGNALS]
+        self.assertEqual(listed, always)
         doc = signal_format_doc()
-        self.assertEqual(re.findall(r'"type": "(\w+)"', doc), list(ALL_SIGNALS))
-        for name in ALL_SIGNALS:
+        self.assertEqual(re.findall(r'"type": "(\w+)"', doc), always)
+        self.assertEqual(re.findall(r'"type": "(\w+)"', signal_format_doc(notes=True)), list(ALL_SIGNALS))
+        for name in always:
             fields = re.findall(r'"(\w+)": "', SIGNAL_FORMATS[name])
             entry = next(ln for ln in section.split("\n- ") if ln.lstrip("- ").startswith(f"`{name}`"))
             for field in fields:

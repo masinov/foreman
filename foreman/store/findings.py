@@ -617,7 +617,7 @@ class FindingStore(StoreBase):
     # ── what a task's agents filed by signal (ADR-0045 section 4) ─────────
 
     def agent_filings_count(self, project_id: str, task_key: str) -> int:
-        """How many findings and tasks the agents of a task filed by signal.
+        """How many findings, tasks and notes the agents of a task filed by signal.
 
         Counted from what is kept for good, by the task's key: the tasks from
         ``agent_task_filings`` (they survive pruning of events and the
@@ -625,7 +625,8 @@ class FindingStore(StoreBase):
         ``finding.reported`` events with source ``agent`` that carry a
         signal's digest, by ``found_task_key``. A sighting is not a
         ``finding.reported`` event, a refused filing writes neither, and a
-        finding collected from a review has another source.
+        finding collected from a review has another source. The notes are
+        the rows an agent's signal wrote (ADR-0053 decision 7).
         """
 
         tasks = self._connection.execute(
@@ -642,7 +643,8 @@ class FindingStore(StoreBase):
             """,
             (project_id, task_key),
         ).fetchone()[0]
-        return int(tasks) + int(findings)
+        notes = self.agent_notes_count(project_id, task_key)  # type: ignore[attr-defined]
+        return int(tasks) + int(findings) + notes
 
     def signal_refusal_recorded(self, project_id: str, task_id: str, digest: str) -> bool:
         """Whether a ``signal.rejected`` event for the signal with this digest is recorded for the task.
