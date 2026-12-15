@@ -250,6 +250,7 @@ MODEL_KEY_ENV_NAMES: frozenset[str] = frozenset(
         "CLAUDE_CODE_OAUTH_TOKEN",
         "OPENAI_API_KEY",
         "CODEX_API_KEY",
+        "GEMINI_API_KEY",
         "AWS_BEARER_TOKEN_BEDROCK",
     }
 )

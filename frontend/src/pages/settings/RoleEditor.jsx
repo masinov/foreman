@@ -193,10 +193,15 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
 
   if (!role) return null;
   const known = vocabulary.tools?.[backend] ?? [];
-  const backends = vocabulary.backends ?? ["claude_code", "codex"];
+  const backends = vocabulary.backends ?? ["claude_code", "codex", "agy"];
   const codexSandbox = backend === "codex" && role.run_scope === "sandbox";
+  // agy names its models itself (gemini-4-neon-high, claude-opus-5-5-high): only its own are offered.
   const modelOptions = vocabulary.models.filter((model) =>
-    backend === "codex" ? !model.startsWith("claude-") : !model.startsWith("gpt-"),
+    backend === "agy"
+      ? model.startsWith("gemini-")
+      : backend === "codex"
+        ? !model.startsWith("claude-")
+        : !model.startsWith("gpt-") && !model.startsWith("gemini-"),
   );
   const dirty =
     Boolean(initialSnapshot) &&
@@ -316,6 +321,15 @@ export function RoleEditor({ open, projectId, role, isNew = false, vocabulary, e
               I accept open reads. Codex can read outside the checkout, including credentials and other projects on the worker.
             </label>
           ) : null}
+        </div>
+      ) : null}
+      {backend === "agy" ? (
+        <div className="field">
+          <span className="field__hint">
+            Run <code>foreman worker check-agy</code> as the worker user to list models. agy reports tokens only.
+            The dollar limit cannot stop an agy run. A sandboxed role, a role with no tools, and a role kept from web
+            search cannot run on agy.
+          </span>
         </div>
       ) : null}
       <ModelPicker

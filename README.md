@@ -185,6 +185,14 @@ The CLI equivalent and the live checks are in
 The worker uses its own sign-in. Foreman records tokens, and a dollar limit
 cannot stop a Codex run.
 
+## Use agy (the Antigravity CLI)
+
+On the machine running the agent, sign in with `agy login` as the worker user.
+Run `foreman worker check-agy` to check the sign-in and list model IDs. In
+**Settings → Roles**, edit **Developer**, choose **Antigravity (agy)** under
+**Runs on** and enter one of those IDs. A sandboxed role, such as the shipped
+code reviewer, cannot run on agy; see [Running roles on agy](docs/guide/agy.md).
+
 ## Native backend preflight
 
 Foreman now validates native backend prerequisites before long-running agent

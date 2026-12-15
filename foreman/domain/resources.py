@@ -90,7 +90,7 @@ MERGE_DESCRIPTION = "The project's merge: one merge at a time (built in)"
 #: The names of the server's resources that cap a backend's steps begin so.
 BACKEND_STEPS_PREFIX = "steps."
 #: The backends a cap may be set for, with the names a person knows them by.
-BACKEND_WORDS: dict[str, str] = {"claude_code": "Claude Code", "codex": "Codex"}
+BACKEND_WORDS: dict[str, str] = {"claude_code": "Claude Code", "codex": "Codex", "agy": "Antigravity (agy)"}
 
 
 def backend_steps_name(backend: str) -> str:

@@ -1,4 +1,4 @@
-export const BACKEND_NAMES = { claude_code: "Claude Code", codex: "Codex" };
+export const BACKEND_NAMES = { claude_code: "Claude Code", codex: "Codex", agy: "Antigravity (agy)" };
 
 import { humanize } from "../../ui/format";
 

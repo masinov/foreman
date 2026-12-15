@@ -99,9 +99,10 @@ class SignedOutTests(AccessApiCase):
 class RunnerTests(AccessApiCase):
     def test_runners_come_from_the_runner_layer_and_the_roles(self) -> None:
         runners = {runner["id"]: runner for runner in self.call("GET", "/runners").json()["runners"]}
-        self.assertEqual(set(runners), {"claude_code", "codex"})
+        self.assertEqual(set(runners), {"claude_code", "codex", "agy"})
         self.assertEqual(runners["claude_code"]["executable"], "claude")
         self.assertEqual(runners["codex"]["executable"], "codex")
+        self.assertEqual(runners["agy"]["executable"], "agy")
         roles = load_roles().values()
         for backend_id, runner in runners.items():
             wanted = {

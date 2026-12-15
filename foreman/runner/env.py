@@ -23,8 +23,10 @@ AGENT_ENV_NAMES: frozenset[str] = frozenset(
     }
 )
 #: Prefixes of host variables an agent process is started with: locale and
-#: per-user directories, and the two backends' own configuration and keys.
-AGENT_ENV_PREFIXES: tuple[str, ...] = ("LC_", "XDG_", "ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_")
+#: per-user directories, and the backends' own configuration and keys.
+AGENT_ENV_PREFIXES: tuple[str, ...] = (
+    "LC_", "XDG_", "ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_", "GEMINI_",
+)
 
 #: What a Windows program cannot start without, or finds its user's
 #: directories and other programs with. Python gives a Windows environment's

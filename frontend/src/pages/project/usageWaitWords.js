@@ -4,12 +4,12 @@ import { whenSet } from "../shared/workWords";
 // A spent usage window in plain words (ADR-0051): the backend by its name,
 // when the worker tries it again, and the steps that wait for it.
 
-const BACKEND_NAMES = { claude_code: "Claude Code", codex: "Codex" };
+const BACKEND_NAMES = { claude_code: "Claude Code", codex: "Codex", agy: "Antigravity (agy)" };
 
 /** What the worker records when the spent window named no backend. */
 export const EVERY_BACKEND = "every backend";
 
-/** "Claude Code", "Codex", "Every backend", or the name as recorded. */
+/** "Claude Code", "Codex", "Antigravity (agy)", "Every backend", or the name as recorded. */
 export function backendName(backend) {
   if (backend === EVERY_BACKEND) return "Every backend";
   return BACKEND_NAMES[backend] ?? backend;

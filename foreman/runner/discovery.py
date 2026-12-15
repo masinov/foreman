@@ -1,6 +1,6 @@
 """Which agent backends this machine has, and the models Foreman asks them for.
 
-Neither agent CLI can list the models it serves, so "the models a runner
+No agent CLI is asked for the models it serves here, so "the models a runner
 offers" here means the models the role definitions name for that backend
 (each role's ``model`` and its ``model_ladder``). A role whose model is empty
 leaves the choice to the backend's own default, which is reported as
@@ -13,6 +13,7 @@ import shutil
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from .agy import AgyRunner
 from .claude_code import ClaudeCodeRunner
 from .codex import CodexRunner
 
@@ -21,6 +22,7 @@ from .codex import CodexRunner
 BACKENDS: tuple[tuple[str, str, Any], ...] = (
     ("claude_code", "Claude Code", ClaudeCodeRunner),
     ("codex", "Codex", CodexRunner),
+    ("agy", "Antigravity (agy)", AgyRunner),
 )
 
 
