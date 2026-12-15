@@ -1,8 +1,8 @@
-"""Reading notes, and a person writing one, for the API and the CLI alike (ADR-0053 decision 7).
+"""Reading notes, writing one, and a person's decisions, for the API and the CLI alike (ADR-0053 decision 7).
 
-Notes are written by ``foreman.mutations.notes``; this module reads a
-project's own and works out each one's state as it is now (a note whose
-date passed or whose finding is no longer open has ended), so
+Notes are written and decided by ``foreman.mutations.notes``; this module
+reads a project's own and works out each one's state as it is now (a note
+whose date passed or whose finding is no longer open has ended), so
 ``GET /projects/{id}/notes`` and ``foreman note list --json`` return the
 same document. What a *step* may be shown is not read here: that is
 ``foreman.engine.step_notes.notes_for_step``, alone.
@@ -20,11 +20,14 @@ from ..domain.notes import (
     ABOUT_KINDS,
     ABOUT_RESOURCE,
     ABOUT_WORKER,
+    DECISION_WORDS,
+    ENDED,
     NOTE_STATES,
     REPORTED,
     REPORTED_WRONG,
     STATE_WORDS,
     Note,
+    NoteDecision,
     NoteError,
     is_note_key,
     note_state,
@@ -34,6 +37,7 @@ from ..mutations import MutationError
 from ..store import ForemanStore
 from .base import Service
 from .errors import InvalidRequestError, NotFoundError
+from .findings import read_finding
 
 _FINDING_STILL_OPEN = frozenset({OPEN, OPEN_AGAIN, BEING_FIXED})
 
@@ -129,17 +133,42 @@ def _states_now(
     }
 
 
+def _serialize_decision(decision: NoteDecision) -> dict[str, Any]:
+    return {
+        "id": decision.id,
+        "kind": decision.kind,
+        "kind_words": DECISION_WORDS.get(decision.kind, decision.kind),
+        "actor": decision.actor,
+        "via": decision.via,
+        "reason": decision.reason,
+        "detail": dict(decision.detail),
+        "at": decision.at,
+    }
+
+
 def serialize_note(
     store: ForemanStore,
     note: Note,
     state: str,
     *,
     given_to: dict[str, Any] | None = None,
+    decisions: Sequence[NoteDecision] | None = None,
 ) -> dict[str, Any]:
     """One note as every surface shows it."""
 
     finding = store.get_finding(note.finding_id) if note.finding_id else None
-    return {
+    ended_info: dict[str, Any] | None = None
+    if state == ENDED:
+        ended_info = {
+            "at": note.ended_at or note.ends_at,
+            "reason": note.ended_reason
+            or (
+                f"date passed ({note.ends_at})"
+                if note.ends_at
+                else (f"finding {finding.finding_key} closed" if finding is not None else "ended")
+            ),
+        }
+    payload: dict[str, Any] = {
         "id": note.id,
         "project_id": note.project_id,
         "note_key": note.note_key,
@@ -167,6 +196,17 @@ def serialize_note(
         "kept_by": note.kept_by,
         "kept_at": note.kept_at,
         "kept_for": list(note.kept_for),
+        "kept_for_all": note.kept_for_all,
+        "discarded": (
+            {
+                "reason": note.discard_reason,
+                "by": note.discarded_by,
+                "at": note.discarded_at,
+            }
+            if note.discarded_at
+            else None
+        ),
+        "ended": ended_info,
         "reported_wrong": (
             {
                 "reason": note.wrong_reason,
@@ -181,6 +221,9 @@ def serialize_note(
         "created_at": note.created_at,
         "updated_at": note.updated_at,
     }
+    if decisions is not None:
+        payload["history"] = [_serialize_decision(decision) for decision in decisions]
+    return payload
 
 
 def read_notes(
@@ -189,11 +232,16 @@ def read_notes(
     *,
     states: Iterable[str] = (),
     about: Iterable[str] = (),
+    to_decide: bool = False,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """A project's own notes: those waiting for a person first (reported wrong, then reported), then the rest, newest first."""
 
     wanted_states = [s for s in states if s]
+    if to_decide and wanted_states:
+        raise InvalidRequestError("Give either --to-decide / to_decide or --state / state, not both.")
+    if to_decide:
+        wanted_states = list(WAITING_FOR_A_PERSON)
     unknown = [s for s in wanted_states if s not in NOTE_STATES]
     if unknown:
         raise InvalidRequestError(
@@ -227,13 +275,16 @@ def read_notes(
 
 
 def read_note(store: ForemanStore, note: Note, *, now: datetime | None = None) -> dict[str, Any]:
+    """One note with its current state, delivery summary and full decision history."""
+
     state = _states_now(store, [note], now or datetime.now(timezone.utc))[note.id]
     given = store.note_given_summary([note.id])
-    return serialize_note(store, note, state, given_to=given.get(note.id))
+    decisions = store.list_note_decisions(note.id)
+    return serialize_note(store, note, state, given_to=given.get(note.id), decisions=decisions)
 
 
 class NoteService(Service):
-    """Notes for the API: a project's list, one note, and a person writing one."""
+    """Notes for the API: a project's list, one note, writing one, and a person's decisions."""
 
     def list_notes(
         self,
@@ -241,9 +292,12 @@ class NoteService(Service):
         *,
         states: Sequence[str] = (),
         about: Sequence[str] = (),
+        to_decide: bool = False,
     ) -> dict[str, Any]:
         project = self._require_project(project_id)
-        return read_notes(self.store, project, states=states, about=about, now=self._now())
+        return read_notes(
+            self.store, project, states=states, about=about, to_decide=to_decide, now=self._now()
+        )
 
     def get_note(self, project_id: str, ref: str) -> dict[str, Any]:
         self._require_project(project_id)
@@ -257,6 +311,7 @@ class NoteService(Service):
         about: str | None = None,
         until: str | None = None,
         kept_for: Sequence[str] = (),
+        kept_for_all: bool = False,
         requested_by: str | None = None,
     ) -> dict[str, Any]:
         """A person writes a note: kept from the start."""
@@ -265,8 +320,78 @@ class NoteService(Service):
         kind, subject = resolve_about(self.store, project, about)
         try:
             note = self._mutations(requested_by).add_note(
-                project, text=text, about_kind=kind, about_id=subject, until=until, kept_for=kept_for
+                project,
+                text=text,
+                about_kind=kind,
+                about_id=subject,
+                until=until,
+                kept_for=kept_for,
+                kept_for_all=kept_for_all,
             )
         except MutationError as exc:
             raise InvalidRequestError(str(exc)) from exc
         return {"note": read_note(self.store, note, now=self._now())}
+
+    def keep_note(
+        self,
+        project_id: str,
+        ref: str,
+        *,
+        kept_for: Sequence[str] = (),
+        kept_for_all: bool = False,
+        requested_by: str | None = None,
+    ) -> dict[str, Any]:
+        """A person keeps a note, optionally for named other projects or for all."""
+
+        self._require_project(project_id)
+        note = resolve_note(self.store, ref, project_id=project_id)
+        try:
+            kept = self._mutations(requested_by).keep_note(
+                note, kept_for=kept_for, kept_for_all=kept_for_all
+            )
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return {"note": read_note(self.store, kept, now=self._now())}
+
+    def discard_note(
+        self,
+        project_id: str,
+        ref: str,
+        *,
+        reason: str,
+        requested_by: str | None = None,
+    ) -> dict[str, Any]:
+        """A person discards a note, with a reason."""
+
+        self._require_project(project_id)
+        note = resolve_note(self.store, ref, project_id=project_id)
+        try:
+            discarded = self._mutations(requested_by).discard_note(note, reason)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return {"note": read_note(self.store, discarded, now=self._now())}
+
+    def fix_note(
+        self,
+        project_id: str,
+        ref: str,
+        *,
+        severity: str = "S3",
+        title: str | None = None,
+        requested_by: str | None = None,
+    ) -> dict[str, Any]:
+        """A person files a finding from a note and ties the note to it."""
+
+        self._require_project(project_id)
+        note = resolve_note(self.store, ref, project_id=project_id)
+        try:
+            fixed = self._mutations(requested_by).fix_note(
+                note, severity=severity, title=title
+            )
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return {
+            "note": read_note(self.store, fixed.note, now=self._now()),
+            "finding": read_finding(self.store, fixed.finding),
+            "sighting": fixed.sighting,
+        }

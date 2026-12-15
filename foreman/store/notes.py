@@ -10,9 +10,10 @@ be shown is answered by ``foreman.engine.step_notes.notes_for_step`` alone;
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+import json
 from typing import Any
 
-from ..domain.notes import ABOUT_PROJECT, Note
+from ..domain.notes import ABOUT_PROJECT, DISCARDED, ENDED, Note, NoteDecision
 from .base import StoreBase
 
 _NOTE_COLUMNS = (
@@ -32,6 +33,12 @@ _NOTE_COLUMNS = (
     "ends_at",
     "kept_by",
     "kept_at",
+    "kept_for_all",
+    "discard_reason",
+    "discarded_by",
+    "discarded_at",
+    "ended_at",
+    "ended_reason",
     "wrong_reason",
     "wrong_run_id",
     "wrong_role_id",
@@ -41,12 +48,20 @@ _NOTE_COLUMNS = (
     "updated_at",
 )
 
-#: What may change once a note is recorded: its state and why. The text,
-#: what it is about and who wrote it are not edited.
+#: What may change once a note is recorded: its state, its finding link and
+#: why it stands or ended. The text, what it is about and who wrote it are not
+#: edited.
 _MUTABLE_COLUMNS = (
     "state",
+    "finding_id",
     "kept_by",
     "kept_at",
+    "kept_for_all",
+    "discard_reason",
+    "discarded_by",
+    "discarded_at",
+    "ended_at",
+    "ended_reason",
     "wrong_reason",
     "wrong_run_id",
     "wrong_role_id",
@@ -57,7 +72,26 @@ _MUTABLE_COLUMNS = (
 
 def _row_to_note(row: Any, kept_for: Sequence[str] = ()) -> Note:
     values = {column: row[column] for column in _NOTE_COLUMNS}
+    values["kept_for_all"] = bool(values["kept_for_all"])
     return Note(**values, kept_for=tuple(kept_for))
+
+
+def _row_to_decision(row: Any) -> NoteDecision:
+    detail = row["detail_json"]
+    if isinstance(detail, str):
+        detail = json.loads(detail)
+    return NoteDecision(
+        id=row["id"],
+        note_id=row["note_id"],
+        project_id=row["project_id"],
+        kind=row["kind"],
+        actor=row["actor"],
+        via=row["via"],
+        reason=row["reason"],
+        detail=dict(detail) if isinstance(detail, dict) else {},
+        at=row["at"],
+        seq=int(row["seq"]) if row["seq"] is not None else None,
+    )
 
 
 class NoteStore(StoreBase):
@@ -82,6 +116,19 @@ class NoteStore(StoreBase):
                     f"UPDATE notes SET {assignments} WHERE id = %s",  # noqa: S608 - fixed columns
                     (*(getattr(note, column) for column in _MUTABLE_COLUMNS), note.id),
                 )
+                if note.kept_by:
+                    for project_id in note.kept_for:
+                        connection.execute(
+                            "INSERT INTO note_projects (note_id, project_id, for_project_id, kept_by, kept_at) "
+                            "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (note_id, for_project_id) DO NOTHING",
+                            (
+                                note.id,
+                                note.project_id,
+                                project_id,
+                                note.kept_by,
+                                note.kept_at or note.updated_at or note.created_at,
+                            ),
+                        )
                 return str(exists["note_key"])
             key = note.note_key or self._next_note_key(note.project_id)
             values = {column: getattr(note, column) for column in _NOTE_COLUMNS}
@@ -178,6 +225,64 @@ class NoteStore(StoreBase):
         ).fetchone()
         return int(row[0])
 
+    def save_note_decision(self, decision: NoteDecision) -> NoteDecision:
+        """Append one decision entry to a note's history; inside the caller's transaction when there is one."""
+
+        def _write(connection: Any) -> int:
+            row = connection.execute(
+                "INSERT INTO note_decisions "
+                "(id, note_id, project_id, kind, actor, via, reason, detail_json, at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s) RETURNING seq",
+                (
+                    decision.id,
+                    decision.note_id,
+                    decision.project_id,
+                    decision.kind,
+                    decision.actor,
+                    decision.via,
+                    decision.reason,
+                    json.dumps(decision.detail or {}),
+                    decision.at,
+                ),
+            ).fetchone()
+            return int(row["seq"])
+
+        seq = self._write(_write)
+        return NoteDecision(
+            id=decision.id,
+            note_id=decision.note_id,
+            project_id=decision.project_id,
+            kind=decision.kind,
+            actor=decision.actor,
+            via=decision.via,
+            reason=decision.reason,
+            detail=decision.detail,
+            at=decision.at,
+            seq=seq,
+        )
+
+    def list_note_decisions(self, note_id: str) -> list[NoteDecision]:
+        """Every decision recorded on a note, oldest first."""
+
+        rows = self._connection.execute(
+            "SELECT * FROM note_decisions WHERE note_id = %s ORDER BY seq, at, id",
+            (note_id,),
+        ).fetchall()
+        return [_row_to_decision(row) for row in rows]
+
+    def notes_for_findings(self, finding_ids: Iterable[str]) -> list[Note]:
+        """Notes tied to any of ``finding_ids`` that have not already been discarded or ended."""
+
+        ids = sorted({fid for fid in finding_ids if fid})
+        if not ids:
+            return []
+        rows = self._connection.execute(
+            "SELECT * FROM notes WHERE finding_id = ANY(%s) AND state NOT IN (%s, %s) "
+            "ORDER BY created_at, id",
+            (ids, DISCARDED, ENDED),
+        ).fetchall()
+        return self._with_kept_for(rows)
+
     def note_candidates(
         self,
         project_id: str,
@@ -188,8 +293,9 @@ class NoteStore(StoreBase):
         """The notes in ``states`` about the project or one of ``subjects``, of the project or kept for it.
 
         ``subjects`` are ``(about_kind, about_id)`` pairs. A note of another
-        project is read only when a person kept it for this one; the rules
-        on what a step is shown are applied by ``notes_for_step``, not here.
+        project is read only when a person kept it for this one (or for all);
+        the rules on what a step is shown are applied by ``notes_for_step``,
+        not here.
         """
 
         pairs = [(kind, about_id) for kind, about_id in subjects if kind != ABOUT_PROJECT]
@@ -204,9 +310,11 @@ class NoteStore(StoreBase):
             SELECT n.* FROM notes n
             WHERE n.state = ANY(%s)
               AND ({' OR '.join(clauses)})
-              AND (n.project_id = %s OR EXISTS (
-                    SELECT 1 FROM note_projects p
-                    WHERE p.note_id = n.id AND p.for_project_id = %s))
+              AND (n.project_id = %s
+                   OR n.kept_for_all = TRUE
+                   OR EXISTS (
+                     SELECT 1 FROM note_projects p
+                     WHERE p.note_id = n.id AND p.for_project_id = %s))
             ORDER BY n.created_at DESC, n.id DESC
             """,  # noqa: S608 - fixed clauses
             (state_list, *params, project_id, project_id),

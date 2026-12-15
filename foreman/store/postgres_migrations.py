@@ -1446,6 +1446,74 @@ CREATE INDEX idx_note_projects_for ON note_projects (for_project_id);
     ),
     (
         79,
+        "a person decides notes: keeping for all projects, discarding with a reason, "
+        "ending when a finding closes, and a history of decisions (note_decisions; "
+        "ADR-0053 decision 7, FOR-282)",
+        """
+-- Additive only: an engine of the version before keeps working on the migrated
+-- database. kept_for_all defaults to FALSE, and discard/end columns default to
+-- NULL.
+ALTER TABLE notes ADD COLUMN kept_for_all BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE notes ADD COLUMN discard_reason TEXT;
+ALTER TABLE notes ADD COLUMN discarded_by TEXT;
+ALTER TABLE notes ADD COLUMN discarded_at TIMESTAMPTZ;
+ALTER TABLE notes ADD COLUMN ended_at TIMESTAMPTZ;
+ALTER TABLE notes ADD COLUMN ended_reason TEXT;
+ALTER TABLE notes ADD CONSTRAINT notes_kept_for_all_shared
+    CHECK (NOT kept_for_all OR about_kind <> 'project');
+CREATE INDEX idx_notes_finding ON notes (finding_id) WHERE finding_id IS NOT NULL;
+CREATE INDEX idx_notes_kept_for_all ON notes (about_kind, about_id) WHERE kept_for_all = TRUE;
+
+-- Every decision on a note, in order, with who made it and when. Kept for good
+-- (not pruned with events) while the note exists.
+CREATE TABLE note_decisions (
+    id          TEXT PRIMARY KEY,
+    seq         BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+    note_id     TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL
+                CHECK (kind IN ('kept', 'discarded', 'fixed', 'reported_wrong', 'ended')),
+    actor       TEXT NOT NULL,
+    via         TEXT,
+    reason      TEXT,
+    detail_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    at          TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX idx_note_decisions_note ON note_decisions (note_id, seq);
+CREATE INDEX idx_note_decisions_project ON note_decisions (project_id);
+
+-- Backfill history for notes kept or reported wrong before this migration.
+INSERT INTO note_decisions (id, note_id, project_id, kind, actor, detail_json, at)
+SELECT
+    'ndec-backfill-kept-' || n.id,
+    n.id,
+    n.project_id,
+    'kept',
+    n.kept_by,
+    jsonb_build_object('written_kept', n.author_kind = 'person'),
+    n.kept_at
+FROM notes n
+WHERE n.kept_by IS NOT NULL AND n.kept_at IS NOT NULL
+ORDER BY n.kept_at, n.id;
+
+INSERT INTO note_decisions (id, note_id, project_id, kind, actor, via, reason, detail_json, at)
+SELECT
+    'ndec-backfill-wrong-' || n.id,
+    n.id,
+    n.project_id,
+    'reported_wrong',
+    'agent:' || COALESCE(n.wrong_role_id, 'unknown'),
+    'signal',
+    n.wrong_reason,
+    jsonb_build_object('run_id', n.wrong_run_id, 'role_id', n.wrong_role_id),
+    n.wrong_at
+FROM notes n
+WHERE n.wrong_at IS NOT NULL
+ORDER BY n.wrong_at, n.id;
+""",
+    ),
+    (
+        80,
         "index step.given facts by run and seq so reading which steps a note was given to "
         "scans only step hand-overs (ADR-0053 decision 7, FOR-283)",
         """

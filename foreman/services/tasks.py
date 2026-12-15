@@ -5,6 +5,7 @@ person's actions on it, each through ``foreman.mutations``.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from ..definitions.task_workflow import describe_task_workflow, task_workflow
@@ -40,6 +41,7 @@ from .errors import (
     VersionChangedError,
 )
 from .findings import findings_of_tasks, findings_reported_on_tasks
+from .notes import read_note, resolve_about
 from .task_finish import run_actors, task_finish
 from .task_models import test_counts
 from .views import HoldReader, dependencies_of, needed_by, start_waits, task_filed_from, task_source
@@ -714,16 +716,41 @@ class TaskService(Service):
         option: int | None = None,
         text: str | None = None,
         requested_by: str | None = None,
+        keep_note: str | None = None,
+        note_text: str | None = None,
+        note_until: str | None = None,
+        note_for: Sequence[str] = (),
+        note_for_all: bool = False,
     ) -> dict[str, Any]:
         """Answer the question a task waits on with an option, with words, or both.
 
         Recording is all this does: the step that asked runs again with the
-        answer when the project's engine takes the task up.
+        answer when the project's engine takes the task up. When ``keep_note``
+        names what the note is about (``project``, ``worker:<name>``,
+        ``resource:<name>`` or ``backend:<name>``), the answer is also kept
+        as a note written by the person.
         """
 
         task = self._require_task(task_id)
+        keep_note_about: tuple[str, str | None] | None = None
+        if keep_note is not None:
+            project = self._require_project(task.project_id)
+            keep_note_about = resolve_about(self.store, project, keep_note)
+        elif note_text is not None or note_until is not None or list(note_for) or note_for_all:
+            raise InvalidRequestError(
+                "Note options (note_text, note_until, note_for, note_for_all) require keep_note."
+            )
         try:
-            result = self._mutations(requested_by).answer_question(task, option=option, text=text)
+            result = self._mutations(requested_by).answer_question(
+                task,
+                option=option,
+                text=text,
+                keep_note_about=keep_note_about,
+                note_text=note_text,
+                note_until=note_until,
+                note_for=note_for,
+                note_for_all=note_for_all,
+            )
         except MutationError as exc:
             raise ActionFailedError(f"Failed to answer: {exc}") from exc
         resident = self.store.get_engine_lock(task.project_id) is not None
@@ -736,7 +763,7 @@ class TaskService(Service):
             sentence = f"Answered {name}. Foreman goes on with {step}."
         else:
             sentence = f"Answered {name}. {step} runs again when a worker runs."
-        return {
+        payload: dict[str, Any] = {
             "status": "answered",
             "task_id": task_id,
             "next_step": result.step,
@@ -745,6 +772,9 @@ class TaskService(Service):
             "answer": result.answer,
             "message": sentence,
         }
+        if result.note is not None:
+            payload["note"] = read_note(self.store, result.note, now=self._now())
+        return payload
 
     def create_human_message(self, task_id: str, *, text: str) -> dict[str, Any]:
         """Record one guidance note for a task.

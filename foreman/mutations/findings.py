@@ -1037,7 +1037,8 @@ class FindingMutations(MutationBase):
                 named=named.finding_key if named.id != of.id else None,
                 previous_task_key=previous_task,
             )
-            for moved in self.store.duplicates_of(finding.id):
+            moved_list = list(self.store.duplicates_of(finding.id))
+            for moved in moved_list:
                 moved.duplicate_of = of.id
                 self.store.save_finding(moved)
                 self._finding_event(
@@ -1047,6 +1048,7 @@ class FindingMutations(MutationBase):
                     duplicate_of=of.id,
                     duplicate_of_key=of.finding_key,
                 )
+            self._end_notes_for_closed_findings([finding, *moved_list])  # type: ignore[attr-defined]
         return finding
 
     def decline_finding(self, finding: Finding, reason: str) -> Finding:
@@ -1071,6 +1073,7 @@ class FindingMutations(MutationBase):
             self._finding_event(
                 finding, "finding.declined", reason=clean, previous_task_key=previous_task
             )
+            self._end_notes_for_closed_findings([finding])  # type: ignore[attr-defined]
         return finding
 
     def undo_finding_decision(self, finding: Finding) -> Finding:

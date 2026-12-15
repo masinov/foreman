@@ -21,6 +21,7 @@ from ..step_failures import (
 )
 from ...domain.transitions import STEP, move_task
 from ...history.routes import RouteChoice, record_route_taken, resolve_route, route_record
+from ...mutations import Mutations
 from .base import WorkflowRunnerBase
 
 STEP_FAILED_EVENT = "workflow.step_failed"
@@ -420,6 +421,10 @@ class Transitions(WorkflowRunnerBase):
             move(None)
             task.workflow_carried_output = None
             self.tasks.save(task)
+            if task.status == "done" and task.task_key:
+                Mutations(
+                    self.store, via="engine", actor="engine", role="engine"
+                ).end_notes_for_closed_task(project, task)
             self.leases.release(task, project)
             if task.status == "blocked":
                 self._tell_of_block(run, task)

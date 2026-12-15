@@ -838,6 +838,7 @@ class TaskMutations(MutationBase):
                 merge_event = self._write_hand_merge(task, hand_merge[0], hand_merge[1], reason)
             self.store.save_task(task)
             self.store.clear_task_hold(task.id)
+            self._end_notes_for_closed_task(task)  # type: ignore[attr-defined]
             self._audit(
                 task,
                 "human.task_completed",

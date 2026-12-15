@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
+from typing import Any
 
 from .findings import has_visible, parse_time
 
@@ -28,6 +29,8 @@ from .findings import has_visible, parse_time
 NOTE_TEXT_LIMIT = 500
 #: The longest the reason a note is reported wrong may be, in characters.
 NOTE_WRONG_REASON_LIMIT = 2_000
+#: The longest the reason a note is discarded may be, in characters.
+NOTE_DISCARD_REASON_LIMIT = 2_000
 
 #: What a note may be about.
 ABOUT_PROJECT = "project"
@@ -72,6 +75,27 @@ NOTE_REASONS: tuple[str, ...] = (REASON_FINDING, REASON_DATE, REASON_KEPT)
 ACCEPT_REPORTED = "reported"
 ACCEPT_KEPT = "kept"
 NOTE_ACCEPTANCE_VALUES: tuple[str, ...] = (ACCEPT_REPORTED, ACCEPT_KEPT)
+
+#: A note's decision history kinds.
+DECISION_KEPT = "kept"
+DECISION_DISCARDED = "discarded"
+DECISION_FIXED = "fixed"
+DECISION_REPORTED_WRONG = "reported_wrong"
+DECISION_ENDED = "ended"
+NOTE_DECISION_KINDS: tuple[str, ...] = (
+    DECISION_KEPT,
+    DECISION_DISCARDED,
+    DECISION_FIXED,
+    DECISION_REPORTED_WRONG,
+    DECISION_ENDED,
+)
+DECISION_WORDS: dict[str, str] = {
+    DECISION_KEPT: "kept",
+    DECISION_DISCARDED: "discarded",
+    DECISION_FIXED: "filed finding",
+    DECISION_REPORTED_WRONG: "reported wrong",
+    DECISION_ENDED: "ended",
+}
 
 #: ``FOR-N12``: a project's key prefix, ``-N`` and a number.
 NOTE_KEY_PATTERN = re.compile(r"^[A-Za-z0-9]+-N\d+$")
@@ -118,6 +142,12 @@ class Note:
     signal_digest: str | None = None
     updated_at: str | None = None
     kept_for: tuple[str, ...] = field(default_factory=tuple)
+    kept_for_all: bool = False
+    discard_reason: str | None = None
+    discarded_by: str | None = None
+    discarded_at: str | None = None
+    ended_at: str | None = None
+    ended_reason: str | None = None
 
     @property
     def reasons(self) -> tuple[str, ...]:
@@ -139,6 +169,22 @@ class Note:
         if self.author_kind == AUTHOR_RUN:
             return f"agent:{self.role_id} (run {self.run_id})"
         return self.person or "a person"
+
+
+@dataclass(frozen=True, slots=True)
+class NoteDecision:
+    """One decision or lifecycle event in a note's history: who made it, what, why, when."""
+
+    id: str
+    note_id: str
+    project_id: str
+    kind: str
+    actor: str
+    at: str
+    via: str | None = None
+    reason: str | None = None
+    detail: dict[str, Any] = field(default_factory=dict)
+    seq: int | None = None
 
 
 def clean_note_text(text: str | None) -> str:
@@ -164,6 +210,19 @@ def clean_wrong_reason(reason: str | None) -> str:
     if len(clean) > NOTE_WRONG_REASON_LIMIT:
         raise NoteError(
             f"The reason is {len(clean)} characters long; the limit is {NOTE_WRONG_REASON_LIMIT}."
+        )
+    return clean
+
+
+def clean_discard_reason(reason: str | None) -> str:
+    """Why a note is discarded, as stored: required, within its limit."""
+
+    clean = (reason or "").strip()
+    if not has_visible(clean):
+        raise NoteError("Say why the note is discarded.")
+    if len(clean) > NOTE_DISCARD_REASON_LIMIT:
+        raise NoteError(
+            f"The reason is {len(clean)} characters long; the limit is {NOTE_DISCARD_REASON_LIMIT}."
         )
     return clean
 
@@ -231,14 +290,14 @@ def parse_ends_at(text: str | None, now: datetime) -> str | None:
 
 
 def note_state(note: Note, *, now: datetime, finding_open: bool | None = None) -> str:
-    """A note's state as it is now: a standing note whose reason has passed has ended.
+    """A note's state as it is now: a note whose reason has passed has ended.
 
     ``finding_open`` is whether the finding the note is tied to is still
     open (its state is open, open again or being fixed); ``None`` when the
     note is tied to none.
     """
 
-    if note.state not in STANDING_STATES:
+    if note.state in (DISCARDED, ENDED):
         return note.state
     ends = parse_time(note.ends_at)
     if ends is not None and ends <= now:

@@ -101,8 +101,10 @@ def notes_for_step(
 
     shown: list[Note] = []
     for note in candidates:
-        # Only within its project, until a person keeps it for another.
-        if note.project_id != project.id and not (note.state == KEPT and project.id in note.kept_for):
+        # Only within its project, until a person keeps it for another (or for all).
+        if note.project_id != project.id and not (
+            note.state == KEPT and (note.kept_for_all or project.id in note.kept_for)
+        ):
             continue
         # Only kept notes, where the project says so.
         if settings.note_acceptance == ACCEPT_KEPT and note.state != KEPT:
