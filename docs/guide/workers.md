@@ -426,7 +426,7 @@ Its limits:
 | Type | What it is | Read by the server as |
 |---|---|---|
 | `agent.*` (`agent.started`, `agent.session`, `agent.message`, `agent.tool_use`, `agent.tool_result`, `agent.command`, `agent.command_result`, `agent.file_change`, `agent.cost_update`, `agent.rate_limit`, `agent.raw_output`, `agent.completed`, `agent.error`, `agent.killed`, `agent.unsandboxed`) | what the harness did, as the runner reads it on the worker | the run's record of its agent: its session, cost, tokens, commands and their exit codes. A review's `review.command` facts (`engine_saw`) are read from these as for a harness on the server; on a worker, they are what the worker's runner read of its harness |
-| `agent.given_part` | a message the worker added after the text it was handed (its checkout's note about conflict markers): `name`, `text`, `place` `message`, `by` `worker` (the last two may go unsaid), and no other field | the worker's word: the fact `step.added`, level `worker_said`, actor `worker:<name>`. It never changes `runs.prompt_text` or `step.given` |
+| `agent.given_part` | a message the worker added after the text it was handed (its checkout's note about conflict markers or the ref holding a conflicting default branch commit): `name`, `text`, `place` `message`, `by` `worker` (the last two may go unsaid), and no other field | the worker's word: the fact `step.added`, level `worker_said`, actor `worker:<name>`. It never changes `runs.prompt_text` or `step.given` |
 | `signal.*` | what the agent signalled (a finding, a task, progress, a blocker) | the agent's word (`agent_said`), as on the server |
 | `command.*` (`command.started`, `command.output`, `command.finished`) | what a command a step runs on the worker printed | the step's output |
 
@@ -635,6 +635,15 @@ worker protocol's own connection, under the step's credential.
   the step ends, also when it failed, the worker sends the commits made on
   the branch. Uncommitted work stays in that checkout for the task's next
   step.
+- **Conflicts with the default branch bring the commit the engine tried to
+  merge.** A worker's clone holds only the commits sent for its steps and has
+  no local default branch. When a develop step is handed a conflict against
+  the default branch (from a refresh before develop or a conflict found at
+  merge), the server packs the default branch at the exact commit it tried to
+  merge alongside the task's branch; the worker stores it under
+  `refs/foreman/base/<default_branch>` and adds a `worker_merge_target_note`
+  message naming that ref so the developer merges that exact commit and the
+  merge step sees the branch up to date (FOR-314).
 - **Uncommitted work is carried when the branch moves.** A step that was
   stopped (a time limit, a person's Stop) leaves its uncommitted work in the
   checkout, and the server may merge the project's main branch into the
