@@ -754,7 +754,7 @@ class FormTests(_Workspace):
 
     def test_role_editor_supports_switching_backend_to_codex_and_validates_backend(self) -> None:
         described = describe_project_definitions(self.store, "p1")
-        self.assertEqual(described["vocabulary"]["backends"], ["claude_code", "codex"])
+        self.assertEqual(described["vocabulary"]["backends"], ["claude_code", "codex", "agy"])
         developer = next(role for role in described["roles"] if role["id"] == "developer")
         fields = fields_of(developer)
 

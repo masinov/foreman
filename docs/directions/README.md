@@ -42,6 +42,7 @@ Tests and how work runs:
 - [Several tasks at once in one project](several-tasks-at-once.md)
 - [Dependencies across sprints](dependencies-across-sprints.md)
 - [Which models and harnesses run which work](models-and-harnesses-set-by-the-user.md)
+- [agy, the Antigravity CLI, as a backend](agy-backend.md) (2026-12-15)
 - [The size label goes, and a step moves up only after failures](the-size-label-goes-and-a-step-moves-up-after-failures.md)
 
 The dashboard and its views:

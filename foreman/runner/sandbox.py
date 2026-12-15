@@ -37,7 +37,7 @@ SANDBOX_PROGRAMS: tuple[str, ...] = ("bwrap", "socat")
 
 #: Environment variables a sandboxed command never sees: the backends' own keys.
 CREDENTIAL_ENV_PREFIXES: tuple[str, ...] = (
-    "ANTHROPIC_", "OPENAI_", "CODEX_", "CLAUDE_CODE_OAUTH",
+    "ANTHROPIC_", "OPENAI_", "CODEX_", "CLAUDE_CODE_OAUTH", "GEMINI_",
 )
 
 

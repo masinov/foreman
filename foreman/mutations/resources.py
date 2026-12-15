@@ -400,7 +400,7 @@ def set_worker_resources(
 
 
 def clean_backend(backend: str) -> str:
-    """A backend a cap may be set for: ``claude_code`` or ``codex``."""
+    """A backend a cap may be set for: ``claude_code``, ``codex`` or ``agy``."""
 
     cleaned = (backend or "").strip().lower().replace("-", "_")
     if cleaned not in BACKEND_WORDS:

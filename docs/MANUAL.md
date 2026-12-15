@@ -86,8 +86,9 @@ Two hard commitments shape everything:
   disposable.
 
 Roles and workflows are **declarative TOML** (`foreman/data/roles/*.toml`,
-`foreman/data/workflows/*.toml`), not hard-coded. Both **Claude Code and Codex** are
-first-class agent backends.
+`foreman/data/workflows/*.toml`), not hard-coded. **Claude Code and Codex** are
+first-class agent backends, and **agy** (the Antigravity CLI) runs roles that
+need no sandbox (`docs/guide/agy.md`).
 
 ---
 
@@ -109,6 +110,8 @@ Backend prerequisites (validated by preflight before any long run):
 - **Claude Code backend:** a `claude` executable on `PATH`.
 - **Codex backend:** a `codex` executable on `PATH` plus a working app-server
   initialize + thread-start handshake.
+- **agy backend:** an `agy` executable on `PATH`, signed in (`agy login`);
+  `foreman worker check-agy` checks it and lists its models.
 
 Preflight failures stop *before* `agent.started`, produce exactly one failed
 run, and consume no infrastructure retries — so a missing backend never burns
@@ -1123,7 +1126,7 @@ id = "developer"
 name = "Developer"
 
 [agent]
-backend = "claude_code"            # or "codex"
+backend = "claude_code"            # or "codex", or "agy"
 model = "claude-sonnet-4-6"        # "" → project default_model
 session_persistence = true         # reuse --resume session across runs
 permission_mode = "bypassPermissions"

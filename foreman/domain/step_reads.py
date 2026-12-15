@@ -24,10 +24,12 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from .agy import AGY_COMMAND_TOOL, AGY_READ_TOOLS
+
 #: The event recorded when an agent run ends.
 STEP_READS_EVENT = "engine.step_reads"
 
-READ_TOOLS = frozenset({"Read", "Grep", "Glob"})
+READ_TOOLS = frozenset({"Read", "Grep", "Glob", *AGY_READ_TOOLS})
 CHANGE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "codex.fileChange", "fileChange"})
 
 _READ_COMMANDS = frozenset({"cat", "rg", "grep", "ls", "find", "head", "tail", "wc"})
@@ -316,8 +318,9 @@ def _classify_event(event_type: str, payload: Mapping[str, Any]) -> str | None:
             return "read"
         if tool in CHANGE_TOOLS:
             return "change"
-        # Codex's ``commandExecution`` tool use repeats an ``agent.command``; it is not counted again.
-        if tool == "commandExecution":
+        # Codex's ``commandExecution`` and agy's ``run_command`` tool uses
+        # repeat an ``agent.command``; they are not counted again.
+        if tool in ("commandExecution", AGY_COMMAND_TOOL):
             return None
         if event_type == "agent.file_change":
             return "change"

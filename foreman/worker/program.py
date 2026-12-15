@@ -26,7 +26,7 @@ from ..domain.gateway import (
     provider_of_backend,
 )
 from ..domain.workers import MAX_EVENTS_PER_BATCH, POLL_SECONDS, STEP_RENEW_SECONDS
-from ..runner import AgentEvent, AgentRunConfig, AgentRunner, ClaudeCodeRunner, CodexRunner
+from ..runner import AgentEvent, AgentRunConfig, AgentRunner, AgyRunner, ClaudeCodeRunner, CodexRunner
 from ..runner import wire
 from ..runner.base import GIVEN_PART_EVENT
 from ..runner.command import COMMAND_BACKEND, CommandRunner
@@ -222,6 +222,7 @@ class Worker:
             else {
                 "claude_code": ClaudeCodeRunner(),
                 "codex": CodexRunner(),
+                "agy": AgyRunner(),
                 COMMAND_BACKEND: CommandRunner(),
             }
         )
