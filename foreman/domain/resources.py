@@ -321,7 +321,7 @@ class ResourceWait:
 
     id: str
     project_id: str
-    task_id: str
+    task_id: str | None
     step: str
     holder_id: str
     #: The resources the step asked for, by name.
@@ -338,6 +338,8 @@ class ResourceWait:
     outcome: str | None = None
     #: ``step`` for a step's resources, ``command`` for one command's hold.
     kind: str = "step"
+    #: The workflow instance that waits: its task's, or a sprint's when ``task_id`` is None.
+    instance_id: str | None = None
 
 
 @dataclass(slots=True)

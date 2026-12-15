@@ -400,6 +400,26 @@ class WorkerStore(StoreBase):
 
         self._write(_close)
 
+    def close_instance_worker_steps(self, instance_id: str, at: str) -> int:
+        """Cancel any queued or running worker steps an earlier engine left for a sprint instance."""
+
+        def _close(connection: Any) -> int:
+            rows = connection.execute(
+                "UPDATE worker_steps SET state = 'cancelled', finished_at = %s, "
+                "config_json = '{}', gateway_token_hash = NULL "
+                "WHERE task_id IS NULL AND instance_id = %s AND state IN ('queued', 'running') "
+                "RETURNING id",
+                (at, instance_id),
+            ).fetchall()
+            if rows:
+                step_ids = [row["id"] for row in rows]
+                connection.execute(
+                    "DELETE FROM worker_step_events WHERE step_id = ANY(%s)", (step_ids,)
+                )
+            return len(rows)
+
+        return self._write(_close)
+
     # The gateway's counts ---------------------------------------------------
 
     def add_gateway_usage(

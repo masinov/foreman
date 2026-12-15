@@ -260,24 +260,31 @@ class WorkerCommands:
         store: ForemanStore,
         *,
         project_id: str,
-        task_id: str,
+        task_id: str | None = None,
+        instance_id: str | None = None,
         labels: tuple[str, ...] = (),
         tick_seconds: float | None = None,
     ) -> None:
+        if task_id is None and instance_id is None:
+            raise ValueError("WorkerCommands requires a task_id or an instance_id.")
         self.store = store
         self.project_id = project_id
         self.task_id = task_id
+        self.instance_id = instance_id
         self.labels = tuple(labels)
         self._tick_seconds = tick_seconds
 
     def start(self, request: CommandRequest) -> _WorkerRun:
         repository = repository_of(request.working_dir, accepts_commits=False)
         if repository is None:
-            raise CommandNotStarted("the task has no checkout")
+            raise CommandNotStarted(
+                "the task has no checkout" if self.task_id is not None else "the step has no checkout"
+            )
         runner = WorkerStepRunner(
             self.store,
             project_id=self.project_id,
             task_id=self.task_id,
+            instance_id=self.instance_id,
             labels=self.labels,
             repository=repository,
             tick_seconds=TICK_SECONDS if self._tick_seconds is None else self._tick_seconds,
@@ -322,9 +329,11 @@ class WorkerCommands:
                 elif kind == "agent.worker_acquired":
                     worker = payload.get("worker")
                 elif kind == "agent.worker_waiting":
+                    pinned = payload.get("worker")
+                    who = f"worker {pinned}" if pinned else "a worker"
                     yield CommandOutput(
                         "foreman",
-                        f"Waiting for a worker to run {request.what}"
+                        f"Waiting for {who} to run {request.what}"
                         + (f" (labels: {', '.join(self.labels)})" if self.labels else "")
                         + ".",
                     )

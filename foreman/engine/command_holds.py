@@ -77,14 +77,16 @@ ENDINGS = ("done", "limit", "lost", "interrupted", "step_ended")
 
 @dataclass(frozen=True, slots=True)
 class HoldPlace:
-    """Where a command's ask comes from: a task's running step, and the machine it runs on."""
+    """Where a command's ask comes from: a task's or sprint's running step, and the machine it runs on."""
 
     project_id: str
-    task_id: str
+    task_id: str | None = None
     #: The worker whose machine runs the step; ``None`` for the server.
-    worker_id: str | None
+    worker_id: str | None = None
     #: Who holds the lease: the engine, or the worker.
-    holder_id: str
+    holder_id: str = ""
+    #: The sprint's workflow instance when ``task_id`` is None.
+    instance_id: str | None = None
 
 
 def clean_limit(value: Any) -> float:
@@ -129,11 +131,12 @@ class CommandHolds:
             limit = clean_limit(limit_seconds)
         except ResourceError as exc:
             return {"state": REFUSED, "reason": str(exc)}
-        run = self._running_run(place.task_id)
+        run = self._running_run(place)
         if run is None:
+            what = "task" if place.task_id is not None else "sprint"
             return {
                 "state": REFUSED,
-                "reason": "No step of this task is running: a resource is held for a "
+                "reason": f"No step of this {what} is running: a resource is held for a "
                 "command of a running step only.",
             }
         found = self._resource(place, name)
@@ -148,7 +151,9 @@ class CommandHolds:
             }
         if any(
             lease.resource_id == resource.id and lease.hold_kind != HOLD_KIND_COMMAND
-            for lease in self.store.task_resource_holds(place.task_id)
+            for lease in self.store.resource_holds(
+                task_id=place.task_id, instance_id=place.instance_id
+            )
         ):
             return {
                 "state": UNHELD,
@@ -159,6 +164,7 @@ class CommandHolds:
         take = self.store.take_resources(
             project_id=place.project_id,
             task_id=place.task_id,
+            instance_id=place.instance_id,
             step=run.workflow_step,
             holder_id=place.holder_id,
             lease_token=token,
@@ -230,8 +236,10 @@ class CommandHolds:
     def leave(self, place: HoldPlace, name: str, *, waited_seconds: Any = None) -> dict[str, Any]:
         """A command stops waiting (its ``--wait-seconds`` passed, or it was stopped)."""
 
-        left = self.store.leave_resource_wait(place.task_id, kind=HOLD_KIND_COMMAND)
-        run = self._running_run(place.task_id)
+        left = self.store.leave_resource_wait(
+            place.task_id, instance_id=place.instance_id, kind=HOLD_KIND_COMMAND
+        )
+        run = self._running_run(place)
         if left and run is not None:
             seconds = _number(waited_seconds)
             self._event(
@@ -253,6 +261,7 @@ class CommandHolds:
 
         renewed, left = self.store.renew_command_hold(
             task_id=place.task_id,
+            instance_id=place.instance_id,
             lease_token=str(hold_id or ""),
             duration_seconds=COMMAND_HOLD_LEASE_SECONDS,
         )
@@ -274,7 +283,9 @@ class CommandHolds:
     ) -> dict[str, Any]:
         """Give back a command's hold, and record how it ended."""
 
-        leases = self.store.release_command_hold(task_id=place.task_id, lease_token=str(hold_id or ""))
+        leases = self.store.release_command_hold(
+            task_id=place.task_id, instance_id=place.instance_id, lease_token=str(hold_id or "")
+        )
         if not leases:
             return {"given_back": False}
         ended = ended if ended in ENDINGS else "done"
@@ -305,8 +316,13 @@ class CommandHolds:
 
     # Helpers ---------------------------------------------------------------
 
-    def _running_run(self, task_id: str) -> Run | None:
-        runs = self.store.list_runs(task_id=task_id, status="running")
+    def _running_run(self, place: HoldPlace) -> Run | None:
+        if place.task_id is not None:
+            runs = self.store.list_runs(task_id=place.task_id, status="running")
+        elif place.instance_id is not None:
+            runs = self.store.list_runs(instance_id=place.instance_id, status="running")
+        else:
+            return None
         return runs[-1] if runs else None
 
     def _resource(self, place: HoldPlace, name: str) -> Resource | str:
@@ -353,6 +369,7 @@ class CommandHolds:
                 event_type=event_type,
                 role_id=run.role_id,
                 payload={"step": run.workflow_step, **payload},
+                instance_id=run.instance_id if run.task_id is None else None,
             )
         )
 

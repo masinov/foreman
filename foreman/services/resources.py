@@ -21,12 +21,24 @@ from ..store import ForemanStore
 from .errors import NotFoundError
 
 
-def _holder_payload(lease: Lease, task_keys: dict[str, str] | None = None) -> dict[str, Any]:
+def _holder_payload(
+    lease: Lease,
+    task_keys: dict[str, str] | None = None,
+    sprint_holders: dict[str, tuple[str, str]] | None = None,
+) -> dict[str, Any]:
+    sprint = (
+        (sprint_holders or {}).get(lease.instance_id or "")
+        if lease.task_id is None and lease.instance_id
+        else None
+    )
     return {
         "holder_id": lease.holder_id,
         "project_id": lease.project_id,
         "task_id": lease.task_id,
         "task_key": (task_keys or {}).get(lease.task_id or "") if lease.task_id else None,
+        "instance_id": lease.instance_id,
+        "sprint_id": sprint[0] if sprint is not None else None,
+        "sprint_title": sprint[1] if sprint is not None else None,
         "run_id": lease.run_id,
         "acquired_at": lease.acquired_at,
         "expires_at": lease.expires_at,
@@ -41,6 +53,7 @@ def resource_payload(
     worker_names: dict[str, str] | None = None,
     used_by: list[str] | None = None,
     task_keys: dict[str, str] | None = None,
+    sprint_holders: dict[str, tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """One resource: where it lives, who decides its use, its number and its holders."""
 
@@ -59,7 +72,7 @@ def resource_payload(
         "secret_ref": resource.secret_ref or None,
         "created_by": resource.created_by,
         "created_at": resource.created_at,
-        "held_by": [_holder_payload(lease, task_keys) for lease in holders or []],
+        "held_by": [_holder_payload(lease, task_keys, sprint_holders) for lease in holders or []],
         #: A project's merge (ADR-0051 decision 4): made with the project, never removed.
         "built_in": is_merge_resource(resource),
         #: The backend whose steps it caps (``max_parallel_steps``), for the
@@ -85,11 +98,20 @@ def _payloads(
     holders = store.resource_holders(ids)
     used_by = store.projects_naming([r.id for r in resources if r.place == PLACE_SERVER])
     task_keys: dict[str, str] = {}
+    sprint_holders: dict[str, tuple[str, str]] = {}
     for lease in (lease for held in holders.values() for lease in held):
         if lease.task_id and lease.task_id not in task_keys:
             task = store.get_task(lease.task_id)
             if task is not None:
                 task_keys[lease.task_id] = task.task_key or task.id
+        elif lease.task_id is None and lease.instance_id and lease.instance_id not in sprint_holders:
+            instance = store.get_workflow_instance(lease.instance_id)
+            if instance is not None and instance.owner_kind == "sprint":
+                sprint = store.get_sprint(instance.owner_id)
+                sprint_holders[lease.instance_id] = (
+                    instance.owner_id,
+                    sprint.title if sprint is not None else instance.owner_id,
+                )
     worker_names: dict[str, str] = {}
     if any(resource.worker_id for resource in resources):
         worker_names = {worker.id: worker.name for worker in store.list_workers()}
@@ -100,6 +122,7 @@ def _payloads(
             worker_names=worker_names,
             used_by=used_by.get(resource.id, []),
             task_keys=task_keys,
+            sprint_holders=sprint_holders,
         )
         for resource in resources
     ]
@@ -114,7 +137,7 @@ def _payloads(
 
 
 def _another_projects(holder: dict[str, Any]) -> dict[str, Any]:
-    """A hold by another project's task, said without naming it."""
+    """A hold by another project's task or sprint, said without naming it."""
 
     return {
         **holder,
@@ -122,6 +145,9 @@ def _another_projects(holder: dict[str, Any]) -> dict[str, Any]:
         "project_id": None,
         "task_id": None,
         "task_key": None,
+        "instance_id": None,
+        "sprint_id": None,
+        "sprint_title": None,
         "run_id": None,
         "another_project": True,
     }
@@ -222,8 +248,13 @@ def resource_waits(store: ForemanStore, *, project_id: str) -> dict[str, dict[st
 
     def holder_words(lease: Lease) -> str:
         if lease.project_id != project_id:
-            return "a task of another project"
+            return "another project" if lease.task_id is None else "a task of another project"
         if not lease.task_id:
+            if lease.instance_id:
+                instance = store.get_workflow_instance(lease.instance_id)
+                if instance is not None and instance.owner_kind == "sprint":
+                    sprint = store.get_sprint(instance.owner_id)
+                    return f"sprint {sprint.title!r}" if sprint else f"sprint {instance.owner_id}"
             return "a step that is ending"
         if lease.task_id not in keys:
             task = store.get_task(lease.task_id)
@@ -232,6 +263,8 @@ def resource_waits(store: ForemanStore, *, project_id: str) -> dict[str, dict[st
 
     found: dict[str, dict[str, Any]] = {}
     for wait in waits:
+        if wait.task_id is None:
+            continue
         waits_for = []
         for resource_id in wait.blocking_ids:
             resource = resources.get(resource_id)
