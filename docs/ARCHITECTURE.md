@@ -401,9 +401,21 @@ Foreman now has:
   of the same write; `HoldStore.apply_requested_block`,
   `TaskStore.claim_answered_question` and `release_gate_wait` write theirs.
   The table has no reference to tasks, runs or instances and refuses delete
-  and update (trigger `facts_kept`). The guard and `engine/evidence.py` are
-  unchanged and still read events; `tests/test_facts.py` shows the ledger
-  holds the same values. A task's timeline reads it (below). Guide:
+  and update (trigger `facts_kept`). Since FOR-284 (ADR-0053 decision 3),
+  ledger-backed merge checks are named requirements in
+  `domain/merge_requirements.py` (`REQUIREMENTS`: `tests_passed`,
+  `code_review`, `security_review`, `merge_approved`), declared in `requires`
+  on a workflow's `_builtin:merge` step (stored workflows without `requires`
+  receive the old rules on load from the single function
+  `definitions/workflows.py` `legacy_merge_requirements`, written out on save
+  by `definitions/layers.py` `save_workflow`). `CompletionGuard`
+  (`engine/builtins/completion.py`, naming no workflow, step, or review kind)
+  evaluates declared requirements against the ledger (falling back to
+  `CompletionEvidence` only for pre-ledger tasks) alongside the four
+  non-ledger repository/task checks (`frozen_files_touched`, `no_code_delta`,
+  `docs_only_impl_task`, `missing_acceptance_criteria`), and records the result
+  as a `merge.guard` fact (`engine/step_facts.py` `facts_of_guard`, written
+  with the completed run). A task's timeline reads it (below). Guide:
   `docs/guide/the-ledger-of-facts.md`.
 - a task's timeline (ADR-0053, FOR-276): the one reader of the ledger.
   `domain/timeline.py` `build_timeline` makes, from a task's moves, facts,

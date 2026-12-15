@@ -9,12 +9,17 @@ record, put together when asked (`foreman/engine/evidence.py`, ADR-0018);
 nothing said, fact by fact, whether the engine ran it, saw it in a session,
 or was told it, and events are pruned with old runs.
 
-Events are unchanged: they stay the detail. The guard and
-`foreman/engine/evidence.py` still build the merge's evidence from the
-events and runs (ADR-0018); `tests/test_facts.py` shows the ledger holds
-every fact that evidence is built from, with the same values. Reading the
-guard's requirements from the ledger is a later task (ADR-0053 decision 3,
-"A gate declares what it needs").
+Events are unchanged: they stay the detail. Since FOR-284 (ADR-0053 decision
+3, "A gate declares what it needs"), each ledger-backed merge check is a named
+requirement in `foreman/domain/merge_requirements.py`, declared as `requires`
+on a workflow's `_builtin:merge` step. The merge guard evaluates those declared
+requirements directly against the ledger (falling back to `CompletionEvidence`
+only for pre-ledger tasks that have no ledger fact of that kind) and records
+its evaluation as a `merge.guard` fact. Four repository and task-state checks
+that have no ledger fact (`frozen_files_touched`, `no_code_delta`,
+`docs_only_impl_task`, `missing_acceptance_criteria`) stay unchanged outside
+`requires`. `foreman/engine/evidence.py` still builds `CompletionEvidence` for
+reviewer prompts, the API, and legacy fallback.
 
 ## What a fact records
 
@@ -52,6 +57,7 @@ result is `engine_ran`, and can never be written as said by an agent.
 | `review.tests` | `agent_said` | With the verdict, when its record lists tests. | Each test command with the `result` the reviewer gives it (`passed`, `failed`, `could_not_run`) and its `detail`. | As the verdict. |
 | `review.command` | `engine_saw` | With the verdict: one per command its record cites (a criterion's `ran`, or `tests`) that the review check confirms the review ran (`engine/verdict.py`). | `command`, `cited_as` (`ran` or `tests`), `exit_code` and `failed` as the runner recorded them (null when it recorded none; a test's is the run that gives its result, `exit_of_test`), and `ran` when the line run differs. | As the verdict. |
 | `gate.decision` | `person_said` | When a person decides at a human gate (`foreman approve`, `foreman deny`, the dashboard's decision or Send back), and a sprint's decision to finish (`foreman sprint complete`, a fact of the sprint's instance, written with its move). A gate a setting answers (`merge_approval=auto`, `sprint_completion=auto`) writes none: its move says `policy`. | `decision`, `note`, `policy`. | The commit decided on (for a sprint, the default branch's head). |
+| `merge.guard` | `engine_ran` | With the completed run of a `_builtin:merge` step (or `_builtin:mark_done` when its guard blocks) whenever `completion_guard_enabled` is on (FOR-284, ADR-0053 decision 3). | `passed` (true or false), `requirements` (each declared requirement with `name`, `required_level`, `status` — `met`, `passed_over`, `unmet`, or `not_applicable` — and the fact id/level/actor or policy transition that met it, who passed it over, or why it was unmet), and `other_refusals` (non-ledger checks that refused or were passed over). | The commit evaluated. |
 | `merge.landed` | `engine_ran`, `person_said` | With the `engine.merge` event, when the merge step lands the branch or names the merge that carried its work (`engine_ran`); when a person records a merge they made outside the engine with `foreman task done --merged` (`person_said`). | `sha`, `target`, `target_before`, `branch`, `branch_head`, `commits` (at most 50) and `commits_total`, `changes`, and `carried_by` for work another merge carried. | The merge commit. |
 | `sprint.commit` | `engine_ran` | With the `engine.checkpoint` event, when a sprint's close step (`_builtin:close_sprint`, FOR-279) committed its checkpoint note, the changelog folded from the change files, or the generated copies onto the default branch: a fact of the sprint's instance. | `sha`, `paths` (what the commit wrote), `note_path`, `changelog_path`. | The commit. |
 | `sprint.tag` | `engine_ran` | With the `engine.checkpoint` event, when a sprint's close step tagged the default branch (spec 6.4, ADR-0036): a fact of the sprint's instance. | `tag`, `sha`, and `remote` when the tag was pushed. | The tagged commit. |
@@ -322,6 +328,51 @@ write (a person's `override`, a gate's answer naming the person, a setting's
 (`store/holds.py`); a question answered names who answered, and a gate's
 wait a setting let go names the setting (`store/tasks.py`
 `claim_answered_question`, `release_gate_wait`).
+
+## Declared merge requirements (`merge.guard`)
+
+Since FOR-284 (ADR-0053 decision 3), a workflow's `_builtin:merge` step
+declares the ledger-backed requirements it needs in `requires` (a closed list
+of names in `foreman/domain/merge_requirements.py`, with no expression
+language):
+
+| Requirement | Ledger facts read | Lowest level | Policy allowed |
+|---|---|---|---|
+| `tests_passed` | `tests.result` | `engine_ran` | No |
+| `code_review` | `review.verdict` (`review_kind = "code"`) | `agent_said` | No |
+| `security_review` | `review.verdict` (`review_kind = "security"`) | `agent_said` | No |
+| `merge_approved` | `gate.decision` | `person_said` | Yes (at `person_said`, via a `policy` transition) |
+
+- **Raising, never lowering a level.** A workflow may list a plain name
+  (`"code_review"`) or ask for a higher level (`"code_review:person_said"` or
+  `{ name = "code_review", level = "person_said" }`), under the strength order
+  `engine_ran > engine_saw > person_said > worker_said > agent_said`. Asking
+  for a level below the registry's floor is refused when loaded and when saved.
+- **Shipped workflows.** `development`, `development_planned` and
+  `development_tiered` declare `requires = ["tests_passed", "code_review"]`;
+  `development_secure` declares
+  `requires = ["tests_passed", "code_review", "security_review"]`.
+- **Stored workflows without `requires`.** A project's or workspace's stored
+  workflow (or an older pinned instance) whose merge step omits `requires` is
+  given the list the old rules would have applied to it by one function,
+  `legacy_merge_requirements` (`foreman/definitions/workflows.py`), which is
+  the only place the old rules remain. Saving the workflow (`save_workflow`)
+  writes the resolved `requires` list out into the stored TOML.
+- **Evaluation and `merge.guard`.** The guard (`foreman/engine/builtins/completion.py`,
+  which names no workflow, step, or kind of review in code) evaluates the
+  declared requirements against the task's `facts` and `transitions` for the
+  commit to be merged (falling back to `CompletionEvidence` only when the
+  ledger holds no matching fact for a pre-ledger task). A requirement cleared
+  by an override is reported as `passed_over` with the person and transition.
+  The result is written as a `merge.guard` fact (`engine_ran`) with the merge
+  step's completed run, and shown by `foreman task timeline` split into what
+  the engine ran/saw versus what was said.
+- **Non-ledger checks.** Four checks that read repository or task state
+  directly rather than the `facts` table (`frozen_files_touched`,
+  `no_code_delta`, `docs_only_impl_task`, `missing_acceptance_criteria`) remain
+  unchanged outside `requires`, and implementation-only scoping
+  (`feature`/`fix`/`refactor`) is preserved so no existing merge decision
+  changes.
 
 ## Kept for good
 
