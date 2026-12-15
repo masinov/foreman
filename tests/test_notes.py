@@ -1067,7 +1067,7 @@ class NoteDecisionCliAndApiTests(NoteStoreCase):
         self.assertEqual(shown["finding"]["finding_key"], "FOR-F1")
 
     def test_cli_task_answer_keeps_answer_as_note_in_one_command(self) -> None:
-        task = _seed_question(self.store, "p1", "s1", task_id="t-cli-q", task_key="FOR-60")
+        _seed_question(self.store, "p1", "s1", task_id="t-cli-q", task_key="FOR-60")
         code, out, err = self.run_cli(
             "task", "answer", "FOR-60",
             "--option", "1",
