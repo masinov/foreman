@@ -159,6 +159,19 @@ class RunStore(StoreBase):
         ).fetchone()
         return _row_to_run(row) if row else None
 
+    def update_run_prompt(
+        self, run_id: str, *, prompt_text: str, fallback_text: str | None = None
+    ) -> None:
+        """Update the prompt texts kept on ``run_id`` (when a worker claims a step and machine notes are added)."""
+
+        def _update(connection: Any) -> None:
+            connection.execute(
+                "UPDATE runs SET prompt_text = %s, fallback_text = %s WHERE id = %s",
+                (prompt_text, fallback_text, run_id),
+            )
+
+        self._write(_update)
+
     def list_runs(
         self,
         *,

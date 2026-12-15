@@ -1580,7 +1580,8 @@ task key). Only the decision is stored; the state is worked out.
 
 A note is a short "when ..., do ..." text, a table of its own (migration
 78: `notes`, `note_projects`, `projects.note_key_seq`; migration 79:
-`notes.kept_for_all`, discard/end columns, and `note_decisions`), with a key
+`notes.kept_for_all`, discard/end columns, and `note_decisions`; migration
+80: partial index `idx_facts_step_given` for delivery counts), with a key
 per project (`FOR-N3`).
 
 - `foreman/domain/notes.py` — the `Note` and `NoteDecision` records, their
@@ -1593,7 +1594,9 @@ per project (`FOR-N3`).
   projects a note is kept for (`note_projects` and `kept_for_all`), the
   decision history (`note_decisions`), notes tied to findings
   (`notes_for_findings`), the count of a task's agents' notes (added to
-  `agent_filings_count`), and `note_candidates()`, the query below.
+  `agent_filings_count`), `note_candidates()` (the query below), and
+  `note_given_summary()` (reading the latest `step.given` fact per run from
+  `facts` to count steps given each note and find the last step).
 - `foreman/mutations/notes.py` — the only writer of `notes`, `note_projects`
   and `note_decisions` (`tests/test_notes.py` holds that nothing else writes
   them): `add_note` (a person; kept from the start, including from
@@ -1611,8 +1614,21 @@ per project (`FOR-N3`).
   answers which notes a step may be shown, and the one reader of notes for a
   step: within its project until a person keeps it for another or for all;
   only kept ones where `note_acceptance = "kept"`; never one discarded,
-  reported wrong or ended; none where `notes` is off. Delivering them to a
-  prompt is a later task's, through it.
+  reported wrong or ended; kept first then newest cut at `max_notes_per_step`
+  (default 8); none where `notes` is off. `step_notes_part()` formats them as
+  a named `SECTION` part (`notes` for a working role,
+  `notes_told_to_the_working_role` for a deciding role, after ADR-0033)
+  citing every note by id (`Source("note", note.id)`).
+  `apply_notes_to_handover()` attaches them right before hand-over in
+  `engine/agent_step.py` (with the step's held resources from
+  `task_resource_holds`), and `apply_worker_claim_notes()` (called by
+  `api/routers/workers.py` at `POST /worker/steps/{step_id}/acquire` on the server) re-runs
+  `notes_for_step()` with the claiming worker's id, strips server-only
+  handover metadata, and delegates to `engine/step_given.py`
+  `record_claimed_step_given()` to record the updated `step.given` fact and
+  `runs.prompt_text` when machine notes change what was handed over
+  (`history/records.py` `complete_run` preserves the stored prompt text).
+  No gate, route or merge check reads notes.
 - Signals: `runner/signals.py` parses `note`, `note_wrong` and a finding's
   `note` field; `engine/signals.py` refuses them as `signal.invalid` where
   `notes` is off (a finding carrying a note whole), resolves what an agent's
@@ -1622,8 +1638,8 @@ per project (`FOR-N3`).
   with `notes=True`, which `engine/prompts.py` passes where the project has
   notes on: off, the prompt is the text kept in `tests/data/prompts_before/`.
 - `foreman/services/notes.py` — the read shared by `GET
-  /projects/{id}/notes[/{note}]` (`?to_decide=true`, `history`) and
-  `foreman note list|show --json`, plus `add_note`, `keep_note`,
+  /projects/{id}/notes[/{note}]` (`?to_decide=true`, `given_to`, `history`)
+  and `foreman note list|show --json`, plus `add_note`, `keep_note`,
   `discard_note` and `fix_note`; `foreman/api/routers/notes.py`,
   `foreman/cli/notes.py`. `QuestionMutations.answer_question`,
   `TaskService.answer_question`, `POST /tasks/{id}/answer` and

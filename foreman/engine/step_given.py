@@ -179,6 +179,18 @@ class SentLog:
 
 
 @dataclass(frozen=True, slots=True)
+class GivenMeta:
+    """The run and step identity of a ``Handover``, for recording an updated ``step.given`` on worker claim."""
+
+    run_id: str
+    step: str
+    visit: int | None
+    files: tuple[GivenFile, ...] = ()
+    resumes_session: bool = False
+    commit: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Handover:
     """What a step's prompt was assembled from, and how its facts are written.
 
@@ -194,6 +206,8 @@ class Handover:
     #: Why the step's prompt could not be made (a role's template the
     #: composer cannot fill): nothing is handed over, and the step ends with it.
     refused: str | None = None
+    #: Run and step context for server-side updates when a worker claims the step.
+    meta: GivenMeta | None = None
 
     @classmethod
     def unrecorded(cls, prompt: str, fallback: str | None) -> "Handover":
@@ -320,4 +334,71 @@ def step_given_writer(
     return write, write_sent
 
 
-__all__ = ["Handover", "RESUME_PART", "STEP_ADDED", "SentAttempt", "SentLog", "step_given_writer"]
+def record_claimed_step_given(
+    store: ForemanStore,
+    *,
+    project_id: str,
+    task_id: str,
+    run_id: str,
+    step: str | None,
+    visit: int | None,
+    commit: str | None,
+    prompt_text: str,
+    parts: Sequence[Mapping[str, Any]],
+    files: Sequence[Mapping[str, Any]],
+    resumes_session: bool,
+    fallback_text: str | None = None,
+    fallback_parts: Sequence[Mapping[str, Any]] | None = None,
+) -> bool:
+    """Record ``step.given`` and update the run's kept prompt text when a worker claim changed it.
+
+    Returns ``True`` if a new fact was written, or ``False`` if the run's
+    latest ``step.given`` already has the same prompt and fallback digests.
+    """
+
+    prompt_digest = digest(prompt_text)
+    fallback_digest = digest(fallback_text) if fallback_text is not None else None
+    prev_prompt_digest, prev_fallback_digest = store.latest_step_given_digests(run_id)
+    if (prompt_digest, fallback_digest) == (prev_prompt_digest, prev_fallback_digest):
+        return False
+    value: dict[str, Any] = {
+        "digest": prompt_digest,
+        "size": size(prompt_text),
+        "parts": [dict(part) for part in parts],
+        "files": [dict(given) for given in files],
+        "resumes_session": resumes_session,
+    }
+    if fallback_text is not None and fallback_parts is not None:
+        value["fallback"] = {
+            "digest": fallback_digest,
+            "size": size(fallback_text),
+            "parts": [dict(part) for part in fallback_parts],
+        }
+    fact = make_fact(
+        project_id=project_id,
+        owner_id=task_id,
+        name=STEP_GIVEN,
+        value=value,
+        level=ENGINE_RAN,
+        actor=ENGINE_ACTOR,
+        step=step,
+        visit=visit,
+        run_id=run_id,
+        subject=Subject(commit=commit or None, artefact=prompt_digest),
+    )
+    with store.atomic():
+        store.update_run_prompt(run_id, prompt_text=prompt_text, fallback_text=fallback_text)
+        store.record_facts([fact])
+    return True
+
+
+__all__ = [
+    "GivenMeta",
+    "Handover",
+    "RESUME_PART",
+    "STEP_ADDED",
+    "SentAttempt",
+    "SentLog",
+    "record_claimed_step_given",
+    "step_given_writer",
+]

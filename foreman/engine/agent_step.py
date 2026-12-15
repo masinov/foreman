@@ -51,6 +51,7 @@ from .model_selection import resolve_step_model
 from .output_contract import FINAL_MESSAGE_PHASES, read_completion
 from ..domain.given import UnaccountedText
 from .step_given import Handover, SentLog
+from .step_notes import apply_notes_to_handover
 from ..history.records import RunRecords
 from .results import AgentEventRecord, AgentExecutionResult, AgentExecutor
 
@@ -533,6 +534,12 @@ class AgentStepRunner:
         the agent starts, so a step that is lost has it too (ADR-0053).
         """
 
+        engine_store = getattr(self.records, "store", None)
+        notes_handover: dict[str, Any] | None = None
+        if engine_store is not None:
+            handover, notes_handover = apply_notes_to_handover(
+                engine_store, project, task, role, handover, now=self.utc_now()
+            )
         handover.hand_over()
         prompt, fallback_prompt = handover.prompt_text, handover.fallback_text
         if self.agent_executor is not None:
@@ -559,6 +566,7 @@ class AgentStepRunner:
                 sandbox=sandbox,
                 fallback_prompt=fallback_prompt,
                 sent=handover.sent,
+                notes_handover=notes_handover,
             )
         finally:
             # What the attempts were sent after the hand-over, when the agent
@@ -583,6 +591,7 @@ class AgentStepRunner:
         sandbox: SandboxPolicy | None = None,
         fallback_prompt: str | None = None,
         sent: SentLog | None = None,
+        notes_handover: Mapping[str, Any] | None = None,
     ) -> AgentExecutionResult:
         """Run the role's backend here, or through a worker; ``sent`` is told what each attempt is sent."""
 
@@ -605,6 +614,7 @@ class AgentStepRunner:
                 repository=_repository_for_a_worker(
                     project, task, step_dir, sandboxed=sandbox is not None
                 ),
+                notes_handover=notes_handover,
                 now=self.utc_now,
                 # A worker that stops answering is not the step's failure: the
                 # step goes to a worker again (``run_with_retry``).

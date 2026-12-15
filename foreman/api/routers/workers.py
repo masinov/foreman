@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from ...domain.gateway import configured_providers
 from ...engine.command_holds import ACTIONS as HOLD_ACTIONS
 from ...engine.command_holds import CommandHolds, HoldPlace, answer_action
+from ...engine.step_notes import apply_worker_claim_notes
 from ...domain.workers import POLL_SECONDS, STEP_RENEW_SECONDS, Worker, WorkerStep
 from ...mutations import MutationError, workers
 from ...mutations.authority import NotAllowed
@@ -148,7 +149,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
     @router.post("/worker/steps/{step_id}/acquire")
     def acquire(step_id: str, request: Request) -> dict[str, Any]:
         with open_store(ctx.db_path) as store:
-            acquired = workers.acquire_step(store, the_worker(store, request), step_id)
+            worker = the_worker(store, request)
+            acquired = workers.acquire_step(store, worker, step_id)
+            # Machine notes are added here, on the server, for the worker that
+            # claimed the step (ADR-0053 decision 7), and server-only handover
+            # metadata is stripped before returning the step configuration.
+            config = apply_worker_claim_notes(store, worker, acquired.step)
             lease_seconds = workers.step_lease_seconds(store, acquired.step.project_id)
         step = acquired.step
         providers = configured_providers()
@@ -160,7 +166,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
             # when it has no task (FOR-278).
             "instance_id": step.instance_id,
             "backend": step.backend,
-            "config": step.config,
+            "config": config,
             "fencing": step.fencing,
             "step_token": acquired.step_token,
             # Where the step's agent reaches its model (ADR-0047 section 7):

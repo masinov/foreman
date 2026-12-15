@@ -124,9 +124,11 @@ class ProjectSettings:
     # ``note`` and ``note_wrong`` signals, and a finding's note, are refused
     # and its prompt says nothing of notes. ``note_acceptance``: which notes
     # a step may be shown, ``reported`` (an agent's at once) or ``kept``
-    # (only those a person kept).
+    # (only those a person kept). ``max_notes_per_step``: at most how many
+    # notes a step is given, kept ones first, then the newest (0 shows none).
     notes: bool = False
     note_acceptance: str = "reported"
+    max_notes_per_step: int = 8
     test_command: str = ""
     # Wall-clock cap for _builtin:run_tests; 0 disables the timeout.
     test_timeout_seconds: int = 1800
@@ -291,6 +293,7 @@ class ProjectSettings:
             max_filings_per_task=_validate_filing_limit(raw.get("max_filings_per_task")),
             notes=_validate_bool(raw.get("notes"), key="notes"),
             note_acceptance=_validate_note_acceptance(raw.get("note_acceptance")),
+            max_notes_per_step=_validate_note_limit(raw.get("max_notes_per_step")),
             test_command=str(raw.get("test_command", "") or ""),
             test_timeout_seconds=_validate_non_negative_int(
                 raw.get("test_timeout_seconds"), default=1800
@@ -634,6 +637,30 @@ def _validate_note_acceptance(value: Any) -> str:
             f"note_acceptance must be one of {', '.join(NOTE_ACCEPTANCE_VALUES)}, got {value!r}"
         )
     return str(value)
+
+
+#: Default and ceiling for how many notes one step may be given (ADR-0053 decision 7).
+DEFAULT_MAX_NOTES_PER_STEP = 8
+MAX_NOTES_PER_STEP_CEILING = 100
+
+
+def _validate_note_limit(value: Any) -> int:
+    """``max_notes_per_step``: a whole number from 0 to 100, 8 when unset."""
+
+    if value is None:
+        return DEFAULT_MAX_NOTES_PER_STEP
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise SettingsError(
+            f"max_notes_per_step must be a whole number, got {type(value).__name__!r}"
+        )
+    if isinstance(value, float) and not value.is_integer():
+        raise SettingsError(f"max_notes_per_step must be a whole number, got {value!r}")
+    number = int(value)
+    if not 0 <= number <= MAX_NOTES_PER_STEP_CEILING:
+        raise SettingsError(
+            f"max_notes_per_step must be from 0 to {MAX_NOTES_PER_STEP_CEILING}, got {number!r}"
+        )
+    return number
 
 
 #: Who may finish a sprint: a person, or the engine.

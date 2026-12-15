@@ -53,6 +53,7 @@ class WorkerStepRunner:
         instance_id: str | None = None,
         labels: Sequence[str] = (),
         repository: Mapping[str, Any] | None = None,
+        notes_handover: Mapping[str, Any] | None = None,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] | None = None,
@@ -70,6 +71,9 @@ class WorkerStepRunner:
         #: The commit the step works on, for a worker with a disk of its own
         #: (``repo.transport.repository_of``; ADR-0047 section 6).
         self.repository = dict(repository) if repository is not None else None
+        #: Server-only metadata for late-binding machine notes on claim
+        #: (``engine/step_notes.py``); stripped before returning config to the worker.
+        self.notes_handover = dict(notes_handover) if notes_handover is not None else None
         self._sleep = sleep
         self._monotonic = monotonic
         self._now = now or (lambda: datetime.now(timezone.utc))
@@ -101,7 +105,7 @@ class WorkerStepRunner:
                 task_id=self.task_id,
                 instance_id=self.instance_id,
                 backend=config.backend,
-                config=_for_a_worker(config, self.repository),
+                config=_for_a_worker(config, self.repository, self.notes_handover),
                 labels=self.labels,
                 pinned_worker_id=pinned_worker_id,
                 created_at=instant_text(self._now()),
@@ -195,7 +199,9 @@ class WorkerStepRunner:
 
 
 def _for_a_worker(
-    config: AgentRunConfig, repository: Mapping[str, Any] | None = None
+    config: AgentRunConfig,
+    repository: Mapping[str, Any] | None = None,
+    notes_handover: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What a worker is sent: the step as the harness takes it, with no model key.
 
@@ -204,13 +210,16 @@ def _for_a_worker(
     the server's gateway, or with the machine's own sign-in.
 
     ``repository`` goes with it: what a worker with a disk of its own needs
-    to work on the same commit (section 6).
+    to work on the same commit (section 6). ``notes_handover`` stays on the
+    server (stripped at ``POST /worker/steps/{step_id}/acquire``) to late-bind machine notes.
     """
 
     data = wire.config_to_wire(config)
     data["env"] = without_model_keys(data["env"])
     if repository is not None:
         data["repository"] = dict(repository)
+    if notes_handover is not None:
+        data["_notes_handover"] = dict(notes_handover)
     return data
 
 

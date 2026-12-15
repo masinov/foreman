@@ -102,6 +102,27 @@ def _detail_lines(note: dict[str, Any]) -> list[str]:
     if wrong is not None:
         lines.append(f"Reported wrong by agent:{wrong['role_id']} (run {wrong['run_id']}) at {wrong['at']}")
         lines.append(f"Why: {wrong['reason']}")
+    given = note.get("given_to") or {"count": 0, "last": None}
+    count = int(given.get("count") or 0)
+    last = given.get("last")
+    if count and isinstance(last, dict):
+        who = str(last.get("task_key") or last.get("owner_id") or "")
+        if last.get("project_id") and last.get("project_id") != note["project_id"]:
+            who = f"{who} (project {last['project_id']})" if who else f"project {last['project_id']}"
+        bits = [
+            bit
+            for bit in (
+                who,
+                f"step {last['step']}" if last.get("step") else "",
+                f"visit {last['visit']}" if last.get("visit") is not None else "",
+                f"run {last['run_id']}" if last.get("run_id") else "",
+                f"at {last['at']}" if last.get("at") else "",
+            )
+            if bit
+        ]
+        lines.append(f"Given to: {count} step{'s' if count != 1 else ''} (last: {', '.join(bits)})")
+    else:
+        lines.append("Given to: 0 steps")
     history = note.get("history") or []
     if history:
         lines.append("History:")

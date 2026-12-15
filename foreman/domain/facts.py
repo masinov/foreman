@@ -281,19 +281,20 @@ REGISTRY: dict[str, FactEntry] = {
             "(SHA-256) and size in bytes; each named part it was assembled from, in order, "
             "with its digest, its size and the records it came from (the role, a document "
             "the task rests on at its commit, the run whose words it carries, a person's "
-            "note or answer); the files the engine wrote for it to read under the context "
-            "directory, with theirs; whether it went to a session the step resumes; and, "
-            "for a step that resumes one, the whole prompt it starts with if the backend "
-            "refuses the session. The run keeps both texts (`runs.prompt_text`, "
-            "`runs.fallback_text`), each the one its digest is of.",
+            "note or answer, or each operational note by id); the files the engine wrote "
+            "for it to read under the context directory, with theirs; whether it went to "
+            "a session the step resumes; and, for a step that resumes one, the whole prompt "
+            "it starts with if the backend refuses the session. The run keeps both texts "
+            "(`runs.prompt_text`, `runs.fallback_text`), each the one its digest is of.",
             Shape(
                 fields={"digest": _TEXT, "size": _INT, "parts": _LIST, "files": _LIST},
                 optional={"resumes_session": _BOOL, "fallback": _OPT_MAP},
             ),
             (ENGINE_RAN,),
             "when the step's prompt is handed to the backend or queued for a worker, before "
-            "the agent starts, so a step that is lost has it too; its subject is the commit "
-            "the step starts from and the prompt's digest",
+            "the agent starts, so a step that is lost has it too (and again on claim if a "
+            "worker's machine notes change what is handed to that worker); its subject is "
+            "the commit the step starts from and the prompt's digest",
         ),
         FactEntry(
             "step.sent",

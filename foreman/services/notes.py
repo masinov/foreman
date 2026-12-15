@@ -151,6 +151,7 @@ def serialize_note(
     note: Note,
     state: str,
     *,
+    given_to: dict[str, Any] | None = None,
     decisions: Sequence[NoteDecision] | None = None,
 ) -> dict[str, Any]:
     """One note as every surface shows it."""
@@ -216,6 +217,7 @@ def serialize_note(
             if note.wrong_at
             else None
         ),
+        "given_to": given_to if given_to is not None else {"count": 0, "last": None},
         "created_at": note.created_at,
         "updated_at": note.updated_at,
     }
@@ -261,19 +263,24 @@ def read_notes(
     ]
     order = {state: index for index, state in enumerate(WAITING_FOR_A_PERSON)}
     picked.sort(key=lambda note: order.get(worked[note.id], len(order)))
+    given = store.note_given_summary([note.id for note in picked])
     return {
         "project_id": project.id,
-        "notes": [serialize_note(store, note, worked[note.id]) for note in picked],
+        "notes": [
+            serialize_note(store, note, worked[note.id], given_to=given.get(note.id))
+            for note in picked
+        ],
         "waiting_for_a_person": sum(1 for note in notes if worked[note.id] in WAITING_FOR_A_PERSON),
     }
 
 
 def read_note(store: ForemanStore, note: Note, *, now: datetime | None = None) -> dict[str, Any]:
-    """One note with its current state and full decision history."""
+    """One note with its current state, delivery summary and full decision history."""
 
     state = _states_now(store, [note], now or datetime.now(timezone.utc))[note.id]
+    given = store.note_given_summary([note.id])
     decisions = store.list_note_decisions(note.id)
-    return serialize_note(store, note, state, decisions=decisions)
+    return serialize_note(store, note, state, given_to=given.get(note.id), decisions=decisions)
 
 
 class NoteService(Service):
