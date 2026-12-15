@@ -2,10 +2,10 @@
 
 ADR-0053 decision 7 defines notes. This topic says how they work today: the
 record, how one is written, a person's decisions on a note (keep, keep for
-other projects or all, turn into a fix, discard), how a note ends, what keeps
-a reported note in its place, and the settings. Delivering notes to the steps
-they concern, and recording which step was given which, come in the next task.
-The survey behind the decision is
+other projects or all, turn into a fix, discard), how a note ends, how notes
+reach the steps they concern (on the server and on a worker), what is
+recorded in `step.given`, what keeps a reported note in its place, and the
+settings. The survey behind the decision is
 `docs/proposals/2026-12-08-memory-between-agents-survey.md`.
 
 ## What a note is, and what is not one
@@ -144,21 +144,58 @@ rules are part of the decision, not options:
 
 The notes it returns are those about the step's project, its backend, the
 worker that runs it and the resources it holds: kept ones first, then the
-newest. A reported note is an agent's advice: it changes no gate's
-requirements, and a role that ends in a decision is shown it only as what
-the working role was told (ADR-0033).
+newest, cut at `max_notes_per_step` (8 by default). A reported note is an
+agent's advice: it changes no gate's requirements (no gate, route or merge
+check reads notes), and a role that ends in a decision is shown it only as
+what the working role was told (ADR-0033).
+
+## How notes reach a step, and the record
+
+- **On the server.** Right before an agent step's prompt is handed over
+  (`foreman/engine/agent_step.py`, through `foreman/engine/step_notes.py`),
+  the engine reads the step's held resources (`task_resource_holds`) and
+  calls `notes_for_step` for the project, the role's backend and those
+  resources. The server itself is not registered as a worker; a step on the
+  server receives notes about its project, backend and held resources
+  (including any held server-placed resource), while a worker enrolled on
+  the server's machine gets its own machine notes when it claims a step.
+- **On a worker.** When a worker claims the step
+  (`POST /api/v1/worker/steps/<id>/acquire`), the server calls
+  `notes_for_step` again with that worker's id so that machine's notes are
+  included (and no other worker's) under the same kept-first ordering and
+  `max_notes_per_step` cap. Server-only handover metadata is stripped before
+  returning the step configuration to the worker.
+- **Prompt formatting.** Each note is shown with its key (`FOR-N3`), what it
+  is about, whether a person kept it or an agent reported it unconfirmed,
+  who wrote it (role and task, or person), when, and its text. A working
+  role receives the named section `notes` (`## Notes for this step`); a
+  deciding role (`extract_decision = true`) receives the named section
+  `notes_told_to_the_working_role` (`## Notes the working role was told`),
+  framed explicitly as what the working role was told and never as guidance
+  for the decision. With `notes` off, or when `notes_for_step` returns none,
+  no section is added and the prompt is unchanged character for character.
+- **On record.** The step's `step.given` fact in the ledger lists the notes
+  part with `records: [{"kind": "note", "id": "<note id>"}, ...]` (and
+  writes an updated `step.given` and updates `runs.prompt_text` when a
+  worker's machine notes change what was handed over). `foreman note show`
+  and `GET /api/v1/projects/<id>/notes/<note>` read the latest `step.given`
+  per run from the ledger and report `given_to` (how many steps received the
+  note and the last step), which survives pruning of runs and events.
 
 ## The settings
 
 - `notes` (`false` by default): off, the signals `note` and `note_wrong`,
   and a finding that carries a note, are refused as a malformed signal is
-  (`signal.invalid`, "notes are off"), nothing is written, and an agent's
-  prompt is what it was, character for character. On, a role that may send
-  `note` (its `[signals] allowed` names it, or it names none: the shipped
-  developer and planner) is told, in its signals, what a note is for and what
-  is not one. Notes are tried on one project first.
+  (`signal.invalid`, "notes are off"), nothing is written, no notes are
+  delivered, and an agent's prompt is what it was, character for character.
+  On, steps receive standing notes and a role that may send `note` (its
+  `[signals] allowed` names it, or it names none: the shipped developer and
+  planner) is told, in its signals, what a note is for and what is not one.
+  Notes are tried on one project first.
 - `note_acceptance` (`reported` by default): `reported` shows an agent's note
   at once; `kept` shows only the notes a person kept.
+- `max_notes_per_step` (`8` by default, 0 to 100): at most how many notes
+  one step is given, kept ones first, then the newest.
 
 ## Commands
 
@@ -173,6 +210,7 @@ the working role was told (ADR-0033).
 `list` and `show` print the same document as `GET
 /api/v1/projects/<id>/notes[/<note>]`: each note's state as it is now
 (`state`), as recorded (`recorded_state`), its reasons, who wrote it,
-`kept_for` / `kept_for_all`, discard and end details, and (on `show`) its
-decision `history`. The dashboard shows no notes yet: the views are drawn
-first (`docs/design/navigation-draft/`).
+`kept_for` / `kept_for_all`, discard and end details, `given_to` (how many
+steps it was given to and the last step), and (on `show`) its decision
+`history`. The dashboard shows no notes yet: the views are drawn first
+(`docs/design/navigation-draft/`).

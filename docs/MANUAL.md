@@ -645,10 +645,39 @@ foreman note fix <note> [--project P] [--severity S1..S4] [--title TITLE] [--jso
   <about>` (with optional `--note-text`, `--until`, `--for`, `--all`) keeps
   the person's answer as a note, written by them and kept from the start, in
   the same command.
+- **Which notes a step sees.** With `notes` on, an agent step is given the
+  standing notes about its project, its backend, the resources it holds and,
+  once a worker claims the step (`POST /api/v1/worker/steps/<id>/acquire`),
+  that worker's machine (added on the server for the claiming worker alone;
+  another worker's notes are never included). A step that runs on the server
+  receives the notes about its project, its backend and the resources it
+  holds (including any server-placed resource it holds; the server itself is
+  not a worker in the registry, whereas a worker enrolled on the server's
+  machine gets its own machine notes when it claims a step). Notes are
+  ordered kept first, then newest, up to `max_notes_per_step` (default 8;
+  §16). Each note is shown with its key, subject, who wrote it (role and
+  task, or person), when, and whether a person kept it or an agent reported
+  it unconfirmed. A role that ends in a decision (`extract_decision = true`,
+  such as a reviewer) sees the notes only under "Notes the working role was
+  told" (`notes_told_to_the_working_role`), never as guidance for its own
+  decision (ADR-0033). No gate, route or merge check reads notes. With
+  `notes` off, or with no matching note to show, the prompt is unchanged
+  character for character.
+- **How to see what a step was given.** Each agent step's `step.given` fact
+  in the ledger (`docs/guide/the-ledger-of-facts.md`) names the notes part
+  (`notes` or `notes_told_to_the_working_role`) and lists every note given
+  to the step by id under `records` (`{"kind": "note", "id": ...}`),
+  updated on claim if a worker's machine notes changed what was handed over.
+  Inspect a task's steps with `foreman task timeline <task> --json`,
+  `foreman task show <task> --json` (each run's `given`), or
+  `GET /api/v1/tasks/<id>/timeline`. Inspect a note's reach with
+  `foreman note show <note>` (and `GET /api/v1/projects/<id>/notes/<note>`),
+  which reports how many steps were given the note and the last step
+  (`given_to`).
 - The API: `GET /api/v1/projects/<id>/notes` (`?to_decide=true`, `?state=`,
   `?about=`), `POST /api/v1/projects/<id>/notes` (`text`, `about`, `until`,
   `kept_for`, `kept_for_all`; the signed-in person writes it),
-  `GET /api/v1/projects/<id>/notes/<note>` (with `history`),
+  `GET /api/v1/projects/<id>/notes/<note>` (with `given_to` and `history`),
   `POST /api/v1/projects/<id>/notes/<note>/keep` (`kept_for`, `kept_for_all`),
   `POST /api/v1/projects/<id>/notes/<note>/discard` (`reason`), and
   `POST /api/v1/projects/<id>/notes/<note>/fix` (`severity`, `title`).
@@ -3532,8 +3561,9 @@ not name, is refused.
 | `max_parallel_tasks` | 3 | the ceiling on `parallel_tasks` on this server: a project's value above it is cut to it. Host-level |
 | `max_step_visits` | 5 | loop-limit per workflow step |
 | `max_filings_per_task` | 10 | the most findings, tasks and notes one task's agents may file by signal, over all its runs (0 to 1000; 0 lets them file none; see "What agents may file") |
-| `notes` | `false` | notes for whoever works next (ADR-0053 decision 7, `docs/guide/notes.md`): on, a role that may send `note` is told what a note is for and may write one, and `note_wrong`; off, those signals (and a finding that carries a note) are refused and the prompt is what it was |
+| `notes` | `false` | notes for whoever works next (ADR-0053 decision 7, `docs/guide/notes.md`): on, steps receive standing notes about their project, backend, held resources and claiming worker (up to `max_notes_per_step`), and a role that may send `note` is told what a note is for and may write one, and `note_wrong`; off, those signals (and a finding that carries a note) are refused and the prompt is unchanged character for character |
 | `note_acceptance` | `reported` | which notes a step may be shown: `reported`, an agent's note at once; `kept`, only those a person kept |
+| `max_notes_per_step` | `8` | the most notes one agent step is given, kept ones first, then newest (0 to 100; 0 gives none) |
 | `test_command` | `""` | command run by `_builtin:run_tests`; while it is empty, the test step blocks the task for a person |
 | `test_timeout_seconds` | 1800 | wall-clock cap for `_builtin:run_tests`; the process group is killed on expiry; 0 disables |
 | `time_limit_per_run_minutes` | 0 (each role's `timeout_minutes`) | an agent step's wall-clock cap, in minutes: above 0, for every step; 0, each role's own; `off`, no limit at all (see "A step that reaches its time limit") |
