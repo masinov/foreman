@@ -383,6 +383,22 @@ REGISTRY: dict[str, FactEntry] = {
             "when a person decides at a gate; its subject is the commit decided on",
         ),
         FactEntry(
+            "merge.guard",
+            "The merge guard's evaluation of the merge step's declared requirements "
+            "against the ledger for the commit to be merged (ADR-0053 decision 3): "
+            "whether the guard allowed the merge (`passed`), each declared requirement "
+            "with its status (`met`, `passed_over`, `unmet`, or `not_applicable`), "
+            "the level required, and the fact or policy that met it, the person who "
+            "passed it over, or why it was unmet; and any other check that refused.",
+            Shape(
+                fields={"passed": _BOOL, "requirements": _LIST},
+                optional={"other_refusals": _LIST},
+            ),
+            (ENGINE_RAN,),
+            "when the merge guard evaluates a commit before merging (whether it allows "
+            "or refuses); its subject is the commit evaluated",
+        ),
+        FactEntry(
             "merge.landed",
             "A merge onto the default branch: its commit, the target, the target's "
             "commit before it, and what it brought (the commits, at most 50, and the "

@@ -113,6 +113,7 @@ def _load_pinned(instance: WorkflowInstance, roles: Mapping[str, RoleDefinition]
         branch_roles=branch_role_ids(roles),
         write_scopes=write_scopes_of(roles),
         ladder_room=ladder_room_of(roles),
+        roles=roles,
     )
     with _LOADED_LOCK:
         if len(_LOADED) >= _LOADED_LIMIT:

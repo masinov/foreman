@@ -133,6 +133,7 @@ role = "code_reviewer"
 [[steps]]
 id = "merge"
 role = "_builtin:merge"
+requires = ["tests_passed", "code_review"]
 
 [[steps]]
 id = "done"
@@ -316,6 +317,7 @@ def _describe_workflow(
                 "max_visits": step.max_visits,
                 "command": step.command,
                 "timeout_seconds": step.timeout_seconds,
+                "requires": [req.as_dict() for req in step.requires] if step.requires is not None else None,
                 "then": then.get(step.id, {}),
                 "routes": routes.get(step.id, []),
             }
@@ -337,7 +339,10 @@ def _describe_blank(definitions: ProjectDefinitions) -> dict[str, Any]:
         "the empty workflow",
         available_role_ids=set(definitions.roles),
         role_outcomes={role_id: r.completion.outcomes for role_id, r in definitions.roles.items()},
-        branch_roles=branch_role_ids(definitions.roles), write_scopes=write_scopes_of(definitions.roles), ladder_room=ladder_room_of(definitions.roles),
+        branch_roles=branch_role_ids(definitions.roles),
+        write_scopes=write_scopes_of(definitions.roles),
+        ladder_room=ladder_room_of(definitions.roles),
+        roles=definitions.roles,
     )
     with_blank = replace(
         definitions,
@@ -716,6 +721,13 @@ def workflow_text_from_fields(base_text: str, workflow_id: str, fields: Mapping[
                     table[name] = step[name]
                 elif name not in step and prior is not None and name in prior:
                     table[name] = prior[name]
+        if step_role == "_builtin:merge":
+            # Declared merge requirements (ADR-0053 decision 3): from the form
+            # when it carries them, else kept as they were (or written out on save).
+            if step.get("requires") is not None:
+                table["requires"] = step["requires"]
+            elif "requires" not in step and prior is not None and "requires" in prior:
+                table["requires"] = prior["requires"]
         step_tables.append(table)
 
         if _use_routes(step):
