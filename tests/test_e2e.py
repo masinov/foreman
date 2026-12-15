@@ -120,7 +120,7 @@ def _free_port() -> int:
 
 
 @pytest.fixture(scope="session")
-def live_dashboard_url(tmp_path_factory):
+def live_dashboard_url(postgres_server):
     """Start a real uvicorn dashboard server with seeded test data."""
     try:
         import uvicorn
@@ -133,7 +133,7 @@ def live_dashboard_url(tmp_path_factory):
             "Built frontend assets not found. Run `npm --prefix frontend run build` first."
         )
 
-    db_path = str(tmp_path_factory.mktemp("e2e_db") / "e2e.db")
+    db_name, db_path = postgres_server.new_database(migrated=True)
     _seed_database(db_path)
 
     port = _free_port()
@@ -160,6 +160,7 @@ def live_dashboard_url(tmp_path_factory):
 
     server.should_exit = True
     thread.join(timeout=5)
+    postgres_server.drop(db_name)
 
 
 # ---------------------------------------------------------------------------

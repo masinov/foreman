@@ -83,7 +83,7 @@ class _QuotaWorkspace(unittest.TestCase):
         (repo / ".gitignore").write_text(".foreman/\n", encoding="utf-8")
         subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
         subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
-        return repo, root / "foreman.db"
+        return repo, self.new_database()
 
     def _seed(self, store: ForemanStore, repo: Path) -> tuple[Project, Task]:
         project = Project(

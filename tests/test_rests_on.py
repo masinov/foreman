@@ -52,7 +52,7 @@ class _Repo(unittest.TestCase):
         (self.repo / ADR).write_text("# ADR-0041\nThe task layer.\n", encoding="utf-8")
         (self.repo / SPEC).write_text("# Spec\n", encoding="utf-8")
         self.first = self.commit("chore: documents")
-        self.db_path = root / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()

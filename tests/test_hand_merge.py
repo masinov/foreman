@@ -59,7 +59,7 @@ class HandMergeCase(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", "the report")
         self.head = git(self.repo, "rev-parse", "HEAD")
         git(self.repo, "checkout", "-q", "main")
-        self.store = ForemanStore(self.tmp / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.store.save_project(

@@ -8,7 +8,6 @@ import io
 import json
 import tempfile
 import unittest
-from pathlib import Path
 
 import httpx
 
@@ -311,7 +310,7 @@ class OutcomeSurfacesTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = str(Path(self._temp.name) / "foreman.db")
+        self.db_path = self.new_database()
         with ForemanStore(self.db_path) as store:
             store.initialize()
             store.save_project(

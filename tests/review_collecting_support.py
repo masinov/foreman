@@ -87,7 +87,7 @@ class StoreCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-        self.db = self.tmp / "f.db"
+        self.db = self.new_database()
         self.store = ForemanStore(self.db)
         self.addCleanup(self.store.close)
         self.store.initialize()

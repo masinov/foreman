@@ -108,18 +108,30 @@ def test_the_configuration_is_never_written_inside_a_repository(tmp_path) -> Non
 # --- which database a command opens ---
 
 
-def test_a_command_opens_the_configured_database_before_a_repositorys_file(own_config, outside) -> None:
+def test_a_command_opens_the_configured_database_and_refuses_paths(own_config, outside) -> None:
+    from foreman.store import NotADatabaseAddressError
+
     (outside / ".git").mkdir()
     (outside / ".foreman.db").write_bytes(b"")
-    assert resolve_db_path(None) == outside / ".foreman.db"
+    with pytest.raises(CliResolutionError, match="foreman db setup"):
+        resolve_db_path(None)
     write_config(DatabaseConfig(kind="existing", address=ADDRESS))
     assert resolve_db_path(None) == ADDRESS
-    assert resolve_db_path(None, repo_path=outside) == ADDRESS
-    # What a command is told still wins: --db, then the variables.
-    assert str(resolve_db_path(str(outside / "other.db"))) == str(outside / "other.db")
+    # What a command is told still wins: --db, then the variables — addresses only.
+    explicit = "postgresql://u:p@localhost:5432/explicit"
+    handed = "postgresql://u:p@localhost:5432/handed"
+    assert resolve_db_path(explicit) == explicit
+    with pytest.raises(NotADatabaseAddressError):
+        resolve_db_path(str(outside / "other.db"))
+    os.environ["FOREMAN_DB"] = handed
+    try:
+        assert resolve_db_path(None) == handed
+    finally:
+        del os.environ["FOREMAN_DB"]
     os.environ["FOREMAN_DB"] = str(outside / "handed.db")
     try:
-        assert str(resolve_db_path(None)) == str(outside / "handed.db")
+        with pytest.raises(NotADatabaseAddressError):
+            resolve_db_path(None)
     finally:
         del os.environ["FOREMAN_DB"]
 

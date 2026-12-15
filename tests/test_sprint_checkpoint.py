@@ -42,7 +42,7 @@ class SprintCheckpointTests(unittest.TestCase):
         (self.repo / ".gitignore").write_text(".foreman/\n", encoding="utf-8")
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-q", "-m", "init")
-        self.store = ForemanStore(root / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.store.initialize()
         self.addCleanup(self.store.close)
 

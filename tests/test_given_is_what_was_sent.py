@@ -423,12 +423,12 @@ class SentAfterTheHandOver(unittest.TestCase):
 
 
 @pytest.mark.parametrize("note", ["postgres_note", "database_note"])
-def test_the_text_a_run_with_a_note_keeps_is_the_one_step_given_is_of(note, tmp_path: Path) -> None:
+def test_the_text_a_run_with_a_note_keeps_is_the_one_step_given_is_of(note, tmp_path: Path, database: str) -> None:
     """The run's text is stored with the record, after the note: the whole digest is of it."""
 
     repo = tmp_path / "repo"
     repo.mkdir()
-    with ForemanStore(tmp_path / "foreman.db") as store:
+    with ForemanStore(database) as store:
         store.initialize()
         project, task = gates_tests.MergeGateFlowTests._seed(None, store, repo)
         run = store.save_run(_running_run(task))

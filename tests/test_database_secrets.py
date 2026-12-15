@@ -411,7 +411,7 @@ def test_which_sessions_lack_a_database():
     assert lacks_session_database(None, None) is False
 
 
-def test_a_manager_session_without_a_login_says_so_and_runs_nothing(monkeypatch, tmp_path):
+def test_a_manager_session_without_a_login_says_so_and_runs_nothing(monkeypatch, tmp_path, database: str):
     ran: list = []
 
     async def fake_run(*args, **kwargs):
@@ -424,8 +424,7 @@ def test_a_manager_session_without_a_login_says_so_and_runs_nothing(monkeypatch,
     # A stale local file that the session's commands would have found.
     (tmp_path / ".foreman.db").write_bytes(b"")
 
-    db_path = tmp_path / "live.db"
-    with ForemanStore(db_path) as real:
+    with ForemanStore(database) as real:
         real.initialize()
         from foreman.domain.models import Project
 

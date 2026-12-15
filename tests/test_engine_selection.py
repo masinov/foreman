@@ -1,7 +1,6 @@
 """Choosing the next task: what was planned, then (when a project allows it) backlog work."""
 
 from __future__ import annotations
-from pathlib import Path
 import tempfile
 import unittest
 from foreman.domain.models import Project, Sprint, Task
@@ -20,7 +19,7 @@ class AutonomousTaskSelectionTests(RepoTestCase):
     def _make_store(self) -> tuple[ForemanStore, str]:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        db_path = str(Path(self._tmp.name) / "foreman.db")
+        db_path = self.new_database()
         store = ForemanStore(db_path)
         store.initialize()
         return store, db_path
@@ -288,7 +287,7 @@ class BacklogIsNeverRunTests(RepoTestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.store = ForemanStore(Path(temp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
 

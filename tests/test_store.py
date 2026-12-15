@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import tempfile
 import time
 import unittest
@@ -16,10 +15,8 @@ from foreman.store import ForemanStore
 class ForemanStoreTests(unittest.TestCase):
     """Verify that the baseline SQLite store matches the core spec entities."""
 
-    def create_db_path(self) -> Path:
-        temp_dir = tempfile.TemporaryDirectory()
-        self.addCleanup(temp_dir.cleanup)
-        return Path(temp_dir.name) / "foreman.db"
+    def create_db_path(self) -> str:
+        return self.new_database()
 
     def test_initialize_is_idempotent_and_round_trips_core_entities(self) -> None:
         db_path = self.create_db_path()
@@ -1051,7 +1048,7 @@ class RunCommitTests(unittest.TestCase):
         from foreman.domain.models import Run
 
         with tempfile.TemporaryDirectory() as tmp:
-            with ForemanStore(Path(tmp) / "foreman.db") as store:
+            with ForemanStore(self.new_database()) as store:
                 store.initialize()
                 store.save_project(Project(id="p", name="P", repo_path=tmp, workflow_id="development"))
                 store.save_sprint(Sprint(id="s", project_id="p", title="S", status="active"))
@@ -1071,7 +1068,7 @@ class TokenUsageTests(unittest.TestCase):
         from foreman.domain.models import Run, TokenUsage
 
         with tempfile.TemporaryDirectory() as tmp:
-            with ForemanStore(Path(tmp) / "foreman.db") as store:
+            with ForemanStore(self.new_database()) as store:
                 store.initialize()
                 store.save_project(Project(id="p", name="P", repo_path=tmp, workflow_id="development"))
                 store.save_sprint(Sprint(id="s", project_id="p", title="S", status="active"))

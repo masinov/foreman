@@ -54,8 +54,8 @@ def a_costly_run(store, task, project) -> None:
 class TestALimitReachedAtAGateStepIsNotAGateDecision:
     """A task paused just before its approval gate, resumed over the cost limit."""
 
-    def test_unblock_carries_on_once_the_limit_is_raised(self, tmp_path: Path) -> None:
-        store, project, sprint, _ = make_store_project(tmp_path, settings={"cost_limit_per_task_usd": 1.0})
+    def test_unblock_carries_on_once_the_limit_is_raised(self, tmp_path: Path, database: str) -> None:
+        store, project, sprint, _ = make_store_project(tmp_path, database, settings={"cost_limit_per_task_usd": 1.0})
         try:
             defs = project_definitions(store, project.id)
             wf = defs.workflows["development"]
@@ -76,8 +76,8 @@ class TestALimitReachedAtAGateStepIsNotAGateDecision:
 
 
 class TestALabelEditedDuringAStepReachesTheRouteAfterIt:
-    def test_a_label_added_while_develop_runs_routes_develops_own_end(self, tmp_path: Path) -> None:
-        store, project, sprint, _ = make_store_project(tmp_path, settings={"labels": {"security": "s"}})
+    def test_a_label_added_while_develop_runs_routes_develops_own_end(self, tmp_path: Path, database: str) -> None:
+        store, project, sprint, _ = make_store_project(tmp_path, database, settings={"labels": {"security": "s"}})
         try:
             defs = project_definitions(store, project.id)
             wf = WorkflowDefinition(
@@ -113,8 +113,8 @@ class TestALabelEditedDuringAStepReachesTheRouteAfterIt:
 
 
 class TestACrashBeforeTheStepIsResumedAtThatStep:
-    def test_guard_the_next_pass_runs_the_step_with_its_text(self, tmp_path: Path) -> None:
-        store, project, sprint, _ = make_store_project(tmp_path)
+    def test_guard_the_next_pass_runs_the_step_with_its_text(self, tmp_path: Path, database: str) -> None:
+        store, project, sprint, _ = make_store_project(tmp_path, database)
         try:
             defs = project_definitions(store, project.id)
             wf = defs.workflows["development"]
@@ -143,10 +143,10 @@ class TestACrashBeforeTheStepIsResumedAtThatStep:
 
 
 class TestARetryAfterAnAnswerFallsBackToTheWholeTask:
-    def test_guard_a_refused_session_on_the_retry_after_an_answer_is_given_the_task(self, tmp_path: Path) -> None:
+    def test_guard_a_refused_session_on_the_retry_after_an_answer_is_given_the_task(self, tmp_path: Path, database: str) -> None:
         from dataclasses import replace
 
-        store, project, sprint, _ = make_store_project(tmp_path)
+        store, project, sprint, _ = make_store_project(tmp_path, database)
         try:
             defs = project_definitions(store, project.id)
             developer = defs.roles["developer"]
@@ -234,9 +234,9 @@ def after_the_gate_decides(store, project, defs, wf, task_id, *, limit_raised) -
 
 class TestEachLimitAtAGateStepIsAnEngineBlock:
     @pytest.mark.parametrize("name", sorted(LIMITS))
-    def test_a_resumed_task_over_the_limit_is_unblocked_and_the_gate_then_decides(self, tmp_path, name) -> None:
+    def test_a_resumed_task_over_the_limit_is_unblocked_and_the_gate_then_decides(self, tmp_path, database: str, name) -> None:
         reached, raised, words = LIMITS[name]
-        store, project, sprint, _ = make_store_project(tmp_path, settings={**reached, **HUMAN})
+        store, project, sprint, _ = make_store_project(tmp_path, database, settings={**reached, **HUMAN})
         try:
             defs = project_definitions(store, project.id)
             wf = defs.workflows["development"]
@@ -253,9 +253,9 @@ class TestEachLimitAtAGateStepIsAnEngineBlock:
             store.close()
 
     @pytest.mark.parametrize("name", ["task cost", "sprint cost", "task time"])
-    def test_a_review_whose_cost_crosses_the_limit_just_before_the_gate(self, tmp_path, name) -> None:
+    def test_a_review_whose_cost_crosses_the_limit_just_before_the_gate(self, tmp_path, database: str, name) -> None:
         reached, raised, words = LIMITS[name]
-        store, project, sprint, _ = make_store_project(tmp_path, settings={**reached, **HUMAN})
+        store, project, sprint, _ = make_store_project(tmp_path, database, settings={**reached, **HUMAN})
         try:
             defs = project_definitions(store, project.id)
             wf = defs.workflows["development"]
@@ -278,8 +278,8 @@ class TestEachLimitAtAGateStepIsAnEngineBlock:
         finally:
             store.close()
 
-    def test_a_visit_limit_reached_by_the_route_into_the_gate_in_one_pass(self, tmp_path) -> None:
-        store, project, sprint, _ = make_store_project(tmp_path, settings={"max_step_visits": 1, **HUMAN})
+    def test_a_visit_limit_reached_by_the_route_into_the_gate_in_one_pass(self, tmp_path, database: str) -> None:
+        store, project, sprint, _ = make_store_project(tmp_path, database, settings={"max_step_visits": 1, **HUMAN})
         try:
             defs = project_definitions(store, project.id)
             wf = defs.workflows["development"]
@@ -293,8 +293,8 @@ class TestEachLimitAtAGateStepIsAnEngineBlock:
         finally:
             store.close()
 
-    def test_models_exhausted_at_a_gate_step_is_an_engine_block_too(self, tmp_path) -> None:
-        store, project, sprint, _ = make_store_project(tmp_path, settings=HUMAN)
+    def test_models_exhausted_at_a_gate_step_is_an_engine_block_too(self, tmp_path, database: str) -> None:
+        store, project, sprint, _ = make_store_project(tmp_path, database, settings=HUMAN)
         try:
             defs = project_definitions(store, project.id)
             wf = defs.workflows["development"]
@@ -309,8 +309,8 @@ class TestEachLimitAtAGateStepIsAnEngineBlock:
         finally:
             store.close()
 
-    def test_a_block_at_a_gate_that_is_no_limit_stays_a_gate(self, tmp_path) -> None:
-        store, project, sprint, _ = make_store_project(tmp_path, settings=HUMAN)
+    def test_a_block_at_a_gate_that_is_no_limit_stays_a_gate(self, tmp_path, database: str) -> None:
+        store, project, sprint, _ = make_store_project(tmp_path, database, settings=HUMAN)
         try:
             defs = project_definitions(store, project.id)
             wf = defs.workflows["development"]

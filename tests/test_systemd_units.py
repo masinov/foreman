@@ -455,13 +455,12 @@ def _project(store: ForemanStore, project_id: str, repo: Path) -> None:
     )
 
 
-def test_install_enables_one_engine_per_named_project(tmp_path, capsys):
-    db = tmp_path / "test.db"
-    with ForemanStore(db) as store:
+def test_install_enables_one_engine_per_named_project(tmp_path, database: str, capsys):
+    with ForemanStore(database) as store:
         store.initialize()
         _project(store, "foreman", tmp_path)
         _project(store, "assay-project", tmp_path)
-    args = _args(tmp_path, "foreman", "assay-project", "--db", str(db))
+    args = _args(tmp_path, "foreman", "assay-project", "--db", database)
     run = _Recorder()
     assert handle_service_install(args, platform="linux", run=run) == 0
     out = capsys.readouterr().out
@@ -473,12 +472,11 @@ def test_install_enables_one_engine_per_named_project(tmp_path, capsys):
     assert sorted(p.name for p in (tmp_path / "units").iterdir()) == [su.DASHBOARD_UNIT, su.ENGINE_TEMPLATE]
 
 
-def test_an_unknown_project_is_refused(tmp_path, capsys):
-    db = tmp_path / "test.db"
-    with ForemanStore(db) as store:
+def test_an_unknown_project_is_refused(tmp_path, database: str, capsys):
+    with ForemanStore(database) as store:
         store.initialize()
         _project(store, "foreman", tmp_path)
-    args = _args(tmp_path, "foreman", "nope", "--db", str(db))
+    args = _args(tmp_path, "foreman", "nope", "--db", database)
     assert handle_service_install(args, platform="linux", run=_Recorder()) == 1
     assert "no such project: nope" in capsys.readouterr().err
     assert not (tmp_path / "units").exists()

@@ -227,7 +227,7 @@ class EngineLockTests(unittest.TestCase):
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
         self.repo_path = self._temp.name
-        self.db_path = Path(self._temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -390,7 +390,7 @@ class ResidentEngineLoopTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = Path(self._temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -685,7 +685,7 @@ class ResidentEngineIsolationTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = Path(self._temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -942,7 +942,7 @@ class ServeProjectTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = Path(self._temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -1086,7 +1086,7 @@ def _git_workspace(test: unittest.TestCase) -> tuple[Path, Path]:
     (repo / ".gitignore").write_text(".foreman/\n", encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "init")
-    return repo, root / "foreman.db"
+    return repo, test.new_database()
 
 
 class ServeShutdownTests(unittest.TestCase):
@@ -1285,7 +1285,7 @@ class JsonLogFormatterTests(unittest.TestCase):
         self.addCleanup(lambda: [logger.removeHandler(h) for h in list(logger.handlers)])
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            with ForemanStore(Path(temp_dir) / "foreman.db") as store:
+            with ForemanStore(self.new_database()) as store:
                 store.initialize()
                 project = _seed_project(store, temp_dir, tasks=1)
                 orchestrator = ForemanOrchestrator(store)
@@ -1389,7 +1389,7 @@ class EventLogLevelTests(unittest.TestCase):
         self.addCleanup(lambda: [logger.removeHandler(h) for h in list(logger.handlers)])
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            with ForemanStore(Path(temp_dir) / "foreman.db") as store:
+            with ForemanStore(self.new_database()) as store:
                 store.initialize()
                 project = _seed_project(store, temp_dir, tasks=1)
                 orchestrator = ForemanOrchestrator(store)
@@ -1434,7 +1434,7 @@ class EventLogLevelTests(unittest.TestCase):
         self.addCleanup(lambda: [logger.removeHandler(h) for h in list(logger.handlers)])
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            with ForemanStore(Path(temp_dir) / "foreman.db") as store:
+            with ForemanStore(self.new_database()) as store:
                 store.initialize()
                 project = _seed_project(store, temp_dir, tasks=1)
                 orchestrator = ForemanOrchestrator(store)
@@ -1486,7 +1486,7 @@ class EngineCommandStartupTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = Path(self._temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -1630,7 +1630,7 @@ class EngineCommandLoopTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = Path(self._temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -2330,7 +2330,7 @@ class EngineRunTaskQueueTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = Path(self._temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -2424,7 +2424,7 @@ class IdleWakeTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = Path(self._temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -2502,7 +2502,7 @@ class EngineCommandsDuringLongWaitsTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = Path(self._temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()

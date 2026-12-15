@@ -84,7 +84,8 @@ class SprintWorkflowTests(unittest.TestCase):
         (self.repo / ".gitignore").write_text(".foreman/\n", encoding="utf-8")
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-q", "-m", "init")
-        self.store = ForemanStore(self.root / "foreman.db")
+        self.db_path = self.new_database()
+        self.store = ForemanStore(self.db_path)
         self.store.initialize()
         self.addCleanup(self.store.close)
 
@@ -397,14 +398,14 @@ class SprintWorkflowTests(unittest.TestCase):
 
         out = io.StringIO()
         with redirect_stdout(out):
-            self.assertEqual(main(["sprint", "list", "p", "--db", str(self.root / "foreman.db")]), 0)
+            self.assertEqual(main(["sprint", "list", "p", "--db", self.db_path]), 0)
         text = out.getvalue()
         self.assertIn("workflow=sprint_default (the project's) | step=tasks", text)
         self.assertIn("workflow=sprint_default (the project's) | step=none: pinned when it is activated", text)
 
         out = io.StringIO()
         with redirect_stdout(out):
-            self.assertEqual(main(["sprint", "list", "p", "--json", "--db", str(self.root / "foreman.db")]), 0)
+            self.assertEqual(main(["sprint", "list", "p", "--json", "--db", self.db_path]), 0)
         listed = {s["id"]: s["workflow"] for s in json.loads(out.getvalue())["sprints"]}
         self.assertEqual((listed["s"]["workflow_id"], listed["s"]["step"], listed["s"]["pinned"]), ("sprint_default", "tasks", True))
 

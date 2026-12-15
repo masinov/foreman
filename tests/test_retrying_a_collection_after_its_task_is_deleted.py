@@ -13,7 +13,6 @@ import io
 import json
 import tempfile
 import unittest
-from pathlib import Path
 
 import httpx
 
@@ -29,7 +28,7 @@ class DeletedTaskCase(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.db_path = str(Path(tmp.name) / "f.db")
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()

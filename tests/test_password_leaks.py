@@ -70,7 +70,10 @@ def test_the_parts_of_an_address_other_than_the_password_stay_readable():
     )
     assert redacted_address("postgresql://db.example/foreman") == "postgresql://db.example/foreman"
     assert redacted_address("postgresql://u@db.example/foreman") == "postgresql://u@db.example/foreman"
-    assert redacted_address("/tmp/some.db") == "/tmp/some.db"
+    from foreman.store import NotADatabaseAddressError
+
+    with pytest.raises(NotADatabaseAddressError):
+        redacted_address("/tmp/some.db")
 
 
 @pytest.mark.parametrize(("address", "password"), ADDRESSES, ids=IDS)
@@ -154,10 +157,14 @@ def test_a_spawned_engine_gets_a_postgres_address_in_its_environment_not_its_arg
     assert seen["env"]["FOREMAN_DATABASE_URL"] == address
 
 
-def test_a_spawned_engine_on_a_file_still_gets_its_path_as_an_argument(tmp_path):
+def test_a_spawned_engine_refuses_a_file_path(tmp_path):
+    from foreman.store import NotADatabaseAddressError
+
     path = str(tmp_path / "foreman.db")
-    assert control.serve_command("proj", path)[-2:] == ("--db", path)
-    assert control.serve_environment(path) is None
+    with pytest.raises(NotADatabaseAddressError):
+        control.serve_command("proj", path)
+    with pytest.raises(NotADatabaseAddressError):
+        control.serve_environment(path)
 
 
 # --- With a server (skipped without one: docs/TESTING.md) ---

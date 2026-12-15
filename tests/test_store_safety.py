@@ -8,10 +8,8 @@ boundary. (Writers that wait for each other: tests/test_writers_take_turns.py.)
 
 from __future__ import annotations
 
-import tempfile
 import threading
 import unittest
-from pathlib import Path
 
 from foreman.services import Services
 from foreman.services.errors import InvalidRequestError
@@ -125,54 +123,53 @@ class TaskKeySequenceTests(unittest.TestCase):
     """Task keys come from a per-project sequence bumped inside the insert."""
 
     def test_concurrent_writers_never_share_a_key(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "keys.db"
-            with ForemanStore(db_path) as seed:
-                seed.upgrade()
-                _seed(seed, task_id="task-seed")
+        db_path = self.new_database()
+        with ForemanStore(db_path) as seed:
+            seed.upgrade()
+            _seed(seed, task_id="task-seed")
 
-            writer_count = 8
-            barrier = threading.Barrier(writer_count)
-            keys: dict[int, str] = {}
-            errors: list[BaseException] = []
+        writer_count = 8
+        barrier = threading.Barrier(writer_count)
+        keys: dict[int, str] = {}
+        errors: list[BaseException] = []
 
-            def write(index: int) -> None:
-                try:
-                    with ForemanStore(db_path) as store:
-                        barrier.wait(timeout=5)
-                        task = Task(
-                            id=f"task-{index}",
-                            sprint_id="sprint-1",
-                            project_id="proj-1",
-                            title=f"Task {index}",
-                            created_at=_OLD,
-                        )
-                        store.save_task(task)
-                        keys[index] = task.task_key
-                except BaseException as exc:  # noqa: BLE001 - surfaced below
-                    errors.append(exc)
+        def write(index: int) -> None:
+            try:
+                with ForemanStore(db_path) as store:
+                    barrier.wait(timeout=5)
+                    task = Task(
+                        id=f"task-{index}",
+                        sprint_id="sprint-1",
+                        project_id="proj-1",
+                        title=f"Task {index}",
+                        created_at=_OLD,
+                    )
+                    store.save_task(task)
+                    keys[index] = task.task_key
+            except BaseException as exc:  # noqa: BLE001 - surfaced below
+                errors.append(exc)
 
-            threads = [threading.Thread(target=write, args=(i,)) for i in range(writer_count)]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join(timeout=30)
+        threads = [threading.Thread(target=write, args=(i,)) for i in range(writer_count)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
 
-            self.assertEqual(errors, [])
-            self.assertEqual(len(keys), writer_count)
-            self.assertEqual(len(set(keys.values())), writer_count)
-            with ForemanStore(db_path) as store:
-                seq = store._connection.execute(
-                    "SELECT task_key_seq FROM projects WHERE id = 'proj-1'"
-                ).fetchone()[0]
-                self.assertEqual(int(seq), writer_count + 1)  # seed task took the first key
-                self.assertEqual(
-                    set(keys.values()),
-                    {f"SP-{n}" for n in range(2, writer_count + 2)},
-                )
+        self.assertEqual(errors, [])
+        self.assertEqual(len(keys), writer_count)
+        self.assertEqual(len(set(keys.values())), writer_count)
+        with ForemanStore(db_path) as store:
+            seq = store._connection.execute(
+                "SELECT task_key_seq FROM projects WHERE id = 'proj-1'"
+            ).fetchone()[0]
+            self.assertEqual(int(seq), writer_count + 1)  # seed task took the first key
+            self.assertEqual(
+                set(keys.values()),
+                {f"SP-{n}" for n in range(2, writer_count + 2)},
+            )
 
     def test_explicit_keys_are_skipped_by_the_sequence(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database()) as store:
             store.upgrade()
             _seed(store, task_id="task-seed")  # SP-1
             explicit = Task(
@@ -195,7 +192,7 @@ class TaskKeySequenceTests(unittest.TestCase):
             self.assertEqual(fresh.task_key, "SP-3")
 
     def test_duplicate_keys_are_rejected_by_the_schema(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database()) as store:
             store.upgrade()
             _seed(store, task_id="task-seed")
             duplicate = Task(
@@ -210,7 +207,7 @@ class TaskKeySequenceTests(unittest.TestCase):
                 store.save_task(duplicate)
 
     def test_updates_never_reassign_keys(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database()) as store:
             store.upgrade()
             _, _, task = _seed(store)
             key = task.task_key
@@ -227,7 +224,7 @@ class DependentDeleteTests(unittest.TestCase):
     """Deletes and pruning must honor every table that references a task or run."""
 
     def test_delete_task_removes_everything_that_references_it(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database()) as store:
             store.upgrade()
             _, _, task = _seed(store)
             run = _old_run(store, task)
@@ -253,7 +250,7 @@ class DependentDeleteTests(unittest.TestCase):
             )
 
     def test_delete_sprint_removes_decision_gates_and_task_dependents(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database()) as store:
             store.upgrade()
             _, sprint, task = _seed(store)
             run = _old_run(store, task)
@@ -274,7 +271,7 @@ class DependentDeleteTests(unittest.TestCase):
                 self.assertEqual(_count(store, table), 0, table)
 
     def test_prune_old_runs_keeps_gate_decisions_and_unlinks_the_run(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database()) as store:
             store.upgrade()
             _, _, task = _seed(store)
             run = _old_run(store, task)
@@ -295,7 +292,7 @@ class MigrationSafetyTests(unittest.TestCase):
     """Migrations apply atomically."""
 
     def test_failed_migration_is_rolled_back_atomically(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database()) as store:
             store.upgrade()
             latest = store.latest_schema_version()
             bad = (
@@ -310,7 +307,7 @@ class MigrationSafetyTests(unittest.TestCase):
             self.assertFalse(store._connection.in_transaction)
 
     def test_migrate_is_a_no_op_when_up_to_date(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database()) as store:
             store.upgrade()
             self.assertEqual(store.migrate(), [])
 
@@ -334,7 +331,7 @@ class SettingsValidationTests(unittest.TestCase):
             ProjectSettings.from_raw({"prompt_retention_days": "soon"})
 
     def test_orchestrator_refuses_to_run_a_misconfigured_project(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database()) as store:
             store.upgrade()
             project, _, _ = _seed(store, settings={"max_step_visits": "many"})
             orchestrator = ForemanOrchestrator(store)
@@ -343,7 +340,7 @@ class SettingsValidationTests(unittest.TestCase):
             self.assertIn("invalid settings", str(raised.exception))
 
     def test_prune_old_history_reads_validated_retention(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database()) as store:
             store.upgrade()
             project, _, task = _seed(store, settings={"run_retention_days": 1})
             _old_run(store, task)
@@ -353,7 +350,7 @@ class SettingsValidationTests(unittest.TestCase):
             self.assertNotIn("events", counts)
 
     def test_dashboard_rejects_invalid_settings_and_keeps_the_old_ones(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database()) as store:
             store.upgrade()
             project, _, _ = _seed(store, settings={"max_step_visits": 4})
             service = Services(store)

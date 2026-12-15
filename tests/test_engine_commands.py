@@ -9,7 +9,6 @@ on a command lives in ``tests/test_serve.py``; how the CLI queues one lives in
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 import tempfile
 import unittest
 
@@ -34,7 +33,7 @@ class EngineCommandSchemaTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.store = ForemanStore(Path(self._temp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.conn = self.store._connection
@@ -133,7 +132,7 @@ class EngineCommandStoreTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.store = ForemanStore(Path(self._temp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.store.save_project(
@@ -302,7 +301,7 @@ class EngineLockViewTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.store = ForemanStore(Path(self._temp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.store.save_project(

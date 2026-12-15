@@ -51,7 +51,7 @@ class SessionAuthTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.db_path = Path(self.temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         _seed(self.db_path, self.temp.name)
 
     def test_api_requires_a_session(self) -> None:
@@ -97,7 +97,7 @@ class CorsTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.db_path = Path(self.temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         _seed(self.db_path, self.temp.name)
 
     def test_no_cross_origin_headers_by_default(self) -> None:
@@ -118,7 +118,7 @@ class ManagerGuardTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.db_path = Path(self.temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         _seed(self.db_path, self.temp.name)
 
     def test_manager_routes_are_forbidden_when_disabled(self) -> None:
@@ -137,7 +137,7 @@ class ManagerGuardTests(unittest.TestCase):
 class EventsLimitTests(unittest.TestCase):
     def test_events_page_size_is_bounded(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "foreman.db"
+            db_path = self.new_database()
             _seed(db_path, tmp)
             app = signed_in_dashboard_app(str(db_path))
             self.assertEqual(_request(app, "GET", "/api/sprints/s1/events?limit=0").status_code, 400)
@@ -213,7 +213,7 @@ class SecurityPolicyTests(unittest.TestCase):
 class RepoPathValidationTests(unittest.TestCase):
     def test_create_project_rejects_missing_or_non_repo_paths(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with ForemanStore(Path(tmp) / "foreman.db") as store:
+            with ForemanStore(self.new_database()) as store:
                 store.initialize()
                 service = Services(store)
                 with self.assertRaises(InvalidRequestError):
@@ -250,7 +250,7 @@ class BrowserOriginDefenceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.db_path = Path(self.temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         _seed(self.db_path, self.temp.name)
         self.app = signed_in_dashboard_app(
             str(self.db_path),
@@ -392,7 +392,7 @@ class HostLevelSettingsTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.db_path = Path(self.temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         _seed(self.db_path, self.temp.name)
         with ForemanStore(self.db_path) as store:
             project = store.get_project("p1")

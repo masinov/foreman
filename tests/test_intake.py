@@ -84,7 +84,7 @@ class ApiTokenStoreTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.db_path = Path(self._tmp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -174,7 +174,7 @@ class IntakeMigrationTests(unittest.TestCase):
     """Migration 17 must reach a database that stopped at version 16."""
 
     def test_two_tokens_can_never_share_a_hash(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database()) as store:
             store.initialize()
             store.save_project(
                 Project(id="p", name="P", repo_path="/tmp", workflow_id="development")
@@ -196,7 +196,7 @@ class IntakeServiceTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.db_path = Path(self._tmp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -453,7 +453,7 @@ class IntakeEndpointTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         repo = Path(self._tmp.name) / "repo"
         (repo / ".git").mkdir(parents=True)
-        self.db_path = Path(self._tmp.name) / "foreman.db"
+        self.db_path = self.new_database()
         store = ForemanStore(self.db_path)
         store.initialize()
         for project_id, name in (("project-1", "Demo"), ("project-2", "Other")):
@@ -609,7 +609,7 @@ class TokenCliTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.db_path = Path(self._tmp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -737,7 +737,7 @@ class IntakeTriagePolicyTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.db_path = Path(self._tmp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -871,7 +871,7 @@ class ProjectPolicyEndpointTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.db_path = Path(self._tmp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -993,7 +993,7 @@ class TriageCliTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.db_path = Path(self._tmp.name) / "foreman.db"
+        self.db_path = self.new_database()
         with ForemanStore(self.db_path) as store:
             store.initialize()
             store.save_project(
@@ -1096,7 +1096,7 @@ class IntakeAttentionNotificationTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.store = ForemanStore(Path(self._tmp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.api = Services(self.store)

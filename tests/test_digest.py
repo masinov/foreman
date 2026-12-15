@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from pathlib import Path
 
 from foreman.manager.digest import build_attention_digest
 from foreman.domain.models import CompletionEvidence, Project, Run, Sprint, Task
@@ -15,7 +14,7 @@ class AttentionDigestTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.store = ForemanStore(Path(self.tmp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.store.initialize()
         self.addCleanup(self.store.close)
 
