@@ -236,7 +236,7 @@ def _command_result(
     if event_type == TEST_RUN_EVENT:
         report = payload.get("report")
         value["counts"] = dict(report) if isinstance(report, Mapping) else None
-    for name in ("on", "worker", "output_digest"):
+    for name in ("on", "worker", "output_digest", "task_base"):
         if payload.get(name):
             value[name] = str(payload[name])
     tail = _bounded_tail(str(payload.get("output_tail") or ""))

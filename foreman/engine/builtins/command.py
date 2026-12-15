@@ -33,6 +33,7 @@ from ..commands import (
     head_of,
     is_the_commit,
     run_to_end,
+    task_base_of,
 )
 from .base import BuiltinEventRecord, BuiltinExecutorBase, BuiltinResult
 from .test_report import read_reports
@@ -254,6 +255,12 @@ class CommandStep(BuiltinExecutorBase):
             emit(kind.output, {"command": command, "stream": output.stream, "text": output.text})
 
         on_a_worker = on_a_worker and store is not None and task is not None
+        # A task's base commit is worked out on the server, where both HEAD
+        # and the project's default branch are known. A sprint's step has no
+        # task and gets no base.
+        task_base = (
+            task_base_of(working_dir, project.default_branch) if task is not None else None
+        )
         # A worker runs in a copy of the commit. On the server the command
         # runs in the task's tree, and a tree with changes that are not
         # committed is not the commit: what runs there is recorded as such,
@@ -276,6 +283,8 @@ class CommandStep(BuiltinExecutorBase):
         }
         if on_a_worker:
             started["on"] = "worker"
+        if task_base is not None:
+            started["task_base"] = task_base
         # A fresh directory outside the working copy, so a report left from
         # an earlier run is never counted and nothing lands in the branch.
         report_dir = (
@@ -286,6 +295,7 @@ class CommandStep(BuiltinExecutorBase):
             working_dir=working_dir,
             timeout_seconds=timeout_seconds,
             report_dir=report_dir,
+            task_base=task_base,
             what=kind.what,
         )
         try:
@@ -354,6 +364,8 @@ class CommandStep(BuiltinExecutorBase):
         output = _combine_output(end.stdout, end.stderr)
         output_tail = _tail_lines(output, OUTPUT_TAIL_LINES)
         payload: dict[str, Any] = {"command": command, "working_dir": str(request.working_dir)}
+        if request.task_base is not None:
+            payload["task_base"] = request.task_base
         if uncommitted:
             payload["uncommitted"] = True
         if end.on:

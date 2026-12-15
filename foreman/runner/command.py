@@ -28,6 +28,9 @@ COMMAND_BACKEND = "command"
 #: The variable that names the directory a test command writes its JUnit
 #: reports to (ADR-0035).
 REPORT_DIR_ENV = "FOREMAN_TEST_REPORT_DIR"
+#: The variable that names the task's base commit (the single merge base of
+#: the task's head and the project's default branch), when one is known.
+TASK_BASE_ENV = "FOREMAN_TASK_BASE"
 
 STARTED = "command.started"
 OUTPUT = "command.output"
@@ -107,6 +110,10 @@ class CommandRunner:
         kwargs = popen_kwargs(
             cwd=config.working_dir, env={**config.env, REPORT_DIR_ENV: str(report_dir)}
         )
+        if TASK_BASE_ENV not in config.env and isinstance(kwargs.get("env"), dict):
+            # Never inherit an ambient value from the host environment when the
+            # server did not name a single base (or ran a sprint step).
+            kwargs["env"].pop(TASK_BASE_ENV, None)
         # One stream, in the order it was written; nothing is typed at it.
         kwargs.update(stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT, **shell)
         try:
