@@ -378,7 +378,7 @@ class TaskLeases:
         previous = self.heartbeats.pop(task.id, None)
         if previous is not None:
             previous.stop()
-        if self.store.db_path == ":memory:" or self.heartbeat_seconds <= 0:
+        if self.heartbeat_seconds <= 0:
             return
         heartbeat = TaskLeaseHeartbeat(
             db_path=self.store.location,
