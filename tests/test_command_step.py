@@ -32,7 +32,7 @@ from foreman.engine import commands
 from foreman.engine.builtins import BuiltinExecutor
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentExecutionResult
-from foreman.repo.git import head_sha, run_git
+from foreman.repo.git import head_sha, merge_bases, run_git
 from foreman.services.definition_forms import workflow_text_from_fields
 
 from resume_support import init_git_repo, make_store_project, now_text
@@ -670,5 +670,164 @@ def test_a_check_that_fails_with_no_route_for_it_leaves_the_task_for_a_person(tm
         assert stopped.blocked_reason == "No transition for 'failure' at 'suite'"
         [fact] = _results(store, task)
         assert (fact.value["exit_code"], fact.value["output_tail"]) == (1, "broken")
+    finally:
+        store.close()
+
+
+# ---- FOREMAN_TASK_BASE on the server
+
+
+def _recorded_builtin(
+    store, project, task, tree: Path, *, role: str, step_id: str, run_id: str, command: str | None = None
+):
+    """Run ``_builtin:command`` or ``_builtin:run_tests`` with events and facts persisted as the engine does."""
+
+    run = Run(
+        id=run_id,
+        task_id=task.id,
+        project_id=project.id,
+        role_id=role,
+        workflow_step=step_id,
+        agent_backend="builtin",
+        status="running",
+        created_at=now_text(),
+    )
+    store.save_run(run)
+    runner = ForemanOrchestrator(store).runner
+    current = store.get_task(task.id)
+    return BuiltinExecutor().execute(
+        role,
+        project=project,
+        task=current,
+        step_id=step_id,
+        carried_output=None,
+        store=store,
+        working_dir=tree,
+        command=command,
+        event_recorder=lambda record: runner.persist_builtin_event(run, record, task=current),
+    )
+
+
+def test_server_test_and_command_steps_receive_task_base_after_default_branch_moves(
+    tmp_path: Path,
+) -> None:
+    probe = 'echo "BASE=${FOREMAN_TASK_BASE:-UNSET}"; git diff --name-only "$FOREMAN_TASK_BASE" HEAD'
+    store, project, sprint, repo = _project(tmp_path, test_command=probe)
+    try:
+        base_sha = head_sha(repo, "refs/heads/main")
+        assert base_sha
+        tree = tmp_path / "task-tree"
+        run_git(repo, "worktree", "add", "-q", "-b", "feat/task-base", str(tree), "main")
+        _commit(tree, "task_work.py", "X = 1\n")
+
+        # Advance the default branch after the task branched off.
+        _commit(repo, "on_main.py", "M = 1\n")
+        assert head_sha(repo, "refs/heads/main") != base_sha
+
+        task = _task(sprint, project, "task-base", branch_name="feat/task-base", worktree_path=str(tree))
+        store.save_task(task)
+
+        test_result = _recorded_builtin(
+            store, project, task, tree, role="_builtin:run_tests", step_id="test", run_id="run-test"
+        )
+        cmd_result = _recorded_builtin(
+            store, project, task, tree, role="_builtin:command", step_id="lint", run_id="run-cmd", command=probe
+        )
+
+        assert test_result.outcome == "success", test_result.detail
+        assert cmd_result.outcome == "success", cmd_result.detail
+
+        [test_fact] = [f for f in store.facts(task.id) if f.name == "tests.result"]
+        [cmd_fact] = [f for f in store.facts(task.id) if f.name == "command.result"]
+        for fact in (test_fact, cmd_fact):
+            assert fact.value["task_base"] == base_sha
+            lines = fact.value["output_tail"].splitlines()
+            assert lines == [f"BASE={base_sha}", "task_work.py"]
+    finally:
+        store.close()
+
+
+def test_no_single_base_leaves_task_base_unset_and_still_runs_the_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Even if an outer process exported FOREMAN_TASK_BASE, it must not leak.
+    monkeypatch.setenv("FOREMAN_TASK_BASE", "stale-outer-base")
+    check_unset = 'if [ -z "${FOREMAN_TASK_BASE+x}" ]; then echo UNSET; else echo "LEAK=$FOREMAN_TASK_BASE"; exit 2; fi'
+
+    # 1. Default branch cannot be read.
+    store, project, sprint, repo = _project(tmp_path / "missing", test_command=check_unset)
+    try:
+        project.default_branch = "no-such-branch"
+        store.save_project(project)
+        task = _task(sprint, project, "task-missing")
+        store.save_task(task)
+
+        for role, step_id, run_id, cmd, fact_name in (
+            ("_builtin:run_tests", "test", "r1", None, "tests.result"),
+            ("_builtin:command", "lint", "r2", check_unset, "command.result"),
+        ):
+            res = _recorded_builtin(store, project, task, repo, role=role, step_id=step_id, run_id=run_id, command=cmd)
+            assert res.outcome == "success", res.detail
+            [fact] = [f for f in store.facts(task.id) if f.name == fact_name]
+            assert fact.value["output_tail"] == "UNSET"
+            assert "task_base" not in fact.value
+    finally:
+        store.close()
+
+    # 2. Unrelated histories (orphan branch shares no ancestor with main).
+    store, project, sprint, repo = _project(tmp_path / "orphan", test_command=check_unset)
+    try:
+        orphan_tree = tmp_path / "orphan-tree"
+        run_git(repo, "worktree", "add", "-q", "--detach", str(orphan_tree), "main")
+        run_git(orphan_tree, "checkout", "--orphan", "feat/orphan")
+        run_git(orphan_tree, "rm", "-rf", "--quiet", ".")
+        _commit(orphan_tree, "alone.txt", "orphan\n")
+        assert merge_bases(orphan_tree, "refs/heads/main", "HEAD") == []
+
+        task = _task(sprint, project, "task-orphan", branch_name="feat/orphan", worktree_path=str(orphan_tree))
+        store.save_task(task)
+
+        for role, step_id, run_id, cmd, fact_name in (
+            ("_builtin:run_tests", "test", "r1", None, "tests.result"),
+            ("_builtin:command", "lint", "r2", check_unset, "command.result"),
+        ):
+            res = _recorded_builtin(
+                store, project, task, orphan_tree, role=role, step_id=step_id, run_id=run_id, command=cmd
+            )
+            assert res.outcome == "success", res.detail
+            [fact] = [f for f in store.facts(task.id) if f.name == fact_name]
+            assert fact.value["output_tail"] == "UNSET"
+            assert "task_base" not in fact.value
+    finally:
+        store.close()
+
+    # 3. Several merge bases (criss-cross merge).
+    store, project, sprint, repo = _project(tmp_path / "crisscross", test_command=check_unset)
+    try:
+        cross_tree = tmp_path / "cross-tree"
+        run_git(repo, "worktree", "add", "-q", "-b", "feat/cross", str(cross_tree), "main")
+        _commit(repo, "a1.txt", "a1\n")
+        a1 = head_sha(repo, "refs/heads/main")
+        _commit(cross_tree, "b1.txt", "b1\n")
+        b1 = head_sha(cross_tree, "HEAD")
+        assert a1 and b1
+        run_git(repo, "merge", "--no-ff", "-m", "merge b1 into main", b1)
+        run_git(cross_tree, "merge", "--no-ff", "-m", "merge a1 into cross", a1)
+        assert len(merge_bases(cross_tree, "refs/heads/main", "HEAD")) == 2
+
+        task = _task(sprint, project, "task-cross", branch_name="feat/cross", worktree_path=str(cross_tree))
+        store.save_task(task)
+
+        for role, step_id, run_id, cmd, fact_name in (
+            ("_builtin:run_tests", "test", "r1", None, "tests.result"),
+            ("_builtin:command", "lint", "r2", check_unset, "command.result"),
+        ):
+            res = _recorded_builtin(
+                store, project, task, cross_tree, role=role, step_id=step_id, run_id=run_id, command=cmd
+            )
+            assert res.outcome == "success", res.detail
+            [fact] = [f for f in store.facts(task.id) if f.name == fact_name]
+            assert fact.value["output_tail"] == "UNSET"
+            assert "task_base" not in fact.value
     finally:
         store.close()

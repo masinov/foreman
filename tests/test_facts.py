@@ -113,8 +113,19 @@ def test_a_name_not_in_the_registry_a_wrong_shape_or_no_actor_is_refused(store: 
         record_fact(task, "tests.result", {**TESTS_RESULT, "exit_code": True}, level=ENGINE_RAN, actor="x")
     with pytest.raises(FactError, match="not a field"):
         record_fact(task, "tests.result", {**TESTS_RESULT, "passed": True}, level=ENGINE_RAN, actor="x")
+    with pytest.raises(FactError, match="'task_base' is int"):
+        record_fact(task, "tests.result", {**TESTS_RESULT, "task_base": 123}, level=ENGINE_RAN, actor="x")
+    with pytest.raises(FactError, match="'task_base' is int"):
+        record_fact(task, "command.result", {**TESTS_RESULT, "task_base": 123}, level=ENGINE_RAN, actor="x")
     with pytest.raises(FactError, match="names who established it"):
         record_fact(task, "tests.result", TESTS_RESULT, level=ENGINE_RAN, actor=" ")
+    for name in ("tests.result", "command.result"):
+        assert "task_base" in REGISTRY[name].shape.optional
+        fact = make_fact(
+            project_id="p", owner_id="t", name=name, value={**TESTS_RESULT, "task_base": "abc123"},
+            level=ENGINE_RAN, actor="_builtin:command",
+        )
+        assert fact.value["task_base"] == "abc123"
 
 
 def test_a_queued_fact_is_written_with_the_task_and_holds_its_subject(store: ForemanStore) -> None:
