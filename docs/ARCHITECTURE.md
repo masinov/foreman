@@ -544,13 +544,21 @@ Foreman now has:
   acquire answer `task_id` null and its `instance_id`, its events and its
   end are taken as a task's, the worker keeps its checkout under the
   instance, the gateway counts it by its sprint (`foreman gateway usage`),
-  and a command's resource hold is refused (holds are a task's). The
+  and the gateway counts it by its sprint (`foreman gateway usage`). The
   transitions and facts ledgers already took `owner_kind` `sprint`. Readers
   of one task's runs (its timeline, history, sessions, outcome numbers, the
   sprint's activity list, the wait list) stay the tasks'. A sprint's
   workflow (FOR-279) writes its moves and facts; no step of it runs an
-  agent yet. A sprint's check (FOR-280) is the first sprint's run written:
-  a built-in run with no task, on the server.
+  agent yet. A sprint's check (FOR-280, FOR-309) runs on the server or on a
+  worker according to `tests_run_on` (`_builtin:run_tests`) and `steps_run_on`
+  (`_builtin:command`), under the project's `worker_labels`, with
+  `task_id` null and `instance_id` set on its run, events, worker step, and
+  resource holds/waits (migration 77 adds `instance_id` to `leases` and
+  `resource_waits`, allowing `resource_waits.task_id` to be null and sharing
+  `rows_belong_to_their_instance`; `docs/adr/new-sprint-step-on-a-worker.md`).
+  `SprintCheckRunner` holds declared `needs` resources via `StepResources.take_for_sprint`
+  and `ResourceLeaseHeartbeat`, and `/worker/steps/{id}/holds/{action}` accepts
+  command holds for sprint steps as well as tasks.
 - a workflow without a merge step (ADR-0053 decision 4, FOR-271):
   `WorkflowDefinition.has_merge_step` (a `_builtin:merge` step, told by its
   role) decides whether `_soundness_errors` applies ADR-0027's rules 4 and 5;

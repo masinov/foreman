@@ -42,16 +42,25 @@ the fix. It is not the default: a project chooses it with
 | `stuck` | `_builtin:human_gate` | A person: `foreman sprint send-back` (`deny` → `tasks`) or `foreman sprint complete --pass-over check` (`approve` → `close`). |
 | `close` | `_builtin:close_sprint` | As above. |
 
-**The check's tree.** A command or test step of a sprint's workflow runs in
-a clone of the repository at the default branch's head
-(`WorktreeManager.check_tree`, `_sandbox-sprint-<sprint>` under the
-worktree root), linked and set up as a review's sandbox is, removed when it
-ends; never the integration tree the engine merges in. It runs on the
-server. Its run has no task and belongs to the sprint's instance; its
-`engine.test_run` (or `engine.command_run`) event is written with its
-`tests.result` (or `command.result`) fact, a fact of the sprint. A check
-that cannot run blocks the sprint (a sprint block, set by `foreman`, with
-the reason); unblocking it runs the check again.
+**The check's tree and where it runs.** A command or test step of a sprint's
+workflow runs on the default branch's head wherever the project says its tests
+(`tests_run_on`, for `_builtin:run_tests`) or steps (`steps_run_on`, for
+`_builtin:command`) run (FOR-309, `docs/adr/new-sprint-step-on-a-worker.md`).
+On the server it runs in a clone of the repository at the default branch's head
+(`WorktreeManager.check_tree`, `_sandbox-sprint-<sprint>` under the worktree
+root), linked and set up as a review's sandbox is, removed when it ends; never
+the integration tree the engine merges in. On a worker the server serves that
+commit as a bundle and the worker runs it in a throwaway copy under the
+project's `worker_labels` (with no `FOREMAN_TASK_BASE`). Its run has no task
+and belongs to the sprint's instance; its `engine.test_run` (or
+`engine.command_run`) event is written with its `tests.result` (or
+`command.result`) fact, a fact of the sprint. A check step may declare `needs`
+resources, holding and renewing them under the sprint's instance (and waiting
+in turn when another task or sprint holds them). With no matching worker, the
+sprint waits and says what it waits for; a worker lost mid-check retries while
+leaving the sprint at its step. A check that cannot run blocks the sprint (a
+sprint block, set by `foreman`, with the reason); unblocking it runs the check
+again.
 
 **The fix task.** Made from the check's last result: the command, its exit
 code, the end of its output, the commit; and the merges onto the default
@@ -144,7 +153,7 @@ A workflow with a tasks step or a close is a sprint's. It needs no merge
 step; it must have a close, and every step must be reached and able to
 reach it. Its gates take `sprint_completion` or no policy. It may run a
 check (`_builtin:command`, `_builtin:run_tests`) and create tasks
-(`_builtin:create_tasks`); its steps need no resources. An agent's step
+(`_builtin:create_tasks`); only its check steps may declare `needs` resources. An agent's step
 is refused in it for now (ADR-0053: not built), as is a task's own step (a
 merge, a route, marking a task done). A task's workflow may contain none of
 a tasks step, a close or a creating step, and a task, a workflow rule or the
@@ -168,6 +177,7 @@ a sprint cannot name a task's.
 - `foreman/engine/sprint_checks.py` (`SprintCheckRunner`): a sprint's check,
   handed to `SprintSteps` as `checks` by the engine.
 - Migration 76: `task_origins`.
-- Tests: `tests/test_sprint_workflow.py`, `tests/test_sprint_checked.py`, and the sprint's life as before in
+- Migration 77: `leases.instance_id` and `resource_waits.instance_id` (with `resource_waits.task_id` nullable), letting sprint check steps hold and wait for resources (`docs/adr/new-sprint-step-on-a-worker.md`).
+- Tests: `tests/test_sprint_workflow.py`, `tests/test_sprint_checked.py`, `tests/test_sprint_checks_on_worker.py`, and the sprint's life as before in
   `tests/test_engine_sprints.py`, `tests/test_sprint_checkpoint.py`,
   `tests/test_changelog.py`, `tests/test_copies.py`.

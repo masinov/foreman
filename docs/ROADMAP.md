@@ -149,9 +149,12 @@ replaced. Landed (FOR-280): a step that creates tasks under a cap
 (`_builtin:create_tasks`, from templates or a check's failure), a command or
 test step of a sprint run on the default branch's head in a tree of its own,
 and the shipped `sprint_checked` (the tests after the tasks, a fix and back
-to the tasks when they fail, a person at the caps). Still to come: an
-agent's step at the sprint's level (refused in a sprint's workflow until it
-is built), and a sprint's check on a worker (it runs on the server for now).
+to the tasks when they fail, a person at the caps). Landed (FOR-309): a sprint's check (`_builtin:run_tests` or `_builtin:command`)
+runs on a worker when `tests_run_on` or `steps_run_on` says so, in a copy of
+the default branch's head, holding its labels and declared resources under the
+sprint's workflow instance (`docs/adr/new-sprint-step-on-a-worker.md`). Still
+to come: an agent's step at the sprint's level (refused in a sprint's workflow
+until it is built).
 
 ### Stage 9 — memory
 
