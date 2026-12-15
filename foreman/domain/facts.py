@@ -205,15 +205,18 @@ class FactEntry:
 
 #: What a command's result may also say, on the test step's fact and a
 #: command step's alike: where it ran, the digest of its whole output
-#: (sha256), the output's last lines, and ``uncommitted`` when the tree it
-#: ran in had changes that were not committed, or the command itself changed
-#: the files git tracks: a result of that tree, not of the commit named.
+#: (sha256), the output's last lines, ``task_base`` (the task's merge base
+#: given to the command as ``FOREMAN_TASK_BASE``, absent when none was given),
+#: and ``uncommitted`` when the tree it ran in had changes that were not
+#: committed, or the command itself changed the files git tracks: a result of
+#: that tree, not of the commit named.
 _COMMAND_OPTIONAL = {
     "duration_seconds": _NUMBER,
     "on": _OPT_TEXT,
     "worker": _OPT_TEXT,
     "output_digest": _OPT_TEXT,
     "output_tail": _OPT_TEXT,
+    "task_base": _OPT_TEXT,
     "uncommitted": _BOOL,
 }
 
@@ -235,8 +238,9 @@ REGISTRY: dict[str, FactEntry] = {
             "(null when it timed out or could not be run), whether it timed out, how "
             "long it took, where it ran and the counts read from its JUnit reports "
             "(ADR-0035; null when it wrote none Foreman could read); with the digest "
-            "and last lines of its output, and whether the tree it ran in was not "
-            "the commit alone (`uncommitted`).",
+            "and last lines of its output, the task's base commit given as "
+            "`FOREMAN_TASK_BASE` (`task_base`, absent when none was given), and "
+            "whether the tree it ran in was not the commit alone (`uncommitted`).",
             Shape(
                 fields={"command": _TEXT, "exit_code": _OPT_INT, "timed_out": _BOOL},
                 optional={**_COMMAND_OPTIONAL, "counts": _OPT_MAP},
@@ -249,8 +253,9 @@ REGISTRY: dict[str, FactEntry] = {
             "What a command step ran and what came of it (ADR-0053 decision 4): the "
             "command, its exit code (null when it timed out or could not be run), "
             "whether it timed out, how long it took, where it ran, the digest of its "
-            "whole output (sha256) and the output's last lines; and whether the tree "
-            "it ran in was not the commit alone (`uncommitted`).",
+            "whole output (sha256) and the output's last lines, the task's base commit "
+            "given as `FOREMAN_TASK_BASE` (`task_base`, absent when none was given); "
+            "and whether the tree it ran in was not the commit alone (`uncommitted`).",
             Shape(
                 fields={"command": _TEXT, "exit_code": _OPT_INT, "timed_out": _BOOL},
                 optional=dict(_COMMAND_OPTIONAL),

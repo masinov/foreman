@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from foreman.definitions.layers import save_workflow
 from foreman.definitions.roles import default_roles_dir, load_roles
@@ -576,6 +578,70 @@ class SprintCheckedTests(unittest.TestCase):
         sprint = self.sprint()
         with self.assertRaisesRegex(MutationError, "label 'docs'"):
             self.mutations().edit_sprint(sprint, {"workflow": "sprint_templated"})
+
+    def test_a_sprint_workflows_test_and_command_steps_receive_no_task_base(self) -> None:
+        probe = 'if [ -z "${FOREMAN_TASK_BASE+x}" ]; then echo UNSET; else echo "LEAK=$FOREMAN_TASK_BASE"; exit 2; fi'
+        workflow_toml = sprint_text(
+            f"""
+            [[steps]]
+            id = "tasks"
+            role = "_builtin:run_tasks"
+
+            [[steps]]
+            id = "check_tests"
+            role = "_builtin:run_tests"
+
+            [[steps]]
+            id = "check_cmd"
+            role = "_builtin:command"
+            command = "{probe.replace('"', '\\"')}"
+
+            [[steps]]
+            id = "finish"
+            role = "_builtin:human_gate"
+
+            [[steps]]
+            id = "close"
+            role = "_builtin:close_sprint"
+
+            [[transitions]]
+            from = "tasks"
+            trigger = "completion:done"
+            to = "check_tests"
+
+            [[transitions]]
+            from = "check_tests"
+            trigger = "completion:success"
+            to = "check_cmd"
+
+            [[transitions]]
+            from = "check_cmd"
+            trigger = "completion:success"
+            to = "finish"
+
+            [[transitions]]
+            from = "finish"
+            trigger = "completion:approve"
+            to = "close"
+            """
+        ).replace("{id}", "sprint_both_checks")
+        self.project(sprint_workflow="sprint_both_checks", test_command=probe)
+        save_workflow(self.store, "p", workflow_toml, changed_by="olga")
+        self.sprint()
+        self.task("t1")
+        self.activate()
+
+        with mock.patch.dict(os.environ, {"FOREMAN_TASK_BASE": "stale-outer-base"}):
+            result = self.orchestrator(fixes=False).run_project("p")
+
+        self.assertEqual(result.stop_reason, "sprint_resolved")
+        self.assertEqual(self.step(), "finish")
+        [test_fact] = self.sprint_facts("tests.result")
+        [cmd_fact] = self.sprint_facts("command.result")
+        for fact in (test_fact, cmd_fact):
+            self.assertEqual(fact.value["exit_code"], 0)
+            self.assertEqual(fact.value["output_tail"], "UNSET")
+            self.assertNotIn("task_base", fact.value)
 
 
 if __name__ == "__main__":
