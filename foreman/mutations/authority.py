@@ -122,10 +122,15 @@ REQUIRED: dict[str, str] = {
     "record_check_added": MEMBER,
     "clear_check_added": MEMBER,
     # Notes (ADR-0053 decision 7). A person who keeps a note for other
-    # projects must be of each too, asked for inside ``add_note``.
+    # projects must be of each too (or an administrator for all), asked for
+    # inside ``add_note`` and ``keep_note``.
     "add_note": MEMBER,
     "write_note_by_signal": MEMBER,
     "report_note_wrong": MEMBER,
+    "keep_note": MEMBER,
+    "discard_note": MEMBER,
+    "fix_note": MEMBER,
+    "end_notes_for_closed_task": MEMBER,
 }
 
 _WHO = {

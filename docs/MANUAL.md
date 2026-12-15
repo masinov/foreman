@@ -596,31 +596,65 @@ in [docs/guide/notes.md](guide/notes.md).
 ```bash
 foreman note add <project-id> --text "When ..., do ..." \
     [--about project|worker:<name>|resource:<name>|backend:<name>] \
-    [--until 2026-12-31] [--for <project> ...] [--json]
-foreman note list <project-id> [--state STATE ...] [--about KIND ...] [--json]
+    [--until 2026-12-31] [--for <project>|all ...] [--all] [--json]
+foreman note list <project-id> [--to-decide] [--state STATE ...] [--about KIND ...] [--json]
 foreman note show <note> [--project P] [--json]
+foreman note keep <note> [--project P] [--for <project>|all ...] [--all] [--json]
+foreman note discard <note> --reason TEXT [--project P] [--json]
+foreman note fix <note> [--project P] [--severity S1..S4] [--title TITLE] [--json]
 ```
 
 - **The record.** The text (500 characters at most), what it is about, who
   wrote it (the run and its role, of which task, or a person), its state
   (`reported` by an agent, `kept` by a person, `discarded`, `reported_wrong`,
   `ended`), its reasons (an open finding it is tied to, a date it ends, a
-  person keeping it), its project, and the other projects a person kept a
-  note about a worker, a resource or a backend for.
+  person keeping it), its project, the other projects (or all projects) a
+  person kept a shared note for, and the history of decisions on it.
 - **A person's note is kept from the start**, by them. `--for` keeps a note
-  about a worker, a resource or a backend for other projects too; the person
-  must be of each. A note about the project stays in it.
-- **An agent's note is `reported`** until a person decides it (keeping,
-  turning it into a fix or discarding it come in a later task).
-- **Ending.** A note with a date ends after it (a date alone is the end of
-  that day, UTC); a note tied to a finding ends once the finding is fixed,
-  closed by hand or declined. This is worked out when the note is read.
+  about a worker, a resource or a backend for other projects too (the person
+  must be of each); `--for all` or `--all` keeps it for every project
+  (requires an administrator). A note about the project stays in it.
+- **A person's decisions.** Only a person makes a note stand (ADR-0053
+  decision 7); the authority is the same as a finding's decision (a member,
+  owner or administrator of the project, acting as a person — never an agent,
+  the engine, a policy or the manager).
+  - `foreman note keep <note>` keeps a `reported`, `reported_wrong` or
+    already `kept` note. For a note about a worker, a resource or a backend,
+    `--for <project>` keeps it for named other projects (membership required
+    in each) and `--for all` / `--all` keeps it for every project
+    (administrator). A shared note reaches another project only after it is
+    kept for that project or for all.
+  - `foreman note discard <note> --reason TEXT` discards a standing or
+    `reported_wrong` note, recording the reason, who discarded it and when.
+  - `foreman note fix <note>` files a finding from the note (ADR-0045;
+    `--severity` defaults to `S3`, `--title` defaults to the note's text),
+    ties the note to that finding, and keeps the note until the finding is
+    closed.
+  - A note reported wrong (`reported_wrong`) is kept again with `keep` or
+    discarded with `discard`.
+  - Every decision records who made it and when; `foreman note show` prints
+    who wrote the note and its decision history in order.
+- **Ending.** A note tied to a finding ends when the finding is closed
+  (declined, marked duplicate of a closed finding, or its fix task merged or
+  closed by hand), written as `ended` by the code that closes findings. A
+  note with a date ends after it (a date alone is the end of that day, UTC).
 - **The list** shows the notes waiting for a person first: reported wrong,
-  then reported, then the rest, newest first.
-- The API: `GET /api/v1/projects/<id>/notes` (`?state=`, `?about=`),
-  `POST /api/v1/projects/<id>/notes` (`text`, `about`, `until`, `kept_for`;
-  the signed-in person writes it) and `GET /api/v1/projects/<id>/notes/<note>`.
-  The dashboard does not show notes yet: its views are drawn first
+  then reported, then the rest, newest first. `--to-decide` lists only what
+  waits for a person (`reported_wrong` and `reported`).
+- **Keeping an answer as a note.** `foreman task answer <task> ... --keep-note
+  <about>` (with optional `--note-text`, `--until`, `--for`, `--all`) keeps
+  the person's answer as a note, written by them and kept from the start, in
+  the same command.
+- The API: `GET /api/v1/projects/<id>/notes` (`?to_decide=true`, `?state=`,
+  `?about=`), `POST /api/v1/projects/<id>/notes` (`text`, `about`, `until`,
+  `kept_for`, `kept_for_all`; the signed-in person writes it),
+  `GET /api/v1/projects/<id>/notes/<note>` (with `history`),
+  `POST /api/v1/projects/<id>/notes/<note>/keep` (`kept_for`, `kept_for_all`),
+  `POST /api/v1/projects/<id>/notes/<note>/discard` (`reason`), and
+  `POST /api/v1/projects/<id>/notes/<note>/fix` (`severity`, `title`).
+  `POST /api/v1/tasks/<id>/answer` accepts `keep_note` (with optional
+  `note_text`, `note_until`, `note_for`, `note_for_all`). The dashboard does
+  not show notes yet: its views are drawn first
   (`docs/design/navigation-draft/`).
 
 ### Findings
@@ -2478,11 +2512,14 @@ out as for a gate.
 ```bash
 foreman task answer FOR-110 --option 2
 foreman task answer FOR-110 --text "Use a file, under /var/lib/foreman."
+foreman task answer FOR-110 --text "When running on lab-1, use Postgres 16." --keep-note worker:lab-1 [--for p2]
 ```
 
 on the task page, or `POST /api/tasks/{id}/answer` with `{"option": 2,
 "text": "...", "requested_by": "ada"}` (`option` and `text` each optional, one
-required). The answer is recorded as a run of its own (outcome `answered`,
+required; optional `keep_note`, `note_text`, `note_until`, `note_for`,
+`note_for_all` keep the answer as a note written by the person and kept from
+the start). The answer is recorded as a run of its own (outcome `answered`,
 backend `human`), whose record says who answered (the user, else the channel)
 and when, with a `human.question_answered` event; the Activity shows the
 question and the answer. Foreman records it and leaves the task at the step that

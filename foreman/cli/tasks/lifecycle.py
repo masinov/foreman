@@ -9,6 +9,9 @@ import sys
 from ...definitions.question import answer_words
 from ...domain.models import Task
 from ...mutations import MutationError
+from ...mutations.authority import NotAllowed
+from ...services.errors import InvalidRequestError, NotFoundError
+from ...services.notes import resolve_about
 from ...repo.frozen import branch_head, judge_touched
 from ...repo.git import GitError
 from ...store import ForemanStore, redacted_address
@@ -18,6 +21,7 @@ from ..common import (
     person_named,
     print_lines,
     resolve_db_path_or_print,
+    resolve_project_or_print,
     resolve_task_or_print,
 )
 
@@ -198,27 +202,61 @@ def handle_task_answer(args: argparse.Namespace) -> int:
     if db_path is None:
         return 1
 
+    note_for = [
+        piece
+        for value in (getattr(args, "note_for", None) or [])
+        for piece in (p.strip() for p in value.split(","))
+        if piece
+    ]
+    keep_note = getattr(args, "keep_note", None)
+    note_text = getattr(args, "note_text", None)
+    note_until = getattr(args, "until", None)
+    note_for_all = bool(getattr(args, "note_for_all", False))
+    if keep_note is None and (note_text is not None or note_until is not None or note_for or note_for_all):
+        print(
+            "Options --note-text, --until, --for and --all require --keep-note <about>.",
+            file=sys.stderr,
+        )
+        return 1
+
     with ForemanStore(db_path) as store:
         store.initialize()
         task = resolve_task_or_print(store, args.task_id)
         if task is None:
             return 1
         try:
+            keep_note_about: tuple[str, str | None] | None = None
+            if keep_note is not None:
+                project = resolve_project_or_print(store, task.project_id)
+                if project is None:
+                    return 1
+                keep_note_about = resolve_about(store, project, keep_note)
             result = cli_mutations(store).answer_question(
-                task, option=args.option, text=args.text
+                task,
+                option=args.option,
+                text=args.text,
+                keep_note_about=keep_note_about,
+                note_text=note_text,
+                note_until=note_until,
+                note_for=note_for,
+                note_for_all=note_for_all,
             )
-        except MutationError as exc:
+        except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
             print(str(exc), file=sys.stderr)
             return 1
         engine_resident = store.get_engine_lock(result.task.project_id) is not None
         db_path = store.db_path
 
+    extra = []
+    if result.note is not None:
+        extra.append(f"Kept as note: {result.note.note_key} | {result.note.text}")
     print_lines(
         "Answered task",
         f"Database: {redacted_address(str(db_path))}",
         f"Task: {task.id} | {task.title}",
         f"Answer: {answer_words(result.answer)}",
         f"Answered by: {result.answer['answered_by']} at {result.answer['answered_at']}",
+        *extra,
         f"Step: {result.step} runs again with the answer"
         + ("" if engine_resident else " when a worker runs (`foreman serve`)"),
     )
