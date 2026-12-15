@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Callable
 
 from ...domain.blocks import Block
 from ...domain.hand_merge import ENDED_WITHOUT_MERGE_EVENT
 from ...domain.merge_checks import PassOver, merge_passed_over
+from ...domain.merge_requirements import MergeRequirement
 from ...domain.models import CompletionEvidence, Project, Task, utc_now_text
 from ...domain.settings import settings_of
 from ...notifications.policy import resolve_notification_policy
@@ -34,7 +36,7 @@ class MarkDoneStep(BuiltinExecutorBase):
         store: ForemanStore,
         evidence_builder: Callable[[Task, Project], CompletionEvidence | None] | None = None,
         working_dir: Path | None = None,
-        review_kinds: frozenset[str] | None = None,
+        requires: Sequence[MergeRequirement] | None = None,
         merges: bool | None = None,
     ) -> BuiltinResult:
         """Mark the task done, once its work is committed and, where its workflow merges, merged.
@@ -116,9 +118,10 @@ class MarkDoneStep(BuiltinExecutorBase):
                     )
                     task.completion_evidence = evidence
                     if evidence is not None:
-                        block_reason = self._completion_guard_block_reason(
-                            task, evidence, project, store, review_kinds=review_kinds
+                        evaluation = self.evaluate_guard(
+                            task, evidence, project, store, requires=requires
                         )
+                        block_reason = self._block_reason_for(evaluation, evidence)
                         if block_reason is not None:
                             task.status = "blocked"
                             task.blocked_reason = block_reason
@@ -134,6 +137,7 @@ class MarkDoneStep(BuiltinExecutorBase):
                                         payload=_completion_guard_payload(evidence),
                                     ),
                                 ),
+                                guard_result=evaluation,
                             )
         return self._done(project, task)
 

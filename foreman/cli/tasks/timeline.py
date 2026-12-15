@@ -108,6 +108,8 @@ def _visit_lines(visit: Mapping[str, Any]) -> list[str]:
     lines.append("  Engine established:" + ("" if visit["engine"] else " nothing"))
     for fact in visit["engine"]:
         lines.append("    " + _fact_line(fact))
+        if fact.get("name") == "merge.guard":
+            lines.extend(_merge_guard_lines(fact))
     lines.append("  Said:" + ("" if visit["said"] else " nothing"))
     for fact in visit["said"]:
         lines.append("    " + _fact_line(fact))
@@ -128,6 +130,50 @@ def _visit_lines(visit: Mapping[str, Any]) -> list[str]:
     if move is not None:
         lines.append("  Move out: " + _move_line(move))
         lines.extend(_move_detail(move, indent="    "))
+    return lines
+
+
+def _merge_guard_lines(fact: Mapping[str, Any]) -> list[str]:
+    """Show each requirement of a ``merge.guard`` fact with how and at what level it was met."""
+
+    guard = fact.get("guard")
+    if not isinstance(guard, Mapping):
+        return []
+    lines: list[str] = []
+    for label, key in (("Met by engine", "met_by_engine"), ("Met by said", "met_by_said")):
+        for item in guard.get(key) or []:
+            if not isinstance(item, Mapping):
+                continue
+            level = item.get("level") or "-"
+            actor = f" by {item['actor']}" if item.get("actor") else ""
+            ref = (
+                f", fact {item['fact_id']}"
+                if item.get("fact_id")
+                else f", move {item['transition_id']}"
+                if item.get("transition_id")
+                else f", {item['source']}"
+                if item.get("source")
+                else ""
+            )
+            lines.append(f"      {label}: {item.get('name')} [{level}{actor}{ref}]")
+    for item in guard.get("passed_over") or []:
+        if not isinstance(item, Mapping):
+            continue
+        who = item.get("passed_over_by") or "override"
+        check = f", check {item['check']}" if item.get("check") else ""
+        move = f", move {item['transition_id']}" if item.get("transition_id") else ""
+        lines.append(f"      Passed over: {item.get('name')} (by {who}{check}{move})")
+    for item in guard.get("unmet") or []:
+        if not isinstance(item, Mapping):
+            continue
+        req_lvl = item.get("required_level") or "-"
+        why = f": {item['reason']}" if item.get("reason") else ""
+        lines.append(f"      Unmet: {item.get('name')} [requires {req_lvl}]{why}")
+    for item in guard.get("not_applicable") or []:
+        if not isinstance(item, Mapping):
+            continue
+        why = f" ({item['reason']})" if item.get("reason") else ""
+        lines.append(f"      Not applicable: {item.get('name')}{why}")
     return lines
 
 

@@ -8,7 +8,7 @@ from typing import Callable
 
 from ..review_findings import ReviewFindings
 from ...definitions.gate_steps import HUMAN_GATE_ROLE, steps_into
-from ...definitions.workflows import WorkflowDefinition, WorkflowStep, review_kinds
+from ...definitions.workflows import WorkflowDefinition, WorkflowStep
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.models import HumanGateDecision, Project, Run, Task, utc_now_text
 from ...domain.transitions import commit_of
@@ -25,7 +25,7 @@ from ...mutations.gates import current_gate_version
 from ..branch_sync import task_working_dir
 from ..builtins.base import BuiltinEventRecord, BuiltinResult
 from ...domain.hand_merge import MERGE_EVENT
-from ..step_facts import COMMAND_RESULT_FACTS, facts_of_engine_event
+from ..step_facts import COMMAND_RESULT_FACTS, facts_of_engine_event, facts_of_guard
 from ..document_changes import note_document_changes
 from ..gates import gate_policy_decision
 from ...history.logs import get_logger
@@ -169,9 +169,13 @@ class BuiltinSteps(WorkflowRunnerBase):
                     and (approved := self._approved_commit(workflow, task, step_def))
                     else None
                 ),
-                # The reviews the merge guard asks for: what the running
-                # workflow's steps declare, not what its id suggests.
-                review_kinds=review_kinds(workflow, self.roles) if workflow is not None else None,
+                # The declared merge requirements of this step (or the workflow's
+                # merge step for mark_done), ADR-0053 decision 3.
+                requires=(
+                    step_def.requires
+                    if step_def.requires is not None
+                    else (workflow.merge_requires if workflow is not None else None)
+                ),
                 # Whether the task ends through a merge: a workflow without a
                 # merge step ends its tasks without one (ADR-0053 decision 4).
                 merges=workflow.has_merge_step if workflow is not None else None,
@@ -212,6 +216,13 @@ class BuiltinSteps(WorkflowRunnerBase):
             duration_ms=int((time.monotonic() - builtin_started) * 1000),
             # What the step's move and facts are about (ADR-0053 decision 3).
             commit_sha=commit_of(self._builtin_subject(project, task, run, result.events)),
+            facts=(
+                None
+                if result.guard_result is None
+                else lambda done_run: facts_of_guard(
+                    task, done_run, result.guard_result, step=step, visit=task.visit_number(step)
+                )
+            ),
         )
         # A merge's fact is written with its ``engine.merge`` event, so a merge
         # that landed is in the ledger even if the engine stops before the
