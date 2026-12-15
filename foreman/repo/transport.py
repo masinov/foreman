@@ -19,6 +19,7 @@ Three things happen here, on either side:
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,8 @@ from .git import GitError, head_sha, is_ancestor, run_git
 #: reading a bundle.
 OUTGOING_REF_PREFIX = "refs/foreman/out/"
 INCOMING_REF_PREFIX = "refs/foreman/in/"
+#: The default branch commit sent to a worker so a developer can resolve a conflict against it.
+BASE_REF_PREFIX = "refs/foreman/base/"
 
 #: The largest bundle the server takes from a worker.
 MAX_BUNDLE_BYTES = 2 * 1024 * 1024 * 1024
@@ -52,6 +55,46 @@ def _ref_part(name: str) -> str:
 
     cleaned = "".join(ch if ch.isalnum() or ch in "-_." else "-" for ch in name).strip(".-")
     return cleaned or "x"
+
+
+def _is_commit_sha(text: str) -> bool:
+    return 7 <= len(text) <= 64 and all(ch in "0123456789abcdef" for ch in text)
+
+
+def base_ref_for(branch: str) -> str:
+    """The ref a worker keeps a project's default branch commit under for conflict resolution."""
+
+    cleaned = branch.strip().lstrip("/")
+    if not cleaned:
+        raise ValueError("Base branch name cannot be empty.")
+    return f"{BASE_REF_PREFIX}{cleaned}"
+
+
+@dataclass(frozen=True, slots=True)
+class MergeTarget:
+    """The default branch commit a worker receives to resolve a conflict against."""
+
+    branch: str
+    commit: str
+    ref: str
+
+    def as_dict(self) -> dict[str, str]:
+        return {"branch": self.branch, "commit": self.commit, "ref": self.ref}
+
+    @classmethod
+    def from_mapping(cls, data: Any) -> "MergeTarget | None":
+        if not isinstance(data, Mapping):
+            return None
+        branch = str(data.get("branch") or "").strip()
+        commit = str(data.get("commit") or "").strip()
+        ref = str(data.get("ref") or "").strip()
+        if not branch or not commit or not ref:
+            return None
+        if not _is_commit_sha(commit):
+            return None
+        if not ref.startswith(BASE_REF_PREFIX) or len(ref) <= len(BASE_REF_PREFIX):
+            return None
+        return cls(branch=branch, commit=commit, ref=ref)
 
 
 def repository_of(working_dir: str | Path, *, accepts_commits: bool) -> dict[str, Any] | None:
@@ -110,7 +153,7 @@ def known_commits(repo: str | Path, candidates: list[str]) -> list[str]:
     known = []
     for sha in candidates[:MAX_HAVE]:
         text = str(sha).strip()
-        if len(text) < 7 or len(text) > 64 or not all(ch in "0123456789abcdef" for ch in text):
+        if not _is_commit_sha(text):
             continue
         if run_git(repo, "cat-file", "-e", f"{text}^{{commit}}", check=False).returncode == 0:
             known.append(text)
@@ -118,27 +161,55 @@ def known_commits(repo: str | Path, candidates: list[str]) -> list[str]:
 
 
 def write_bundle(
-    repo: str | Path, head: str, dest: Path, *, name: str, have: list[str] | None = None
+    repo: str | Path,
+    head: str,
+    dest: Path,
+    *,
+    name: str,
+    have: list[str] | None = None,
+    extra: Sequence[str] = (),
 ) -> bool:
-    """Pack ``head`` and its history into ``dest``. False when ``have`` already holds it."""
+    """Pack ``head`` (and any ``extra`` commits) and their history into ``dest``.
 
+    Returns ``False`` when ``have`` already holds every wanted commit.
+    """
+
+    wanted = list(dict.fromkeys([head, *(str(sha).strip() for sha in extra if str(sha).strip())]))
     held = known_commits(repo, list(have or ()))
-    if any(sha == head for sha in held):
+    held_set = set(held)
+    missing = [sha for sha in wanted if sha not in held_set]
+    if not missing:
         return False
-    ref = f"{OUTGOING_REF_PREFIX}{_ref_part(name)}"
-    run_git(repo, "update-ref", ref, head)
+    part = _ref_part(name)
+    refs = [
+        f"{OUTGOING_REF_PREFIX}{part}" if index == 0 else f"{OUTGOING_REF_PREFIX}{part}-{index}"
+        for index in range(len(missing))
+    ]
+    for ref, sha in zip(refs, missing):
+        run_git(repo, "update-ref", ref, sha)
     try:
         result = run_git(
-            repo, "bundle", "create", str(dest), ref, *(f"^{sha}" for sha in held),
+            repo, "bundle", "create", str(dest), *refs, *(f"^{sha}" for sha in held),
             check=False,
         )  # fmt: skip
     finally:
-        run_git(repo, "update-ref", "-d", ref, check=False)
+        for ref in refs:
+            run_git(repo, "update-ref", "-d", ref, check=False)
     if result.returncode != 0:
         if "empty bundle" in (result.stderr + result.stdout).lower():
             return False
         raise TransportError(f"The commits could not be packed: {result.stderr or result.stdout}")
     return True
+
+
+def _bundle_heads(repo: str | Path, bundle: Path) -> list[list[str]]:
+    heads = run_git(repo, "bundle", "list-heads", str(bundle), check=False)
+    lines = [line.split() for line in heads.stdout.splitlines() if line.strip()]
+    if heads.returncode != 0 or not lines or any(len(line) < 2 for line in lines):
+        raise TransportError(
+            f"This is not a git bundle Foreman can read: {heads.stderr or 'it names no commit'}"
+        )
+    return lines
 
 
 def take_bundle(repo: str | Path, bundle: Path, *, name: str) -> str:
@@ -147,12 +218,7 @@ def take_bundle(repo: str | Path, bundle: Path, *, name: str) -> str:
     The bundle's first head is taken, whatever it is named there.
     """
 
-    heads = run_git(repo, "bundle", "list-heads", str(bundle), check=False)
-    lines = [line.split() for line in heads.stdout.splitlines() if line.strip()]
-    if heads.returncode != 0 or not lines or len(lines[0]) < 2:
-        raise TransportError(
-            f"This is not a git bundle Foreman can read: {heads.stderr or 'it names no commit'}"
-        )
+    lines = _bundle_heads(repo, bundle)
     source = lines[0][1]
     ref = f"{INCOMING_REF_PREFIX}{_ref_part(name)}"
     fetched = run_git(
@@ -171,6 +237,42 @@ def take_bundle(repo: str | Path, bundle: Path, *, name: str) -> str:
     if not sha:
         raise TransportError("The bundle was read but carried no commit.")
     return sha
+
+
+def take_bundle_heads(repo: str | Path, bundle: Path, *, name: str) -> tuple[list[str], list[str]]:
+    """Read every head of ``bundle`` into ``repo`` under temporary incoming refs.
+
+    Returns ``(shas, refs)`` so the caller can pin the commits under durable refs
+    and drop the temporary ones.
+    """
+
+    lines = _bundle_heads(repo, bundle)
+    part = _ref_part(name)
+    refs = [f"{INCOMING_REF_PREFIX}{part}-{index}" for index in range(len(lines))]
+    refspecs = [f"+{line[1]}:{ref}" for line, ref in zip(lines, refs)]
+    fetched = run_git(
+        repo,
+        "-c", "fetch.fsckObjects=true",
+        "fetch", "--quiet", "--no-tags",
+        str(bundle), *refspecs,
+        check=False,
+    )  # fmt: skip
+    if fetched.returncode != 0:
+        for ref in refs:
+            run_git(repo, "update-ref", "-d", ref, check=False)
+        raise TransportError(
+            "The bundle could not be read (it rests on commits this side does not have, "
+            f"or an object in it is damaged): {fetched.stderr or fetched.stdout}"
+        )
+    shas: list[str] = []
+    for ref in refs:
+        sha = head_sha(repo, ref)
+        if not sha:
+            for temp_ref in refs:
+                run_git(repo, "update-ref", "-d", temp_ref, check=False)
+            raise TransportError("The bundle was read but carried no commit.")
+        shas.append(sha)
+    return shas, refs
 
 
 def drop_incoming(repo: str | Path, name: str) -> None:

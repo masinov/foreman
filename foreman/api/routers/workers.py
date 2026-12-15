@@ -221,6 +221,10 @@ def build_router(ctx: ApiContext) -> APIRouter:
         described = step.config.get("repository")
         if not isinstance(described, dict) or not described.get("head"):
             raise workers.WorkerRefused("This step works on no repository.")
+        extra: list[str] = []
+        merge_target = described.get("merge_target")
+        if isinstance(merge_target, dict) and merge_target.get("commit"):
+            extra.append(str(merge_target["commit"]))
         bundle = _temporary_bundle()
         try:
             packed = write_bundle(
@@ -229,6 +233,7 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 bundle,
                 name=step.id,
                 have=[str(sha) for sha in body.have],
+                extra=extra,
             )
         except GitError as exc:
             bundle.unlink(missing_ok=True)

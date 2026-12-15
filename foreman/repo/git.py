@@ -39,6 +39,8 @@ class GitMergeResult:
     conflict: bool = False
     #: The commit the target branch points at after a successful merge.
     sha: str | None = None
+    #: The commit of the branch that was merged (or attempted) into the target.
+    source_sha: str | None = None
     #: The merge was undone because ``finish`` refused it; ``detail`` says why.
     refused: bool = False
 
@@ -587,6 +589,7 @@ def sync_branch_with_base(
     """
 
     checkout_branch(repo_path, branch_name)
+    base_sha = head_sha(repo_path, f"refs/heads/{base_branch}") or head_sha(repo_path, base_branch)
     result = run_git(
         repo_path,
         "merge",
@@ -597,14 +600,17 @@ def sync_branch_with_base(
     )
     if result.returncode == 0:
         detail = result.stdout or f"Merged {base_branch} into {branch_name}."
-        return GitMergeResult(success=True, detail=detail)
+        return GitMergeResult(success=True, detail=detail, source_sha=base_sha)
 
+    # Read MERGE_HEAD before aborting so the caller gets the exact commit git tried to merge.
+    merge_head = head_sha(repo_path, "MERGE_HEAD")
     run_git(repo_path, "merge", "--abort", check=False)
     detail = result.stderr or result.stdout or "git merge failed"
     return GitMergeResult(
         success=False,
         detail=detail,
         conflict=_looks_like_merge_conflict(detail),
+        source_sha=merge_head or base_sha,
     )
 
 
