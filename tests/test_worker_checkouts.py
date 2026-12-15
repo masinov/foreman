@@ -13,12 +13,14 @@ from starlette.testclient import TestClient
 from foreman.api.app import create_dashboard_app
 from foreman.cli import main
 from foreman.domain.sandbox import SandboxPolicy
-from foreman.repo.git import head_sha, run_git
+from foreman.repo.git import commits_behind, head_sha, run_git
 from foreman.repo.transport import (
     MODE_BRANCH,
     MODE_COPY,
+    MergeTarget,
     TransportError,
     apply_commits,
+    base_ref_for,
     context_files,
     repository_of,
     take_bundle,
@@ -29,7 +31,13 @@ from foreman.runner.worker_steps import WorkerStepRunner
 from foreman.store import ForemanStore
 from foreman.worker import ServerRefused, Worker, read_worker_state
 from foreman.domain.given import MESSAGE, PromptPart, compose
-from foreman.worker.checkouts import CONFLICT_NOTE_PART, CheckoutError, Checkouts, StepKey
+from foreman.worker.checkouts import (
+    CONFLICT_NOTE_PART,
+    MERGE_TARGET_NOTE_PART,
+    CheckoutError,
+    Checkouts,
+    StepKey,
+)
 
 from test_workers import BASE, _Runner, _call_through, _config, _enrolled, _project_and_task
 
@@ -1054,10 +1062,18 @@ class _ServerDisk:
     def __init__(self, checkout: Path) -> None:
         self.checkout = checkout
         self.fetched: list[list[str]] = []
+        self.extra: list[str] = []
 
     def fetch(self, step: StepKey, have: list[str], dest: Path) -> bool:
         self.fetched.append(list(have))
-        return write_bundle(self.checkout, head_sha(self.checkout), dest, name=step.step_id, have=have)
+        return write_bundle(
+            self.checkout,
+            head_sha(self.checkout),
+            dest,
+            name=step.step_id,
+            have=have,
+            extra=self.extra,
+        )
 
     def send(self, step: StepKey, source: Path) -> dict:
         applied = apply_commits(self.checkout, BRANCH, source, name=step.step_id)
@@ -1073,9 +1089,12 @@ class _Disk:
         self.checkouts = Checkouts(worker_root, self.transport)
         self.steps = 0
 
-    def open(self, *, accepts_commits: bool = True):
+    def open(self, *, accepts_commits: bool = True, merge_target: MergeTarget | None = None):
         self.steps += 1
         repository = repository_of(self.checkout, accepts_commits=accepts_commits)
+        self.transport.extra = [merge_target.commit] if merge_target is not None else []
+        if merge_target is not None and repository is not None:
+            repository["merge_target"] = merge_target.as_dict()
         return self.checkouts.open(
             step=StepKey(step_id=f"step-{self.steps}", token="t", fencing=1),
             project_id="project",
@@ -1226,6 +1245,72 @@ def test_a_copy_alone_is_made_at_the_commit_and_removed_with_its_step(server_rep
     assert not (checkout / "not-sent.txt").exists()
 
 
+def test_a_checkout_alone_fetches_the_merge_target_ref_and_names_it_in_the_prompt(
+    server_repo, tmp_path
+) -> None:
+    repo, checkout = server_repo
+    _commit(checkout, "shared.txt", "task version\n", "Task changes shared.txt")
+    disk = _Disk(checkout, tmp_path / "worker")
+
+    # First step fetches the task branch; the worker now holds its tip.
+    first = disk.open()
+    first.close()
+
+    # Main moves on the server in the same file while the task waits.
+    main_sha = _commit(repo, "shared.txt", "main version\n", "Main changes shared.txt")
+    target = MergeTarget(branch="main", commit=main_sha, ref=base_ref_for("main"))
+
+    second = disk.open(merge_target=target)
+    work = second.path
+    # The worker's copy has no local main branch, and holds the exact commit under the named ref.
+    assert head_sha(work, "refs/heads/main") is None
+    assert head_sha(work, target.ref) == main_sha
+    # No temporary fetch refs were left behind in the worker's clone.
+    clone = disk.checkouts.clone_path("project")
+    assert _git(clone, "for-each-ref", "refs/foreman/in/fetch-") == ""
+
+    given = _config(working_dir=checkout)
+    prompt = second.configure(given).prompt
+    assert target.ref in prompt and main_sha in prompt
+    [part] = second.added
+    assert (part.name, part.place) == (MERGE_TARGET_NOTE_PART, MESSAGE)
+    assert prompt == compose([PromptPart("prompt", given.prompt), part])
+
+    # Merging the named ref conflicts, the developer resolves it, and sends the merge commit back.
+    merge = run_git(work, "merge", target.ref, check=False)
+    assert merge.returncode != 0
+    _write(work / "shared.txt", "resolved task + main\n")
+    _git(work, "add", "shared.txt")
+    _git(work, "commit", "--quiet", "--no-edit")
+    assert second.send_commits()
+    second.close()
+
+    assert commits_behind(repo, BRANCH, "main") == 0
+    assert _read(checkout / "shared.txt") == "resolved task + main\n"
+    assert _git(repo, "for-each-ref", "refs/foreman/") == ""
+
+    # Once the branch already contains the target commit, the checkout does not ask to merge it again.
+    third = disk.open(merge_target=target)
+    third.configure(given)
+    assert third.added == ()
+    third.close()
+
+
+def test_merge_target_from_mapping_refuses_refs_outside_foreman_base() -> None:
+    sha = "a" * 40
+    assert MergeTarget.from_mapping({"branch": "main", "commit": sha, "ref": "refs/heads/main"}) is None
+    assert (
+        MergeTarget.from_mapping({"branch": "main", "commit": sha, "ref": "refs/remotes/origin/main"})
+        is None
+    )
+    assert MergeTarget.from_mapping({"branch": "main", "commit": "not-a-sha", "ref": "refs/foreman/base/main"}) is None
+    assert MergeTarget.from_mapping({"branch": "main", "commit": sha, "ref": "refs/foreman/base/"}) is None
+    valid = MergeTarget.from_mapping(
+        {"branch": "release/1.0", "commit": sha, "ref": base_ref_for("release/1.0")}
+    )
+    assert valid == MergeTarget(branch="release/1.0", commit=sha, ref="refs/foreman/base/release/1.0")
+
+
 # --- The engine, its steps on a worker with a disk of its own ------------------------------
 
 from engine_support import OrchestratorTestCase, ScriptedNativeRunner  # noqa: E402
@@ -1288,3 +1373,301 @@ class EngineOnAWorkerWithItsOwnDiskTests(OrchestratorTestCase):
         # What the developer committed there was merged here.
         merged = run_git(repo_path, "show", f"{project.default_branch}:feature.txt").stdout
         self.assertEqual(merged, "implemented")
+
+    def test_a_worker_step_given_a_refresh_conflict_merges_the_named_ref_and_merges_without_an_update_round(
+        self,
+    ) -> None:
+        from engine_support import DEV_REPORT, ran_tests, reviewed
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        self.write_text(repo_path / "shared.txt", "base\n")
+        self.commit_all(repo_path, "chore: baseline shared file")
+        worker_root = Path(repo_path).parent / "the-workers-disk"
+        expected_ref = base_ref_for("main")
+        main_after_other_task: list[str] = []
+        observed: dict[str, object] = {}
+
+        def develop_one(config):
+            work_dir = Path(config.working_dir)
+            self.write_text(work_dir / "shared.txt", "task version\n")
+            self.write_text(work_dir / "feature.txt", "implemented\n")
+            self.write_text(work_dir / "ready.txt", "ready\n")
+            self.commit_all(work_dir, "feat: task edits shared file")
+            return (
+                AgentEvent(
+                    "agent.message",
+                    payload={"text": "First pass done.\n" + DEV_REPORT + "\nTASK_COMPLETE", "phase": "assistant"},
+                ),
+                AgentEvent("agent.completed", payload={"session_id": "dev-1", "cost_usd": 0.1}),
+            )
+
+        def review_one(config):
+            # Another task lands on main while this task is sent back to develop.
+            self.git(repo_path, "checkout", "-q", "main")
+            self.write_text(repo_path / "shared.txt", "other task on main\n")
+            self.write_text(repo_path / "other.txt", "from another task\n")
+            self.commit_all(repo_path, "feat: second task merges into main")
+            main_after_other_task.append(head_sha(repo_path, "refs/heads/main"))
+            return (
+                ran_tests(),
+                AgentEvent(
+                    "agent.message",
+                    payload={"text": reviewed("DENY: Please polish after rebase."), "phase": "result"},
+                ),
+                AgentEvent("agent.completed", payload={"cost_usd": 0.1}),
+            )
+
+        def develop_two(config):
+            work_dir = Path(config.working_dir)
+            target_sha = main_after_other_task[0]
+            observed["prompt"] = config.prompt
+            observed["has_local_main"] = head_sha(work_dir, "refs/heads/main")
+            observed["target_ref_sha"] = head_sha(work_dir, expected_ref)
+            # The prompt names the ref to merge, and the checkout holds the exact commit under it.
+            self.assertIn(expected_ref, config.prompt)
+            self.assertIn(target_sha, config.prompt)
+            self.assertIsNone(observed["has_local_main"])
+            self.assertEqual(observed["target_ref_sha"], target_sha)
+
+            merge = run_git(work_dir, "merge", expected_ref, check=False)
+            self.assertNotEqual(merge.returncode, 0)
+            self.write_text(work_dir / "shared.txt", "resolved task + main\n")
+            self.git(work_dir, "add", "shared.txt")
+            self.git(work_dir, "commit", "-q", "--no-edit")
+            return (
+                AgentEvent(
+                    "agent.message",
+                    payload={"text": "Resolved refresh conflict.\n" + DEV_REPORT + "\nTASK_COMPLETE", "phase": "assistant"},
+                ),
+                AgentEvent("agent.completed", payload={"session_id": "dev-1", "cost_usd": 0.1}),
+            )
+
+        def review_two(config):
+            # Before review runs, the server's task branch is already up to date with main.
+            observed["behind_before_merge"] = commits_behind(repo_path, task.branch_name, "main")
+            return self._native_reviewer_approve(config)
+
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            project.settings["default_model"] = "claude-sonnet-4-6"
+            project.settings["steps_run_on"] = "worker"
+            project.settings["completion_guard_enabled"] = False
+            store.save_project(project)
+            _, credential = _enrolled(store)
+            app = create_dashboard_app(str(db_path))
+            stop = threading.Event()
+            worker = Worker(
+                "https://testserver",
+                credential,
+                runners={
+                    "claude_code": ScriptedNativeRunner(
+                        {1: develop_one, 2: review_one, 3: develop_two, 4: review_two}
+                    )
+                },
+                checkouts=Checkouts(worker_root, _Through(app)),
+                call=_call_through(app),
+                poll_seconds=0.2,
+                flush_seconds=0.05,
+            )
+            thread = threading.Thread(target=worker.run, args=(stop,), daemon=True)
+            thread.start()
+            try:
+                result = ForemanOrchestrator(
+                    store,
+                    roles=self.roles,
+                    workflows=self.workflows,
+                    agent_runners={"claude_code": ScriptedNativeRunner({})},
+                    runner_sleep=lambda _seconds: None,
+                ).run_project(project.id)
+            finally:
+                stop.set()
+                thread.join(timeout=15)
+
+            self.assertEqual(result.stop_reason, "sprint_resolved")
+            self.assertEqual(store.get_task(task.id).status, "done")
+            self.assertEqual(observed["behind_before_merge"], 0)
+            step_runs = [
+                r
+                for r in store.list_runs(task_id=task.id)
+                if r.role_id not in {"_builtin:orchestrator", "_builtin:human_gate"}
+            ]
+            # Merge ran once and landed cleanly — no _update_behind_branch round.
+            self.assertEqual(
+                [(r.workflow_step, r.outcome) for r in step_runs],
+                [
+                    ("develop", "done"),
+                    ("test", "success"),
+                    ("review", "deny"),
+                    ("develop", "done"),
+                    ("test", "success"),
+                    ("review", "approve"),
+                    ("merge", "success"),
+                    ("done", "success"),
+                ],
+            )
+            sync_conflicts = [
+                e.payload
+                for e in store.list_events(task_id=task.id)
+                if e.event_type == "engine.branch_sync_conflict"
+            ]
+            self.assertEqual(len(sync_conflicts), 1)
+            self.assertEqual(sync_conflicts[0]["mode"], "refresh_conflict")
+            self.assertEqual(sync_conflicts[0]["target_sha"], main_after_other_task[0])
+            added_facts = [f for f in store.facts(task.id) if f.name == "step.added"]
+            self.assertEqual(len(added_facts), 1)
+            self.assertEqual(
+                [part["name"] for part in added_facts[0].value["added"]],
+                [MERGE_TARGET_NOTE_PART],
+            )
+        self.assertEqual(run_git(repo_path, "show", "main:shared.txt").stdout, "resolved task + main")
+        self.assertEqual(run_git(repo_path, "show", "main:other.txt").stdout, "from another task")
+
+    def test_a_worker_step_given_a_merge_conflict_merges_the_named_ref_and_merges_without_an_update_round(
+        self,
+    ) -> None:
+        from engine_support import DEV_REPORT
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        self.write_text(repo_path / "shared.txt", "base\n")
+        self.commit_all(repo_path, "chore: baseline shared file")
+        worker_root = Path(repo_path).parent / "the-workers-disk"
+        expected_ref = base_ref_for("main")
+        main_after_gate: list[str] = []
+        observed: dict[str, object] = {}
+
+        def develop_one(config):
+            work_dir = Path(config.working_dir)
+            self.write_text(work_dir / "shared.txt", "task version\n")
+            self.write_text(work_dir / "feature.txt", "implemented\n")
+            self.write_text(work_dir / "ready.txt", "ready\n")
+            self.commit_all(work_dir, "feat: task edits shared file")
+            return (
+                AgentEvent(
+                    "agent.message",
+                    payload={"text": "First pass done.\n" + DEV_REPORT + "\nTASK_COMPLETE", "phase": "assistant"},
+                ),
+                AgentEvent("agent.completed", payload={"session_id": "dev-1", "cost_usd": 0.1}),
+            )
+
+        def develop_two(config):
+            work_dir = Path(config.working_dir)
+            target_sha = main_after_gate[0]
+            self.assertIn(expected_ref, config.prompt)
+            self.assertIn(target_sha, config.prompt)
+            self.assertIsNone(head_sha(work_dir, "refs/heads/main"))
+            self.assertEqual(head_sha(work_dir, expected_ref), target_sha)
+
+            merge = run_git(work_dir, "merge", expected_ref, check=False)
+            self.assertNotEqual(merge.returncode, 0)
+            self.write_text(work_dir / "shared.txt", "resolved after merge conflict\n")
+            self.git(work_dir, "add", "shared.txt")
+            self.git(work_dir, "commit", "-q", "--no-edit")
+            return (
+                AgentEvent(
+                    "agent.message",
+                    payload={"text": "Resolved merge conflict.\n" + DEV_REPORT + "\nTASK_COMPLETE", "phase": "assistant"},
+                ),
+                AgentEvent("agent.completed", payload={"session_id": "dev-1", "cost_usd": 0.1}),
+            )
+
+        def review_two(config):
+            observed["behind_before_second_merge"] = commits_behind(repo_path, task.branch_name, "main")
+            return self._native_reviewer_approve(config)
+
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            project.settings["default_model"] = "claude-sonnet-4-6"
+            project.settings["steps_run_on"] = "worker"
+            project.settings["merge_approval"] = "human"
+            project.settings["completion_guard_enabled"] = False
+            store.save_project(project)
+            _, credential = _enrolled(store)
+            app = create_dashboard_app(str(db_path))
+            stop = threading.Event()
+            worker = Worker(
+                "https://testserver",
+                credential,
+                runners={
+                    "claude_code": ScriptedNativeRunner(
+                        {
+                            1: develop_one,
+                            2: self._native_reviewer_approve,
+                            3: develop_two,
+                            4: review_two,
+                        }
+                    )
+                },
+                checkouts=Checkouts(worker_root, _Through(app)),
+                call=_call_through(app),
+                poll_seconds=0.2,
+                flush_seconds=0.05,
+            )
+            thread = threading.Thread(target=worker.run, args=(stop,), daemon=True)
+            thread.start()
+            try:
+                orchestrator = ForemanOrchestrator(
+                    store,
+                    roles=self.roles,
+                    workflows=self.workflows,
+                    agent_runners={"claude_code": ScriptedNativeRunner({})},
+                    runner_sleep=lambda _seconds: None,
+                )
+                # Pass 1: develop -> test -> review -> pauses at merge_approval.
+                orchestrator.run_project(project.id)
+                paused = store.get_task(task.id)
+                self.assertEqual(paused.workflow_current_step, "merge_approval")
+
+                # Main moves with a conflicting edit while waiting at the gate.
+                self.git(repo_path, "checkout", "-q", "main")
+                self.write_text(repo_path / "shared.txt", "main edit at gate\n")
+                self.commit_all(repo_path, "fix: main moves at gate")
+                main_after_gate.append(head_sha(repo_path, "refs/heads/main"))
+
+                # Approving hits conflict at merge -> develop resolves via named ref -> review -> gate.
+                orchestrator.resume_human_gate(task.id, outcome="approve")
+                back_at_gate = store.get_task(task.id)
+                self.assertEqual(back_at_gate.workflow_current_step, "merge_approval")
+                self.assertEqual(observed["behind_before_second_merge"], 0)
+
+                # Approving again merges directly with no update round.
+                orchestrator.resume_human_gate(task.id, outcome="approve")
+            finally:
+                stop.set()
+                thread.join(timeout=15)
+
+            self.assertEqual(store.get_task(task.id).status, "done")
+            step_runs = [
+                r
+                for r in store.list_runs(task_id=task.id)
+                if r.role_id not in {"_builtin:orchestrator", "_builtin:human_gate"}
+            ]
+            self.assertEqual(
+                [(r.workflow_step, r.outcome) for r in step_runs],
+                [
+                    ("develop", "done"),
+                    ("test", "success"),
+                    ("review", "approve"),
+                    ("merge", "conflict"),
+                    ("develop", "done"),
+                    ("test", "success"),
+                    ("review", "approve"),
+                    ("merge", "success"),
+                    ("done", "success"),
+                ],
+            )
+            sync_conflicts = [
+                e.payload
+                for e in store.list_events(task_id=task.id)
+                if e.event_type == "engine.branch_sync_conflict"
+            ]
+            self.assertEqual(len(sync_conflicts), 1)
+            self.assertEqual(sync_conflicts[0]["mode"], "merge_conflict_recovery")
+            self.assertEqual(sync_conflicts[0]["target_sha"], main_after_gate[0])
+        self.assertEqual(
+            run_git(repo_path, "show", "main:shared.txt").stdout,
+            "resolved after merge conflict",
+        )

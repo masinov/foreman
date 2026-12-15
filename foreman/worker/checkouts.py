@@ -20,7 +20,7 @@ import os
 import shutil
 import stat
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
@@ -28,13 +28,22 @@ from typing import Any, Protocol
 from ..domain.errors import ForemanError
 from ..domain.given import MESSAGE, PromptPart, message_after
 from ..repo.git import GitError, head_sha, is_ancestor, run_git
-from ..repo.transport import INCOMING_REF_PREFIX, MAX_HAVE, MODE_BRANCH, take_bundle, write_bundle
+from ..repo.transport import (
+    INCOMING_REF_PREFIX,
+    MAX_HAVE,
+    MODE_BRANCH,
+    MergeTarget,
+    take_bundle_heads,
+    write_bundle,
+)
 from ..runner import AgentRunConfig
 from .http import ServerRefused, download, upload
 
 
 #: The name of the part a worker adds about files its checkout left with conflict markers.
 CONFLICT_NOTE_PART = "worker_conflict_note"
+#: The name of the part a worker adds naming the ref holding the default branch commit to merge.
+MERGE_TARGET_NOTE_PART = "worker_merge_target_note"
 
 
 class CheckoutError(ForemanError):
@@ -101,6 +110,7 @@ class Checkout:
         base: str,
         temp_dir: Path | None = None,
         conflicted: tuple[str, ...] = (),
+        merge_target: MergeTarget | None = None,
     ) -> None:
         self.path = path
         self._clone = clone
@@ -114,6 +124,18 @@ class Checkout:
         #: Files that carry conflict markers: uncommitted changes of an earlier
         #: step, put back on a branch that had moved under them.
         self.conflicted = conflicted
+        #: The default branch commit fetched for conflict resolution, when the
+        #: engine handed this step a conflict against the default branch.
+        self.merge_target = merge_target
+
+    def _merge_target_already_in_head(self) -> bool:
+        if self.merge_target is None:
+            return False
+        try:
+            current = head_sha(self.path)
+            return bool(current) and is_ancestor(self.path, self.merge_target.commit, current)
+        except GitError:
+            return False
 
     def configure(self, config: AgentRunConfig) -> AgentRunConfig:
         """The step as it runs here: in this checkout, its sandbox drawn around this machine's paths."""
@@ -133,7 +155,7 @@ class Checkout:
         #: What this checkout added to the step's text, each a part the
         #: worker reports back (``agent.given_part``): the server writes it
         #: with the run's record of what it was given (``engine/step_given.py``).
-        self.added = ()
+        added: list[PromptPart] = []
         if self.conflicted:
             note = PromptPart(
                 CONFLICT_NOTE_PART,
@@ -147,7 +169,20 @@ class Checkout:
             )
             # Placed by the function every prompt's text is built by.
             prompt = message_after(prompt, note.text)
-            self.added = (note,)
+            added.append(note)
+        if self.merge_target is not None and not self._merge_target_already_in_head():
+            target = self.merge_target
+            note = PromptPart(
+                MERGE_TARGET_NOTE_PART,
+                f"Note from the worker's machine: this checkout has no local {target.branch!r} "
+                f"branch. Foreman fetched {target.branch!r} at {target.commit} (the commit the "
+                f"engine tried to merge) under {target.ref!r}. Run `git merge {target.ref}` to "
+                "merge that exact commit and resolve the conflict.",
+                place=MESSAGE,
+            )
+            prompt = message_after(prompt, note.text)
+            added.append(note)
+        self.added = tuple(added)
         return replace(config, working_dir=self.path, sandbox=sandbox, prompt=prompt)
 
     def send_commits(self) -> bool:
@@ -165,10 +200,13 @@ class Checkout:
                     f"commit {self.base[:12]} is not in its history any more. Nothing was sent; "
                     f"the work is in {self.path}."
                 )
+            have = [self.base]
+            if self.merge_target is not None and self.merge_target.commit != tip:
+                have.append(self.merge_target.commit)
             with tempfile.TemporaryDirectory(prefix="fm-bundle-") as scratch:
                 bundle = Path(scratch) / "commits.bundle"
                 if not write_bundle(
-                    self._clone, tip, bundle, name=f"send-{self._step.step_id}", have=[self.base]
+                    self._clone, tip, bundle, name=f"send-{self._step.step_id}", have=have
                 ):
                     return False
                 self._transport.send(self._step, bundle)
@@ -241,10 +279,19 @@ class Checkouts:
         head = str(repository.get("head") or "")
         if not head:
             raise CheckoutError("The server named no commit for this step.")
+        is_branch = repository.get("mode") == MODE_BRANCH and bool(repository.get("branch"))
+        merge_target = MergeTarget.from_mapping(repository.get("merge_target")) if is_branch else None
         try:
             clone = self._clone(project_id, repository.get("identity") or {})
-            self._hold(clone, step, head, task_id)
-            if repository.get("mode") == MODE_BRANCH and repository.get("branch"):
+            if merge_target is not None:
+                valid = run_git(clone, "check-ref-format", merge_target.ref, check=False)
+                if valid.returncode != 0:
+                    raise CheckoutError(
+                        f"The server named an invalid merge target ref {merge_target.ref!r}."
+                    )
+            extra = ((merge_target.ref, merge_target.commit),) if merge_target is not None else ()
+            self._hold(clone, step, head, task_id, extra=extra)
+            if is_branch:
                 branch = str(repository["branch"])
                 path, conflicted = self._task_checkout(clone, project_id, task_id, branch, head)
             else:
@@ -265,6 +312,7 @@ class Checkouts:
             branch=branch,
             base=head,
             conflicted=conflicted,
+            merge_target=merge_target,
         )
 
     # The clone ---------------------------------------------------------------
@@ -293,25 +341,42 @@ class Checkouts:
     def _has(clone: Path, sha: str) -> bool:
         return run_git(clone, "cat-file", "-e", f"{sha}^{{commit}}", check=False).returncode == 0
 
-    def _hold(self, clone: Path, step: StepKey, head: str, task_id: str) -> None:
-        """Have ``head`` in the clone, fetching from the server what is missing."""
+    def _hold(
+        self,
+        clone: Path,
+        step: StepKey,
+        head: str,
+        task_id: str,
+        *,
+        extra: Sequence[tuple[str, str]] = (),
+    ) -> None:
+        """Have ``head`` and every commit in ``extra`` in the clone, fetching what is missing."""
 
-        if not self._has(clone, head):
-            listed = run_git(
-                clone, "for-each-ref", "--sort=-committerdate", "--format=%(objectname)", check=False
-            ).stdout.split()
-            have = list(dict.fromkeys(listed))[:MAX_HAVE]
-            with tempfile.TemporaryDirectory(prefix="fm-bundle-") as scratch:
-                bundle = Path(scratch) / "step.bundle"
-                if self.transport.fetch(step, have, bundle):
-                    take_bundle(clone, bundle, name=_slug(task_id))
-            if not self._has(clone, head):
-                raise CheckoutError(
-                    f"The server's bundle did not carry the step's commit {head[:12]}."
-                )
-        # Kept under a ref of the task's, so the commit is never collected
-        # and is named as held the next time.
-        run_git(clone, "update-ref", f"{INCOMING_REF_PREFIX}{_slug(task_id)}", head)
+        needed = list(dict.fromkeys([head, *(sha for _, sha in extra)]))
+        temp_refs: list[str] = []
+        try:
+            if any(not self._has(clone, sha) for sha in needed):
+                listed = run_git(
+                    clone, "for-each-ref", "--sort=-committerdate", "--format=%(objectname)", check=False
+                ).stdout.split()
+                have = list(dict.fromkeys(listed))[:MAX_HAVE]
+                with tempfile.TemporaryDirectory(prefix="fm-bundle-") as scratch:
+                    bundle = Path(scratch) / "step.bundle"
+                    if self.transport.fetch(step, have, bundle):
+                        _, temp_refs = take_bundle_heads(clone, bundle, name=f"fetch-{step.step_id}")
+                for sha in needed:
+                    if not self._has(clone, sha):
+                        raise CheckoutError(
+                            f"The server's bundle did not carry the step's commit {sha[:12]}."
+                        )
+            # Kept under durable refs so the commits are never collected
+            # and are named as held the next time.
+            run_git(clone, "update-ref", f"{INCOMING_REF_PREFIX}{_slug(task_id)}", head)
+            for ref, sha in extra:
+                run_git(clone, "update-ref", ref, sha)
+        finally:
+            for ref in temp_refs:
+                run_git(clone, "update-ref", "-d", ref, check=False)
 
     # A task's checkout -----------------------------------------------------------
 

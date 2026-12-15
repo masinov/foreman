@@ -65,6 +65,8 @@ class BranchAndMergeTests(OrchestratorTestCase):
                 assert carried_output is not None
                 self.assertIn("Merge conflict against 'main'.", carried_output)
                 self.assertIn("go back through code review", carried_output)
+                self.assertNotIn("refs/foreman/base/", prompt)
+                self.assertNotIn("Note from the worker's machine", prompt)
                 merge_result = subprocess.run(
                     ["git", "merge", "main"],
                     cwd=self.work_dir(task, repo_path),
@@ -220,6 +222,8 @@ class BranchAndMergeTests(OrchestratorTestCase):
                 assert carried_output is not None
                 self.assertIn("Merge conflict against 'main'.", carried_output)
                 self.assertIn("go back through code review", carried_output)
+                self.assertNotIn("refs/foreman/base/", prompt)
+                self.assertNotIn("Note from the worker's machine", prompt)
                 merge_result = subprocess.run(
                     ["git", "merge", "main"],
                     cwd=self.work_dir(task, repo_path),
@@ -551,8 +555,18 @@ class BranchAndMergeTests(OrchestratorTestCase):
             assert sync_event is not None
             self.assertEqual(sync_event[0], "engine.branch_sync_conflict")
             self.assertEqual(sync_event[1]["mode"], "refresh_conflict")
+            self.assertEqual(
+                sync_event[1]["target_sha"],
+                self.git(repo_path, "rev-parse", "refs/heads/main").stdout.strip(),
+            )
             self.assertIn("conflicts", carried_output or "")
+            self.assertNotIn("refs/foreman/base/", carried_output or "")
             self.assertEqual(current_branch(repo_path), "feat/task-1")
+            self.assertEqual(
+                self.git(repo_path, "for-each-ref", "refs/foreman/").stdout.strip(),
+                "",
+                "steps on the server do not create worker base refs",
+            )
             self.assertEqual(
                 self.git(repo_path, "status", "--porcelain").stdout.strip(),
                 "",
