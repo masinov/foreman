@@ -19,17 +19,13 @@ from foreman.definitions.roles import default_roles_dir, load_roles
 from foreman.definitions.workflows import WorkflowLoadError, default_workflows_dir, load_workflow_text, load_workflows
 from foreman.domain.models import Project, Run, Sprint, Task, utc_now_text
 from foreman.engine.orchestrator import ForemanOrchestrator
-from foreman.mutations import MutationError, Mutations, resources as resource_mutations, workers as worker_mutations
+from foreman.mutations import Mutations, resources as resource_mutations, workers as worker_mutations
 from foreman.repo.git import head_sha, run_git
-from foreman.repo.worktrees import WorktreeManager
-from foreman.runner import wire
 from foreman.runner.command import CommandRunner
-from foreman.runner.worker_steps import WorkerStepRunner
-from foreman.services import Services
 from foreman.services.resources import list_resources as list_resources_service
 from foreman.store import ForemanStore
 from foreman.worker import Worker
-from foreman.worker.checkouts import Checkouts, StepKey
+from foreman.worker.checkouts import Checkouts
 
 from test_worker_checkouts import _Through
 from test_workers import BASE, _call_through, _enrolled
