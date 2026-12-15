@@ -107,25 +107,24 @@ test that opens a store is skipped, with the reason, and the rest run; with
 runs the suite once, on Python 3.12, with a Postgres 13 service and
 `FOREMAN_REQUIRE_POSTGRES=1`.
 
-**How a test gets its database.** Two ways:
+**How a test gets its database.** From the fixtures in `tests/conftest.py` (always
+a `postgresql://` address):
 
-- The `store`, `database` and `blank_database` fixtures in `tests/conftest.py`:
-  each test run builds a template database with the current schema, makes a
+- Each test run builds a template database with the current schema, makes a
   database of its own for each test from it, and drops it when the test ends
   (a name `foreman_tpl_*` or `foreman_test_*`). Each pytest-xdist worker has
-  its own template, so `-n auto` works. The `database` fixture gives the
-  address, for a test that opens a second connection; a test that reopens a
-  store takes `store.location`, not `store.db_path` (which hides the password).
-- Most tests name their database by a path in a temporary folder, as they did
-  when the store was a SQLite file. In the suite, a store opened on a path opens
-  a Postgres database of its own instead, one for each distinct path (two stores
-  on one path share it), empty until `initialize()`, in the test and in each
-  `foreman` command it starts (`tests/pg_redirect/` is put on `PYTHONPATH` for
-  them; a test that builds a child's environment keeps `PYTHONPATH`). Each is
-  dropped when the test that made it ends (one made by a class's or a module's
-  set-up, when the worker ends), so a full run holds about 1 GB at a time and
-  not the whole suite's 20 GB. Outside the suite a path is refused. A new test
-  takes the fixtures.
+  its own template, so `-n auto` works.
+- Function tests take the `store`, `database`, `blank_database`, or
+  `make_database` fixtures. The `database` fixture gives a migrated address;
+  `blank_database` gives an empty one; `make_database` creates multiple
+  databases in one test; a test that reopens a store takes `store.location`,
+  not `store.db_path` (which hides the password).
+- `unittest.TestCase` subclasses get `self.new_database(migrated=True)` (and
+  `cls.new_class_database(migrated=True)` for `setUpClass`) bound lazily by
+  `tests/conftest.py`: a test that never asks for a database runs without
+  Postgres (such as the Windows worker CI job), and one that asks without a
+  server skips with `SKIP_REASON`. Every database created is dropped when the
+  test (or class) ends. A file path is refused everywhere.
 
 The test databases are made `LC_COLLATE 'C'`, as the store requires (it refuses
 a database that sorts text by a locale: `initialize`, `check_schema` and
@@ -342,8 +341,7 @@ The current suite covers:
   command run in the task's tree, the merge lands through the integration
   worktree, gate and quota pauses keep the tree, and `mark_done` removes it
 - `tests/test_scaffold.py` for generated `AGENTS.md`, idempotent `.gitignore`
-  updates, default `.foreman.db` ignore behavior, and repo re-initialization
-  behavior
+  updates (`.foreman/`), and repo re-initialization behavior
 - `tests/test_context.py` for `.foreman/context.md` and `.foreman/status.md`
   rendering
 - the engine tests, split by what they cover, all on the fixtures in
@@ -362,7 +360,7 @@ The current suite covers:
 - `tests/test_git.py` for the git helpers against real repositories
 - `tests/test_store_concurrency.py` for several connections writing at once
   (lease races, event writes, task keys, cancel against engine writes)
-- `tests/test_cli.py` for CLI smoke paths, repo-local DB discovery, explicit
+- `tests/test_cli.py` for CLI smoke paths, explicit `--db` address
   override semantics, secure workflow initialization, live watch tails,
   monitoring command subprocess behavior, and the shipped project, sprint,
   task, run, and config command flows
