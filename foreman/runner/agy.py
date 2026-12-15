@@ -69,6 +69,7 @@ QUERY_TIMEOUT_SECONDS = 60
 #: agy's tools that change a file, and the parameter that names it.
 EDIT_TOOLS: frozenset[str] = frozenset(
     {
+        "edit_file",
         "write_file",
         "write_to_file",
         "replace_file_content",
@@ -363,9 +364,12 @@ def run_settings(config: AgentRunConfig) -> dict[str, Any]:
     - Commands: allowed when the role has Bash and runs with
       ``bypassPermissions``, refused when it does not have Bash, and otherwise
       left to agy's default (asked, so refused).
-    - Edits: workspace edits are agy's default; a role without every edit tool,
-      or in ``plan`` mode, edits nothing. Edits outside the working copy are
-      never allowed (``allowNonWorkspaceAccess`` off).
+    - Edits: allowed when the role has every edit tool and runs with
+      ``bypassPermissions`` (agy's default asks for some writes, and print
+      mode refuses what it asks: a developer's turn ended on one, seen with
+      agy 1.5.27); refused without them or in ``plan`` mode. Like a Claude
+      Code developer's, an agy step's edits are not kept to the working copy:
+      ``allowNonWorkspaceAccess`` is off, and agy still wrote outside it.
     - Reads: a role without Read reads no file.
     - Fetching pages: allowed with WebFetch and ``bypassPermissions``, else refused.
     - A browser and downloads: never; MCP servers: none unless the role sets
@@ -383,6 +387,8 @@ def run_settings(config: AgentRunConfig) -> dict[str, Any]:
         allow.append("command(*)")
     if not all(_permitted(config, tool) for tool in EDIT_TOOL_NAMES) or read_only:
         deny.append("write_file(*)")
+    elif bypass:
+        allow.append("write_file(*)")
     if not _permitted(config, "Read"):
         deny.append("read_file(*)")
     if all(_permitted(config, tool) for tool in FETCH_TOOL_NAMES) and bypass:
