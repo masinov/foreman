@@ -10,7 +10,7 @@ from typing import Callable
 from ...domain.blocks import Block
 from ...domain.hand_merge import ENDED_WITHOUT_MERGE_EVENT
 from ...domain.merge_checks import PassOver, merge_passed_over
-from ...domain.merge_requirements import MergeRequirement
+from ...domain.merge_requirements import GuardEvaluation, MergeRequirement
 from ...domain.models import CompletionEvidence, Project, Task, utc_now_text
 from ...domain.settings import settings_of
 from ...notifications.policy import resolve_notification_policy
@@ -118,10 +118,16 @@ class MarkDoneStep(BuiltinExecutorBase):
                     )
                     task.completion_evidence = evidence
                     if evidence is not None:
-                        evaluation = self.evaluate_guard(
-                            task, evidence, project, store, requires=requires
+                        captured: list[GuardEvaluation] = []
+                        block_reason = self._completion_guard_block_reason(
+                            task,
+                            evidence,
+                            project,
+                            store,
+                            requires=requires,
+                            _out=captured,
                         )
-                        block_reason = self._block_reason_for(evaluation, evidence)
+                        evaluation = captured[0] if captured else None
                         if block_reason is not None:
                             task.status = "blocked"
                             task.blocked_reason = block_reason

@@ -774,10 +774,17 @@ class MergeStep(BuiltinExecutorBase):
                 ),
                 None,
             )
-        evaluation = self.evaluate_guard(
-            task, evidence, project, store, merge_commit, requires=requires
+        captured: list[GuardEvaluation] = []
+        block_reason = self._completion_guard_block_reason(
+            task,
+            evidence,
+            project,
+            store,
+            merge_commit,
+            requires=requires,
+            _out=captured,
         )
-        block_reason = self._block_reason_for(evaluation, evidence)
+        evaluation = captured[0] if captured else None
         if block_reason is not None:
             task.status = "blocked"
             task.blocked_reason = block_reason

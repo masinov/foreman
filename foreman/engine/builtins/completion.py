@@ -172,6 +172,7 @@ class CompletionGuard(BuiltinExecutorBase):
         merge_commit: str | None = None,
         *,
         requires: Sequence[MergeRequirement] | None = None,
+        _out: list[GuardEvaluation] | None = None,
     ) -> str | None:
         """Return a block reason when guard checks refuse, or ``None`` when allowed."""
 
@@ -183,6 +184,8 @@ class CompletionGuard(BuiltinExecutorBase):
             merge_commit,
             requires=requires,
         )
+        if _out is not None:
+            _out.append(evaluation)
         return self._block_reason_for(evaluation, evidence)
 
     @staticmethod
