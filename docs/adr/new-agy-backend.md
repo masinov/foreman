@@ -48,13 +48,19 @@ What agy offers, checked live with agy 1.5.27 on 2026-12-15:
 
 2. **What the agent may do is set for the run with `--settings`, never left to
    agy's defaults.** The mode is pinned to agy's default (`agentMode` empty,
-   `toolPermission` `request-review`), slash commands are off and nothing
-   outside the working copy is written. The role's tools become rules:
+   `toolPermission` `request-review`) and slash commands are off. The role's
+   tools become rules:
    - commands are allowed when the role has `Bash` and runs with
      `bypassPermissions`, refused without `Bash` or in `plan` mode, and
      otherwise asked, which print mode refuses;
-   - edits are refused unless the role has every edit tool and is not in
-     `plan` mode; a role without `Read` reads no file;
+   - edits are allowed when the role has every edit tool and runs with
+     `bypassPermissions`, and refused without them or in `plan` mode (left to
+     agy's default, a write was asked, so refused, and the developer's turn
+     ended on it: seen in Foreman's first agy step, 2026-12-15); a role
+     without `Read` reads no file;
+   - an agy step's edits are not kept to the working copy, as a Claude Code
+     developer's are not: Foreman sets `allowNonWorkspaceAccess` off, and agy
+     1.5.27 still wrote a file outside it (checked 2026-12-15);
    - fetching a page is allowed only with `WebFetch` and
      `bypassPermissions`; a browser and downloads are never allowed; MCP
      servers are refused unless the role sets `strict_mcp_config = false`.

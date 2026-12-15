@@ -16,7 +16,11 @@ FETCH_TOOL_NAMES: tuple[str, ...] = ("WebFetch",)
 SEARCH_TOOL_NAME = "WebSearch"
 
 #: agy's own tools that only read the working copy, and the one that runs commands.
-AGY_READ_TOOLS: frozenset[str] = frozenset({"view_file", "grep_search", "find_by_name", "list_dir"})
+#: A step's ``tool_name`` is sometimes the tool's own name (``view_file``) and
+#: sometimes its kind (``read_file``, seen with agy 1.5.27); both are listed.
+AGY_READ_TOOLS: frozenset[str] = frozenset(
+    {"read_file", "view_file", "grep_search", "find_by_name", "list_dir"}
+)
 AGY_COMMAND_TOOL = "run_command"
 
 #: Every tool name a role on agy may list.

@@ -235,7 +235,7 @@ class AgyCommandTests(unittest.TestCase):
 class AgyRulesTests(unittest.TestCase):
     def test_a_developer_runs_commands_and_fetches_pages_and_never_a_browser_or_mcp(self) -> None:
         rules = run_settings(_config())["permissions"]
-        self.assertEqual(rules["allow"], ["command(*)", "read_url(*)"])
+        self.assertEqual(rules["allow"], ["command(*)", "write_file(*)", "read_url(*)"])
         self.assertEqual(sorted(rules["deny"]), ["download_url(*)", "execute_url(*)", "mcp(*)"])
 
     def test_a_reviewer_without_edit_tools_edits_nothing_and_fetches_nothing(self) -> None:
@@ -257,6 +257,7 @@ class AgyRulesTests(unittest.TestCase):
         asked = run_settings(_config(permission_mode="default"))["permissions"]
         # Neither allowed nor denied: agy asks, and print mode refuses.
         self.assertNotIn("command(*)", asked["allow"] + asked["deny"])
+        self.assertNotIn("write_file(*)", asked["allow"] + asked["deny"])
 
     def test_without_read_no_file_is_read_and_mcp_opens_only_on_the_roles_word(self) -> None:
         self.assertIn("read_file(*)", run_settings(_config(disallowed_tools=("Read",)))["permissions"]["deny"])
@@ -436,13 +437,24 @@ class AgyAroundTheRunnerTests(unittest.TestCase):
     def test_agys_reading_tools_count_as_reads_and_its_command_tool_is_not_counted_twice(self) -> None:
         events = [
             ("agent.tool_use", {"tool": "view_file", "input": {}}),
+            ("agent.tool_use", {"tool": "read_file", "input": {}}),
             ("agent.tool_use", {"tool": "grep_search", "input": {}}),
             ("agent.command", {"command": "git log -3"}),
             ("agent.tool_use", {"tool": "run_command", "input": {"CommandLine": "git log -3"}}),
             ("agent.file_change", {"tool": "agy.write_file", "path": "b.txt"}),
         ]
         reads = reads_before_first_change(events)
-        self.assertEqual((reads.reads, reads.edited), (3, True))
+        self.assertEqual((reads.reads, reads.edited), (4, True))
+
+    def test_an_edit_step_named_by_its_kind_is_a_file_change(self) -> None:
+        lines = [
+            INIT,
+            _step(2, "DONE", "tool", tool_name="edit_file", tool_info={"name": "edit_file", "parameters": {"Path": f"{WORK}/docs/a.md"}}),
+            {"event": "result", "result": {"conversation_id": CONVERSATION, "status": "SUCCESS", "response": "done\n", "usage": _usage(10)}},
+        ]
+        runner, _, _ = _runner(lines)
+        events = _events(runner, _config())
+        self.assertIn(("agent.file_change", {"tool": "agy.edit_file", "path": f"{WORK}/docs/a.md"}), events)
 
 
 if __name__ == "__main__":
