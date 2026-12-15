@@ -233,7 +233,7 @@ class NotificationPolicyTests(unittest.TestCase):
 
 class NotificationStoreTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.store = ForemanStore(":memory:")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.store.save_project(_project())
@@ -344,7 +344,7 @@ class DispatcherTests(unittest.TestCase):
     """What the engine chooses to queue, from one persisted event."""
 
     def setUp(self) -> None:
-        self.store = ForemanStore(":memory:")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.store.save_project(_project(notification="attention"))
@@ -447,7 +447,7 @@ class DispatcherTests(unittest.TestCase):
 
 class DeliveryWorkerTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.store = ForemanStore(":memory:")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.store.save_project(_project())
@@ -737,7 +737,7 @@ class _EngineWorkspace:
         (repo / ".gitignore").write_text(".foreman/\n", encoding="utf-8")
         subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
         subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
-        return repo, root / "foreman.db"
+        return repo, self.new_database()
 
     def _seed(self, store: ForemanStore, repo: Path, **settings: object) -> Project:
         project = Project(
@@ -1038,7 +1038,7 @@ class ServeDeliveryTests(unittest.TestCase):
     def test_each_pass_drains_what_is_due(self) -> None:
         from foreman.engine.resident import ResidentEngine
 
-        store = ForemanStore(":memory:")
+        store = ForemanStore(self.new_database())
         self.addCleanup(store.close)
         store.initialize()
         store.save_project(_project())
@@ -1085,7 +1085,7 @@ class NotifyCliTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.db_path = Path(self._tmp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()

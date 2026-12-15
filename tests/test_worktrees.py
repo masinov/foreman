@@ -392,7 +392,7 @@ class WorktreePruningTests(unittest.TestCase):
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-m", "chore: initial commit")
 
-        self.store = ForemanStore(root / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.project = Project(
@@ -739,7 +739,7 @@ class WorktreeLimitTests(unittest.TestCase):
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-m", "chore: initial commit")
 
-        self.store = ForemanStore(root / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.store.save_project(
@@ -1178,7 +1178,7 @@ class WorktreePathColumnTests(unittest.TestCase):
 
     def test_worktree_path_is_nullable_and_round_trips(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with ForemanStore(Path(tmp) / "foreman.db") as store:
+            with ForemanStore(self.new_database()) as store:
                 store.initialize()
                 store.save_project(
                     Project(id="p1", name="P", repo_path=tmp, workflow_id="development")
@@ -1276,7 +1276,7 @@ class EngineWorktreeIsolationTests(unittest.TestCase):
             (repo / ".gitignore").write_text(".foreman/\n", encoding="utf-8")
         git(repo, "add", ".")
         git(repo, "commit", "-m", "chore: initial commit")
-        return repo, root / "foreman.db"
+        return repo, self.new_database()
 
     def seed(
         self,

@@ -6,7 +6,6 @@ Each test uses a connection per thread, as separate processes would.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 import tempfile
 import threading
 import unittest
@@ -22,7 +21,7 @@ class StoreConcurrencyTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = Path(self._temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         with ForemanStore(self.db_path) as store:
             store.initialize()
             store.save_project(

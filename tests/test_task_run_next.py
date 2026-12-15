@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from pathlib import Path
 
 from foreman.domain.models import Project, Sprint, Task
 from foreman.services.sprints import SprintService
@@ -16,7 +15,7 @@ class RunNextTests(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.store = ForemanStore(str(Path(temp.name) / "foreman.db"))
+        self.store = ForemanStore(self.new_database())
         self.store.initialize()
         self.addCleanup(self.store.close)
         self.store.save_project(

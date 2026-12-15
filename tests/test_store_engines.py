@@ -210,20 +210,51 @@ def test_foreman_db_migrates_and_reports_a_database(
     assert "already up to date" in capsys.readouterr().out
 
 
-def test_an_address_is_the_database_where_a_path_is_expected(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+def test_an_address_is_the_only_database_accepted(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     from foreman.cli.common import resolve_db_path
+    from foreman.store import (
+        NotADatabaseAddressError,
+        database_display,
+        database_handoff,
+        redacted_address,
+        require_database_address,
+    )
 
     address = "postgresql://u:p@localhost:5432/foreman"
+    other = "postgresql://u:p@localhost:5432/other"
+    path = str(tmp_path / "a.db")
+
     assert resolve_db_path(address) == address
-    assert resolve_db_path(str(tmp_path / "a.db")) == (tmp_path / "a.db").resolve()
+    with pytest.raises(NotADatabaseAddressError, match="migrate-to-postgres"):
+        resolve_db_path(path)
     monkeypatch.setenv("FOREMAN_DATABASE_URL", address)
     assert resolve_db_path(None) == address
-    assert resolve_db_path(None, repo_path=tmp_path) == address
-    # An explicit --db still wins over the environment.
-    assert resolve_db_path(str(tmp_path / "b.db")) == (tmp_path / "b.db").resolve()
+    # An explicit --db still wins over the environment, and still requires an address.
+    assert resolve_db_path(other) == other
+    with pytest.raises(NotADatabaseAddressError):
+        resolve_db_path(str(tmp_path / "b.db"))
+    monkeypatch.setenv("FOREMAN_DATABASE_URL", path)
+    with pytest.raises(NotADatabaseAddressError):
+        resolve_db_path(None)
     monkeypatch.delenv("FOREMAN_DATABASE_URL")
     monkeypatch.setenv("FOREMAN_DB", address)
     assert resolve_db_path(None) == address
+    monkeypatch.setenv("FOREMAN_DB", path)
+    with pytest.raises(NotADatabaseAddressError):
+        resolve_db_path(None)
+
+    # Helpers in foreman/store/addresses.py take an address only.
+    assert require_database_address(address) == address
+    assert database_display(address) == "postgresql://u:***@localhost:5432/foreman"
+    assert database_handoff(address, "FOREMAN_DATABASE_URL") == {"FOREMAN_DATABASE_URL": address}
+    for fn in (
+        require_database_address,
+        redacted_address,
+        database_display,
+        lambda v: database_handoff(v, "FOREMAN_DATABASE_URL"),
+    ):
+        with pytest.raises(NotADatabaseAddressError):
+            fn(path)
 
 
 def test_nothing_outside_the_store_knows_the_driver_or_the_engine() -> None:
@@ -240,6 +271,21 @@ def test_nothing_outside_the_store_knows_the_driver_or_the_engine() -> None:
         text = path.read_text(encoding="utf-8")
         if driver.search(text) or engine.search(text):
             offenders.append(str(path.relative_to(root)))
+    assert offenders == []
+
+
+def test_only_migrate_to_postgres_and_the_refusal_name_legacy_sqlite_file() -> None:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent / "foreman"
+    allowed = {"cli/db.py", "store/addresses.py"}
+    offenders = []
+    for path in sorted(root.rglob("*.py")):
+        rel = str(path.relative_to(root))
+        if rel in allowed:
+            continue
+        if ".foreman.db" in path.read_text(encoding="utf-8"):
+            offenders.append(rel)
     assert offenders == []
 
 

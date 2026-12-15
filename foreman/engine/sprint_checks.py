@@ -100,7 +100,6 @@ class SprintCheckRunner:
         heartbeat: ResourceLeaseHeartbeat | None = None
         if (
             hold.token is not None
-            and self.store.db_path != ":memory:"
             and self.leases.heartbeat_seconds > 0
         ):
             heartbeat = ResourceLeaseHeartbeat(

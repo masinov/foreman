@@ -340,7 +340,7 @@ class FindingSignalEngineTests(OrchestratorTestCase):
 
 class FindingLimitMutationTests(unittest.TestCase):
     def test_every_surface_refuses_a_field_past_its_limit(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp, ForemanStore(Path(tmp) / "f.db") as store:
+        with tempfile.TemporaryDirectory() as tmp, ForemanStore(self.new_database()) as store:
             store.initialize()
             project = store.save_project(Project(id="p1", name="P", repo_path=tmp, workflow_id="development"))
             mutations = Mutations(store, via="cli", actor="ada", role="human")
@@ -407,7 +407,7 @@ class ReviewCollectionStoreTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.store = ForemanStore(Path(tmp.name) / "f.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.project = self.store.save_project(Project(id="p1", name="P", repo_path=tmp.name, workflow_id="development"))

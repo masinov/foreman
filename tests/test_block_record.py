@@ -573,7 +573,7 @@ class TheMigrationLeavesBlocksToTheirFirstReadTests(OrchestratorTestCase):
 
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        store = ForemanStore(Path(temp.name) / "foreman.db")
+        store = ForemanStore(self.new_database(migrated=False))
         self.addCleanup(store.close)
         store._connection.executescript(_LEDGER_DDL)
         store.migrate([m for m in POSTGRES_MIGRATIONS if m[0] < 64])

@@ -45,8 +45,8 @@ SECURE = "development_secure"
 LABELS = {"security": "Touches sign-in or secrets", "ui": "Changes the dashboard"}
 
 
-def _project(tmp_path: Path, **settings):
-    return make_store_project(tmp_path, settings={"labels": dict(LABELS), **settings})
+def _project(tmp_path: Path, database: str, **settings):
+    return make_store_project(tmp_path, database, settings={"labels": dict(LABELS), **settings})
 
 
 def _task(sprint, project, task_id: str, **fields) -> Task:
@@ -137,8 +137,8 @@ def test_a_rule_s_shape_is_checked(rules, says: str) -> None:
 # ── the setting, saved ───────────────────────────────────────────────────────
 
 
-def test_workflow_rules_are_checked_against_the_project_when_saved(tmp_path: Path) -> None:
-    store, project, _, _ = _project(tmp_path)
+def test_workflow_rules_are_checked_against_the_project_when_saved(tmp_path: Path, database: str) -> None:
+    store, project, _, _ = _project(tmp_path, database)
     try:
         with pytest.raises(SettingError, match="neither types nor labels") as refused:
             _set_rules(store, project, [{"workflow": SECURE}])
@@ -185,8 +185,8 @@ def test_workflow_rules_are_checked_against_the_project_when_saved(tmp_path: Pat
         store.close()
 
 
-def test_foreman_config_sets_and_shows_the_rules(tmp_path: Path, capsys) -> None:
-    store, project, _, _ = _project(tmp_path)
+def test_foreman_config_sets_and_shows_the_rules(tmp_path: Path, database: str, capsys) -> None:
+    store, project, _, _ = _project(tmp_path, database)
     database = str(store.location)
     store.close()
 
@@ -208,8 +208,8 @@ def test_foreman_config_sets_and_shows_the_rules(tmp_path: Path, capsys) -> None
 # ── a task names its workflow ────────────────────────────────────────────────
 
 
-def test_a_task_names_its_workflow_from_the_command_line(tmp_path: Path, capsys) -> None:
-    store, project, sprint, _ = _project(tmp_path)
+def test_a_task_names_its_workflow_from_the_command_line(tmp_path: Path, database: str, capsys) -> None:
+    store, project, sprint, _ = _project(tmp_path, database)
     database = str(store.location)
     store.close()
 
@@ -249,8 +249,8 @@ def test_a_task_names_its_workflow_from_the_command_line(tmp_path: Path, capsys)
     assert f"Workflow: {SECURE} (digest " in capsys.readouterr().out
 
 
-def test_a_task_names_its_workflow_through_the_api(tmp_path: Path) -> None:
-    store, project, _, _ = _project(tmp_path)
+def test_a_task_names_its_workflow_through_the_api(tmp_path: Path, database: str) -> None:
+    store, project, _, _ = _project(tmp_path, database)
     database = str(store.location)
     store.close()
     app = signed_in_dashboard_app(database)
@@ -288,8 +288,8 @@ def test_a_task_names_its_workflow_through_the_api(tmp_path: Path) -> None:
     assert late.status_code == 400 and "has started" in late.text
 
 
-def test_a_workflow_a_waiting_task_names_is_not_removed(tmp_path: Path) -> None:
-    store, project, sprint, _ = _project(tmp_path)
+def test_a_workflow_a_waiting_task_names_is_not_removed(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = _project(tmp_path, database)
     try:
         own = workflow_text(
             dataclasses.replace(project_definitions(store, project.id).workflows[SECURE], id="mine")
@@ -309,8 +309,8 @@ def test_a_workflow_a_waiting_task_names_is_not_removed(tmp_path: Path) -> None:
 # ── the instance records what chose ──────────────────────────────────────────
 
 
-def test_the_instance_records_what_chose_its_workflow(tmp_path: Path, capsys) -> None:
-    store, project, sprint, _ = _project(tmp_path)
+def test_the_instance_records_what_chose_its_workflow(tmp_path: Path, database: str, capsys) -> None:
+    store, project, sprint, _ = _project(tmp_path, database)
     try:
         _set_rules(
             store, project,
@@ -367,8 +367,8 @@ def test_the_instance_records_what_chose_its_workflow(tmp_path: Path, capsys) ->
     assert (shown["chosen_by"], shown["rule_position"], shown["rule_text"]) == ("project", None, None)
 
 
-def test_a_name_changed_while_the_workflow_is_chosen_is_chosen_again(tmp_path: Path) -> None:
-    store, project, sprint, _ = _project(tmp_path)
+def test_a_name_changed_while_the_workflow_is_chosen_is_chosen_again(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = _project(tmp_path, database)
     try:
         task = _task(sprint, project, "task-raced")
         store.save_task(task)
@@ -384,8 +384,8 @@ def test_a_name_changed_while_the_workflow_is_chosen_is_chosen_again(tmp_path: P
         store.close()
 
 
-def test_a_project_without_rules_and_tasks_without_a_name_behave_as_before(tmp_path: Path) -> None:
-    store, project, sprint, _ = make_store_project(tmp_path)
+def test_a_project_without_rules_and_tasks_without_a_name_behave_as_before(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = make_store_project(tmp_path, database)
     try:
         task = _task(sprint, project, "task-plain", task_type="fix", labels=[])
         store.save_task(task)
@@ -400,8 +400,8 @@ def test_a_project_without_rules_and_tasks_without_a_name_behave_as_before(tmp_p
         store.close()
 
 
-def test_a_named_workflow_the_project_can_no_longer_run_blocks_the_task_at_its_start(tmp_path: Path) -> None:
-    store, project, sprint, _ = _project(tmp_path)
+def test_a_named_workflow_the_project_can_no_longer_run_blocks_the_task_at_its_start(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = _project(tmp_path, database)
     try:
         task = _task(sprint, project, "task-gone", named_workflow="vanished")
         store.save_task(task)
@@ -415,10 +415,10 @@ def test_a_named_workflow_the_project_can_no_longer_run_blocks_the_task_at_its_s
 # ── two tasks, two workflows, one sprint ─────────────────────────────────────
 
 
-def test_two_tasks_of_one_sprint_run_through_their_own_workflows(tmp_path: Path) -> None:
+def test_two_tasks_of_one_sprint_run_through_their_own_workflows(tmp_path: Path, database: str) -> None:
     """Each with its own steps, gates, caps and merge checks."""
 
-    store, project, sprint, repo = _project(tmp_path, merge_approval="human")
+    store, project, sprint, repo = _project(tmp_path, database, merge_approval="human")
     try:
         # As a project Foreman set up: its runtime context is not committed.
         (repo / ".gitignore").write_text(".foreman/\n")

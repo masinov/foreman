@@ -730,7 +730,7 @@ class OrchestratorLifecycleTests(unittest.TestCase):
         (repo / ".gitignore").write_text(".foreman/\n", encoding="utf-8")
         self._git(repo, "add", ".")
         self._git(repo, "commit", "-m", "init")
-        return repo, root / "foreman.db"
+        return repo, self.new_database()
 
     @staticmethod
     def _git(repo: Path, *args: str) -> None:

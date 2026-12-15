@@ -121,7 +121,7 @@ class ShellWithoutBundleTests(unittest.TestCase):
 
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        db_path = str(Path(temp.name) / "foreman.db")
+        db_path = self.new_database()
         store = ForemanStore(db_path)
         store.initialize()
         store.close()

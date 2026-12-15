@@ -30,7 +30,7 @@ connection and write helper in ``base`` (``postgres`` is the connection,
 
 from __future__ import annotations
 
-from .base import ENGINE_RESOURCE_TYPE, MigrationError, NotADatabaseAddressError, SchemaVersionError, StoreBase
+from .base import ENGINE_RESOURCE_TYPE, MigrationError, SchemaVersionError, StoreBase
 from .commands import BackendWaitStore, EngineCommandStore
 from .definitions import DefinitionStore
 from .events import EventStore
@@ -56,7 +56,16 @@ from .runs import RunStore
 from .sprints import SprintStore
 from .tasks import TaskStore
 from .tokens import ApiTokenStore
-from .addresses import database_display, database_folder, database_handoff, database_location, is_database_address, redact_text, redacted_address, scrub_secrets
+from .addresses import (
+    NotADatabaseAddressError,
+    database_display,
+    database_handoff,
+    is_database_address,
+    redact_text,
+    redacted_address,
+    require_database_address,
+    scrub_secrets,
+)
 from .errors import DATABASE_ERRORS, INTEGRITY_ERRORS
 from .rows import derive_task_key_prefix
 
@@ -102,8 +111,7 @@ __all__ = [
     "SchemaVersionError",
     "NotADatabaseAddressError",
     "derive_task_key_prefix",
-    "database_location",
-    "database_folder",
+    "require_database_address",
     "database_handoff",
     "is_database_address",
     "database_display",

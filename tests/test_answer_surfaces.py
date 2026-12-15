@@ -6,7 +6,6 @@ import asyncio
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
 
 import httpx
 
@@ -28,7 +27,7 @@ class AnswerSurfaceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.db = Path(self.temp.name) / "foreman.db"
+        self.db = self.new_database()
         self.store = ForemanStore(self.db)
         self.store.upgrade()
         self.addCleanup(self.store.close)

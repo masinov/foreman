@@ -6,18 +6,37 @@ logged or handed to another process is made here.
 
 from __future__ import annotations
 
-import os
 import re
-from pathlib import Path
 from typing import Iterable
 from urllib.parse import quote, unquote
 
+from ..domain.errors import ForemanError
+
 _POSTGRES_SCHEMES = ("postgresql://", "postgres://")
+
+
+class NotADatabaseAddressError(ForemanError):
+    """Raised when something other than a ``postgresql://`` address is given for a database."""
+
 
 def is_database_address(text: object) -> bool:
     """Whether ``text`` is a Postgres address (``postgresql://...``)."""
 
     return isinstance(text, str) and text.strip().lower().startswith(_POSTGRES_SCHEMES)
+
+
+def require_database_address(text: object) -> str:
+    """Return ``text`` stripped if it is a ``postgresql://`` address, else refuse."""
+
+    raw = str(text)
+    if not is_database_address(raw):
+        raise NotADatabaseAddressError(
+            f"Foreman's database is Postgres, and {raw!r} is not a postgresql:// address. "
+            "A new install sets its database up with `foreman db setup --container` (or "
+            "`--existing`); an install whose database is a SQLite file (`.foreman.db`) moves it "
+            "with `foreman db migrate-to-postgres`."
+        )
+    return raw.strip()
 
 
 #: An address anywhere in a text, up to the first space (a quote may be in a password).
@@ -84,7 +103,7 @@ def _query_secrets(address: str) -> list[str]:
 def address_secrets(address: str) -> list[str]:
     """The passwords an address holds, as written and decoded, for hiding from a message."""
 
-    address = address.strip()
+    address = require_database_address(address)
     options = _libpq_options(address)
     found = [options[name] for name in _SECRET_OPTIONS if options and options.get(name)]
     found += _query_secrets(address)
@@ -149,10 +168,8 @@ def redacted_address(address: str) -> str:
     ``sslpassword``). What libpq cannot read is hidden whole, never shown.
     """
 
-    address = address.strip()
-    scheme, separator, _rest = address.partition("://")
-    if not separator:
-        return address
+    address = require_database_address(address)
+    scheme, _separator, _rest = address.partition("://")
     options = _libpq_options(address)
     if options is None:
         return f"{scheme}://{HIDDEN}"
@@ -174,12 +191,13 @@ def handed_out_address(address: str, user: str, password: str, *, database: str 
     none of them overrides the login handed out.
     """
 
+    address = require_database_address(address)
     options = _libpq_options(address)
     if options is None:
         raise ValueError("the database address cannot be read")
     kept = {k: v for k, v in options.items() if k not in _LOGIN_OPTIONS}
     authority, query = _authority(kept.pop("host", ""), kept.pop("port", ""))
-    scheme = address.strip().partition("://")[0]
+    scheme = address.partition("://")[0]
     query += list(kept.items())
     name = database if database is not None else options.get("dbname")
     text = f"{scheme}://{quote(user, safe='')}:{quote(password, safe='')}@{authority}"
@@ -193,11 +211,12 @@ def handed_out_address(address: str, user: str, password: str, *, database: str 
 def address_for_database(address: str, database: str) -> str:
     """``address`` as it is, naming ``database`` instead of its own (for a login that sweeps every database)."""
 
+    address = require_database_address(address)
     options = _libpq_options(address)
     if options is None:
         raise ValueError("the database address cannot be read")
     options["dbname"] = database
-    scheme = address.strip().partition("://")[0]
+    scheme = address.partition("://")[0]
     authority, query = _authority(options.pop("host", ""), options.pop("port", ""))
     user, password, name = options.pop("user", None), options.pop("password", None), options.pop("dbname")
     query += list(options.items())
@@ -221,7 +240,7 @@ def scrub_secrets(text: str, addresses: Iterable[str | None]) -> str:
     """
 
     for address in addresses:
-        if address:
+        if address and is_database_address(address):
             for secret in address_secrets(address):
                 text = text.replace(secret, HIDDEN)
     return redact_text(text)
@@ -239,44 +258,17 @@ def redact_text(text: str) -> str:
     return _ADDRESS_IN_TEXT.sub(_redact_match, text)
 
 
-def database_display(text: str) -> str:
-    """Where a database is, to show a person: an address redacted (a path, absolute, where one is still named)."""
+def database_display(address: str) -> str:
+    """Where a database is, to show a person: its address with every password hidden."""
 
-    if is_database_address(text):
-        return redacted_address(text)
-    return os.path.abspath(text)
+    return redacted_address(address)
 
 
-def database_location(text: str) -> "Path | str":
-    """What ``text`` names for a store to open: an address as it is, a path resolved.
+def database_handoff(address: str, environment_name: str) -> dict[str, str]:
+    """How to give the database ``address`` to a process this one starts.
 
-    The one place outside the seam's own code that reads an address: a caller
-    resolving ``--db`` or an environment variable hands the text here and
-    passes on what comes back, without asking which engine it is.
+    An address holds the server's password, which an argument would show in
+    ``ps``, so it always goes in the environment under ``environment_name``.
     """
 
-    if is_database_address(text):
-        return text.strip()
-    return Path(text).expanduser().resolve()
-
-
-def database_handoff(location: str, environment_name: str) -> tuple[str | None, dict[str, str]]:
-    """How to give the database ``location`` to a process this one starts.
-
-    ``(argument, environment)``: a file's path goes as an argument; an address
-    holds the server's password, which an argument would show in ``ps``, so it
-    goes in the environment under ``environment_name`` and the argument is
-    ``None``.
-    """
-
-    if is_database_address(location):
-        return None, {environment_name: location.strip()}
-    return location, {}
-
-
-def database_folder(location: str) -> Path | None:
-    """The folder a database file is in, or ``None`` for a database that is not a file."""
-
-    if is_database_address(location):
-        return None
-    return Path(location).parent
+    return {environment_name: require_database_address(address)}

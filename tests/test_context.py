@@ -20,7 +20,7 @@ class ContextProjectionTests(unittest.TestCase):
         root = Path(temp_dir.name)
         repo_path = root / "repo"
         repo_path.mkdir()
-        db_path = root / "foreman.db"
+        db_path = self.new_database()
         return repo_path, db_path
 
     def test_build_project_context_renders_active_sprint_current_task_and_summaries(self) -> None:

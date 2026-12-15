@@ -1,7 +1,6 @@
 """Persisting agent events and applying their signals."""
 
 from __future__ import annotations
-from pathlib import Path
 import tempfile
 import unittest
 from foreman.domain.models import Project, Run, Sprint, Task
@@ -16,7 +15,7 @@ class AgentSignalPersistenceTests(unittest.TestCase):
 
     def test_signal_task_created_persists_engine_event_on_active_run(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
-            db_path = Path(temp_dir) / "foreman.db"
+            db_path = self.new_database()
             with ForemanStore(db_path) as store:
                 store.initialize()
                 project = Project(
@@ -97,7 +96,7 @@ class AgentSignalPersistenceTests(unittest.TestCase):
 
     def test_signal_blocker_emits_exactly_one_attention_needed(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
-            db_path = Path(temp_dir) / "foreman.db"
+            db_path = self.new_database()
             with ForemanStore(db_path) as store:
                 store.initialize()
                 project = Project(id="p", name="P", repo_path=temp_dir, workflow_id="development")
@@ -131,7 +130,7 @@ class AgentSignalPersistenceTests(unittest.TestCase):
 
     def test_signal_task_created_ignores_a_complexity(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
-            db_path = Path(temp_dir) / "foreman.db"
+            db_path = self.new_database()
             with ForemanStore(db_path) as store:
                 store.initialize()
                 project = Project(id="p", name="P", repo_path=temp_dir, workflow_id="development")
@@ -164,7 +163,7 @@ class AgentFiledTaskTriageTests(unittest.TestCase):
     def _file(self, settings: dict, payload: dict) -> tuple[ForemanStore, Task]:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
-        store = ForemanStore(Path(temp_dir.name) / "foreman.db")
+        store = ForemanStore(self.new_database())
         self.addCleanup(store.close)
         store.initialize()
         project = Project(

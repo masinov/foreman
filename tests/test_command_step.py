@@ -94,8 +94,8 @@ carry_output = true
 """
 
 
-def _project(tmp_path: Path, **settings):
-    store, project, sprint, repo = make_store_project(tmp_path, settings=settings or None)
+def _project(tmp_path: Path, database: str, **settings):
+    store, project, sprint, repo = make_store_project(tmp_path, database, settings=settings or None)
     (repo / ".gitignore").write_text(".foreman/\n")
     run_git(repo, "add", ".gitignore")
     run_git(repo, "commit", "-m", "ignore the runtime context")
@@ -165,8 +165,8 @@ def _kinds(store, task, run_id: str) -> list[str]:
 # ---- the workflow's text
 
 
-def test_a_command_step_without_a_command_is_refused_when_the_workflow_is_saved(tmp_path: Path) -> None:
-    store, project, _, _ = _project(tmp_path)
+def test_a_command_step_without_a_command_is_refused_when_the_workflow_is_saved(tmp_path: Path, database: str) -> None:
+    store, project, _, _ = _project(tmp_path, database)
     try:
         text = _toml("true").replace('command = "true"\n', "")
         with pytest.raises(DefinitionError, match="names the command it runs"):
@@ -254,9 +254,9 @@ def test_the_editors_form_keeps_a_command_it_does_not_edit() -> None:
 
 
 def test_a_command_step_runs_in_the_tasks_tree_and_the_workflow_goes_on_when_it_succeeds(
-    tmp_path: Path, capsys
+    tmp_path: Path, database: str, capsys
 ) -> None:
-    store, project, sprint, _ = _project(tmp_path)
+    store, project, sprint, _ = _project(tmp_path, database)
     try:
         save_workflow(
             store, project.id, _toml("echo checked && test -f foreman_probe.py"), changed_by="alice"
@@ -298,8 +298,8 @@ def test_a_command_step_runs_in_the_tasks_tree_and_the_workflow_goes_on_when_it_
         store.close()
 
 
-def test_a_command_that_fails_sends_the_task_where_the_workflow_says(tmp_path: Path) -> None:
-    store, project, sprint, _ = _project(tmp_path)
+def test_a_command_that_fails_sends_the_task_where_the_workflow_says(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = _project(tmp_path, database)
     try:
         save_workflow(store, project.id, _toml("test -f fixed.txt"), changed_by="alice")
         task = _task(sprint, project)
@@ -461,8 +461,8 @@ def _recorded_step(store, project, task, tree: Path, command: str, run_id: str):
     )
 
 
-def test_a_command_step_that_is_entered_runs_whatever_is_on_record(tmp_path: Path) -> None:
-    store, project, sprint, _ = _project(tmp_path)
+def test_a_command_step_that_is_entered_runs_whatever_is_on_record(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = _project(tmp_path, database)
     try:
         marker = tmp_path / "ran.log"
         save_workflow(store, project.id, _toml(f"echo ran >> {marker}"), changed_by="alice")
@@ -487,9 +487,9 @@ def test_a_command_step_that_is_entered_runs_whatever_is_on_record(tmp_path: Pat
         store.close()
 
 
-def test_the_test_step_that_is_entered_runs_whatever_is_on_record(tmp_path: Path) -> None:
+def test_the_test_step_that_is_entered_runs_whatever_is_on_record(tmp_path: Path, database: str) -> None:
     marker = tmp_path / "tests.log"
-    store, project, sprint, repo = _project(tmp_path, test_command=f"echo tested >> {marker}")
+    store, project, sprint, repo = _project(tmp_path, database, test_command=f"echo tested >> {marker}")
     try:
         task = _task(sprint, project, named_workflow=None)
         store.save_task(task)
@@ -511,8 +511,8 @@ def test_the_test_step_that_is_entered_runs_whatever_is_on_record(tmp_path: Path
         store.close()
 
 
-def test_a_run_in_a_tree_with_uncommitted_changes_says_so(tmp_path: Path) -> None:
-    store, project, sprint, _ = _project(tmp_path)
+def test_a_run_in_a_tree_with_uncommitted_changes_says_so(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = _project(tmp_path, database)
     try:
         command = "test -f left_behind.py"
         save_workflow(store, project.id, _toml(command), changed_by="alice")
@@ -540,8 +540,8 @@ def test_a_run_in_a_tree_with_uncommitted_changes_says_so(tmp_path: Path) -> Non
         store.close()
 
 
-def test_a_command_that_changes_tracked_files_is_not_a_record_of_the_commit(tmp_path: Path) -> None:
-    store, project, sprint, _ = _project(tmp_path)
+def test_a_command_that_changes_tracked_files_is_not_a_record_of_the_commit(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = _project(tmp_path, database)
     try:
         # A fixer: it rewrites a file git tracks, and leaves a report beside it.
         command = "echo fixed > foreman_probe.py && echo ok > report.txt"
@@ -557,8 +557,8 @@ def test_a_command_that_changes_tracked_files_is_not_a_record_of_the_commit(tmp_
         store.close()
 
 
-def test_what_a_command_leaves_beside_the_tracked_files_does_not_mark_its_run(tmp_path: Path) -> None:
-    store, project, sprint, _ = _project(tmp_path)
+def test_what_a_command_leaves_beside_the_tracked_files_does_not_mark_its_run(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = _project(tmp_path, database)
     try:
         save_workflow(store, project.id, _toml("echo ok > report.txt"), changed_by="alice")
         task = _task(sprint, project)
@@ -630,8 +630,9 @@ to = "done"
 
 def test_a_task_whose_workflow_is_one_command_checks_the_default_branch_and_ends(
     tmp_path: Path,
+    database: str,
 ) -> None:
-    store, project, sprint, repo = _project(tmp_path)
+    store, project, sprint, repo = _project(tmp_path, database)
     try:
         save_workflow(
             store,
@@ -654,8 +655,8 @@ def test_a_task_whose_workflow_is_one_command_checks_the_default_branch_and_ends
         store.close()
 
 
-def test_a_check_that_fails_with_no_route_for_it_leaves_the_task_for_a_person(tmp_path: Path) -> None:
-    store, project, sprint, _ = _project(tmp_path)
+def test_a_check_that_fails_with_no_route_for_it_leaves_the_task_for_a_person(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = _project(tmp_path, database)
     try:
         save_workflow(
             store, project.id, _ONLY_A_CHECK.format(command=json.dumps("echo broken && false")), changed_by="alice"
@@ -720,9 +721,10 @@ def _recorded_builtin(
 
 def test_server_test_and_command_steps_receive_task_base_after_default_branch_moves(
     tmp_path: Path,
+    database: str,
 ) -> None:
     probe = 'echo "BASE=${FOREMAN_TASK_BASE:-UNSET}"; git diff --name-only "$FOREMAN_TASK_BASE" HEAD'
-    store, project, sprint, repo = _project(tmp_path, test_command=probe)
+    store, project, sprint, repo = _project(tmp_path, database, test_command=probe)
     try:
         base_sha = head_sha(repo, "refs/heads/main")
         assert base_sha
@@ -762,14 +764,14 @@ def test_server_test_and_command_steps_receive_task_base_after_default_branch_mo
 
 
 def test_no_single_base_leaves_task_base_unset_and_still_runs_the_command(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, make_database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Even if an outer process exported FOREMAN_TASK_BASE, it must not leak.
     monkeypatch.setenv("FOREMAN_TASK_BASE", "stale-outer-base")
     check_unset = 'if [ -z "${FOREMAN_TASK_BASE+x}" ]; then echo UNSET; else echo "LEAK=$FOREMAN_TASK_BASE"; exit 2; fi'
 
     # 1. Default branch cannot be read.
-    store, project, sprint, repo = _project(tmp_path / "missing", test_command=check_unset)
+    store, project, sprint, repo = _project(tmp_path / "missing", make_database(), test_command=check_unset)
     try:
         project.default_branch = "no-such-branch"
         store.save_project(project)
@@ -789,7 +791,7 @@ def test_no_single_base_leaves_task_base_unset_and_still_runs_the_command(
         store.close()
 
     # 2. Unrelated histories (orphan branch shares no ancestor with main).
-    store, project, sprint, repo = _project(tmp_path / "orphan", test_command=check_unset)
+    store, project, sprint, repo = _project(tmp_path / "orphan", make_database(), test_command=check_unset)
     try:
         orphan_tree = tmp_path / "orphan-tree"
         run_git(repo, "worktree", "add", "-q", "--detach", str(orphan_tree), "main")
@@ -824,7 +826,7 @@ def test_no_single_base_leaves_task_base_unset_and_still_runs_the_command(
         store.close()
 
     # 3. Several merge bases (criss-cross merge).
-    store, project, sprint, repo = _project(tmp_path / "crisscross", test_command=check_unset)
+    store, project, sprint, repo = _project(tmp_path / "crisscross", make_database(), test_command=check_unset)
     try:
         cross_tree = tmp_path / "cross-tree"
         run_git(repo, "worktree", "add", "-q", "-b", "feat/cross", str(cross_tree), "main")

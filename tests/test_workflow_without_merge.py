@@ -83,8 +83,8 @@ def _task(sprint, project, task_id: str, **fields) -> Task:
     )
 
 
-def _project(tmp_path: Path):
-    store, project, sprint, repo = make_store_project(tmp_path)
+def _project(tmp_path: Path, database: str):
+    store, project, sprint, repo = make_store_project(tmp_path, database)
     # As a project Foreman set up: its runtime context is not committed.
     (repo / ".gitignore").write_text(".foreman/\n")
     run_git(repo, "add", ".gitignore")
@@ -137,8 +137,8 @@ def _request(database: str, method: str, path: str) -> httpx.Response:
     return asyncio.run(call())
 
 
-def test_a_task_ends_through_a_workflow_without_a_merge(tmp_path: Path, capsys) -> None:
-    store, project, sprint, repo = _project(tmp_path)
+def test_a_task_ends_through_a_workflow_without_a_merge(tmp_path: Path, database: str, capsys) -> None:
+    store, project, sprint, repo = _project(tmp_path, database)
     database = str(store.location)
     try:
         # Saved as sound: the save refuses a workflow that is not.
@@ -216,8 +216,9 @@ def test_a_task_ends_through_a_workflow_without_a_merge(tmp_path: Path, capsys) 
 
 def test_the_same_task_type_through_a_workflow_with_a_merge_is_refused_at_the_end_without_it(
     tmp_path: Path,
+    database: str,
 ) -> None:
-    store, project, sprint, repo = _project(tmp_path)
+    store, project, sprint, repo = _project(tmp_path, database)
     try:
         save_workflow(store, project.id, INVESTIGATION, changed_by="alice")
         definitions = project_definitions(store, project.id)
@@ -262,10 +263,10 @@ def test_the_same_task_type_through_a_workflow_with_a_merge_is_refused_at_the_en
         store.close()
 
 
-def test_a_project_that_changes_nothing_still_holds_its_tasks_to_their_merge(tmp_path: Path) -> None:
+def test_a_project_that_changes_nothing_still_holds_its_tasks_to_their_merge(tmp_path: Path, database: str) -> None:
     """The shipped workflow: a task without the proof is refused at its merge, never ended without one."""
 
-    store, project, sprint, repo = _project(tmp_path)
+    store, project, sprint, repo = _project(tmp_path, database)
     try:
         task = _task(sprint, project, "task-plain")
         store.save_task(task)
@@ -284,10 +285,9 @@ def test_a_project_that_changes_nothing_still_holds_its_tasks_to_their_merge(tmp
 
 
 def test_the_manuals_investigation_is_saved_from_the_command_line_and_given_to_a_task(
-    tmp_path: Path, capsys
+    tmp_path: Path, database: str, capsys
 ) -> None:
-    store, project, _, _ = _project(tmp_path)
-    database = str(store.location)
+    store, project, _, _ = _project(tmp_path, database)
     store.close()
     path = tmp_path / "investigation.toml"
     path.write_text(INVESTIGATION)

@@ -30,10 +30,16 @@ def init_git_repo(path: Path) -> str:
     return sha
 
 
-def make_store_project(tmp_path: Path, *, workflow_id: str = "development", settings: dict | None = None):
+def make_store_project(
+    tmp_path: Path,
+    database: str,
+    *,
+    workflow_id: str = "development",
+    settings: dict | None = None,
+):
     repo = tmp_path / "repo"
     init_git_repo(repo)
-    store = ForemanStore(tmp_path / "test.db")
+    store = ForemanStore(database)
     store.initialize()
     project = Project(
         id="proj",

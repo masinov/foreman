@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 import tempfile
 import unittest
 
@@ -234,7 +233,7 @@ class AcquireLeaseTests(unittest.TestCase):
     def create_store(self) -> ForemanStore:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
-        db_path = Path(temp_dir.name) / "foreman.db"
+        db_path = self.new_database()
         store = ForemanStore(db_path)
         store.initialize()
         return store
@@ -510,7 +509,7 @@ class FencedTaskWriteTests(unittest.TestCase):
     def setUp(self) -> None:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
-        self.store = ForemanStore(Path(temp_dir.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.store.save_project(
@@ -573,7 +572,7 @@ class ExpireLeasesTests(unittest.TestCase):
     def create_store(self) -> ForemanStore:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
-        db_path = Path(temp_dir.name) / "foreman.db"
+        db_path = self.new_database()
         store = ForemanStore(db_path)
         store.initialize()
         return store
@@ -639,7 +638,7 @@ class ListLeasesTests(unittest.TestCase):
     def create_store(self) -> ForemanStore:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
-        db_path = Path(temp_dir.name) / "foreman.db"
+        db_path = self.new_database()
         store = ForemanStore(db_path)
         store.initialize()
         return store
@@ -694,7 +693,7 @@ class TaskLeaseHeartbeatTests(unittest.TestCase):
         self.TaskLeaseHeartbeat = TaskLeaseHeartbeat
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.db_path = str(Path(temp.name) / "foreman.db")
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()

@@ -6,12 +6,11 @@ import functools
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence, TypeVar
 
 from ..domain.errors import FencedWriteError, ForemanError
 from . import fragments
-from .addresses import is_database_address
+from .addresses import require_database_address
 from .postgres import PostgresConnection, redacted_address
 from .postgres_migrations import POSTGRES_MIGRATIONS
 
@@ -38,10 +37,6 @@ class MigrationError(ForemanError):
 
 class SchemaVersionError(ForemanError):
     """Raised when the database's schema version is not the code's."""
-
-
-class NotADatabaseAddressError(ForemanError):
-    """Raised when a store is opened on something that is not a ``postgresql://`` address."""
 
 
 #: The ledger of applied migrations, created before the first one.
@@ -153,7 +148,7 @@ class StoreBase:
 
     def __init__(
         self,
-        db_path: str | Path,
+        db_path: str,
         *,
         busy_timeout_seconds: float = DEFAULT_BUSY_TIMEOUT_SECONDS,
         write_retries: int = DEFAULT_WRITE_RETRIES,
@@ -165,14 +160,7 @@ class StoreBase:
         self._task_fences: dict[str, tuple[str, int]] = {}
         self._busy_timeout_seconds = float(busy_timeout_seconds)
         self._write_retries = max(0, int(write_retries))
-        if not is_database_address(str(db_path)):
-            raise NotADatabaseAddressError(
-                f"Foreman's database is Postgres, and {str(db_path)!r} is not a postgresql:// address. "
-                "A new install sets its database up with `foreman db setup --container` (or "
-                "`--existing`); an install whose database is a SQLite file (`.foreman.db`) moves it "
-                "with `foreman db migrate-to-postgres`."
-            )
-        self._address = str(db_path).strip()
+        self._address = require_database_address(db_path)
         # What is shown never carries the password.
         self.db_path = redacted_address(self._address)
         self._connection: Any = _Connection(

@@ -102,8 +102,8 @@ def _run(orch, store, project, task, visited, *, during_develop=None):
 # ── the engine ────────────────────────────────────────────────────────────────
 
 
-def test_a_task_half_way_goes_on_through_the_definition_it_started_with(tmp_path: Path) -> None:
-    store, project, sprint, _ = make_store_project(tmp_path)
+def test_a_task_half_way_goes_on_through_the_definition_it_started_with(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = make_store_project(tmp_path, database)
     try:
         definitions = project_definitions(store, project.id)
         roles, development = definitions.roles, definitions.workflows["development"]
@@ -154,8 +154,8 @@ def test_a_task_half_way_goes_on_through_the_definition_it_started_with(tmp_path
         store.close()
 
 
-def test_a_run_records_the_version_of_its_role_and_task_show_says_it(tmp_path: Path, capsys) -> None:
-    store, project, sprint, _ = make_store_project(tmp_path)
+def test_a_run_records_the_version_of_its_role_and_task_show_says_it(tmp_path: Path, database: str, capsys) -> None:
+    store, project, sprint, _ = make_store_project(tmp_path, database)
     try:
         definitions = project_definitions(store, project.id)
         roles, development = definitions.roles, definitions.workflows["development"]
@@ -188,8 +188,8 @@ def test_a_run_records_the_version_of_its_role_and_task_show_says_it(tmp_path: P
     )
 
 
-def test_a_task_under_way_before_instances_were_kept_gets_one_at_its_next_step(tmp_path: Path) -> None:
-    store, project, sprint, _ = make_store_project(tmp_path)
+def test_a_task_under_way_before_instances_were_kept_gets_one_at_its_next_step(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = make_store_project(tmp_path, database)
     try:
         definitions = project_definitions(store, project.id)
         roles, development = definitions.roles, definitions.workflows["development"]
@@ -219,8 +219,8 @@ def test_a_task_under_way_before_instances_were_kept_gets_one_at_its_next_step(t
 # ── the instance record ───────────────────────────────────────────────────────
 
 
-def test_a_projects_saved_workflow_is_pinned_and_the_record_outlives_the_task(tmp_path: Path) -> None:
-    store, project, sprint, _ = make_store_project(tmp_path)
+def test_a_projects_saved_workflow_is_pinned_and_the_record_outlives_the_task(tmp_path: Path, database: str) -> None:
+    store, project, sprint, _ = make_store_project(tmp_path, database)
     try:
         definitions = project_definitions(store, project.id)
         shipped = definitions.workflows["development"]

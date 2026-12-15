@@ -31,7 +31,7 @@ class TaskReadsCase(unittest.TestCase):
         self.write("gone.txt", "bye\n")
         self.commit("chore: initial")
 
-        self.db_path = str(Path(self._temp.name) / "foreman.db")
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.store.initialize()
         self.addCleanup(self.store.close)

@@ -14,10 +14,10 @@ from foreman.engine.results import AgentExecutionResult
 from resume_support import make_store_project, now_text
 
 
-def test_corrective_retry_provides_full_fallback_prompt_when_session_cannot_resume(tmp_path: Path) -> None:
+def test_corrective_retry_provides_full_fallback_prompt_when_session_cannot_resume(tmp_path: Path, database: str) -> None:
     """If a corrective retry attempts to resume a session and the backend drops/refuses it,
     execute_guarded must receive a full fallback_prompt, not None."""
-    store, project, sprint, repo = make_store_project(tmp_path)
+    store, project, sprint, repo = make_store_project(tmp_path, database)
     try:
         defs = project_definitions(store, project.id)
         dev_role = defs.roles["developer"]

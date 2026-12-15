@@ -586,7 +586,7 @@ def manager_session_env(project_id: str, turn_id: str, db_path: str | None) -> d
     """
 
     env = {MANAGER_SESSION_ENV: project_id, MANAGER_TURN_ENV: turn_id}
-    if db_path and db_path != ":memory:":
+    if db_path:
         env["FOREMAN_DB"] = str(db_path)
     return env
 

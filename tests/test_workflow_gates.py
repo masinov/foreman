@@ -161,7 +161,7 @@ class MergeGateFlowTests(unittest.TestCase):
         (repo / ".gitignore").write_text(".foreman/\n", encoding="utf-8")
         subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
         subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
-        return repo, root / "foreman.db"
+        return repo, self.new_database()
 
     def _developer(self, repo: Path):
         del repo  # the agent works in the task worktree the engine hands it
@@ -645,7 +645,7 @@ class GateOverrideCliTests(unittest.TestCase):
         from foreman.cli import main
 
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = str(Path(tmp) / "foreman.db")
+            db_path = self.new_database()
             with ForemanStore(db_path) as store:
                 store.initialize()
                 project = Project(id="p1", name="Gates", repo_path=tmp, workflow_id="development")
@@ -666,7 +666,7 @@ class GateOverrideCliTests(unittest.TestCase):
         from foreman.cli import main
 
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = str(Path(tmp) / "foreman.db")
+            db_path = self.new_database()
             with ForemanStore(db_path) as store:
                 store.initialize()
                 store.save_project(Project(id="p1", name="Gates", repo_path=tmp, workflow_id="development"))

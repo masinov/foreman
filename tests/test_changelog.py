@@ -44,7 +44,7 @@ class ChangelogTests(unittest.TestCase):
         (self.repo / "changes" / "P-2.md").write_text("# Claim card\n\n- A card per claim.\n- It shows its source.\n", encoding="utf-8")
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-q", "-m", "init")
-        self.store = ForemanStore(root / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.store.initialize()
         self.addCleanup(self.store.close)
 

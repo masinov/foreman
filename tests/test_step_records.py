@@ -461,7 +461,7 @@ class ReportWordsTests(unittest.TestCase):
 class StoreTests(unittest.TestCase):
     def test_a_record_survives_the_store_and_an_old_run_has_none(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            store = ForemanStore(Path(temp) / "f.db")
+            store = ForemanStore(self.new_database())
             store.initialize()
             self.addCleanup(store.close)
             from foreman.domain.models import Project, Sprint, Task

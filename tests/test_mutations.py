@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import tempfile
 import unittest
 
@@ -15,7 +14,7 @@ class MutationsTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.store = ForemanStore(Path(self._temp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.store.save_project(
@@ -364,7 +363,7 @@ class BacklogMutationsTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.store = ForemanStore(Path(self._temp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.project = Project(

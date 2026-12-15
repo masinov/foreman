@@ -46,7 +46,7 @@ class CopiesTests(unittest.TestCase):
         (self.repo / BACKLOG).write_text("old hand-written backlog\n", encoding="utf-8")
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-q", "-m", "init")
-        self.store = ForemanStore(root / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.store.initialize()
         self.addCleanup(self.store.close)
 

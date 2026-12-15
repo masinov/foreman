@@ -7,7 +7,6 @@ import contextlib
 import io
 import tempfile
 import unittest
-from pathlib import Path
 
 from foreman.cli.common import EXIT_SCHEMA_REFUSED
 from foreman.cli.engine import handle_dashboard, handle_serve
@@ -27,11 +26,11 @@ class DriftMigrationTests(unittest.TestCase):
 
 
 class SchemaCheckTests(unittest.TestCase):
-    def _db(self, tmp: str, *, older: bool = False, newer: bool = False) -> str:
-        path = str(Path(tmp) / "f.db")
-        with ForemanStore(path) as store:
-            store._connection.executescript(_LEDGER_DDL)
+    def _db(self, *, older: bool = False, newer: bool = False) -> str:
+        address = self.new_database(migrated=not older)
+        with ForemanStore(address) as store:
             if older:
+                store._connection.executescript(_LEDGER_DDL)
                 store.migrate(BASELINE_ONLY)
             else:
                 store.initialize()
@@ -42,51 +41,47 @@ class SchemaCheckTests(unittest.TestCase):
                     (LATEST + 1,),
                 )
                 store._connection.commit()
-        return path
+        return address
 
     def test_check_schema_both_directions(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            with ForemanStore(self._db(tmp)) as store:
+        with ForemanStore(self._db()) as store:
+            store.check_schema()
+        with ForemanStore(self._db(older=True)) as store:
+            with self.assertRaisesRegex(SchemaVersionError, "older.*foreman db migrate"):
                 store.check_schema()
-        with tempfile.TemporaryDirectory() as tmp:
-            with ForemanStore(self._db(tmp, older=True)) as store:
-                with self.assertRaisesRegex(SchemaVersionError, "older.*foreman db migrate"):
-                    store.check_schema()
-        with tempfile.TemporaryDirectory() as tmp:
-            with ForemanStore(self._db(tmp, newer=True)) as store:
-                with self.assertRaisesRegex(SchemaVersionError, "newer.*foreman db migrate"):
-                    store.check_schema()
+        with ForemanStore(self._db(newer=True)) as store:
+            with self.assertRaisesRegex(SchemaVersionError, "newer.*foreman db migrate"):
+                store.check_schema()
 
     def test_serve_and_dashboard_refuse_both_directions(self) -> None:
         for kind in ({"older": True}, {"newer": True}):
             with tempfile.TemporaryDirectory() as tmp:
-                path = self._db(tmp, **kind)
+                address = self._db(**kind)
                 err = io.StringIO()
-                with contextlib.redirect_stderr(err):
+                with contextlib.chdir(tmp), contextlib.redirect_stderr(err):
                     serve = handle_serve(
-                        argparse.Namespace(db=path, project_id='x', poll_seconds=1.0, once=True)
+                        argparse.Namespace(db=address, project_id='x', poll_seconds=1.0, once=True)
                     )
                 self.assertEqual(serve, EXIT_SCHEMA_REFUSED)
                 self.assertIn("foreman db migrate", err.getvalue())
                 with self.assertRaises(SchemaVersionError):
-                    signed_in_dashboard_app(path)
+                    signed_in_dashboard_app(address)
                 self.assertEqual(
-                    ForemanStore(path).schema_version(),
+                    ForemanStore(address).schema_version(),
                     LATEST + 1 if kind.get("newer") else POSTGRES_BASELINE_VERSION,
                 )
 
     def test_dashboard_command_prints_the_refusal(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = self._db(tmp, older=True)
-            args = argparse.Namespace(
-                db=path, host="127.0.0.1", port=0,
-                frontend_mode="dist", frontend_dev_url=None, reload=False,
-                allowed_origins=[], allow_remote_manager=False, plain_http_hosts=[],
-            )
-            err = io.StringIO()
-            with contextlib.redirect_stderr(err):
-                self.assertEqual(handle_dashboard(args), EXIT_SCHEMA_REFUSED)
-            self.assertIn("foreman db migrate", err.getvalue())
+        address = self._db(older=True)
+        args = argparse.Namespace(
+            db=address, host="127.0.0.1", port=0,
+            frontend_mode="dist", frontend_dev_url=None, reload=False,
+            allowed_origins=[], allow_remote_manager=False, plain_http_hosts=[],
+        )
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(handle_dashboard(args), EXIT_SCHEMA_REFUSED)
+        self.assertIn("foreman db migrate", err.getvalue())
 
 
 if __name__ == "__main__":

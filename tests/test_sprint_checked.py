@@ -108,7 +108,8 @@ class SprintCheckedTests(unittest.TestCase):
         (self.repo / ".gitignore").write_text(".foreman/\n", encoding="utf-8")
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-q", "-m", "init")
-        self.store = ForemanStore(self.root / "foreman.db")
+        self.db_path = self.new_database()
+        self.store = ForemanStore(self.db_path)
         self.store.initialize()
         self.addCleanup(self.store.close)
         self.keys = 0
@@ -432,7 +433,7 @@ class SprintCheckedTests(unittest.TestCase):
         self.task("t1")
         self.activate()
         self.orchestrator(fixes=False).run_project("p")
-        db = str(self.root / "foreman.db")
+        db = self.db_path
 
         # The API: refused without the name, and a send-back to the tasks.
         with self.assertRaisesRegex(InvalidRequestError, "--pass-over check"):

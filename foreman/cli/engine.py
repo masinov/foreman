@@ -23,7 +23,7 @@ from ..notifications.delivery import (
 )
 from ..runner.process import EngineShutdown, install_shutdown_handlers
 from ..services import Services
-from ..store import ForemanStore, SchemaVersionError, database_folder, redacted_address
+from ..store import ForemanStore, SchemaVersionError, redacted_address
 from .acting import acting_name, acting_person
 from .common import (
     read_or_print,
@@ -186,10 +186,7 @@ def _log_schema_refusal(db_path, project_id: str, message: str) -> None:
         with ForemanStore(db_path) as store:
             log_path = serve_log_path(store.get_project(project_id))
     except Exception:  # noqa: BLE001 - the schema may not be readable
-        # A database that is not a file has no folder beside it; a path made
-        # from its address would be made from its login.
-        folder = database_folder(str(db_path)) or Path.cwd()
-        log_path = folder / DEFAULT_CONTEXT_DIR / SERVE_LOG_NAME
+        log_path = Path.cwd() / DEFAULT_CONTEXT_DIR / SERVE_LOG_NAME
     try:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).isoformat()
