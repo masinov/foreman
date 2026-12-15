@@ -146,6 +146,30 @@ class NoteAdd(RequestedBy):
     until: str | None = None
     #: Other projects a note about a worker, a resource or a backend is kept for.
     kept_for: list[str] = []
+    #: Keep for every project on the server (administrator).
+    kept_for_all: bool = False
+
+
+class NoteKeep(RequestedBy):
+    """A person keeps a note, optionally for named other projects or for all (ADR-0053 decision 7)."""
+
+    #: Other projects a note about a worker, a resource or a backend is kept for.
+    kept_for: list[str] = []
+    #: Keep for every project on the server (administrator).
+    kept_for_all: bool = False
+
+
+class NoteDiscard(RequestedBy):
+    """A person discards a note, with a reason (ADR-0053 decision 7)."""
+
+    reason: str = ""
+
+
+class NoteFix(RequestedBy):
+    """A person turns a note into a finding and ties the note to it (ADR-0053 decision 7)."""
+
+    severity: str = "S3"
+    title: str | None = None
 
 
 class FindingCollect(RequestedBy):
@@ -241,6 +265,16 @@ class TaskAnswer(_Body):
     option: int | None = None
     text: str | None = None
     requested_by: str | None = None
+    #: Keep the answer as a note about this subject (``project``, ``worker:<name>``, ``resource:<name>`` or ``backend:<name>``).
+    keep_note: str | None = None
+    #: Optional text for the note; defaults to the answer's words.
+    note_text: str | None = None
+    #: Optional date or time the note ends.
+    note_until: str | None = None
+    #: Other projects a note about a worker, a resource or a backend is kept for.
+    note_for: list[str] = []
+    #: Keep the note for every project on the server (administrator).
+    note_for_all: bool = False
 
 
 class TaskDenial(_Body):

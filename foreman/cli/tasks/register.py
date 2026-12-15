@@ -343,6 +343,34 @@ def _register_answer(task_commands: argparse._SubParsersAction) -> None:
         "--text",
         help="Your answer in your own words (alone, or with an option).",
     )
+    task_answer.add_argument(
+        "--keep-note",
+        metavar="ABOUT",
+        help="Also keep the answer as a note, written by you and kept: "
+        "project, worker:<name>, resource:<name> or backend:<name>.",
+    )
+    task_answer.add_argument(
+        "--note-text",
+        help="Text for the kept note (requires --keep-note; defaults to the answer).",
+    )
+    task_answer.add_argument(
+        "--until",
+        help="Date (2026-12-31) or time the kept note ends (requires --keep-note).",
+    )
+    task_answer.add_argument(
+        "--for",
+        dest="note_for",
+        action="append",
+        default=[],
+        metavar="PROJECT",
+        help="Another project a shared kept note is kept for, or `all` (requires --keep-note).",
+    )
+    task_answer.add_argument(
+        "--all",
+        dest="note_for_all",
+        action="store_true",
+        help="Keep a shared note for every project (administrator; requires --keep-note).",
+    )
     add_db_option(
         task_answer,
         help_text=f"The database containing the task. {DB_OPTION_NOTE}",

@@ -138,7 +138,15 @@ def build_router(ctx: ApiContext) -> APIRouter:
 
         return with_api(
             lambda api: api.tasks.answer_question(
-                task_id, option=body.option, text=body.text, requested_by=body.requested_by
+                task_id,
+                option=body.option,
+                text=body.text,
+                requested_by=body.requested_by,
+                keep_note=body.keep_note,
+                note_text=body.note_text,
+                note_until=body.note_until,
+                note_for=body.note_for,
+                note_for_all=body.note_for_all,
             )
         )
 

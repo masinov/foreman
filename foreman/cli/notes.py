@@ -1,4 +1,4 @@
-"""`foreman note`: a person writes a note, and lists and shows a project's notes (ADR-0053 decision 7)."""
+"""`foreman note`: write, list, show, keep, discard and turn notes into fixes (ADR-0053 decision 7)."""
 
 from __future__ import annotations
 
@@ -6,10 +6,13 @@ import argparse
 import sys
 from typing import Any
 
+from ..domain.findings import SEVERITIES
 from ..domain.notes import ABOUT_KINDS, NOTE_STATES
 from ..mutations import MutationError
 from ..mutations.authority import NotAllowed
+from ..services.actors import show_actors
 from ..services.errors import InvalidRequestError, NotFoundError
+from ..services.findings import read_finding
 from ..services.notes import read_note, read_notes, resolve_about, resolve_note
 from ..store import ForemanStore
 from .common import (
@@ -43,6 +46,27 @@ def _summary(note: dict[str, Any]) -> str:
     )
 
 
+def _history_line(entry: dict[str, Any]) -> str:
+    parts = [entry["at"], entry["kind_words"], f"by {entry['actor']}"]
+    detail = entry.get("detail") or {}
+    if entry["kind"] == "kept":
+        if detail.get("from_answer") and detail.get("task_key"):
+            parts.append(f"from answer on {detail['task_key']}")
+        elif detail.get("written_kept"):
+            parts.append("written kept from the start")
+        if detail.get("kept_for_all"):
+            parts.append("for all projects")
+        elif detail.get("kept_for"):
+            parts.append("for " + ", ".join(detail["kept_for"]))
+    elif entry["kind"] == "fixed" and detail.get("finding_key"):
+        parts.append(f"finding {detail['finding_key']}")
+    elif entry["kind"] == "reported_wrong" and detail.get("run_id"):
+        parts.append(f"run {detail['run_id']}")
+    if entry.get("reason"):
+        parts.append(f"reason: {entry['reason']}")
+    return " | ".join(parts)
+
+
 def _detail_lines(note: dict[str, Any]) -> list[str]:
     lines = [
         f"Note: {note['note_key']} ({note['id']}) | project {note['project_id']}",
@@ -62,12 +86,27 @@ def _detail_lines(note: dict[str, Any]) -> list[str]:
         lines.append(f"Ends: {note['ends_at']}")
     if note["kept_by"]:
         lines.append(f"Kept by: {note['kept_by']} at {note['kept_at']}")
-    if note["kept_for"]:
+    if note.get("kept_for_all"):
+        lines.append("Kept for: all projects")
+    elif note["kept_for"]:
         lines.append(f"Kept for: {', '.join(note['kept_for'])}")
+    discarded = note.get("discarded")
+    if discarded is not None:
+        lines.append(f"Discarded by: {discarded['by']} at {discarded['at']}")
+        lines.append(f"Discard reason: {discarded['reason']}")
+    ended = note.get("ended")
+    if ended is not None:
+        when = f" at {ended['at']}" if ended.get("at") else ""
+        lines.append(f"Ended: {ended['reason']}{when}")
     wrong = note["reported_wrong"]
     if wrong is not None:
         lines.append(f"Reported wrong by agent:{wrong['role_id']} (run {wrong['run_id']}) at {wrong['at']}")
         lines.append(f"Why: {wrong['reason']}")
+    history = note.get("history") or []
+    if history:
+        lines.append("History:")
+        for entry in history:
+            lines.append(f"  {_history_line(entry)}")
     return lines
 
 
@@ -91,11 +130,12 @@ def handle_note_add(args: argparse.Namespace) -> int:
                 about_id=subject,
                 until=args.until,
                 kept_for=_split(args.kept_for),
+                kept_for_all=args.kept_for_all,
             )
         except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
             print(str(exc), file=sys.stderr)
             return 1
-        payload = read_note(store, note)
+        payload = show_actors(store, read_note(store, note))
     if args.as_json:
         print_json({"note": payload})
         return 0
@@ -115,7 +155,16 @@ def handle_note_list(args: argparse.Namespace) -> int:
         if project is None:
             return 1
         try:
-            page = read_notes(store, project, states=_split(args.state), about=_split(args.about))
+            page = show_actors(
+                store,
+                read_notes(
+                    store,
+                    project,
+                    states=_split(args.state),
+                    about=_split(args.about),
+                    to_decide=args.to_decide,
+                ),
+            )
         except InvalidRequestError as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -147,11 +196,91 @@ def handle_note_show(args: argparse.Namespace) -> int:
         except (NotFoundError, InvalidRequestError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
-        payload = read_note(store, note)
+        payload = show_actors(store, read_note(store, note))
     if args.as_json:
         print_json(payload)
         return 0
     print_lines(*_detail_lines(payload))
+    return 0
+
+
+def handle_note_keep(args: argparse.Namespace) -> int:
+    """Handle ``foreman note keep``."""
+
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        try:
+            note = resolve_note(store, args.note, project_id=args.project)
+            kept = cli_mutations(store).keep_note(
+                note,
+                kept_for=_split(args.kept_for),
+                kept_for_all=args.kept_for_all,
+            )
+        except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        payload = show_actors(store, read_note(store, kept))
+    if args.as_json:
+        print_json({"note": payload})
+        return 0
+    print_lines(f"Kept {payload['note_key']}.", *_detail_lines(payload))
+    return 0
+
+
+def handle_note_discard(args: argparse.Namespace) -> int:
+    """Handle ``foreman note discard``."""
+
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        try:
+            note = resolve_note(store, args.note, project_id=args.project)
+            discarded = cli_mutations(store).discard_note(note, args.reason)
+        except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        payload = show_actors(store, read_note(store, discarded))
+    if args.as_json:
+        print_json({"note": payload})
+        return 0
+    print_lines(f"Discarded {payload['note_key']}.", *_detail_lines(payload))
+    return 0
+
+
+def handle_note_fix(args: argparse.Namespace) -> int:
+    """Handle ``foreman note fix``."""
+
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
+        return 1
+    with ForemanStore(db_path) as store:
+        store.initialize()
+        try:
+            note = resolve_note(store, args.note, project_id=args.project)
+            fixed = cli_mutations(store).fix_note(
+                note,
+                severity=args.severity,
+                title=args.title,
+            )
+        except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        note_payload = show_actors(store, read_note(store, fixed.note))
+        finding_payload = show_actors(store, read_finding(store, fixed.finding))
+    if args.as_json:
+        print_json({"note": note_payload, "finding": finding_payload, "sighting": fixed.sighting})
+        return 0
+    verb = "Tied to existing finding" if fixed.sighting else "Filed finding"
+    print_lines(
+        f"{verb} {finding_payload['finding_key']} ({finding_payload['severity']}) "
+        f"from {note_payload['note_key']}.",
+        *_detail_lines(note_payload),
+    )
     return 0
 
 
@@ -164,6 +293,7 @@ def register_note(subparsers: argparse._SubParsersAction) -> None:
     )
     commands = note_parser.add_subparsers(dest="note_command", metavar="note_command", required=True)
     project_db_help = f"The database containing the project. {DB_OPTION_NOTE}"
+    note_db_help = f"The database containing the note. {DB_OPTION_NOTE}"
 
     add = commands.add_parser("add", help="Write a note. A person's note is kept from the start.")
     add.add_argument("project_id", help="Project identifier.")
@@ -181,8 +311,14 @@ def register_note(subparsers: argparse._SubParsersAction) -> None:
         action="append",
         default=[],
         metavar="PROJECT",
-        help="Another project a note about a worker, a resource or a backend is kept for; "
-        "repeatable or comma-separated.",
+        help="Another project a note about a worker, a resource or a backend is kept for "
+        "(or `all` for every project); repeatable or comma-separated.",
+    )
+    add.add_argument(
+        "--all",
+        dest="kept_for_all",
+        action="store_true",
+        help="Keep a note about a worker, a resource or a backend for every project (administrator).",
     )
     add_json_option(add)
     add_db_option(add, help_text=project_db_help)
@@ -192,6 +328,11 @@ def register_note(subparsers: argparse._SubParsersAction) -> None:
         "list", help="List a project's notes: those waiting for a person first, then the newest."
     )
     listing.add_argument("project_id", help="Project identifier.")
+    listing.add_argument(
+        "--to-decide",
+        action="store_true",
+        help="Only notes waiting for a person: reported notes and notes reported wrong.",
+    )
     listing.add_argument(
         "--state",
         action="append",
@@ -210,9 +351,58 @@ def register_note(subparsers: argparse._SubParsersAction) -> None:
     add_db_option(listing, help_text=project_db_help)
     set_handler(listing, handle_note_list, "note list")
 
-    show = commands.add_parser("show", help="Show a note: what it says, who wrote it, its state.")
+    show = commands.add_parser("show", help="Show a note: what it says, who wrote it, its state and history.")
     show.add_argument("note", help="Note id or key (FOR-N3).")
     show.add_argument("--project", help="The project a key belongs to, when several projects have it.")
     add_json_option(show)
-    add_db_option(show, help_text=f"The database containing the note. {DB_OPTION_NOTE}")
+    add_db_option(show, help_text=note_db_help)
     set_handler(show, handle_note_show, "note show")
+
+    keep = commands.add_parser(
+        "keep",
+        help="Keep a note (reported, reported wrong, or for more projects when shared).",
+    )
+    keep.add_argument("note", help="Note id or key (FOR-N3).")
+    keep.add_argument("--project", help="The project a key belongs to, when several projects have it.")
+    keep.add_argument(
+        "--for",
+        dest="kept_for",
+        action="append",
+        default=[],
+        metavar="PROJECT",
+        help="Another project a note about a worker, a resource or a backend is kept for "
+        "(or `all` for every project); repeatable or comma-separated.",
+    )
+    keep.add_argument(
+        "--all",
+        dest="kept_for_all",
+        action="store_true",
+        help="Keep a note about a worker, a resource or a backend for every project (administrator).",
+    )
+    add_json_option(keep)
+    add_db_option(keep, help_text=note_db_help)
+    set_handler(keep, handle_note_keep, "note keep")
+
+    discard = commands.add_parser("discard", help="Discard a note, with a reason.")
+    discard.add_argument("note", help="Note id or key (FOR-N3).")
+    discard.add_argument("--reason", required=True, help="Why the note is discarded.")
+    discard.add_argument("--project", help="The project a key belongs to, when several projects have it.")
+    add_json_option(discard)
+    add_db_option(discard, help_text=note_db_help)
+    set_handler(discard, handle_note_discard, "note discard")
+
+    fix = commands.add_parser(
+        "fix",
+        help="File a finding from a note (ADR-0045) and tie the note to it until closed.",
+    )
+    fix.add_argument("note", help="Note id or key (FOR-N3).")
+    fix.add_argument("--project", help="The project a key belongs to, when several projects have it.")
+    fix.add_argument(
+        "--severity",
+        default="S3",
+        help=f"Finding severity ({', '.join(SEVERITIES)}; default S3).",
+    )
+    fix.add_argument("--title", help="Finding title (defaults to the note's text).")
+    add_json_option(fix)
+    add_db_option(fix, help_text=note_db_help)
+    set_handler(fix, handle_note_fix, "note fix")
