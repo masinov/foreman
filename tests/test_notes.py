@@ -19,9 +19,13 @@ import pytest
 import prompt_scenarios as scenarios
 
 from engine_support import OrchestratorTestCase
+from foreman.api.app import create_dashboard_app
+from foreman.api.sessions import CSRF_HEADER, SESSION_COOKIE
 from foreman.cli import main
+from foreman.definitions.question import ASKED_EVENT, QUESTION_KIND, QUESTION_BLOCKED_REASON
 from foreman.definitions.roles import NOTE_SIGNAL_NOTE, NOTE_SIGNALS, signal_format_doc
-from foreman.domain.models import Project, Run, Sprint
+from foreman.domain.blocks import Block
+from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.domain.notes import (
     DISCARDED,
     ENDED,
@@ -42,11 +46,11 @@ from foreman.domain.workers import Worker
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.results import AgentEventRecord
 from foreman.engine.step_notes import notes_for_step
-from foreman.mutations import MutationError, Mutations
+from foreman.mutations import MutationError, Mutations, NotAllowed, people
 from foreman.runner.signals import extract_signal_events
-from foreman.services.notes import read_notes
+from foreman.services.notes import read_note, read_notes
 from foreman.store import ForemanStore
-from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
+from sign_in_support import TEST_LOGIN, add_signed_in_person, signed_in_dashboard_app
 
 from test_finding_signals import finding_payload
 
@@ -196,12 +200,34 @@ class NoteStoreTests(NoteStoreCase):
         writers = []
         for path in sorted((ROOT / "foreman").rglob("*.py")):
             text = path.read_text(encoding="utf-8")
-            if re.search(r"save_note\(|INSERT INTO notes|UPDATE notes|INSERT INTO note_projects", text):
+            if re.search(
+                r"save_note\(|save_note_decision\(|INSERT INTO notes|UPDATE notes|"
+                r"INSERT INTO note_projects|INSERT INTO note_decisions",
+                text,
+            ):
                 writers.append(path.relative_to(ROOT).as_posix())
-        self.assertEqual(writers, ["foreman/mutations/notes.py", "foreman/store/notes.py"])
+        self.assertEqual(
+            writers,
+            [
+                "foreman/mutations/notes.py",
+                "foreman/store/notes.py",
+                "foreman/store/postgres_migrations.py",
+            ],
+        )
         calls = re.findall(r"def (\w+)\(", (ROOT / "foreman/mutations/notes.py").read_text(encoding="utf-8"))
         public = [name for name in calls if not name.startswith("_")]
-        self.assertEqual(public, ["add_note", "write_note_by_signal", "report_note_wrong"])
+        self.assertEqual(
+            public,
+            [
+                "add_note",
+                "keep_note",
+                "discard_note",
+                "fix_note",
+                "end_notes_for_closed_task",
+                "write_note_by_signal",
+                "report_note_wrong",
+            ],
+        )
 
 
 # ── the one function: which notes a step may be shown ────────────────────
@@ -571,6 +597,545 @@ class NoteApiTests(NoteStoreCase):
         self.assertEqual(self.call("GET", "/projects/p1/notes?state=maybe").status_code, 400)
         self.assertEqual(self.call("POST", "/projects/p1/notes", json={"text": ""}).status_code, 400)
         self.assertEqual(self.call("POST", "/projects/p1/notes", json={"text": "x", "about": "backend:gpt"}).status_code, 400)
+
+
+# ── a person decides notes (FOR-282) ─────────────────────────────────────
+
+
+def _add_person(store: ForemanStore, login: str, *, administrator: bool = False):
+    issued = people.add_person(
+        store, login=login, name=login.title(), administrator=administrator, actor="tests"
+    )
+    people.set_password_with_link(store, issued.secret, "a long test password")
+    return store.get_person_by_login(login)
+
+
+def _seed_question(store: ForemanStore, project_id: str, sprint_id: str, *, task_id: str = "t-q", task_key: str = "FOR-50") -> Task:
+    task = Task(
+        id=task_id,
+        sprint_id=sprint_id,
+        project_id=project_id,
+        title="Ask about environment",
+        task_key=task_key,
+        status="blocked",
+        workflow_current_step="develop",
+        blocked_reason=QUESTION_BLOCKED_REASON,
+        block=Block(kind="question", step="develop"),
+    )
+    store.save_task(task)
+    run = Run(
+        id=f"run-ask-{task_id}",
+        task_id=task.id,
+        project_id=project_id,
+        role_id="developer",
+        workflow_step="develop",
+        agent_backend="claude_code",
+        status="completed",
+        outcome="ask",
+        record={
+            "kind": QUESTION_KIND,
+            "fields": {
+                "question": "Which Postgres version should tests use on lab-1?",
+                "options": ["Use Postgres 16 on lab-1.", "Use the default container."],
+                "recommendation": {"option": 1, "why": "Matches CI."},
+            },
+        },
+        created_at=NOW.isoformat(),
+    )
+    store.save_run(run)
+    store.save_event(
+        Event(
+            id=f"evt-ask-{task_id}",
+            run_id=run.id,
+            task_id=task.id,
+            project_id=project_id,
+            event_type=ASKED_EVENT,
+            role_id="developer",
+            timestamp=NOW.isoformat(),
+            payload={"step": "develop"},
+        )
+    )
+    return store.get_task(task.id)
+
+
+class NoteDecisionTests(NoteStoreCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.third = Project(
+            id="p3", name="Third", repo_path=self._temp.name, workflow_id="development",
+            settings={"notes": True},
+        )
+        self.store.save_project(self.third)
+        self.admin = _add_person(self.store, "admin", administrator=True)
+        self.alice = _add_person(self.store, "alice")
+        self.bob = _add_person(self.store, "bob")
+        self.outsider = _add_person(self.store, "outsider")
+        admin_m = Mutations(self.store, via="tests", person=self.admin, actor=f"person:{self.admin.id}")
+        admin_m.add_member(self.project, "alice", role="member")
+        admin_m.add_member(self.project, "bob", role="owner")
+        admin_m.add_member(self.other, "alice", role="member")
+
+    def as_person(self, person, *, now=None) -> Mutations:
+        return Mutations(
+            self.store,
+            via="cli",
+            actor=f"person:{person.id}",
+            person=person,
+            now=now or (lambda: NOW),
+        )
+
+    def test_keep_discard_and_fix_authority_and_refusals(self) -> None:
+        n_keep = self.note(about=("worker", "w1"))
+        n_discard = self.note()
+        n_fix = self.note()
+
+        # Outsider is refused on keep, discard and fix.
+        outsider_m = self.as_person(self.outsider)
+        with self.assertRaises(NotAllowed):
+            outsider_m.keep_note(n_keep)
+        with self.assertRaises(NotAllowed):
+            outsider_m.discard_note(n_discard, "not needed")
+        with self.assertRaises(NotAllowed):
+            outsider_m.fix_note(n_fix)
+
+        # Non-persons (agent, engine, policy, manager, manager proposal) are refused.
+        for bad in (
+            Mutations(self.store, via="engine", actor="agent:developer", role="developer"),
+            Mutations(self.store, via="engine", actor="engine"),
+            Mutations(self.store, via="policy", actor="policy"),
+            Mutations(self.store, via="cli", actor="alice", role="manager"),
+            Mutations(self.store, via="dashboard", actor=f"person:{self.alice.id}", person=self.alice, proposal_id="prop-1"),
+        ):
+            with self.subTest(bad.role, via=bad.via, proposal=bad.proposal_id):
+                with self.assertRaisesRegex(MutationError, "only a person|Only a person|proposal"):
+                    bad.keep_note(n_keep)
+                with self.assertRaisesRegex(MutationError, "only a person|Only a person|proposal"):
+                    bad.discard_note(n_discard, "no")
+                with self.assertRaisesRegex(MutationError, "only a person|Only a person|proposal"):
+                    bad.fix_note(n_fix)
+
+        # Member of p1 and p2 can keep for p2, refused for p3 (not a member) and refused for all (not admin).
+        alice_m = self.as_person(self.alice)
+        with self.assertRaises(NotAllowed):
+            alice_m.keep_note(n_keep, kept_for=["p3"])
+        with self.assertRaises(NotAllowed):
+            alice_m.keep_note(n_keep, kept_for_all=True)
+        # Owner of p1 (not admin) is also refused for all.
+        with self.assertRaises(NotAllowed):
+            self.as_person(self.bob).keep_note(n_keep, kept_for_all=True)
+
+        # Member of p1 succeeds on keep (with p2), discard and fix.
+        kept = alice_m.keep_note(n_keep, kept_for=["p2"])
+        self.assertEqual((kept.state, kept.kept_for, kept.kept_for_all), (KEPT, ("p2",), False))
+        discarded = alice_m.discard_note(n_discard, "Stale workaround.")
+        self.assertEqual((discarded.state, discarded.discard_reason), (DISCARDED, "Stale workaround."))
+        fixed = alice_m.fix_note(n_fix, severity="S2")
+        self.assertEqual((fixed.note.state, fixed.note.finding_id, fixed.finding.severity), (KEPT, fixed.finding.id, "S2"))
+        self.assertIn(fixed.note.note_key, fixed.finding.detail)
+
+        # Refusals on already-decided / invalid states.
+        with self.assertRaisesRegex(MutationError, "discarded"):
+            alice_m.keep_note(discarded)
+        with self.assertRaisesRegex(MutationError, "already discarded"):
+            alice_m.discard_note(discarded, "again")
+        with self.assertRaisesRegex(MutationError, "discarded"):
+            alice_m.fix_note(discarded)
+        with self.assertRaisesRegex(MutationError, "already tied"):
+            alice_m.fix_note(fixed.note)
+        with self.assertRaisesRegex(MutationError, "why the note is discarded"):
+            alice_m.discard_note(kept, "   ")
+        # Project note cannot be kept for other projects or all.
+        proj_note = self.note()
+        with self.assertRaisesRegex(MutationError, "stays in it"):
+            self.as_person(self.admin).keep_note(proj_note, kept_for_all=True)
+        with self.assertRaisesRegex(MutationError, "stays in it"):
+            alice_m.keep_note(proj_note, kept_for=["p2"])
+
+    def test_shared_machine_note_reaches_other_projects_only_after_kept_for_them_or_all(self) -> None:
+        reported = self.note(about=("worker", "w1"))
+        # Reported: only p1 sees it.
+        self.assertEqual([n.id for n in notes_for_step(self.store, self.project, worker_id="w1", now=NOW)], [reported.id])
+        self.assertEqual(notes_for_step(self.store, self.other, worker_id="w1", now=NOW), [])
+        self.assertEqual(notes_for_step(self.store, self.third, worker_id="w1", now=NOW), [])
+
+        # Kept for p1 only: still neither p2 nor p3 sees it.
+        self.as_person(self.alice).keep_note(reported)
+        self.assertEqual(notes_for_step(self.store, self.other, worker_id="w1", now=NOW), [])
+        self.assertEqual(notes_for_step(self.store, self.third, worker_id="w1", now=NOW), [])
+
+        # Kept for p2: p2 sees it, p3 still does not.
+        self.as_person(self.alice).keep_note(reported, kept_for=["p2"])
+        self.assertEqual([n.id for n in notes_for_step(self.store, self.other, worker_id="w1", now=NOW)], [reported.id])
+        self.assertEqual(notes_for_step(self.store, self.third, worker_id="w1", now=NOW), [])
+
+        # Kept for all by administrator: p2, p3, and a newly added project p4 all see it.
+        self.as_person(self.admin).keep_note(reported, kept_for_all=True)
+        fourth = Project(
+            id="p4", name="Fourth", repo_path=self._temp.name, workflow_id="development",
+            settings={"notes": True},
+        )
+        self.store.save_project(fourth)
+        for proj in (self.project, self.other, self.third, fourth):
+            self.assertEqual([n.id for n in notes_for_step(self.store, proj, worker_id="w1", now=NOW)], [reported.id])
+
+        # An agent in p3 can report the kept-for-all note wrong, hiding it from every project.
+        self.store.save_sprint(Sprint(id="s3", project_id="p3", title="S3", status="active"))
+        t3 = Task(id="t-p3", sprint_id="s3", project_id="p3", title="Work", task_key="THI-1", status="in_progress")
+        self.store.save_task(t3)
+        r3 = Run(id="run-p3", task_id=t3.id, project_id="p3", role_id="developer", workflow_step="develop", agent_backend="claude_code")
+        self.store.save_run(r3)
+        Mutations(self.store, via="engine", actor="agent:developer", role="developer", now=lambda: NOW).report_note_wrong(
+            self.third, t3, run=r3, role_id="developer", note_ref=reported.note_key, reason="lab-1 was replaced."
+        )
+        for proj in (self.project, self.other, self.third, fourth):
+            self.assertEqual(notes_for_step(self.store, proj, worker_id="w1", now=NOW), [])
+
+    def test_closing_a_finding_ends_tied_notes_and_dated_note_ends_after_its_date(self) -> None:
+        alice_m = self.as_person(self.alice)
+
+        # 1. Declining a finding ends the note tied to it in the database and history.
+        n1 = self.note()
+        f1 = alice_m.fix_note(n1).finding
+        self.assertEqual([n.id for n in notes_for_step(self.store, self.project, now=NOW)], [n1.id])
+        alice_m.decline_finding(f1, "Working as designed.")
+        fresh1 = self.store.get_note(n1.id)
+        self.assertEqual(fresh1.state, ENDED)
+        self.assertIn(f1.finding_key, fresh1.ended_reason or "")
+        self.assertIn("declined", fresh1.ended_reason or "")
+        self.assertEqual(notes_for_step(self.store, self.project, now=NOW), [])
+        self.assertEqual([d.kind for d in self.store.list_note_decisions(n1.id)], ["fixed", "ended"])
+
+        # 2. Completing a fix task by hand ends the note tied to its finding (and its duplicate's note).
+        n2 = self.note()
+        f2 = alice_m.fix_note(n2).finding
+        n2_dup = self.note()
+        f2_dup = alice_m.fix_note(n2_dup, title="Same defect phrased differently").finding
+        alice_m.mark_duplicate(f2_dup, f2)
+        fix_task = alice_m.accept_findings([f2]).task
+        # While being fixed, both notes still stand.
+        self.assertEqual(
+            {n.id for n in notes_for_step(self.store, self.project, now=NOW)},
+            {n2.id, n2_dup.id},
+        )
+        # Move task into sprint so complete_task works without --merged.
+        fix_task.sprint_id = "s1"
+        fix_task.status = "in_progress"
+        self.store.save_task(fix_task)
+        alice_m.complete_task(fix_task, "Fixed outside engine.")
+        for note_id in (n2.id, n2_dup.id):
+            fresh = self.store.get_note(note_id)
+            self.assertEqual(fresh.state, ENDED)
+            self.assertIn("closed by hand", fresh.ended_reason or "")
+        self.assertEqual(notes_for_step(self.store, self.project, now=NOW), [])
+
+        # 3. Marking a finding duplicate of an already-closed finding immediately ends its note.
+        n3 = self.note()
+        f3 = alice_m.fix_note(n3, title="Another repeat").finding
+        alice_m.mark_duplicate(f3, f1)  # f1 is declined
+        self.assertEqual(self.store.get_note(n3.id).state, ENDED)
+
+        # 4. Ending via end_notes_for_closed_task (the workflow runner path after merge).
+        n4 = self.note()
+        f4 = alice_m.fix_note(n4, title="Merge fix test").finding
+        t4 = alice_m.accept_findings([f4]).task
+        t4.sprint_id = "s1"
+        t4.status = "done"
+        self.store.save_task(t4)
+        merge_run = Run(
+            id="run-merge-t4",
+            task_id=t4.id,
+            project_id=self.project.id,
+            role_id="_builtin:merge",
+            workflow_step="merge",
+            agent_backend="builtin",
+            status="completed",
+            outcome="success",
+            created_at=(NOW + timedelta(minutes=5)).isoformat(),
+        )
+        self.store.save_run(merge_run)
+        merge_evt = Event(
+            id="evt-merge-t4",
+            run_id=merge_run.id,
+            task_id=t4.id,
+            project_id=self.project.id,
+            event_type="engine.merge",
+            role_id="_builtin:merge",
+            timestamp=(NOW + timedelta(minutes=5)).isoformat(),
+            payload={"sha": "abc1234", "target_before": "0000000"},
+        )
+        self.store.save_event(merge_evt)
+        ended_notes = Mutations(self.store, via="engine", actor="engine", role="engine", now=lambda: NOW + timedelta(minutes=6)).end_notes_for_closed_task(self.project, t4)
+        self.assertEqual([n.id for n in ended_notes], [n4.id])
+        fresh4 = self.store.get_note(n4.id)
+        self.assertEqual(fresh4.state, ENDED)
+        self.assertIn("fixed", fresh4.ended_reason or "")
+
+        # 5. A dated note stands before its date and ends after it.
+        dated = alice_m.add_note(self.project, text="Temporary workaround until Dec 11.", until="2026-12-11")
+        before = datetime(2026, 12, 11, 23, 59, tzinfo=timezone.utc)
+        after = datetime(2026, 12, 12, 0, 0, tzinfo=timezone.utc)
+        self.assertEqual(read_note(self.store, dated, now=before)["state"], KEPT)
+        self.assertEqual([n.id for n in notes_for_step(self.store, self.project, now=before)], [dated.id])
+        self.assertEqual(read_note(self.store, dated, now=after)["state"], ENDED)
+        self.assertEqual(notes_for_step(self.store, self.project, now=after), [])
+        with self.assertRaisesRegex(MutationError, "has ended"):
+            self.as_person(self.alice, now=lambda: after).keep_note(dated)
+
+    def test_a_note_reported_wrong_can_be_kept_again_or_discarded(self) -> None:
+        alice_m = self.as_person(self.alice)
+        t1 = Task(id="t1", sprint_id="s1", project_id="p1", title="Work", task_key="FOR-1", status="in_progress")
+        self.store.save_task(t1)
+        r1 = Run(id="run-1", task_id=t1.id, project_id="p1", role_id="developer", workflow_step="develop", agent_backend="claude_code")
+        self.store.save_run(r1)
+        agent_m = Mutations(self.store, via="engine", actor="agent:developer", role="developer", now=lambda: NOW + timedelta(minutes=1))
+
+        # Two notes: one will be kept again, one will be discarded.
+        n_keep = alice_m.add_note(self.project, text="When lab-1 stalls, retry.", about_kind="worker", about_id="w1", kept_for=["p2"])
+        n_disc = self.note()
+        agent_m.report_note_wrong(self.project, t1, run=r1, role_id="developer", note_ref=n_keep.note_key, reason="False alarm.")
+        agent_m.report_note_wrong(self.project, t1, run=r1, role_id="developer", note_ref=n_disc.note_key, reason="Actually wrong.")
+
+        # Both appear in to_decide and are hidden from steps.
+        todo = read_notes(self.store, self.project, to_decide=True, now=NOW + timedelta(minutes=2))
+        self.assertEqual({n["id"] for n in todo["notes"]}, {n_keep.id, n_disc.id})
+        self.assertEqual(notes_for_step(self.store, self.project, worker_id="w1", now=NOW + timedelta(minutes=2)), [])
+
+        # Cannot fix a reported_wrong note directly.
+        with self.assertRaisesRegex(MutationError, "reported wrong"):
+            alice_m.fix_note(n_keep)
+
+        # Keep n_keep again: stands again, keeps p2, leaves to_decide, history preserves wrong report.
+        rekept = self.as_person(self.bob, now=lambda: NOW + timedelta(minutes=3)).keep_note(n_keep)
+        self.assertEqual((rekept.state, rekept.kept_for, rekept.wrong_at), (KEPT, ("p2",), None))
+        self.assertEqual([n.id for n in notes_for_step(self.store, self.other, worker_id="w1", now=NOW + timedelta(minutes=3))], [n_keep.id])
+        self.assertEqual(
+            [d.kind for d in self.store.list_note_decisions(n_keep.id)],
+            ["kept", "reported_wrong", "kept"],
+        )
+
+        # Discard n_disc: discarded, leaves to_decide, history preserves wrong report + discard.
+        discarded = self.as_person(self.bob, now=lambda: NOW + timedelta(minutes=4)).discard_note(n_disc, "Confirmed wrong.")
+        self.assertEqual(discarded.state, DISCARDED)
+        self.assertEqual(
+            [d.kind for d in self.store.list_note_decisions(n_disc.id)],
+            ["reported_wrong", "discarded"],
+        )
+        self.assertEqual(read_notes(self.store, self.project, to_decide=True, now=NOW + timedelta(minutes=5))["notes"], [])
+
+    def test_answer_question_can_keep_answer_as_a_note_atomically(self) -> None:
+        task = _seed_question(self.store, "p1", "s1", task_id="t-q1", task_key="FOR-50")
+        alice_m = self.as_person(self.alice)
+
+        # Refused note target leaves the question waiting untouched.
+        with self.assertRaises(NotAllowed):
+            alice_m.answer_question(
+                task,
+                text="Use Postgres 16.",
+                keep_note_about=("worker", "w1"),
+                note_for=["p3"],  # alice is not in p3
+            )
+        self.assertEqual(self.store.get_task(task.id).status, "blocked")
+        self.assertEqual(self.store.list_notes("p1"), [])
+
+        # Valid answer with keep_note_about writes both answer and kept note.
+        answered = alice_m.answer_question(
+            task,
+            text="When running on lab-1, use Postgres 16.",
+            keep_note_about=("worker", "w1"),
+            note_for=["p2"],
+        )
+        self.assertEqual(answered.task.status, "in_progress")
+        self.assertIsNotNone(answered.note)
+        note = self.store.get_note(answered.note.id)
+        self.assertEqual(
+            (note.author_kind, note.state, note.person, note.about_kind, note.about_id, note.kept_for, note.task_key),
+            ("person", KEPT, f"person:{self.alice.id}", "worker", "w1", ("p2",), "FOR-50"),
+        )
+        self.assertEqual(note.text, "When running on lab-1, use Postgres 16.")
+        self.assertEqual([n.id for n in notes_for_step(self.store, self.other, worker_id="w1", now=NOW)], [note.id])
+
+
+class NoteDecisionCliAndApiTests(NoteStoreCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.third = Project(
+            id="p3", name="Third", repo_path=self._temp.name, workflow_id="development",
+            settings={"notes": True},
+        )
+        self.store.save_project(self.third)
+        self.admin = _add_person(self.store, "admin", administrator=True)
+        self.alice = _add_person(self.store, "alice")
+        self.outsider = _add_person(self.store, "outsider")
+        admin_m = Mutations(self.store, via="tests", person=self.admin, actor=f"person:{self.admin.id}")
+        admin_m.add_member(self.project, "alice", role="member")
+        admin_m.add_member(self.other, "alice", role="member")
+        self.app = create_dashboard_app(self.db_path)
+
+    def run_cli(self, *argv: str, as_person=None) -> tuple[int, str, str]:
+        from unittest.mock import patch
+
+        out, err = io.StringIO(), io.StringIO()
+        patcher = (
+            patch("foreman.cli.acting.acting_person", return_value=as_person)
+            if as_person is not None
+            else contextlib.nullcontext()
+        )
+        with patcher, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main([*argv, "--db", self.db_path])
+        return code, out.getvalue(), err.getvalue()
+
+    def api(self, method: str, path: str, *, login: str | None = "admin", **kwargs) -> httpx.Response:
+        headers = dict(kwargs.pop("headers", {}))
+        if login is not None:
+            secret = add_signed_in_person(self.db_path, login=login, administrator=(login == "admin"))
+            headers["cookie"] = f"{SESSION_COOKIE}={secret}"
+            headers[CSRF_HEADER] = "1"
+
+        async def go():
+            transport = httpx.ASGITransport(app=self.app, raise_app_exceptions=False)
+            async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+                return await client.request(method, "/api/v1" + path, headers=headers, **kwargs)
+
+        return asyncio.run(go())
+
+    def test_cli_keep_discard_fix_to_decide_show_history_and_authority(self) -> None:
+        n1 = self.note(about=("worker", "w1"))
+        n2 = self.note()
+        n3 = self.note()
+        kept_already = self.note(state=KEPT)
+
+        # --to-decide lists reported (and reported_wrong), not kept.
+        code, out, err = self.run_cli("note", "list", "p1", "--to-decide", "--json")
+        self.assertEqual(code, 0, err)
+        self.assertEqual({n["id"] for n in json.loads(out)["notes"]}, {n1.id, n2.id, n3.id})
+        self.assertNotIn(kept_already.id, {n["id"] for n in json.loads(out)["notes"]})
+
+        # Outsider refused on CLI for keep, discard, fix.
+        for argv in (
+            ("note", "keep", n1.note_key, "--project", "p1"),
+            ("note", "discard", n2.note_key, "--reason", "nope", "--project", "p1"),
+            ("note", "fix", n3.note_key, "--project", "p1"),
+        ):
+            code, _, err = self.run_cli(*argv, as_person=self.outsider)
+            self.assertEqual(code, 1)
+            self.assertIn("not a person of this project", err)
+
+        # Non-admin refused on CLI for --for all / --all.
+        code, _, err = self.run_cli("note", "keep", n1.note_key, "--for", "all", as_person=self.alice)
+        self.assertEqual(code, 1)
+        self.assertIn("administrator", err)
+
+        # Member keeps n1 for p2; admin then keeps it for all.
+        code, out, err = self.run_cli("note", "keep", n1.note_key, "--for", "p2", as_person=self.alice)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Kept FOR-N1.", out)
+        self.assertIn("Kept for: p2", out)
+        code, out, err = self.run_cli("note", "keep", n1.note_key, "--for", "all", as_person=self.admin)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Kept for: all projects", out)
+
+        # Member discards n2 with reason.
+        code, out, err = self.run_cli("note", "discard", n2.note_key, "--reason", "No longer needed.", as_person=self.alice)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Discarded FOR-N2.", out)
+        self.assertIn("Discard reason: No longer needed.", out)
+
+        # Member turns n3 into a fix (finding).
+        code, out, err = self.run_cli("note", "fix", n3.note_key, "--severity", "S2", as_person=self.alice)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Filed finding FOR-F1 (S2)", out)
+        self.assertIn("Until this is fixed: FOR-F1", out)
+
+        # Nothing left to decide!
+        code, out, _ = self.run_cli("note", "list", "p1", "--to-decide", "--json")
+        self.assertEqual(json.loads(out)["notes"], [])
+
+        # `foreman note show` shows who wrote each note, each decision and who made it (by login).
+        code, out, err = self.run_cli("note", "show", n1.note_key)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Written by: agent:developer (run run-x)", out)
+        self.assertIn("History:", out)
+        self.assertIn("by alice | for p2", out)
+        self.assertIn("by admin | for all projects", out)
+        self.assertNotIn("person:", out)
+
+        code, out, err = self.run_cli("note", "show", n3.note_key, "--json")
+        self.assertEqual(code, 0, err)
+        shown = json.loads(out)
+        self.assertEqual(shown["history"][0]["kind"], "fixed")
+        self.assertEqual(shown["history"][0]["actor"], "alice")
+        self.assertEqual(shown["finding"]["finding_key"], "FOR-F1")
+
+    def test_cli_task_answer_keeps_answer_as_note_in_one_command(self) -> None:
+        task = _seed_question(self.store, "p1", "s1", task_id="t-cli-q", task_key="FOR-60")
+        code, out, err = self.run_cli(
+            "task", "answer", "FOR-60",
+            "--option", "1",
+            "--keep-note", "worker:lab-1",
+            "--for", "p2",
+            as_person=self.alice,
+        )
+        self.assertEqual(code, 0, err)
+        self.assertIn("Answered task", out)
+        self.assertIn("Kept as note: FOR-N1 | Use Postgres 16 on lab-1.", out)
+        (note,) = self.store.list_notes("p1")
+        self.assertEqual((note.state, note.author_kind, note.kept_for, note.about_kind, note.about_id), (KEPT, "person", ("p2",), "worker", "w1"))
+        code, shown_out, _ = self.run_cli("note", "show", note.note_key)
+        self.assertEqual(code, 0)
+        self.assertIn("Written by: alice, task FOR-60", shown_out)
+        self.assertIn("from answer on FOR-60", shown_out)
+
+    def test_api_keep_discard_fix_to_decide_answer_and_authority(self) -> None:
+        n1 = self.note(about=("worker", "w1"))
+        n2 = self.note()
+        n3 = self.note()
+
+        # Unauthenticated refused (401 with CSRF header, 403 without).
+        self.assertEqual(
+            self.api("POST", f"/projects/p1/notes/{n1.note_key}/keep", login=None, headers={CSRF_HEADER: "1"}, json={}).status_code,
+            401,
+        )
+        # Outsider refused (404 per ADR-0050 project visibility).
+        self.assertEqual(self.api("POST", f"/projects/p1/notes/{n1.note_key}/keep", login="outsider", json={}).status_code, 404)
+        self.assertEqual(self.api("POST", f"/projects/p1/notes/{n2.note_key}/discard", login="outsider", json={"reason": "x"}).status_code, 404)
+        self.assertEqual(self.api("POST", f"/projects/p1/notes/{n3.note_key}/fix", login="outsider", json={}).status_code, 404)
+        # Member refused for project she is not in (403) and for kept_for_all (403).
+        self.assertEqual(self.api("POST", f"/projects/p1/notes/{n1.note_key}/keep", login="alice", json={"kept_for": ["p3"]}).status_code, 403)
+        self.assertEqual(self.api("POST", f"/projects/p1/notes/{n1.note_key}/keep", login="alice", json={"kept_for_all": True}).status_code, 403)
+
+        # GET ?to_decide=true returns all three reported notes.
+        r = self.api("GET", "/projects/p1/notes?to_decide=true", login="alice")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual({n["id"] for n in r.json()["notes"]}, {n1.id, n2.id, n3.id})
+
+        # Member keeps n1 for p2; admin keeps n1 for all.
+        r = self.api("POST", f"/projects/p1/notes/{n1.note_key}/keep", login="alice", json={"kept_for": ["p2"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["note"]["state"], r.json()["note"]["kept_for"], r.json()["note"]["kept_by"]), (KEPT, ["p2"], "alice"))
+        r = self.api("POST", f"/projects/p1/notes/{n1.note_key}/keep", login="admin", json={"kept_for_all": True})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["note"]["kept_for_all"])
+        self.assertEqual([h["actor"] for h in r.json()["note"]["history"]], ["alice", "admin"])
+
+        # Member discards n2.
+        r = self.api("POST", f"/projects/p1/notes/{n2.note_key}/discard", login="alice", json={"reason": "Not true."})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["note"]["state"], r.json()["note"]["discarded"]["by"]), (DISCARDED, "alice"))
+
+        # Member fixes n3 -> creates finding & ties note.
+        r = self.api("POST", f"/projects/p1/notes/{n3.note_key}/fix", login="alice", json={"severity": "S2"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["note"]["state"], KEPT)
+        self.assertEqual(r.json()["finding"]["severity"], "S2")
+        self.assertEqual(r.json()["note"]["finding"]["finding_key"], r.json()["finding"]["finding_key"])
+
+        # API answer with keep_note creates a kept note in one call.
+        task = _seed_question(self.store, "p1", "s1", task_id="t-api-q", task_key="FOR-61")
+        r = self.api("POST", f"/tasks/{task.id}/answer", login="alice", json={"text": "Use Postgres 16.", "keep_note": "project"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["note"]["state"], KEPT)
+        self.assertEqual(r.json()["note"]["written_by"]["person"], "alice")
+        self.assertEqual(r.json()["note"]["text"], "Use Postgres 16.")
 
 
 if __name__ == "__main__":
