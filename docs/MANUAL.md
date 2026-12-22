@@ -595,11 +595,14 @@ hand". It refuses a task an engine is running, a task in the backlog and a
 task that is already closed, and leaves the worktree for `worktree prune`.
 `task reopen` refuses a task whose sprint is finished.
 
-`task done`, `task cancel`, `task block` and `task reopen` change the task you
-saw: if an engine took it, or somebody else changed it, since it was read, the
+`task done`, `task cancel`, `task block`, `task unblock`, `task reopen`,
+`task accept`, `task answer`, `task accept-frozen`, `backlog decline`,
+`backlog unplan` and deleting a task or a sprint change the task you saw: if an engine took it, or somebody else changed it, since it was read, the
 command is refused and nothing is changed. Look at the task again and repeat
 it. They are refused too while a worker still runs a step of the task, naming
-the worker (a block of a task under way waits for the step instead).
+the worker (a block of a task under way waits for the step instead, and
+unblocking it then withdraws the block). A refused delete leaves the task's
+worktree in place.
 
 Finished work is not rewritten (ADR-0053 decision 5). `task reopen` (and the
 API's `POST /api/tasks/{id}/reopen`, the dashboard's Reopen) refuses a task

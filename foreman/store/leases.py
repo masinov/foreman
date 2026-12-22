@@ -316,7 +316,7 @@ class LeaseStore(StoreBase):
 
         ``ignore_left_runs`` passes over a run still marked running when no
         engine is on the project: the engine that ran it died, and a person
-        closes, cancels, blocks or reopens its task without waiting for
+        changes its task (every change but a move) without waiting for
         another engine to settle it.
 
         Only inside an ``atomic`` block: the change's write must be in the

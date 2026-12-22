@@ -246,6 +246,15 @@ class ProjectPass(PlacesPass):
             ):
                 stop_reason = "yielded"
                 break
+            # What a person changed since the last task is used from here (FOR-F174).
+            project = self._project_now(project)
+            places = self.places_for(project)
+            if places > 1:
+                # The project runs several tasks at once from now on.
+                rest = self._run_in_places(project, places=places)
+                rest.executed_task_ids = (*executed_task_ids, *rest.executed_task_ids)
+                rest.blocked_task_ids = (*blocked_task_ids, *rest.blocked_task_ids)
+                return rest
             waiting = self._task_at_a_gate(project)
             if waiting is not None:
                 # One task at a time (ADR-0039): a task at a gate holds the

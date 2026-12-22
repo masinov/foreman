@@ -27,6 +27,10 @@ foreman config <project> --set parallel_tasks=2
   tree that is no running task's to take. `max_live_worktrees = 0` (no cap)
   allows any number.
 
+Either may be changed while the engine runs: it counts from the next time the
+engine chooses a task. Raised from 1, that is when the running task stops;
+lowered, the running tasks go on and no other starts beyond the new number.
+
 `foreman board <project>` says how many places are in force and lists every
 task with a step running:
 

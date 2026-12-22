@@ -150,43 +150,47 @@ class BacklogMutations(MutationBase):
 
         A filed task can be declined wherever it is; an accepted one only
         while it is still in the backlog. Work already planned into a sprint
-        has to come back to the backlog first, or be cancelled.
+        has to come back to the backlog first, or be cancelled. Where the
+        task is and its status are read, checked and written under its hold.
         """
 
-        in_backlog = self._in_backlog(task)
-        if task.status == "declined":
-            raise MutationError(f"Task {task.id} is already declined.")
-        if task.status == "todo" and not in_backlog:
-            raise MutationError(
-                f"Task {task.id} is already planned into sprint {task.sprint_id}. "
-                "Move it back to the backlog first, or cancel it."
+        with self._one_transaction():
+            read = self._read_for_change(task)
+            in_backlog = self._in_backlog(task)
+            if task.status == "declined":
+                raise MutationError(f"Task {task.id} is already declined.")
+            if task.status == "todo" and not in_backlog:
+                raise MutationError(
+                    f"Task {task.id} is already planned into sprint {task.sprint_id}. "
+                    "Move it back to the backlog first, or cancel it."
+                )
+            if task.status not in ("triage", "todo"):
+                raise MutationError(
+                    f"Cannot decline a task with status '{task.status}'; only filed or "
+                    "accepted, unplanned work can be declined."
+                )
+            self._refuse_if_running(task, "decline")
+            self._hold_for_change(task, read, "decline")
+            from_status = task.status
+            from_sprint = task.sprint_id
+            if not in_backlog:
+                backlog = self.store.ensure_backlog(
+                    task.project_id, created_at=self._now().isoformat()
+                )
+                task.sprint_id = backlog.id
+                task.order_index = self.store.next_task_order_index(backlog.id)
+            task.status = "declined"
+            task.completed_at = self._now().isoformat()
+            self.store.save_task(task)
+            self.store.clear_task_hold(task.id)
+            self._audit(
+                task,
+                "human.task_declined",
+                step="decline",
+                from_status=from_status,
+                from_sprint_id=from_sprint if from_sprint != task.sprint_id else None,
+                reason=(reason or "").strip() or None,
             )
-        if task.status not in ("triage", "todo"):
-            raise MutationError(
-                f"Cannot decline a task with status '{task.status}'; only filed or "
-                "accepted, unplanned work can be declined."
-            )
-        self._refuse_if_running(task, "decline")
-        from_status = task.status
-        from_sprint = task.sprint_id
-        if not in_backlog:
-            backlog = self.store.ensure_backlog(
-                task.project_id, created_at=self._now().isoformat()
-            )
-            task.sprint_id = backlog.id
-            task.order_index = self.store.next_task_order_index(backlog.id)
-        task.status = "declined"
-        task.completed_at = self._now().isoformat()
-        self.store.save_task(task)
-        self.store.clear_task_hold(task.id)
-        self._audit(
-            task,
-            "human.task_declined",
-            step="decline",
-            from_status=from_status,
-            from_sprint_id=from_sprint if from_sprint != task.sprint_id else None,
-            reason=(reason or "").strip() or None,
-        )
         return task
 
     def plan_tasks(
@@ -293,38 +297,41 @@ class BacklogMutations(MutationBase):
         """Move a task that has not started from its sprint back to the backlog.
 
         It keeps its state: a filed task stays filed, an accepted one stays
-        accepted.
+        accepted. Read, checked and written under its hold, as a decline is.
         """
 
-        if self._in_backlog(task):
-            raise MutationError(f"Task {task.id} is already in the backlog.")
-        if task.status not in _NOT_STARTED_STATUSES:
-            raise MutationError(
-                f"Task {task.id} is {task.status}; only a task that has not started "
-                "(todo or triage) can go back to the backlog."
-            )
-        self._refuse_if_running(task, "unplan")
-        from_sprint = self.store.get_sprint(task.sprint_id)
-        backlog = self.store.ensure_backlog(task.project_id, created_at=self._now().isoformat())
-        try:
-            self.store.move_tasks_to_sprint(
-                [task.id],
+        with self._one_transaction():
+            read = self._read_for_change(task)
+            if self._in_backlog(task):
+                raise MutationError(f"Task {task.id} is already in the backlog.")
+            if task.status not in _NOT_STARTED_STATUSES:
+                raise MutationError(
+                    f"Task {task.id} is {task.status}; only a task that has not started "
+                    "(todo or triage) can go back to the backlog."
+                )
+            self._refuse_if_running(task, "unplan")
+            self._hold_for_change(task, read, "unplan")
+            from_sprint = self.store.get_sprint(task.sprint_id)
+            backlog = self.store.ensure_backlog(task.project_id, created_at=self._now().isoformat())
+            try:
+                self.store.move_tasks_to_sprint(
+                    [task.id],
+                    from_sprint_id=task.sprint_id,
+                    from_statuses=_NOT_STARTED_STATUSES,
+                    to_sprint_id=backlog.id,
+                )
+            except StaleTaskError as exc:
+                raise MutationError(str(exc)) from exc
+            moved = self.store.get_task(task.id)
+            assert moved is not None
+            self._audit(
+                moved,
+                "human.task_unplanned",
+                step="unplan",
                 from_sprint_id=task.sprint_id,
-                from_statuses=_NOT_STARTED_STATUSES,
-                to_sprint_id=backlog.id,
+                from_sprint_title=from_sprint.title if from_sprint is not None else None,
+                status=moved.status,
             )
-        except StaleTaskError as exc:
-            raise MutationError(str(exc)) from exc
-        moved = self.store.get_task(task.id)
-        assert moved is not None
-        self._audit(
-            moved,
-            "human.task_unplanned",
-            step="unplan",
-            from_sprint_id=task.sprint_id,
-            from_sprint_title=from_sprint.title if from_sprint is not None else None,
-            status=moved.status,
-        )
         return moved
 
     def _in_backlog(self, task: Task) -> bool:

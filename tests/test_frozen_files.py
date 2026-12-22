@@ -1203,7 +1203,6 @@ class ReviewOfFor120Tests(_Engine):
     def test_an_acceptance_writes_only_the_frozen_record_and_only_if_it_is_as_it_was_read(self) -> None:
         task = self.touched_branch()
         other = self.stored()
-        other.status = "in_progress"
         other.step_visit_counts = {"develop": 7}
         # The engine moves on while the acceptance is being made.
         real = self.store.frozen_record
@@ -1215,8 +1214,18 @@ class ReviewOfFor120Tests(_Engine):
             return text
 
         self.store.frozen_record = moved
-        with self.assertRaisesRegex(Exception, "changed while the change was being accepted"):
-            Mutations(self.store, via="api", actor="web").accept_frozen(task, expected_head=self.head_of(task))
+        # The frozen record alone changed, then the task's status too (its hold refuses that).
+        for status, refusal in (
+            (task.status, "changed while the change was being accepted"),
+            ("in_progress", "taken or changed since it was read"),
+        ):
+            other.status = status
+            with self.assertRaisesRegex(Exception, refusal):
+                Mutations(self.store, via="api", actor="web").accept_frozen(
+                    task, expected_head=self.head_of(task)
+                )
+            self.assertEqual(self.stored().status, status)
+            self.assertEqual(self.events("human.frozen_accepted"), [])
         self.store.frozen_record = real
         # And what the engine had written was not written over.
         self.assertEqual(self.stored().step_visit_counts, {"develop": 7})

@@ -976,6 +976,18 @@ place. `foreman board` lists every running task (`ReportService.board`,
 `running`, `places`). The operator's guide is
 `docs/guide/several-tasks-at-once.md`.
 
+### The project is read again for each step (FOR-F174, FOR-331)
+
+A pass fed with tasks does not end, so no part of it may keep the `Project` it
+began with. `WorkflowRunner._run_steps` reads it from the store at the top of
+each step, `SprintSteps.advance` for each step of a sprint, and the pass before
+it chooses a task (`OrchestratorBase._project_now`, in both loops). One step
+uses one reading, handed down to everything it calls. When the project changed,
+`_project_now` also loads its definitions and checks its workflow again, as at
+the start of a pass. A change the pass cannot run with ends it as it would
+stop it from starting; with several places, once the running tasks have ended.
+A pass with one place whose project now has more goes on in `_run_in_places`.
+
 ### Resident engine and the project engine lock
 
 ADR-0011 is the active contract for engine residency and concurrency.
