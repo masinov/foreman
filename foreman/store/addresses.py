@@ -6,6 +6,7 @@ logged or handed to another process is made here.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Iterable
 from urllib.parse import quote, unquote
@@ -43,6 +44,8 @@ def require_database_address(text: object) -> str:
 _ADDRESS_IN_TEXT = re.compile(r"(?i)\bpostgres(?:ql)?://[^\s<>]+")
 #: What may follow an address in a text without being part of it.
 _AFTER_ADDRESS = "\"'),.;:]}"
+#: One string of an encoded JSON document, with its quotes. Nothing else in one holds a quote.
+_JSON_STRING = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"')
 HIDDEN = "***"
 #: The options of an address that hold a secret (libpq's own names).
 _SECRET_OPTIONS = ("password", "sslpassword")
@@ -289,6 +292,25 @@ def redact_text(text: str) -> str:
     """``text`` with every ``postgresql://`` address in it redacted."""
 
     return _ADDRESS_IN_TEXT.sub(_redact_match, text)
+
+
+def redact_json(document: str) -> str:
+    """``document``, an encoded JSON text, with the addresses in its strings redacted.
+
+    Each string (a key too) is redacted as it reads and encoded again, so the
+    document stays valid. ``redact_text`` over the encoded text would take a
+    part of an escape (``\\"``) into an address, and would miss an address that
+    follows one (``\\npostgresql://``).
+    """
+
+    return _JSON_STRING.sub(_redact_json_string, document)
+
+
+def _redact_json_string(match: "re.Match[str]") -> str:
+    encoded = match.group(0)
+    text = json.loads(encoded)
+    shown = redact_text(text)
+    return encoded if shown == text else json.dumps(shown)
 
 
 def database_display(address: str) -> str:
