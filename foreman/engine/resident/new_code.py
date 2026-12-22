@@ -24,7 +24,7 @@ from ...store.addresses import redact_text
 
 #: How long the new code may take to say whether it would start.
 CHECK_TIMEOUT_SECONDS = 60
-#: How long a refusal stands before the same code is asked again.
+#: How long an answer stands before the same code is asked again.
 RECHECK_SECONDS = 60.0
 
 
@@ -58,20 +58,28 @@ class CodeWatch:
         #: Asks the code on disk: empty when it would start, else why not.
         self._would_start = would_start
         self._monotonic = monotonic
-        self._refused: tuple[NewCode, float] | None = None
+        #: The last answer, and when it was given.
+        self._answer: tuple[NewCode, float] | None = None
 
-    def look(self) -> NewCode | None:
-        """The newer code, or None when there is none (or it is not whole on disk yet)."""
+    def look(self, *, to_restart: bool = False) -> NewCode | None:
+        """The newer code, or None when there is none (or it is not whole on disk yet).
+
+        Asking takes a second and is done by the thread that reads the
+        engine's commands. A refusal is asked again each minute; that code is
+        ready stands while tasks end, until ``to_restart`` asks for an answer
+        no older than a minute.
+        """
 
         tree = package_tree(self.checkout)
         if tree is None or tree == self.started_with:
             return None
-        if self._refused is not None:
-            refused, asked_at = self._refused
-            if refused.tree == tree and self._monotonic() - asked_at < RECHECK_SECONDS:
-                return refused
+        if self._answer is not None and self._answer[0].tree == tree:
+            answer, asked_at = self._answer
+            fresh = self._monotonic() - asked_at < RECHECK_SECONDS
+            if fresh or (answer.ready and not to_restart):
+                return answer
         found = NewCode(tree, self._would_start())
-        self._refused = None if found.ready else (found, self._monotonic())
+        self._answer = (found, self._monotonic())
         return found
 
 
@@ -83,12 +91,13 @@ def watch_this_program(serve_arguments: Sequence[str]) -> CodeWatch | None:
     """
 
     checkout = program_checkout()
-    started_with = package_tree(checkout) if checkout is not None else None
-    if checkout is None or started_with is None:
+    if checkout is None:
         return None
     return CodeWatch(
         checkout,
-        started_with,
+        # Started from files that are no commit's (a person's edits, a merge
+        # being checked out): the first whole commit is newer code.
+        package_tree(checkout) or "",
         would_start=lambda: ask_new_code([*serve_arguments, "--check"]),
     )
 

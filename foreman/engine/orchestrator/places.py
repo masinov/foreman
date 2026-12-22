@@ -381,14 +381,9 @@ class PlacesPass(OrchestratorBase):
                     )
                     if fill:
                         last_fill = now
-                    # What a person asked for by name starts first; then newer
-                    # code waits for the places to empty.
-                    if (
-                        fill
-                        and not pending
-                        and self.new_code_waits is not None
-                        and self.new_code_waits()
-                    ):
+                    # Newer code waits for the places to empty. What a person
+                    # asked for by name meanwhile is kept for the next pass.
+                    if fill and self.new_code_waits is not None and self.new_code_waits():
                         if not running:
                             final = ("yielded", "")
                             break

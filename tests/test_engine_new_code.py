@@ -125,6 +125,36 @@ def test_a_refusal_stands_for_a_minute_and_newer_code_is_asked_at_once(checkout:
     assert third is not None and third.ready
 
 
+def test_ready_code_is_asked_once_while_tasks_end_and_again_only_to_restart(checkout: Path) -> None:
+    """A pass with several places looks each second: it must not start a program each time."""
+
+    clock, asked = _FakeClock(), []
+    watch = CodeWatch(
+        checkout, package_tree(checkout) or "", monotonic=clock.monotonic,
+        would_start=lambda: asked.append(clock.now) or "",  # type: ignore[func-returns-value]
+    )
+    _commit(checkout, "foreman/code.py", "two\n")
+    for _ in range(5):
+        found = watch.look()
+        assert found is not None and found.ready
+        clock.now += 600
+    assert asked == [0.0]
+    assert watch.look(to_restart=True) and watch.look(to_restart=True)
+    assert asked == [0.0, 3000.0]
+
+
+def test_an_engine_started_over_edits_restarts_onto_the_first_whole_commit(checkout: Path, monkeypatch) -> None:
+    monkeypatch.setattr(new_code, "program_checkout", lambda: checkout)
+    monkeypatch.setattr(new_code, "ask_new_code", lambda arguments: "")
+    (checkout / "foreman" / "code.py").write_text("an edit\n", encoding="utf-8")
+    watch = new_code.watch_this_program(["serve", "p"])
+    assert watch is not None and watch.look() is None
+    _commit(checkout, "foreman/code.py", "an edit\n")
+    assert watch.look() is not None
+    monkeypatch.setattr(new_code, "program_checkout", lambda: None)
+    assert new_code.watch_this_program(["serve", "p"]) is None
+
+
 def test_the_new_codes_refusal_is_its_last_line_without_a_password(monkeypatch) -> None:
     def answers(returncode: int, stderr: str):
         return lambda *a, **k: subprocess.CompletedProcess(a, returncode, "", stderr)
@@ -155,7 +185,7 @@ class _Watch:
     def __init__(self, *found: NewCode | None) -> None:
         self._found = list(found)
 
-    def look(self) -> NewCode | None:
+    def look(self, *, to_restart: bool = False) -> NewCode | None:
         return self._found.pop(0) if len(self._found) > 1 else self._found[0]
 
 
@@ -163,7 +193,7 @@ def _resident(database: str, tmp_path: Path, orchestrator: object, watch: _Watch
     store = ForemanStore(database)
     store.initialize()
     if store.get_project("project-1") is None:
-        _seed_project(store, str(tmp_path))
+        _seed_project(store, str(tmp_path), tasks=1)
     clock = _FakeClock()
     return ResidentEngine(
         store=store, project_id="project-1", orchestrator=orchestrator,  # type: ignore[arg-type]
@@ -205,12 +235,61 @@ def test_a_single_pass_does_not_look_for_newer_code(database: str, tmp_path: Pat
     assert result.stop_reason == "once"
 
 
+@pytest.mark.parametrize("continues", [True, False])
+def test_a_shutdown_sent_during_the_restart_is_obeyed_by_the_engine_that_goes_on(
+    database: str, tmp_path: Path, continues: bool
+) -> None:
+    orchestrator = _StubOrchestrator([EngineShutdown("SIGTERM")])
+    engine = _resident(database, tmp_path, orchestrator, _Watch(None))
+    engine._continues = continues
+    command = engine.store.enqueue_engine_command(
+        project_id="project-1", command="shutdown", requested_by="t"
+    )
+    result = engine.run()
+    (kept,) = [c for c in engine.store.list_engine_commands("project-1") if c.id == command.id]
+    engine.store.close()
+    assert (result.passes, kept.status) == ((0, "completed") if continues else (1, "rejected"))
+
+
+@pytest.mark.parametrize("asked_for_during_the_pass", [True, False])
+def test_a_request_a_yielded_pass_did_not_start_waits_for_the_next(
+    database: str, tmp_path: Path, asked_for_during_the_pass: bool
+) -> None:
+    """Taken by the pass while it ran, or what the pass was started for: either is kept."""
+
+    class _Yielding(_StubOrchestrator):
+        def run_project(self, project_id, *, task_id=None, maintenance=True):
+            if asked_for_during_the_pass:
+                _ask()
+                engine._drain_commands()
+                assert engine._take_place_run_request() == "task-1"
+            return super().run_project(project_id, task_id=task_id, maintenance=maintenance)
+
+    def _ask() -> None:
+        engine.store.enqueue_engine_command(
+            project_id="project-1", command="run_task", task_id="task-1", requested_by="t"
+        )
+
+    yielded = ProjectRunResult(
+        project_id="project-1", executed_task_ids=("x",), blocked_task_ids=(), stop_reason="yielded"
+    )
+    orchestrator = _Yielding([yielded])
+    engine = _resident(database, tmp_path, orchestrator, _Watch(None, NewCode("b")))
+    if not asked_for_during_the_pass:
+        _ask()
+    result = engine.run()
+    (kept,) = engine.store.list_engine_commands("project-1")
+    engine.store.close()
+    assert orchestrator.targets == [None if asked_for_during_the_pass else "task-1"]
+    assert (result.stop_reason, kept.status) == ("new_code", "acknowledged")
+
+
 def test_the_notice_says_what_happened_and_the_command_to_ask(database: str, tmp_path: Path) -> None:
     from foreman.domain.models import Event
 
     with ForemanStore(database) as store:
         store.initialize()
-        project = _seed_project(store, str(tmp_path))
+        project = _seed_project(store, str(tmp_path), tasks=1)
     event = Event(
         id="e", run_id=None, task_id=None, project_id=project.id, role_id="_engine",
         event_type="engine.attention_needed",
@@ -272,7 +351,7 @@ def test_a_real_engine_restarts_in_place_onto_a_definition_its_old_code_cannot_r
     _git(program, "commit", "-qm", "one")
     with ForemanStore(database) as store:
         store.initialize()
-        _seed_project(store, str(tmp_path))
+        _seed_project(store, str(tmp_path), tasks=1)
 
     log = tmp_path / "engine.log"
     env = {**os.environ, "FOREMAN_DB": database, "PYTHONPATH": str(program)}

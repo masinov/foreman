@@ -23,7 +23,8 @@ for a week.
    notices that the package's folder at the checkout's commit is another one
    (documents and tests do not count; files that are not the commit's do not
    either). It starts no other task, lets those that run end, releases the
-   project and starts again in the same process id.
+   project and starts again in the same process id. A command sent to it
+   meanwhile, a shutdown included, is obeyed by the engine that goes on.
 3. **Only code that would start is started.** The engine first asks the new
    code: `foreman serve <project> --check` checks the database's layout and the
    project's roles and workflows, and starts nothing. While that refuses, the

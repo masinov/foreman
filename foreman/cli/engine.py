@@ -44,6 +44,11 @@ from .common import (
 )
 
 
+#: Tells a `foreman serve` that it is the engine before it, started again on
+#: newer code. A variable, not an option: the new code may not know it.
+CONTINUES_ENV = "FOREMAN_ENGINE_CONTINUES"
+
+
 def handle_run(args: argparse.Namespace) -> int:
     """Handle ``foreman run``."""
 
@@ -220,6 +225,7 @@ def handle_serve(args: argparse.Namespace) -> int:
         return _check_serve(args, db_path)
 
     configure_json_logging()
+    continues = os.environ.pop(CONTINUES_ENV, "") == "1"
     # Before anything else is loaded: what the checkout holds now is what runs.
     code_watch = None if args.once else watch_this_program(_serve_arguments(args))
 
@@ -242,6 +248,7 @@ def handle_serve(args: argparse.Namespace) -> int:
                 poll_seconds=args.poll_seconds,
                 once=args.once,
                 code_watch=code_watch,
+                continues=continues,
             )
         except EngineBusyError as exc:
             print(str(exc), file=sys.stderr)
@@ -250,6 +257,7 @@ def handle_serve(args: argparse.Namespace) -> int:
     if result.stop_reason == "new_code":
         # The lock is released and the store closed: the same process id
         # goes on as the new code, so a service manager sees no stop.
+        os.environ[CONTINUES_ENV] = "1"
         return restart_program(_serve_arguments(args))
     return result.exit_code
 

@@ -187,6 +187,7 @@ class ResidentEngineBase:
         notification_worker: NotificationDeliveryWorker | None = None,
         accepts_run_requests: bool = True,
         code_watch: CodeWatch | None = None,
+        continues: bool = False,
     ) -> None:
         self.store = store
         self.project_id = project_id
@@ -210,6 +211,9 @@ class ResidentEngineBase:
         #: Sees that the code on disk is newer than the code that runs; None
         #: for an installed Foreman, a one-shot run and most tests.
         self._code_watch = code_watch
+        #: True when this engine is the one before it, started again on newer
+        #: code: what was sent to that one meanwhile was sent to this one.
+        self._continues = continues
         #: The newer code whose refusal is on record already, and why.
         self._told_refusal: NewCode | None = None
         self._backoff = _Backoff()
@@ -331,7 +335,7 @@ class ResidentEngineBase:
             self._log("serve.stopping", reason=loop.detail)
             return True
 
-        if not loop.once and self._new_code_is_ready():
+        if not loop.once and self._new_code_is_ready(to_restart=True):
             loop.stop("new_code", "Foreman's code changed: the engine starts again with it.")
             self._log("serve.new_code", reason=loop.detail)
             self._record_project_event("engine.new_code", {"detail": loop.detail})
@@ -369,6 +373,7 @@ class ResidentEngineBase:
         """Run one project pass and settle what it did. True ends the loop."""
 
         target_task_id = run_request[0] if run_request else None
+        result: ProjectRunResult | None = None
         self._active_run_request = run_request
         # A person's request runs its task's agent steps whatever the wait;
         # with several places, other tasks run in that pass too, and they wait.
@@ -382,6 +387,12 @@ class ResidentEngineBase:
                 )
             finally:
                 self._running_on_request = False
+                if result is not None and result.stop_reason == "yielded":
+                    # Newer code ended the pass: the requests wait for the next
+                    # one, here or in the engine started again (they stay
+                    # acknowledged, which it takes up).
+                    self._run_requests[:0] = self._place_requests.values()
+                    self._place_requests.clear()
                 if self._place_requests:
                     self._finish_place_requests("the pass ended before a place was free for it.")
         except EngineCommandInterrupt as exc:
@@ -466,7 +477,16 @@ class ResidentEngineBase:
     ) -> bool:
         """Record a finished pass, then wait for the quota, for a change, or not at all."""
 
-        if run_request is not None:
+        if (
+            run_request is not None
+            and result.stop_reason == "yielded"
+            and run_request[1].id not in self._started_run_requests
+            and run_request[0] not in result.executed_task_ids
+        ):
+            # Newer code ended the pass before a place was free for it.
+            self._active_run_request = None
+            self._run_requests.insert(0, run_request)
+        elif run_request is not None:
             target_task_id = run_request[0]
             ran = target_task_id in result.executed_task_ids
             self._finish_run_request(
@@ -611,10 +631,10 @@ class ResidentEngineBase:
             )
         return lifted
 
-    def _new_code_is_ready(self) -> bool:
+    def _new_code_is_ready(self, *, to_restart: bool = False) -> bool:
         """Whether newer code is on disk and would start. One that would not is said once."""
 
-        found = self._code_watch.look() if self._code_watch is not None else None
+        found = self._code_watch.look(to_restart=to_restart) if self._code_watch is not None else None
         if found is None:
             return False
         if not found.ready and found != self._told_refusal:
@@ -714,7 +734,7 @@ class ResidentEngineBase:
         self.orchestrator.isolate_place_failure = self._isolate_place_failure
         if self._accepts_run_requests:
             self.orchestrator.take_run_request = self._take_place_run_request
-        self._reject_stale_commands()
+        self._reject_stale_commands(pending=not self._continues)
         # The waits an engine before this one published are not this one's:
         # it tries every backend again (one refused call where a window is
         # still spent).
