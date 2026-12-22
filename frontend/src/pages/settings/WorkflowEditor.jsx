@@ -9,9 +9,14 @@ import { GATE_POLICY, idFromName, outcomeWords } from "./definitionWords";
 import { WorkflowGraph } from "./WorkflowGraph";
 import { FACT_PRESETS, formatFactFromUi, parseFactForUi, shortRouteWords } from "./workflowWords";
 
+const COMMAND = "_builtin:command";
 const GATE = "_builtin:human_gate";
 const LAST = "_builtin:mark_done";
 const ROUTE = "_builtin:route";
+
+const MISSING_COMMAND_MESSAGE = "Enter the command this step runs.";
+const INVALID_TIMEOUT_MESSAGE = "Enter a whole number of seconds, or 0 for no limit.";
+const STEP_FIELD_RE = /^steps\.([^.]+)\.(command|timeout_seconds)$/;
 
 // Where a way of ending leads, besides another step (held by that step's key).
 const NEXT = "_next"; // the step below, or the end after the last step
@@ -84,6 +89,8 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
   const groupsListId = useId();
   // The step shown beside the graph, by its key.
   const [selected, setSelected] = useState(null);
+  // Field-level errors on a step, keyed by step key then field name.
+  const [fieldErrors, setFieldErrors] = useState({});
 
   const doneBy = (role) => vocabulary?.done_by.find((entry) => entry.role === role);
   const outcomesOf = (role) => (role === LAST ? [] : (doneBy(role)?.outcomes ?? []));
@@ -103,6 +110,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
     let ruleCounter = 0;
     setHasEnd(Boolean(closing));
     setSelected(shown.length ? keys[shown[0].id] : null);
+    setFieldErrors({});
 
     const initSteps = shown.map((step, index) => {
       const below = shown[index + 1]?.id ?? closing?.id;
@@ -156,6 +164,8 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
         label: humanize(step.id),
         role: step.role,
         policy: step.policy ?? "",
+        command: step.command ?? "",
+        timeoutSeconds: step.timeout_seconds !== null && step.timeout_seconds !== undefined ? String(step.timeout_seconds) : "",
         freeze: Boolean(step.freeze),
         maxVisits: step.max_visits ?? null,
         outcomes,
@@ -185,6 +195,25 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
 
   const change = (key, patch) => setSteps((prev) => prev.map((step) => (step.key === key ? { ...step, ...patch } : step)));
 
+  function clearStepError(stepKey, fieldName = null) {
+    setFieldErrors((prev) => {
+      const current = prev[stepKey];
+      if (!current) return prev;
+      if (!fieldName) {
+        const next = { ...prev };
+        delete next[stepKey];
+        return next;
+      }
+      if (!(fieldName in current)) return prev;
+      const updated = { ...current };
+      delete updated[fieldName];
+      const next = { ...prev };
+      if (Object.keys(updated).length) next[stepKey] = updated;
+      else delete next[stepKey];
+      return next;
+    });
+  }
+
   function updateOutcome(stepKey, outcome, updater) {
     setSteps((prev) =>
       prev.map((step) => {
@@ -201,9 +230,12 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
     const outcomes = Object.fromEntries(
       Object.entries(fresh).map(([outcome, fallbackState]) => [outcome, step.outcomes[outcome] ?? fallbackState]),
     );
+    clearStepError(step.key);
     change(step.key, {
       role,
       policy: role === GATE ? step.policy : "",
+      command: role === COMMAND ? step.command : "",
+      timeoutSeconds: role === COMMAND ? step.timeoutSeconds : "",
       outcomes,
       maxVisits: role === GATE ? null : step.maxVisits,
     });
@@ -227,6 +259,8 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
         label: "",
         role: first.role,
         policy: "",
+        command: "",
+        timeoutSeconds: "",
         freeze: false,
         maxVisits: null,
         outcomes: defaultOutcomes(first.role, steps.length, steps),
@@ -251,6 +285,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
         ),
       }));
     setSteps(remaining);
+    clearStepError(key);
     if (selected === key) {
       const oldIndex = steps.findIndex((step) => step.key === key);
       const nextStep = remaining[Math.min(oldIndex, remaining.length - 1)];
@@ -319,7 +354,29 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
     }));
   }
 
+  function failField(stepKey, fieldName, message) {
+    setFieldErrors({ [stepKey]: { [fieldName]: message } });
+    setSelected(stepKey);
+    const err = new Error(message);
+    err.handled = true;
+    throw err;
+  }
+
+  function handleApiError(caught) {
+    const match = typeof caught?.field === "string" ? caught.field.match(STEP_FIELD_RE) : null;
+    if (!match) return false;
+    const [, stepId, fieldName] = match;
+    const target = steps.find((entry) => (idFromName(entry.label) || entry.originalId) === stepId);
+    if (!target) return false;
+    const message =
+      fieldName === "command" && /names none|names no/i.test(caught.message) ? MISSING_COMMAND_MESSAGE : caught.message;
+    setFieldErrors({ [target.key]: { [fieldName]: message } });
+    setSelected(target.key);
+    return true;
+  }
+
   function fields() {
+    setFieldErrors({});
     if (!name.trim()) throw new Error("A workflow needs a name.");
     if (!steps.length) throw new Error("A workflow needs at least one step.");
     const ids = {};
@@ -328,6 +385,20 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
       if (!id) throw new Error("Every step needs a name that starts with a letter.");
       if (Object.values(ids).includes(id)) throw new Error(`Two steps are called ${step.label.trim()}.`);
       ids[step.key] = id;
+    }
+    const commandPayload = {};
+    for (const step of steps) {
+      if (step.role !== COMMAND) continue;
+      const trimmedCommand = step.command.trim();
+      if (!trimmedCommand) failField(step.key, "command", MISSING_COMMAND_MESSAGE);
+      const trimmedTimeout = step.timeoutSeconds.trim();
+      if (trimmedTimeout !== "" && !/^\d+$/.test(trimmedTimeout)) {
+        failField(step.key, "timeout_seconds", INVALID_TIMEOUT_MESSAGE);
+      }
+      commandPayload[step.key] = {
+        command: trimmedCommand,
+        timeout_seconds: trimmedTimeout === "" ? null : Number.parseInt(trimmedTimeout, 10),
+      };
     }
     const taken = Object.values(ids);
     const endId = hasEnd ? ["done", "finished", "end_of_workflow"].find((id) => !taken.includes(id)) : null;
@@ -386,6 +457,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
           id: ids[step.key],
           role: step.role,
           policy: step.role === GATE ? step.policy || null : null,
+          ...commandPayload[step.key],
           routes,
         };
         if (step.originalId) entry.original_id = step.originalId;
@@ -407,7 +479,13 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
         const agent = to !== endId && !roleOf[to].startsWith("_builtin:");
         then[outcome] = { to, carry_output: agent && at !== 0 };
       });
-      return { id: ids[step.key], role: step.role, policy: step.role === GATE ? step.policy || null : null, then };
+      return {
+        id: ids[step.key],
+        role: step.role,
+        policy: step.role === GATE ? step.policy || null : null,
+        ...commandPayload[step.key],
+        then,
+      };
     });
     if (endId) saved.push({ id: endId, role: LAST, policy: null, then: {} });
     return { name: name.trim(), steps: saved };
@@ -497,6 +575,7 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
       existingIds={existingIds}
       onClose={onClose}
       onSaved={onSaved}
+      onError={handleApiError}
       className="dialog--workflow"
     >
       <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} data-autofocus />
@@ -548,6 +627,35 @@ export function WorkflowEditor({ open, projectId, workflow, isNew = false, vocab
               </select>
             </div>
             {stepMeta ? <p className="wf-editor__meta">{stepMeta}</p> : null}
+            {step.role === COMMAND ? (
+              <>
+                <Field
+                  label="Command"
+                  hint="One line, run in the task's working copy. Put a longer script in a file."
+                  error={fieldErrors[step.key]?.command}
+                  className="wf-editor__command"
+                  placeholder="e.g. ./venv/bin/ruff check foreman tests"
+                  spellCheck={false}
+                  value={step.command}
+                  onChange={(event) => {
+                    clearStepError(step.key, "command");
+                    change(step.key, { command: event.target.value });
+                  }}
+                />
+                <Field
+                  label="Time limit, seconds"
+                  hint="Empty: 1800 seconds (30 minutes). 0: no limit."
+                  error={fieldErrors[step.key]?.timeout_seconds}
+                  inputMode="numeric"
+                  placeholder="1800"
+                  value={step.timeoutSeconds}
+                  onChange={(event) => {
+                    clearStepError(step.key, "timeout_seconds");
+                    change(step.key, { timeoutSeconds: event.target.value });
+                  }}
+                />
+              </>
+            ) : null}
             {step.role === GATE ? (
               <label className="wf-editor__ending">
                 <span>It stops for a user when</span>

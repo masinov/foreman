@@ -252,6 +252,7 @@ export const VOCABULARY = {
   done_by: [
     { role: "_builtin:route", label: "Foreman (router)", outcomes: ["go"] },
     { role: "_builtin:run_tests", label: "The tests", outcomes: ["success", "failure"] },
+    { role: "_builtin:command", label: "A command", outcomes: ["success", "failure"] },
     { role: "_builtin:human_gate", label: "A user", outcomes: ["approve", "deny", "steer"] },
     { role: "_builtin:merge", label: "The merge", outcomes: ["success", "failure", "conflict"] },
     { role: "_builtin:mark_done", label: "Mark the task done", outcomes: ["success"] },

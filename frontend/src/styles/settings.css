@@ -244,6 +244,11 @@
   width: 100%;
 }
 
+.wf-editor__command .field__input {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-mono);
+}
+
 /* One way the step can end, and under it where the task goes. */
 .wf-editor__ending {
   display: flex;

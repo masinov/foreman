@@ -30,6 +30,7 @@ export function DefinitionDialog({
   existingIds = [],
   onClose,
   onSaved,
+  onError = null,
   children,
   className = "dialog--wide",
 }) {
@@ -84,7 +85,7 @@ export function DefinitionDialog({
       if (sentence) show(sentence);
       onSaved(result);
     } catch (caught) {
-      setError(errorSentence(caught));
+      if (asText || !onError?.(caught)) setError(errorSentence(caught));
     } finally {
       setBusy(false);
     }
@@ -97,10 +98,11 @@ export function DefinitionDialog({
       return;
     }
     let body;
+    setError(null);
     try {
       body = { fields: fields() };
     } catch (caught) {
-      setError(caught.message);
+      if (!caught?.handled) setError(caught.message);
       return;
     }
     if (isNew) {
