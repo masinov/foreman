@@ -11,6 +11,7 @@ from ..domain.models import (
     Project,
     Sprint,
     SprintStatus,
+    Task,
 )
 from .base import MutationBase, MutationError, slug_id
 from ..definitions.sprint_workflow import SprintWorkflowError
@@ -34,6 +35,8 @@ SPRINT_TRANSITIONS: dict[str, tuple[SprintStatus, ...]] = {
     "cancelled": (),
 }
 
+#: How many tasks a refusal to delete their sprint names before it counts the rest.
+_NAMED_TASKS = 5
 
 #: Sprint fields a person may edit outside its lifecycle. ``workflow`` is the
 #: workflow the sprint names, until it is activated (ADR-0053 decision 1).
@@ -304,13 +307,27 @@ class SprintMutations(MutationBase):
         return next(entry for entry in planned if entry.id == sprint.id)
 
     def delete_sprint(self, sprint: Sprint) -> SprintRemoval:
-        """Delete a sprint with its tasks, runs, events, worktrees, and frozen keep-refs."""
+        """Delete a sprint none of whose tasks has run, with its tasks, their records, worktrees and keep-refs.
+
+        Refused, with nothing deleted, when a step has started for one of its
+        tasks or a task's merge is recorded: that record is kept for good
+        (ADR-0053 decision 5), as when the task itself is deleted.
+
+        The tasks are read, checked and deleted in one transaction, which
+        holds the writers' lock: a step that starts meanwhile is either seen
+        here or finds its task gone. The worktrees and keep-refs go after it,
+        so a refusal leaves them; failing to remove one is a warning.
+        """
 
         if sprint.is_backlog:
             raise MutationError("The backlog is not a sprint and cannot be deleted.")
-        tasks = self.store.list_tasks(sprint_id=sprint.id)
-        for task in tasks:
-            self._refuse_if_running(task, "delete")
+        with self._one_transaction():
+            tasks = self.store.list_tasks(sprint_id=sprint.id)
+            self._refuse_deleting_sprint_that_ran(sprint, tasks)
+            for task in tasks:
+                self._refuse_if_running(task, "delete")
+            self.store.delete_sprint(sprint.id)
+            self.store.delete_level_block("sprint", sprint.id)
         removed_worktrees: list[str] = []
         warnings: list[str] = []
         for task in tasks:
@@ -322,10 +339,27 @@ class SprintMutations(MutationBase):
             frozen_warning = self._forget_frozen(task)
             if frozen_warning is not None:
                 warnings.append(frozen_warning)
-        self.store.delete_sprint(sprint.id)
-        self.store.delete_level_block("sprint", sprint.id)
         return SprintRemoval(
             sprint=sprint,
             removed_worktrees=tuple(removed_worktrees),
             warnings=tuple(warnings),
+        )
+
+    def _refuse_deleting_sprint_that_ran(self, sprint: Sprint, tasks: Sequence[Task]) -> None:
+        """Refuse to delete a sprint with a task whose record is kept for good, naming those tasks."""
+
+        kept = [task.task_key or task.id for task in tasks if self._why_never_deleted(task) is not None]
+        if not kept:
+            return
+        named = ", ".join(kept[:_NAMED_TASKS])
+        if len(kept) > _NAMED_TASKS:
+            named += f" and {len(kept) - _NAMED_TASKS} more"
+        instead = (
+            " Cancel the sprint instead (More, then Cancel sprint, in the dashboard)."
+            if "cancelled" in SPRINT_TRANSITIONS.get(sprint.status, ())
+            else ""
+        )
+        raise MutationError(
+            f"Sprint {sprint.title!r} is not deleted: a step has started for, or a merge is recorded "
+            f"of, {named}, and what ran stays on record.{instead} Only a sprint with no such task is deleted."
         )

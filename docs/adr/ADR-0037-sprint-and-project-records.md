@@ -100,7 +100,8 @@ made-up runs that hold nothing else.
      records.
    - It never removes a sprint's records. They are few, and the sprint
      page reads its tag from them.
-   - Deleting a sprint deletes its records.
+   - Deleting a sprint deletes its records. Since FOR-319 a sprint with a
+     task that ran or merged is not deleted (ADR-0053 decision 5).
 7. **The sprint says it is ready to finish.**
    - The trigger is the rule the engine uses: the sprint is active, has
      tasks, and every one is done or cancelled.

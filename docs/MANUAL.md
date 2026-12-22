@@ -613,6 +613,12 @@ not a step, and do not stop a delete. Both refusals come back from the API as
 any refused change does (400, with `error`). Correcting which commit is
 recorded as a task's merge is unchanged (ADR-0049).
 
+Deleting a sprint (`DELETE /api/sprints/{id}`, the sprint page's More →
+Delete) deletes its tasks with it, so it follows the same rule: when a step has
+started for one of its tasks, or a task's merge is recorded, it is refused,
+naming those tasks, and nothing is deleted. Cancel the sprint instead; a
+finished sprint stays.
+
 `task done --merged COMMIT` is for a task a person merged into the default
 branch by hand. Foreman checks that the commit is on the default branch and
 holds the head of the task's branch (when the branch is gone, the last commit

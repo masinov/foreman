@@ -488,7 +488,7 @@ class SprintService(Service):
         return {"id": sprint.id, "order_index": sprint.order_index, "planned_order": planned}
 
     def delete_sprint(self, sprint_id: str) -> dict[str, Any]:
-        """Delete a sprint and all its tasks, runs, and events."""
+        """Delete a sprint and its tasks; refused when one of them has run or merged."""
 
         sprint = self.store.get_sprint(sprint_id)
         if sprint is None:

@@ -222,6 +222,9 @@ checked by reading):
   `workflow.step_started` events or the runs that retention prunes; the
   events are read only for a task without a key and a task whose steps
   started before instances were recorded.
+- **Deleting a sprint keeps the rule** (FOR-319, finding FOR-F91). A sprint
+  is deleted with its tasks, so one with a task that ran or merged is
+  refused, whole; it is cancelled instead, or stays when it is finished.
 - **As built** (FOR-280). The cap is `max_tasks`, required, counted over
   the tasks the step created in the instance (`task_origins`); a creating
   step routes `created` and `capped`. A sprint's step with `max_visits`

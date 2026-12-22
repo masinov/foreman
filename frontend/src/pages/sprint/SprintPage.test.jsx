@@ -889,6 +889,7 @@ describe("More on the sprint page", () => {
     const { fetchImpl } = await renderSprint("/dashboard/sprints/sprint-56", routes);
     const dialog = await choose("Delete sprint");
     expect(dialog).toHaveTextContent("This cannot be undone.");
+    expect(dialog).toHaveTextContent("A sprint with a task that has run or merged is not deleted");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete sprint" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("FOR-14 is running");
 
