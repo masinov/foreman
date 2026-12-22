@@ -47,6 +47,10 @@ _ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 class DefinitionError(ForemanError):
     """A role or workflow that cannot be saved or removed, with the reason."""
 
+    def __init__(self, message: str = "", *, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
+
 
 @dataclass(slots=True)
 class ProjectDefinitions:
@@ -418,7 +422,7 @@ def save_workflow(
             roles=current.roles,
         )
     except WorkflowLoadError as exc:
-        raise DefinitionError(str(exc)) from exc
+        raise DefinitionError(str(exc), field=exc.field) from exc
     _check_expected(WORKFLOW, workflow.id, expected_id)
     if not _ID_RE.match(workflow.id):
         raise DefinitionError(
