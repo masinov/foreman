@@ -6,6 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from ..data import definition_text
 from ..definitions.layers import (
     ROLE,
     WORKFLOW,
@@ -126,7 +127,7 @@ def handle_show(args: argparse.Namespace) -> int:
         defaults = definitions.default_roles if args.kind == ROLE else definitions.default_workflows
         text = own.get(args.definition_id, defaults.get(args.definition_id))
         if text is None:
-            text = Path(loaded[args.definition_id].source_path).read_text(encoding="utf-8")
+            text = definition_text(Path(loaded[args.definition_id].source_path))
         if args.as_json:
             print_json(
                 {

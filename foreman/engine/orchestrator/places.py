@@ -373,13 +373,27 @@ class PlacesPass(OrchestratorBase):
                             if asked not in pending:
                                 pending.append(asked)
                     now = time.monotonic()
-                    if (
+                    fill = (
                         ended
                         or not running
                         or last_fill is None
                         or now - last_fill >= self.place_fill_seconds
-                    ):
+                    )
+                    if fill:
                         last_fill = now
+                    # What a person asked for by name starts first; then newer
+                    # code waits for the places to empty.
+                    if (
+                        fill
+                        and not pending
+                        and self.new_code_waits is not None
+                        and self.new_code_waits()
+                    ):
+                        if not running:
+                            final = ("yielded", "")
+                            break
+                        fill = False
+                    if fill:
                         resource_waits.clear()
                         # Tasks start only while the sprint is at a tasks step.
                         choice = PlaceChoice() if not self.sprints.runs_tasks(project) else self.selector.select_for_places(

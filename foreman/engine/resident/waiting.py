@@ -12,13 +12,16 @@ class Waiting(ResidentEngineBase):
     def _has_something_waiting(self) -> bool:
         """Whether the pass should end between tasks so the loop can act.
 
-        True when a task was asked for by name, or a command arrived that no
-        step was running to hear. The loop drains commands at its top and its
-        next pass runs the requested task first.
+        True when a task was asked for by name, a command arrived that no
+        step was running to hear, or newer code is ready to be started. The
+        loop drains commands at its top and its next pass runs the requested
+        task first.
         """
 
-        return bool(self._run_requests) or (
-            self.store.next_pending_engine_command(self.project_id) is not None
+        return (
+            bool(self._run_requests)
+            or self.store.next_pending_engine_command(self.project_id) is not None
+            or self._new_code_is_ready()
         )
 
     def _wait(self, seconds: float) -> None:
