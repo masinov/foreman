@@ -140,7 +140,7 @@ class DefinitionService(Service):
                 self.store, project_id, kind, definition_id, body, changed_by=changed_by
             )
         except DefinitionError as exc:
-            raise InvalidRequestError(str(exc)) from exc
+            raise InvalidRequestError(str(exc), field=exc.field) from exc
         return self.get_project_definitions(project_id)
 
     def reset_project_definition(
@@ -156,5 +156,5 @@ class DefinitionService(Service):
                 self.store, project_id, kind, definition_id, changed_by=self._actor(requested_by) or "dashboard"
             )
         except DefinitionError as exc:
-            raise InvalidRequestError(str(exc)) from exc
+            raise InvalidRequestError(str(exc), field=exc.field) from exc
         return self.get_project_definitions(project_id)

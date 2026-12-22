@@ -249,6 +249,51 @@ def test_the_editors_form_keeps_a_command_it_does_not_edit() -> None:
     changed = load_workflow_text(text, "checked.toml", available_role_ids={"developer", "code_reviewer"})
     assert changed.get_step("lint").command == "make lint-all"
 
+    # Explicit timeout_seconds: 0 is preserved, and explicit None clears a prior timeout.
+    steps[1]["timeout_seconds"] = 0
+    zero_text = workflow_text_from_fields(base, "checked", {"name": "Checked", "steps": steps})
+    zero = load_workflow_text(zero_text, "checked.toml", available_role_ids={"developer", "code_reviewer"})
+    assert zero.get_step("lint").timeout_seconds == 0
+
+    steps[1]["timeout_seconds"] = None
+    cleared_text = workflow_text_from_fields(base, "checked", {"name": "Checked", "steps": steps})
+    cleared = load_workflow_text(cleared_text, "checked.toml", available_role_ids={"developer", "code_reviewer"})
+    assert cleared.get_step("lint").timeout_seconds is None
+
+
+def test_command_step_loader_errors_name_their_step_field_and_keep_their_message(
+    tmp_path: Path, database: str
+) -> None:
+    from foreman.services.definitions import DefinitionService
+    from foreman.services.errors import InvalidRequestError
+
+    store, project, _, _ = _project(tmp_path, database)
+    try:
+        service = DefinitionService(store)
+        missing_cmd_toml = (
+            '[workflow]\nid = "bad_cmd"\nname = "Bad Cmd"\n\n'
+            '[[steps]]\nid = "lint"\nrole = "_builtin:command"\n\n'
+            '[[steps]]\nid = "done"\nrole = "_builtin:mark_done"\n\n'
+            '[[transitions]]\nfrom = "lint"\ntrigger = "completion:success"\nto = "done"\n'
+        )
+        with pytest.raises(InvalidRequestError) as exc_info:
+            service.save_project_definition(project.id, "workflow", "bad_cmd", {"text": missing_cmd_toml})
+        assert exc_info.value.field == "steps.lint.command"
+        assert "a _builtin:command step names the command it runs" in str(exc_info.value)
+
+        bad_timeout_toml = (
+            '[workflow]\nid = "bad_to"\nname = "Bad Timeout"\n\n'
+            '[[steps]]\nid = "lint"\nrole = "_builtin:command"\ncommand = "true"\ntimeout_seconds = -1\n\n'
+            '[[steps]]\nid = "done"\nrole = "_builtin:mark_done"\n\n'
+            '[[transitions]]\nfrom = "lint"\ntrigger = "completion:success"\nto = "done"\n'
+        )
+        with pytest.raises(InvalidRequestError) as to_exc:
+            service.save_project_definition(project.id, "workflow", "bad_to", {"text": bad_timeout_toml})
+        assert to_exc.value.field == "steps.lint.timeout_seconds"
+        assert "timeout_seconds is a whole number of seconds" in str(to_exc.value)
+    finally:
+        store.close()
+
 
 # ---- a task through a workflow with a command step, on the server
 

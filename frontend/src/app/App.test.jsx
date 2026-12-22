@@ -260,8 +260,12 @@ describe("staying current", () => {
     await act(() => vi.advanceTimersByTimeAsync(1600));
     expect(reads(fetchImpl, "/api/v1/workspace")).toBe(before);
 
-    // What an agent prints changes nothing the page shows.
-    act(() => source.emit(event("e2", "agent.raw_output")));
+    // What an agent, test run, or command step prints changes nothing the page shows.
+    act(() => {
+      source.emit(event("e2", "agent.raw_output"));
+      source.emit(event("e2b", "engine.test_output"));
+      source.emit(event("e2c", "engine.command_output"));
+    });
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(reads(fetchImpl, "/api/v1/workspace")).toBe(before);
 
