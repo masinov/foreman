@@ -8,6 +8,8 @@
 - Date: 2026-12-07
 - Amends: ADR-0039 (rules 1 and 5), ADR-0047 §9 ("several
   tasks at once")
+- Amended: 2026-12-22, decision 4 (a branch is also brought up to date before
+  its test step, as ADR-0026's amendment of that date says)
 - Builds on: ADR-0040 §3 (parallel work without collisions), ADR-0026 (a
   branch is current before it is merged), ADR-0041 (labels, path groups, a
   plan's expected files), ADR-0043 (holds), ADR-0017 (host-level settings)
@@ -78,6 +80,11 @@ usage window stops every backend's steps
    branch behind the default branch is brought up to date and goes back
    through test, review and the gate (ADR-0026, unchanged). A conflict goes
    back to develop (ADR-0040 §3.6, unchanged).
+   *Amended 2026-12-22:* the merge is not the only place a branch is brought
+   up to date. Since FOR-315 it is also updated before its test step, without
+   the merge lease, since only the task's own worktree changes; a conflict
+   there goes back to develop before any test runs. The update at the merge
+   stays, for what lands after that (ADR-0026, amendment of 2026-12-22).
 5. **The engine.** The project's one engine keeps its lock, its startup
    maintenance and its resident loop. Its pass fills free places, each a
    thread running one task with its own database connection and task

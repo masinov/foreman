@@ -121,6 +121,7 @@ class BuiltinExecutorBase:
         merge_commit: str | None = None,
         requires: Sequence[MergeRequirement] | None = None,
         merges: bool | None = None,
+        routes_conflict: bool = True,
         command: str | None = None,
         timeout_seconds: int | None = None,
     ) -> BuiltinResult:
@@ -151,6 +152,11 @@ class BuiltinExecutorBase:
         (:attr:`WorkflowDefinition.has_merge_step`): the mark-done step of
         one without ends the task without a merge (ADR-0053 decision 4).
         Without it the step asks the task's own workflow.
+
+        ``routes_conflict`` says whether the running workflow has a
+        ``completion:conflict`` transition out of this step. The test step of
+        one without never ends in ``conflict``: it says so and runs the tests
+        on the branch as it is, and the merge step meets the conflict.
         """
 
         task_dir = Path(working_dir) if working_dir is not None else _task_dir(project, task)
@@ -164,6 +170,7 @@ class BuiltinExecutorBase:
                 event_recorder=event_recorder,
                 interrupt_poll=interrupt_poll,
                 merges=merges,
+                routes_conflict=routes_conflict,
             )
         if role_id == "_builtin:command":
             return self._command(

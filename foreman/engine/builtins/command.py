@@ -155,13 +155,16 @@ class CommandStep(BuiltinExecutorBase):
         event_recorder: Callable[[BuiltinEventRecord], None] | None = None,
         interrupt_poll: Callable[[], None] | None = None,
         merges: bool | None = None,
+        routes_conflict: bool = True,
     ) -> BuiltinResult:
         """The test step: the project's ``test_command``, where its tests run.
 
         For a task whose workflow merges into the default branch, a task branch
         behind the default branch is brought up to date in the task's own
         worktree first so the tests run on the merged commit (and a conflict
-        returns to develop without running the tests).
+        returns to develop without running the tests). ``routes_conflict``
+        false says the workflow sends a conflict nowhere from this step: it
+        is recorded, and the tests run on the branch as it is.
         """
 
         settings = settings_of(project)
@@ -195,6 +198,7 @@ class CommandStep(BuiltinExecutorBase):
                 task=task,
                 working_dir=working_dir,
                 step_id=step_id,
+                routes_conflict=routes_conflict,
                 event_recorder=event_recorder,
                 emitted_events=pre_events,
             )
@@ -223,6 +227,7 @@ class CommandStep(BuiltinExecutorBase):
         task: Task,
         working_dir: Path,
         step_id: str | None,
+        routes_conflict: bool,
         event_recorder: Callable[[BuiltinEventRecord], None] | None,
         emitted_events: list[BuiltinEventRecord],
     ) -> BuiltinResult | None:
@@ -230,6 +235,8 @@ class CommandStep(BuiltinExecutorBase):
 
         Returns ``None`` when the branch is up to date or was cleanly merged
         (so the caller proceeds to run the tests on the updated worktree), or
+        when it conflicts and the workflow routes no conflict from this step
+        (the aborted merge left the worktree as it was; the event says so), or
         a ``BuiltinResult`` when a conflict or worktree problem stops the step
         before any test runs.
         """
@@ -289,6 +296,26 @@ class CommandStep(BuiltinExecutorBase):
                     "mode": "test_update",
                     "commits_behind": behind,
                     "detail": sync.detail,
+                },
+            )
+            return None
+        if sync.conflict and not routes_conflict:
+            emit(
+                "engine.branch_sync_conflict",
+                {
+                    "step": step,
+                    "branch": branch,
+                    "target": project.default_branch,
+                    **({"target_sha": sync.source_sha} if sync.source_sha else {}),
+                    "mode": "test_update_conflict",
+                    "commits_behind": behind,
+                    "detail": (
+                        f"The workflow has no `completion:conflict` transition from step {step!r}, "
+                        "so the tests run on the branch as it is and the merge step meets the "
+                        "conflict. Add that transition, to the step that reconciles the branch, "
+                        "to have it resolved before the tests.\n\n"
+                        f"{sync.detail}"
+                    ),
                 },
             )
             return None

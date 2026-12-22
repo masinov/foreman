@@ -15,6 +15,7 @@ from ...domain.transitions import commit_of
 from ...domain.outcomes import (
     APPROVE,
     BLOCKED,
+    CONFLICT,
     ERROR,
     normalize_agent_outcome,
 )
@@ -179,6 +180,11 @@ class BuiltinSteps(WorkflowRunnerBase):
                 # Whether the task ends through a merge: a workflow without a
                 # merge step ends its tasks without one (ADR-0053 decision 4).
                 merges=workflow.has_merge_step if workflow is not None else None,
+                # Whether a conflict here has somewhere to go: the test step
+                # of a workflow that routes none runs the tests (FOR-F235).
+                routes_conflict=(
+                    workflow is None or workflow.find_transition(step_def.id, CONFLICT) is not None
+                ),
                 # A user's Stop, or an engine command, may cut a test run.
                 interrupt_poll=lambda: self._poll_commands(task.id),
             )

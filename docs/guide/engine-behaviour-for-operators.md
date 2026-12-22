@@ -51,6 +51,16 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - If the merge conflicts, the test step emits `engine.merge_conflict`, runs
   no test command, and routes back to develop (`completion:conflict`) with
   the conflict as guidance.
+- That needs a `completion:conflict` transition out of the test step, which
+  the shipped workflows have. In a project's own workflow without one (or a
+  task that started on such a version of its workflow), a conflict does not
+  stop the task there (FOR-322): the task's Activity says "Could not bring the
+  branch up to date: conflict" and names the missing transition
+  (`engine.branch_sync_conflict`, `mode: "test_update_conflict"`), the tests
+  run on the branch as it is, and the merge step meets the conflict. To have
+  it resolved before the tests, add the transition to the workflow, from the
+  test step to the step that reconciles the branch, with
+  `carry_output = true`.
 - Up-to-date branches enter the test step unchanged. The merge step keeps
   its own check (ADR-0026) for commits that land on the default branch while
   tests, review, or merge approval are under way.
