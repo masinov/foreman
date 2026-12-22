@@ -399,7 +399,9 @@ class WorkflowRunnerBase:
         One pass of the loop is one step: check the task is still the
         engine's to work on, check its worktree and its limits, refresh its
         branch, run the step, record what happened, and follow the
-        transition. Each of those is a method below.
+        transition. Each of those is a method below. The project is read
+        again for each step, so a setting a person changed while the task
+        ran is used from its next step (FOR-F174); one step uses one reading.
         """
 
         current_task = self.store.get_task(task.id) or task
@@ -407,6 +409,7 @@ class WorkflowRunnerBase:
         session_ids: dict[tuple[str, str], str] = {}
 
         while current_step is not None:
+            project = self.store.get_project(project.id) or project
             # A step only starts for a task that is still the engine's to
             # work on. A person may have cancelled or blocked it, and an
             # agent may have reported a blocker during the previous step.
