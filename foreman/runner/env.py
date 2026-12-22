@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 import os
+from pathlib import Path
 
-from ..domain.childenv import _holds, _known_addresses, refuses_database_variable
+from ..domain.childenv import _holds, _known_addresses, refuses_database_variable, run_clean
 from .base import PreflightError
 
 
@@ -76,6 +77,70 @@ NON_INTERACTIVE_ENV: dict[str, str] = {
     "GIT_TERMINAL_PROMPT": "0",
 }
 
+_DATA = Path(__file__).resolve().parent.parent / "data"
+#: The directory put first on an agent's path. It holds one program, a ``git``
+#: that refuses the stash commands that write in the repository
+#: ``STASH_GUARD_ENV`` names, and runs the real git for everything else.
+AGENT_BIN = _DATA / "agent-bin"
+#: Puts ``AGENT_BIN`` first again in a bash whose profile set the path anew.
+AGENT_PATH_SCRIPT = _DATA / "shell" / "agent-path.sh"
+STASH_GUARD_ENV = "FOREMAN_STASH_GUARD"
+AGENT_BIN_ENV = "FOREMAN_AGENT_BIN"
+
+
+def shared_repository(working_dir: str | Path) -> Path | None:
+    """The git directory ``working_dir`` shares with other worktrees, or ``None``.
+
+    A repository has one stash for all its worktrees. A clone with no other
+    worktree (a sandboxed step's copy) shares it with nobody.
+    """
+
+    try:
+        done = run_clean(
+            ["git", "rev-parse", "--git-common-dir"],
+            cwd=Path(working_dir), capture_output=True, text=True, check=False,
+        )
+    except OSError:
+        return None
+    if done.returncode != 0:
+        return None
+    common = (Path(working_dir) / done.stdout.strip()).resolve()
+    try:
+        shared = any((common / "worktrees").iterdir())
+    except OSError:
+        shared = False
+    return common if shared else None
+
+
+def stash_guard(environment: Mapping[str, str], working_dir: str | Path) -> dict[str, str]:
+    """What to add to ``environment`` so that ``git stash`` is refused in a shared repository.
+
+    Two tasks' agents that both stash can each pop the other's uncommitted
+    work (finding FOR-F65). Empty when the repository has no other worktree.
+    """
+
+    common = shared_repository(working_dir)
+    if common is None:
+        return {}
+    program = AGENT_BIN / "git"
+    if not os.access(program, os.X_OK):
+        # A shell would pass over it and find the real git, without a word.
+        raise PreflightError(
+            f"{program} is missing or cannot be run. It keeps an agent's `git stash` from "
+            "taking another task's work; reinstall Foreman, or make the file executable."
+        )
+    added = {
+        "PATH": os.pathsep.join(
+            part for part in (str(AGENT_BIN), environment.get("PATH", os.defpath)) if part
+        ),
+        STASH_GUARD_ENV: common.as_posix(),
+    }
+    # Git Bash writes a Windows path its own way, so the script is not used there.
+    if os.name != "nt" and "BASH_ENV" not in environment:
+        added[AGENT_BIN_ENV] = str(AGENT_BIN)
+        added["BASH_ENV"] = str(AGENT_PATH_SCRIPT)
+    return added
+
 
 def agent_environment(
     extra: Mapping[str, str] | None = None,
@@ -83,6 +148,7 @@ def agent_environment(
     host: Mapping[str, str] | None = None,
     withheld: tuple[str, ...] = (),
     windows: bool | None = None,
+    working_dir: str | Path | None = None,
 ) -> dict[str, str]:
     """The whole environment for one agent process.
 
@@ -90,7 +156,9 @@ def agent_environment(
     additions and the role's ``[agent.env]``) over them. Host variables whose
     name starts with one of ``withheld`` are left out; ``extra`` is not
     touched. On Windows (``windows``, by default this machine's own system)
-    the names every Windows program needs are passed too.
+    the names every Windows program needs are passed too. With the step's
+    ``working_dir`` the agent's ``git stash`` is refused where the stash is
+    shared with other tasks (``stash_guard``).
     """
 
     source = os.environ if host is None else host
@@ -111,6 +179,8 @@ def agent_environment(
     }
     environment.update(NON_INTERACTIVE_ENV)
     environment.update(extra or {})
+    if working_dir is not None:
+        environment.update(stash_guard(environment, working_dir))
     return environment
 
 

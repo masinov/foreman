@@ -158,7 +158,9 @@ class AgyRunner(AgentRunner):
         self._preflight()
         _check_enforceable(config)
         command = launchable(self.build_command(config), self._which)
-        process_env = agent_environment(dict(config.env), withheld=config.withheld_host_env)
+        process_env = agent_environment(
+            dict(config.env), withheld=config.withheld_host_env, working_dir=config.working_dir
+        )
         try:
             proc = self._popen_factory(
                 command,

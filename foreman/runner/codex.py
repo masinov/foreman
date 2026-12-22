@@ -434,7 +434,7 @@ class _JsonRpcClient:
         try:
             self.proc = popen_factory(
                 self.command,
-                **popen_kwargs(cwd=cwd, env=agent_environment(env), inherit_env=False),
+                **popen_kwargs(cwd=cwd, env=agent_environment(env, working_dir=cwd), inherit_env=False),
             )
         except OSError as exc:
             raise InfrastructureError(f"Failed to launch Codex app server: {exc}") from exc

@@ -156,6 +156,12 @@ What the threads share, and how each is kept safe:
 
 Each has a test in `tests/test_parallel_tasks.py`.
 
+The tasks' worktrees also share **git's stash**, which is one list for the
+repository. An agent's `git stash` is refused in a task's tree (FOR-321), with
+a message that says to use a temporary commit; `git stash list` and `show`
+work. Your own `git stash` in your checkout works as always.
+`tests/test_stash_guard.py` has the tests.
+
 ## What to watch
 
 - **Shared setup and fixed ports.** `worktree_setup_command` may run in two

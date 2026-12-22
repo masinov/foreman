@@ -61,6 +61,10 @@ Read it if you need to understand the broader product direction.
 {environment_rules}
 - Commit small, coherent changes with conventional prefixes
   (feat:, fix:, refactor:, test:, docs:, chore:)
+- Never use `git stash`: the stash is one list for the whole repository, shared
+  with the other tasks that run at the same time, so a pop can take another
+  task's work (Foreman refuses it). To set changes aside, commit them on your
+  branch and take the commit back afterwards (`git reset HEAD~1`).
 - Create ADRs in docs/adr/ for meaningful architectural decisions. Write one
   as `docs/adr/new-<slug>.md` (title line `# ADR-XXXX: <Title>`, a
   `- Status:` line) and refer to it by that path; never choose a number or edit

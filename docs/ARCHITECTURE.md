@@ -631,6 +631,31 @@ The current runtime supports:
   runs without it. Codex: not verified. The developer prompt says that
   nothing can be typed in, and that every input must be given explicitly.
 
+#### An agent's `git stash` is refused in a task's tree (FOR-321)
+
+- Git keeps one stash for a repository, not one for each worktree, so with
+  several tasks at once one agent's `git stash pop` could take another task's
+  uncommitted work (finding FOR-F65). No git setting turns the stash off.
+- A runner passes its step's `working_dir` to `agent_environment`. When that
+  repository has linked worktrees (`shared_repository`), `stash_guard` puts
+  `foreman/data/agent-bin` first on the agent's `PATH` and names the
+  repository in `FOREMAN_STASH_GUARD`. The directory holds one program, `git`,
+  which refuses the stash commands that write in that repository, says what to
+  do instead, and runs the real git for everything else. `git stash list`,
+  `show` and `create` work, and so does the stash of any other repository (a
+  project's tests make their own). A sandboxed step's clone has a stash of its
+  own and is left as it is.
+- A login shell may set `PATH` anew from the machine's profile, so `BASH_ENV`
+  names `foreman/data/shell/agent-path.sh`, which puts the directory first
+  again. A role that sets `BASH_ENV` keeps its own.
+- The step stops in preflight when the program is missing or has lost its
+  executable bit. The developer's and planner's prompts also say not to use
+  the stash.
+- It stops a mistake and is not a wall: a command that calls git by its full
+  path, through a git alias for `stash`, or on Windows from outside Git Bash,
+  reaches the real one. The operator's own shell is untouched, and so is
+  Foreman's own use of the stash on a worker.
+
 #### A step's result is a record its role declares (ADR-0041 section 2, ADR-0042)
 
 - A role's TOML may carry `[completion.record]` (a `kind` and `[[...fields]]`,
