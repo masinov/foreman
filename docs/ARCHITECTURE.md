@@ -1188,7 +1188,11 @@ gone by the time the reclaim looks at it (another task removed its own tree
 between the listing and the sort, the uncommitted-work check or the removal) is
 skipped: never reclaimed, its task's path left as it is, and never an error;
 `WorktreeManager.admin_dir` gives no admin directory for a tree that is not
-there rather than running git inside it.
+there rather than running git inside it. A half-removed tree (the folder without
+its `.git`) is compared with its task's branch (`work_not_in_ref`) and cleared
+when it holds nothing else, by the reclaim or by its own task's `ensure`. A tree
+that is there and whose check or removal fails is in `ReclaimOutcome.failed`,
+recorded as `engine.worktree_reclaim_failed`, and the next one is tried.
 
 The orchestrator holds one manager per project and resolves a working directory
 once per step (`_task_working_dir`), which native runner steps, the built-in

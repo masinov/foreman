@@ -23,6 +23,7 @@ from foreman.domain.models import Event, Project, Run, Sprint, Task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.errors import OrchestratorError
 from foreman.runner.base import AgentEvent, AgentRunConfig
+from foreman.repo import worktrees as worktrees_module
 from foreman.store import ForemanStore
 from foreman.repo.git import is_worktree_clean
 from foreman.repo.worktrees import (
@@ -1023,6 +1024,204 @@ class WorktreeLimitTests(unittest.TestCase):
 
         self.assertIsNone(manager.admin_dir(path))
         self.assertEqual(manager.last_used_at(path), 0.0)
+
+    # --- A tree that is half removed, or that git cannot read (FOR-329) ---------
+    # `git worktree remove` deletes in directory order, so `.git` can be gone
+    # while the folder remains. git fails in such a folder when the root is
+    # outside the repository, and answers for the operator's checkout when it
+    # is inside.
+
+    def outside_project(self, limit: int) -> Project:
+        """A project whose worktree root is outside its repository."""
+
+        project = self.project(limit)
+        project.settings["worktree_root"] = str(self.repo.parent / "trees")
+        self.store.save_project(project)
+        return project
+
+    def half_remove(self, path: Path) -> None:
+        (path / ".git").unlink()
+        (path / "README.md").unlink()
+        self.assertTrue((path / ".gitignore").is_file())
+
+    def reclaim_failures(self) -> list[dict]:
+        return [
+            event.payload
+            for event in self.store.list_events(project_id="p1")
+            if event.event_type == "engine.worktree_reclaim_failed"
+        ]
+
+    def test_a_half_removed_tree_does_not_block_a_starting_task_and_is_cleared(self) -> None:
+        for make_project in (self.project, self.outside_project):
+            with self.subTest(make_project.__name__):
+                project = make_project(limit=1)
+                name = make_project.__name__
+                half = self.seed_task(f"half-{name}")
+                half_path = self.make_tree(WorktreeManager(project), half)
+                self.half_remove(half_path)
+                arriving = self.seed_task(f"arriving-{name}")
+
+                path = ForemanOrchestrator(self.store).task_worktrees.ensure(project, arriving)
+
+                self.assertTrue((path / "README.md").is_file())
+                self.assertFalse(half_path.exists())
+                self.assertIsNone(self.store.get_task(half.id).worktree_path)
+                self.assertEqual(self.reclaim_failures(), [])
+                WorktreeManager(project).remove(arriving)
+
+    def test_a_half_removed_tree_goes_before_an_older_whole_one(self) -> None:
+        project = self.project(limit=2)
+        manager = WorktreeManager(project)
+        older = self.make_tree(manager, self.seed_task("older"))
+        _age(manager, older, seconds=600)
+        half = self.make_tree(manager, self.seed_task("half"))
+        self.half_remove(half)
+
+        # git would answer for the operator's checkout here.
+        self.assertIsNone(manager.admin_dir(half))
+        outcome = enforce_worktree_limit(self.store, project, keep_slug="arriving", in_use=())
+
+        self.assertEqual([entry.slug for entry in outcome.reclaimed], ["half"])
+        self.assertTrue(older.is_dir())
+
+    def test_a_half_removed_tree_that_lost_its_registration_is_still_cleared(self) -> None:
+        """Every `git worktree prune` drops it, the reclaim's own included."""
+
+        project = self.outside_project(limit=1)
+        manager = WorktreeManager(project)
+        paths = [self.make_tree(manager, self.seed_task(name)) for name in ("one", "two")]
+        paths.append(self.make_tree(manager, self.seed_task("three", status="done")))
+        for path in paths:
+            self.half_remove(path)
+        manager.prune_registrations()
+        stranger = manager.root / "stranger"
+        stranger.mkdir()
+        (stranger / "README.md").write_text("# repo\n", encoding="utf-8")
+
+        outcome = enforce_worktree_limit(self.store, project, keep_slug="arriving", in_use=())
+
+        self.assertEqual({e.slug for e in outcome.reclaimed}, {"one", "two", "three"})
+        self.assertFalse(any(path.exists() for path in paths))
+        # A folder at no task's path is somebody else's.
+        self.assertTrue(stranger.is_dir())
+
+    def test_several_registered_half_removed_trees_are_cleared_in_one_go(self) -> None:
+        project = self.outside_project(limit=1)
+        manager = WorktreeManager(project)
+        # Finished tasks: their trees go whatever they hold.
+        paths = [
+            self.make_tree(manager, self.seed_task(name, status="done")) for name in ("one", "two")
+        ]
+        for path in paths:
+            (path / "left.txt").write_text("left\n", encoding="utf-8")
+            self.half_remove(path)
+
+        outcome = enforce_worktree_limit(self.store, project, keep_slug="arriving", in_use=())
+
+        self.assertEqual([e.slug for e in outcome.reclaimed], ["one", "two"])
+        self.assertEqual(outcome.failed, ())
+        self.assertFalse(any(path.exists() for path in paths))
+
+    def test_a_tree_without_its_git_file_that_holds_work_is_kept(self) -> None:
+        for change in ("new.py", "README.md"):
+            with self.subTest(change):
+                project = self.project(limit=1)
+                manager = WorktreeManager(project)
+                task = self.seed_task(f"work-{change[:3]}")
+                path = self.make_tree(manager, task)
+                (path / ".git").unlink()
+                (path / change).write_text("work\n", encoding="utf-8")
+
+                outcome = enforce_worktree_limit(
+                    self.store, project, keep_slug="arriving", in_use=()
+                )
+
+                self.assertEqual([e.slug for e in outcome.retained_dirty], [task_slug(task)])
+                self.assertEqual((path / change).read_text(encoding="utf-8"), "work\n")
+                # Its own task is told which file keeps the folder there.
+                with self.assertRaisesRegex(WorktreeError, change):
+                    manager.ensure(task)
+                self.assertTrue((path / change).is_file())
+                shutil.rmtree(path)
+
+    def test_a_task_whose_own_tree_is_half_removed_gets_it_anew(self) -> None:
+        project = self.outside_project(limit=4)
+        manager = WorktreeManager(project)
+        task = self.seed_task("resuming")
+        path = self.make_tree(manager, task)
+        (path / "work.py").write_text("work\n", encoding="utf-8")
+        (path / "sub").mkdir()
+        (path / "sub" / ".gitignore").write_text("build/\n", encoding="utf-8")
+        git(path, "add", ".")
+        git(path, "commit", "-m", "feat: work")
+        # Ignored files left behind are no work, though what ignores them is gone.
+        for ignored in (".foreman", "sub/build"):
+            (path / ignored).mkdir()
+            (path / ignored / "file").write_text("x\n", encoding="utf-8")
+        self.half_remove(path)
+        (path / ".gitignore").unlink()
+        (path / "sub" / ".gitignore").unlink()
+
+        self.assertEqual(manager.ensure(task), path)
+
+        self.assertEqual((path / "work.py").read_text(encoding="utf-8"), "work\n")
+        self.assertFalse((path / "sub" / "build").exists())
+        self.assertEqual(git(path, "status", "--porcelain").stdout, "")
+
+    def test_a_tree_still_there_whose_check_fails_is_an_error_and_the_next_is_tried(self) -> None:
+        project = self.outside_project(limit=2)
+        manager = WorktreeManager(project)
+        broken = self.seed_task("broken")
+        broken_path = self.make_tree(manager, broken)
+        (broken_path / ".git").write_text("gitdir: /nowhere\n", encoding="utf-8")
+        os.utime(broken_path, (1, 1))
+        idle_path = self.make_tree(manager, self.seed_task("idle"))
+        arriving = self.seed_task("arriving")
+
+        path = ForemanOrchestrator(self.store).task_worktrees.ensure(project, arriving)
+
+        self.assertTrue(path.is_dir())
+        self.assertTrue(broken_path.is_dir())
+        self.assertFalse(idle_path.exists())
+        self.assertEqual(self.store.get_task(broken.id).worktree_path, str(broken_path))
+        [failure] = self.reclaim_failures()
+        self.assertEqual((failure["worktree"], failure["for_task_id"]), ("broken", arriving.id))
+        self.assertIn("git status", failure["error"])
+
+    def test_a_reclaim_that_cannot_run_git_is_recorded_and_the_task_gets_its_tree(self) -> None:
+        project = self.project(limit=1)
+        self.make_tree(WorktreeManager(project), self.seed_task("idle"))
+        arriving = self.seed_task("arriving")
+        worktrees = ForemanOrchestrator(self.store).task_worktrees
+
+        with mock.patch.object(
+            WorktreeManager, "list", side_effect=OSError(24, "Too many open files")
+        ):
+            path = worktrees.ensure(project, arriving)
+
+        self.assertTrue(path.is_dir())
+        [failure] = self.reclaim_failures()
+        self.assertIn("Too many open files", failure["error"])
+
+    def test_git_that_cannot_start_does_not_read_as_a_tree_never_set_up(self) -> None:
+        project = self.project(limit=0)
+        project.settings["worktree_setup_command"] = "echo ran >> \"$FOREMAN_REPO_PATH/.foreman/ran\""
+        manager = WorktreeManager(project)
+        task = self.seed_task("own")
+        path = manager.ensure(task)
+        real = worktrees_module.run_git
+
+        def cannot_start(repo_path, *args, **kwargs):
+            if "--absolute-git-dir" in args:
+                raise OSError(24, "Too many open files")
+            return real(repo_path, *args, **kwargs)
+
+        with mock.patch("foreman.repo.worktrees.run_git", side_effect=cannot_start):
+            with self.assertRaisesRegex(WorktreeError, "Too many open files"):
+                manager.ensure(task)
+
+        self.assertEqual((self.repo / ".foreman" / "ran").read_text(encoding="utf-8"), "ran\n")
+        self.assertTrue(path.is_dir())
 
     def lease(self, task: Task, *, seconds: float = 300.0) -> None:
         lease = self.store.acquire_lease(
