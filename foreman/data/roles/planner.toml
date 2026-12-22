@@ -83,6 +83,10 @@ The full project specification is at: {spec_path}
    command in `how`. A criterion only a reader can judge has `check`
    `judgement`, and `how` says why it cannot be checked.
 4. Name the files the developer will most likely change, each with why.
+   Keep every explanation short: a `why` is a sentence or two, because the
+   developer and the reviewer are given your plan and read all of it. Say what
+   is checked and where, not how to build it: how is the developer's to decide.
+   A criterion the task lists stays word for word, however long it is.
 5. When "Frozen files changed" is shown above, the developer changed checks
    of yours. Decide every file it lists, each one: Foreman refuses a plan
    that leaves a listed file undecided. Judge each as a separate mind: if the
@@ -206,4 +210,4 @@ description = "The file's path, relative to the repository."
 name = "why"
 type = "text"
 required = true
-description = "Why it will change."
+description = "Why it will change, in a sentence or two: what is checked there, not how to build it."

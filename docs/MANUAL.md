@@ -2886,9 +2886,16 @@ task did not list it), `check` (`test`, `command` or `judgement`) and `how`
 only check); and `expected_files`, each with `path` and `why`. A plan with no
 criterion, a check outside the three, a blank `how`, a missing field or an
 absolute, backslash, `..` or repeated path (`./a` and `a` are one), a
-criterion with a line break, or a plan over the size bounds (40 criteria, 60
-files, 600 characters for a criterion, `how`, `path` and `why`, 2000 for
-`summary` and `decision`) is an error outcome, routed like any step error.
+criterion with a line break, or a plan over the one limit on its length is an
+error outcome, routed like any step error.
+No field has a limit of its own, nor has the number of criteria or files. The
+limit is on the plan as a whole, against runaway output only: 100,000
+characters, counted on the record as compact JSON. A plan over it goes back to
+the planner once, told the size it had and the size allowed (the
+`engine.output_contract_retry` event's reason is `plan_too_long`, with the
+sizes in `refusal`); a second one over it blocks the task, with both numbers in
+the reason. The planner is asked for short explanations: a `why` is a sentence
+or two, saying what is checked and where, not how to build it.
 `accept` is an optional list of paths. After the step Foreman also refuses
 (blocks the task, with an `engine.plan_refused` event, applying and freezing
 nothing) a plan with a `test` check naming a file that is not the planner's own
@@ -2928,7 +2935,11 @@ version.
   prompts receive it as the `{plan}` placeholder (the checks and the expected
   files, with why each will change): the shipped `developer` and
   `code_reviewer` have it, and a project's own copy of a role that lacks the
-  placeholder has the text added before its completion instructions. The planner's summary and reasoning are
+  placeholder has the text added before its completion instructions. Every
+  criterion, how it is checked, every frozen file and every expected path is
+  given whole. When the text is over 16,000 characters only the longest
+  explanations (`why`) are shortened, to no less than 200 characters, and each
+  ends "… (shortened)". The planner's summary and reasoning are
   never an input, and the planner is not given a plan.
 - Only an applied plan (one with an `engine.plan_recorded` event) is read back
   as the plan, for prompts and the task page; a refused one is not.

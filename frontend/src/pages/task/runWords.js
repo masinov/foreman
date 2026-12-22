@@ -50,6 +50,7 @@ const ASKED_AGAIN = {
   decision_format: "The decision was not in the required form. Asked again.",
   approved_unread: "It approved a change it was shown only part of, without opening a file. Asked to read it.",
   verdict_agreement: "The review was refused: its verdict did not agree with its decision. Asked to review again.",
+  plan_too_long: "The plan was over the limit on its length. Asked for it again, shorter.",
 };
 
 const NEXT_ATTEMPT = {

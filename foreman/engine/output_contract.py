@@ -18,7 +18,7 @@ from ..domain.text import without_lone_surrogates
 from ..definitions.question import QUESTION_KIND, QUESTION_PROBLEM_PREFIX, question_instructions, read_question
 from ..definitions.records import RECORD_PROBLEM_PREFIX, read_record, split_record_block
 from ..definitions.roles import effective_approve_needs, RoleDefinition
-from .plan import PLAN_KIND, check_plan
+from .plan import PLAN_KIND, PLAN_TOO_LONG, check_plan
 from .results import AgentExecutionResult
 from .verdict import (
     REVIEW_VERDICT,
@@ -283,6 +283,10 @@ def extract_completion_output(
     return (reading.outcome, reading.detail)
 
 
+#: The retry reasons whose correction is told why the answer was refused, word for word.
+REASONS_TOLD = frozenset({"verdict_agreement", "plan_too_long"})
+
+
 def contract_retry_reason(
     role: RoleDefinition,
     result: AgentExecutionResult,
@@ -298,6 +302,8 @@ def contract_retry_reason(
     if role.completion.record is not None:
         if result.detail.startswith(VERDICT_PROBLEM_PREFIX):
             return "verdict_agreement"
+        if result.detail.startswith(f"{RECORD_PROBLEM_PREFIX}: {PLAN_TOO_LONG}"):
+            return "plan_too_long"
         if result.detail.startswith(RECORD_PROBLEM_PREFIX):
             return "record_format"
 
@@ -400,7 +406,9 @@ def with_retry_instruction(
 def retry_correction(role: RoleDefinition, reason: str, *, refusal: str | None = None) -> str | None:
     """What one corrective retry is told, as a message of its own; None for a reason it has no words for.
 
-    ``refusal`` is why a review guard refused the answer (a verdict that
+    ``refusal`` is why the answer was refused, for the reasons in
+    ``REASONS_TOLD``. For a plan over the limit on its length it gives the size
+    it had and the size allowed. For a review it is the guard's (a verdict that
     disagrees with its decision, cites a command it did not run, or approves
     without the tests run): the retry is told it word for word, and may do the
     review work it needs, since a guard's refusal is usually about work not
@@ -468,6 +476,20 @@ def retry_correction(role: RoleDefinition, reason: str, *, refusal: str | None =
                 if role.completion.output.extract_decision
                 else ""
             )
+        )
+    elif reason == "plan_too_long":
+        why = (refusal or "").strip()
+        correction = (
+            "Foreman refused your plan for its length alone.\n"
+            + (f"The reason it gave:\n{why}\n\n" if why else "")
+            + "Return the same plan, shorter, in one answer. Do not do more work: your commits stand.\n"
+            "- Shorten the explanations first: a `why` is a sentence or two, and `summary` and "
+            "`decision` are short.\n"
+            "- Keep every criterion the task lists exactly as written, and the checks you committed. "
+            "Say anything once.\n"
+            "A second plan over the limit stops the task for a person.\n"
+            + (declaration.instructions(marker) if declaration else "")
+            + (f"\nThen end with `{marker}` on its own line." if marker else "")
         )
     elif reason == "question_format":
         correction = (
