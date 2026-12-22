@@ -380,7 +380,8 @@ class OrchestratorBase:
         """The workflow of a task whose step starts now; its first step pins it (ADR-0053).
 
         Read with the definitions the engine runs with: a pass loads the
-        project's when it starts (``_load_workflow_for_project``). Raises
+        project's when it starts, and again when the project changed
+        (``_project_now``). Raises
         when the task has none to start with: the engine blocks it with the
         error, as for a workflow that does not load.
         """
@@ -391,6 +392,23 @@ class OrchestratorBase:
             )
         except ForemanError as exc:
             raise OrchestratorError(str(exc)) from exc
+
+    def _project_now(self, project: Project) -> Project:
+        """The project as it is stored now, for a pass that is about to choose tasks (FOR-F174).
+
+        A pass fed with tasks does not end, so what a person changes while
+        it runs is read here, not at the next pass. A project that changed is
+        checked as at the start of a pass, with its definitions loaded again:
+        a task that starts now may get a workflow the pass had not loaded.
+        Raises as :meth:`_load_workflow_for_project` does; the caller then
+        still has the project it had.
+        """
+
+        stored = self.store.get_project(project.id)
+        if stored is None or stored == project:
+            return project
+        self._load_workflow_for_project(stored)
+        return stored
 
     def _load_workflow_for_project(self, project: Project) -> WorkflowDefinition:
         self.use_project_definitions(project.id)

@@ -47,7 +47,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from ...history.blocks import blocked_kind
-from ...domain.errors import EngineCommandInterrupt
+from ...domain.errors import EngineCommandInterrupt, ForemanError
 from ...domain.holds import task_hold
 from ...domain.models import EVERY_BACKEND, Project, Task
 from ...domain.settings import places_in_force
@@ -218,7 +218,13 @@ class PlacesPass(OrchestratorBase):
         places: int,
         requested: Sequence[str] = (),
     ) -> ProjectRunResult:
-        """Run the project's tasks in up to ``places`` threads until none runs and none can start."""
+        """Run the project's tasks in up to ``places`` threads until none runs and none can start.
+
+        The project is read again each time the places are filled, and
+        ``places`` with it: a person's change counts from the next task that
+        starts (FOR-F174). A change the pass cannot run with starts nothing,
+        lets the running tasks end, and then ends the pass with its error.
+        """
 
         # A pass is started by an engine that goes on: a shutdown noted by
         # an earlier one in this process (a lost lock) is not this pass's.
@@ -247,6 +253,8 @@ class PlacesPass(OrchestratorBase):
             return engine_available(backend) if engine_available is not None else True
 
         last_fill: float | None = None
+        #: The change of the project it cannot run with, once said.
+        refused_change: str | None = None
         #: Why the pass ended, once no place runs and none can start.
         final: tuple[str, str] | None = None
 
@@ -388,6 +396,23 @@ class PlacesPass(OrchestratorBase):
                             final = ("yielded", "")
                             break
                         fill = False
+                    if fill:
+                        try:
+                            project = self._project_now(project)
+                            places = self.places_for(project)
+                        except ForemanError as exc:
+                            if not running:
+                                raise
+                            fill = False
+                            if str(exc) != refused_change:
+                                refused_change = str(exc)
+                                log_event(
+                                    _LOGGER,
+                                    "places.change_refused",
+                                    level=logging.WARNING,
+                                    project_id=project.id,
+                                    reason=refused_change,
+                                )
                     if fill:
                         resource_waits.clear()
                         # Tasks start only while the sprint is at a tasks step.
