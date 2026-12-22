@@ -339,6 +339,9 @@ The current suite covers:
   configuration loading and validation
 - `tests/test_runner_env.py` for role `[agent.env]` value resolution and
   missing-secret preflight classification
+- `tests/test_stash_guard.py` for the `git` an agent finds first: two
+  worktrees cannot take each other's work through the stash, every runner
+  starts its agent with it, and other commands and repositories are untouched
 - `tests/test_worktrees.py` for the per-task git worktrees: layout and the
   `worktree_root` override, create/reuse/remove/prune, the refusal paths
   (no branch, a path outside the worktree root, a root git would commit, a

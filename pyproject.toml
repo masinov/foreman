@@ -43,6 +43,7 @@ foreman = [
   "data/workflows/*.toml",
   "data/templates/*",
   "data/shell/*.sh",
+  "data/agent-bin/*",
 ]
 
 [tool.setuptools.dynamic]

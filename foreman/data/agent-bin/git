@@ -1,0 +1,103 @@
+#!/bin/sh
+# The `git` an agent's commands find first (FOR-321, finding FOR-F65).
+#
+# Git keeps one stash for a repository, not one for each worktree, and every
+# task works in a worktree of the same repository: a `git stash pop` in one
+# task's tree can take what another task set aside. No git setting turns the
+# stash off, so this program refuses the stash commands that write, in the
+# repository FOREMAN_STASH_GUARD names (its common directory, set by
+# foreman/runner/env.py). Any other command, and any other repository (a
+# project's tests make their own), goes to the real git unchanged.
+#
+# It stops a mistake; it is not a wall: /usr/bin/git is still there.
+
+# The real git: the first on the path that is not a copy of this program.
+# Every copy is skipped, not only this one: an agent working on Foreman runs
+# another checkout's copy from under this one, and two would call each other.
+real=
+saved_ifs=$IFS
+IFS=:
+set -f
+for entry in $PATH; do
+    case $entry in
+        */data/agent-bin | */data/agent-bin/) continue ;;
+    esac
+    if [ -f "${entry:-.}/git" ] && [ -x "${entry:-.}/git" ]; then
+        real=${entry:-.}/git
+        break
+    fi
+done
+set +f
+IFS=$saved_ifs
+if [ -z "$real" ]; then
+    echo "git: command not found" >&2
+    exit 127
+fi
+
+[ -n "$FOREMAN_STASH_GUARD" ] || exec "$real" "$@"
+
+# How many arguments come before git's subcommand (`git -C dir stash`), what
+# the subcommand is, and the word after it.
+before=0
+takes_value=
+subcommand=
+action=
+for word in "$@"; do
+    if [ -n "$subcommand" ]; then
+        action=$word
+        break
+    fi
+    if [ -n "$takes_value" ]; then
+        takes_value=
+    else
+        case $word in
+            -C | -c | --git-dir | --work-tree | --namespace | --super-prefix | --config-env | --attr-source)
+                takes_value=1 ;;
+            -*) ;;
+            *)
+                subcommand=$word
+                continue ;;
+        esac
+    fi
+    before=$((before + 1))
+done
+
+[ "$subcommand" = stash ] || exec "$real" "$@"
+case $action in
+    # These change neither the list nor the working tree.
+    list | show | create | -h | --help) exec "$real" "$@" ;;
+esac
+
+# The common directory of the repository this command is about.
+git_dir_of_command() {
+    keep=$1
+    shift
+    count=$#
+    index=0
+    while [ "$index" -lt "$count" ]; do
+        [ "$index" -lt "$keep" ] && set -- "$@" "$1"
+        shift
+        index=$((index + 1))
+    done
+    "$real" "$@" rev-parse --absolute-git-dir 2>/dev/null
+}
+directory=$(git_dir_of_command "$before" "$@") || exec "$real" "$@"
+if [ -f "$directory/commondir" ]; then
+    read -r common <"$directory/commondir"
+    case $common in
+        /* | [A-Za-z]:*) directory=$common ;;
+        *) directory=$directory/$common ;;
+    esac
+fi
+[ "$directory" -ef "$FOREMAN_STASH_GUARD" ] || exec "$real" "$@"
+
+cat >&2 <<'MESSAGE'
+foreman: `git stash` is refused here, and nothing was changed. The stash is one
+list for the whole repository, shared with every other task's worktree, so a pop
+can take another task's uncommitted work. Set your changes aside in a commit:
+  git add -A && git commit -m wip      put them in a commit on your branch
+  git checkout --detach HEAD~1         look at the code without them
+  git checkout <your branch>           come back
+  git reset HEAD~1                     have them uncommitted again
+MESSAGE
+exit 1
