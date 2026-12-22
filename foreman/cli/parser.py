@@ -8,6 +8,7 @@ import sys
 from typing import Sequence
 
 from .. import __version__
+from ..domain.childenv import in_agent_step
 from ..domain.errors import ForemanError
 from ..domain.settings import DATABASE_ENV, DATABASE_URL_ENV
 from ..store import DATABASE_ERRORS, scrub_secrets
@@ -40,6 +41,7 @@ from . import (
     workers,
     worktree,
 )
+from .agent_step import AGENT_STEP_REFUSAL, allowed_in_agent_step
 from .tasks import (
     register as tasks,
 )
@@ -183,6 +185,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     command_path = getattr(args, "command_path", None)
     if manager_session() is not None and command_path not in MANAGER_SESSION_COMMANDS:
         print(f"foreman {command_path}: refused. {MANAGER_REFUSAL}", file=sys.stderr)
+        return 1
+
+    if in_agent_step() and not allowed_in_agent_step(command_path, args):
+        print(f"foreman {command_path}: refused. {AGENT_STEP_REFUSAL}", file=sys.stderr)
         return 1
 
     try:

@@ -161,6 +161,39 @@ def _address_from_options(scheme: str, options: dict[str, str]) -> str:
     return text
 
 
+def _server_of(options: dict[str, str]) -> tuple[str, str, str]:
+    return options.get("host", ""), options.get("hostaddr", ""), options.get("port") or "5432"
+
+
+def on_same_server(address: str, other: str) -> bool:
+    """Whether both addresses name the same server, written the same way.
+
+    What is not a ``postgresql://`` address, cannot be read, names no host, or
+    leaves the server to a service file is on no server that can be told, so it
+    is never the same.
+    """
+
+    if not (is_database_address(address) and is_database_address(other)):
+        return False
+    first, second = _libpq_options(address), _libpq_options(other)
+    if first is None or second is None or "service" in first or "service" in second:
+        return False
+    server = _server_of(first)
+    return bool(server[0] or server[1]) and server == _server_of(second)
+
+
+def is_same_database(address: str, other: str) -> bool:
+    """Whether both addresses name the same database of the same server, whoever logs in."""
+
+    if not on_same_server(address, other):
+        return False
+    names = [
+        options.get("dbname") or options.get("user")
+        for options in (_libpq_options(address) or {}, _libpq_options(other) or {})
+    ]
+    return names[0] == names[1]
+
+
 def redacted_address(address: str) -> str:
     """The address with every password hidden, however it is spelled.
 

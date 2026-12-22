@@ -182,6 +182,10 @@ of skipping. A step that was to have one and cannot (no runtime, no image, a ser
 that does not answer) is refused, not run without. A role's own `[agent.env]` and
 the host's environment cannot name another.
 
+**The step's commands may use it.** Inside an agent's step the `foreman` command
+line refuses every database but one on this server (FOR-320): to try a command by
+hand there, make a database with the step's login and name it with `--db`.
+
 **The test step has one too.** The run that counts (`_builtin:run_tests`, on the
 server) gets a container in the same way, and waits for a person when it cannot
 be made: it does not pass with the database tests skipped. An engine that was

@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from .proposals import MANAGER_SESSION_ENV, MANAGER_TURN_ENV, OPERATION_KINDS, Proposals
+from ..domain.childenv import AGENT_STEP_ENV
 from ..store import DATABASE_ERRORS
 from ..store.session_login import lacks_session_database, session_database
 from ..store.meta import REPLY_IN_PROGRESS, REPLY_INTERRUPTED
@@ -118,6 +119,9 @@ def manager_process_env(env: dict[str, str] | None) -> dict[str, str]:
     """
 
     environment = agent_environment(env)
+    # A manager session is no step of a task: it has a mark and a list of
+    # commands of its own (MANAGER_SESSION_ENV, ADR-0022).
+    environment.pop(AGENT_STEP_ENV, None)
     # The operator's Claude Code memory for the repository is theirs, not
     # the manager's: it is not loaded into the session (as for every agent).
     environment["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"

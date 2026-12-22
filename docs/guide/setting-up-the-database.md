@@ -56,7 +56,8 @@ Every command that is not told another database uses it: `--db` and
 `$FOREMAN_DATABASE_URL` still win, then `$FOREMAN_DB` (what a parent process
 hands down), then this file. Each is a `postgresql://` address. In a task
 worktree or sandbox under `.foreman/` the CLI refuses it, as it refuses the
-repository's own database there, and a step's sandbox cannot read the
+repository's own database there; inside an agent's step it refuses it from any
+directory, named with `--db` or not; and a step's sandbox cannot read the
 operator's home directory at all.
 
 ## Foreman's own container

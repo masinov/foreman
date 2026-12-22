@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 import os
 from pathlib import Path
 
-from ..domain.childenv import _holds, _known_addresses, refuses_database_variable, run_clean
+from ..domain.childenv import AGENT_STEP_ENV, _holds, _known_addresses, refuses_database_variable, run_clean
 from .base import PreflightError
 
 
@@ -159,6 +159,9 @@ def agent_environment(
     the names every Windows program needs are passed too. With the step's
     ``working_dir`` the agent's ``git stash`` is refused where the stash is
     shared with other tasks (``stash_guard``).
+
+    ``AGENT_STEP_ENV`` is set last, over anything a role sets: the command
+    line refuses there what only a person may do (``foreman.cli.agent_step``).
     """
 
     source = os.environ if host is None else host
@@ -181,6 +184,7 @@ def agent_environment(
     environment.update(extra or {})
     if working_dir is not None:
         environment.update(stash_guard(environment, working_dir))
+    environment[AGENT_STEP_ENV] = "1"
     return environment
 
 

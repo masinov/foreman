@@ -225,6 +225,7 @@ class CodexRunnerTests(unittest.TestCase):
                 "OPENAI_API_KEY": "key",
                 **NON_INTERACTIVE_ENV,
                 "EXTRA": "from the role",
+                "FOREMAN_AGENT_STEP": "1",
             },
         )
 

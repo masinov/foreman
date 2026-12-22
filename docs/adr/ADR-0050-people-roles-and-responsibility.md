@@ -215,6 +215,11 @@ rule on them):
   `service`, `init`, `changelog`, `copies`, host-level resource mutations) and
   unsigned commands on the server's own machine continue to open the database
   directly. Host-level settings (ADR-0017) stay refused over HTTP.
+- **Inside an agent's step the command line acts as nobody (FOR-320,
+  2026-12-22).** Foreman marks the step's environment (`FOREMAN_AGENT_STEP`), and
+  there every command but `resource hold`, `roles` and `workflows` is refused
+  from any directory, signed in or not, unless it names a database on the
+  step's own test server.
 - **The command line's sign-in is a person's own:** it may decide a gate. A
   token a person makes for a script may not, makes no other token and
   approves no device code.

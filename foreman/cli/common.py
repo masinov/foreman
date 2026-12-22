@@ -156,23 +156,27 @@ def configured_database() -> str | None:
     return config.address
 
 
+def named_database(explicit_db: str | None) -> str | None:
+    """The database this command was told to use (``--db``, else the environment), as written."""
+
+    # DB_ENV is the database a parent process works on, such as the dashboard
+    # that runs a manager session (ADR-0022).
+    return (
+        explicit_db
+        or (os.environ.get(DATABASE_URL_ENV) or "").strip()
+        or (os.environ.get(DB_ENV) or "").strip()
+        or None
+    )
+
+
 def resolve_db_path(
     explicit_db: str | None,
 ) -> str:
     """The database to open: always a ``postgresql://`` address."""
 
-    if explicit_db:
-        return require_database_address(explicit_db)
-
-    address = (os.environ.get(DATABASE_URL_ENV) or "").strip()
-    if address:
-        return require_database_address(address)
-
-    # The database a parent process works on, such as the dashboard that runs
-    # a manager session (ADR-0022).
-    from_env = (os.environ.get(DB_ENV) or "").strip()
-    if from_env:
-        return require_database_address(from_env)
+    named = named_database(explicit_db)
+    if named:
+        return require_database_address(named)
 
     if _inside_runtime_dir(Path.cwd()):
         raise CliResolutionError(RUNTIME_DIR_REFUSAL)
