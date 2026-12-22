@@ -38,6 +38,7 @@ from ...repo.facts import step_changes_payload
 from ...domain.step_reads import STEP_READS_EVENT, reads_before_first_change
 from ..output_contract import (
     UNREAD_APPROVAL_DETAIL,
+    UNREAD_CORRECTION_DETAIL,
     approved_without_reading,
     contract_retry_reason,
     retry_correction,
@@ -159,6 +160,17 @@ def _seen_when_asked(runs: list[Run], answer_run: Run, text: str) -> bool:
         if earlier.outcome == ASK:
             return text in (earlier.prompt_text or "")
     return False
+
+
+@dataclass(frozen=True, slots=True)
+class _FirstAnswer:
+    """The answer a corrective retry was asked to put right."""
+
+    #: The step's whole prompt, which holds the diff the role was shown.
+    prompt: str
+    result: AgentExecutionResult
+    #: Whether it was sent back for approving unread, and so asked to read.
+    asked_to_read: bool
 
 
 class AgentSteps(WorkflowRunnerBase):
@@ -530,16 +542,16 @@ class AgentSteps(WorkflowRunnerBase):
         assembled: AssembledPrompt,
         session_id: str | None,
         *,
-        reread_prompt: str | None = None,
+        first: _FirstAnswer | None = None,
         fallback_prompt: AssembledPrompt | None = None,
         files: list[GivenFile] | None = None,
         refused: str | None = None,
     ) -> AgentExecutionResult:
         """Run the role once under *run* and complete the run with what it did.
 
-        ``reread_prompt`` is the first attempt's prompt on a retry: a role
-        asked to read that approves a cut diff unread again stops the task
-        for a person. ``files`` are the ones written for the run to read:
+        ``first`` is the answer this run corrects, on a retry: an approval of
+        a cut diff that neither attempt read for stops the task for a
+        person. ``files`` are the ones written for the run to read:
         with the prompt's parts, they are the fact of what it was given,
         written when the prompt is handed over (``step_given.py``).
         ``refused`` says why the step's prompt could not be made: nothing is
@@ -599,14 +611,17 @@ class AgentSteps(WorkflowRunnerBase):
         )
         if not result.events_streamed:
             self.signals.emit_agent_events(run, task, project, role.id, result.events)
-        if reread_prompt is not None and approved_without_reading(role, reread_prompt, result):
-            # Asked to read, it approved unread again. That is not a review;
-            # the task stops for a person.
-            result = replace(result, outcome=ERROR, detail=UNREAD_APPROVAL_DETAIL, failure_type="policy")
+        if first is not None and approved_without_reading(
+            role, first.prompt, result, first=first.result
+        ):
+            # Corrected, and still approved unread. That is not a review; the
+            # task stops for a person.
+            detail = UNREAD_APPROVAL_DETAIL if first.asked_to_read else UNREAD_CORRECTION_DETAIL
+            result = replace(result, outcome=ERROR, detail=detail, failure_type="policy")
         # The decision to refuse an approval and ask again is saved with the
         # run that was refused, in the same write: events can be pruned, and
         # the run's outcome still says approve.
-        refused = reread_prompt is None and approved_without_reading(role, prompt, result)
+        refused = first is None and approved_without_reading(role, prompt, result)
         head_after = self._branch_commit(project, task)
         self.records.complete_run(
             run,
@@ -753,7 +768,7 @@ class AgentSteps(WorkflowRunnerBase):
             retry_run,
             retry_prompt,
             retry_session_id,
-            reread_prompt=prompt.text,
+            first=_FirstAnswer(prompt.text, result, asked_to_read=run.verdict_refused),
             fallback_prompt=retry_fallback,
             files=files,
         )

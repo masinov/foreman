@@ -13,7 +13,7 @@ from foreman.store import ForemanStore
 from engine_support import DEV_REPORT, reviewed, OrchestratorTestCase, ScriptedNativeRunner
 
 
-def _approve(*reads: str) -> tuple[AgentEvent, ...]:
+def _approve(*reads: str, session: str = "review-1") -> tuple[AgentEvent, ...]:
     """An approval that ran no command (one would count as reading) and lists no tests."""
 
     opened = tuple(
@@ -22,8 +22,30 @@ def _approve(*reads: str) -> tuple[AgentEvent, ...]:
     return (
         *opened,
         AgentEvent("agent.message", payload={"text": reviewed("APPROVE", tests=[]), "phase": "result"}),
+        AgentEvent("agent.completed", payload={"session_id": session}),
+    )
+
+
+def _answer(text: str, *before: AgentEvent) -> tuple[AgentEvent, ...]:
+    """A review that did ``before`` and ended with ``text``, in the session ``_approve`` answers in."""
+
+    return (
+        *before,
+        AgentEvent("agent.message", payload={"text": text, "phase": "result"}),
         AgentEvent("agent.completed", payload={"session_id": "review-1"}),
     )
+
+
+def _cites(command: str) -> str:
+    """An approval whose one criterion cites ``command`` as run."""
+
+    return reviewed("APPROVE", tests=[]).replace('"ran": []', f'"ran": ["{command}"]').replace(
+        '"status": "judgement"', '"status": "verified"'
+    )
+
+
+_READ = AgentEvent("agent.file_change", payload={"tool": "Read", "path": "feature.txt"})
+_COMMAND = AgentEvent("agent.command", payload={"command": "git diff main -- feature.txt ready.txt"})
 
 
 class ReviewReadingTests(OrchestratorTestCase):
@@ -100,11 +122,62 @@ class ReviewReadingTests(OrchestratorTestCase):
         self.assertEqual(runner.call_count, 3)
         self.assertEqual(task.status, "blocked")
         self.assertIn("approved a change it had not read", task.blocked_reason)
+        self.assertIn("also after being asked to", task.blocked_reason)
         review_runs = [r for r in store.list_runs(task_id=task.id) if r.workflow_step == "review"]
         self.assertEqual(sorted(r.outcome for r in review_runs), ["approve", "error"])
         self.assertFalse(
             [e for e in store.list_events(task_id=task.id) if e.event_type == "engine.merge"]
         )
+
+    def _retry_reasons(self, store, task) -> list[str]:
+        return [
+            e.payload["reason"] for e in store.list_events(task_id=task.id)
+            if e.event_type == "engine.output_contract_retry"
+        ]
+
+    def test_a_verdict_sent_back_for_a_shortened_command_keeps_what_its_review_read(self) -> None:
+        """FOR-F246: the retry resumes the review, corrects the record and opens nothing."""
+
+        store, task, prompts, runner = self._run([
+            _answer(_cites("git diff main ..."), _COMMAND),
+            _answer(_cites(_COMMAND.payload["command"])),
+        ])
+
+        self.assertRegex(prompts[0], r"\[\.\.\.truncated \d+ chars")
+        self.assertEqual(self._retry_reasons(store, task), ["verdict_agreement"])
+        self.assertEqual((task.status, task.blocked_reason), ("done", None))
+        self.assertEqual(runner.call_count, 3)
+
+    def test_an_answer_sent_back_for_its_form_keeps_what_its_review_read(self) -> None:
+        for reason, malformed in (
+            ("record_format", "The change is good.\nAPPROVE"),
+            ("decision_format", "The change is good."),
+        ):
+            with self.subTest(reason):
+                store, task, _, _ = self._run([_answer(malformed, _READ), _approve()])
+                self.assertEqual(self._retry_reasons(store, task), [reason])
+                self.assertEqual((task.status, task.blocked_reason), ("done", None))
+
+    def test_an_approval_neither_answer_read_for_is_stopped_and_not_said_to_have_been_asked(self) -> None:
+        store, task, _, runner = self._run([_answer("The change is good.\nAPPROVE"), _approve()])
+
+        self.assertEqual(self._retry_reasons(store, task), ["record_format"])
+        self.assertEqual(runner.call_count, 3)
+        self.assertEqual(task.status, "blocked")
+        self.assertIn("approved a change it had not read", task.blocked_reason)
+        self.assertIn("sent back for another reason", task.blocked_reason)
+        self.assertNotIn("after being asked to", task.blocked_reason)
+
+    def test_what_another_session_read_does_not_count(self) -> None:
+        """The backend refused the resume: the approval comes from a session that read nothing."""
+
+        store, task, _, _ = self._run(
+            [_answer("The change is good.\nAPPROVE", _READ), _approve(session="review-2")]
+        )
+
+        self.assertEqual(self._retry_reasons(store, task), ["record_format"])
+        self.assertEqual(task.status, "blocked")
+        self.assertIn("approved a change it had not read", task.blocked_reason)
 
     def test_a_search_counts_as_reading(self) -> None:
         searched = (

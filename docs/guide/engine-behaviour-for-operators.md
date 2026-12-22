@@ -220,7 +220,8 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   with no file opened), the review is done once more with the guard's reason
   in its prompt, and may run and read what it needs. The task page shows the
   reason under "Asked to review again". Only a second refusal blocks the task
-  for a person.
+  for a person. What the first attempt read counts for the second when it
+  resumed the same session (FOR-324).
 - MANUAL §7, "What a code review does", and
   `docs/adr/ADR-0052-code-reviewer-runs-the-tests.md` have the details.
 

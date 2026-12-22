@@ -1503,6 +1503,12 @@ again", with the reason below it (the `refusal` of the
 for a person, with the second reason. A malformed answer (no record, no
 decision line) is still asked for once again without more work.
 
+What the first attempt read counts for the second one's approval when the
+second resumed its session, as its commands do: a review sent back for a
+command it cited in a shortened form, or for its record, need not open the
+files again. An approval of a cut diff that neither attempt read for, or that
+comes from a fresh session that read nothing, stops the task for a person.
+
 `extract_decision = true` marks a role as a **decision role**: it receives the
 completion-evidence block and the curated `{completion_diff}` payload, and its
 output is parsed into a canonical reviewer decision.
