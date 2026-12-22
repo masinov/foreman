@@ -628,12 +628,16 @@ def handle_task_cancel(args: argparse.Namespace) -> int:
         )
         if task is None:
             return 1
+        tid = task.get("id") or task.get("task_id") or args.task_id
+        title = task.get("title")
+        removed_worktree = task.get("removed_worktree")
         print_lines(
             "Cancelled task",
             f"Server: {client.server}",
-            f"Task: {task['id']} | {task['title']}",
+            f"Task: {tid}" + (f" | {title}" if title else ""),
             f"Status: {task['status']}",
-            f"Completed at: {task.get('completed_at')}",
+            *([f"Completed at: {task['completed_at']}"] if task.get("completed_at") else []),
+            *([f"Removed worktree: {removed_worktree}"] if removed_worktree else []),
         )
         return 0
 

@@ -43,7 +43,7 @@ def handle_sprint_add(args: argparse.Namespace) -> int:
         print_lines(
             "Created sprint",
             f"Server: {client.server}",
-            f"Project: {sprint['project_id']}",
+            f"Project: {sprint.get('project_id', args.project_id)}",
             f"Sprint: {sprint['id']} | {sprint['title']}",
             f"Goal: {sprint.get('goal') or 'n/a'}",
             f"Status: {sprint['status']}",
@@ -95,7 +95,7 @@ def handle_sprint_activate(args: argparse.Namespace) -> int:
         print_lines(
             "Activated sprint",
             f"Server: {client.server}",
-            f"Project: {sprint['project_id']}",
+            f"Project: {sprint.get('project_id', '')}",
             f"Sprint: {sprint['id']} | {sprint['title']}",
             f"Status: {sprint['status']}",
         )
@@ -193,7 +193,7 @@ def handle_sprint_complete(args: argparse.Namespace) -> int:
         lines = [
             "Completed sprint",
             f"Server: {client.server}",
-            f"Project: {sprint['project_id']}",
+            f"Project: {sprint.get('project_id', '')}",
             f"Sprint: {sprint['id']} | {sprint['title']}",
             f"Status: {sprint['status']}",
             f"Completed at: {sprint.get('completed_at')}",

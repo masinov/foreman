@@ -290,13 +290,13 @@ def handle_backlog_plan(args: argparse.Namespace) -> int:
         if planned is None:
             return 1
         sprint = planned["sprint"]
-        tasks = planned["tasks"]
+        task_ids = planned.get("task_ids") or []
         created = " (new)" if planned.get("created_sprint") else ""
         print_lines(
-            f"Planned {len(tasks)} task(s)",
+            f"Planned {len(task_ids)} task(s)",
             f"Server: {client.server}",
             f"Sprint: {sprint['id']} | {sprint['title']}{created} | status={sprint['status']}",
-            *(f"Task: {task['id']} | {task['title']}" for task in tasks),
+            *(f"Task: {task_id}" for task_id in task_ids),
         )
         return 0
 

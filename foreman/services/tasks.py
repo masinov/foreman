@@ -504,7 +504,9 @@ class TaskService(Service):
             raise InvalidRequestError(str(exc)) from exc
         return {
             "status": "cancelled",
-            "task_id": task_id,
+            "task_id": task.id,
+            "title": task.title,
+            "completed_at": task.completed_at,
             "removed_worktree": removal.removed_worktree,
         }
 
