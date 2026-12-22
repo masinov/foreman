@@ -21,7 +21,7 @@ import os
 
 from ..domain.database_config import DatabaseConfigError, read_config
 from ..domain.settings import TEST_POSTGRES_URL_ENV
-from ..store.addresses import is_database_address, is_same_database, on_same_server
+from ..store.addresses import is_same_database, on_same_server
 from .common import named_database
 
 #: Commands that read and change no project: what the installation ships, and
@@ -54,9 +54,7 @@ def _is_the_steps_own(address: str | None) -> bool:
     """Whether ``address`` is on the step's test server, and is not the database Foreman runs on."""
 
     own = (os.environ.get(TEST_POSTGRES_URL_ENV) or "").strip()
-    if not is_database_address(address) or not is_database_address(own):
-        return False
-    if not on_same_server(address, own):
+    if address is None or not on_same_server(address, own):
         return False
     try:
         configured = read_config()

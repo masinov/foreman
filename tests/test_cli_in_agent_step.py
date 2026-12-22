@@ -171,6 +171,8 @@ def test_a_manager_session_keeps_its_own_mark() -> None:
         ("postgresql://b:y@h/one?host=/run/live", False, False),
         ("postgresql://b:y@h/one?service=live", False, False),
         ("postgresql:///one", False, False),
+        ("host=h dbname=one", False, False),
+        ("", False, False),
     ],
 )
 def test_which_server_an_address_names(address: str, same_server: bool, same_database: bool) -> None:

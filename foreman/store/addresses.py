@@ -168,10 +168,13 @@ def _server_of(options: dict[str, str]) -> tuple[str, str, str]:
 def on_same_server(address: str, other: str) -> bool:
     """Whether both addresses name the same server, written the same way.
 
-    An address that cannot be read, names no host, or leaves the server to a
-    service file is on no server that can be told, so it is never the same.
+    What is not a ``postgresql://`` address, cannot be read, names no host, or
+    leaves the server to a service file is on no server that can be told, so it
+    is never the same.
     """
 
+    if not (is_database_address(address) and is_database_address(other)):
+        return False
     first, second = _libpq_options(address), _libpq_options(other)
     if first is None or second is None or "service" in first or "service" in second:
         return False
