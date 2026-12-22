@@ -313,8 +313,8 @@ class SprintMutations(MutationBase):
         tasks or a task's merge is recorded: that record is kept for good
         (ADR-0053 decision 5), as when the task itself is deleted.
 
-        The tasks are read, checked and deleted in one transaction, which
-        holds the writers' lock: a step that starts meanwhile is either seen
+        The tasks are read, checked, held and deleted in one transaction, which
+        has the writers' lock: a step that starts meanwhile is either seen
         here or finds its task gone. The worktrees and keep-refs go after it,
         so a refusal leaves them; failing to remove one is a warning.
         """
@@ -326,6 +326,9 @@ class SprintMutations(MutationBase):
             self._refuse_deleting_sprint_that_ran(sprint, tasks)
             for task in tasks:
                 self._refuse_if_running(task, "delete")
+                # A task an engine has taken and started no run for yet is
+                # refused too, and one a worker still runs a step of.
+                self._hold_for_change(task, self._read_for_change(task), "delete")
             self.store.delete_sprint(sprint.id)
             self.store.delete_level_block("sprint", sprint.id)
         removed_worktrees: list[str] = []

@@ -94,9 +94,12 @@ class QuestionMutations(MutationBase):
         The task is left at the step that asked, for the project's engine to
         run again with the answer. When ``keep_note_about`` is given
         (``(about_kind, about_id)``), the answer is also written as a note
-        kept from the start by the person, in the same transaction.
+        kept from the start by the person, in the same transaction, which
+        starts with the task's hold: a task that changed since it was read is
+        refused, and nothing is written.
         """
 
+        read = self._read_for_change(task)
         found = pending_question(self.store, task)
         if found is None:
             raise MutationError(f"Task {task.id} waits for no answer to a question.")
@@ -128,6 +131,7 @@ class QuestionMutations(MutationBase):
         subject_commit = self._subject(task)
         kept_note: Note | None = None
         with self._one_transaction():
+            self._hold_for_change(task, read, "answer")
             if not self.store.claim_answered_question(task.id, by=who):
                 raise MutationError(
                     f"Task {task.id}'s question was answered meanwhile, or the task no longer waits."

@@ -141,8 +141,18 @@ It is `MoveMutations.move_task_to_step` (`foreman/mutations/moves.py`):
   while an engine holds the task, also between two of its steps; a block of a
   task under way waits for the step instead (`block_requested`), as before.
   A cancelled task's worktree is removed after the cancel is written, never
-  when it is refused. For these four, a run still marked running when no
-  engine is on the project was left by one that died, and does not refuse.
+  when it is refused. For these, and for those of the next point, a run still
+  marked running when no engine is on the project was left by one that died,
+  and does not refuse.
+- **And for the other changes a person makes of a task** (FOR-327): an
+  unblock (also where it leaves the task blocked, with what the checks found
+  or what git could not say added to its reason), a delete, accepting a change
+  to frozen files, answering a question, accepting, declining and unplanning
+  filed work, and each task of a sprint that is deleted. An accept, a decline,
+  an unplan and a delete read no git to decide, so they are read, checked and
+  written in one transaction. A delete removes the worktree and the keep-refs
+  after that transaction. An unblock that only withdraws a Block still waiting
+  for the task's step takes no hold: the engine has the task and keeps it.
 - **The hold sees a worker's step** (`worker_steps`): a step a worker is
   still running refuses the change, also when the engine that sent it is
   gone and the task's lease with it. A step still waiting for a worker, or

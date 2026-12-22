@@ -104,17 +104,21 @@ class TaskMutations(MutationBase):
         """Accept filed work: ``triage`` becomes ``todo``.
 
         A backlog task stays in the backlog, accepted and not planned; a task
-        filed straight into a sprint joins that sprint's queue.
+        filed straight into a sprint joins that sprint's queue. Read, checked
+        and written under a hold: one declined meanwhile stays declined.
         """
 
-        if task.status != "triage":
-            raise MutationError(
-                f"Cannot accept a task with status '{task.status}'; only tasks in "
-                "triage can be accepted."
-            )
-        task.status = "todo"
-        self.store.save_task(task)
-        self._audit(task, "human.task_accepted", step="triage", from_status="triage")
+        with self._one_transaction():
+            read = self._read_for_change(task)
+            if task.status != "triage":
+                raise MutationError(
+                    f"Cannot accept a task with status '{task.status}'; only tasks in "
+                    "triage can be accepted."
+                )
+            self._hold_for_change(task, read, "accept")
+            task.status = "todo"
+            self.store.save_task(task)
+            self._audit(task, "human.task_accepted", step="triage", from_status="triage")
         return task
 
     def block_task(self, task: Task, reason: str) -> Task:
@@ -392,23 +396,24 @@ class TaskMutations(MutationBase):
         (``domain/blocks.py``): never the reason's words or the task's events.
 
         A Block still waiting for the task's step to end is withdrawn
-        instead, and the task carries on where it is.
+        instead, and the task carries on where it is: that takes no hold,
+        since the engine has the task. Everything else is written under one:
+        a task that changed since it was read is refused, and is left as it is.
         """
 
-        if task.block_requested and self.store.withdraw_task_block_request(task.id):
-            if task.status != "blocked":
-                fresh = self.store.get_task(task.id) or task
-                self._audit(
-                    fresh,
-                    "human.task_unblocked",
-                    step="unblock",
-                    from_status=task.status,
-                    reason=task.block_requested,
-                )
-                return fresh
-            # Blocked meanwhile by the engine itself: the request is moot,
-            # and Unblock goes on to unblock the task.
-            task.block_requested = None
+        if task.block_requested and task.status != "blocked":
+            with self._one_transaction():
+                if self.store.withdraw_task_block_request(task.id):
+                    fresh = self.store.get_task(task.id) or task
+                    self._audit(
+                        fresh,
+                        "human.task_unblocked",
+                        step="unblock",
+                        from_status=task.status,
+                        reason=task.block_requested,
+                    )
+                    return fresh
+        read = self._read_for_change(task)
         if task.status != "blocked":
             raise MutationError(f"Task {task.id} is not blocked.")
         project = self.store.get_project(task.project_id)
@@ -446,11 +451,19 @@ class TaskMutations(MutationBase):
         # the person accepted is used up only by the change made after.
         before = copy.deepcopy(task)
 
+        def hold() -> None:
+            # First in each transaction that writes the task below.
+            self._hold_for_change(task, read, "unblock")
+            # A Block that waited while the engine itself blocked the task is moot.
+            self.store.withdraw_task_block_request(task.id)
+
         def stays_blocked(why: str) -> Task:
             for field in dataclasses.fields(task):
                 setattr(task, field.name, getattr(before, field.name))
             task.blocked_reason = with_reason(reason, StartAccount(reason=why))
-            self.store.save_task(task)
+            with self._one_transaction():
+                hold()
+                self.store.save_task(task)
             return self.store.get_task(task.id) or task
 
         start_step = task.step_start_step
@@ -465,10 +478,12 @@ class TaskMutations(MutationBase):
             # The checks found something (or could not run): the task stays
             # blocked, with that added to its reason, and it is recorded;
             # unblocking again accepts it.
-            self._record_step_start(task, start_step, account)
             task.blocked_reason = with_reason(reason, StartAccount(reason=account.reason))
             task.block = account.on(block)
-            self.store.save_task(task)
+            with self._one_transaction():
+                hold()
+                self._record_step_start(task, start_step, account)
+                self.store.save_task(task)
             return self.store.get_task(task.id) or task
         past: PastCap | None = None
         if capped is not None and unreadable is None and not reset_visits:
@@ -542,6 +557,7 @@ class TaskMutations(MutationBase):
         )
         # Nothing below reads git: the change and its records are one transaction.
         with self._one_transaction():
+            hold()
             if start_step is not None:
                 # What the checks found clean (or the freezes they made) and the
                 # start an unchecked range dropped.
@@ -657,13 +673,14 @@ class TaskMutations(MutationBase):
         is the head the person looked at: a branch that moved since is refused,
         so nobody accepts content they did not see. A change that is only in
         the worktree, not committed, is refused too. Only the frozen record is
-        written, and only if it is as it was read, so it cannot write over what
-        the engine did meanwhile. Recorded with who and when, and listed in the
-        Activity.
+        written, and only if it is as it was read, under the task's hold, so it
+        cannot write over what the engine did meanwhile. Recorded with who and
+        when, and listed in the Activity.
         """
 
-        self._refuse_if_running(task, "accept the frozen change of")
         fresh = self.store.get_task(task.id) or task
+        as_read = self._read_for_change(fresh)
+        self._refuse_if_running(task, "accept the frozen change of")
         if not fresh.frozen:
             raise MutationError(f"Task {fresh.id} has no frozen files.")
         if not (expected_head or "").strip():
@@ -686,26 +703,28 @@ class TaskMutations(MutationBase):
             raise MutationError(str(exc)) from exc
         if not accepted:
             raise MutationError(f"Task {fresh.id} has no touched frozen files to accept.")
-        if not self.store.replace_frozen(fresh.id, expected=read, frozen=fresh.frozen):
-            raise MutationError(
-                f"Task {fresh.id} changed while the change was being accepted: look at it again, then accept."
-            )
         now = self._now().isoformat()
         line = (
             f"Accepted the change to {len(accepted)} frozen file{'s' if len(accepted) != 1 else ''}: "
             + ", ".join(accepted)
         )
-        self._audit(
-            fresh,
-            FROZEN_ACCEPTED_EVENT,
-            step="accept_frozen",
-            files=accepted,
-            count=len(accepted),
-            commit=fresh.frozen.commit,
-            accepted_at=now,
-            still_touched=[touch.path for touch in fresh.frozen.touched],
-            reason=line,
-        )
+        with self._one_transaction():
+            self._hold_for_change(fresh, as_read, "accept the frozen change of")
+            if not self.store.replace_frozen(fresh.id, expected=read, frozen=fresh.frozen):
+                raise MutationError(
+                    f"Task {fresh.id} changed while the change was being accepted: look at it again, then accept."
+                )
+            self._audit(
+                fresh,
+                FROZEN_ACCEPTED_EVENT,
+                step="accept_frozen",
+                files=accepted,
+                count=len(accepted),
+                commit=fresh.frozen.commit,
+                accepted_at=now,
+                still_touched=[touch.path for touch in fresh.frozen.touched],
+                reason=line,
+            )
         return fresh
 
     def cancel_task(self, task: Task) -> TaskRemoval:
@@ -944,16 +963,24 @@ class TaskMutations(MutationBase):
         prunes.
         The records written when a person files, accepts or plans a task are
         not a step. There is no audit event: the events of a deleted task are
-        deleted with it. Cleanup failures do not block deletion and are
+        deleted with it.
+
+        The task is read, checked and deleted in one transaction, under its
+        hold: a step that starts meanwhile is either seen here or finds its
+        task gone. The worktree and keep-refs go after it, so a refusal
+        leaves them; a cleanup that fails does not undo the deletion and is
         reported on the returned ``TaskRemoval.warning``.
         """
 
-        self._refuse_deleting_what_ran(task)
-        self._refuse_if_running(task, "delete")
+        with self._one_transaction():
+            read = self._read_for_change(task)
+            self._refuse_deleting_what_ran(task)
+            self._refuse_if_running(task, "delete")
+            self._hold_for_change(task, read, "delete")
+            waiting = self.store.tasks_waiting_for(task.id)
+            self.store.delete_task(task.id)
         removed, warning = self._discard_worktree(task)
         frozen_warning = self._forget_frozen(task)
-        waiting = self.store.tasks_waiting_for(task.id)
-        self.store.delete_task(task.id)
         released = None
         if waiting:
             names = ", ".join(each.task_key or each.id for each in waiting)
