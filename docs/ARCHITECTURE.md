@@ -1247,6 +1247,17 @@ their session. `docs/guide/signing-in.md` is the operator's page.
   guards what a token never does (making a token, approving a device code).
 - `cli/session.py`: `foreman login|logout|whoami` over HTTP;
   `domain/credentials.py` keeps the sign-in (`credentials.toml`, `0600`).
+- `cli/remote.py` (FOR-198, ADR-0047 §2): `resolve_api_client(args)` selects
+  `/api/v1` HTTP mode (`ApiClient` over `worker/http.py`'s `call_server`) when
+  signed in (`credentials.toml` or `FOREMAN_TOKEN`) and no explicit database
+  address (`--db`, `FOREMAN_DATABASE_URL`, `FOREMAN_DB`) is passed, never
+  inside a manager session or a `.foreman/` worktree. `cli/common.py`'s
+  `read_or_print(..., api_read=...)` and each CLI module route user-facing
+  commands over HTTP with no database address; `api/routers/reports.py` serves
+  `ReportService` reports (visibility-filtered in `ReportService.projects` and
+  `ReportService.status`), and `services/visibility.py`'s `resolve_task_ref`
+  lets API task routes resolve task keys (`FOR-56`) within the caller's visible
+  projects.
 - `cli/acting.py`: `acting_person(store)` is the person the sign-in file's
   token names, looked up on a connection of its own, and never inside a
   manager's session; `cli_mutations` passes them to `Mutations`, so the
