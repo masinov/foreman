@@ -130,8 +130,26 @@ It is `MoveMutations.move_task_to_step` (`foreman/mutations/moves.py`):
   read before the hold, in memory (`_settle_step_start`), and written after
   it in the move's transaction (`_write_settlement`): its events, the start
   dropped, the frozen files, or the block the checks put the task in
-  instead of the move. A move, or a close by hand, the hold refuses leaves
+  instead of the move. A change the hold refuses leaves
   the task's row as the other writer left it.
+- **The same hold for a done, a cancel, a block and a reopen** (FOR-317):
+  each is read, checked and written as a move is
+  (`MutationBase._read_for_change` and `_hold_for_change`,
+  `foreman/mutations/base.py`). The task the caller read is compared too: one
+  whose status, step or step start is another by now is refused, and an edit
+  made meanwhile (a title) is kept. So a cancel, a done or a reopen is refused
+  while an engine holds the task, also between two of its steps; a block of a
+  task under way waits for the step instead (`block_requested`), as before.
+  A cancelled task's worktree is removed after the cancel is written, never
+  when it is refused. For these four, a run still marked running when no
+  engine is on the project was left by one that died, and does not refuse.
+- **The hold sees a worker's step** (`worker_steps`): a step a worker is
+  still running refuses the change, also when the engine that sent it is
+  gone and the task's lease with it. A step still waiting for a worker, or
+  whose worker's lease ran out, is nobody's once no engine has the task: it
+  is cancelled in the change's transaction, so that no worker takes it later,
+  a worker that comes back is told to stop, and what a dead engine left never
+  keeps a person from the task.
 - **What it writes**: the task at the step, queued (`todo`), its block
   cleared, its visit counts and models started over as an unblock starts
   them; and one `override` transition, outcome `move`, naming the person,

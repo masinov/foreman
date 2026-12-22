@@ -298,6 +298,20 @@ class TaskStore(StoreBase):
 
         return self._write(_write) > 0
 
+    def clear_task_worktree(self, task_id: str, worktree_path: str) -> None:
+        """Forget a task's worktree once it is removed, and nothing else of its row.
+
+        Only if the row still names that one: the worktree is removed after
+        the change that ended the task has committed.
+        """
+
+        self._write(
+            lambda connection: connection.execute(
+                "UPDATE tasks SET worktree_path = NULL WHERE id = %s AND worktree_path = %s",
+                (task_id, worktree_path),
+            )
+        )
+
     def save_task(self, task: Task) -> Task:
         """Insert or update a task record.
 

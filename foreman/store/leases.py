@@ -20,6 +20,7 @@ from .base import (
 from .rows import (
     _row_to_lease,
 )
+from .workers import withdraw_left_worker_steps, worker_running_task
 
 
 #: Takes a lease: a fencing number one above the resource's highest, and only
@@ -283,7 +284,15 @@ class LeaseStore(StoreBase):
 
         return _last_move(self._connection, task_id)
 
-    def hold_task_for_change(self, *, project_id: str, task_id: str, holder_id: str, read: TaskAsRead) -> None:
+    def hold_task_for_change(
+        self,
+        *,
+        project_id: str,
+        task_id: str,
+        holder_id: str,
+        read: TaskAsRead,
+        ignore_left_runs: bool = False,
+    ) -> None:
         """Hold the task's lease for a person's change, in the transaction that writes it.
 
         The engine's fenced writes check the task's lease in the write's own
@@ -298,6 +307,17 @@ class LeaseStore(StoreBase):
         transition; the tasks table keeps no version of its rows, and every
         move of a task writes a transition, ADR-0053). An engine that asks for the lease while the
         change is being written waits for it to commit, and then takes it.
+
+        Refused too when a worker still runs a step of the task, though the
+        engine that sent it is gone and the task's lease with it. A step no
+        worker took, or whose worker's lease ran out, is nobody's: it is
+        withdrawn with the change, so no worker takes it after
+        (``withdraw_left_worker_steps``).
+
+        ``ignore_left_runs`` passes over a run still marked running when no
+        engine is on the project: the engine that ran it died, and a person
+        closes, cancels, blocks or reopens its task without waiting for
+        another engine to settle it.
 
         Only inside an ``atomic`` block: the change's write must be in the
         same transaction, or nothing is held.
@@ -336,8 +356,15 @@ class LeaseStore(StoreBase):
         running = connection.execute(
             "SELECT id FROM runs WHERE task_id = %s AND status = 'running' LIMIT 1", (task_id,)
         ).fetchone()
-        if running is not None:
+        if running is not None and not (ignore_left_runs and self.get_engine_lock(project_id) is None):
             raise FencedWriteError(f"Task {task_id!r} has a step running ({running['id']}).")
+        withdraw_left_worker_steps(connection, task_id)
+        worker = worker_running_task(connection, task_id)
+        if worker is not None:
+            raise FencedWriteError(
+                f"a step of task {task_id!r} is still running on the worker {worker}; it ends by itself, "
+                "or with `foreman worker stop` on that machine"
+            )
         connection.execute(
             "UPDATE leases SET status = 'released', released_at = clock_timestamp() WHERE id = %s",
             (lease_id,),
