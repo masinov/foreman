@@ -29,6 +29,7 @@ from .common import (
     resolve_db_path_or_print,
     set_handler,
 )
+from .remote import quote_segment
 
 
 def _where(resource: dict[str, Any]) -> str:
@@ -215,11 +216,22 @@ def handle_resource_list(args: argparse.Namespace) -> int:
     if args.project and args.worker:
         print("Name a project or a worker, not both.", file=sys.stderr)
         return 1
+    def api_list(api):
+        if args.project:
+            return api.get(f"/projects/{quote_segment(args.project)}/resources")
+        params: dict[str, Any] = {}
+        if args.worker:
+            params["worker"] = args.worker
+        if args.server:
+            params["server_only"] = True
+        return api.get("/resources", params)
+
     listing = read_or_print(
         args,
         lambda store: list_resources(
             store, project_id=args.project, worker_name=args.worker, server_only=args.server
         ),
+        api_read=api_list,
     )
     if listing is None:
         return 1
@@ -247,11 +259,18 @@ def handle_resource_show(args: argparse.Namespace) -> int:
     if args.project and args.worker:
         print("Name a project or a worker, not both.", file=sys.stderr)
         return 1
+    def api_show(api):
+        name = quote_segment(args.name)
+        if args.project:
+            return api.get(f"/projects/{quote_segment(args.project)}/resources/{name}")
+        return api.get(f"/resources/{name}", {"worker": args.worker})
+
     shown = read_or_print(
         args,
         lambda store: show_resource(
             store, args.name, project_id=args.project, worker_name=args.worker
         ),
+        api_read=api_show,
     )
     if shown is None:
         return 1

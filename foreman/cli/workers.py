@@ -53,6 +53,7 @@ from .common import (
     resolve_db_path_or_print,
     set_handler,
 )
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 
 
 def _state_word(worker: dict) -> str:
@@ -95,6 +96,43 @@ def _resources_words(resources: list[dict]) -> str:
 
 
 def handle_worker_add(args: argparse.Namespace) -> int:
+    client = resolve_api_client(args)
+    if client is not None:
+        if getattr(args, "resource", None):
+            print(
+                "Worker resources are host-level (ADR-0017): add them on the server's machine.",
+                file=sys.stderr,
+            )
+            return 1
+        added = api_call_or_print(
+            lambda: client.post(
+                "/workers",
+                {
+                    "name": args.name,
+                    "labels": list(args.label or ()),
+                    "project_ids": list(args.project or ()),
+                },
+            )
+        )
+        if added is None:
+            return 1
+        worker = added["worker"]
+        token = added["enrol_token"]
+        print_lines(
+            "Worker added",
+            f"Worker: {worker['name']}",
+            f"Labels: {', '.join(worker['labels']) or 'none'}",
+            f"Projects: {', '.join(worker['project_ids']) or 'every project'}",
+            "Resources: none",
+            "",
+            f"  {token}",
+            "",
+            "This token is shown once and works once, for an hour. On the worker's machine:",
+            f"  foreman worker enrol --server {client.server} --token {token}",
+            "  foreman worker run",
+        )
+        return 0
+
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
         return 1
@@ -130,7 +168,7 @@ def handle_worker_add(args: argparse.Namespace) -> int:
 
 
 def handle_worker_list(args: argparse.Namespace) -> int:
-    listing = read_or_print(args, list_workers)
+    listing = read_or_print(args, list_workers, api_read=lambda api: api.get("/workers"))
     if listing is None:
         return 1
     if getattr(args, "as_json", False):
@@ -179,6 +217,20 @@ def handle_worker_change(args: argparse.Namespace) -> int:
 
 
 def handle_worker_revoke(args: argparse.Namespace) -> int:
+    client = resolve_api_client(args)
+    if client is not None:
+        result = api_call_or_print(
+            lambda: client.post(f"/workers/{quote_segment(args.name)}/revoke", {})
+        )
+        if result is None:
+            return 1
+        print_lines(
+            "Worker revoked",
+            f"Worker: {result['worker']['name']}",
+            "It takes no more steps, a step it was running is lost, and its resources are removed.",
+        )
+        return 0
+
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
         return 1

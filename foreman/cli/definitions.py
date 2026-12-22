@@ -6,6 +6,8 @@ import argparse
 import sys
 from pathlib import Path
 
+import tomlkit
+
 from ..definitions.layers import (
     ROLE,
     WORKFLOW,
@@ -21,6 +23,7 @@ from ..runner.model_check import check_model
 from ..store import ForemanStore
 from .acting import acting_name
 from .common import add_json_option, print_json, print_lines, resolve_db_path_or_print, set_handler
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 
 WORKSPACE_NAME = "the workspace"
 
@@ -74,7 +77,52 @@ def _parts(definitions, kind: str):
     return definitions.workflows, definitions.own_workflows, definitions.shipped_workflows
 
 
+def _remote_definitions_path(args: argparse.Namespace) -> str:
+    return "/definitions" if args.workspace else f"/projects/{quote_segment(args.project_id)}/definitions"
+
+
+def _remote_item_path(args: argparse.Namespace, definition_id: str) -> str:
+    kinds = "roles" if args.kind == ROLE else "workflows"
+    did = quote_segment(definition_id)
+    if args.workspace:
+        return f"/{kinds}/{did}"
+    return f"/projects/{quote_segment(args.project_id)}/{kinds}/{did}"
+
+
 def handle_list(args: argparse.Namespace) -> int:
+    if args.workspace == (args.project_id is not None):
+        print("Name a project, or pass --workspace for the workspace's defaults, not both.", file=sys.stderr)
+        return 1
+    client = resolve_api_client(args)
+    if client is not None:
+        data = api_call_or_print(lambda: client.get(_remote_definitions_path(args)))
+        if data is None:
+            return 1
+        items = data.get("roles" if args.kind == ROLE else "workflows") or []
+        rows = []
+        for item in items:
+            row = {"id": item["id"], "name": item["name"], "origin": item.get("origin", "shipped")}
+            if args.kind == ROLE:
+                fields = item.get("fields") or {}
+                row.update(
+                    backend=fields.get("backend", ""),
+                    model=fields.get("model", ""),
+                    model_ladder=list(fields.get("model_ladder") or ()),
+                )
+            rows.append(row)
+        if args.as_json:
+            print_json({"scope": _scope(args), "kind": args.kind, args.kind + "s": rows})
+            return 0
+        lines = [f"{args.kind.capitalize()}s of {_label(args)}"]
+        for row in rows:
+            line = f"{row['id']} | {row['name']} | {row['origin']}"
+            if args.kind == ROLE:
+                model = " -> ".join(row["model_ladder"]) or row["model"] or "project default"
+                line += f" | {row['backend']} | {model}"
+            lines.append(line)
+        print_lines(*lines)
+        return 0
+
     store = _open(args)
     if store is None:
         return 1
@@ -112,6 +160,33 @@ def handle_list(args: argparse.Namespace) -> int:
 
 
 def handle_show(args: argparse.Namespace) -> int:
+    if args.workspace == (args.project_id is not None):
+        print("Name a project, or pass --workspace for the workspace's defaults, not both.", file=sys.stderr)
+        return 1
+    client = resolve_api_client(args)
+    if client is not None:
+        data = api_call_or_print(lambda: client.get(_remote_definitions_path(args)))
+        if data is None:
+            return 1
+        items = data.get("roles" if args.kind == ROLE else "workflows") or []
+        match = next((item for item in items if item["id"] == args.definition_id), None)
+        if match is None:
+            print(f"Unknown {args.kind}: {args.definition_id}", file=sys.stderr)
+            return 1
+        text = str(match.get("text") or "")
+        if args.as_json:
+            print_json(
+                {
+                    "id": args.definition_id,
+                    "kind": args.kind,
+                    "origin": match.get("origin", "shipped"),
+                    "text": text,
+                }
+            )
+            return 0
+        sys.stdout.write(text if text.endswith("\n") else text + "\n")
+        return 0
+
     store = _open(args)
     if store is None:
         return 1
@@ -147,6 +222,29 @@ def handle_show(args: argparse.Namespace) -> int:
 def handle_use(args: argparse.Namespace) -> int:
     from ..services.definition_forms import role_with_backend
 
+    if args.workspace == (args.project_id is not None):
+        print("Name a project, or pass --workspace for the workspace's defaults, not both.", file=sys.stderr)
+        return 1
+    client = resolve_api_client(args)
+    if client is not None:
+        data = api_call_or_print(lambda: client.get(_remote_definitions_path(args)))
+        if data is None:
+            return 1
+        match = next((item for item in data.get("roles") or [] if item["id"] == args.definition_id), None)
+        if match is None:
+            print(f"Unknown role: {args.definition_id}", file=sys.stderr)
+            return 1
+        fields = dict(match.get("fields") or {})
+        fields["backend"] = args.backend
+        fields["model"] = args.model
+        saved = api_call_or_print(
+            lambda: client.put(_remote_item_path(args, args.definition_id), {"fields": fields})
+        )
+        if saved is None:
+            return 1
+        print(f"{args.definition_id} for {_label(args)} now uses {args.backend} with {args.model}.")
+        return 0
+
     store = _open(args)
     if store is None:
         return 1
@@ -171,11 +269,37 @@ def handle_use(args: argparse.Namespace) -> int:
 
 
 def handle_set(args: argparse.Namespace) -> int:
+    if args.workspace == (args.project_id is not None):
+        print("Name a project, or pass --workspace for the workspace's defaults, not both.", file=sys.stderr)
+        return 1
     try:
         text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
     except OSError as exc:
         print(f"Cannot read {args.file}: {exc}", file=sys.stderr)
         return 1
+    client = resolve_api_client(args)
+    if client is not None:
+        try:
+            parsed = tomlkit.parse(text)
+        except Exception as exc:  # noqa: BLE001
+            print(f"Not saved: invalid TOML: {exc}", file=sys.stderr)
+            return 1
+        section = parsed.get(args.kind)
+        definition_id = str(section.get("id") or "").strip() if isinstance(section, dict) else ""
+        if not definition_id:
+            print(f"Not saved: missing [{args.kind}].id in TOML.", file=sys.stderr)
+            return 1
+        saved = api_call_or_print(
+            lambda: client.put(_remote_item_path(args, definition_id), {"text": text})
+        )
+        if saved is None:
+            return 1
+        print_lines(
+            f"Saved {args.kind} {definition_id} for {_label(args)}.",
+            "The engine uses it from the next task it starts.",
+        )
+        return 0
+
     store = _open(args)
     if store is None:
         return 1
@@ -198,6 +322,25 @@ def handle_set(args: argparse.Namespace) -> int:
 
 
 def handle_reset(args: argparse.Namespace) -> int:
+    if args.workspace == (args.project_id is not None):
+        print("Name a project, or pass --workspace for the workspace's defaults, not both.", file=sys.stderr)
+        return 1
+    client = resolve_api_client(args)
+    if client is not None:
+        data = api_call_or_print(
+            lambda: client.delete(_remote_item_path(args, args.definition_id))
+        )
+        if data is None:
+            return 1
+        items = data.get("roles" if args.kind == ROLE else "workflows") or []
+        shipped_left = any(item["id"] == args.definition_id for item in items)
+        print(
+            f"{_label(args).capitalize() if args.workspace else args.project_id} uses the shipped {args.kind} {args.definition_id} again."
+            if shipped_left
+            else f"Removed {args.kind} {args.definition_id} from {_label(args)}."
+        )
+        return 0
+
     store = _open(args)
     if store is None:
         return 1

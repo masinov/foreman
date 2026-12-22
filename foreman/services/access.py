@@ -258,25 +258,24 @@ def test_channel(
         store, person, destination.project_id, authority.OWNER, to="test a notification channel"
     )
     probe_event = Event(
-        id=f"test-{uuid4().hex[:10]}",
+        id=f"event-{uuid4().hex[:12]}",
+        run_id="",
+        task_id="",
         project_id=project.id,
         event_type="notification.test",
-        payload={"message": "Test notification from Foreman."},
+        payload={"detail": "Test delivery from `foreman notify test`."},
     )
     probe_delivery = NotificationDelivery(
-        id=f"test-delivery-{uuid4().hex[:10]}",
+        id=f"ntf-test-{uuid4().hex[:8]}",
         project_id=project.id,
         destination_id=destination.id,
-        event_id=probe_event.id,
-        kind="notification.test",
-        level=ATTENTION,
+        kind=ATTENTION,
+        payload=build_payload(kind=ATTENTION, event=probe_event, project=project, task=None),
     )
-    payload = build_payload(probe_delivery, project, probe_event)
     try:
-        transport = build_transport(destination)
-        transport.send(destination, payload)
-    except TransportError as exc:
-        raise ActionFailedError(f"Test notification failed: {exc}") from exc
+        detail = build_transport(destination).send(destination, probe_delivery)
+    except (NotificationError, TransportError) as exc:
+        raise ActionFailedError(f"Test delivery to {destination.name} failed: {exc}") from exc
     return {
         "id": destination.id,
         "name": destination.name,
@@ -284,6 +283,7 @@ def test_channel(
         "target": destination.target,
         "project_id": project.id,
         "project_name": project.name,
+        "detail": detail,
         "sent": True,
     }
 

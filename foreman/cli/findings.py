@@ -34,6 +34,40 @@ from .common import (
     set_handler,
     truncate_text,
 )
+from .remote import ServerRefused, api_call_or_print, print_api_error, quote_segment, resolve_api_client
+
+
+def _resolve_finding_project(client: Any, ref: str, explicit_project: str | None) -> str | None:
+    """Resolve which project owns ``ref`` over the API when ``--project`` is omitted."""
+
+    if explicit_project:
+        return explicit_project
+    listing = api_call_or_print(lambda: client.get("/projects"))
+    if listing is None:
+        return None
+    projects = [row["id"] for row in listing.get("projects") or []]
+    if len(projects) == 1:
+        return projects[0]
+    found: list[str] = []
+    for project_id in projects:
+        try:
+            client.get(f"/projects/{quote_segment(project_id)}/findings/{quote_segment(ref)}")
+        except ServerRefused as exc:
+            if exc.status == 404:
+                continue
+            print_api_error(exc)
+            return None
+        found.append(project_id)
+    if len(found) == 1:
+        return found[0]
+    if len(found) > 1:
+        print(
+            f"Finding {ref} matches several projects ({', '.join(found)}); say which with --project.",
+            file=sys.stderr,
+        )
+        return None
+    print(f"Finding not found: {ref}", file=sys.stderr)
+    return None
 
 
 def _split(values: list[str]) -> list[str]:
@@ -212,6 +246,50 @@ def _detail_lines(finding: dict[str, Any]) -> list[str]:
 def handle_finding_add(args: argparse.Namespace) -> int:
     """Handle ``foreman finding add``."""
 
+    client = resolve_api_client(args)
+    if client is not None:
+        body: dict[str, Any] = {
+            "title": args.title,
+            "severity": args.severity,
+            "detail": args.detail,
+            "evidence": args.evidence,
+            "path": args.path,
+            "task": args.task,
+            "run_id": args.run,
+            "commit": args.commit,
+            "introduced_by": args.introduced_by,
+            "missed_by": args.missed_by,
+            "missing_check": args.missing_check,
+        }
+        out = api_call_or_print(
+            lambda: client.post(f"/projects/{quote_segment(args.project_id)}/findings", body)
+        )
+        if out is None:
+            return 1
+        if args.as_json:
+            print_json(out)
+            return 0
+        payload = out["finding"]
+        reviews = out.get("reviews_of_introducing_task")
+        if out.get("sighting"):
+            head = [
+                f"Seen again: {payload['finding_key']} | {payload['title']}",
+                f"It is the same report (path and title); recorded as a sighting. "
+                f"State: {payload['state_words']}.",
+            ]
+        else:
+            head = [f"Reported finding {payload['finding_key']} | {payload['title']}"]
+            if out.get("came_back_from"):
+                head.append(f"It came back after {out['came_back_from']}, which was fixed.")
+        print_lines(
+            *head,
+            f"Severity: {payload['severity']}",
+            f"Id: {payload['id']}",
+            *_escape_lines(payload),
+            *(_review_lines(reviews) if reviews is not None else []),
+        )
+        return 0
+
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
         return 1
@@ -288,27 +366,46 @@ def handle_finding_add(args: argparse.Namespace) -> int:
 def handle_finding_list(args: argparse.Namespace) -> int:
     """Handle ``foreman finding list``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
-        project = resolve_project_or_print(store, args.project_id)
-        if project is None:
+    client = resolve_api_client(args)
+    if client is not None:
+        params: dict[str, Any] = {"limit": args.limit, "offset": args.offset}
+        states = _split(args.state)
+        severities = _split(args.severity)
+        if states:
+            params["state"] = states
+        if severities:
+            params["severity"] = severities
+        if args.query:
+            params["q"] = args.query
+        page = api_call_or_print(
+            lambda: client.get(f"/projects/{quote_segment(args.project_id)}/findings", params)
+        )
+        if page is None:
             return 1
-        try:
-            page = read_findings(
-                store,
-                project,
-                states=_split(args.state),
-                severities=_split(args.severity),
-                query=args.query,
-                limit=args.limit,
-                offset=args.offset,
-            )
-        except FindingQueryError as exc:
-            print(str(exc), file=sys.stderr)
+        project_id, project_name = args.project_id, page.get("project_name") or args.project_id
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
             return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project = resolve_project_or_print(store, args.project_id)
+            if project is None:
+                return 1
+            try:
+                page = read_findings(
+                    store,
+                    project,
+                    states=_split(args.state),
+                    severities=_split(args.severity),
+                    query=args.query,
+                    limit=args.limit,
+                    offset=args.offset,
+                )
+            except FindingQueryError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            project_id, project_name = project.id, project.name
 
     if args.as_json:
         print_json(page)
@@ -316,7 +413,7 @@ def handle_finding_list(args: argparse.Namespace) -> int:
     counts = ", ".join(
         f"{STATE_WORDS[state]} {count}" for state, count in page["counts"].items() if count
     )
-    lines = [f"Findings: {project.id} | {project.name}", counts or "No findings."]
+    lines = [f"Findings: {project_id} | {project_name}", counts or "No findings."]
     if page["total"] == 0 and any(page["counts"].values()):
         lines.append("Nothing matches.")
     lines.extend(f"  {_summary(finding)}" for finding in page["findings"])
@@ -333,15 +430,28 @@ def handle_finding_list(args: argparse.Namespace) -> int:
 def handle_finding_show(args: argparse.Namespace) -> int:
     """Handle ``foreman finding show``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
-        finding = _finding_or_print(store, args.finding, args.project)
-        if finding is None:
+    client = resolve_api_client(args)
+    if client is not None:
+        project_id = _resolve_finding_project(client, args.finding, args.project)
+        if project_id is None:
             return 1
-        payload = read_finding(store, finding)
+        payload = api_call_or_print(
+            lambda: client.get(
+                f"/projects/{quote_segment(project_id)}/findings/{quote_segment(args.finding)}"
+            )
+        )
+        if payload is None:
+            return 1
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
+            return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            finding = _finding_or_print(store, args.finding, args.project)
+            if finding is None:
+                return 1
+            payload = read_finding(store, finding)
     if args.as_json:
         print_json(payload)
         return 0
@@ -351,6 +461,34 @@ def handle_finding_show(args: argparse.Namespace) -> int:
 
 def handle_finding_accept(args: argparse.Namespace) -> int:
     """Handle ``foreman finding accept``."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        project_id = _resolve_finding_project(client, args.findings[0], args.project)
+        if project_id is None:
+            return 1
+        body: dict[str, Any] = {"findings": list(args.findings)}
+        if args.title is not None:
+            body["title"] = args.title
+        if args.label is not None:
+            body["labels"] = list(args.label)
+        out = api_call_or_print(
+            lambda: client.post(f"/projects/{quote_segment(project_id)}/findings/accept", body)
+        )
+        if out is None:
+            return 1
+        if args.as_json:
+            print_json(out)
+            return 0
+        task = out["task"]
+        payloads = out["findings"]
+        print_lines(
+            f"Accepted {len(payloads)} finding(s) into a new fix task, accepted in the backlog",
+            f"Task: {task['task_key']} | {task['title']} | {task['id']}",
+            *(f"  {_summary(payload)}" for payload in payloads),
+            *(out.get("notes") or ()),
+        )
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -395,8 +533,35 @@ def handle_finding_accept(args: argparse.Namespace) -> int:
     return 0
 
 
-def _decide(args: argparse.Namespace, decide, done: str) -> int:
+def _decide(
+    args: argparse.Namespace,
+    decide,
+    done: str,
+    *,
+    api_action: tuple[str, dict[str, Any]] | None = None,
+) -> int:
     """Resolve one finding, apply one decision to it, and print what it is now."""
+
+    if api_action is not None:
+        client = resolve_api_client(args)
+        if client is not None:
+            project_id = _resolve_finding_project(client, args.finding, args.project)
+            if project_id is None:
+                return 1
+            suffix, body = api_action
+            payload = api_call_or_print(
+                lambda: client.post(
+                    f"/projects/{quote_segment(project_id)}/findings/{quote_segment(args.finding)}/{suffix}",
+                    body,
+                )
+            )
+            if payload is None:
+                return 1
+            if args.as_json:
+                print_json(payload)
+                return 0
+            print_lines(done, f"  {_summary(payload)}")
+            return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -426,6 +591,7 @@ def handle_finding_decline(args: argparse.Namespace) -> int:
         args,
         lambda store, finding: cli_mutations(store).decline_finding(finding, args.reason),
         "Declined finding. A repeat of it is recorded as a sighting and stays declined.",
+        api_action=("decline", {"reason": args.reason}),
     )
 
 
@@ -439,7 +605,12 @@ def handle_finding_duplicate(args: argparse.Namespace) -> int:
             raise MutationError(str(exc)) from exc
         cli_mutations(store).mark_duplicate(finding, original)
 
-    return _decide(args, decide, "Marked as a duplicate. It has the state of the finding it repeats.")
+    return _decide(
+        args,
+        decide,
+        "Marked as a duplicate. It has the state of the finding it repeats.",
+        api_action=("duplicate", {"of": args.of}),
+    )
 
 
 def handle_finding_severity(args: argparse.Namespace) -> int:
@@ -449,6 +620,7 @@ def handle_finding_severity(args: argparse.Namespace) -> int:
         args,
         lambda store, finding: cli_mutations(store).correct_severity(finding, args.severity),
         "Corrected the severity. The event keeps both values.",
+        api_action=("severity", {"severity": args.severity}),
     )
 
 
@@ -459,11 +631,44 @@ def handle_finding_undo(args: argparse.Namespace) -> int:
         args,
         lambda store, finding: cli_mutations(store).undo_finding_decision(finding),
         "Undid the decision. The finding is undecided again; any task is left as it was.",
+        api_action=("undo", {}),
     )
 
 
 def handle_finding_escape(args: argparse.Namespace) -> int:
     """Handle ``foreman finding escape``: set what let a defect through."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        project_id = _resolve_finding_project(client, args.finding, args.project)
+        if project_id is None:
+            return 1
+        body: dict[str, Any] = {"clear": list(args.clear or ())}
+        if args.introduced_by is not None:
+            body["introduced_by"] = args.introduced_by
+        if args.missed_by is not None:
+            body["missed_by"] = args.missed_by
+        if args.missing_check is not None:
+            body["missing_check"] = args.missing_check
+        out = api_call_or_print(
+            lambda: client.post(
+                f"/projects/{quote_segment(project_id)}/findings/{quote_segment(args.finding)}/escape",
+                body,
+            )
+        )
+        if out is None:
+            return 1
+        if args.as_json:
+            print_json(out)
+            return 0
+        reviews = out.get("reviews_of_introducing_task")
+        print_lines(
+            f"Recorded on {out['finding_key']} | {out['title']}",
+            *_escape_lines(out),
+            *(out.get("notes") or ()),
+            *(_review_lines(reviews) if reviews is not None else []),
+        )
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -515,6 +720,44 @@ def handle_finding_escape(args: argparse.Namespace) -> int:
 def handle_finding_check(args: argparse.Namespace) -> int:
     """Handle ``foreman finding check``: record the missing check as added, or take it back."""
 
+    client = resolve_api_client(args)
+    if client is not None:
+        project_id = _resolve_finding_project(client, args.finding, args.project)
+        if project_id is None:
+            return 1
+        if args.clear:
+            payload = api_call_or_print(
+                lambda: client.post(
+                    f"/projects/{quote_segment(project_id)}/findings/{quote_segment(args.finding)}/check/clear",
+                    {},
+                )
+            )
+        else:
+            body: dict[str, Any] = {}
+            if args.path is not None:
+                body["path"] = args.path
+            if args.task is not None:
+                body["task"] = args.task
+            if args.note is not None:
+                body["note"] = args.note
+            payload = api_call_or_print(
+                lambda: client.post(
+                    f"/projects/{quote_segment(project_id)}/findings/{quote_segment(args.finding)}/check",
+                    body,
+                )
+            )
+        if payload is None:
+            return 1
+        if args.as_json:
+            print_json(payload)
+            return 0
+        print_lines(
+            "Took the recorded check back." if args.clear else "Recorded the check as added.",
+            f"  {_summary(payload)}",
+            *_escape_lines(payload),
+        )
+        return 0
+
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
         return 1
@@ -554,19 +797,29 @@ def handle_finding_check(args: argparse.Namespace) -> int:
 def handle_finding_escapes(args: argparse.Namespace) -> int:
     """Handle ``foreman finding escapes``: the escape log, open first."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
-        project = resolve_project_or_print(store, args.project_id)
-        if project is None:
+    client = resolve_api_client(args)
+    if client is not None:
+        log = api_call_or_print(
+            lambda: client.get(f"/projects/{quote_segment(args.project_id)}/findings/escapes")
+        )
+        if log is None:
             return 1
-        log = read_escapes(store, project)
+        project_id, project_name = args.project_id, log.get("project_name") or args.project_id
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
+            return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project = resolve_project_or_print(store, args.project_id)
+            if project is None:
+                return 1
+            log = read_escapes(store, project)
+            project_id, project_name = project.id, project.name
     if args.as_json:
         print_json(log)
         return 0
-    lines = [f"Escapes: {project.id} | {project.name}"]
+    lines = [f"Escapes: {project_id} | {project_name}"]
     if not (log["escapes"] or log["undetermined"]):
         lines.append("No escapes recorded.")
     else:
@@ -595,6 +848,21 @@ def handle_finding_escapes(args: argparse.Namespace) -> int:
 
 def handle_finding_reviews(args: argparse.Namespace) -> int:
     """Handle ``foreman finding reviews``: every finding of every review of a task."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        reviews = api_call_or_print(
+            lambda: client.get(
+                f"/projects/{quote_segment(args.project_id)}/findings/reviews/{quote_segment(args.task)}"
+            )
+        )
+        if reviews is None:
+            return 1
+        if args.as_json:
+            print_json(reviews)
+            return 0
+        print_lines(*_review_lines(reviews))
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -644,6 +912,43 @@ class _SeveralProjects(Exception):
 
 def handle_finding_collect(args: argparse.Namespace) -> int:
     """Handle ``foreman finding collect``: retry collecting a merged task's review findings."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        project_id = args.project
+        if not project_id:
+            task = api_call_or_print(lambda: client.get(f"/tasks/{quote_segment(args.task)}"))
+            if task is None:
+                return 1
+            project_id = task["project_id"]
+        payload = api_call_or_print(
+            lambda: client.post(
+                f"/projects/{quote_segment(project_id)}/findings/collect", {"task": args.task}
+            )
+        )
+        if payload is None:
+            return 1
+        if args.as_json:
+            print_json(payload)
+            return 0
+        made = payload["findings"]
+        if payload.get("task_deleted"):
+            print_lines(
+                f"{payload['task_key']} was deleted, and its reviews went with it: "
+                "nothing was collected, and it is marked collected."
+            )
+            return 0
+        lines = [
+            f"Collected {len(made)} finding(s) from {payload['task_key']}'s review "
+            f"({payload['reported']} new, {payload['sighted']} seen before)."
+        ]
+        lines.extend(
+            f"  {item['finding_key']} | {item['severity']} | "
+            f"{'seen again' if item['sighting'] else 'new'} | {truncate_text(item['title'])}"
+            for item in made
+        )
+        print_lines(*lines)
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:

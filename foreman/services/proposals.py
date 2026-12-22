@@ -56,7 +56,9 @@ class ProposalService(Service):
         try:
             proposal = proposals.create(
                 project,
-                document,
+                reason=document.get("reason"),
+                operations=document.get("operations"),
+                leaves=document.get("leaves"),
                 proposed_by=self._actor(requested_by) or "human",
             )
         except ProposalError as exc:

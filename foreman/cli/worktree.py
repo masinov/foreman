@@ -23,10 +23,43 @@ from .common import (
     resolve_project_or_print,
     set_handler,
 )
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 
 
 def handle_worktree_list(args: argparse.Namespace) -> int:
     """Handle ``foreman worktree list``."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        listing = api_call_or_print(
+            lambda: client.get(f"/projects/{quote_segment(args.project_id)}/worktrees")
+        )
+        if listing is None:
+            return 1
+        if args.as_json:
+            print_json(listing)
+            return 0
+        lines = [
+            "Worktrees",
+            f"Server: {client.server}",
+            f"Project: {args.project_id}",
+            f"Root: {listing['root']}",
+        ]
+        if not listing["worktrees"]:
+            lines.append("- none")
+        for entry in listing["worktrees"]:
+            parts = [entry["slug"], f"branch={entry['branch'] or 'detached'}"]
+            if entry["is_integration"]:
+                parts.append("role=integration")
+            if entry["task_key"] is not None:
+                parts.append(f"task={entry['task_key']}")
+                parts.append(f"status={entry['task_status']}")
+            if not entry["exists"]:
+                parts.append("missing=true")
+            lines.append(f"- {' | '.join(parts)}")
+            lines.append(f"  {entry['path']}")
+        print_lines(*lines)
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -71,6 +104,30 @@ def handle_worktree_list(args: argparse.Namespace) -> int:
 
 def handle_worktree_prune(args: argparse.Namespace) -> int:
     """Handle ``foreman worktree prune``."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        result = api_call_or_print(
+            lambda: client.post(f"/projects/{quote_segment(args.project_id)}/worktrees/prune", {})
+        )
+        if result is None:
+            return 1
+        removed = result.get("removed") or []
+        kept = result.get("kept") or []
+        lines = [
+            "Pruned worktrees",
+            f"Server: {client.server}",
+            f"Project: {args.project_id}",
+            f"Root: {result.get('root', '')}",
+            f"Removed: {len(removed)}",
+        ]
+        for entry in removed:
+            lines.append(f"- {entry['slug']} | {entry['path']}")
+        lines.append(f"Kept: {len(kept)}")
+        for entry in kept:
+            lines.append(f"- {entry['slug']} | {entry['path']}")
+        print_lines(*lines)
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:

@@ -26,6 +26,38 @@ from .common import (
     resolve_project_or_print,
     set_handler,
 )
+from .remote import ServerRefused, api_call_or_print, print_api_error, quote_segment, resolve_api_client
+
+
+def _resolve_note_project(client: Any, ref: str, explicit_project: str | None) -> str | None:
+    if explicit_project:
+        return explicit_project
+    listing = api_call_or_print(lambda: client.get("/projects"))
+    if listing is None:
+        return None
+    projects = [row["id"] for row in listing.get("projects") or []]
+    if len(projects) == 1:
+        return projects[0]
+    found: list[str] = []
+    for project_id in projects:
+        try:
+            client.get(f"/projects/{quote_segment(project_id)}/notes/{quote_segment(ref)}")
+        except ServerRefused as exc:
+            if exc.status == 404:
+                continue
+            print_api_error(exc)
+            return None
+        found.append(project_id)
+    if len(found) == 1:
+        return found[0]
+    if len(found) > 1:
+        print(
+            f"Note {ref} matches several projects ({', '.join(found)}); say which with --project.",
+            file=sys.stderr,
+        )
+        return None
+    print(f"Note not found: {ref}", file=sys.stderr)
+    return None
 
 
 def _split(values: list[str]) -> list[str]:
@@ -134,29 +166,47 @@ def _detail_lines(note: dict[str, Any]) -> list[str]:
 def handle_note_add(args: argparse.Namespace) -> int:
     """Handle ``foreman note add``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
-        project = resolve_project_or_print(store, args.project_id)
-        if project is None:
-            return 1
-        try:
-            kind, subject = resolve_about(store, project, args.about)
-            note = cli_mutations(store).add_note(
-                project,
-                text=args.text,
-                about_kind=kind,
-                about_id=subject,
-                until=args.until,
-                kept_for=_split(args.kept_for),
-                kept_for_all=args.kept_for_all,
+    client = resolve_api_client(args)
+    if client is not None:
+        out = api_call_or_print(
+            lambda: client.post(
+                f"/projects/{quote_segment(args.project_id)}/notes",
+                {
+                    "text": args.text,
+                    "about": args.about,
+                    "until": args.until,
+                    "kept_for": _split(args.kept_for),
+                    "kept_for_all": args.kept_for_all,
+                },
             )
-        except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
-            print(str(exc), file=sys.stderr)
+        )
+        if out is None:
             return 1
-        payload = show_actors(store, read_note(store, note))
+        payload = out["note"]
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
+            return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project = resolve_project_or_print(store, args.project_id)
+            if project is None:
+                return 1
+            try:
+                kind, subject = resolve_about(store, project, args.about)
+                note = cli_mutations(store).add_note(
+                    project,
+                    text=args.text,
+                    about_kind=kind,
+                    about_id=subject,
+                    until=args.until,
+                    kept_for=_split(args.kept_for),
+                    kept_for_all=args.kept_for_all,
+                )
+            except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            payload = show_actors(store, read_note(store, note))
     if args.as_json:
         print_json({"note": payload})
         return 0
@@ -167,32 +217,51 @@ def handle_note_add(args: argparse.Namespace) -> int:
 def handle_note_list(args: argparse.Namespace) -> int:
     """Handle ``foreman note list``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
-        project = resolve_project_or_print(store, args.project_id)
-        if project is None:
+    client = resolve_api_client(args)
+    if client is not None:
+        params: dict[str, Any] = {}
+        states = _split(args.state)
+        about = _split(args.about)
+        if states:
+            params["state"] = states
+        if about:
+            params["about"] = about
+        if args.to_decide:
+            params["to_decide"] = True
+        page = api_call_or_print(
+            lambda: client.get(f"/projects/{quote_segment(args.project_id)}/notes", params)
+        )
+        if page is None:
             return 1
-        try:
-            page = show_actors(
-                store,
-                read_notes(
+        project_id, project_name = args.project_id, page.get("project_name") or args.project_id
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
+            return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project = resolve_project_or_print(store, args.project_id)
+            if project is None:
+                return 1
+            try:
+                page = show_actors(
                     store,
-                    project,
-                    states=_split(args.state),
-                    about=_split(args.about),
-                    to_decide=args.to_decide,
-                ),
-            )
-        except InvalidRequestError as exc:
-            print(str(exc), file=sys.stderr)
-            return 1
+                    read_notes(
+                        store,
+                        project,
+                        states=_split(args.state),
+                        about=_split(args.about),
+                        to_decide=args.to_decide,
+                    ),
+                )
+            except InvalidRequestError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            project_id, project_name = project.id, project.name
     if args.as_json:
         print_json(page)
         return 0
-    lines = [f"Notes: {project.id} | {project.name}"]
+    lines = [f"Notes: {project_id} | {project_name}"]
     if page["waiting_for_a_person"]:
         lines.append(
             f"Waiting for a person: {page['waiting_for_a_person']} (reported wrong, then reported)."
@@ -207,17 +276,30 @@ def handle_note_list(args: argparse.Namespace) -> int:
 def handle_note_show(args: argparse.Namespace) -> int:
     """Handle ``foreman note show``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
-        try:
-            note = resolve_note(store, args.note, project_id=args.project)
-        except (NotFoundError, InvalidRequestError) as exc:
-            print(str(exc), file=sys.stderr)
+    client = resolve_api_client(args)
+    if client is not None:
+        project_id = _resolve_note_project(client, args.note, args.project)
+        if project_id is None:
             return 1
-        payload = show_actors(store, read_note(store, note))
+        payload = api_call_or_print(
+            lambda: client.get(
+                f"/projects/{quote_segment(project_id)}/notes/{quote_segment(args.note)}"
+            )
+        )
+        if payload is None:
+            return 1
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
+            return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            try:
+                note = resolve_note(store, args.note, project_id=args.project)
+            except (NotFoundError, InvalidRequestError) as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            payload = show_actors(store, read_note(store, note))
     if args.as_json:
         print_json(payload)
         return 0
@@ -228,22 +310,37 @@ def handle_note_show(args: argparse.Namespace) -> int:
 def handle_note_keep(args: argparse.Namespace) -> int:
     """Handle ``foreman note keep``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
-        try:
-            note = resolve_note(store, args.note, project_id=args.project)
-            kept = cli_mutations(store).keep_note(
-                note,
-                kept_for=_split(args.kept_for),
-                kept_for_all=args.kept_for_all,
-            )
-        except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
-            print(str(exc), file=sys.stderr)
+    client = resolve_api_client(args)
+    if client is not None:
+        project_id = _resolve_note_project(client, args.note, args.project)
+        if project_id is None:
             return 1
-        payload = show_actors(store, read_note(store, kept))
+        out = api_call_or_print(
+            lambda: client.post(
+                f"/projects/{quote_segment(project_id)}/notes/{quote_segment(args.note)}/keep",
+                {"kept_for": _split(args.kept_for), "kept_for_all": args.kept_for_all},
+            )
+        )
+        if out is None:
+            return 1
+        payload = out["note"]
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
+            return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            try:
+                note = resolve_note(store, args.note, project_id=args.project)
+                kept = cli_mutations(store).keep_note(
+                    note,
+                    kept_for=_split(args.kept_for),
+                    kept_for_all=args.kept_for_all,
+                )
+            except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            payload = show_actors(store, read_note(store, kept))
     if args.as_json:
         print_json({"note": payload})
         return 0
@@ -254,18 +351,33 @@ def handle_note_keep(args: argparse.Namespace) -> int:
 def handle_note_discard(args: argparse.Namespace) -> int:
     """Handle ``foreman note discard``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
-        try:
-            note = resolve_note(store, args.note, project_id=args.project)
-            discarded = cli_mutations(store).discard_note(note, args.reason)
-        except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
-            print(str(exc), file=sys.stderr)
+    client = resolve_api_client(args)
+    if client is not None:
+        project_id = _resolve_note_project(client, args.note, args.project)
+        if project_id is None:
             return 1
-        payload = show_actors(store, read_note(store, discarded))
+        out = api_call_or_print(
+            lambda: client.post(
+                f"/projects/{quote_segment(project_id)}/notes/{quote_segment(args.note)}/discard",
+                {"reason": args.reason},
+            )
+        )
+        if out is None:
+            return 1
+        payload = out["note"]
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
+            return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            try:
+                note = resolve_note(store, args.note, project_id=args.project)
+                discarded = cli_mutations(store).discard_note(note, args.reason)
+            except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            payload = show_actors(store, read_note(store, discarded))
     if args.as_json:
         print_json({"note": payload})
         return 0
@@ -276,27 +388,45 @@ def handle_note_discard(args: argparse.Namespace) -> int:
 def handle_note_fix(args: argparse.Namespace) -> int:
     """Handle ``foreman note fix``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
-        try:
-            note = resolve_note(store, args.note, project_id=args.project)
-            fixed = cli_mutations(store).fix_note(
-                note,
-                severity=args.severity,
-                title=args.title,
-            )
-        except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
-            print(str(exc), file=sys.stderr)
+    client = resolve_api_client(args)
+    if client is not None:
+        project_id = _resolve_note_project(client, args.note, args.project)
+        if project_id is None:
             return 1
-        note_payload = show_actors(store, read_note(store, fixed.note))
-        finding_payload = show_actors(store, read_finding(store, fixed.finding))
+        out = api_call_or_print(
+            lambda: client.post(
+                f"/projects/{quote_segment(project_id)}/notes/{quote_segment(args.note)}/fix",
+                {"severity": args.severity, "title": args.title},
+            )
+        )
+        if out is None:
+            return 1
+        note_payload = out["note"]
+        finding_payload = out["finding"]
+        sighting = bool(out.get("sighting"))
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
+            return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            try:
+                note = resolve_note(store, args.note, project_id=args.project)
+                fixed = cli_mutations(store).fix_note(
+                    note,
+                    severity=args.severity,
+                    title=args.title,
+                )
+            except (InvalidRequestError, NotFoundError, MutationError, NotAllowed) as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            note_payload = show_actors(store, read_note(store, fixed.note))
+            finding_payload = show_actors(store, read_finding(store, fixed.finding))
+            sighting = fixed.sighting
     if args.as_json:
-        print_json({"note": note_payload, "finding": finding_payload, "sighting": fixed.sighting})
+        print_json({"note": note_payload, "finding": finding_payload, "sighting": sighting})
         return 0
-    verb = "Tied to existing finding" if fixed.sighting else "Filed finding"
+    verb = "Tied to existing finding" if sighting else "Filed finding"
     print_lines(
         f"{verb} {finding_payload['finding_key']} ({finding_payload['severity']}) "
         f"from {note_payload['note_key']}.",

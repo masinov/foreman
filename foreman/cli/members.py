@@ -25,13 +25,18 @@ from .common import (
     resolve_project_or_print,
     set_handler,
 )
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 
 
 def handle_member_list(args: argparse.Namespace) -> int:
-    listing = read_or_print(args, lambda store: Services(store).members.list_members(args.project_id))
+    listing = read_or_print(
+        args,
+        lambda store: Services(store).members.list_members(args.project_id),
+        api_read=lambda api: api.get(f"/projects/{quote_segment(args.project_id)}/members"),
+    )
     if listing is None:
         return 1
-    if getattr(args, "json", False):
+    if getattr(args, "as_json", False):
         print_json(listing)
         return 0
     if not listing["members"]:
@@ -76,6 +81,18 @@ def _change(args: argparse.Namespace, operation, done: str) -> int:
 
 def handle_member_add(args: argparse.Namespace) -> int:
     role = "owner" if args.owner else "member"
+    client = resolve_api_client(args)
+    if client is not None:
+        res = api_call_or_print(
+            lambda: client.post(
+                f"/projects/{quote_segment(args.project_id)}/members",
+                {"login": args.login, "role": role},
+            )
+        )
+        if res is None:
+            return 1
+        print_lines(f"{args.login}: {'an owner' if args.owner else 'a member'} of {args.project_id}.")
+        return 0
     return _change(
         args,
         lambda changes, project, person: changes.add_member(project, person.login, role),
@@ -84,6 +101,20 @@ def handle_member_add(args: argparse.Namespace) -> int:
 
 
 def handle_member_role(args: argparse.Namespace) -> int:
+    client = resolve_api_client(args)
+    if client is not None:
+        res = api_call_or_print(
+            lambda: client.patch(
+                f"/projects/{quote_segment(args.project_id)}/members/{quote_segment(args.login)}",
+                {"role": args.role},
+            )
+        )
+        if res is None:
+            return 1
+        print_lines(
+            f"{args.login}: now {'an owner' if args.role == 'owner' else 'a member'} of {args.project_id}."
+        )
+        return 0
     return _change(
         args,
         lambda changes, project, person: changes.set_member_role(project, person.id, args.role),
@@ -92,6 +123,17 @@ def handle_member_role(args: argparse.Namespace) -> int:
 
 
 def handle_member_remove(args: argparse.Namespace) -> int:
+    client = resolve_api_client(args)
+    if client is not None:
+        res = api_call_or_print(
+            lambda: client.delete(
+                f"/projects/{quote_segment(args.project_id)}/members/{quote_segment(args.login)}"
+            )
+        )
+        if res is None:
+            return 1
+        print_lines(f"{args.login}: removed from {args.project_id}.")
+        return 0
     return _change(
         args,
         lambda changes, project, person: changes.remove_member(project, person.id),
