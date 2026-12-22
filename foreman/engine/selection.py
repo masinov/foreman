@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -549,9 +549,9 @@ class TaskSelector:
         sprint = self.store.get_active_sprint(project.id)
         if sprint is None or sprint_block_over(self.store, sprint) is not None:
             return PlaceChoice()
-        self._apply_left_block_requests(sprint)
-        sprint_tasks = self.store.list_tasks(sprint_id=sprint.id)
         running_set = set(running_ids)
+        self._apply_left_block_requests(sprint, in_places=running_set)
+        sprint_tasks = self.store.list_tasks(sprint_id=sprint.id)
         gate_set = set(at_gate)
         asked = {task_id: index for index, task_id in enumerate(requested)}
 
@@ -751,12 +751,20 @@ class TaskSelector:
             )
         self.store.record_start_waits(project.id, waits)
 
-    def _apply_left_block_requests(self, sprint: Sprint) -> None:
+    def _apply_left_block_requests(
+        self, sprint: Sprint, *, in_places: Collection[str] = ()
+    ) -> None:
         """Block the tasks whose requested Block outlived the step it waited for.
 
         A Block waits for the running step to end (``block_requested``). A
         step that was cut (a Stop, a shutdown, a crash) never reaches the
         point where the engine applies it, so the next choice of a task does.
+
+        ``in_places`` are the tasks running in a place now. Each is its
+        place's to block, before its next step, also between two of its runs:
+        the place holds the task in memory, and its next save would undo a
+        Block applied here (FOR-F64). One whose place ends without applying
+        it is blocked by the next choice after that.
         """
 
         running = {
@@ -764,7 +772,7 @@ class TaskSelector:
             for run in self.store.list_runs(project_id=sprint.project_id, status="running")
         }
         for task in self.store.list_tasks(sprint_id=sprint.id):
-            if task.block_requested and task.id not in running:
+            if task.block_requested and task.id not in running and task.id not in in_places:
                 # The cut step's range is checked before the Block is applied.
                 Mutations(self.store, via="engine").settle_requested_block(task)
                 self.store.apply_requested_block(

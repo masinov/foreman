@@ -1060,7 +1060,8 @@ with mode `now`.
 - `engine/holds.py` and the orchestrator — the selector skips held tasks (a
   held task does not hold the queue), the step loop parks a held task before
   its next step (built-ins included, so it never merges or becomes done) and
-  applies a Block that waited for the step, the command poll cuts the step
+  applies a Block that waited for the step (with several places the scheduler
+  applies one only to a task no place is running, FOR-318), the command poll cuts the step
   for a Stop (agent steps every few seconds, test runs every two; a merge is
   never cut), and a blocked sprint or workspace is neither finished nor
   followed by the next sprint.

@@ -150,6 +150,7 @@ What the threads share, and how each is kept safe:
 | The process registry | One list under a lock; each process is keyed by the task whose `task_scope` started it, a context variable and so per thread. A Stop or a steer ends its own task's processes; a shutdown ends all. |
 | The runners and the built-in executor | Shared; they keep nothing of a run outside the generator a run returns. |
 | The engine's commands | Read by the main thread only. A steer or a shutdown is posted in the place's mailbox; the place's step reads it at its next command poll, ends its own processes and stops, exactly as with one place. A user's Stop is read by the place itself, from its own store. |
+| A person's Block | On a task whose step is running it waits on the task (`block_requested`), and the place that runs the task applies it before the next step. The main thread applies one only to a task no place is running (its step was cut), since a place's next save would undo it. |
 | A shutdown signal | Reaches the main thread only. It is noted first (`process.note_shutdown`, also on a lost lock), so a place whose agent or test run is ended by it raises `EngineShutdown` and its run is settled as stopped, not failed. |
 | Worktrees | Adding a tree and reclaiming trees hold the repository's lock (`repository_lock`); a tree's `worktree_setup_command` runs outside it, and so may run in two trees at once. |
 

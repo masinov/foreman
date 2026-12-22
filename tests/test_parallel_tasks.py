@@ -27,6 +27,7 @@ from foreman.domain.resources import RESOURCE_LEASE_TYPE
 from foreman.domain.settings import ProjectSettings, places_in_force
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.resident import ResidentEngine
+from foreman.engine.task_writes import TaskWrites
 from foreman.mutations import MutationError, Mutations
 from foreman.mutations import resources
 from foreman.runner import AgentRunConfig, ClaudeCodeRunner
@@ -447,6 +448,88 @@ def test_a_users_stop_on_one_task_leaves_the_others_step_running(
     assert stopped.paused_at and stopped.pause_mode == "now"
     # The cut visit is not counted against the step.
     assert stopped.step_visit_counts.get("develop", 0) == 0
+    assert store.get_task("tB").status == "done"
+    assert store.list_leases(resource_type="task", status="active") == []
+    engine.close()
+    store.close()
+
+
+def test_a_block_asked_for_during_a_step_outlives_the_places_next_save(
+    database: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FOR-F64: the place that runs the task applies its Block, not the scheduler beside it.
+
+    The place is kept between the end of its step's run and its closing write
+    of the task until the scheduler has made a whole choice: no run of the
+    task is running then, and the place still holds it in memory, in progress.
+    """
+
+    runner = _HeldRunner()
+    with ForemanStore(database) as seed:
+        seed.initialize()
+        _seed(seed, tmp_path, ["Task A", "Task B"])
+    store, engine = _engine(database, runner)
+
+    begun = 0
+    ended: set[int] = set()
+    choosing = engine.selector.select_for_places
+
+    def select_for_places(*args, **kwargs):
+        nonlocal begun
+        begun += 1
+        number = begun
+        choice = choosing(*args, **kwargs)
+        ended.add(number)
+        return choice
+
+    monkeypatch.setattr(engine.selector, "select_for_places", select_for_places)
+
+    between: list[tuple[str, str | None]] = []
+    adopt_edits = TaskWrites.adopt_edits
+
+    def adopt_edits_late(self: TaskWrites, task: Task) -> None:
+        # Called once the step's run is closed, before the task is saved.
+        if task.id == "tA" and not between:
+            assert self.store.list_runs(task_id="tA", status="running") == []
+            seen = begun
+            _until(lambda: any(number > seen for number in ended))
+            stored = self.store.get_task("tA")
+            between.append((stored.status, stored.block_requested))
+        adopt_edits(self, task)
+
+    monkeypatch.setattr(TaskWrites, "adopt_edits", adopt_edits_late)
+
+    thread, outcome = _in_background(engine.run_project, "p")
+    try:
+        runner.started("Task A")
+        runner.started("Task B")
+        with ForemanStore(database) as person:
+            Mutations(person, via="tests", actor="ana").block_task(
+                person.get_task("tA"), "wrong approach"
+            )
+        runner.release("Task A")
+        # The place lets A go: its lease is back, whatever became of the task.
+        _until(
+            lambda: "tA"
+            not in {lease.resource_id for lease in store.list_leases(resource_type="task", status="active")}
+        )
+        blocked = store.get_task("tA")
+        # B's step ran all along: the scheduler went on choosing beside it.
+        assert [run.status for run in _runs(store, "tB", "develop")] == ["running"]
+    finally:
+        runner.release("Task A")
+        runner.release("Task B")
+        thread.join(timeout=120)
+    assert "error" not in outcome, outcome
+    # The task never went on: neither tested nor merged.
+    assert _runs(store, "tA", "test") == []
+    assert _runs(store, "tA", "merge") == []
+    assert (blocked.status, blocked.blocked_reason) == ("blocked", "wrong approach")
+    assert blocked.block_requested is None and blocked.workflow_current_step is None
+    # The scheduler left the request to the place while the place had the task.
+    assert between == [("in_progress", "wrong approach")]
+    # It stays so to the end of the pass, and the other task was not held.
+    assert store.get_task("tA").status == "blocked"
     assert store.get_task("tB").status == "done"
     assert store.list_leases(resource_type="task", status="active") == []
     engine.close()
