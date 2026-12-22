@@ -15,6 +15,7 @@ from typing import Any, Mapping
 
 import tomlkit
 
+from ..data import definition_text
 from ..definitions.layers import (
     ROLE,
     WORKFLOW,
@@ -214,7 +215,7 @@ def _text(definition_id: str, own: Mapping[str, str], default: Mapping[str, str]
     for texts in (own, default):
         if definition_id in texts:
             return texts[definition_id]
-    return Path(source_path).read_text(encoding="utf-8")
+    return definition_text(Path(source_path))
 
 
 def _tools(role: RoleDefinition) -> dict[str, Any]:

@@ -6,6 +6,7 @@ mode with ``--output-format stream-json``; only the paths are made neutral.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import subprocess
@@ -325,6 +326,23 @@ class AgyEventTests(unittest.TestCase):
             list(runner.run(_config()))
         self.assertEqual(raised.exception.retry_after, "2026-12-15T15:02:41Z")
         self.assertEqual(raised.exception.payload["session_id"], CONVERSATION)
+
+    def test_a_quota_error_names_its_own_reset_when_the_usage_does_not_show_it(self) -> None:
+        """FOR-F225: ``agy usage`` lagged behind the refusal, and the engine waited a guessed time."""
+
+        now = datetime(2026, 12, 15, 22, 52, 16, tzinfo=timezone.utc)
+        for said, until in (
+            ("Resets in 3h1m0s.", "2026-12-16T01:53:16Z"),
+            ("Resets in 8m3s.", "2026-12-15T23:00:19Z"),
+            ("It resets in 1d 2h.", "2026-12-17T00:52:16Z"),
+            ("Try again later.", None),
+        ):
+            for usage in (None, {"groups": []}):
+                runner, _, _ = _runner(_failed(f"Individual quota reached. {said}"), usage=usage)
+                runner._utc_now = lambda: now
+                with self.subTest(said), self.assertRaises(QuotaExhaustedError) as raised:
+                    list(runner.run(_config()))
+                self.assertEqual(raised.exception.retry_after, until)
 
     def test_a_failure_on_a_model_whose_window_is_not_spent_is_the_steps_error(self) -> None:
         runner, _, _ = _runner(_failed("The request failed."), usage=USAGE)

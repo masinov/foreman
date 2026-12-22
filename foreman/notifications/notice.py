@@ -20,6 +20,9 @@ The moments, and what answers each:
   ``sprint_resolved``): ``foreman sprint complete <sprint>`` and the sprint's
   page while it is still open; once Foreman finished it and found no next
   sprint, ``foreman sprint add <project>`` and the project's page;
+- Foreman's own code changed and the engine cannot start with it
+  (``new_code_refused``): ``foreman serve <project> --check`` says what is in
+  the way, and the project's page;
 - work filed for triage (``triage``): ``foreman backlog list <project>``.
 
 A notice leaves Foreman for a chat or a mail, so no free text reaches one as
@@ -215,6 +218,15 @@ def notice_for(
         )
     if trigger == "sprint_resolved":
         return _sprint(project, sprint, payload, base_url)
+    if trigger == "new_code_refused":
+        return _with_page(
+            "new_code_refused",
+            "Foreman was updated, and its engine still runs the old code",
+            safe_text(payload.get("reason")),
+            f"foreman serve {project.id} --check",
+            f"/dashboard/projects/{project.id}",
+            base_url,
+        )
     if trigger == "triage":
         return _with_page(
             "triage",

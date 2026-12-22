@@ -892,7 +892,7 @@ foreman task override task-123 --triage ""      # drop just that override
 
 ```bash
 foreman run <project-id> [--task TASK_ID] [--json-logs] [--db DB]
-foreman serve <project-id> [--poll-seconds N] [--once] [--db DB]
+foreman serve <project-id> [--poll-seconds N] [--once] [--check] [--db DB]
 ```
 
 ### Output for other programs, and errors
@@ -1088,7 +1088,7 @@ foreman service install [PROJECT...] [--start | --restart | --print]   # the das
 ### 6.1 `foreman serve`: the resident engine
 
 ```bash
-foreman serve <project-id> [--poll-seconds N] [--once] [--db DB]
+foreman serve <project-id> [--poll-seconds N] [--once] [--check] [--db DB]
 ```
 
 `foreman run` exits the moment no runnable task is left. `foreman serve` keeps
@@ -1121,6 +1121,19 @@ is marked `blocked` with the error as its `blocked_reason`, an
 engine continues after a backoff — 5 s, doubling per consecutive failure, capped
 at 5 minutes, reset after a clean pass. Errors that are not task-scoped (an
 unknown project, an invalid `task_selection_mode`) still end the service.
+
+**It restarts itself when Foreman's code changes.** An engine that runs from a
+git checkout keeps the code, roles and workflows it started with. When the
+checkout moves to a commit that changes the `foreman/` package, the engine lets
+the running tasks end, releases the project and starts again in the same
+process (`serve.new_code`). It first asks the new code whether it would start,
+with `foreman serve <project-id> --check`, which checks the database's layout
+and the project's roles and workflows and starts nothing. While the answer is
+no (`foreman db migrate` has not been run, or the code is broken), the engine
+goes on with the code it has, asks again each minute, and raises one
+`new_code_refused` attention turn with the reason (`serve.new_code_refused`).
+The dashboard does not restart itself. See
+[the ADR](adr/ADR-0058-an-engine-runs-one-version.md).
 
 **Structured logs, no printing.** `serve` writes nothing to stdout. Every
 lifecycle event goes to stderr as one JSON object per line, and so does every
@@ -3167,6 +3180,7 @@ event. Triggers:
 | `task_blocked` | a task transitions to blocked (gate, branch violation, signal.blocker, …) |
 | `evidence_failed` | a completion/merge guard block where `proof_status` is `failed` |
 | `loop_limit` | a task exceeds `max_step_visits` |
+| `new_code_refused` | Foreman's own code changed and its engine cannot start with it, so it goes on with the old code |
 | `sprint_resolved` | a sprint finishes and the engine stops (supervised/directed handoff, or no further work) |
 
 The dashboard (or an operator) calls
@@ -3329,6 +3343,7 @@ done:
 | a task the engine blocked: a step whose outcome no transition handles, a built-in step that blocked (the merge, the completion guard), a blocker signal, an engine error, a limit | `engine.attention_needed` (`task_blocked`, `evidence_failed`) | `foreman task unblock <key>`, or the task's page |
 | a task waiting at a human gate (`merge_approval`, `plan_approval`) | `workflow.paused` (`human_gate`) | `foreman approve <key>` (or `foreman deny <key>`), or the task's page |
 | a question an agent asked a person | `workflow.paused` (`question`) | `foreman task answer <key> --option <1-n>` when the question has options, `foreman task answer <key> --text "..."` when it has none, or the task's page |
+| Foreman's own code changed and the engine cannot start with it | `engine.attention_needed` (`new_code_refused`) | what `foreman serve <project> --check` says is in the way, often `foreman db migrate` |
 | a sprint with no task left to run, left open for a person | `engine.attention_needed` (`sprint_resolved`) | `foreman sprint complete <sprint>`, or the sprint's page |
 | a sprint Foreman finished (`sprint_completion = "auto"`) with no sprint after it | `engine.attention_needed` (`sprint_resolved`) | `foreman sprint add <project> ...`, or the project's page |
 | work an agent filed, waiting for triage | `engine.attention_needed` (`triage`) | `foreman backlog list <project>`, or the task's page |
@@ -3349,7 +3364,7 @@ Answer: foreman task unblock FOR-12, or https://foreman.example.org/dashboard/ta
 ```
 
 and the same in fields: `moment` (`task_blocked`, `human_gate`, `question`,
-`sprint_resolved`, `triage`, `task_completed`), `reason`, and `answer`
+`sprint_resolved`, `new_code_refused`, `triage`, `task_completed`), `reason`, and `answer`
 (`command`, `page`, `url`), beside `summary`, `project`, `task` and the whole
 `event`. No free text leaves as it was written: the reason, a question, a
 task's title and every text of the event have what reads as a secret hidden
@@ -3642,7 +3657,7 @@ not name, is refused.
 | `sandbox_read_paths` | `[]` | absolute paths (`~/` allowed) a review sandbox may read although they lie under your home directory or beside the repository: a toolchain, a package cache (host-level; §24) |
 | `sandbox_allow_unix_sockets` | `false` | lets a review sandbox's commands create unix sockets, which a browser needs for the screenshots script; the host's `/run` and temporary directories are closed to it (host-level; §24) |
 | `sandbox_database_copy` | `false` | gives a review sandbox a copy of this project's records (a database of its own whose address is in `.review/live.url`, dropped when the step ends), without other projects, tokens, notification destinations or the manager's conversations (host-level; §24) |
-| `agent_test_postgres` | `false` | gives every agent step of this project a Postgres to test against: a container of the step's own that Foreman starts with Docker or Podman (no network, a unix socket, no trusted role) and removes when the step ends, and a login in it that is not the superuser, as `FOREMAN_TEST_POSTGRES_URL` with `FOREMAN_REQUIRE_POSTGRES=1`, so the Postgres cases fail instead of skipping. A review sandbox reaches it through the socket and no host is opened; a step that cannot be given one is refused; a Codex step is not given one and is told so. Host-level (docs/TESTING.md, "A Postgres for an agent's steps") |
+| `agent_test_postgres` | `false` | gives every agent step of this project a Postgres to test against: a container of the step's own that Foreman starts with Docker or Podman (no network, a unix socket, no trusted role) and removes when the step ends, and a login in it that is not the superuser, as `FOREMAN_TEST_POSTGRES_URL` with `FOREMAN_REQUIRE_POSTGRES=1`, so the Postgres cases fail instead of skipping. A review sandbox reaches it through the socket and no host is opened; a step that cannot be given one is refused; a Codex step is not given one and is told so. The test step on the server has one too, unless the engine was started with a `FOREMAN_TEST_POSTGRES_URL` of its own. Host-level (docs/TESTING.md, "A Postgres for an agent's steps") |
 | `steps_run_on` | `engine` | where an agent's step and a `_builtin:command` step (for a task or a sprint) run: `engine` (the engine starts the harness or command itself) or `worker` (the step is sent to a worker, `foreman worker run`; with none running the step waits). Host-level (`docs/guide/workers.md`) |
 | `tests_run_on` | `engine` | where the test step (for a task or a sprint's check) runs `test_command`: `engine` (on the server, in the task's worktree or a sprint check tree) or `worker` (on a worker with the project's labels, in a throwaway copy of the task's commit or the default branch's head; its output and JUnit reports come back). Host-level |
 | `sandboxed_steps_run_on` | `worker` | with `steps_run_on=worker`, where a step that must be sandboxed runs: `worker` (where the others go), `engine` (the server runs it), for a project whose workers have no sandbox (Windows), or `worker_unsandboxed` (on a worker, without the sandbox where its machine has none and its owner ran `foreman worker allow-unsandboxed`). Host-level |

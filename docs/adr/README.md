@@ -86,3 +86,4 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0055 | agy, The Antigravity CLI, As A Third Backend | accepted |
 | ADR-0056 | People may sign in over plain http at addresses the operator names | accepted |
 | ADR-0057 | How a step with no task is queued, leased and held for a worker | accepted |
+| ADR-0058 | An Engine Runs One Version, And Restarts Itself Onto The Next | accepted |

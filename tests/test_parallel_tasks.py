@@ -350,7 +350,8 @@ def test_two_tasks_steps_overlap_and_a_third_waits_for_a_free_place(
         # foreman board lists every running task.
         assert main(["board", "p", "--db", database]) == 0
         board = capsys.readouterr().out
-        assert "Running (2): P-A develop, P-B develop" in board
+        # In the order their steps started, and either thread may be first.
+        assert re.search(r"Running \(2\): (P-A develop, P-B develop|P-B develop, P-A develop)", board), board
         assert "Places: 2 at once (parallel_tasks=2; up to 3 on this server)" in board
 
         runner.release("Task A")

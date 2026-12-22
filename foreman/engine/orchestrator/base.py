@@ -252,6 +252,10 @@ class OrchestratorBase:
         #: pass picks another task off the queue. Without it a request to run
         #: a task waited until the whole queue had run.
         self.yield_between_tasks: Callable[[], bool] | None = None
+        #: Set by a resident engine: True when newer code waits for the tasks
+        #: that run to end. A pass with several places then starts no other;
+        #: one with a single place is ended by ``yield_between_tasks``.
+        self.new_code_waits: Callable[[], bool] | None = None
 
     @property
     def backend_available(self) -> Callable[[str], bool] | None:

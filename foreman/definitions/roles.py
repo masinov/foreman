@@ -25,7 +25,7 @@ from ..domain.notes import NOTE_TEXT_LIMIT
 from ..domain.given import UnaccountedText, placeholders
 from ..domain.labels import LabelError, check_pattern, matches_pattern, patterns_may_overlap
 from ..domain.sandbox import ACCEPT_OPEN_READS_FLAG
-from ..data import ROLES_DIR
+from ..data import ROLES_DIR, definition_files, definition_text
 from .records import RecordDeclaration, RecordDeclarationError, parse_record_declaration
 
 #: How each signal is written, as a role's prompt shows it (``{signal_format}``).
@@ -307,7 +307,7 @@ def load_role(path: str | Path) -> RoleDefinition:
     """Load one role definition from disk."""
 
     role_path = Path(path)
-    text = role_path.read_text(encoding="utf-8")
+    text = definition_text(role_path)
     return parse_role(tomllib.loads(text), role_path, text=text)
 
 
@@ -712,7 +712,7 @@ def load_roles(directory: str | Path | None = None) -> dict[str, RoleDefinition]
         raise RoleLoadError(f"{roles_dir}: roles directory does not exist.")
 
     roles: dict[str, RoleDefinition] = {}
-    for path in sorted(roles_dir.glob("*.toml")):
+    for path in definition_files(roles_dir):
         role = load_role(path)
         if role.id in roles:
             raise RoleLoadError(

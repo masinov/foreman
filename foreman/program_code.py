@@ -68,6 +68,22 @@ def checkout_commit(checkout: Path) -> str | None:
     return _git(checkout, "rev-parse", "HEAD")
 
 
+def package_tree(checkout: Path) -> str | None:
+    """Git's name for the package's folder at the checkout's commit: what tells one code from another.
+
+    A commit that changes only documents or tests has the same one. ``None``
+    when the files on disk are not that commit's: a merge that is being
+    checked out, a checkout left behind its branch, or a person's edits.
+    """
+
+    folder = Path(__file__).parent.name
+    tree = _git(checkout, "rev-parse", f"HEAD:{folder}")
+    changed = _git(
+        checkout, "--no-optional-locks", "status", "--porcelain", "--untracked-files=no", "--", folder
+    )
+    return tree if tree and changed == "" else None
+
+
 @functools.cache
 def running_code() -> ProgramCode:
     """This process's code, read once."""

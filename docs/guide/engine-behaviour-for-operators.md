@@ -27,6 +27,17 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   Brought in; Session works for every run. A path in Changed is text: the
   Changes tab cannot be opened at a file.
 
+## An engine restarts itself when Foreman's code changes (FOR-F211, 2026-12-22)
+
+- An engine and a dashboard keep the shipped roles and workflows they started
+  with; a merge into the checkout they run from no longer reaches them.
+- An engine lets its running tasks end and starts again on the new code by
+  itself, in the same process. Nobody has to restart it after a merge.
+- After a merge that adds a migration, the engine goes on with the old code
+  and raises an attention turn. Run `foreman db migrate` and it restarts
+  within a minute. `foreman serve <project> --check` says whether it would.
+- The dashboard is still restarted by hand.
+
 ## A branch is brought up to date before its test step (FOR-315, 2026-12-15)
 
 - When a task enters its test step (`_builtin:run_tests`) in a workflow that

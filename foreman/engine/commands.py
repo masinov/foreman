@@ -27,7 +27,7 @@ import os
 import selectors
 import subprocess
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -60,6 +60,8 @@ class CommandRequest:
     #: to the command as ``FOREMAN_TASK_BASE``; None for a sprint step or when
     #: there is no single base.
     task_base: str | None = None
+    #: What the command's environment has besides the engine's (on the server only).
+    env: Mapping[str, str] = field(default_factory=dict)
     #: What is being run, for the words a wait is said in ("the tests").
     what: str = "the command"
 
@@ -150,7 +152,7 @@ class ServerCommands:
         self._tick_seconds = tick_seconds
 
     def start(self, request: CommandRequest) -> _ServerRun:
-        env = dict(without_database_env(os.environ))
+        env = {**without_database_env(os.environ), **request.env}
         env.pop(command_step.TASK_BASE_ENV, None)
         if request.task_base is not None:
             env[command_step.TASK_BASE_ENV] = request.task_base

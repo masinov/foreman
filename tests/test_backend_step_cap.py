@@ -193,29 +193,31 @@ def test_with_a_cap_of_one_the_second_claude_code_step_starts_when_the_first_end
     store, engine = _engine(database, runner)
     thread, outcome = _in_background(engine.run_project, "p")
     try:
-        runner.started("Task A")
-        # B has a place, and waits at develop for Claude Code's one step.
-        _until(lambda: store.open_resource_waits(task_id="tB") != [])
+        # Both have a place, and either thread may reach Claude Code's one step first.
+        _until(lambda: runner.has_started("Task A") or runner.has_started("Task B"))
+        first, second = ("A", "B") if runner.has_started("Task A") else ("B", "A")
+        # The other waits at develop for it.
+        _until(lambda: store.open_resource_waits(task_id=f"t{second}") != [])
         time.sleep(0.5)
-        assert not runner.has_started("Task B")
-        waiting = store.get_task("tB")
+        assert not runner.has_started(f"Task {second}")
+        waiting = store.get_task(f"t{second}")
         assert (waiting.status, waiting.workflow_current_step) == ("in_progress", "develop")
-        [wait] = [e for e in store.list_events(task_id="tB") if e.event_type == "engine.resource_wait"]
+        [wait] = [e for e in store.list_events(task_id=f"t{second}") if e.event_type == "engine.resource_wait"]
         assert "Claude Code runs 1 step at once here" in wait.payload["reason"]
-        assert "held by P-A" in wait.payload["reason"]
+        assert f"held by P-{first}" in wait.payload["reason"]
 
         # foreman board says why it waits.
         assert main(["board", "p", "--db", database]) == 0
         board = capsys.readouterr().out
         assert (
             "waits_for_resources=steps.claude_code (Claude Code runs 1 step at once here; "
-            "held by P-A)"
+            f"held by P-{first})"
         ) in board
 
-        # A's develop ends; its test run (a built-in) runs while B develops.
-        runner.release("Task A")
-        runner.started("Task B")
-        runner.release("Task B")
+        # Its develop ends; its test run (a built-in) runs while the other develops.
+        runner.release(f"Task {first}")
+        runner.started(f"Task {second}")
+        runner.release(f"Task {second}")
     finally:
         runner.release("Task A")
         runner.release("Task B")
@@ -224,14 +226,14 @@ def test_with_a_cap_of_one_the_second_claude_code_step_starts_when_the_first_end
     assert store.get_task("tA").status == "done"
     assert store.get_task("tB").status == "done"
 
-    [a], [b] = runner.spans["Task A"], runner.spans["Task B"]
-    # Never two Claude Code steps at once: B began after A's develop ended.
+    [a], [b] = runner.spans[f"Task {first}"], runner.spans[f"Task {second}"]
+    # Never two Claude Code steps at once: the second began after the first's develop ended.
     assert b[0] >= a[1]
     assert runner.most_at_once == 1
-    # B's develop ran beside A's first test run (the store's times, one clock).
-    a_develop = _agent_run(store, "tA", "develop")
-    b_develop = _agent_run(store, "tB", "develop")
-    a_test = min(_runs(store, "tA", "test"), key=lambda run: run.started_at)
+    # The second's develop ran beside the first's first test run (the store's times, one clock).
+    a_develop = _agent_run(store, f"t{first}", "develop")
+    b_develop = _agent_run(store, f"t{second}", "develop")
+    a_test = min(_runs(store, f"t{first}", "test"), key=lambda run: run.started_at)
     assert _at(b_develop.started_at) >= _at(a_develop.completed_at)
     assert _at(a_test.started_at) <= _at(b_develop.started_at) < _at(a_test.completed_at), (
         a_test.started_at, b_develop.started_at, a_test.completed_at,
@@ -245,7 +247,7 @@ def test_with_a_cap_of_one_the_second_claude_code_step_starts_when_the_first_end
     ]
     assert sorted(holders) == ["tA", "tB"]
     assert store.list_leases(resource_type=RESOURCE_LEASE_TYPE, status="active") == []
-    [waited] = [e for e in store.list_events(task_id="tB") if e.event_type == "engine.resource_waited"]
+    [waited] = [e for e in store.list_events(task_id=f"t{second}") if e.event_type == "engine.resource_waited"]
     assert waited.payload["waited"][0]["name"] == "steps.claude_code"
     engine.close()
     store.close()
