@@ -218,6 +218,9 @@ def serve_and_shoot(root: Path, out: Path, location: str, paths: list[str], *, s
     env = {k: v for k, v in os.environ.items() if k not in ("FOREMAN_DB", DATABASE_URL_ENV)}
     if is_database_address(location):
         env[DATABASE_URL_ENV] = location
+        # Inside an agent's step the command line opens only a database on the
+        # step's own test server. This copy was made for the step: it is one.
+        env["FOREMAN_TEST_POSTGRES_URL"] = location
         database_args: list[str] = []
     else:
         database_args = ["--db", location]

@@ -163,7 +163,9 @@ you may do is your role's, and records name you.
   server without signing in opens Postgres directly. Host-level settings
   (ADR-0017) remain refused over the API.
 - **An agent's worktree under `.foreman/` or a manager session never acts as
-  you,** whatever sign-in file it can read on the machine.
+  you,** whatever sign-in file it can read on the machine. Nor does a command
+  an agent's step starts from any other directory: Foreman marks the step
+  (`FOREMAN_AGENT_STEP`), and the command line refuses a person's commands there.
 
 ## Tokens for scripts
 

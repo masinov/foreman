@@ -70,6 +70,10 @@ refuse_editors(os.environ)
 os.environ.pop("FOREMAN_DB", None)
 os.environ.pop("FOREMAN_DATABASE_URL", None)
 
+# An agent runs the suite inside its step, where the command line refuses a
+# person's commands (FOR-320). The suite's commands act on databases of its own.
+os.environ.pop("FOREMAN_AGENT_STEP", None)
+
 # An identity for the commits the tests make in their throwaway repositories,
 # so they do not rest on the operator's ~/.gitconfig: a review sandbox cannot
 # read it, and four tests failed there for want of one (sprint 68 review).

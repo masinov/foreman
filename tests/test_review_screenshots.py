@@ -47,5 +47,19 @@ class BrowserProxyTests(unittest.TestCase):
             self.assertIsNone(review_screenshots.browser_proxy())
 
 
+class AgentStepTests(unittest.TestCase):
+    def test_the_commands_it_starts_may_open_the_copy_inside_an_agents_step(self) -> None:
+        """The command line opens only the step's own server there (FOR-320): the copy is named as it."""
+
+        copy = "postgresql://review:pw@h/copy"
+        with mock.patch.object(review_screenshots.subprocess, "run") as run, \
+                mock.patch.object(review_screenshots.sys, "stderr"):
+            run.return_value = mock.Mock(returncode=1, stderr="stop here", stdout="")
+            review_screenshots.serve_and_shoot(Path("/nowhere"), Path("/nowhere"), copy, [])
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["FOREMAN_DATABASE_URL"], copy)
+        self.assertEqual(env["FOREMAN_TEST_POSTGRES_URL"], copy)
+
+
 if __name__ == "__main__":
     unittest.main()

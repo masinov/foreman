@@ -21,6 +21,10 @@ DASHBOARD_DATABASE_ENV = "FOREMAN_DASHBOARD_DB_PATH"
 #: Every variable that holds the database's location.
 DATABASE_ENV_NAMES: tuple[str, ...] = (DATABASE_ENV, DATABASE_URL_ENV, DASHBOARD_DATABASE_ENV)
 
+#: Set in the environment of every agent's step (``runner.env.agent_environment``),
+#: so that a ``foreman`` command run there knows it, whatever directory it runs in.
+AGENT_STEP_ENV = "FOREMAN_AGENT_STEP"
+
 #: The addresses of the databases this process opened: registered by the store's
 #: seam. A value that holds one of them, or equals one's password, is the
 #: server's login, whatever the variable is called. (A project's own
@@ -71,6 +75,12 @@ def _holds(value: str, known: set[str]) -> bool:
         if len(secret) >= _SUBSTRING_MIN_LENGTH or _looks_like_a_connection(value):
             return True
     return False
+
+
+def in_agent_step(environ: Mapping[str, str] | None = None) -> bool:
+    """Whether this process was started from inside an agent's step."""
+
+    return bool(((os.environ if environ is None else environ).get(AGENT_STEP_ENV) or "").strip())
 
 
 def refuses_database_variable(name: str) -> bool:

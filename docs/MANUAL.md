@@ -360,7 +360,13 @@ what this installation ships; the `worker` commands of a worker's own machine
 (`enrol`, `run`, `setup`, `status` and the like); and `resource hold`, inside a
 step.
 
-How a command chooses, first match first:
+**Inside an agent's step** (`$FOREMAN_AGENT_STEP` is set, which Foreman does)
+only `resource hold`, `roles` and `workflows` run, from any directory. Every
+other command is refused and exits 1, whatever sign-in or `--db` it is given,
+unless the database it names is on the step's own test server
+(`$FOREMAN_TEST_POSTGRES_URL`).
+
+Elsewhere, how a command chooses, first match first:
 
 1. **An address is named** with `--db`, `$FOREMAN_DATABASE_URL` or `$FOREMAN_DB`:
    it works directly on that database, signed in or not.

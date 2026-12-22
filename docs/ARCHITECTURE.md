@@ -656,6 +656,27 @@ The current runtime supports:
   reaches the real one. The operator's own shell is untouched, and so is
   Foreman's own use of the stash on a worker.
 
+#### The command line knows it runs inside an agent's step (FOR-320)
+
+- `agent_environment` sets `FOREMAN_AGENT_STEP` last, for every backend, on the
+  server and on a worker; a role's `[agent.env]` cannot take it off. A manager
+  session does not carry it: it has its own mark and list (ADR-0022).
+- With it set, `foreman/cli/parser.py` asks `foreman/cli/agent_step.py` before
+  a command runs, whatever the directory. Only `AGENT_STEP_COMMANDS`
+  (`resource hold`, `roles`, `workflows`) run; a new command is refused until
+  listed. Before, the refusal rested on the directory alone, and
+  `cd /tmp && foreman task done ...` reached the live database (finding
+  FOR-F155).
+- The exception is a database on the step's own test server
+  (`FOREMAN_TEST_POSTGRES_URL`), named with `--db` or by the environment, and
+  never the one `foreman db setup` configured. `scripts/review_screenshots.py`
+  names the copy it serves that way. `service install` is refused with any
+  database. The test suite takes the mark off (`tests/conftest.py`).
+- The refusal under `.foreman/` stays, for a person's shell in a worktree.
+- It stops a mistake and is not a wall: an agent has a shell as the engine's
+  user, and can clear the variable. The test command and a workflow's command
+  step are not agents and are not marked.
+
 #### A step's result is a record its role declares (ADR-0041 section 2, ADR-0042)
 
 - A role's TOML may carry `[completion.record]` (a `kind` and `[[...fields]]`,
