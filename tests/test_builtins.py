@@ -318,7 +318,7 @@ class TestBranchBehindTests(unittest.TestCase):
         self.git(where or self.repo, "add", ".")
         self.git(where or self.repo, "commit", "-m", message)
 
-    def run_tests(self, *, step_id: str = "test", working_dir: Path | None = None):
+    def run_tests(self, *, step_id: str = "test", working_dir: Path | None = None, **execute):
         return BuiltinExecutor().execute(
             "_builtin:run_tests",
             project=self.project,
@@ -327,6 +327,7 @@ class TestBranchBehindTests(unittest.TestCase):
             carried_output=None,
             store=None,
             working_dir=working_dir,
+            **execute,
         )
 
     def test_behind_branch_is_updated_in_its_worktree_before_tests_and_tests_merged_commit(
@@ -385,6 +386,29 @@ class TestBranchBehindTests(unittest.TestCase):
         self.assertEqual(conflict_event.payload["branch"], "feat/x")
         self.assertEqual(conflict_event.payload["target"], "main")
         self.assertEqual(conflict_event.payload["target_sha"], main_head)
+
+    def test_a_conflict_the_workflow_does_not_route_is_said_and_the_tests_run_on_the_branch(
+        self,
+    ) -> None:
+        head_before = self.git(self.worktree, "rev-parse", "HEAD")
+        self.write("feature.txt", "main version\n")
+        self.commit("feat: main edits feature.txt")
+        main_head = self.git(self.repo, "rev-parse", "main")
+
+        result = self.run_tests(step_id="check", routes_conflict=False)
+
+        self.assertEqual(result.outcome, "success", result.detail)
+        self.assertEqual(self.marker.read_text(encoding="utf-8").strip(), head_before)
+        self.assertEqual(self.git(self.worktree, "rev-parse", "HEAD"), head_before)
+        self.assertEqual(self.git(self.worktree, "status", "--porcelain"), "")
+        event_types = [e.event_type for e in result.events]
+        self.assertEqual(event_types[0], "engine.branch_sync_conflict")
+        self.assertNotIn("engine.merge_conflict", event_types)
+        said = result.events[0].payload
+        self.assertEqual(said["step"], "check")
+        self.assertEqual(said["mode"], "test_update_conflict")
+        self.assertEqual(said["target_sha"], main_head)
+        self.assertIn("no `completion:conflict` transition from step 'check'", said["detail"])
 
     def test_up_to_date_branch_enters_test_step_unchanged(self) -> None:
         head_before = self.git(self.worktree, "rev-parse", "HEAD")

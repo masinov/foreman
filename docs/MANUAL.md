@@ -2393,6 +2393,15 @@ workflows have it). Without one the outcome has no transition: the task takes
 the workflow's `[fallback]` and blocks, and the `workflow.no_transition` event
 names the step and the outcome `updated`.
 
+The test step (`_builtin:run_tests`) ends in `success`, `failure` or, in a
+workflow that merges, `conflict`: the branch was behind the default branch and
+the default branch could not be merged into it, so no test ran. A workflow of a
+project's own routes it with `from = "test"`, `trigger = "completion:conflict"`,
+`to = "develop"`, `carry_output = true` (the shipped workflows do). Without
+that transition the step does not end in `conflict`: the task's Activity says
+which transition is missing, the tests run on the branch as it is, and the
+merge step meets the conflict.
+
 Foreman knows a workflow's steps by their roles and edges, never by their ids,
 so a workflow of a project's own may name its steps as it likes:
 
@@ -2403,8 +2412,8 @@ so a workflow of a project's own may name its steps as it likes:
   `review_kind = "security"` (as the shipped `security_reviewer` does), in a
   workflow of any id: the merge then needs that review's approval;
 - the task branch is brought up to date with the default branch before the
-  step the merge step's `completion:conflict` transition goes to (`develop` in
-  the shipped workflows).
+  step the merge step's or the test step's `completion:conflict` transition
+  goes to (`develop` in the shipped workflows), and before the test step runs.
 
 ### Loop protection
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 import subprocess
 import time
+from dataclasses import replace
 from pathlib import Path
 import unittest
 from foreman.domain.models import Task
@@ -1178,6 +1179,100 @@ class BranchBehindAtTestTests(OrchestratorTestCase):
             self.assertEqual(
                 self.git(repo_path, "show", "main:shared.txt").stdout,
                 "resolved task + main\n",
+            )
+
+    def test_conflict_at_test_without_a_route_runs_the_tests_and_the_merge_step_handles_it(self) -> None:
+        """FOR-F235: a project's own workflow may route a conflict from its merge step alone."""
+
+        repo_path, db_path = self.create_workspace()
+        self.initialize_repo(repo_path)
+        self.write_text(repo_path / "shared.txt", "base\n")
+        self.commit_all(repo_path, "chore: baseline shared file")
+        shipped = self.workflows["development"]
+        own = replace(
+            shipped,
+            transitions=tuple(
+                t
+                for t in shipped.transitions
+                if (t.from_step, t.trigger) != ("test", "completion:conflict")
+            ),
+        )
+        self.assertEqual(len(own.transitions), len(shipped.transitions) - 1)
+
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project, _, task = self.seed_project(store, repo_path=repo_path)
+            project.settings["completion_guard_enabled"] = False
+            project.settings["merge_approval"] = "auto"
+            project.settings["test_command"] = "test -f shared.txt"
+            store.save_project(project)
+
+            def developer_one(*, task: Task, prompt: str, carried_output: str | None) -> AgentExecutionResult:
+                work_dir = self.work_dir(task, repo_path)
+                self.write_text(work_dir / "shared.txt", "task version\n")
+                self.commit_all(work_dir, "feat: task edits shared file")
+                self.write_text(repo_path / "shared.txt", "main version\n")
+                self.commit_all(repo_path, "feat: main edits shared file")
+                return AgentExecutionResult(outcome="done", detail="First develop pass done.")
+
+            def developer_two(*, task: Task, prompt: str, carried_output: str | None) -> AgentExecutionResult:
+                self.assertIn("Merge conflict against 'main'.", carried_output or "")
+                work_dir = self.work_dir(task, repo_path)
+                subprocess.run(["git", "merge", "main"], cwd=work_dir, capture_output=True, check=False)
+                self.write_text(work_dir / "shared.txt", "resolved task + main\n")
+                self.commit_all(work_dir, "fix: resolve conflict with main")
+                return AgentExecutionResult(outcome="done", detail="Conflict resolved.")
+
+            def reviewer(*, task: Task, prompt: str, carried_output: str | None) -> AgentExecutionResult:
+                del task, prompt, carried_output
+                return AgentExecutionResult(outcome="approve", detail="Approved.")
+
+            executor = ScriptedAgentExecutor(
+                {
+                    ("developer", 1): developer_one,
+                    ("developer", 2): developer_two,
+                    ("code_reviewer", 1): reviewer,
+                    ("code_reviewer", 2): reviewer,
+                }
+            )
+            ForemanOrchestrator(
+                store,
+                roles=self.roles,
+                workflows={**self.workflows, "development": own},
+                agent_executor=executor,
+            ).run_project(project.id)
+
+            done = store.get_task(task.id)
+            assert done is not None
+            self.assertEqual(done.status, "done", done.blocked_reason)
+            self.assertEqual(
+                [
+                    (r.workflow_step, r.outcome)
+                    for r in store.list_runs(task_id=task.id)
+                    if r.role_id not in {"_builtin:orchestrator", "_builtin:human_gate"}
+                ],
+                [
+                    ("develop", "done"),
+                    ("test", "success"),
+                    ("review", "approve"),
+                    ("merge", "conflict"),
+                    ("develop", "done"),
+                    ("test", "success"),
+                    ("review", "approve"),
+                    ("merge", "success"),
+                    ("done", "success"),
+                ],
+            )
+            events = store.list_events(task_id=task.id)
+            self.assertNotIn("workflow.no_transition", [e.event_type for e in events])
+            # The second is develop's own, as it takes up the merge step's conflict.
+            self.assertEqual(
+                [
+                    (e.payload["step"], e.payload["mode"])
+                    for e in events
+                    if e.event_type == "engine.branch_sync_conflict"
+                ],
+                [("test", "test_update_conflict"), ("develop", "merge_conflict_recovery")],
             )
 
     def test_up_to_date_branch_enters_test_step_unchanged_and_merges(self) -> None:

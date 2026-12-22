@@ -3,6 +3,8 @@
 - Status: accepted
 - Date: 2026-11-16
 - Deciders: engine team
+- Amended: 2026-12-22 — *a branch is also brought up to date before its test
+  step* (in the engine since FOR-315, 2026-12-15)
 
 ## Context
 
@@ -48,3 +50,32 @@ tree no one tested breaks that.
 Rebasing; a shorter path that skips review after an update; testing a trial
 merge in the integration worktree; the refresh before develop
 (`branch_sync.py`); the dashboard's "behind" display.
+
+## Amendment, 2026-12-22: a branch is also brought up to date before its test step
+
+As decided above, a branch was brought up to date before a develop pass
+(`branch_sync.py`) and at the merge. A default branch that moved during
+develop was therefore found only at the merge, after a test run and a review
+of a head that could not land, and both were done again. Since FOR-315 there
+are three moments, all in the task's own worktree:
+
+1. **Before the step a conflict is sent back to** (develop), as before.
+2. **Before the test step** (`_builtin:run_tests`), in a workflow that has a
+   merge step. A clean merge is recorded as `engine.branch_sync` with
+   `mode: "test_update"`, and the tests run on the merged commit, which is
+   then what is reviewed and approved.
+3. **At the merge**, decisions 1 to 5 above, unchanged: for commits that reach
+   the default branch during the tests, the review or the merge approval. It
+   remains what guarantees that what lands was tested; the second moment only
+   makes it rarer that it has anything to do.
+
+A conflict before the test step gives the outcome `conflict`, runs no test
+and follows the step's `completion:conflict` transition, which the shipped
+workflows send to develop. A project's own workflow may have no such
+transition. Unlike `updated` at the merge (decision 5), that does not block
+the task: the conflict is recorded as `engine.branch_sync_conflict` with
+`mode: "test_update_conflict"`, naming the missing transition, the tests run
+on the branch as it is, and the merge step meets the conflict (FOR-322).
+
+A command step (`_builtin:command`), a sprint's check, and the test step of a
+workflow without a merge step update nothing.

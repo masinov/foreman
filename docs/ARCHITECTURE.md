@@ -887,7 +887,11 @@ The current runtime supports:
   `engine.branch_sync` with `step` and `mode: "test_update"`) so server and
   worker test steps alike test the merged commit; a conflict emits
   `engine.merge_conflict`, runs no test, and returns `conflict` to send the
-  task back to develop with guidance (FOR-315). `_builtin:merge` keeps its
+  task back to develop with guidance (FOR-315). In a workflow with no
+  `completion:conflict` transition out of that step (`routes_conflict` false),
+  a conflict is recorded as `engine.branch_sync_conflict`, naming the missing
+  transition, and the tests run on the branch as it is: the merge step meets
+  the conflict (FOR-322). `_builtin:merge` keeps its
   own behind-branch check (ADR-0026) for when the default branch moves during
   test, review, or approval. For a task's step, the server computes the single
   merge base of the task's `HEAD` and the project's default branch
