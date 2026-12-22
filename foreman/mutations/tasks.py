@@ -125,9 +125,11 @@ class TaskMutations(MutationBase):
         A task whose step is running is blocked when the step ends: the
         engine owns the task's status until then, so the Block waits on the
         task (``block_requested``) and holds it meanwhile. Unblock starts
-        the task's workflow over, as it always has.
+        the task's workflow over, as it always has. Both are written under
+        a hold: a task that changed since it was read is refused.
         """
 
+        read = self._read_for_change(task)
         if self._in_backlog(task):
             raise MutationError(
                 f"Task {task.id} is in the backlog, where nothing runs; there is nothing "
@@ -148,25 +150,40 @@ class TaskMutations(MutationBase):
                 f"Task {task.id} is being merged; block it once the merge has ended, "
                 "or reopen it later."
             )
-        engine_on_it = bool(running) or self.store.get_active_lease(
-            project_id=task.project_id, resource_type="task", resource_id=task.id
-        ) is not None
+        engine_on_it = (
+            bool(running)
+            or self.store.get_active_lease(
+                project_id=task.project_id, resource_type="task", resource_id=task.id
+            )
+            is not None
+            or self.store.worker_running_task(task.id) is not None
+        )
         if task.status == "in_progress" and engine_on_it:
             # The engine owns the task's status while it works on it, and its
             # next write would undo a block made now: the Block waits on the
             # task, holds it, and is applied when the engine lets it go.
-            self.store.request_task_block(
-                task.id, reason=reason, block=Block(kind="person"), by=self._who()
-            )
-            fresh = self.store.get_task(task.id) or task
-            self._audit(
-                fresh,
-                "human.task_blocked",
-                step="block",
-                from_status=task.status,
-                reason=reason,
-                after_step=task.workflow_current_step,
-            )
+            with self._one_transaction():
+                fresh = self.store.get_task(task.id)
+                if fresh is None or fresh.status != "in_progress":
+                    # The step ended the task meanwhile: a Block left waiting
+                    # on it would be applied to finished work.
+                    now = fresh.status if fresh is not None else "gone"
+                    raise MutationError(
+                        f"Task {task.id} is {now} now, not in_progress as it was read; "
+                        "nothing was changed."
+                    )
+                self.store.request_task_block(
+                    task.id, reason=reason, block=Block(kind="person"), by=self._who()
+                )
+                fresh = self.store.get_task(task.id) or task
+                self._audit(
+                    fresh,
+                    "human.task_blocked",
+                    step="block",
+                    from_status=task.status,
+                    reason=reason,
+                    after_step=task.workflow_current_step,
+                )
             return fresh
         from_status = task.status
         task.status = "blocked"
@@ -179,30 +196,21 @@ class TaskMutations(MutationBase):
         task.workflow_carried_output = None
         # What a cut-off step did is checked before its start goes; what the
         # check finds is added to the person's reason, and to its record.
-        found = self._account_step_start_full(task)
-        if found is not None:
+        # It is read here and written after the hold.
+        start_step = task.step_start_step
+        found = self._check_step_start(task)
+        if found is not None and found.reason is not None:
             task.blocked_reason = reason = f"{reason} {found.reason}"
             task.block = found.on(task.block)
-        self.store.save_task(task)
-        self.store.clear_task_hold(task.id)
-        self._audit(task, "human.task_blocked", step="block", from_status=from_status, reason=reason)
+        with self._one_transaction():
+            self._hold_for_change(task, read, "block")
+            self._record_step_start(task, start_step, found)
+            self.store.save_task(task)
+            self.store.clear_task_hold(task.id)
+            self._audit(
+                task, "human.task_blocked", step="block", from_status=from_status, reason=reason
+            )
         return self.store.get_task(task.id) or task
-
-    def _accept_unchecked(self, task: Task, account: StartAccount | None) -> dict[str, object]:
-        """Drop a start whose range could not be checked, on a person's word.
-
-        Returns what the person's event records (``accepted_unchecked``), or
-        nothing when the range was checked. A range that cannot be checked
-        must not trap a task (sprint 70 review): the person decides, and the
-        record says the range went unchecked.
-        """
-
-        if account is None or not account.unchecked:
-            return {}
-        step = task.step_start_step
-        task.clear_step_start()
-        self.store.update_task_engine_state(task)
-        return {"accepted_unchecked": {"step": step, "detail": account.reason}}
 
     def _account_step_start_full(self, task: Task) -> StartAccount | None:
         """Run the checks of a cut-off step's range before its start is dropped, and record them.
@@ -250,7 +258,7 @@ class TaskMutations(MutationBase):
         """Run the checks of a cut-off step's range and decide, writing nothing.
 
         ``task`` is changed in memory only (its start dropped, its frozen
-        files): a change made under a hold (``moves.py``) writes it, with
+        files): a change made under a hold (:meth:`_hold_for_change`) writes it, with
         :meth:`_write_settlement`, in the transaction that writes the change,
         after the hold, so that nothing of it is written when the hold
         refuses. A range that could not be checked is accepted on the
@@ -281,13 +289,6 @@ class TaskMutations(MutationBase):
         if settlement.refusal is None:
             return None
         return self._block_for_start(task, settlement.refusal, settlement.step, verb)
-
-    def _refuse_unchecked_start(
-        self, task: Task, account: StartAccount, step: str | None, verb: str
-    ) -> None:
-        """Block the task with what the check of its cut-off step found, and refuse ``verb``."""
-
-        raise self._block_for_start(task, account, step, verb)
 
     def _block_for_start(
         self, task: Task, account: StartAccount, step: str | None, verb: str
@@ -710,8 +711,13 @@ class TaskMutations(MutationBase):
         return fresh
 
     def cancel_task(self, task: Task) -> TaskRemoval:
-        """Cancel a task and remove its worktree. Cancelling twice changes nothing."""
+        """Cancel a task and remove its worktree. Cancelling twice changes nothing.
 
+        Written under a hold: a task an engine took, or another person
+        changed, since it was read is refused, and its worktree is left alone.
+        """
+
+        read = self._read_for_change(task)
         if task.status == "done":
             raise MutationError(f"Task {task.id} is already done and cannot be cancelled.")
         if task.status == "cancelled":
@@ -719,19 +725,31 @@ class TaskMutations(MutationBase):
         self._refuse_if_running(task, "cancel")
         # A cancelled task merges nothing: what the checks find is recorded
         # (by the accounting's own events), never a reason to refuse.
-        account = self._account_step_start_full(task)
-        unchecked = self._accept_unchecked(task, account)
+        settlement = self._settle_step_start(task)
         from_status = task.status
         task.status = "cancelled"
         task.blocked_reason = None
         self._move_by_person(task, None, action="cancel")
         task.workflow_carried_output = None
         task.completed_at = self._now().isoformat()
+        with self._one_transaction():
+            self._hold_for_change(task, read, "cancel")
+            self._record_step_start(task, settlement.step, settlement.account)
+            self.store.save_task(task)
+            self.store.clear_task_hold(task.id)
+            self._audit(
+                task,
+                "human.task_cancelled",
+                step="cancel",
+                from_status=from_status,
+                **settlement.unchecked,
+            )
+        # Only once the task is cancelled: a cancel the hold refuses must not
+        # take the worktree from the engine that has the task.
         removed, warning = self._discard_worktree(task)
-        self.store.save_task(task)
-        self.store.clear_task_hold(task.id)
+        if removed:
+            self.store.clear_task_worktree(task.id, removed)
         frozen_warning = self._forget_frozen(task)
-        self._audit(task, "human.task_cancelled", step="cancel", from_status=from_status, **unchecked)
         return TaskRemoval(
             task=task,
             removed_worktree=removed,
@@ -770,8 +788,10 @@ class TaskMutations(MutationBase):
         ``mover`` writes the person's move instead of the close's own (a move
         to the step that ends the workflow, ``moves.py``, which records what
         it passed over). ``hold`` runs first in the transaction that writes
-        the close, and refuses it by raising (``moves.py``: the task's lease,
-        and the task as it was read, checked where the move is written).
+        the close, and refuses it by raising: the task's lease, and the task
+        as it was read, checked where the close is written. A move gives its
+        own (``moves.py``), from its own read of the task; any other close
+        takes it here (``_hold_for_change``).
         What the checks of a cut-off step find is read before it and written
         after it, in that transaction: a close the hold refuses writes nothing.
         """
@@ -779,6 +799,12 @@ class TaskMutations(MutationBase):
         if merged is not None and task.status == "done":
             self.record_merge_of_done_task(task, merged, reason)
             return self.store.get_task(task.id) or task
+        if hold is None:
+            read = self._read_for_change(task)
+
+            def hold() -> None:
+                self._hold_for_change(task, read, "mark done")
+
         in_backlog = self._in_backlog(task)
         if in_backlog and task.status == "triage":
             raise MutationError(
@@ -808,8 +834,7 @@ class TaskMutations(MutationBase):
         settlement = self._settle_step_start(task)
         if settlement.refusal is not None:
             with self._one_transaction():
-                if hold is not None:
-                    hold()
+                hold()
                 refused = self._write_settlement(task, settlement, "marked done")
             assert refused is not None
             raise refused
@@ -831,8 +856,7 @@ class TaskMutations(MutationBase):
         task.completed_at = self._now().isoformat()
         merge_event = None
         with self._one_transaction():
-            if hold is not None:
-                hold()
+            hold()
             self._write_settlement(task, settlement, "marked done")
             if hand_merge is not None:
                 merge_event = self._write_hand_merge(task, hand_merge[0], hand_merge[1], reason)
@@ -864,8 +888,11 @@ class TaskMutations(MutationBase):
         (ADR-0045). A task closed by hand without a merge, and a cancelled
         task, are reopened: the branch is kept, and a cancelled task's
         worktree, removed when it was cancelled, is made again when it runs.
+        Written under a hold, as a close is: a task that changed since it was
+        read is refused.
         """
 
+        read = self._read_for_change(task)
         if task.status not in _RESOLVED_TASK_STATUSES:
             raise MutationError(
                 f"Task {task.id} is {task.status}; only a done or cancelled task "
@@ -878,11 +905,13 @@ class TaskMutations(MutationBase):
                 f"Sprint '{sprint.title}' is {sprint.status}, so nothing in it runs "
                 "again. File a new task for the remaining work."
             )
-        start_step = task.step_start_step
-        account = self._account_step_start_full(task)
-        unchecked = self._accept_unchecked(task, account)
-        if account is not None and not unchecked:
-            self._refuse_unchecked_start(task, account, start_step, "reopened")
+        settlement = self._settle_step_start(task)
+        if settlement.refusal is not None:
+            with self._one_transaction():
+                self._hold_for_change(task, read, "reopen")
+                refused = self._write_settlement(task, settlement, "reopened")
+            assert refused is not None
+            raise refused
         from_status = task.status
         task.status = "todo"
         task.blocked_reason = None
@@ -892,10 +921,20 @@ class TaskMutations(MutationBase):
         # A person's decision starts the models over (ADR-0041).
         task.step_failures = {}
         task.completed_at = None
-        self.store.save_task(task)
-        self.store.clear_task_hold(task.id)
-        self._audit(task, "human.task_reopened", step="reopen", from_status=from_status, **unchecked)
-        return self.join_sprint_pause(self.store.get_task(task.id) or task)
+        with self._one_transaction():
+            self._hold_for_change(task, read, "reopen")
+            self._write_settlement(task, settlement, "reopened")
+            self.store.save_task(task)
+            self.store.clear_task_hold(task.id)
+            self._audit(
+                task,
+                "human.task_reopened",
+                step="reopen",
+                from_status=from_status,
+                **settlement.unchecked,
+            )
+            # With the reopening: no engine takes it before it is paused.
+            return self.join_sprint_pause(self.store.get_task(task.id) or task)
 
     def delete_task(self, task: Task) -> TaskRemoval:
         """Delete a task no step has started for, with its records, worktree and keep-refs.
