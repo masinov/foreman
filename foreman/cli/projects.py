@@ -31,6 +31,7 @@ from ..repo.scaffold import (
 )
 from ..services import Services
 from ..store import ForemanStore, redacted_address
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 from .common import (
     read_or_print,
     DB_OPTION_NOTE,
@@ -186,7 +187,11 @@ def handle_init(args: argparse.Namespace) -> int:
 def handle_projects(args: argparse.Namespace) -> int:
     """Handle ``foreman projects``."""
 
-    listing = read_or_print(args, lambda store: Services(store).reports.projects())
+    listing = read_or_print(
+        args,
+        lambda store: Services(store).reports.projects(),
+        api_read=lambda api: api.get("/reports/projects"),
+    )
     if listing is None:
         return 1
     if getattr(args, "as_json", False):
@@ -226,7 +231,11 @@ def handle_projects(args: argparse.Namespace) -> int:
 def handle_project(args: argparse.Namespace) -> int:
     """Handle ``foreman project``."""
 
-    project = read_or_print(args, lambda store: Services(store).reports.project(args.project_id))
+    project = read_or_print(
+        args,
+        lambda store: Services(store).reports.project(args.project_id),
+        api_read=lambda api: api.get(f"/projects/{quote_segment(args.project_id)}/report"),
+    )
     if project is None:
         return 1
     if args.as_json:
@@ -259,6 +268,10 @@ def handle_project(args: argparse.Namespace) -> int:
 
 def handle_config(args: argparse.Namespace) -> int:
     """Handle ``foreman config``."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        return _handle_config_remote(args, client)
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -321,6 +334,63 @@ def handle_config(args: argparse.Namespace) -> int:
     lines.extend(_policy_matrix_lines(project))
     lines.extend(_workflow_rules_lines(project))
     lines.extend(_gate_wait_lines(released, waiting))
+    print_lines(*lines)
+    return 0
+
+
+def _handle_config_remote(args: argparse.Namespace, client) -> int:
+    pid = quote_segment(args.project_id)
+    assignment_summary = None
+    if args.config_set:
+        try:
+            key, value = parse_config_assignment(args.config_set)
+        except CliResolutionError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        body = {key: value} if key in PROJECT_EDIT_FIELDS else {"settings": {key: value}}
+        data = api_call_or_print(lambda: client.patch(f"/projects/{pid}/settings", body))
+        if data is None:
+            return 1
+        assignment_summary = f"{key}={format_setting_value(value)}"
+    else:
+        data = api_call_or_print(lambda: client.get(f"/projects/{pid}/settings"))
+        if data is None:
+            return 1
+    project_info = api_call_or_print(lambda: client.get(f"/projects/{pid}"))
+    if project_info is None:
+        return 1
+    policy_info = api_call_or_print(lambda: client.get(f"/projects/{pid}/policy"))
+    if policy_info is None:
+        return 1
+    settings_dict = data.get("settings") or {}
+    lines = [
+        "Updated config" if assignment_summary is not None else "Config",
+        f"Server: {client.server}",
+        f"Project: {project_info['id']} | {project_info['name']}",
+        f"Workflow: {data['workflow_id']} | default_branch={data['default_branch']}",
+    ]
+    if assignment_summary is not None:
+        lines.append(f"Changed: {assignment_summary}")
+    lines.append("Settings:")
+    if not settings_dict:
+        lines.append("- none")
+    else:
+        for key in sorted(settings_dict):
+            lines.append(f"- {key}={format_setting_value(settings_dict[key])}")
+    lines.append("Policy matrix:")
+    for decision in POLICY_DECISIONS:
+        entry = (policy_info.get("defaults") or {}).get(decision, {})
+        origin = "set" if entry.get("source") == "project_default" else "default"
+        lines.append(f"- {decision}={entry.get('value')} ({origin})")
+    rules = policy_info.get("rules") or {}
+    if not rules:
+        lines.append("Policy rules: none")
+    else:
+        lines.append("Policy rules:")
+        for task_type in sorted(rules):
+            rule = rules[task_type]
+            joined = " ".join(f"{d}={rule[d]}" for d in POLICY_DECISIONS if d in rule)
+            lines.append(f"- {task_type}: {joined}")
     print_lines(*lines)
     return 0
 

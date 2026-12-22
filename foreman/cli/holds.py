@@ -16,6 +16,7 @@ from typing import Any
 
 from ..mutations import MutationError, Mutations
 from ..store import ForemanStore
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 from .common import (
     DB_OPTION_NOTE,
     add_db_option,
@@ -119,8 +120,73 @@ def _engine_lines(store: ForemanStore, project_ids: list[str]) -> list[str]:
     return lines
 
 
+def _remote_run(args: argparse.Namespace, *, tasks: bool, action: str) -> int:
+    client = resolve_api_client(args)
+    assert client is not None
+    chosen = [name for name in ("task", "sprint", "all") if getattr(args, name, None)]
+    if len(chosen) != 1:
+        options = "--task, --sprint or --all" if tasks else "--sprint or --all"
+        print(f"Name one of {options}.", file=sys.stderr)
+        return 1
+    if not args.all and not args.project_id:
+        print("Name the project.", file=sys.stderr)
+        return 1
+
+    if action == "pause":
+        endpoint = "stop" if args.now else "pause"
+        body: dict[str, Any] = {} if args.now else {"mode": "finish_step"}
+    elif action == "block":
+        endpoint = "block"
+        body = {"reason": args.reason}
+    else:
+        endpoint = action
+        body = {}
+
+    if args.all:
+        path = f"/workspace/{endpoint}"
+    elif getattr(args, "task", None):
+        path = f"/tasks/{quote_segment(args.task)}/{endpoint}"
+    else:
+        path = f"/sprints/{quote_segment(args.sprint)}/{endpoint}"
+
+    result = api_call_or_print(lambda: client.post(path, body))
+    if result is None:
+        return 1
+
+    if action == "pause":
+        verb = "Stopped" if args.now else "Paused"
+        keys = result.get("task_keys") or (
+            [result.get("task_key") or result.get("id")] if result.get("id") else []
+        )
+        tail = (
+            "The running step is cut now and runs again on resume."
+            if args.now
+            else "A running step finishes first; nothing after it starts until resumed."
+        )
+        print_lines(f"{verb}: {_keys(keys)}", tail)
+    elif action == "resume":
+        keys = result.get("task_keys") or (
+            [result.get("task_key") or result.get("id")] if result.get("id") else []
+        )
+        print_lines(f"Resumed: {_keys(keys)}")
+    elif action == "block":
+        if args.all:
+            print_lines(f"Blocked the workspace: {args.reason.strip()}")
+        else:
+            print_lines(f"Blocked sprint {args.sprint}: {args.reason.strip()}")
+    elif action == "unblock":
+        if args.all:
+            print_lines("Unblocked the workspace. Pauses and sprint blocks stay.")
+        else:
+            print_lines(f"Unblocked sprint {args.sprint}. Tasks paused one by one stay paused.")
+    return 0
+
+
 def handle_pause(args: argparse.Namespace) -> int:
     """Handle ``foreman pause``."""
+
+    if resolve_api_client(args) is not None:
+        return _remote_run(args, tasks=True, action="pause")
 
     mode = "now" if args.now else "finish_step"
     verb = "Stopped" if args.now else "Paused"
@@ -146,6 +212,9 @@ def handle_pause(args: argparse.Namespace) -> int:
 def handle_resume(args: argparse.Namespace) -> int:
     """Handle ``foreman resume``."""
 
+    if resolve_api_client(args) is not None:
+        return _remote_run(args, tasks=True, action="resume")
+
     def act(mutations: Mutations, scope: str, record: Any) -> list[str]:
         if scope == "task":
             tasks: tuple[Any, ...] = (mutations.resume_task(record),)
@@ -165,6 +234,9 @@ def handle_resume(args: argparse.Namespace) -> int:
 def handle_block(args: argparse.Namespace) -> int:
     """Handle ``foreman block``."""
 
+    if resolve_api_client(args) is not None:
+        return _remote_run(args, tasks=False, action="block")
+
     def act(mutations: Mutations, scope: str, record: Any) -> list[str]:
         if scope == "sprint":
             mutations.block_sprint(record, args.reason)
@@ -177,6 +249,9 @@ def handle_block(args: argparse.Namespace) -> int:
 
 def handle_unblock(args: argparse.Namespace) -> int:
     """Handle ``foreman unblock``."""
+
+    if resolve_api_client(args) is not None:
+        return _remote_run(args, tasks=False, action="unblock")
 
     def act(mutations: Mutations, scope: str, record: Any) -> list[str]:
         if scope == "sprint":

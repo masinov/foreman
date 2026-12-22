@@ -24,6 +24,7 @@ from .common import (
     set_handler,
     truncate_text,
 )
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 from .tasks.changes import label_lines
 from .tasks.lifecycle import handle_task_accept
 
@@ -46,26 +47,43 @@ def _split_states(values: list[str]) -> list[str]:
 def handle_backlog_list(args: argparse.Namespace) -> int:
     """Handle ``foreman backlog list``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
-        project = resolve_project_or_print(store, args.project_id)
-        if project is None:
+    client = resolve_api_client(args)
+    if client is not None:
+        params: dict[str, object] = {"limit": args.limit, "offset": args.offset}
+        states = _split_states(args.status)
+        if states:
+            params["status"] = states
+        if args.query:
+            params["q"] = args.query
+        page = api_call_or_print(
+            lambda: client.get(f"/projects/{quote_segment(args.project_id)}/backlog", params)
+        )
+        if page is None:
             return 1
-        try:
-            page = read_backlog(
-                store,
-                project,
-                states=_split_states(args.status),
-                query=args.query,
-                limit=args.limit,
-                offset=args.offset,
-            )
-        except BacklogQueryError as exc:
-            print(str(exc), file=sys.stderr)
+        project_id = page.get("project_id", args.project_id)
+        project_name = page.get("project_name") or project_id
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
             return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project = resolve_project_or_print(store, args.project_id)
+            if project is None:
+                return 1
+            try:
+                page = read_backlog(
+                    store,
+                    project,
+                    states=_split_states(args.status),
+                    query=args.query,
+                    limit=args.limit,
+                    offset=args.offset,
+                )
+            except BacklogQueryError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            project_id, project_name = project.id, project.name
 
     if args.as_json:
         print_json(page)
@@ -73,7 +91,7 @@ def handle_backlog_list(args: argparse.Namespace) -> int:
 
     who = "a user" if page["triage"] == "human" else "Foreman"
     lines = [
-        f"Backlog: {project.id} | {project.name}",
+        f"Backlog: {project_id} | {project_name}",
         f"Filed work is accepted by {who}. "
         f"Filed {page['counts']['filed']}, accepted {page['counts']['accepted']}, "
         f"declined {page['counts']['declined']}.",
@@ -114,6 +132,53 @@ def handle_backlog_list(args: argparse.Namespace) -> int:
 
 def handle_backlog_add(args: argparse.Namespace) -> int:
     """Handle ``foreman backlog add``."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        body: dict[str, object] = {
+            "title": args.title,
+            "task_type": args.task_type,
+            "description": args.description,
+            "acceptance_criteria": args.criteria,
+            "rests_on": args.rests_on,
+            "labels": args.label,
+            "workflow": args.workflow,
+            "priority": args.priority,
+            "accept": args.accept,
+        }
+        if getattr(args, "no_responsible", False):
+            body["responsible"] = None
+        elif getattr(args, "responsible", None):
+            body["responsible"] = args.responsible
+        filed = api_call_or_print(
+            lambda: client.post(f"/projects/{quote_segment(args.project_id)}/backlog", body)
+        )
+        if filed is None:
+            return 1
+        state = "accepted, not planned" if filed.get("status") == "todo" else "filed, not accepted"
+        labels = filed.get("labels") or []
+        triage = filed.get("triage") or {}
+        triage_line = (
+            f"Triage: {triage.get('value')} ({triage.get('source')})"
+            if isinstance(triage, dict) and triage.get("value")
+            else f"Triage: {triage}"
+        )
+        print_lines(
+            "Filed task into the backlog",
+            f"Server: {client.server}",
+            f"Project: {args.project_id}",
+            f"Task: {filed['id']} | {filed.get('task_key')} | {filed['title']}",
+            f"Type: {filed['task_type']}",
+            *([f"Labels: {', '.join(labels)}"] if labels else []),
+            *(
+                [f"Workflow: {filed['named_workflow']} (named by the task)"]
+                if filed.get("named_workflow")
+                else []
+            ),
+            f"State: {state}",
+            triage_line,
+        )
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -163,6 +228,24 @@ def handle_backlog_add(args: argparse.Namespace) -> int:
 def handle_backlog_decline(args: argparse.Namespace) -> int:
     """Handle ``foreman backlog decline``."""
 
+    client = resolve_api_client(args)
+    if client is not None:
+        task = api_call_or_print(
+            lambda: client.post(
+                f"/tasks/{quote_segment(args.task_id)}/decline", {"reason": args.reason}
+            )
+        )
+        if task is None:
+            return 1
+        print_lines(
+            "Declined task",
+            f"Server: {client.server}",
+            f"Task: {task['id']} | {task['title']}",
+            "It stays in the backlog, marked declined. "
+            "`foreman backlog list --status declined` shows it.",
+        )
+        return 0
+
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
         return 1
@@ -194,6 +277,29 @@ def handle_backlog_plan(args: argparse.Namespace) -> int:
     if bool(args.sprint_id) == bool(args.new_sprint):
         print("Name a sprint with --sprint, or a new one with --new-sprint.", file=sys.stderr)
         return 1
+    client = resolve_api_client(args)
+    if client is not None:
+        body: dict[str, object] = {"task_ids": list(args.task_ids)}
+        if args.sprint_id:
+            body["sprint_id"] = args.sprint_id
+        else:
+            body["new_sprint"] = {"title": args.new_sprint, "goal": args.goal}
+        planned = api_call_or_print(
+            lambda: client.post(f"/projects/{quote_segment(args.project_id)}/backlog/plan", body)
+        )
+        if planned is None:
+            return 1
+        sprint = planned["sprint"]
+        tasks = planned["tasks"]
+        created = " (new)" if planned.get("created_sprint") else ""
+        print_lines(
+            f"Planned {len(tasks)} task(s)",
+            f"Server: {client.server}",
+            f"Sprint: {sprint['id']} | {sprint['title']}{created} | status={sprint['status']}",
+            *(f"Task: {task['id']} | {task['title']}" for task in tasks),
+        )
+        return 0
+
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
         return 1
@@ -242,6 +348,20 @@ def handle_backlog_plan(args: argparse.Namespace) -> int:
 
 def handle_backlog_unplan(args: argparse.Namespace) -> int:
     """Handle ``foreman backlog unplan``."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        task = api_call_or_print(
+            lambda: client.post(f"/tasks/{quote_segment(args.task_id)}/unplan", {})
+        )
+        if task is None:
+            return 1
+        print_lines(
+            "Moved task back to the backlog",
+            f"Server: {client.server}",
+            f"Task: {task['id']} | {task['title']}",
+        )
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:

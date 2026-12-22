@@ -16,10 +16,12 @@ from .common import (
     format_usd,
     print_json,
     print_lines,
+    read_or_print,
     resolve_db_path_or_print,
     set_handler,
     token_split_parts,
 )
+from .remote import quote_segment
 
 
 def _share(part: int, whole: int) -> str:
@@ -160,20 +162,24 @@ def outcome_lines(numbers: dict[str, Any]) -> list[str]:
 def handle_outcomes(args: argparse.Namespace) -> int:
     """Handle ``foreman outcomes``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
+    def read(store: ForemanStore):
         project = store.get_project(args.project_id)
         if project is None:
-            print(f"Unknown project: {args.project_id}", file=sys.stderr)
-            return 1
-        try:
-            numbers = Services(store).outcomes.numbers(project.id, sprint_id=args.sprint)
-        except NotFoundError as exc:
-            print(str(exc), file=sys.stderr)
-            return 1
+            raise NotFoundError(f"Unknown project: {args.project_id}")
+        numbers = Services(store).outcomes.numbers(project.id, sprint_id=args.sprint)
+        return {**numbers, "_project_name": project.name}
+
+    numbers = read_or_print(
+        args,
+        read,
+        api_read=lambda api: api.get(
+            f"/projects/{quote_segment(args.project_id)}/outcomes",
+            {"sprint": args.sprint},
+        ),
+    )
+    if numbers is None:
+        return 1
+    project_name = numbers.pop("_project_name", None)
     if args.as_json:
         print_json(numbers)
         return 0
@@ -182,9 +188,14 @@ def handle_outcomes(args: argparse.Namespace) -> int:
         if numbers["sprint_id"]
         else "Scope: project"
     )
+    project_line = (
+        f"Project: {args.project_id} | {project_name}"
+        if project_name
+        else f"Project: {args.project_id}"
+    )
     print_lines(
         "Outcomes",
-        f"Project: {project.id} | {project.name}",
+        project_line,
         scope,
         *outcome_lines(numbers),
     )

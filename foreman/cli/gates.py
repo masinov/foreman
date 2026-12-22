@@ -11,6 +11,7 @@ from ..mutations import MutationError
 from ..domain.merge_checks import WAIVER_CHECKS
 from ..store import ForemanStore, redacted_address
 from .acting import acting_name, acting_person
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 from .common import (
     DB_OPTION_NOTE,
     add_db_option,
@@ -37,17 +38,42 @@ def handle_deny(args: argparse.Namespace) -> int:
 def handle_waive_merge(args: argparse.Namespace) -> int:
     """Handle ``foreman waive-merge``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-
-
     if args.waiver_type not in WAIVER_CHECKS:
         print(
             f"Invalid waiver type {args.waiver_type!r}. "
             f"Must be one of: {', '.join(sorted(WAIVER_CHECKS))}",
             file=sys.stderr,
         )
+        return 1
+
+    client = resolve_api_client(args)
+    if client is not None:
+        result = api_call_or_print(
+            lambda: client.post(
+                f"/tasks/{quote_segment(args.task_id)}/waivers",
+                {
+                    "waiver_type": args.waiver_type,
+                    "reason": args.reason,
+                    "approved_by": args.approved_by,
+                },
+            )
+        )
+        if result is None:
+            return 1
+        print_lines(
+            "Waiver created",
+            f"Server: {client.server}",
+            f"Task ID: {result['task_id']}",
+            f"Type: {result['waiver_type']}",
+            f"Reason: {result['reason']}",
+            f"Approved by: {result['actor']}",
+            f"Branch: {result.get('branch')} ({str(result.get('commit') or '')[:8]})",
+            f"Waiver ID: {result['id']}",
+        )
+        return 0
+
+    db_path = resolve_db_path_or_print(args.db)
+    if db_path is None:
         return 1
 
     with ForemanStore(db_path) as store:
@@ -93,6 +119,21 @@ def handle_waive_merge(args: argparse.Namespace) -> int:
 def handle_revoke_waiver(args: argparse.Namespace) -> int:
     """Handle ``foreman revoke-waiver``."""
 
+    client = resolve_api_client(args)
+    if client is not None:
+        result = api_call_or_print(
+            lambda: client.post(f"/waivers/{quote_segment(args.waiver_id)}/revoke", {})
+        )
+        if result is None:
+            return 1
+        print_lines(
+            "Waiver revoked",
+            f"Server: {client.server}",
+            f"Waiver ID: {args.waiver_id}",
+            f"Task ID: {result['task_id']}",
+        )
+        return 0
+
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
         return 1
@@ -115,6 +156,47 @@ def handle_revoke_waiver(args: argparse.Namespace) -> int:
 
 
 def _handle_human_gate_decision(args: argparse.Namespace, *, outcome: str) -> int:
+    client = resolve_api_client(args)
+    if client is not None:
+        body: dict[str, object] = {}
+        if args.note is not None:
+            body["note"] = args.note
+        if outcome == "approve" and getattr(args, "version", None) is not None:
+            body["version"] = args.version
+        result = api_call_or_print(
+            lambda: client.post(f"/tasks/{quote_segment(args.task_id)}/{outcome}", body)
+        )
+        if result is None:
+            return 1
+        action = "Approved" if outcome == "approve" else "Denied"
+        lines = [
+            f"{action} task",
+            f"Server: {client.server}",
+            f"Task ID: {result['task_id']}",
+            f"Resume from: {result.get('paused_step')}",
+            f"Next step: {result.get('next_step')}",
+            f"Status: {result.get('task_status') or result['status']}",
+            (
+                "Engine: resident; it continues the task"
+                if result.get("engine_resident")
+                else (
+                    "Engine: none running; continue with "
+                    f"`foreman run {result.get('project_id')}` or `foreman serve {result.get('project_id')}`"
+                )
+            ),
+        ]
+        version = result.get("version") or {}
+        if version.get("kind"):
+            lines.append(_version_dict_line(version, bool(result.get("version_named"))))
+        if args.note:
+            lines.append(f"Note: {args.note}")
+        if result.get("workflow_current_step"):
+            lines.append(f"Persisted step: {result['workflow_current_step']}")
+        if result.get("blocked_reason"):
+            lines.append(f"Blocked reason: {result['blocked_reason']}")
+        print_lines(*lines)
+        return 0
+
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
         return 1
@@ -177,6 +259,20 @@ def _handle_human_gate_decision(args: argparse.Namespace, *, outcome: str) -> in
         lines.append(f"Blocked reason: {result.task.blocked_reason}")
     print_lines(*lines)
     return 0
+
+
+def _version_dict_line(version: dict, named: bool) -> str:
+    if version.get("branch_sha"):
+        base = f", default branch {str(version['base_sha'])[:7]}" if version.get("base_sha") else ""
+        what = f"branch {str(version['branch_sha'])[:7]}{base}"
+    elif version.get("fingerprint"):
+        what = f"plan {str(version['fingerprint'])[:7]}"
+        if version.get("plan_run_id"):
+            what += f" of run {version['plan_run_id']}"
+    else:
+        what = "no version found"
+    how = "the version you named" if named else "no version named; the current one"
+    return f"Version: recorded against {what} ({how})"
 
 
 def _version_line(version, named: bool) -> str:
