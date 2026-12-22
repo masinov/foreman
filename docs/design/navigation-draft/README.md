@@ -20,8 +20,10 @@
   workflow, notes) and questions 16 to 30 were added by FOR-264 on
   2026-12-08, also for the owner to correct.
 - The workflow editor's command-step fields (`15-workflow-editor-command.html`)
-  and question 31 were added by FOR-305 on 2026-12-15, for the owner to
-  approve before they are built.
+  and question 31 were added by FOR-305 on 2026-12-15; the owner approved
+  those fields (only the fields, not the navigation frame around them) on
+  2026-12-22 with the inline missing-command message `"Enter the command this
+  step runs."`.
 
 The starting recommendations, from the direction: **the left bar is a tree and
 is the navigation; the path is a small line above the page's title, mainly for
@@ -54,7 +56,7 @@ product. Each drawing is the same file at both widths: the layout changes at
 | `12-project-notes.html` | Notes beside findings: a tab of Backlog, where a person keeps a note, makes a fix of it or discards it (ADR-0053, decision 7) |
 | `13-worker-notes.html` | A machine's page (a worker), with the notes about it (ADR-0053, decision 7) |
 | `14-resource-notes.html` | A resource's page, with the notes about it (ADR-0053, decision 7) |
-| `15-workflow-editor-command.html` | The workflow editor with a command step selected: `Command` (one line) and `Time limit, seconds`, plus the inline loader error when saved without a command (ADR-0053, decision 4; FOR-305) |
+| `15-workflow-editor-command.html` | The workflow editor with a command step selected: `Command` (one line) and `Time limit, seconds`, plus the inline error when saved without a command (ADR-0053, decision 4; FOR-305 — **fields only approved by owner, 2026-12-22**; navigation frame remains draft) |
 
 ## The frame on every page
 
@@ -309,10 +311,13 @@ human gate shows *It stops for a user when*), selecting **A command**
   limit."* Sent as `timeout_seconds` (`null` when empty so the step uses the
   default, `0` for no limit, or a whole number of seconds).
 
-When a command step is saved without a command, the loader's refusal message is
-shown inline directly under the **Command** field (outlined in red,
-`aria-invalid="true"`), and that step is selected if another step was open when
-Save was pressed. Nothing else of the workflow editor changes.
+When a command step is saved without a command in the form, the message
+`"Enter the command this step runs."` is shown inline directly under the
+**Command** field (outlined in red, `aria-invalid="true"`), and that step is
+selected if another step was open when Save was pressed. The loader's own
+refusal stays as it is for the text editor and the command line. Nothing else
+of the workflow editor changes. (Fields approved by the owner on 2026-12-22;
+the navigation frame around them in drawing 15 remains an unapproved draft.)
 
 ## Questions for the owner
 
@@ -476,15 +481,15 @@ Questions on the views of ADR-0053:
 
 ### Question added on 2026-12-15 (FOR-305)
 
-31. **The workflow editor's command-step fields** (15). *Proposed:* two fields
-    directly under **Done by** when a step is **A command** (`_builtin:command`):
-    **Command** (one-line monospace input) and **Time limit, seconds** (numeric
-    input; empty = default 1800s, `0` = no limit), with the loader's refusal
-    shown inline at the **Command** field when saved without a command, and
-    nothing else of the editor changed. *Alternatives:* keep the timeout in
-    minutes to match RoleEditor and GeneralTab (converting to seconds on save);
-    put the two fields side by side on one row; or show the loader's refusal
-    only in the dialog's footer alert.
+31. **The workflow editor's command-step fields** (15). *Decided (owner,
+    2026-12-22):* approved as drawn (fields, order, labels and hints) for the
+    two fields directly under **Done by** when a step is **A command**
+    (`_builtin:command`), with one change: when saved without a command in the
+    form, the inline message at **Command** reads `"Enter the command this step
+    runs."` instead of the loader's internal text; the loader's own refusal
+    stays as it is for the text editor and the command line. Only these fields
+    are approved; the navigation around them in drawing 15 stays an unapproved
+    draft.
 
 ## Next
 

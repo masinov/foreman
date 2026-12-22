@@ -61,7 +61,7 @@
 </div>
 <div class="body">
 <main class="page" style="padding-top:14px;gap:14px">
-<p class="draft-note">Draft (FOR-305): the workflow editor's two fields for a command step (<code>_builtin:command</code>, ADR-0053 decision 4): <strong>Command</strong> (one line) and <strong>Time limit, seconds</strong>, placed directly under <strong>Done by</strong>. Nothing else of the editor changes. Below the dialog: the inline error shown at the field when a command step is saved without a command.</p>
+<p class="draft-note">Approved (FOR-305, owner 2026-12-22) — <strong>fields only</strong>: the two fields for a command step (<code>_builtin:command</code>, ADR-0053 decision 4), <strong>Command</strong> (one line) and <strong>Time limit, seconds</strong>, placed directly under <strong>Done by</strong>, and the inline error message below when saved without a command. The navigation around them remains an unapproved draft; nothing else of the editor changes.</p>
 
 <section class="dlg" role="dialog" aria-label="Checked Development">
 <div class="dlg-head">
@@ -214,13 +214,13 @@
 </section>
 
 <section class="wf-ed-error-box" aria-labelledby="err-state">
-<div class="section-head"><h2 id="err-state">When saved without a command</h2><span class="note">The loader's refusal is shown inline at the Command field (and that step is selected if another was open).</span></div>
+<div class="section-head"><h2 id="err-state">When saved without a command</h2><span class="note">Shown inline at the Command field (and that step is selected if another was open). The loader's own refusal stays as it is for the text editor and the command line.</span></div>
 <div class="wf-ed-err-col">
 <div class="fld">
 <label for="step-cmd-err">Command</label>
 <input id="step-cmd-err" class="mono-input" type="text" spellcheck="false" placeholder="e.g. ./venv/bin/ruff check foreman tests" value="" aria-invalid="true" aria-describedby="step-cmd-err-hint step-cmd-err-msg">
 <span class="fld-hint" id="step-cmd-err-hint">One line, run in the task's working copy. Put a longer script in a file.</span>
-<span class="fld-error" id="step-cmd-err-msg">the workflow: step 'lint': a _builtin:command step names the command it runs (`command = "..."`); this one names none.</span>
+<span class="fld-error" id="step-cmd-err-msg">Enter the command this step runs.</span>
 </div>
 </div>
 </section>
