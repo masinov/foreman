@@ -178,7 +178,9 @@ only what ADR-0047 quotes them on.
   host, is hidden by a hand reading too. `database_display` is what the API and
   the Machine settings show; every `Database:` line wraps its value itself, and
   `print_lines`
-  redacts any address in a line; and a driver error that quotes the address
+  redacts any address in a line; `print_json` redacts inside each string of the
+  document (`redact_json`), never across the encoded text, so `--json` always
+  parses; and a driver error that quotes the address
   (`invalid percent-encoded token`) is scrubbed where the connection is made and
   where the CLI prints it (`scrub_secrets`). Nothing is made from an address as
   a path. A process we start gets the address by environment, never as an

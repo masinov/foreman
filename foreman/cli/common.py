@@ -21,7 +21,7 @@ from ..repo.scaffold import (
 )
 from ..services.actors import named_person, show_actors
 from ..services.errors import InvalidRequestError, NotFoundError
-from ..store import ForemanStore, NotADatabaseAddressError, redact_text, require_database_address
+from ..store import ForemanStore, NotADatabaseAddressError, redact_json, redact_text, require_database_address
 from .remote import api_call_or_print, resolve_api_client
 
 #: Exit code of ``foreman run`` when the pass stopped because the agent backend's
@@ -62,9 +62,16 @@ def add_json_option(parser: argparse.ArgumentParser) -> None:
 
 
 def print_json(payload: Any) -> None:
-    """Print one JSON document (keys in insertion order, two-space indent)."""
+    """Print one JSON document (keys in insertion order, two-space indent).
 
-    print_lines(json.dumps(payload, indent=2, default=str))
+    Its addresses are redacted inside its strings, never across the encoded
+    text, so what is printed always parses.
+    """
+
+    try:
+        print(redact_json(json.dumps(payload, indent=2, default=str)))
+    except BrokenPipeError:  # pragma: no cover - depends on shell piping
+        raise SystemExit(0) from None
 
 
 def print_lines(*lines: str) -> None:
