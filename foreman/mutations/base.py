@@ -343,7 +343,9 @@ class MutationBase:
         """Refuse a change to a task an engine is executing right now.
 
         The engine would overwrite the row with its next save, or keep
-        working on a task that no longer exists. It has to stop first.
+        working on a task that no longer exists. It has to stop first. An
+        early answer that says how to stop it: what the write rests on is
+        the hold, taken in its own transaction (:meth:`_hold_for_change`).
         """
 
         running = self.store.list_runs(task_id=task.id, status="running")

@@ -410,8 +410,9 @@ Its limits:
   person's Stop, a shutdown), the worker is told at its next renewal or batch
   of events and ends the harness's process.
 - **A step outlives the engine that sent it, and a person's change sees it.**
-  While a worker still runs a step of a task, a move, a done, a cancel or a
-  reopen of the task is refused and names the worker, and a block waits. Wait
+  While a worker still runs a step of a task, a move, a done, a cancel, a
+  reopen, an unblock, a delete or another change of the task that takes its
+  hold is refused and names the worker, and a block waits. Wait
   for the step to end, or run `foreman worker stop` on that machine. A step
   no worker took, or whose worker stopped renewing, is cancelled by the change
   (`the-ledger-of-moves.md`).
