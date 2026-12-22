@@ -602,6 +602,163 @@ describe("Editing a workflow's steps", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
   });
+
+  it("adds a command step, saves its command and time limit, and reads them back the same", async () => {
+    const { fetchImpl, dialog } = await openSteps();
+    expect(within(dialog).queryByLabelText("Command")).toBeNull();
+    expect(within(dialog).queryByLabelText("Time limit, seconds")).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add a step" }));
+    fireEvent.change(within(dialog).getByLabelText("Name of step 6"), { target: { value: "Lint" } });
+    fireEvent.change(within(dialog).getByLabelText("Who does Lint"), { target: { value: "_builtin:command" } });
+
+    const commandField = within(dialog).getByLabelText("Command");
+    const timeoutField = within(dialog).getByLabelText("Time limit, seconds");
+    expect(commandField).toHaveValue("");
+    expect(timeoutField).toHaveValue("");
+
+    fireEvent.change(commandField, { target: { value: "  ./venv/bin/ruff check foreman tests  " } });
+    fireEvent.change(timeoutField, { target: { value: "300" } });
+
+    const savedPayload = definitionsPayload();
+    const updatedWorkflow = savedPayload.workflows.find((wf) => wf.id === "development");
+    updatedWorkflow.steps.splice(updatedWorkflow.steps.length - 1, 0, {
+      id: "lint",
+      role: "_builtin:command",
+      policy: null,
+      command: "./venv/bin/ruff check foreman tests",
+      timeout_seconds: 300,
+      then: { success: { to: "done", carry_output: false }, failure: { to: "develop", carry_output: true } },
+      routes: [
+        { outcome: "success", to: "done", when: [], carry_output: false },
+        { outcome: "failure", to: "develop", when: [], carry_output: true },
+      ],
+    });
+    fetchImpl.routes[`PUT ${WORKFLOW_URL}/development`] = savedPayload;
+    fetchImpl.routes[DEFINITIONS_URL] = savedPayload;
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
+    const savedLint = sent(fetchImpl, "PUT")[0].body.fields.steps.find((step) => step.id === "lint");
+    expect(savedLint).toEqual({
+      id: "lint",
+      role: "_builtin:command",
+      policy: null,
+      command: "./venv/bin/ruff check foreman tests",
+      timeout_seconds: 300,
+      then: {
+        success: { to: "done", carry_output: false },
+        failure: { to: "develop", carry_output: true },
+      },
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Reopening the editor reads the saved command and time limit back the same.
+    fireEvent.click(screen.getByRole("button", { name: "Edit steps" }));
+    const reopened = await screen.findByRole("dialog", { name: "Standard Development" });
+    choose(reopened, "Lint");
+    expect(within(reopened).getByLabelText("Command")).toHaveValue("./venv/bin/ruff check foreman tests");
+    expect(within(reopened).getByLabelText("Time limit, seconds")).toHaveValue("300");
+
+    // 0 means no limit; clearing the field sends null so the step returns to the default.
+    fireEvent.change(within(reopened).getByLabelText("Time limit, seconds"), { target: { value: "0" } });
+    fireEvent.click(within(reopened).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(2));
+    expect(sent(fetchImpl, "PUT")[1].body.fields.steps.find((step) => step.id === "lint").timeout_seconds).toBe(0);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit steps" }));
+    const cleared = await screen.findByRole("dialog", { name: "Standard Development" });
+    choose(cleared, "Lint");
+    fireEvent.change(within(cleared).getByLabelText("Time limit, seconds"), { target: { value: "" } });
+    fireEvent.click(within(cleared).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(3));
+    expect(sent(fetchImpl, "PUT")[2].body.fields.steps.find((step) => step.id === "lint").timeout_seconds).toBeNull();
+  });
+
+  it("shows the missing-command message at the Command field and selects that step when another was open", async () => {
+    const { fetchImpl, dialog } = await openSteps();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add a step" }));
+    fireEvent.change(within(dialog).getByLabelText("Name of step 6"), { target: { value: "Lint" } });
+    fireEvent.change(within(dialog).getByLabelText("Who does Lint"), { target: { value: "_builtin:command" } });
+
+    // Move focus to another step before clicking Save.
+    choose(dialog, "Develop");
+    expect(within(dialog).queryByLabelText("Command")).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    const commandField = await within(dialog).findByLabelText("Command");
+    const message = within(dialog).getByText("Enter the command this step runs.");
+    expect(commandField).toHaveAttribute("aria-invalid", "true");
+    expect(commandField.getAttribute("aria-describedby")).toContain(message.id);
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(sent(fetchImpl, "PUT")).toHaveLength(0);
+
+    // Typing a command clears the inline error.
+    fireEvent.change(commandField, { target: { value: "make lint" } });
+    expect(commandField).not.toHaveAttribute("aria-invalid");
+    expect(within(dialog).queryByText("Enter the command this step runs.")).toBeNull();
+  });
+
+  it("validates timeout_seconds inline, surfaces API field refusals at the field, and clears fields when role changes", async () => {
+    const { fetchImpl, dialog } = await openSteps();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add a step" }));
+    fireEvent.change(within(dialog).getByLabelText("Name of step 6"), { target: { value: "Lint" } });
+    fireEvent.change(within(dialog).getByLabelText("Who does Lint"), { target: { value: "_builtin:command" } });
+    fireEvent.change(within(dialog).getByLabelText("Command"), { target: { value: "make lint" } });
+    fireEvent.change(within(dialog).getByLabelText("Time limit, seconds"), { target: { value: "-5" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    const timeoutField = within(dialog).getByLabelText("Time limit, seconds");
+    const timeoutErr = await within(dialog).findByText("Enter a whole number of seconds, or 0 for no limit.");
+    expect(timeoutField).toHaveAttribute("aria-invalid", "true");
+    expect(timeoutField.getAttribute("aria-describedby")).toContain(timeoutErr.id);
+    expect(sent(fetchImpl, "PUT")).toHaveLength(0);
+
+    // Valid timeout, but API refuses the command with a step field reference.
+    fireEvent.change(timeoutField, { target: { value: "60" } });
+    fetchImpl.routes[`PUT ${WORKFLOW_URL}/development`] = reply(400, {
+      error: "the workflow: step 'lint': command is one line; put a longer one in a script.",
+      code: "invalid_request",
+      field: "steps.lint.command",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    const apiErr = await within(dialog).findByText(
+      "the workflow: step 'lint': command is one line; put a longer one in a script.",
+    );
+    expect(within(dialog).getByLabelText("Command")).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialog).getByLabelText("Command").getAttribute("aria-describedby")).toContain(apiErr.id);
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+
+    // Switching Done by away from A command hides the fields and omits command/timeout_seconds.
+    fireEvent.change(within(dialog).getByLabelText("Who does Lint"), { target: { value: "developer" } });
+    expect(within(dialog).queryByLabelText("Command")).toBeNull();
+    expect(within(dialog).queryByLabelText("Time limit, seconds")).toBeNull();
+    fetchImpl.routes[`PUT ${WORKFLOW_URL}/development`] = definitionsPayload();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(2));
+    const switched = sent(fetchImpl, "PUT")[1].body.fields.steps.find((step) => step.id === "lint");
+    expect("command" in switched).toBe(false);
+    expect("timeout_seconds" in switched).toBe(false);
+  });
+
+  it("sends command and timeout_seconds in routes mode when a workflow uses fact conditions", async () => {
+    const { fetchImpl, dialog } = await openSteps();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add a step" }));
+    fireEvent.change(within(dialog).getByLabelText("Name of step 6"), { target: { value: "Lint" } });
+    fireEvent.change(within(dialog).getByLabelText("Who does Lint"), { target: { value: "_builtin:command" } });
+    fireEvent.change(within(dialog).getByLabelText("Command"), { target: { value: "ruff check ." } });
+    fireEvent.change(within(dialog).getByLabelText("Time limit, seconds"), { target: { value: "120" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add condition" }));
+
+    fetchImpl.routes[`PUT ${WORKFLOW_URL}/development`] = definitionsPayload();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
+    const savedLint = sent(fetchImpl, "PUT")[0].body.fields.steps.find((step) => step.id === "lint");
+    expect(savedLint.command).toBe("ruff check .");
+    expect(savedLint.timeout_seconds).toBe(120);
+    expect(Array.isArray(savedLint.routes)).toBe(true);
+  });
 });
 
 describe("Definition editor safety and Codex backend support", () => {
