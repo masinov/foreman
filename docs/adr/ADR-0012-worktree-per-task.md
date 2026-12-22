@@ -218,10 +218,18 @@ strictly worse than exceeding the quota and saying so.
 |---|---|
 | `engine.worktrees_reclaimed` | trees removed to make room, with the new count |
 | `engine.worktree_limit_exceeded` | the cap could not be met; the dirty trees that blocked it |
-| `engine.worktree_reclaim_failed` | reclaiming errored; the task still got its tree |
+| `engine.worktree_reclaim_failed` | the reclaim, or the check or removal of the tree in `worktree`, failed; the other trees were still tried and the task still got its tree |
 
 Reclaiming never fails a task. It is an optimisation on top of a correct
 system, so an error is recorded and the task proceeds.
+
+**A half-removed tree is read against its branch (amended 2026-12-23, FOR-329).**
+`git worktree remove` deletes in directory order, so a stopped removal can leave
+the folder without its `.git` file. git run there fails, or answers for the
+operator's checkout, so it is never asked. The folder's files are compared with
+the task's branch instead: when all are there or ignored, the folder is deleted,
+by the reclaim or when its own task starts; otherwise it is kept as uncommitted
+work is.
 
 ### Operator surfaces
 

@@ -68,6 +68,7 @@ from .git import (
     is_worktree_clean,
     merge_in_progress,
     run_git,
+    work_not_in_ref,
     worktree_branch,
 )
 
@@ -454,6 +455,9 @@ class WorktreeManager:
         # A registered worktree whose directory an operator deleted, or a
         # leftover empty directory, must not block the new one.
         self.prune_registrations()
+        if self.is_half_removed(path) and any(path.iterdir()):
+            # What an interrupted removal left of this task's own tree.
+            self._clear_for_new_tree(path, branch)
         if path.exists():
             if any(path.iterdir()):
                 raise WorktreeError(
@@ -482,6 +486,26 @@ class WorktreeManager:
         except GitError as exc:
             raise WorktreeError(f"Could not create worktree at {path}: {exc}") from exc
         self._link_shared_paths(path)
+
+    def _clear_for_new_tree(self, path: Path, branch: str) -> None:
+        """Clear the half-removed tree at ``path``, or say which files keep it there."""
+
+        if not branch_exists(self.repo_path, branch):
+            return
+        try:
+            left = self.clear_half_removed(path, branch)
+        except (GitError, OSError) as exc:
+            raise WorktreeError(
+                f"{path} has no .git file, and Foreman could not tell whether it holds "
+                f"work that is not on {branch!r}: {exc}"
+            ) from exc
+        if left:
+            named = ", ".join(left[:5]) + (f" and {len(left) - 5} more" if len(left) > 5 else "")
+            raise WorktreeError(
+                f"{path} exists but is not a git worktree (it has no .git file), and it "
+                f"holds files that are not on {branch!r}: {named}. Move what you want to "
+                "keep, remove the folder and run again."
+            )
 
     @contextmanager
     def sandbox(self, task: Task) -> Iterator[Sandbox]:
@@ -700,6 +724,47 @@ class WorktreeManager:
             removed = True
         self.prune_registrations()
         return removed
+
+    def is_half_removed(self, path: Path) -> bool:
+        """Whether ``path`` is a folder in the root with no ``.git``: a tree whose removal stopped midway.
+
+        ``git worktree remove`` deletes in directory order, so the ``.git``
+        file can go before the rest. git run in such a folder fails, or, with
+        the root inside the repository, answers for the operator's checkout:
+        never ask it about one. The folder alone does not prove it was a tree
+        of ours: ``clear_half_removed`` reads what is in it.
+        """
+
+        return (
+            path.is_dir()
+            and not os.path.lexists(path / ".git")
+            and self._is_inside_root(path)
+            and _resolve(path) != _resolve(self.root)
+        )
+
+    def clear_half_removed(self, path: Path, branch: str) -> tuple[str, ...]:
+        """Finish the removal of a half-removed tree of ``branch``.
+
+        Only when every file left in it is on the branch as it is, or ignored.
+        Otherwise nothing is removed and those files are returned: they may be
+        work that exists nowhere else. Raises ``GitError`` when git cannot
+        compare, ``WorktreeError`` when the folder cannot be deleted.
+        """
+
+        if not self.is_half_removed(path):
+            return ()
+        left = work_not_in_ref(self.repo_path, path, f"refs/heads/{branch}")
+        if not left:
+            self.delete_half_removed(path)
+        return left
+
+    def delete_half_removed(self, path: Path) -> None:
+        """Delete a half-removed tree known to be ours, with whatever it holds."""
+
+        shutil.rmtree(path, ignore_errors=True)
+        if path.exists():
+            raise WorktreeError(f"{path} is half removed and could not be deleted. Remove it.")
+        self.prune_registrations()
 
     def prune_registrations(self) -> None:
         """Drop git's registrations for worktree directories that are gone."""
@@ -954,15 +1019,20 @@ class WorktreeManager:
         is gone has none: git is run inside the tree, and with several tasks
         at once another task may remove its own tree at any moment, so a
         directory that is not there, or vanishes while git starts, gives None
-        rather than an error.
+        rather than an error. So does a tree with no ``.git``, where git would
+        answer for the repository around it. When git cannot be started for a
+        tree that is there (no process or file handle left), that is a
+        ``WorktreeError``: None would read as "never set up".
         """
 
-        if not path.is_dir():
+        if not os.path.lexists(path / ".git"):
             return None
         try:
             result = run_git(path, "rev-parse", "--absolute-git-dir", check=False)
-        except OSError:
-            return None
+        except OSError as exc:
+            if not path.is_dir():
+                return None
+            raise WorktreeError(f"Could not run git in worktree {path}: {exc}") from exc
         if result.returncode != 0:
             return None
         admin_dir = result.stdout.strip()
@@ -981,9 +1051,11 @@ class WorktreeManager:
         status, so the index mtime tracks engine activity in that tree far more
         closely than anything Foreman persists. Falls back to the directory
         itself, then to 0 so an unreadable tree sorts as the oldest and is
-        reclaimed first.
+        reclaimed first. A half-removed tree is 0 too: nobody works in it.
         """
 
+        if self.is_half_removed(path):
+            return 0.0
         admin_dir = self.admin_dir(path)
         for candidate in ((admin_dir / "index") if admin_dir else None, path):
             if candidate is None:
@@ -1073,6 +1145,9 @@ class ReclaimOutcome:
     #: another task of the project is working in them (ADR-0051), clean or
     #: not, so they are never taken.
     retained_in_use: tuple[WorktreeEntry, ...] = ()
+    #: Trees over the limit that are still there because looking at them or
+    #: removing them failed, each with the error.
+    failed: tuple[tuple[WorktreeEntry, str], ...] = ()
 
     @property
     def over_limit(self) -> bool:
@@ -1112,7 +1187,11 @@ def enforce_worktree_limit(
     - **a tree with uncommitted changes is never reclaimed.** That work is not
       on the branch, so removing the tree would destroy it. A project whose
       trees are all dirty therefore stays above its cap, and the caller reports
-      that rather than silently discarding an agent's unfinished work.
+      that rather than silently discarding an agent's unfinished work,
+    - a half-removed tree (no ``.git``) of a task is cleared when all it still
+      holds is on the task's branch, and counts as dirty otherwise,
+    - a tree that is there and whose check or removal fails is reported in
+      ``failed``, and the next one is tried.
 
     Reclaiming is safe for everything else because a clean tree holds nothing
     the branch does not: the next visit recreates it from the same branch.
@@ -1120,10 +1199,16 @@ def enforce_worktree_limit(
 
     manager = manager or WorktreeManager(project)
     limit = max_live_worktrees(project)
+    tasks = store.list_tasks(project_id=project.id)
+    branches = _branches_by_slug(tasks)
+    # A half-removed tree loses its registration at the next `git worktree
+    # prune`, so one at a task's own path is taken for that task's.
     entries = [
         entry
         for entry in manager.list()
-        if not entry.is_integration and not entry.is_sandbox and entry.owned
+        if not entry.is_integration
+        and not entry.is_sandbox
+        and (entry.owned or (entry.slug in branches and manager.is_half_removed(entry.path)))
     ]
     live_before = sum(1 for entry in entries if entry.exists)
     if limit <= 0:
@@ -1137,7 +1222,6 @@ def enforce_worktree_limit(
         0 if any(e.slug == keep_slug and e.exists for e in entries) else 1
     )
 
-    tasks = store.list_tasks(project_id=project.id)
     disposable = _disposable_slugs(tasks, entries)
     in_use_ids = set(in_use)
     in_use_slugs = _slugs_of(task for task in tasks if task.id in in_use_ids)
@@ -1160,6 +1244,7 @@ def enforce_worktree_limit(
 
     reclaimed: list[WorktreeEntry] = []
     retained: list[WorktreeEntry] = []
+    failed: list[tuple[WorktreeEntry, str]] = []
     for entry in candidates:
         if live_after <= limit:
             break
@@ -1172,19 +1257,32 @@ def enforce_worktree_limit(
             if entry.exists:
                 live_after -= 1
             continue
-        if entry.slug not in disposable:
-            try:
-                clean = is_worktree_clean(entry.path)
-            except (GitError, OSError):
-                if entry.path.is_dir():
-                    raise
-                if entry.exists:
-                    live_after -= 1
-                continue
+        try:
+            if not manager.is_half_removed(entry.path):
+                clean = entry.slug in disposable or is_worktree_clean(entry.path)
+                if clean:
+                    manager.remove_path(entry.path)
+            elif entry.slug in disposable and entry.owned:
+                clean = True
+                manager.delete_half_removed(entry.path)
+            else:
+                branch = branches.get(entry.slug) or entry.branch
+                if not branch or not branch_exists(manager.repo_path, branch):
+                    raise WorktreeError(
+                        f"{entry.path} is half removed and has no branch to compare it with."
+                    )
+                clean = not manager.clear_half_removed(entry.path, branch)
             if not clean:
                 retained.append(entry)
                 continue
-        manager.remove_path(entry.path)
+            if entry.path.exists():
+                raise WorktreeError(f"{entry.path} could not be removed.")
+        except (WorktreeError, GitError, OSError) as exc:
+            if entry.path.is_dir():
+                failed.append((entry, str(exc)))
+            elif entry.exists:
+                live_after -= 1
+            continue
         reclaimed.append(entry)
         if entry.exists:
             live_after -= 1
@@ -1197,6 +1295,7 @@ def enforce_worktree_limit(
         reclaimed=tuple(reclaimed),
         retained_dirty=tuple(retained),
         retained_in_use=tuple(retained_in_use) if live_after > limit else (),
+        failed=tuple(failed),
     )
 
 
@@ -1208,6 +1307,16 @@ def _slugs_of(tasks: Iterable[Task]) -> set[str]:
         except WorktreeError:  # pragma: no cover - defensive
             continue
     return slugs
+
+
+def _branches_by_slug(tasks: Iterable[Task]) -> dict[str, str]:
+    branches: dict[str, str] = {}
+    for task in tasks:
+        try:
+            branches[task_slug(task)] = (task.branch_name or "").strip()
+        except WorktreeError:  # pragma: no cover - defensive
+            continue
+    return branches
 
 
 def _disposable_slugs(tasks: list[Task], entries: list[WorktreeEntry]) -> set[str]:

@@ -4680,11 +4680,18 @@ take (`retained_dirty`, `retained_in_use`).
 Losing an agent's unfinished work to a disk limit would be worse than exceeding
 the limit and saying so.
 
+A half-removed tree (a removal that stopped midway: the folder is there, its
+`.git` file is not) is cleared by the engine, when it needs the room or when the
+tree's own task starts, if every file left in it is on the task's branch or
+ignored. If not, the folder is kept: it counts as dirty, and its own task blocks
+with the names of the files. Move what you want to keep, remove the folder and
+unblock the task.
+
 | Event | Meaning |
 |---|---|
 | `engine.worktrees_reclaimed` | trees removed to make room, and the new count |
 | `engine.worktree_limit_exceeded` | the cap could not be met; the dirty trees and the trees of tasks in use that blocked it |
-| `engine.worktree_reclaim_failed` | reclaiming errored; the task still got its tree |
+| `engine.worktree_reclaim_failed` | the reclaim, or the check or removal of the tree in `worktree`, failed; the other trees were still tried and the task still got its tree |
 
 They are the project's records, not a task's: `for_task_id` names the task
 that needed the room (ADR-0037).

@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 from typing import Callable
 
-from ..domain.childenv import run_clean
+from ..domain.childenv import child_environment, run_clean
 from ..domain.errors import ForemanError
 
 
@@ -139,6 +139,55 @@ def is_worktree_clean(repo_path: str | Path) -> bool:
 
     result = run_git(repo_path, "status", "--porcelain")
     return result.stdout == ""
+
+
+def work_not_in_ref(repo_path: str | Path, tree: str | Path, ref: str) -> tuple[str, ...]:
+    """The files in the folder ``tree`` that the commit ``ref`` does not hold as they are.
+
+    For a folder that was a checkout and has lost its ``.git`` file: git run
+    inside it fails, or answers for the repository around it. The folder is
+    read against ``ref`` through an index of its own, so nothing in the
+    repository or in the folder is written. A file changed or added is listed;
+    one that is missing is not (``ref`` has it), nor is an ignored one, by
+    ``ref``'s own ``.gitignore`` where the folder's is missing. Raises
+    ``GitError`` when git cannot say.
+    """
+
+    tree = Path(tree).resolve()
+    git_dir = run_git(repo_path, "rev-parse", "--absolute-git-dir").stdout
+    with tempfile.TemporaryDirectory(prefix="foreman-index-") as temp_dir:
+        env = child_environment()
+        env["GIT_INDEX_FILE"] = str(Path(temp_dir) / "index")
+
+        def run(*args: str, check: bool = True) -> list[str]:
+            result = run_clean(
+                ["git", f"--git-dir={git_dir}", f"--work-tree={tree}", *args],
+                cwd=tree,
+                env=env,
+                capture_output=True,
+                check=False,
+            )
+            if check and result.returncode != 0:
+                detail = _decode(result.stderr).strip() or "git command failed"
+                raise GitError(f"git could not compare {tree} with {ref}: {detail}")
+            return [os.fsdecode(name) for name in result.stdout.split(b"\0") if name]
+
+        run("read-tree", ref)
+        # git reads a missing .gitignore from the index only when the entry is
+        # marked skip-worktree; without the mark, what it ignores would read as
+        # work (a virtualenv, a build folder).
+        missing = [
+            name
+            for name in run("ls-files", "-z", "--", ":(glob)**/.gitignore")
+            if not os.path.lexists(tree / name)
+        ]
+        if missing:
+            run("update-index", "--skip-worktree", "--", *missing)
+        # The exit status only says that some file differs.
+        run("update-index", "-q", "--refresh", check=False)
+        changed = run("diff-files", "-z", "--name-only", "--diff-filter=d")
+        added = run("ls-files", "-z", "--others", "--exclude-standard")
+    return tuple(sorted({*changed, *added}))
 
 
 def _status_entries(repo_path: str | Path) -> list[tuple[str, str]]:

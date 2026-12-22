@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..domain.models import Project, Task
+from ..repo.git import GitError
 from ..store import ForemanStore
 from ..repo.worktrees import WorktreeError, WorktreeManager, enforce_worktree_limit, repository_lock, task_slug
 from .errors import OrchestratorError
@@ -93,7 +94,7 @@ class TaskWorktrees:
                     in_use=self.store.task_ids_in_use(project.id),
                     manager=manager,
                 )
-        except WorktreeError as exc:
+        except (WorktreeError, GitError, OSError) as exc:
             # Reclaiming is an optimisation; failing it must not stop the task
             # that was about to run from getting its worktree.
             self.records.emit_project_event(
@@ -102,6 +103,15 @@ class TaskWorktrees:
                 {"error": str(exc), "for_task_id": task.id},
             )
             return
+
+        # A tree that is there and could not be checked or removed: recorded,
+        # and the others were still tried.
+        for entry, error in outcome.failed:
+            self.records.emit_project_event(
+                project.id,
+                "engine.worktree_reclaim_failed",
+                {"error": error, "worktree": entry.slug, "for_task_id": task.id},
+            )
 
         # Other tasks' worktrees, removed to make room: the project's own
         # record, not the task's that needed the room (ADR-0037).
