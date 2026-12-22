@@ -60,7 +60,9 @@ class SchemaCheckTests(unittest.TestCase):
                 err = io.StringIO()
                 with contextlib.chdir(tmp), contextlib.redirect_stderr(err):
                     serve = handle_serve(
-                        argparse.Namespace(db=address, project_id='x', poll_seconds=1.0, once=True)
+                        argparse.Namespace(
+                            db=address, project_id='x', poll_seconds=1.0, once=True, check=False
+                        )
                     )
                 self.assertEqual(serve, EXIT_SCHEMA_REFUSED)
                 self.assertIn("foreman db migrate", err.getvalue())

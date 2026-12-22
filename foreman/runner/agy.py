@@ -26,6 +26,7 @@ for one is refused when it is loaded (``definitions.roles``).
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import re
@@ -94,6 +95,9 @@ _QUOTA_ERROR = re.compile(
     r"quota|usage limit|rate limit|resource[_ ]exhausted|limit (?:reached|exceeded)",
     re.IGNORECASE,
 )
+_RESETS_IN = re.compile(r"\bresets? in ((?:\d+\s*[dhms]\s*)+)", re.IGNORECASE)
+_DURATION_PART = re.compile(r"(\d+)\s*([dhms])", re.IGNORECASE)
+_UNIT_SECONDS = {"d": 86400, "h": 3600, "m": 60, "s": 1}
 _AUTH_ERROR = re.compile(r"authentication required|not signed in|sign in", re.IGNORECASE)
 _MODEL_ERROR = re.compile(r"unknown model|model .{0,80}not (?:found|available|supported)", re.IGNORECASE)
 
@@ -113,6 +117,7 @@ class AgyRunner(AgentRunner):
         tick_seconds: float = DEFAULT_TICK_SECONDS,
         usage_reader: UsageReader | None = None,
         query: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+        utc_now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
         self.executable = executable
         self._popen_factory = popen_factory
@@ -121,6 +126,7 @@ class AgyRunner(AgentRunner):
         self.tick_seconds = tick_seconds
         self._query = query
         self._usage_reader = usage_reader
+        self._utc_now = utc_now
 
     # The command ---------------------------------------------------------------
 
@@ -255,7 +261,7 @@ class AgyRunner(AgentRunner):
         if window_spent or _QUOTA_ERROR.search(error):
             raise QuotaExhaustedError(
                 f"agy usage limit reached: {error}",
-                retry_after=reset,
+                retry_after=reset or reset_said(error, now=self._utc_now()),
                 payload=spent,
             )
         yield AgentEvent("agent.error", payload={**spent, "error": error})
@@ -464,6 +470,22 @@ def spent_window_reset(usage: dict[str, Any] | None, model: str | None) -> tuple
     if not found_spent:
         return False, None
     return True, (max(resets) if resets else None)
+
+
+def reset_said(error: str, *, now: datetime) -> str | None:
+    """The time a quota error names in its words ("Resets in 3h1m0s"), or ``None``.
+
+    For when ``agy usage`` does not show the window as spent: it may lag
+    behind the refusal, or not be readable.
+    """
+
+    said = _RESETS_IN.search(error)
+    if said is None:
+        return None
+    seconds = sum(
+        int(amount) * _UNIT_SECONDS[unit.lower()] for amount, unit in _DURATION_PART.findall(said.group(1))
+    )
+    return (now + timedelta(seconds=seconds)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _group_serves(group_name: str, maker: str) -> bool:

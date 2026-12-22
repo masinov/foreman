@@ -20,6 +20,7 @@ from ...domain.settings import places_in_force
 from ..limits import resolve_project_settings
 from ...history.logs import get_logger, log_event
 from ...notifications.delivery import NotificationDeliveryWorker
+from ...notifications.policy import resolve_notification_policy
 from ...runner import process
 from ...runner.process import EngineShutdown
 from ...store import ForemanStore
@@ -28,6 +29,7 @@ from ..holds import hold_of
 from ..lock import EngineLock
 from ..orchestrator import ForemanOrchestrator
 from ..results import ProjectRunResult
+from .new_code import CodeWatch, NewCode
 
 #: How long an idle pass waits before running another pass anyway.
 DEFAULT_POLL_SECONDS = 5.0
@@ -63,7 +65,7 @@ class ServeResult:
     """Why the resident engine stopped, and with which exit code."""
 
     project_id: str
-    #: ``once`` | ``stopped`` | ``lock_lost`` | ``error``
+    #: ``once`` | ``stopped`` | ``new_code`` | ``lock_lost`` | ``error`` | ``crashed``
     stop_reason: str
     exit_code: int
     passes: int = 0
@@ -184,6 +186,8 @@ class ResidentEngineBase:
         utc_now: Callable[[], datetime] | None = None,
         notification_worker: NotificationDeliveryWorker | None = None,
         accepts_run_requests: bool = True,
+        code_watch: CodeWatch | None = None,
+        continues: bool = False,
     ) -> None:
         self.store = store
         self.project_id = project_id
@@ -204,6 +208,14 @@ class ResidentEngineBase:
             if notification_worker is not None
             else NotificationDeliveryWorker(store, utc_now=self._utc_now)
         )
+        #: Sees that the code on disk is newer than the code that runs; None
+        #: for an installed Foreman, a one-shot run and most tests.
+        self._code_watch = code_watch
+        #: True when this engine is the one before it, started again on newer
+        #: code: what was sent to that one meanwhile was sent to this one.
+        self._continues = continues
+        #: The newer code whose refusal is on record already, and why.
+        self._told_refusal: NewCode | None = None
         self._backoff = _Backoff()
         #: Whether the work may go on is not this engine's to remember: a
         #: user's holds are rows every process reads (ADR-0043), so a
@@ -253,6 +265,7 @@ class ResidentEngineBase:
             # A single pass (`--once`) ends when it ends; nothing would come
             # back for the tasks a shortened pass left.
             self.orchestrator.yield_between_tasks = self._has_something_waiting
+            self.orchestrator.new_code_waits = self._new_code_is_ready
 
         try:
             while not self._iterate(loop):
@@ -322,6 +335,12 @@ class ResidentEngineBase:
             self._log("serve.stopping", reason=loop.detail)
             return True
 
+        if not loop.once and self._new_code_is_ready(to_restart=True):
+            loop.stop("new_code", "Foreman's code changed: the engine starts again with it.")
+            self._log("serve.new_code", reason=loop.detail)
+            self._record_project_event("engine.new_code", {"detail": loop.detail})
+            return True
+
         self._end_backend_waits_if_due()
         loop.passes += 1
         run_request = self._take_run_request()
@@ -354,6 +373,7 @@ class ResidentEngineBase:
         """Run one project pass and settle what it did. True ends the loop."""
 
         target_task_id = run_request[0] if run_request else None
+        result: ProjectRunResult | None = None
         self._active_run_request = run_request
         # A person's request runs its task's agent steps whatever the wait;
         # with several places, other tasks run in that pass too, and they wait.
@@ -367,6 +387,12 @@ class ResidentEngineBase:
                 )
             finally:
                 self._running_on_request = False
+                if result is not None and result.stop_reason == "yielded":
+                    # Newer code ended the pass: the requests wait for the next
+                    # one, here or in the engine started again (they stay
+                    # acknowledged, which it takes up).
+                    self._run_requests[:0] = self._place_requests.values()
+                    self._place_requests.clear()
                 if self._place_requests:
                     self._finish_place_requests("the pass ended before a place was free for it.")
         except EngineCommandInterrupt as exc:
@@ -451,7 +477,16 @@ class ResidentEngineBase:
     ) -> bool:
         """Record a finished pass, then wait for the quota, for a change, or not at all."""
 
-        if run_request is not None:
+        if (
+            run_request is not None
+            and result.stop_reason == "yielded"
+            and run_request[1].id not in self._started_run_requests
+            and run_request[0] not in result.executed_task_ids
+        ):
+            # Newer code ended the pass before a place was free for it.
+            self._active_run_request = None
+            self._run_requests.insert(0, run_request)
+        elif run_request is not None:
             target_task_id = run_request[0]
             ran = target_task_id in result.executed_task_ids
             self._finish_run_request(
@@ -551,7 +586,7 @@ class ResidentEngineBase:
             retry_after=result.retry_after,
             detail=result.detail or "",
         )
-        self._record_wait_event(
+        self._record_project_event(
             "engine.usage_window_spent",
             {
                 "backend": backend,
@@ -585,7 +620,7 @@ class ResidentEngineBase:
             wait = self._backend_waits.pop(name)
             self.store.clear_backend_waits(self.project_id, backend=name)
             self._log(event, backend=name, retry_after=wait.retry_after, **fields)
-            self._record_wait_event(
+            self._record_project_event(
                 "engine.usage_window_back",
                 {
                     "backend": name,
@@ -596,11 +631,35 @@ class ResidentEngineBase:
             )
         return lifted
 
-    def _record_wait_event(self, event_type: str, payload: dict[str, object]) -> None:
-        """Keep a wait's start or end on the project's record, which also tells the pages.
+    def _new_code_is_ready(self, *, to_restart: bool = False) -> bool:
+        """Whether newer code is on disk and would start. One that would not is said once."""
 
-        Best effort: the wait itself is in ``backend_waits``; a lost trace
-        must not stop the engine.
+        found = self._code_watch.look(to_restart=to_restart) if self._code_watch is not None else None
+        if found is None:
+            return False
+        if not found.ready and found != self._told_refusal:
+            self._told_refusal = found
+            reason = (
+                "Foreman's code changed and the engine cannot start with it, so it goes on "
+                f"with the code it has. The new code says: {found.refusal}"
+            )
+            self._log("serve.new_code_refused", level=logging.WARNING, reason=reason)
+            project = self.store.get_project(self.project_id)
+            self._record_project_event(
+                "engine.attention_needed",
+                {
+                    "trigger": "new_code_refused",
+                    "task_id": None,
+                    "reason": reason,
+                    "notify": resolve_notification_policy(project),
+                },
+            )
+        return found.ready
+
+    def _record_project_event(self, event_type: str, payload: dict[str, object]) -> None:
+        """Keep what the engine did on the project's record, which also tells the pages.
+
+        Best effort: a lost trace must not stop the engine.
         """
 
         try:
@@ -608,7 +667,7 @@ class ResidentEngineBase:
                 project_id=self.project_id, event_type=event_type, payload=dict(payload)
             )
         except Exception as exc:  # noqa: BLE001 - logged; the engine goes on
-            self._log("serve.wait_event_failed", level=logging.WARNING, reason=str(exc))
+            self._log("serve.event_not_recorded", level=logging.WARNING, reason=str(exc))
 
     def _clear_published_waits(self) -> None:
         """Remove this project's published waits: an engine that stops keeps none.
@@ -675,7 +734,7 @@ class ResidentEngineBase:
         self.orchestrator.isolate_place_failure = self._isolate_place_failure
         if self._accepts_run_requests:
             self.orchestrator.take_run_request = self._take_place_run_request
-        self._reject_stale_commands()
+        self._reject_stale_commands(pending=not self._continues)
         # The waits an engine before this one published are not this one's:
         # it tries every backend again (one refused call where a window is
         # still spent).

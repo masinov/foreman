@@ -9,13 +9,15 @@ from pathlib import Path
 
 from ..api.runtime import DEFAULT_FRONTEND_DEV_URL, run_dashboard_server
 from ..api.sessions import PLAIN_HTTP_HOSTS_VARIABLE
+from ..definitions.layers import project_definitions
 from ..definitions.roles import BACKENDS
-from ..domain.errors import EngineCommandInterrupt
+from ..domain.errors import EngineCommandInterrupt, ForemanError
 from ..engine.errors import OrchestratorError
 from ..engine.lock import EngineBusyError, EngineLock
 from ..engine.orchestrator import ForemanOrchestrator
 from ..engine.resident.base import DEFAULT_POLL_SECONDS
 from ..engine.resident import ResidentEngine
+from ..engine.resident.new_code import watch_this_program
 from ..engine.resident.serve import serve_project
 from ..history.logs import configure_json_logging
 from ..notifications.delivery import (
@@ -24,6 +26,7 @@ from ..notifications.delivery import (
 from ..runner.process import EngineShutdown, install_shutdown_handlers
 from ..services import Services
 from ..store import ForemanStore, SchemaVersionError, redacted_address
+from ..worker.selfupdate import restart_program
 from .acting import acting_name, acting_person
 from .common import (
     read_or_print,
@@ -39,6 +42,11 @@ from .common import (
     resolve_task_or_print,
     set_handler,
 )
+
+
+#: Tells a `foreman serve` that it is the engine before it, started again on
+#: newer code. A variable, not an option: the new code may not know it.
+CONTINUES_ENV = "FOREMAN_ENGINE_CONTINUES"
 
 
 def handle_run(args: argparse.Namespace) -> int:
@@ -213,7 +221,13 @@ def handle_serve(args: argparse.Namespace) -> int:
         print("--poll-seconds must be greater than zero.", file=sys.stderr)
         return 1
 
+    if args.check:
+        return _check_serve(args, db_path)
+
     configure_json_logging()
+    continues = os.environ.pop(CONTINUES_ENV, "") == "1"
+    # Before anything else is loaded: what the checkout holds now is what runs.
+    code_watch = None if args.once else watch_this_program(_serve_arguments(args))
 
     with ForemanStore(db_path) as store:
         try:
@@ -233,12 +247,55 @@ def handle_serve(args: argparse.Namespace) -> int:
                 project_id=project.id,
                 poll_seconds=args.poll_seconds,
                 once=args.once,
+                code_watch=code_watch,
+                continues=continues,
             )
         except EngineBusyError as exc:
             print(str(exc), file=sys.stderr)
             return 1
 
+    if result.stop_reason == "new_code":
+        # The lock is released and the store closed: the same process id
+        # goes on as the new code, so a service manager sees no stop.
+        os.environ[CONTINUES_ENV] = "1"
+        return restart_program(_serve_arguments(args))
     return result.exit_code
+
+
+def _serve_arguments(args: argparse.Namespace) -> list[str]:
+    """The arguments this ``foreman serve`` was started with, to start it again."""
+
+    return [
+        "serve",
+        args.project_id,
+        "--poll-seconds",
+        str(args.poll_seconds),
+        *(["--db", args.db] if args.db else []),
+    ]
+
+
+def _check_serve(args: argparse.Namespace, db_path: str) -> int:
+    """``foreman serve --check``: whether the engine would start. Starts and writes nothing.
+
+    A running engine asks this of newer code before it restarts onto it.
+    """
+
+    with ForemanStore(db_path) as store:
+        try:
+            store.check_schema()
+        except SchemaVersionError as exc:
+            print(str(exc), file=sys.stderr)
+            return EXIT_SCHEMA_REFUSED
+        project = resolve_project_or_print(store, args.project_id)
+        if project is None:
+            return 1
+        try:
+            project_definitions(store, project.id)
+        except ForemanError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    print(f"The engine of {project.id} would start.")
+    return 0
 
 
 def handle_dashboard(args: argparse.Namespace) -> int:
@@ -490,6 +547,12 @@ def register_serve(subparsers: argparse._SubParsersAction) -> None:
         "--once",
         action="store_true",
         help="Run exactly one pass and exit (cron-style deployment, and tests).",
+    )
+    serve_parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Say whether the engine would start (the database's layout, the project's "
+        "roles and workflows), and start nothing.",
     )
     add_db_option(
         serve_parser,

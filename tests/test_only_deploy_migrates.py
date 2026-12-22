@@ -272,7 +272,7 @@ class ServeRefusalLogTests(unittest.TestCase):
             with ForemanStore(address) as store:
                 store._connection.executescript(_LEDGER_DDL)
                 store._connection.commit()
-            args = argparse.Namespace(db=address, project_id="p", poll_seconds=1.0, once=True)
+            args = argparse.Namespace(db=address, project_id="p", poll_seconds=1.0, once=True, check=False)
             with contextlib.chdir(tmp), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(handle_serve(args), EXIT_SCHEMA_REFUSED)
             log = (Path(tmp) / ".foreman" / "serve.log").read_text()

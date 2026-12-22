@@ -50,7 +50,7 @@ def retired_detail(name: str) -> str:
 class CommandHandling(ResidentEngineBase):
     """Applying engine commands."""
 
-    def _reject_stale_commands(self) -> None:
+    def _reject_stale_commands(self, *, pending: bool = True) -> None:
         """Settle commands left over from an engine that is gone.
 
         A pending `shutdown` or `steer_task` describes an intent about a
@@ -63,11 +63,17 @@ class CommandHandling(ResidentEngineBase):
         A command the previous engine had acknowledged but not finished (it
         stopped in between) gets the same treatment: a `run_task` is queued
         again, anything else is closed with the reason.
+
+        ``pending`` is False for an engine that started itself again on newer
+        code: a `shutdown` sent in that moment was sent to it, and is applied.
         """
 
-        for command in self.store.list_engine_commands(
-            self.project_id, status="pending", limit=1000
-        ):
+        left = (
+            self.store.list_engine_commands(self.project_id, status="pending", limit=1000)
+            if pending
+            else []
+        )
+        for command in left:
             if command.command in RETIRED_COMMANDS:
                 self._finish_command(command, "rejected", retired_detail(command.command))
                 continue

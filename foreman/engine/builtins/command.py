@@ -13,14 +13,16 @@ workflow's to say, in its routes; neither step decides it (ADR-0054 decision 5).
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import tempfile
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
 from ...domain.models import Project, Task
-from ...domain.settings import settings_of
+from ...domain.settings import TEST_POSTGRES_URL_ENV, settings_of
 from ...repo.git import (
     GitError,
     branch_exists,
@@ -29,6 +31,7 @@ from ...repo.git import (
     sync_branch_with_base,
 )
 from ...store import ForemanStore
+from ...store.postgres_container import PostgresContainer, sweep_stale
 from ..commands import (
     CommandEnd,
     CommandExecutor,
@@ -42,6 +45,7 @@ from ..commands import (
     run_to_end,
     task_base_of,
 )
+from ..step_postgres import NoTestPostgres, postgres_environment, step_postgres
 from .base import BuiltinEventRecord, BuiltinExecutorBase, BuiltinResult, _task_worktree
 from .test_report import read_reports
 
@@ -133,6 +137,11 @@ def _digest(output: str) -> str:
 
 class CommandStep(BuiltinExecutorBase):
     """Running a command for a step: the project's tests, or the command a step names."""
+
+    #: Makes the Postgres the test step of a project that asks for one runs against; replaced in tests.
+    postgres_container_factory: Callable[[], PostgresContainer] = staticmethod(PostgresContainer.private)
+    #: Removes the containers of steps whose engine died; replaced in tests.
+    sweep_stale_postgres: Callable[[], int] = staticmethod(sweep_stale)
 
     def _run_tests(
         self,
@@ -443,8 +452,36 @@ class CommandStep(BuiltinExecutorBase):
         report_dir = (
             Path(tempfile.mkdtemp(prefix="foreman-test-report-")) if kind.reads_report else None
         )
+        given = ExitStack()
+        env: dict[str, str] = {}
+        if (
+            kind.reads_report
+            and not on_a_worker
+            and settings.agent_test_postgres
+            and not os.environ.get(TEST_POSTGRES_URL_ENV)
+        ):
+            # The run that counts must not skip what the agents could run. A
+            # server the engine was started with is the operator's choice.
+            try:
+                login, _ = given.enter_context(
+                    step_postgres(
+                        f"{task.id if task is not None else instance_id}-{step_id or 'test'}",
+                        make=self.postgres_container_factory,
+                        sweep=self.sweep_stale_postgres,
+                    )
+                )
+            except NoTestPostgres as exc:
+                if report_dir is not None:
+                    shutil.rmtree(report_dir, ignore_errors=True)
+                return BuiltinResult(
+                    outcome="blocked",
+                    detail=f"{kind.subject} were not run. {exc}",
+                    events=tuple(emitted_events),
+                )
+            env = postgres_environment(login)
         request = CommandRequest(
             command=command,
+            env=env,
             working_dir=working_dir,
             timeout_seconds=timeout_seconds,
             report_dir=report_dir,
@@ -498,6 +535,7 @@ class CommandStep(BuiltinExecutorBase):
                 )
             raise AssertionError("unreachable: the last attempt returns")
         finally:
+            given.close()
             if report_dir is not None:
                 shutil.rmtree(report_dir, ignore_errors=True)
 

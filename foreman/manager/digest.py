@@ -18,6 +18,7 @@ _TRIGGER_LABELS: dict[str, str] = {
     "evidence_failed": "Completion evidence failed the proof gate.",
     "loop_limit": "A task hit the workflow step-visit loop limit.",
     "models_exhausted": "A step failed on the last of its role's models and a person decides what next.",
+    "new_code_refused": "Foreman's own code changed and its engine cannot start with it; it goes on with the old code.",
     "sprint_resolved": "Every task of the sprint is finished and the next move is a user's.",
 }
 

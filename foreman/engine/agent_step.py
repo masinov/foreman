@@ -27,8 +27,9 @@ from ..domain.text import clean_incoming
 from ..definitions.roles import COMMAND_TOOLS, RoleDefinition
 from ..runner import AgentRunConfig, PreflightError, run_with_retry
 from ..domain.sandbox import SandboxPolicy
-from ..domain.settings import REQUIRE_POSTGRES_ENV, TEST_POSTGRES_URL_ENV, without_database_env
+from ..domain.settings import without_database_env
 from ..store.postgres_container import ContainerLogin, PostgresContainer, PostgresContainerError, sweep_stale
+from .step_postgres import NoTestPostgres, postgres_environment, step_postgres
 from ..store.review_copy import ReviewCopy, copy_failure, make_review_copy
 from ..runner.base import AgentRunner as NativeAgentRunner
 from ..runner.env import passthrough_env, resolve_env
@@ -92,19 +93,6 @@ NO_REVIEW_DATABASE_NOTE = (
     "Do not report pages you could not see as checked; say in your review that they were not looked at. "
     "Why: {reason}"
 )
-
-
-def _release_quietly(container: Any) -> None:
-    """Remove a step's container; a failure is logged, never raised over what ended the step."""
-
-    try:
-        container.release()
-    except Exception as error:  # noqa: BLE001
-        logger.warning("the step's Postgres container was not removed: %s", error)
-
-
-class _NoTestPostgres(Exception):
-    """A project that gives its steps a Postgres could not be given one."""
 
 
 class AgentStepRunner:
@@ -282,7 +270,7 @@ class AgentStepRunner:
                 ),
                 failure_type="preflight",
             )
-        except _NoTestPostgres as exc:
+        except NoTestPostgres as exc:
             detail = str(exc)
             return AgentExecutionResult(
                 outcome=ERROR,
@@ -344,29 +332,16 @@ class AgentStepRunner:
         if not resolve_project_settings(project).agent_test_postgres or self._postgres_cannot_reach(project, role):
             yield
             return
-        container = None
-        try:
-            # One an engine that died left behind goes first.
-            self.sweep_stale_postgres()
-            container = self.postgres_container_factory()
-            container.ensure_running()
-            login = container.create_login(f"{task.id}-{workflow_step}", create_databases=True)
-        except BaseException as exc:
-            # Whatever went wrong, what was started goes, and never with an error of its own over this one.
-            if container is not None:
-                _release_quietly(container)
-            if isinstance(exc, PostgresContainerError):
-                raise _NoTestPostgres(
-                    f"This project gives its steps a Postgres to test against "
-                    f"(agent_test_postgres) and it could not be made: {exc}"
-                ) from exc
-            raise
-        token = _STEP_POSTGRES.set((login, container.socket_dir))
-        try:
-            yield
-        finally:
-            _STEP_POSTGRES.reset(token)
-            _release_quietly(container)
+        with step_postgres(
+            f"{task.id}-{workflow_step}",
+            make=self.postgres_container_factory,
+            sweep=self.sweep_stale_postgres,
+        ) as given:
+            token = _STEP_POSTGRES.set(given)
+            try:
+                yield
+            finally:
+                _STEP_POSTGRES.reset(token)
 
     def _dispatch(
         self,
@@ -932,7 +907,7 @@ def _test_postgres_env() -> dict[str, str]:
     given = _STEP_POSTGRES.get()
     if given is None:
         return {}
-    return {TEST_POSTGRES_URL_ENV: given[0].address, REQUIRE_POSTGRES_ENV: "1"}
+    return postgres_environment(given[0])
 
 
 def _with_test_postgres(sandbox: SandboxPolicy | None) -> SandboxPolicy | None:

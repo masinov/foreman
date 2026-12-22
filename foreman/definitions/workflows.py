@@ -16,7 +16,7 @@ from ..domain.errors import ForemanError
 from ..domain.hand_merge import MERGE_ROLE
 from ..domain.merge_requirements import MergeRequirement, MergeRequirementError, parse_requirement
 from ..domain.resources import ResourceError, clean_resource_name
-from ..data import WORKFLOWS_DIR
+from ..data import WORKFLOWS_DIR, definition_files, definition_text
 
 
 # Outcome contracts for built-in steps. Agent roles declare their own
@@ -1355,7 +1355,7 @@ def load_workflow(
 
     workflow_path = Path(path)
     return parse_workflow(
-        tomllib.loads(workflow_path.read_text(encoding="utf-8")),
+        tomllib.loads(definition_text(workflow_path)),
         workflow_path,
         available_role_ids=available_role_ids,
         role_outcomes=role_outcomes,
@@ -1570,7 +1570,7 @@ def load_workflows(
         raise WorkflowLoadError(f"{workflows_dir}: workflows directory does not exist.")
 
     workflows: dict[str, WorkflowDefinition] = {}
-    for path in sorted(workflows_dir.glob("*.toml")):
+    for path in definition_files(workflows_dir):
         workflow = load_workflow(
             path,
             available_role_ids=available_role_ids,
