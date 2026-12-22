@@ -142,8 +142,9 @@ you may do is your role's, and records name you.
   server,** as it always did: nothing is checked and records name the
   operating system user. Whoever can read the database's address
   (`~/.config/foreman/database.toml`) could write to the database anyway.
-  `foreman db ...`, `foreman user ...` and the engine (`foreman run`,
-  `foreman serve`) never need one.
+  `foreman db ...` and the engine (`foreman run`, `foreman serve`) never need
+  a sign-in, and `foreman user add` works without one there, so that the first
+  administrator can be added.
 - **Commands speak the server's API when signed in (FOR-198).** Once you run
   `foreman login`, user-facing commands (`projects`, `project`, `config`,
   `sprint`, `backlog`, `task`, `approve`, `deny`, `waive-merge`,
@@ -152,12 +153,13 @@ you may do is your role's, and records name you.
   `proposal`, `engine status|retry|shutdown|run-task`, `worktree`, `token`,
   `member`, `user`, `notify`, `role`, `workflow`, `worker list|add|revoke`,
   `resource list|show`, `gateway status|usage`) talk to the server over HTTP
+  (`docs/MANUAL.md`, "Where a command runs", lists every command)
   and need no database address. Scripts can also pass `FOREMAN_TOKEN` and
   `FOREMAN_SERVER` (or `FOREMAN_DASHBOARD_URL`) in the environment.
 - **Direct database mode stays for the server's machine.** Passing `--db` (or
   setting `FOREMAN_DATABASE_URL` / `FOREMAN_DB`), running server-only commands
   (`foreman db ...`, `run`, `serve`, `dashboard`, `service install`, `init`,
-  `changelog`, `copies`, host-level `resource` changes), or running on the
+  `changelog`, `copies`, `worker change`, changes to resources), or running on the
   server without signing in opens Postgres directly. Host-level settings
   (ADR-0017) remain refused over the API.
 - **An agent's worktree under `.foreman/` or a manager session never acts as

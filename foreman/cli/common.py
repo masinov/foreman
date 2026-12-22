@@ -183,9 +183,11 @@ def resolve_db_path(
 
     raise CliResolutionError(
         "No database is set up for Foreman. Run `foreman db setup --container` "
-        "(or `foreman db setup --existing`) on the server, run "
-        "`foreman login --server <address>` to work against a Foreman server over its API, "
-        "or pass `--db` a postgresql:// address."
+        "(or `foreman db setup --existing`) on the server's machine, or pass `--db` a "
+        "postgresql:// address. The commands of the server itself (`run`, `serve`, `dashboard`, "
+        "`db`, `service`, `init` and the like) run only there. The commands that read and change "
+        "a project's work run from any machine, with no database address, after "
+        "`foreman login --server <address>`."
     )
 
 

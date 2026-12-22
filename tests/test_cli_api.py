@@ -544,15 +544,34 @@ def test_worktree_and_manager_session_never_use_credentials_file(
     assert cli_remote.resolve_api_client(type("Args", (), {"db": None})()) is None
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "db version",
+        "run alpha",
+        "serve alpha",
+        "dashboard",
+        "service install alpha --print",
+        "init repo --name Alpha --spec SPEC.md",
+        "changelog alpha",
+        "copies alpha",
+        "resource add gpu",
+        "resource max-parallel-steps codex",
+        "worker change laptop",
+    ],
+)
 def test_server_only_command_refuses_without_database_even_when_signed_in(
-    database: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    command: str, database: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     env = _setup_workspace(database, tmp_path)
     _mount_app(database, monkeypatch)
     _sign_in(env["ada_token"], "ada")
 
-    assert main(["db", "version"]) == 1
-    assert "No database is set up" in capsys.readouterr().err
+    assert main(command.split()) == 1
+    err = capsys.readouterr().err
+    assert "No database is set up" in err
+    assert "run only there" in err
+    assert "Traceback" not in err
 
 
 # --- Real TCP HTTP server end-to-end (no monkeypatching of call_server) --------
