@@ -976,6 +976,18 @@ place. `foreman board` lists every running task (`ReportService.board`,
 `running`, `places`). The operator's guide is
 `docs/guide/several-tasks-at-once.md`.
 
+### The project is read again for each step (FOR-F174, FOR-331)
+
+A pass fed with tasks does not end, so no part of it may keep the `Project` it
+began with. `WorkflowRunner._run_steps` reads it from the store at the top of
+each step, `SprintSteps.advance` for each step of a sprint, and the pass before
+it chooses a task (`OrchestratorBase._project_now`, in both loops). One step
+uses one reading, handed down to everything it calls. When the project changed,
+`_project_now` also loads its definitions and checks its workflow again, as at
+the start of a pass. A change the pass cannot run with ends it as it would
+stop it from starting; with several places, once the running tasks have ended.
+A pass with one place whose project now has more goes on in `_run_in_places`.
+
 ### Resident engine and the project engine lock
 
 ADR-0011 is the active contract for engine residency and concurrency.
@@ -1176,7 +1188,11 @@ gone by the time the reclaim looks at it (another task removed its own tree
 between the listing and the sort, the uncommitted-work check or the removal) is
 skipped: never reclaimed, its task's path left as it is, and never an error;
 `WorktreeManager.admin_dir` gives no admin directory for a tree that is not
-there rather than running git inside it.
+there rather than running git inside it. A half-removed tree (the folder without
+its `.git`) is compared with its task's branch (`work_not_in_ref`) and cleared
+when it holds nothing else, by the reclaim or by its own task's `ensure`. A tree
+that is there and whose check or removal fails is in `ReclaimOutcome.failed`,
+recorded as `engine.worktree_reclaim_failed`, and the next one is tried.
 
 The orchestrator holds one manager per project and resolves a working directory
 once per step (`_task_working_dir`), which native runner steps, the built-in

@@ -264,6 +264,8 @@ class SprintSteps:
         self.last_wait_detail = ""
         created = False
         for _ in range(_STEP_LIMIT):
+            # A check may run for long: each step uses the settings of now (FOR-F174).
+            project = self.store.get_project(project.id) or project
             place, workflow = self.start(project, sprint)
             step = workflow.get_step(place.workflow_current_step or "")
             if step is None:

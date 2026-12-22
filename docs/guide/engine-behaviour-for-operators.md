@@ -38,6 +38,20 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   within a minute. `foreman serve <project> --check` says whether it would.
 - The dashboard is still restarted by hand.
 
+## A setting changed while the engine runs counts from the next step (FOR-F174, 2026-12-22)
+
+- The engine reads the project again before each step of a task, before each
+  step of a sprint, and before it chooses the next task. What `foreman config`
+  or the settings page changes (`test_command`, a limit, a policy) is used by
+  the next step that starts; nothing has to be restarted. The `engine.test_run`
+  event of a test step names the command it ran.
+- A step that is running keeps the settings it started with.
+- `parallel_tasks` counts from the next choice of a task. With one task at a
+  time that is when the running task stops. Lowered, the running tasks go on
+  and no other starts until fewer run than the new number.
+- A changed `workflow_id` or `workflow_rules` counts for the tasks that start
+  after it; a task under way keeps the workflow it started with (below).
+
 ## A branch is brought up to date before its test step (FOR-315, 2026-12-15)
 
 - When a task enters its test step (`_builtin:run_tests`) in a workflow that
