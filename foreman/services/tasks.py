@@ -761,6 +761,7 @@ class TaskService(Service):
         """
 
         task = self._require_task(task_id)
+        paused_step = task.workflow_current_step
         try:
             result = self._mutations().decide_gate(
                 task, outcome, note, seen_version=version
@@ -778,7 +779,7 @@ class TaskService(Service):
             "status": "approved" if outcome == "approve" else "denied",
             "task_id": task.id,
             "project_id": task.project_id,
-            "paused_step": result.paused_step,
+            "paused_step": paused_step,
             "next_step": result.next_step,
             "task_status": updated.status,
             "workflow_current_step": updated.workflow_current_step,

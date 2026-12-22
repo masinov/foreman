@@ -182,9 +182,9 @@ def resolve_db_path(
         return require_database_address(configured)
 
     raise CliResolutionError(
-        "No database is set up on this machine. Run `foreman login --server <address>` to "
-        "work against a Foreman server over its API, or on the server run "
-        "`foreman db setup --container` / `foreman db setup --existing`, "
+        "No database is set up for Foreman. Run `foreman db setup --container` "
+        "(or `foreman db setup --existing`) on the server, run "
+        "`foreman login --server <address>` to work against a Foreman server over its API, "
         "or pass `--db` a postgresql:// address."
     )
 
