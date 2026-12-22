@@ -1133,7 +1133,7 @@ no (`foreman db migrate` has not been run, or the code is broken), the engine
 goes on with the code it has, asks again each minute, and raises one
 `new_code_refused` attention turn with the reason (`serve.new_code_refused`).
 The dashboard does not restart itself. See
-[the ADR](adr/new-an-engine-runs-one-version.md).
+[the ADR](adr/ADR-0058-an-engine-runs-one-version.md).
 
 **Structured logs, no printing.** `serve` writes nothing to stdout. Every
 lifecycle event goes to stderr as one JSON object per line, and so does every

@@ -1,4 +1,4 @@
-# ADR-XXXX: An Engine Runs One Version, And Restarts Itself Onto The Next
+# ADR-0058: An Engine Runs One Version, And Restarts Itself Onto The Next
 
 - Status: accepted
 - Date: 2026-12-22
