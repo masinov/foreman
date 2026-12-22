@@ -22,8 +22,6 @@ from ..domain.models import (
     validate_executor_overrides,
 )
 from ..domain.frozen import FROZEN_ACCEPTED_EVENT
-from ..domain.hand_merge import MERGE_EVENT
-from ..domain.outcome_numbers import STEP_STARTED
 from ..repo import rests_on as rests_on_repo
 from ..repo.frozen import accept_frozen as accept_frozen_files, judge_touched
 from ..history.step_start import StartAccount, account_for_step_start, with_reason
@@ -989,47 +987,14 @@ class TaskMutations(MutationBase):
     def _refuse_deleting_what_ran(self, task: Task) -> None:
         """Refuse to delete a task a step has started for, or whose merge is recorded."""
 
-        name = task.task_key or task.id
-        if self._has_started(task):
-            why = "a step has started for it"
-        elif self._recorded_merge_sha(task) is not None:
-            why = "its merge is recorded"
-        else:
+        why = self._why_never_deleted(task)
+        if why is None:
             return
+        name = task.task_key or task.id
         raise MutationError(
             f"Task {name} is not deleted: {why}, and its runs and events stay on record. "
             f"Cancel it instead: `foreman task cancel {name}` (Close, then Cancel, in the "
             "dashboard). Only a task no step has started for is deleted."
-        )
-
-    def _recorded_merge_sha(self, task: Task) -> str | None:
-        """The commit of the task's last recorded merge ("" when it has none), or None when it has no merge.
-
-        Read from ``task_merges``, kept for good, and not from the
-        ``engine.merge`` events that retention prunes (FOR-F123); the event
-        is read only for a task without a key, which ``task_merges`` cannot
-        name.
-        """
-
-        if task.task_key:
-            merges = self.store.task_merges(task.project_id, task.task_key)
-            if merges:
-                return str(merges[-1].sha or "")
-        merged = self.store.latest_task_event(task.id, MERGE_EVENT)
-        return None if merged is None else str(merged.payload.get("sha") or "")
-
-    def _has_started(self, task: Task) -> bool:
-        """Whether a step has started for the task.
-
-        Its workflow instance, written when its first step starts and kept
-        for good, says so; retention prunes the ``workflow.step_started``
-        events and the runs (FOR-F123). The event is still read for a task
-        whose steps started before instances were recorded.
-        """
-
-        return (
-            self.store.workflow_instance("task", task.id) is not None
-            or self.store.latest_task_event(task.id, STEP_STARTED) is not None
         )
 
     def _refuse_naming_after_start(self, task: Task, *, started: bool = False) -> None:

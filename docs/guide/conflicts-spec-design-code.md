@@ -240,3 +240,8 @@ were then.
   commit and its result is the one the review and the merge read. Decided by
   the owner (`docs/directions/tests-established-once-by-the-engine.md`),
   `docs/adr/ADR-0054-a-test-result-is-established-once.md`. The specification is not edited.
+- Design v7 offers Delete in every sprint's More menu
+  (`legacy-capabilities.md`: "Delete a sprint"). Since 2026-12-22 (FOR-319,
+  finding FOR-F91, ADR-0053 decision 5) deleting a sprint with a task that ran
+  or merged is refused, naming the tasks. The action is still shown, its dialog
+  says so, and the refusal comes back as its error. Decided by ADR-0053.

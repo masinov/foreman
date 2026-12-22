@@ -1,7 +1,7 @@
 """Finished work is not rewritten (ADR-0053 decision 5).
 
 A merged task is not reopened, and a task a step has started for is
-cancelled, not deleted. Each case is checked through the mutation and
+cancelled, not deleted, by itself or with its sprint. Each case is checked through the mutation and
 through the API.
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import tempfile
 import unittest
+from unittest import mock
 
 import httpx
 
@@ -304,6 +305,103 @@ class DeletingTests(FinishedWorkCase):
         self.assertEqual(deleted.status_code, 200, deleted.text)
         self.assertEqual(deleted.json()["ok"], "deleted")
         self.assertIsNone(self.store.get_task(planned.id))
+
+
+class DeletingASprintTests(FinishedWorkCase):
+    """A sprint is not deleted with a task that ran or merged (FOR-F91)."""
+
+    def refused(self) -> str:
+        """Deleting the sprint is refused and nothing of it is gone; the refusal's words."""
+
+        tasks = {task.id for task in self.store.list_tasks(sprint_id="s1")}
+        runs = {run.id for run in self.store.list_runs(project_id="p1")}
+        events = {event.id for event in self.store.list_events(project_id="p1")}
+        with self.assertRaises(MutationError) as caught:
+            self.mutations.delete_sprint(self.store.get_sprint("s1"))
+        self.assertIsNotNone(self.store.get_sprint("s1"))
+        self.assertEqual({task.id for task in self.store.list_tasks(sprint_id="s1")}, tasks)
+        self.assertEqual({run.id for run in self.store.list_runs(project_id="p1")}, runs)
+        self.assertEqual({event.id for event in self.store.list_events(project_id="p1")}, events)
+        return str(caught.exception)
+
+    def test_a_sprint_with_a_task_that_ran_is_not_deleted_nor_are_its_other_tasks(self) -> None:
+        self.task("t1", status="todo")
+        self.task("t2", status="in_progress")
+        self.started("t2")
+
+        message = self.refused()
+
+        self.assertIn("P-t2", message)
+        self.assertNotIn("P-t1", message)
+        self.assertIn("Cancel the sprint instead", message)
+
+    def test_a_sprint_with_a_merged_task_is_not_deleted_also_after_retention(self) -> None:
+        self.merged_done("t1")
+        self.refused()
+        self.prune()
+        self.refused()
+
+    def test_a_sprint_with_a_merge_recorded_by_hand_is_not_deleted(self) -> None:
+        self.task("t1", status="done")
+        run = self.step_run("t1", role="_builtin:merge", step="merge", backend="human")
+        self.event(run, "engine.merge", {"sha": "abc"}, at="2026-12-01T10:06:00+00:00")
+
+        self.assertIn("P-t1", self.refused())
+
+    def test_a_finished_sprint_with_what_ran_stays_and_is_not_told_to_be_cancelled(self) -> None:
+        self.merged_done("t1")
+        sprint = self.store.get_sprint("s1")
+        sprint.status = "completed"
+        self.store.save_sprint(sprint)
+
+        self.assertNotIn("Cancel", self.refused())
+
+    def test_a_refused_delete_leaves_the_worktrees(self) -> None:
+        self.task("t1", status="todo", worktree_path="/somewhere/t1")
+        self.task("t2", status="in_progress")
+        self.started("t2")
+
+        with mock.patch("foreman.mutations.base.WorktreeManager.remove_path") as remove:
+            self.refused()
+
+        remove.assert_not_called()
+
+    def test_a_step_that_starts_while_the_sprint_is_deleted_is_not_erased(self) -> None:
+        # What is done outside the database (a worktree removed) takes time: a step that
+        # starts then finds its task gone, and never has its record deleted.
+        self.task("t1", status="todo", worktree_path="/somewhere/t1")
+        seen: list[Task | None] = []
+
+        def meanwhile(*_: object) -> None:
+            with ForemanStore(self.db_path) as other:
+                seen.append(other.get_task("t1"))
+
+        with mock.patch(
+            "foreman.mutations.base.WorktreeManager.remove_path", side_effect=meanwhile
+        ):
+            self.mutations.delete_sprint(self.store.get_sprint("s1"))
+
+        self.assertEqual(seen, [None])
+
+    def test_a_sprint_no_step_started_in_is_deleted_with_its_filed_and_planned_tasks(self) -> None:
+        filed = self.mutations.file_task(
+            self.project, title="Filed by mistake", acceptance_criteria="None.", accept=True
+        ).task
+        self.mutations.plan_tasks([filed], sprint=self.store.get_sprint("s1"))
+
+        self.mutations.delete_sprint(self.store.get_sprint("s1"))
+
+        self.assertIsNone(self.store.get_sprint("s1"))
+        self.assertIsNone(self.store.get_task(filed.id))
+
+    def test_the_api_refuses_to_delete_a_sprint_with_what_ran(self) -> None:
+        self.merged_done("t1")
+
+        refused = self._request("DELETE", "/api/v1/sprints/s1")
+
+        self.assertEqual(refused.status_code, 400, refused.text)
+        self.assertIn("P-t1", refused.json()["error"])
+        self.assertIsNotNone(self.store.get_task("t1"))
 
 
 if __name__ == "__main__":

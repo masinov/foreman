@@ -1866,7 +1866,10 @@ class TaskMergesTests(MergeCase):
         self.assertEqual(len(self.merges()), 2)
         self.store.save_task(Task(id="t2", sprint_id="s2", project_id="p1", title="T2", status="done"))
         self.merge("2020-03-01T00:00:00Z", task_id="t2", n=3)
-        self.person.delete_sprint(self.store.get_sprint("s2"))
+        # Nor its sprint (FOR-F91).
+        with self.assertRaises(MutationError):
+            self.person.delete_sprint(self.store.get_sprint("s2"))
+        self.store.delete_sprint("s2")
         self.assertEqual(len(self.merges()), 2)
         self.assertEqual(len(self.merges("FOR-2")), 1)
 

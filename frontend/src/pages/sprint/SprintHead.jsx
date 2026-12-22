@@ -91,7 +91,7 @@ export const SPRINT_ACTIONS = {
   delete: {
     label: "Delete sprint",
     title: "Delete this sprint",
-    effect: "The sprint, its tasks, their runs and their history are deleted. This cannot be undone.",
+    effect: "The sprint and its tasks are deleted. This cannot be undone. A sprint with a task that has run or merged is not deleted: its record stays.",
     confirm: "Delete sprint",
     doing: "Deleting…",
     danger: true,

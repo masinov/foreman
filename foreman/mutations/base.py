@@ -19,6 +19,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ..domain.errors import FencedWriteError, ForemanError
+from ..domain.hand_merge import MERGE_EVENT
 from ..domain.labels import LabelError, clean_labels, unknown_labels
 from ..domain.models import (
     Event,
@@ -26,6 +27,7 @@ from ..domain.models import (
     Run,
     Task,
 )
+from ..domain.outcome_numbers import STEP_STARTED
 from ..domain.people import Person
 from ..domain.policy import PolicyMatrix
 from ..domain.rests_on import DocumentRef, RestsOnError
@@ -293,6 +295,49 @@ class MutationBase:
         # Queue only; the delivery worker sends. The dispatcher never raises.
         NotificationDispatcher(self.store).consider(event)
         return event
+
+    def _why_never_deleted(self, task: Task) -> str | None:
+        """Why the task's record is kept for good, or None when it may be deleted (ADR-0053 decision 5).
+
+        A step has started for it, or its merge is recorded. The one rule
+        for deleting a task and for deleting its sprint.
+        """
+
+        if self._has_started(task):
+            return "a step has started for it"
+        if self._recorded_merge_sha(task) is not None:
+            return "its merge is recorded"
+        return None
+
+    def _recorded_merge_sha(self, task: Task) -> str | None:
+        """The commit of the task's last recorded merge ("" when it has none), or None when it has no merge.
+
+        Read from ``task_merges``, kept for good, and not from the
+        ``engine.merge`` events that retention prunes (FOR-F123); the event
+        is read only for a task without a key, which ``task_merges`` cannot
+        name.
+        """
+
+        if task.task_key:
+            merges = self.store.task_merges(task.project_id, task.task_key)
+            if merges:
+                return str(merges[-1].sha or "")
+        merged = self.store.latest_task_event(task.id, MERGE_EVENT)
+        return None if merged is None else str(merged.payload.get("sha") or "")
+
+    def _has_started(self, task: Task) -> bool:
+        """Whether a step has started for the task.
+
+        Its workflow instance, written when its first step starts and kept
+        for good, says so; retention prunes the ``workflow.step_started``
+        events and the runs (FOR-F123). The event is still read for a task
+        whose steps started before instances were recorded.
+        """
+
+        return (
+            self.store.workflow_instance("task", task.id) is not None
+            or self.store.latest_task_event(task.id, STEP_STARTED) is not None
+        )
 
     def _refuse_if_running(self, task: Task, verb: str) -> None:
         """Refuse a change to a task an engine is executing right now.
