@@ -21,11 +21,12 @@ from foreman.mutations.tasks import TASK_EDIT_FIELDS
 from resume_support import make_store_project, now_text
 
 
-def test_adopt_operator_changes_picks_up_label_edits(tmp_path: Path) -> None:
+def test_adopt_operator_changes_picks_up_label_edits(tmp_path: Path, database: str) -> None:
     """Labels edited by a person while a task runs must be adopted between steps
     so label-based workflow routes see the updated labels."""
     store, project, sprint, _ = make_store_project(
         tmp_path,
+        database,
         settings={"labels": {"security": "needs security review", "hotfix": "urgent"}},
     )
     try:
@@ -53,10 +54,11 @@ def test_adopt_operator_changes_picks_up_label_edits(tmp_path: Path) -> None:
         store.close()
 
 
-def test_label_added_mid_workflow_takes_security_route(tmp_path: Path) -> None:
+def test_label_added_mid_workflow_takes_security_route(tmp_path: Path, database: str) -> None:
     """End-to-end: adding label 'security' during develop must route to security_review."""
     store, project, sprint, _ = make_store_project(
         tmp_path,
+        database,
         settings={"labels": {"security": "needs security review"}},
     )
     try:
@@ -120,10 +122,10 @@ def test_label_added_mid_workflow_takes_security_route(tmp_path: Path) -> None:
         store.close()
 
 
-def test_every_field_a_person_can_edit_is_adopted_between_steps(tmp_path: Path) -> None:
+def test_every_field_a_person_can_edit_is_adopted_between_steps(tmp_path: Path, database: str) -> None:
     """The list the engine refreshes covers every field of TASK_EDIT_FIELDS."""
 
-    store, project, sprint, _ = make_store_project(tmp_path)
+    store, project, sprint, _ = make_store_project(tmp_path, database)
     try:
         task = Task(
             id="task-edit",

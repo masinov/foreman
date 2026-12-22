@@ -16,7 +16,6 @@ from .adrs import MARKER as ADR_INDEX_MARKER
 
 _TEMPLATES_DIR = TEMPLATES_DIR
 DEFAULT_CONTEXT_DIR = ".foreman"
-DEFAULT_DB_FILENAME = ".foreman.db"
 #: A project whose stack is not recognised starts with no test command: the
 #: run_tests step then says it is not configured, rather than running a
 #: command written for another language (FOR-F1).
@@ -604,12 +603,7 @@ def _ensure_file_if_absent(path: Path, content: str) -> ArtifactAction:
 
 
 def _ensure_gitignore_entry(path: Path) -> ArtifactAction:
-    entries = (
-        f"{DEFAULT_CONTEXT_DIR}/",
-        DEFAULT_DB_FILENAME,
-        f"{DEFAULT_DB_FILENAME}-wal",
-        f"{DEFAULT_DB_FILENAME}-shm",
-    )
+    entries = (f"{DEFAULT_CONTEXT_DIR}/",)
     if not path.exists():
         path.write_text("".join(f"{entry}\n" for entry in entries), encoding="utf-8")
         return "created"

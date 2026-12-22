@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
@@ -23,7 +22,7 @@ class DashboardApiShapeTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = str(Path(self._temp.name) / "foreman.db")
+        self.db_path = self.new_database()
         with ForemanStore(self.db_path) as store:
             store.initialize()
             store.save_project(
@@ -231,7 +230,7 @@ class ProjectEventStreamTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = str(Path(self._temp.name) / "foreman.db")
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()

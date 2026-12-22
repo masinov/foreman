@@ -9,8 +9,8 @@ on:
 jobs:
   python:
     # The suite runs on Postgres (ADR-0047 section 2), on version 13, the oldest
-    # Foreman supports. A store a test opens on a path opens a Postgres database
-    # of its own (docs/TESTING.md). A missing server fails the job, never skips.
+    # Foreman supports. Each test gets its own Postgres database address from
+    # the fixtures (docs/TESTING.md). A missing server fails the job, never skips.
     runs-on: ubuntu-latest
     name: python (3.12)
     services:

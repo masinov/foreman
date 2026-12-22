@@ -320,15 +320,18 @@ only what ADR-0047 quotes them on.
 - **The suite runs on Postgres only** and needs a server
   (`FOREMAN_TEST_POSTGRES_URL`, `docs/TESTING.md`): without one, every test that
   opens a store is skipped, and with `FOREMAN_REQUIRE_POSTGRES=1` (CI, a step
-  of a project with `agent_test_postgres`) it fails instead. Tests still name
-  their databases by a path in a temporary folder: a store opened on a path, in
-  the test and in the commands it starts, opens a Postgres database of its own
-  (`tests/postgres_support.py`). CI runs the suite once.
-- *Left for a later task:* the CLI and the helpers outside the store still
-  pass a path along where a test gives one (`--db PATH`, `database_location`,
-  `database_handoff`), so the suite's paths keep working. Tests naming their
-  databases by address, and those helpers taking an address only, is filed in
-  the backlog as FOR-192.
+  of a project with `agent_test_postgres`) it fails instead. CI runs the suite once.
+- **Address-only everywhere (FOR-192, done):** `--db`, `FOREMAN_DB`,
+  `FOREMAN_DATABASE_URL`, and the helpers in `foreman/store/addresses.py`
+  (`require_database_address`, `redacted_address`, `database_display`,
+  `database_handoff`) accept a `postgresql://` address only and refuse paths
+  with `NotADatabaseAddressError`. `database_location`, `database_folder`,
+  `DEFAULT_DB_FILENAME`, `resolve_db_path`'s repo-local `.foreman.db` fallback,
+  and the suite's path redirect (`tests/postgres_support.py`, `tests/pg_redirect/`)
+  are deleted. Every test takes its database address from the fixtures. Nothing
+  in `foreman/` names `.foreman.db` except `foreman db migrate-to-postgres`
+  (and `foreman db setup`'s refusal) and the refusal in `store/addresses.py`
+  that points to it.
 
 ## The order of the tasks
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 import tempfile
 import unittest
 
@@ -17,7 +16,7 @@ from sign_in_support import TEST_LOGIN, signed_in_dashboard_app
 class TaskBlockApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.db_path = Path(self.temp_dir.name) / "foreman.db"
+        self.db_path = self.new_database()
         store = ForemanStore(self.db_path)
         store.initialize()
         store.save_project(

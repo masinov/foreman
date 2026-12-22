@@ -18,7 +18,6 @@ from ..mutations import MutationError
 from ..mutations.gates import GateWait, gate_waits
 from ..mutations.projects import PROJECT_EDIT_FIELDS, SettingError
 from ..repo.scaffold import (
-    DEFAULT_DB_FILENAME,
     DEFAULT_DEFAULT_BRANCH,
     DEFAULT_WORKFLOW_ID,
     ScaffoldError,
@@ -55,7 +54,7 @@ def handle_init(args: argparse.Namespace) -> int:
     """Handle ``foreman init``."""
 
     repo_path = Path(args.repo_path).expanduser().resolve()
-    db_path = resolve_db_path_or_print(args.db, repo_path=repo_path)
+    db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
         return 1
     try:
@@ -202,7 +201,7 @@ def handle_projects(args: argparse.Namespace) -> int:
         lines.extend(
             [
                 "No projects are tracked yet.",
-                f"Use `foreman init <repo_path> --name <name> --spec <path>` to create the default `{DEFAULT_DB_FILENAME}`, or pass `--db PATH` to inspect another store.",
+                "Use `foreman init <repo_path> --name <name> --spec <path>` to register a project, or pass `--db <address>` to inspect another database.",
             ]
         )
     for project in listing["projects"]:

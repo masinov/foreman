@@ -38,9 +38,9 @@ from ..runner.process import EngineShutdown
 from ..store import ForemanStore
 from .command_holds import EngineHoldBackend, HoldPlace
 from ..runner.worker_steps import WorkerStepRunner
-from ..repo.git import GitError
+from ..repo.git import GitError, is_ancestor
 from ..repo.scaffold import DEFAULT_CONTEXT_DIR
-from ..repo.transport import context_files, repository_of
+from ..repo.transport import MODE_BRANCH, MergeTarget, context_files, repository_of
 from ..repo.worktrees import WorktreeError, WorktreeManager
 from .branch_sync import task_working_dir
 from .coerce import coerce_float_value, coerce_int_value, optional_string
@@ -243,6 +243,7 @@ class AgentStepRunner:
         event_recorder: Callable[[AgentEventRecord], None] | None = None,
         fallback_prompt: str | None = None,
         handover: Handover | None = None,
+        merge_target: MergeTarget | None = None,
     ) -> AgentExecutionResult:
         """Run one agent step.
 
@@ -263,6 +264,7 @@ class AgentStepRunner:
                     role=role, project=project, task=task, workflow_step=workflow_step,
                     session_id=session_id, carried_output=carried_output,
                     model=model, event_recorder=event_recorder, handover=handover,
+                    merge_target=merge_target,
                 )
         except UnaccountedText as exc:
             # Never handed over: the record would not be of what the agent got.
@@ -378,6 +380,7 @@ class AgentStepRunner:
         model: str | None,
         event_recorder: Callable[[AgentEventRecord], None] | None,
         handover: Handover,
+        merge_target: MergeTarget | None = None,
     ) -> AgentExecutionResult:
         if role.run_scope == "sandbox":
             return self._execute_sandboxed(
@@ -401,6 +404,7 @@ class AgentStepRunner:
             model=model,
             event_recorder=event_recorder,
             handover=handover,
+            merge_target=merge_target,
         )
 
     def _execute_sandboxed(
@@ -526,6 +530,7 @@ class AgentStepRunner:
         handover: Handover,
         working_dir: Path | None = None,
         sandbox: SandboxPolicy | None = None,
+        merge_target: MergeTarget | None = None,
     ) -> AgentExecutionResult:
         """One run of the role, in ``working_dir`` when given, else the task's worktree.
 
@@ -567,6 +572,7 @@ class AgentStepRunner:
                 fallback_prompt=fallback_prompt,
                 sent=handover.sent,
                 notes_handover=notes_handover,
+                merge_target=merge_target,
             )
         finally:
             # What the attempts were sent after the hand-over, when the agent
@@ -592,6 +598,7 @@ class AgentStepRunner:
         fallback_prompt: str | None = None,
         sent: SentLog | None = None,
         notes_handover: Mapping[str, Any] | None = None,
+        merge_target: MergeTarget | None = None,
     ) -> AgentExecutionResult:
         """Run the role's backend here, or through a worker; ``sent`` is told what each attempt is sent."""
 
@@ -612,7 +619,11 @@ class AgentStepRunner:
                 task_id=task.id,
                 labels=settings.worker_labels,
                 repository=_repository_for_a_worker(
-                    project, task, step_dir, sandboxed=sandbox is not None
+                    project,
+                    task,
+                    step_dir,
+                    sandboxed=sandbox is not None,
+                    merge_target=merge_target,
                 ),
                 notes_handover=notes_handover,
                 now=self.utc_now,
@@ -874,14 +885,21 @@ def goes_to_a_worker(settings: Any, *, sandboxed: bool) -> bool:
 
 
 def _repository_for_a_worker(
-    project: Project, task: Task, step_dir: Path, *, sandboxed: bool
+    project: Project,
+    task: Task,
+    step_dir: Path,
+    *,
+    sandboxed: bool,
+    merge_target: MergeTarget | None = None,
 ) -> dict[str, Any] | None:
     """The commit a step works on, for a worker with a disk of its own (ADR-0047 section 6).
 
     Only a step in the task's own checkout adds to its branch: a sandboxed
     review, or a step in the project's checkout, works on a copy and sends
     nothing back. The context files the engine wrote into the checkout are
-    not committed, so they go beside it.
+    not committed, so they go beside it. When the engine handed a conflict
+    against the default branch, ``merge_target`` names the exact commit it
+    tried to merge so the worker fetches it under a ref the developer can merge.
     """
 
     accepts_commits = bool(
@@ -896,6 +914,13 @@ def _repository_for_a_worker(
         return None
     if repository is None:
         return None
+    if merge_target is not None and repository.get("mode") == MODE_BRANCH:
+        try:
+            already_merged = is_ancestor(step_dir, merge_target.commit, str(repository["head"]))
+        except GitError:
+            already_merged = False
+        if not already_merged:
+            repository["merge_target"] = merge_target.as_dict()
     context_dir = resolve_project_settings(project).context_dir.strip() or DEFAULT_CONTEXT_DIR
     if not Path(context_dir).expanduser().is_absolute():
         repository["context_dir"] = Path(context_dir).as_posix()

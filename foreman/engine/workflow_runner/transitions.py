@@ -156,12 +156,20 @@ class Transitions(WorkflowRunnerBase):
         return not run.role_id.startswith("_builtin:") and run.failure_type == "infrastructure"
 
     def _after_branch_update(self, run: Run) -> bool:
-        """Whether this run came right after the merge step brought the branch up to date.
+        """Whether this run came right after the branch was brought up to date.
 
-        Tests that fail then may fail on the default branch's new commits, not
-        on the step's work: a send-back after an update is not counted.
+        Either the merge step updated the branch and sent the task back to
+        tests, or the test step itself merged the default branch in before
+        running tests. Tests that fail then may fail on the default branch's
+        new commits, not on the step's work: a send-back after an update is
+        not counted.
         """
 
+        if any(
+            event.event_type == "engine.branch_sync"
+            for event in self.store.list_events(run_id=run.id)
+        ):
+            return True
         earlier = [
             each
             for each in self.store.list_runs(task_id=run.task_id)

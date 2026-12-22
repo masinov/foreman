@@ -550,7 +550,9 @@ class EndToEndShippedWorkflowTests(RepoTestCase):
 
     def _helper(self) -> gates_tests.MergeGateFlowTests:
         helper = gates_tests.MergeGateFlowTests()
+        helper.new_database = self.new_database
         helper.setUp()
+        self.addCleanup(helper.doCleanups)
         self.addCleanup(helper.tearDown)
         return helper
 

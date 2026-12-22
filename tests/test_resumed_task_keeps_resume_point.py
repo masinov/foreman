@@ -74,10 +74,10 @@ def _assert_kept(store, task_id: str, step: str = "review") -> Task:
     return stored
 
 
-def test_resumed_task_hitting_step_cap_preserves_carried_output(tmp_path: Path) -> None:
+def test_resumed_task_hitting_step_cap_preserves_carried_output(tmp_path: Path, database: str) -> None:
     """A resumed task at a step's max_visits cap keeps the text it was carrying."""
 
-    store, project, sprint, _ = make_store_project(tmp_path)
+    store, project, sprint, _ = make_store_project(tmp_path, database)
     try:
         defs = project_definitions(store, project.id)
         wf = WorkflowDefinition(
@@ -113,11 +113,11 @@ LIMITS = {
 
 
 @pytest.mark.parametrize("limit", sorted(LIMITS))
-def test_resumed_task_blocked_by_a_project_limit_carries_on_once_it_is_raised(tmp_path: Path, limit: str) -> None:
+def test_resumed_task_blocked_by_a_project_limit_carries_on_once_it_is_raised(tmp_path: Path, database: str, limit: str) -> None:
     """The block keeps the resume step and text; unblocking after raising the limit runs that step."""
 
     lowered, raised = LIMITS[limit]
-    store, project, sprint, _ = make_store_project(tmp_path, settings=dict(lowered))
+    store, project, sprint, _ = make_store_project(tmp_path, database, settings=dict(lowered))
     try:
         defs = project_definitions(store, project.id)
         wf = defs.workflows["development"]
@@ -160,10 +160,10 @@ def test_resumed_task_blocked_by_a_project_limit_carries_on_once_it_is_raised(tm
         store.close()
 
 
-def test_resumed_task_with_its_models_exhausted_keeps_its_resume_point(tmp_path: Path) -> None:
+def test_resumed_task_with_its_models_exhausted_keeps_its_resume_point(tmp_path: Path, database: str) -> None:
     """A step with no model left blocks the task where it was, with its text."""
 
-    store, project, sprint, _ = make_store_project(tmp_path)
+    store, project, sprint, _ = make_store_project(tmp_path, database)
     try:
         defs = project_definitions(store, project.id)
         reviewer = defs.roles["code_reviewer"]
@@ -201,10 +201,10 @@ CRASH_POINTS = {
 
 
 @pytest.mark.parametrize("point", sorted(CRASH_POINTS))
-def test_crash_between_leasing_and_running_the_step_leaves_the_task_resumable(tmp_path: Path, point: str) -> None:
+def test_crash_between_leasing_and_running_the_step_leaves_the_task_resumable(tmp_path: Path, database: str, point: str) -> None:
     """Whatever fails before the step runs, the task still names its step and carried text."""
 
-    store, project, sprint, _ = make_store_project(tmp_path)
+    store, project, sprint, _ = make_store_project(tmp_path, database)
     try:
         defs = project_definitions(store, project.id)
         wf = defs.workflows["development"]

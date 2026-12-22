@@ -272,14 +272,13 @@ class RepoTestCase(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.roles, cls.workflows = definitions_with_plan_workflow()
 
-    def create_workspace(self) -> tuple[Path, Path]:
+    def create_workspace(self) -> tuple[Path, str]:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         root = Path(temp_dir.name)
         repo_path = root / "repo"
         repo_path.mkdir()
-        db_path = root / "foreman.db"
-        return repo_path, db_path
+        return repo_path, self.new_database()
 
     def git(self, repo_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
         result = subprocess.run(
@@ -323,14 +322,13 @@ class OrchestratorTestCase(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.roles, cls.workflows = definitions_with_plan_workflow()
 
-    def create_workspace(self) -> tuple[Path, Path]:
+    def create_workspace(self) -> tuple[Path, str]:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         root = Path(temp_dir.name)
         repo_path = root / "repo"
         repo_path.mkdir()
-        db_path = root / "foreman.db"
-        return repo_path, db_path
+        return repo_path, self.new_database()
 
     def work_dir(self, task: Task, repo_path: Path) -> Path:
         """Return the tree the engine handed this task's agent.

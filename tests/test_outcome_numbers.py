@@ -8,7 +8,6 @@ import io
 import json
 import tempfile
 import unittest
-from pathlib import Path
 
 import httpx
 
@@ -92,8 +91,11 @@ class Story:
         return self.event("workflow.transition", role="developer", run_id=run_id,
                           from_step="develop", to_step="test", trigger="completion:done")
 
-    def tests(self, *, passed: bool = True) -> Story:
+    def tests(self, *, passed: bool = True, conflict: bool = False) -> Story:
         self.step("test")
+        if conflict:
+            return self.event("workflow.transition", role="_builtin:run_tests",
+                              from_step="test", to_step="develop", trigger="completion:conflict")
         to = "review" if passed else "develop"
         return self.event("workflow.transition", role="_builtin:run_tests",
                           from_step="test", to_step=to,
@@ -155,18 +157,19 @@ class OutcomeNumbersTests(unittest.TestCase):
         tested = Story("tests").develop().tests(passed=False).through()
         person = Story("person").develop().tests().review().gate(approve=False).through()
         conflict = Story("conflict").develop().tests().review().gate().merge(conflict=True).through()
+        test_conflict = Story("test-conflict").develop().tests(conflict=True).through()
 
-        numbers = compute(reviewed, tested, person, conflict)
+        numbers = compute(reviewed, tested, person, conflict, test_conflict)
 
         self.assertEqual(
             numbers.send_backs,
-            {"tests": 1, "review": 1, "person": 1, "merge_conflict": 1, "other": 0},
+            {"tests": 1, "review": 1, "person": 1, "merge_conflict": 2, "other": 0},
         )
         self.assertEqual(numbers.send_backs_by_reviewer, {"code_reviewer": 1})
-        self.assertEqual(numbers.tasks.merged, 4)
+        self.assertEqual(numbers.tasks.merged, 5)
         self.assertEqual(numbers.tasks.passed_first_time, 0)
         # A conflict is usually caused by other work, so it is also left aside.
-        self.assertEqual(numbers.tasks.passed_first_time_conflicts_aside, 1)
+        self.assertEqual(numbers.tasks.passed_first_time_conflicts_aside, 2)
         reviewer_rows = {
             (row.role, row.model): row.send_backs_caused for row in numbers.by_role_and_model
             if row.role == "code_reviewer"
@@ -307,7 +310,7 @@ class OutcomeSurfacesTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = str(Path(self._temp.name) / "foreman.db")
+        self.db_path = self.new_database()
         with ForemanStore(self.db_path) as store:
             store.initialize()
             store.save_project(

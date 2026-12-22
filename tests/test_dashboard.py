@@ -69,7 +69,7 @@ class DashboardBackendTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
         cls.store = ForemanStore(cls.db_path)
@@ -513,7 +513,7 @@ class DashboardApproveDenyIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
 
@@ -785,7 +785,7 @@ class DashboardSettingsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
 
@@ -1056,7 +1056,7 @@ class DashboardAutonomyLevelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
 
@@ -1202,7 +1202,7 @@ class DashboardSprintLifecycleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
 
@@ -1627,7 +1627,7 @@ class DashboardSprintTaskBacklogTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
 
@@ -2337,7 +2337,7 @@ class DashboardTaskEditingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
 
@@ -2643,7 +2643,7 @@ class DashboardTier2Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
 
@@ -3062,7 +3062,7 @@ class DashboardTaskEditEventTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
 
@@ -3194,7 +3194,7 @@ class DashboardRolesTests(unittest.TestCase):
         from foreman.definitions.roles import default_roles_dir
 
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
         # PATCH rewrites role files; work on a copy, never the shipped roles.
@@ -3254,7 +3254,7 @@ class DashboardInterventionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
         cls.store = ForemanStore(cls.db_path)
@@ -3363,7 +3363,7 @@ class DashboardDeleteSprintTests(unittest.TestCase):
 
     def _api(self):
         temp_dir = tempfile.TemporaryDirectory()
-        db_path = Path(temp_dir.name) / "foreman.db"
+        db_path = self.new_database()
         store = ForemanStore(db_path)
         store.initialize()
         store.save_project(Project(
@@ -3406,7 +3406,7 @@ class DashboardDecisionGateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
 
@@ -3609,7 +3609,7 @@ class DashboardMetaAgentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls.temp_dir.name) / "foreman.db"
+        cls.db_path = cls.new_class_database()
         with ForemanStore(cls.db_path) as store:
             store.initialize()
 

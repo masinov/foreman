@@ -18,7 +18,7 @@ class WorkflowApiCase(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = str(Path(self._temp.name) / "foreman.db")
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.store.initialize()
         self.addCleanup(self.store.close)

@@ -73,7 +73,7 @@ class _Workspace(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = Path(self._temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -976,7 +976,7 @@ class ApiTests(_Workspace):
         self.assertEqual(development["steps"][1]["then"]["failure"], {"to": "develop", "carry_output": True})
         self.assertIn("Read", payload["vocabulary"]["tools"]["claude_code"])
         tests = next(entry for entry in payload["vocabulary"]["done_by"] if entry["role"] == "_builtin:run_tests")
-        self.assertEqual(tests["outcomes"], ["success", "failure"])
+        self.assertEqual(tests["outcomes"], ["success", "failure", "conflict"])
 
     def test_saving_the_planned_workflow_with_the_forms_fields_keeps_its_routes_freeze_and_visits(self) -> None:
         planned = next(

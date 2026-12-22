@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
@@ -23,7 +22,7 @@ class FiledFromTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = str(Path(self._temp.name) / "foreman.db")
+        self.db_path = self.new_database()
         with ForemanStore(self.db_path) as store:
             store.initialize()
             project = Project(

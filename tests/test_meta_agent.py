@@ -100,7 +100,7 @@ class ReplyInProgressStoreTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.store = ForemanStore(Path(tmp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.store.save_project(Project(id="p", name="P", repo_path=tmp.name, workflow_id="development"))
@@ -135,7 +135,7 @@ class StateHeaderTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.store = ForemanStore(Path(self.tmp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.store.initialize()
         self.addCleanup(self.store.close)
         self.project = Project(
@@ -356,7 +356,7 @@ class ProcessMessagePersistenceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.db_path = Path(self.tmp.name) / "foreman.db"
+        self.db_path = self.new_database()
         store = ForemanStore(self.db_path)
         store.initialize()
         store.save_project(

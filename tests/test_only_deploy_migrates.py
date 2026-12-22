@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import io
 import os
 import tempfile
@@ -12,7 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 from foreman.cli import main
-from foreman.cli.common import DB_ENV, discover_repo_local_db_path, resolve_db_path
+from foreman.cli.common import DB_ENV, resolve_db_path
+from foreman.cli.db import _discover_legacy_sqlite_db
 from foreman.runner.env import agent_environment
 from foreman.store import ForemanStore, SchemaVersionError
 from foreman.store.base import _LEDGER_DDL
@@ -23,14 +23,10 @@ LATEST = max(m[0] for m in POSTGRES_MIGRATIONS)
 BASELINE_ONLY = [m for m in POSTGRES_MIGRATIONS if m[0] <= POSTGRES_BASELINE_VERSION]
 
 
-def _digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _state(path: Path) -> tuple[int, list[str], list[int]]:
+def _state(address: str) -> tuple[int, list[str], list[int]]:
     """What a refused command must leave as it was: the version, the tables and the ledger."""
 
-    with ForemanStore(path) as store:
+    with ForemanStore(address) as store:
         ledger = store._connection.execute(
             "SELECT version FROM schema_migrations ORDER BY version"
         ).fetchall() if "schema_migrations" in store._table_names() else []
@@ -45,9 +41,9 @@ def _cli(*argv: str) -> tuple[int, str]:
 
 
 class RefusedAtAnotherVersionTests(unittest.TestCase):
-    def _database(self, tmp: str, kind: str) -> Path:
-        path = Path(tmp) / "f.db"
-        with ForemanStore(path) as store:
+    def _database(self, kind: str) -> str:
+        address = self.new_database(migrated=False)
+        with ForemanStore(address) as store:
             if kind == "older":
                 # A database made by an earlier release: the migrations after
                 # the baseline were never run.
@@ -61,7 +57,7 @@ class RefusedAtAnotherVersionTests(unittest.TestCase):
                     (LATEST + 1,),
                 )
             store._connection.commit()
-        return path
+        return address
 
     def test_commands_refuse_and_change_nothing_in_both_directions(self) -> None:
         commands = (
@@ -71,52 +67,48 @@ class RefusedAtAnotherVersionTests(unittest.TestCase):
         )
         for kind, wanted in (("older", "foreman db migrate"), ("newer", "Upgrade Foreman")):
             for command in commands:
-                with self.subTest(kind=kind, command=command), tempfile.TemporaryDirectory() as tmp:
-                    path = self._database(tmp, kind)
-                    before = _state(path)
-                    code, text = _cli(*command, "--db", str(path))
+                with self.subTest(kind=kind, command=command):
+                    address = self._database(kind)
+                    before = _state(address)
+                    code, text = _cli(*command, "--db", address)
                     self.assertEqual(code, 1)
                     self.assertIn(kind, text)
                     self.assertIn(wanted, text)
-                    self.assertEqual(_state(path), before)
+                    self.assertEqual(_state(address), before)
 
     def test_a_new_database_is_created_at_the_latest_version(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            with ForemanStore(Path(tmp) / "new.db") as store:
-                self.assertEqual(store.initialize(), sorted(v for v, _, _ in POSTGRES_MIGRATIONS))
-                self.assertEqual(store.schema_version(), store.latest_schema_version())
+        with ForemanStore(self.new_database(migrated=False)) as store:
+            self.assertEqual(store.initialize(), sorted(v for v, _, _ in POSTGRES_MIGRATIONS))
+            self.assertEqual(store.schema_version(), store.latest_schema_version())
 
     def test_an_old_database_with_tables_but_no_ledger_is_refused(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "f.db"
-            with ForemanStore(path) as store:
-                store._connection.executescript("CREATE TABLE tasks (id TEXT)")
-            before = _state(path)
-            with ForemanStore(path) as store:
-                with self.assertRaises(SchemaVersionError):
-                    store.initialize()
-            self.assertEqual(_state(path), before)
+        address = self.new_database(migrated=False)
+        with ForemanStore(address) as store:
+            store._connection.executescript("CREATE TABLE tasks (id TEXT)")
+        before = _state(address)
+        with ForemanStore(address) as store:
+            with self.assertRaises(SchemaVersionError):
+                store.initialize()
+        self.assertEqual(_state(address), before)
 
     def test_db_migrate_is_the_path_that_migrates(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = self._database(tmp, "older")
-            code, _ = _cli("backlog", "list", "p", "--db", str(path))
-            self.assertEqual(code, 1)
-            with ForemanStore(path) as store:
-                self.assertEqual(store.schema_version(), POSTGRES_BASELINE_VERSION)
-            code, text = _cli("db", "migrate", "--db", str(path))
-            self.assertEqual(code, 0, text)
-            with ForemanStore(path) as store:
-                self.assertEqual(store.schema_version(), LATEST)
+        address = self._database("older")
+        code, _ = _cli("backlog", "list", "p", "--db", address)
+        self.assertEqual(code, 1)
+        with ForemanStore(address) as store:
+            self.assertEqual(store.schema_version(), POSTGRES_BASELINE_VERSION)
+        code, text = _cli("db", "migrate", "--db", address)
+        self.assertEqual(code, 0, text)
+        with ForemanStore(address) as store:
+            self.assertEqual(store.schema_version(), LATEST)
 
     def test_db_migrate_refuses_a_newer_database(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = self._database(tmp, "newer")
-            before = _state(path)
-            code, text = _cli("db", "migrate", "--db", str(path))
-            self.assertEqual(code, 1)
-            self.assertIn("Upgrade Foreman", text)
-            self.assertEqual(_state(path), before)
+        address = self._database("newer")
+        before = _state(address)
+        code, text = _cli("db", "migrate", "--db", address)
+        self.assertEqual(code, 1)
+        self.assertIn("Upgrade Foreman", text)
+        self.assertEqual(_state(address), before)
 
 
 class DatabaseDiscoveryTests(unittest.TestCase):
@@ -135,29 +127,26 @@ class DatabaseDiscoveryTests(unittest.TestCase):
         (tree / "sub").mkdir()
         return tree
 
-    def test_a_subdirectory_of_the_main_checkout_finds_its_database(self) -> None:
-        found = discover_repo_local_db_path(self.main / "src" / "pkg")
+    def test_a_subdirectory_of_the_main_checkout_finds_its_legacy_sqlite_file(self) -> None:
+        found = _discover_legacy_sqlite_db(self.main / "src" / "pkg")
         self.assertEqual(found, self.main / ".foreman.db")
 
-    def test_a_task_worktree_does_not_find_the_main_checkouts_database(self) -> None:
+    def test_a_task_worktree_does_not_find_the_main_checkouts_legacy_sqlite_file(self) -> None:
         tree = self._worktree("FOR-1")
-        self.assertIsNone(discover_repo_local_db_path(tree))
-        self.assertIsNone(discover_repo_local_db_path(tree / "sub"))
+        self.assertIsNone(_discover_legacy_sqlite_db(tree))
+        self.assertIsNone(_discover_legacy_sqlite_db(tree / "sub"))
 
     def test_a_sandbox_clone_does_not_find_it_either(self) -> None:
         sandbox = self.main / ".foreman" / "worktrees" / "review" / "clone"
         (sandbox / ".git").mkdir(parents=True)
-        self.assertIsNone(discover_repo_local_db_path(sandbox))
+        self.assertIsNone(_discover_legacy_sqlite_db(sandbox))
 
     def test_a_command_in_a_worktree_has_no_database_unless_given_one(self) -> None:
         from foreman.cli.common import CliResolutionError
 
         tree = self._worktree("FOR-2")
-        live = self.main / ".foreman.db"
-        with ForemanStore(live) as store:
-            store.initialize()
-        before = _digest(live)
-        env = {k: v for k, v in os.environ.items() if k != DB_ENV}
+        live = self.new_database()
+        env = {k: v for k, v in os.environ.items() if k not in (DB_ENV, "FOREMAN_DATABASE_URL")}
         with mock.patch.dict(os.environ, env, clear=True), contextlib.chdir(tree):
             with self.assertRaises(CliResolutionError):
                 resolve_db_path(None)
@@ -166,19 +155,12 @@ class DatabaseDiscoveryTests(unittest.TestCase):
         # Refused for being in a worktree, not for a project missing from the
         # live database it reached.
         self.assertIn("out of its reach on purpose", text)
-        self.assertEqual(_digest(live), before)
-        # Asked for explicitly, it is still reachable.
-        explicit = resolve_db_path(str(self.main / ".foreman.db"))
-        self.assertEqual(explicit, self.main / ".foreman.db")
-
-    def test_a_command_in_the_main_checkout_subdirectory_resolves_it(self) -> None:
-        env = {k: v for k, v in os.environ.items() if k != DB_ENV}
-        with mock.patch.dict(os.environ, env, clear=True), contextlib.chdir(self.main / "src"):
-            self.assertEqual(resolve_db_path(None), self.main / ".foreman.db")
+        # Asked for explicitly by address, it is still reachable.
+        self.assertEqual(resolve_db_path(live), live)
 
 
 class RuntimeDirectoryDiscoveryTests(unittest.TestCase):
-    """Under ``.foreman/`` (the worktrees' parent) the live database is not found."""
+    """Under ``.foreman/`` (the worktrees' parent) a legacy SQLite file is not found."""
 
     def test_a_directory_under_the_runtime_directory_finds_no_database(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -187,8 +169,8 @@ class RuntimeDirectoryDiscoveryTests(unittest.TestCase):
             (main / ".foreman.db").write_bytes(b"")
             for inside in (main / ".foreman", main / ".foreman" / "worktrees" / "stray"):
                 inside.mkdir(parents=True, exist_ok=True)
-                self.assertIsNone(discover_repo_local_db_path(inside), inside)
-            self.assertEqual(discover_repo_local_db_path(main), main / ".foreman.db")
+                self.assertIsNone(_discover_legacy_sqlite_db(inside), inside)
+            self.assertEqual(_discover_legacy_sqlite_db(main), main / ".foreman.db")
 
 
 class CodeAnAgentWroteTests(unittest.TestCase):
@@ -286,12 +268,12 @@ class ServeRefusalLogTests(unittest.TestCase):
         from foreman.cli.engine import handle_serve
 
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / ".foreman.db"
-            with ForemanStore(path) as store:
+            address = self.new_database(migrated=False)
+            with ForemanStore(address) as store:
                 store._connection.executescript(_LEDGER_DDL)
                 store._connection.commit()
-            args = argparse.Namespace(db=str(path), project_id="p", poll_seconds=1.0, once=True)
-            with contextlib.redirect_stderr(io.StringIO()):
+            args = argparse.Namespace(db=address, project_id="p", poll_seconds=1.0, once=True)
+            with contextlib.chdir(tmp), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(handle_serve(args), EXIT_SCHEMA_REFUSED)
             log = (Path(tmp) / ".foreman" / "serve.log").read_text()
             self.assertIn("foreman db migrate", log)

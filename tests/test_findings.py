@@ -145,7 +145,7 @@ class FindingsCase(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.db_path = str(Path(self._temp.name) / "foreman.db")
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()
@@ -192,7 +192,7 @@ class FindingsCase(unittest.TestCase):
 class MigrationFrom40Tests(unittest.TestCase):
 
     def test_the_schema_refuses_a_state_it_does_not_know(self) -> None:
-        store = ForemanStore(":memory:")
+        store = ForemanStore(self.new_database())
         store.upgrade()
         store.save_project(Project(id="p1", name="P", repo_path="/tmp", workflow_id="development"))
         insert = (
@@ -1077,7 +1077,7 @@ class AcceptedFindingsInPromptsTests(unittest.TestCase):
             for args in (["init", "-q"], ["symbolic-ref", "HEAD", "refs/heads/main"], ["-c", "user.email=a@b", "-c", "user.name=a",
                                                       "commit", "-q", "--allow-empty", "-m", "init"]):
                 subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
-            with ForemanStore(Path(tmp) / "foreman.db") as store:
+            with ForemanStore(self.new_database()) as store:
                 store.initialize()
                 project = Project(id="p1", name="Foreman", repo_path=str(repo), workflow_id="development")
                 store.save_project(project)
@@ -1897,7 +1897,7 @@ class TaskMergesTests(MergeCase):
 class TaskMergesMigrationTests(unittest.TestCase):
     def test_a_fully_migrated_database_writes_the_row(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with ForemanStore(Path(tmp) / "foreman.db") as store:
+            with ForemanStore(self.new_database()) as store:
                 store.initialize()
                 store.save_project(Project(id="p1", name="Foreman", repo_path=tmp, workflow_id="development"))
                 store.save_sprint(Sprint(id="s1", project_id="p1", title="S", status="active"))
@@ -1927,7 +1927,7 @@ class OutcomesAsBeforeFindingsTests(FindingsCase):
 
         self.assertEqual(set(EXPECTED), {"none", "events", "runs", "both"})
         for extra in (None, findings_too):
-            found = record(extra)
+            found = record(self.new_database, extra)
             for name in EXPECTED:
                 with self.subTest(setting=name, findings=extra is not None):
                     # A count added since fa46447 is not in its recording: none of
@@ -2051,7 +2051,7 @@ class Rev136Case(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.tmp = temp.name
-        self.db_path = str(Path(temp.name) / "foreman.db")
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()

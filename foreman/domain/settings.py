@@ -80,9 +80,9 @@ class SettingsError(ValueError):
 TEST_POSTGRES_URL_ENV = "FOREMAN_TEST_POSTGRES_URL"
 REQUIRE_POSTGRES_ENV = "FOREMAN_REQUIRE_POSTGRES"
 
-#: Names that may not be linked into a worktree: the database (and its journal
-#: files), Foreman's runtime directory and the repository itself.
-_UNLINKABLE_PREFIXES: tuple[str, ...] = (".foreman.db", ".foreman", ".git")
+#: Names that may not be linked into a worktree: Foreman's runtime directory
+#: (and any legacy database file with that prefix) and the repository itself.
+_UNLINKABLE_PREFIXES: tuple[str, ...] = (".foreman", ".git")
 
 
 def settings_of(project: Project) -> ProjectSettings:
@@ -225,7 +225,7 @@ class ProjectSettings:
     # to the step when this is on. Host-level.
     sandbox_allow_unix_sockets: bool = False
     # Whether a sandboxed step is given a copy of this project's records in
-    # Foreman's database (``.review/live.db``), for a review script that serves
+    # Foreman's database (``.review/live.url``), for a review script that serves
     # the dashboard from one. Only the project's own rows, without
     # credentials or destinations. Host-level.
     sandbox_database_copy: bool = False

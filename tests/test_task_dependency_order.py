@@ -14,7 +14,6 @@ import contextlib
 import io
 import tempfile
 import unittest
-from pathlib import Path
 
 from foreman.cli import main
 from foreman.domain.models import Project, Sprint, Task
@@ -133,7 +132,7 @@ class RunRequestTests(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.store = ForemanStore(str(Path(temp.name) / "foreman.db"))
+        self.store = ForemanStore(self.new_database())
         self.store.initialize()
         self.addCleanup(self.store.close)
         self.project = _seed(self.store, temp.name)
@@ -167,7 +166,7 @@ class ShownDependencyTests(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.db_path = Path(temp.name) / "foreman.db"
+        self.db_path = self.new_database()
         store = ForemanStore(str(self.db_path))
         store.initialize()
         _seed(store, temp.name)

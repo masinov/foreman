@@ -51,7 +51,7 @@ class ScaffoldGenerationTests(unittest.TestCase):
         self.assertTrue((repo_path / ".foreman").is_dir())
         self.assertEqual(
             (repo_path / ".gitignore").read_text(encoding="utf-8"),
-            ".foreman/\n.foreman.db\n.foreman.db-wal\n.foreman.db-shm\n",
+            ".foreman/\n",
         )
 
         agents_text = (repo_path / "AGENTS.md").read_text(encoding="utf-8")
@@ -99,7 +99,7 @@ class ScaffoldGenerationTests(unittest.TestCase):
         self.assertEqual((repo_path / "docs/adr/README.md").read_text(encoding="utf-8"), "# My ADRs\n")
         self.assertEqual(
             (repo_path / ".gitignore").read_text(encoding="utf-8"),
-            "node_modules/\n.foreman/\n.foreman.db\n.foreman.db-wal\n.foreman.db-shm\n",
+            "node_modules/\n.foreman/\n",
         )
         self.assertEqual(
             [(artifact.path, artifact.action) for artifact in first.artifacts],

@@ -20,7 +20,7 @@ class SprintAdvancementTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.db_path = Path(self.tmp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.store.initialize()
 

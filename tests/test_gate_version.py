@@ -41,7 +41,7 @@ class GateVersionTests(unittest.TestCase):
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-m", "init")
         git(self.repo, "branch", "feat/x")
-        self.db = root / "foreman.db"
+        self.db = self.new_database()
         self.store = ForemanStore(self.db)
         self.store.upgrade()
         self.addCleanup(self.store.close)

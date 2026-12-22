@@ -6,7 +6,6 @@ import asyncio
 import tempfile
 import unittest
 from datetime import datetime, timezone
-from pathlib import Path
 
 import httpx
 
@@ -24,7 +23,7 @@ def _now() -> str:
 class FindingsDashboardApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.db_path = Path(self.tmp.name) / "test.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.store.initialize()
         self.project = Project(

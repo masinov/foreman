@@ -18,11 +18,10 @@ from ..manager.proposals import manager_session
 from ..mutations import THE_FILER, MutationError, Mutations
 from ..repo.scaffold import (
     DEFAULT_CONTEXT_DIR,
-    DEFAULT_DB_FILENAME,
 )
 from ..services.actors import named_person, show_actors
 from ..services.errors import InvalidRequestError, NotFoundError
-from ..store import ForemanStore, database_location, redact_text
+from ..store import ForemanStore, NotADatabaseAddressError, redact_text, require_database_address
 
 #: Exit code of ``foreman run`` when the pass stopped because the agent backend's
 #: usage quota ran out (BSD ``EX_TEMPFAIL``): nothing is broken, try again later.
@@ -101,29 +100,6 @@ def iter_parent_paths(start_path: Path) -> tuple[Path, ...]:
     return (resolved, *resolved.parents)
 
 
-def discover_repo_local_db_path(start_path: Path | None = None) -> Path | None:
-    """The database of the repository the command runs in, never a parent's.
-
-    The walk up stops at the first directory that is a repository root (a
-    ``.git`` file or directory): a task worktree or sandbox under
-    ``.foreman/worktrees/`` is its own root, so code run there cannot reach the
-    main checkout's live database by walking up.
-    """
-
-    base = start_path or Path.cwd()
-    for candidate in iter_parent_paths(base):
-        if candidate.name == DEFAULT_CONTEXT_DIR:
-            # Inside Foreman's runtime directory (the worktrees live there):
-            # the checkout above it is not this directory's repository.
-            return None
-        db_path = candidate / DEFAULT_DB_FILENAME
-        if db_path.is_file():
-            return db_path
-        if (candidate / ".git").exists():
-            return None
-    return None
-
-
 def _inside_runtime_dir(path: Path) -> bool:
     """Whether ``path`` is in Foreman's runtime directory, where worktrees live."""
 
@@ -181,45 +157,28 @@ def configured_database() -> str | None:
 
 def resolve_db_path(
     explicit_db: str | None,
-    *,
-    repo_path: str | Path | None = None,
-) -> Path | str:
-    """The database to open: a ``postgresql://`` address.
-
-    Where nothing names one, the path of a repository's old SQLite file comes
-    back, and the store refuses it with what to run (``foreman db setup``, or
-    ``foreman db migrate-to-postgres`` for an install that has such a file).
-    """
+) -> str:
+    """The database to open: always a ``postgresql://`` address."""
 
     if explicit_db:
-        return database_location(explicit_db)
+        return require_database_address(explicit_db)
 
     address = (os.environ.get(DATABASE_URL_ENV) or "").strip()
     if address:
-        return address
-
-    if repo_path is not None:
-        configured = configured_database()
-        if configured is not None:
-            return configured
-        return Path(repo_path).expanduser().resolve() / DEFAULT_DB_FILENAME
+        return require_database_address(address)
 
     # The database a parent process works on, such as the dashboard that runs
-    # a manager session (ADR-0022), when it is not the repository's own.
+    # a manager session (ADR-0022).
     from_env = (os.environ.get(DB_ENV) or "").strip()
     if from_env:
-        return database_location(from_env)
+        return require_database_address(from_env)
 
     if _inside_runtime_dir(Path.cwd()):
         raise CliResolutionError(RUNTIME_DIR_REFUSAL)
 
     configured = configured_database()
     if configured is not None:
-        return configured
-
-    discovered_db = discover_repo_local_db_path()
-    if discovered_db is not None:
-        return discovered_db
+        return require_database_address(configured)
 
     raise CliResolutionError(
         "No database is set up for Foreman. Run `foreman db setup --container` (Foreman's own "
@@ -229,13 +188,11 @@ def resolve_db_path(
 
 def resolve_db_path_or_print(
     explicit_db: str | None,
-    *,
-    repo_path: str | Path | None = None,
 ) -> str | None:
     try:
-        return str(resolve_db_path(explicit_db, repo_path=repo_path))
-    except CliResolutionError as exc:
-        print(str(exc), file=sys.stderr)
+        return resolve_db_path(explicit_db)
+    except (CliResolutionError, NotADatabaseAddressError) as exc:
+        print(redact_text(str(exc)), file=sys.stderr)
         return None
 
 

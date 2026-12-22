@@ -10,7 +10,6 @@ from __future__ import annotations
 import tempfile
 import time
 import unittest
-from pathlib import Path
 
 from foreman.domain.findings import (
     FIELD_LIMITS,
@@ -101,7 +100,7 @@ class CollectingALongReviewText(unittest.TestCase):
     def test_a_review_finding_with_a_long_word_of_punctuation_is_collected_quickly(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        store = ForemanStore(Path(tmp.name) / "f.db")
+        store = ForemanStore(self.new_database())
         self.addCleanup(store.close)
         store.initialize()
         project = store.save_project(Project(id="p1", name="P", repo_path=tmp.name, workflow_id="development"))

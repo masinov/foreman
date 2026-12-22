@@ -356,7 +356,7 @@ class StaleSandboxTests(SandboxCase):
         from foreman.store import ForemanStore
 
         project = self.project()
-        store = ForemanStore(self.repo.parent / "f.db")
+        store = ForemanStore(self.new_database())
         self.addCleanup(store.close)
         store.initialize()
         store.save_project(project)

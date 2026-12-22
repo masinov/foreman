@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from pathlib import Path
 
 from foreman.domain.models import Project, Sprint
 from foreman.engine.orchestrator import ForemanOrchestrator
@@ -111,7 +110,7 @@ class TheMigrationKeepsEverySprintsOrderTests(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.store = ForemanStore(Path(temp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database(migrated=False))
         self.addCleanup(self.store.close)
         self.store._connection.executescript(_LEDGER_DDL)
         self.store.migrate([m for m in POSTGRES_MIGRATIONS if m[0] < 59])

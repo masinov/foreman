@@ -20,8 +20,8 @@ _TERMINAL_STATUSES = ("completed", "failed", "killed", "timeout")
 _ACTIVE_STATUSES = ("pending", "running")
 
 
-def _make_store() -> ForemanStore:
-    store = ForemanStore(":memory:")
+def _make_store(db_path: str) -> ForemanStore:
+    store = ForemanStore(db_path)
     store.initialize()
     return store
 
@@ -118,7 +118,7 @@ def _event(store: ForemanStore, run: Run, eid: str, ts: str = _PAST) -> Event:
 class PruneOldRunsBasicTests(unittest.TestCase):
 
     def setUp(self) -> None:
-        self.store = _make_store()
+        self.store = _make_store(self.new_database())
         p = _project(self.store)
         s = _sprint(self.store, p.id)
         self.task = _task(self.store, p.id, s.id)
@@ -174,7 +174,7 @@ class PruneOldRunsBasicTests(unittest.TestCase):
 class PruneOldRunsProtectionTests(unittest.TestCase):
 
     def setUp(self) -> None:
-        self.store = _make_store()
+        self.store = _make_store(self.new_database())
         p = _project(self.store)
         s = _sprint(self.store, p.id)
         self.project_id = p.id
@@ -210,7 +210,7 @@ class PruneOldRunsProtectionTests(unittest.TestCase):
 class PruneOldRunsCascadeTests(unittest.TestCase):
 
     def setUp(self) -> None:
-        self.store = _make_store()
+        self.store = _make_store(self.new_database())
         p = _project(self.store)
         s = _sprint(self.store, p.id)
         self.task = _task(self.store, p.id, s.id)
@@ -244,7 +244,7 @@ class PruneOldRunsCascadeTests(unittest.TestCase):
 class StripOldRunPromptsTests(unittest.TestCase):
 
     def setUp(self) -> None:
-        self.store = _make_store()
+        self.store = _make_store(self.new_database())
         p = _project(self.store)
         s = _sprint(self.store, p.id)
         self.task = _task(self.store, p.id, s.id)

@@ -145,9 +145,10 @@ def numbers(store: ForemanStore) -> dict:
     return json.loads(json.dumps(dataclasses.asdict(outcome_numbers(*store.outcome_records("p1")))))
 
 
-def record(extra=None) -> dict[str, dict]:
+def record(new_database, extra=None) -> dict[str, dict]:
     """The numbers before any prune and after each setting, each on fresh data.
 
+    ``new_database`` returns a fresh Postgres database address for each run.
     ``extra(store)`` adds what the caller wants to the data first (findings,
     in today's code), which must not change a number.
     """
@@ -155,7 +156,7 @@ def record(extra=None) -> dict[str, dict]:
     found: dict[str, dict] = {}
     for name in ("none", *SETTINGS):
         with tempfile.TemporaryDirectory() as tmp:
-            with ForemanStore(Path(tmp) / "foreman.db") as store:
+            with ForemanStore(new_database()) as store:
                 store.initialize()
                 build(store, tmp)
                 if extra is not None:
@@ -176,7 +177,23 @@ if _EXPECTED_FILE.exists():
 
 if __name__ == "__main__":
     import foreman
+    from postgres_support import connect_server
 
     print(f"foreman package: {foreman.__file__}", file=sys.stderr)
-    json.dump(record(), sys.stdout, indent=1, sort_keys=True)
-    sys.stdout.write("\n")
+    server = connect_server()
+    if server is None:
+        raise SystemExit("Set FOREMAN_TEST_POSTGRES_URL to run outcomes_scenario.py.")
+    created: list[str] = []
+
+    def _new_db() -> str:
+        name, address = server.new_database(migrated=True)
+        created.append(name)
+        return address
+
+    try:
+        json.dump(record(_new_db), sys.stdout, indent=1, sort_keys=True)
+        sys.stdout.write("\n")
+    finally:
+        for name in created:
+            server.drop(name)
+        server.close()

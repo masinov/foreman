@@ -318,3 +318,10 @@ class MovesUpTests(OrchestratorTestCase):
         store.save_run(Run(id="r4", role_id="developer", workflow_step="develop", started_at="2026-11-26T10:10:00Z", **base))
         after_develop = store.save_run(Run(id="r5", role_id="_builtin:run_tests", workflow_step="test", started_at="2026-11-26T10:12:00Z", **base))
         self.assertFalse(runner._after_branch_update(after_develop))
+        synced_at_test = store.save_run(Run(id="r6", role_id="_builtin:run_tests", workflow_step="test", started_at="2026-11-26T10:15:00Z", **base))
+        runner.records.emit_event(
+            synced_at_test,
+            "engine.branch_sync",
+            {"step": "test", "mode": "test_update", "commits_behind": 1},
+        )
+        self.assertTrue(runner._after_branch_update(synced_at_test))

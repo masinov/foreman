@@ -243,7 +243,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
     def create_store(self) -> tuple[ForemanStore, Path]:
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
-        db_path = Path(temp_dir.name) / "foreman.db"
+        db_path = self.new_database()
         store = ForemanStore(db_path)
         self.addCleanup(store.close)
         store.initialize()
@@ -970,7 +970,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
             ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
         )
 
-        db_path = root / "foreman.db"
+        db_path = self.new_database()
         store = ForemanStore(db_path)
         self.addCleanup(store.close)
         store.initialize()
@@ -1417,7 +1417,9 @@ class ForemanCLISmokeTests(unittest.TestCase):
         """
 
         store, db_path = self.create_store()
-        missing_repo = str(db_path.parent / "missing-repo")
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        missing_repo = str(Path(temp_dir.name) / "missing-repo")
         project = Project(
             id="project-1",
             name="Foreman Demo",
@@ -1775,7 +1777,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         spec_path = repo_path / "docs" / "spec.md"
         spec_path.parent.mkdir(parents=True)
         spec_path.write_text("# Spec\n", encoding="utf-8")
-        db_path = Path(temp_dir.name) / "foreman.db"
+        db_path = self.new_database()
 
         result = self.run_cli(
             "init",
@@ -1804,7 +1806,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertTrue((repo_path / ".foreman").is_dir())
         self.assertEqual(
             (repo_path / ".gitignore").read_text(encoding="utf-8"),
-            ".foreman/\n.foreman.db\n.foreman.db-wal\n.foreman.db-shm\n",
+            ".foreman/\n",
         )
         self.assertIn("Project: Sample Project", (repo_path / "AGENTS.md").read_text(encoding="utf-8"))
 
@@ -1841,7 +1843,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         (repo_path / "docs").mkdir(parents=True)
         (repo_path / "docs" / "spec.md").write_text("# Spec\n", encoding="utf-8")
         (repo_path / "Design.sln").write_text("", encoding="utf-8")
-        db_path = Path(temp_dir.name) / "foreman.db"
+        db_path = self.new_database()
 
         result = self.run_cli(
             "init", str(repo_path), "--name", "Design", "--spec", "docs/spec.md", "--db", str(db_path)
@@ -1873,7 +1875,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         )
         (repo_path / "Plugin").mkdir()
         (repo_path / "Plugin" / "Plugin.csproj").write_text("", encoding="utf-8")
-        db_path = Path(temp_dir.name) / "foreman.db"
+        db_path = self.new_database()
 
         result = self.run_cli(
             "init", str(repo_path), "--name", "Tools", "--spec", "docs/spec.md", "--db", str(db_path)
@@ -1898,6 +1900,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         spec_path = repo_path / "docs" / "spec.md"
         spec_path.parent.mkdir(parents=True)
         spec_path.write_text("# Spec\n", encoding="utf-8")
+        db_path = self.new_database()
 
         result = self.run_cli(
             "init",
@@ -1906,6 +1909,8 @@ class ForemanCLISmokeTests(unittest.TestCase):
             "Secure Project",
             "--spec",
             "docs/spec.md",
+            "--db",
+            db_path,
             "--workflow",
             "development_secure",
         )
@@ -1913,7 +1918,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Workflow: development_secure", result.stdout)
 
-        with ForemanStore(repo_path / ".foreman.db") as store:
+        with ForemanStore(db_path) as store:
             store.initialize()
             project = store.find_project_by_repo_path(str(repo_path))
 
@@ -1930,7 +1935,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         spec_path.parent.mkdir(parents=True)
         spec_path.write_text("# Spec\n", encoding="utf-8")
         (repo_path / "AGENTS.md").write_text("# Custom Instructions\n", encoding="utf-8")
-        db_path = Path(temp_dir.name) / "foreman.db"
+        db_path = self.new_database()
 
         first = self.run_cli(
             "init",
@@ -1978,7 +1983,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         self.assertEqual(projects[0].settings["test_command"], "pytest -q")
         self.assertEqual(
             (repo_path / ".gitignore").read_text(encoding="utf-8"),
-            ".foreman/\n.foreman.db\n.foreman.db-wal\n.foreman.db-shm\n",
+            ".foreman/\n",
         )
 
     def _workflow_text(self, workflow_id: str) -> str:
@@ -1995,7 +2000,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         repo_path = Path(temp_dir.name) / "target-repo"
         (repo_path / "docs").mkdir(parents=True)
         (repo_path / "docs" / "spec.md").write_text("# Spec\n", encoding="utf-8")
-        db_path = Path(temp_dir.name) / "foreman.db"
+        db_path = self.new_database()
         with ForemanStore(db_path) as store:
             store.initialize()
             save_workflow(store, None, self._workflow_text("house_flow"), changed_by="test")
@@ -2016,7 +2021,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         repo_path = Path(temp_dir.name) / "target-repo"
         (repo_path / "docs").mkdir(parents=True)
         (repo_path / "docs" / "spec.md").write_text("# Spec\n", encoding="utf-8")
-        db_path = Path(temp_dir.name) / "foreman.db"
+        db_path = self.new_database()
         args = ("init", str(repo_path), "--name", "Sample", "--spec", "docs/spec.md", "--db", str(db_path))
         self.assertEqual(self.run_cli(*args).returncode, 0)
         with ForemanStore(db_path) as store:
@@ -2039,7 +2044,7 @@ class ForemanCLISmokeTests(unittest.TestCase):
         (repo_path / "docs" / "spec.md").write_text("# Spec\n", encoding="utf-8")
         result = self.run_cli(
             "init", str(repo_path), "--name", "Sample", "--spec", "docs/spec.md",
-            "--db", str(Path(temp_dir.name) / "foreman.db"), "--workflow", "nope",
+            "--db", self.new_database(), "--workflow", "nope",
         )
         self.assertEqual(result.returncode, 1)
         self.assertIn("Unknown workflow: nope", result.stderr)
@@ -2426,9 +2431,9 @@ class ForemanCLISmokeTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Workflows", result.stdout)
-        self.assertIn("development | methodology=development | entry=develop | steps=6 | transitions=13 | gates=2 | fallback=block", result.stdout)
-        self.assertIn("development_secure | methodology=development | entry=develop | steps=7 | transitions=15 | gates=2 | fallback=block", result.stdout)
-        self.assertIn("development_tiered | methodology=development | entry=develop | steps=7 | transitions=16 | gates=2 | fallback=block", result.stdout)
+        self.assertIn("development | methodology=development | entry=develop | steps=6 | transitions=14 | gates=2 | fallback=block", result.stdout)
+        self.assertIn("development_secure | methodology=development | entry=develop | steps=7 | transitions=16 | gates=2 | fallback=block", result.stdout)
+        self.assertIn("development_tiered | methodology=development | entry=develop | steps=7 | transitions=17 | gates=2 | fallback=block", result.stdout)
 
     def test_approve_command_records_a_deferred_resume_for_paused_human_gate_tasks(self) -> None:
         store, db_path = self.create_store()
@@ -2556,9 +2561,7 @@ class DbCommandTests(unittest.TestCase):
     """Tests for ``foreman db version`` and ``foreman db migrate``."""
 
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.db_path = Path(self._tmp.name) / "foreman.db"
+        self.db_path = self.new_database(migrated=False)
 
     def run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -2642,7 +2645,7 @@ class EngineCommandCliTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.db_path = Path(self._tmp.name) / "foreman.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()

@@ -37,7 +37,7 @@ export const DEFAULT_ORIGIN = { shipped: "", changed: "changed", own: "added" };
 export const originWords = (projectId) => (projectId ? ORIGIN : DEFAULT_ORIGIN);
 
 const OUTCOME = {
-  "_builtin:run_tests": { success: "the tests pass", failure: "the tests fail" },
+  "_builtin:run_tests": { success: "the tests pass", failure: "the tests fail", conflict: "there is a conflict" },
   "_builtin:merge": {
     success: "it merges",
     conflict: "there is a conflict",
@@ -61,7 +61,7 @@ export function outcomeWords(role, outcome) {
 }
 
 const SHORT = {
-  "_builtin:run_tests": { success: "passed", failure: "failed" },
+  "_builtin:run_tests": { success: "passed", failure: "failed", conflict: "conflict" },
   "_builtin:merge": { success: "merged", conflict: "conflict", failure: "failed", updated: "out of date" },
   "_builtin:human_gate": { approve: "approved", deny: "denied", steer: "steered" },
   agent: { done: "done", approve: "approved", deny: "denied", steer: "steered", escalate: "escalated" },

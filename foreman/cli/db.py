@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ..domain.database_config import DatabaseConfig, DatabaseConfigError, config_path, read_config, write_config
 from ..domain.settings import DATABASE_ENV
+from ..repo.scaffold import DEFAULT_CONTEXT_DIR
 from ..store import ForemanStore, redacted_address, scrub_secrets
 from ..store.postgres_container import PostgresContainerError
 from ..store.move_to_postgres import MoveRefused, move
@@ -20,12 +21,16 @@ from .common import (
     _inside_runtime_dir,
     add_db_option,
     add_json_option,
-    discover_repo_local_db_path,
     discover_repo_root,
+    iter_parent_paths,
     print_json,
     resolve_db_path_or_print,
     set_handler,
 )
+
+#: The legacy SQLite file moved by ``foreman db migrate-to-postgres`` (and
+#: refused by ``foreman db setup`` with a pointer to it).
+_LEGACY_SQLITE_FILENAME = ".foreman.db"
 
 
 def handle_db_version(args: argparse.Namespace) -> int:
@@ -76,13 +81,28 @@ def handle_db_migrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _discover_legacy_sqlite_db(start_path: Path | None = None) -> Path | None:
+    """Find an old repo-local SQLite file for ``foreman db migrate-to-postgres``."""
+
+    base = start_path or Path.cwd()
+    for candidate in iter_parent_paths(base):
+        if candidate.name == DEFAULT_CONTEXT_DIR:
+            return None
+        db_path = candidate / _LEGACY_SQLITE_FILENAME
+        if db_path.is_file():
+            return db_path
+        if (candidate / ".git").exists():
+            return None
+    return None
+
+
 def _sqlite_in_use() -> Path | None:
-    """The SQLite store Foreman would use here without a server's database, if there is one."""
+    """The legacy SQLite store here, if any, for ``migrate-to-postgres`` and ``setup``'s refusal."""
 
     handed = (os.environ.get(DATABASE_ENV) or "").strip()
     if handed and not handed.startswith(("postgresql://", "postgres://")):
         return Path(handed)
-    return discover_repo_local_db_path()
+    return _discover_legacy_sqlite_db()
 
 
 def _read_address() -> str:

@@ -52,7 +52,7 @@ from ..domain.models import (
     Task,
 )
 from ..domain.settings import DATABASE_URL_ENV
-from ..store import ForemanStore, database_handoff
+from ..store import ForemanStore, database_handoff, require_database_address
 
 __all__ = [
     "EngineStateView",
@@ -274,27 +274,25 @@ def serve_log_path(project: Project) -> Path:
     return context_directory(project) / SERVE_LOG_NAME
 
 
-def serve_command(project_id: str, db_path: str) -> tuple[str, ...]:
+def serve_command(project_id: str, db_path: str | None = None) -> tuple[str, ...]:
     """Argv for a resident engine on one project, using this interpreter's CLI.
 
-    A Postgres address is not in it: an argument shows in ``ps`` to every user
-    of the machine, and the address holds the server's password. It goes in the
-    process's environment (:func:`serve_environment`), which ``foreman serve``
-    reads when it is given no ``--db``.
+    The database address is never an argument: an argument shows in ``ps`` to
+    every user of the machine, and the address holds the server's password. It
+    goes in the process's environment (:func:`serve_environment`), which
+    ``foreman serve`` reads when it is given no ``--db``.
     """
 
+    if db_path is not None:
+        require_database_address(db_path)
     foreman_bin = str(Path(sys.executable).parent / "foreman")
-    argument, _ = database_handoff(db_path, DATABASE_URL_ENV)
-    if argument is None:
-        return (foreman_bin, "serve", project_id)
-    return (foreman_bin, "serve", project_id, "--db", argument)
+    return (foreman_bin, "serve", project_id)
 
 
-def serve_environment(db_path: str) -> dict[str, str] | None:
-    """The environment a spawned engine needs beyond its parent's, or ``None``."""
+def serve_environment(db_path: str) -> dict[str, str]:
+    """The environment a spawned engine needs beyond its parent's."""
 
-    _, environment = database_handoff(db_path, DATABASE_URL_ENV)
-    return environment or None
+    return database_handoff(db_path, DATABASE_URL_ENV)
 
 
 def spawn_serve(

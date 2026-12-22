@@ -119,7 +119,7 @@ class StoreCase(unittest.TestCase):
         self.tmp = Path(tmp.name).resolve()
         self.repo = self.tmp / "repo"
         self.repo.mkdir()
-        self.db_path = self.tmp / "f.db"
+        self.db_path = self.new_database()
         self.store = ForemanStore(self.db_path)
         self.addCleanup(self.store.close)
         self.store.initialize()

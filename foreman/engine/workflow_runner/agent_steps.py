@@ -25,6 +25,7 @@ from ...domain.outcomes import (
     normalize_reviewer_decision,
 )
 from ...repo.context import build_project_context
+from ...repo.transport import MergeTarget, base_ref_for
 from ..branch_sync import context_mirror_dirs
 from ..errors import OrchestratorError, QuotaPauseError
 from ..limits import step_time_limit
@@ -56,6 +57,25 @@ class _Attempt:
     model: str | None
     #: The step's visit, for the facts its runs write.
     visit: int | None = None
+    #: The default branch commit to fetch on a worker when this step resolves a conflict against it.
+    merge_target: MergeTarget | None = None
+
+
+def _merge_target_from_sync(
+    branch_sync_event: tuple[str, dict[str, Any]] | None,
+) -> MergeTarget | None:
+    """The default branch commit to give a worker when branch sync ended in conflict."""
+
+    if branch_sync_event is None:
+        return None
+    event_type, payload = branch_sync_event
+    if event_type != "engine.branch_sync_conflict":
+        return None
+    branch = str(payload.get("target") or "").strip()
+    commit = str(payload.get("target_sha") or "").strip()
+    if not branch or not commit:
+        return None
+    return MergeTarget(branch=branch, commit=commit, ref=base_ref_for(branch))
 
 
 def _answers(
@@ -214,6 +234,7 @@ class AgentSteps(WorkflowRunnerBase):
             carried_output=carried_output,
             model=model_selection.model,
             visit=task.visit_number(step),
+            merge_target=_merge_target_from_sync(branch_sync_event),
         )
         result = self._execute_and_record(
             attempt, run, prompt, session_id, fallback_prompt=fallback_prompt, files=files, refused=refused
@@ -567,6 +588,7 @@ class AgentSteps(WorkflowRunnerBase):
             carried_output=attempt.carried_output,
             model=attempt.model,
             handover=handover,
+            merge_target=attempt.merge_target,
             event_recorder=lambda event_record: self.signals.persist_agent_event(
                 run,
                 task,

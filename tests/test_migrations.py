@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from pathlib import Path
 
 from foreman.domain.models import (
     AUTONOMY_LEVELS,
@@ -24,7 +23,7 @@ from foreman.store.postgres_migrations import POSTGRES_BASELINE_VERSION, POSTGRE
 VERSIONS = sorted(m[0] for m in POSTGRES_MIGRATIONS)
 
 
-def _make_store(db_path: str | Path = ":memory:") -> ForemanStore:
+def _make_store(db_path: str) -> ForemanStore:
     store = ForemanStore(db_path)
     store.upgrade()
     return store
@@ -52,7 +51,7 @@ class FreshInstallTests(unittest.TestCase):
     """A brand-new database must reach the latest schema version after initialize()."""
 
     def test_fresh_db_reaches_latest_version(self) -> None:
-        with _make_store() as store:
+        with _make_store(self.new_database(migrated=False)) as store:
             expected = VERSIONS[-1]
             self.assertEqual(store.schema_version(), expected)
 
@@ -61,7 +60,7 @@ class IdempotencyTests(unittest.TestCase):
     """initialize() and migrate() called multiple times must not raise or duplicate records."""
 
     def test_initialize_twice_is_idempotent(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database(migrated=False)) as store:
             store.upgrade()
             version_after_first = store.schema_version()
             store.upgrade()
@@ -69,12 +68,12 @@ class IdempotencyTests(unittest.TestCase):
             self.assertEqual(version_after_first, version_after_second)
 
     def test_migrate_on_up_to_date_db_returns_empty_list(self) -> None:
-        with _make_store() as store:
+        with _make_store(self.new_database()) as store:
             applied = store.migrate()
             self.assertEqual(applied, [])
 
     def test_schema_migrations_rows_not_duplicated_on_second_initialize(self) -> None:
-        with ForemanStore(":memory:") as store:
+        with ForemanStore(self.new_database(migrated=False)) as store:
             store.upgrade()
             store.upgrade()
             row = store._connection.execute(
@@ -82,25 +81,22 @@ class IdempotencyTests(unittest.TestCase):
             ).fetchone()
             self.assertEqual(int(row["n"]), len(POSTGRES_MIGRATIONS))
 
-    def test_initialize_is_idempotent_on_file_db(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "foreman.db"
-            with ForemanStore(db_path) as store:
-                store.upgrade()
-                v1 = store.schema_version()
-            with ForemanStore(db_path) as store:
-                store.upgrade()
-                v2 = store.schema_version()
-            self.assertEqual(v1, v2)
+    def test_initialize_is_idempotent_across_reopens(self) -> None:
+        db_path = self.new_database(migrated=False)
+        with ForemanStore(db_path) as store:
+            store.upgrade()
+            v1 = store.schema_version()
+        with ForemanStore(db_path) as store:
+            store.upgrade()
+            v2 = store.schema_version()
+        self.assertEqual(v1, v2)
 
 
 class IncrementalUpgradeTests(unittest.TestCase):
     """A database that only has older migrations applied must be upgraded correctly."""
 
     def setUp(self) -> None:
-        self._temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._temp.cleanup)
-        self.store = ForemanStore(Path(self._temp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database(migrated=False))
         self.addCleanup(self.store.close)
         # Only the ledger: no migration has run.
         self.store._connection.executescript(_LEDGER_DDL)
@@ -124,12 +120,12 @@ class SchemaVersionTests(unittest.TestCase):
     """schema_version() must accurately reflect the highest applied migration."""
 
     def test_schema_version_equals_max_migration_version_after_fresh_install(self) -> None:
-        with _make_store() as store:
+        with _make_store(self.new_database(migrated=False)) as store:
             expected = VERSIONS[-1]
             self.assertEqual(store.schema_version(), expected)
 
     def test_schema_version_recorded_in_schema_migrations_table(self) -> None:
-        with _make_store() as store:
+        with _make_store(self.new_database()) as store:
             v = store.schema_version()
             row = store._connection.execute(
                 "SELECT version FROM schema_migrations WHERE version = %s", (v,)
@@ -137,7 +133,7 @@ class SchemaVersionTests(unittest.TestCase):
             self.assertIsNotNone(row)
 
     def test_applied_at_column_is_iso8601(self) -> None:
-        with _make_store() as store:
+        with _make_store(self.new_database()) as store:
             rows = store._connection.execute(
                 "SELECT applied_at FROM schema_migrations"
             ).fetchall()
@@ -153,7 +149,7 @@ class VocabularyGuardTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.store = ForemanStore(Path(self._temp.name) / "foreman.db")
+        self.store = ForemanStore(self.new_database())
         self.addCleanup(self.store.close)
         self.store.upgrade()
         self.store.save_project(

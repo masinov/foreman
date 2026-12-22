@@ -15,7 +15,7 @@ import atexit
 import os
 import shutil
 import tempfile
-import uuid
+import unittest
 from pathlib import Path
 
 import pytest
@@ -237,7 +237,6 @@ def shared_postgres_pools_are_closed():
 
 # --- The store's Postgres (ADR-0047 §2, docs/TESTING.md) ---
 
-import postgres_support as _postgres_support  # noqa: E402
 from postgres_support import SKIP_REASON, _Unreachable, connect_server  # noqa: E402
 
 
@@ -325,6 +324,22 @@ def database(postgres_server):
 
 
 @pytest.fixture
+def make_database(postgres_server):
+    """Factory creating one or more Postgres databases for a test, dropped when it ends."""
+
+    created: list[str] = []
+
+    def _make(*, migrated: bool = True) -> str:
+        name, address = postgres_server.new_database(migrated=migrated)
+        created.append(name)
+        return address
+
+    yield _make
+    for name in reversed(created):
+        postgres_server.drop(name)
+
+
+@pytest.fixture
 def store(database: str):
     """A store at the current schema."""
 
@@ -336,61 +351,61 @@ def store(database: str):
     opened.close()
 
 
-# --- A store on a path -------------------------------------------------------------
+# --- Databases for unittest.TestCase subclasses ---
 #
-# Most tests name their database by a path in a temporary folder, as they did
-# when the store was a SQLite file. A store opened on a path, in the test's
-# process and in every ``foreman`` command it starts, opens a Postgres database
-# of its own instead: one for each distinct path (so two stores on one path
-# share it), empty until ``initialize()``. A database is dropped when the test
-# that made it ends; one a class's or a module's set-up made, when the worker
-# ends. Outside the suite a path is refused: Foreman opens Postgres only.
-
-# Inherited by every command a test starts: the session names the databases of
-# this worker, and the start-up hook makes the command open them.
-os.environ[_postgres_support.SESSION_ENV] = uuid.uuid4().hex[:10]
-os.environ["PYTHONPATH"] = os.pathsep.join(
-    part
-    for part in (
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "pg_redirect"),
-        os.environ.get("PYTHONPATH", ""),
-    )
-    if part
-)
+# Every test gets its Postgres database(s) as postgresql:// addresses from the
+# session's throwaway server and drops them on teardown. Lazy: a TestCase that
+# never asks for a database runs even without a Postgres (e.g. the Windows
+# worker CI job); one that asks without a server skips with ``SKIP_REASON``.
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _stores_on_postgres(_test_server):
-    """A store opened on a path opens the path's Postgres database; without a server the test is skipped."""
+@pytest.fixture(scope="class", autouse=True)
+def _class_databases(request: pytest.FixtureRequest, _test_server):
+    """Bind ``cls.new_class_database`` on ``unittest.TestCase`` subclasses for ``setUpClass``."""
 
-    server, reason = _test_server
-    if server is None:
-        undo = _postgres_support.install_no_server(reason)
-        yield None
-        undo()
+    if request.cls is None or not issubclass(request.cls, unittest.TestCase):
+        yield
         return
-    redirect = _postgres_support.PathRedirect(server.admin, os.environ[_postgres_support.SESSION_ENV])
-    undo = _postgres_support.install_path_redirect(redirect)
-    yield redirect
-    undo()
-    redirect.drop_all()
+    server, reason = _test_server
+    created: list[str] = []
+
+    def _make(*, migrated: bool = True) -> str:
+        if server is None:
+            pytest.skip(reason)
+        name, address = server.new_database(migrated=migrated)
+        created.append(name)
+        return address
+
+    request.cls.new_class_database = staticmethod(_make)
+    yield
+    if server is not None:
+        for name in reversed(created):
+            server.drop(name)
 
 
 @pytest.fixture(autouse=True)
-def _a_tests_databases_end_with_it(_stores_on_postgres):
-    """Drop the path databases a test made when it ends, so a run never holds the whole suite's.
+def _test_databases(request: pytest.FixtureRequest, _test_server):
+    """Bind ``self.new_database`` on ``unittest.TestCase`` instances."""
 
-    What existed before the test began (a class's or a module's set-up made
-    it) is left for the end of the session.
-    """
-
-    redirect = _stores_on_postgres
-    if redirect is None:
+    instance = request.instance
+    if not isinstance(instance, unittest.TestCase):
         yield
         return
-    before = redirect.names()
+    server, reason = _test_server
+    created: list[str] = []
+
+    def _make(*, migrated: bool = True) -> str:
+        if server is None:
+            pytest.skip(reason)
+        name, address = server.new_database(migrated=migrated)
+        created.append(name)
+        return address
+
+    instance.new_database = _make
     yield
-    redirect.drop_except(before)
+    if server is not None:
+        for name in reversed(created):
+            server.drop(name)
 
 
 def pytest_terminal_summary(terminalreporter) -> None:

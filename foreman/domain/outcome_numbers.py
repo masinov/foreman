@@ -170,6 +170,8 @@ def _seconds(start: str | None, end: str | None) -> float | None:
 
 
 def _send_back_cause(event: Event) -> str:
+    if event.payload.get("trigger") == "completion:conflict":
+        return "merge_conflict"
     role = event.role_id or ""
     if role in _CAUSE_OF_BUILTIN:
         return _CAUSE_OF_BUILTIN[role]
