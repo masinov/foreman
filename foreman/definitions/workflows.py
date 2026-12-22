@@ -117,6 +117,10 @@ def legacy_merge_requirements(
 class WorkflowLoadError(ForemanError):
     """Raised when a workflow definition cannot be loaded or validated."""
 
+    def __init__(self, message: str = "", *, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
+
 
 @dataclass(frozen=True, slots=True)
 class TaskTemplate:
@@ -1123,21 +1127,28 @@ def _optional_command(step_data: Mapping[str, Any], workflow_path: Path) -> str 
     """A command step's ``command``: one line, required there and refused anywhere else."""
 
     value = step_data.get("command")
-    where = f"{workflow_path}: step {step_data.get('id')!r}"
+    step_id = step_data.get("id")
+    field = f"steps.{step_id}.command" if isinstance(step_id, str) and step_id else None
+    where = f"{workflow_path}: step {step_id!r}"
     if step_data.get("role") != COMMAND_ROLE:
         if value is not None:
             raise WorkflowLoadError(
                 f"{where}: only a {COMMAND_ROLE} step names a command; the tests' is the "
-                "project's `test_command`."
+                "project's `test_command`.",
+                field=field,
             )
         return None
     if not isinstance(value, str) or not value.strip():
         raise WorkflowLoadError(
             f"{where}: a {COMMAND_ROLE} step names the command it runs "
-            '(`command = "..."`); this one names none.'
+            '(`command = "..."`); this one names none.',
+            field=field,
         )
     if "\n" in value.strip() or "\r" in value.strip():
-        raise WorkflowLoadError(f"{where}: command is one line; put a longer one in a script.")
+        raise WorkflowLoadError(
+            f"{where}: command is one line; put a longer one in a script.",
+            field=field,
+        )
     return value.strip()
 
 
@@ -1147,15 +1158,19 @@ def _optional_timeout_seconds(step_data: Mapping[str, Any], workflow_path: Path)
     value = step_data.get("timeout_seconds")
     if value is None:
         return None
-    where = f"{workflow_path}: step {step_data.get('id')!r}"
+    step_id = step_data.get("id")
+    field = f"steps.{step_id}.timeout_seconds" if isinstance(step_id, str) and step_id else None
+    where = f"{workflow_path}: step {step_id!r}"
     if step_data.get("role") != COMMAND_ROLE:
         raise WorkflowLoadError(
             f"{where}: only a {COMMAND_ROLE} step names a timeout_seconds; the tests' is the "
-            "project's `test_timeout_seconds`, an agent's its role's."
+            "project's `test_timeout_seconds`, an agent's its role's.",
+            field=field,
         )
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise WorkflowLoadError(
-            f"{where}: timeout_seconds is a whole number of seconds, 0 for no limit, got {value!r}."
+            f"{where}: timeout_seconds is a whole number of seconds, 0 for no limit, got {value!r}.",
+            field=field,
         )
     return value
 

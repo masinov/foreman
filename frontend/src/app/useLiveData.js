@@ -5,9 +5,9 @@ import { segment } from "../api/client";
 import { useEventStream } from "../api/useEventStream";
 import { publishProjectEvent } from "./projectEvents";
 
-// What an agent or a test run prints while it works. These arrive many times
-// a second and change nothing a list or a count shows; the task page follows
-// them itself for the task it is on.
+// What an agent, a test run or a command step prints while it works. These
+// arrive many times a second and change nothing a list or a count shows; the
+// task page follows them itself for the task it is on.
 const CHATTER = new Set([
   "agent.raw_output",
   "agent.message",
@@ -18,6 +18,7 @@ const CHATTER = new Set([
   "agent.file_change",
   "agent.rate_limit",
   "engine.test_output",
+  "engine.command_output",
   "engine.context_write",
 ]);
 

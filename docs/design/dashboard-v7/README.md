@@ -113,6 +113,17 @@ Workspace / Project / Sprint / Task.
     blocked" or "Workspace blocked" in place of Resume.
   - **Start worker** appears only beside "no worker": a fault to fix, not a
     switch for the work. **Start sprint** replaces Activate.
+- **The workflow editor's command step** (owner, 2026-12-22; fields approved in
+  `docs/design/navigation-draft/15-workflow-editor-command.html`, fields only):
+  when a step's **Done by** is **A command** (`_builtin:command`, ADR-0053
+  decision 4), two stacked fields appear directly under **Done by**: **Command**
+  (one-line monospace input, hint *"One line, run in the task's working copy.
+  Put a longer script in a file."*) and **Time limit, seconds** (numeric input,
+  placeholder `1800`, hint *"Empty: 1800 seconds (30 minutes). 0: no limit."*).
+  Saving a command step without a command in the form selects that step and
+  shows `"Enter the command this step runs."` inline at **Command** (while the
+  loader's own refusal stays unchanged for the text editor and the command
+  line). Nothing else of the editor changes.
 - **Needs you** is one list of four kinds of item: accept filed work,
   approve a plan, approve a merge, unblock. It appears at workspace level
   (all projects) and project level. Two more are about sprints, not

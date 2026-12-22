@@ -174,11 +174,12 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - **A run on a tree that is not the commit alone says so.** When the task's
   tree had changes that were not committed, or the command changed files git
   tracks, the result's fact has `uncommitted: true`.
-- **In the dashboard.** The workflow editor's form shows a command step and
-  its routes and keeps its command, but has no field for the command yet:
-  write `command = "..."` in the workflow's text (the editor's text view, or
-  `foreman workflow set`). A command step added in the form without one is
-  refused when saved, with that said.
+- **In the dashboard.** The workflow editor's form edits a command step's
+  **Command** (one line) and **Time limit, seconds** (empty for the 1800s
+  default, `0` for no limit) directly under **Done by** when a step is
+  **A command** (`_builtin:command`), and shows `"Enter the command this step
+  runs."` at **Command** when saved without one (FOR-305). The loader's own
+  refusal stays unchanged for the text editor and `foreman workflow set`.
 - **What this does not change.** No shipped workflow has a command step, and
   a project that changes nothing behaves as before.
 
