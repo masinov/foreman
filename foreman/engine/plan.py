@@ -15,6 +15,7 @@ applies a finished plan to the task:
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -33,13 +34,27 @@ CHECK_KINDS = ("test", "command", "judgement")
 _RUNNABLE = ("test", "command")
 
 
-#: Bounds on a plan: it is read by prompts and the task page, so it stays a plan.
-MAX_CRITERIA = 40
-MAX_EXPECTED_FILES = 60
-MAX_FIELD_CHARS = 600
-#: The planner's summary and its decision about a frozen change are prose.
-MAX_PROSE_CHARS = 2000
+#: The one limit on a plan's length (:func:`plan_size`), against runaway output
+#: and nothing else (owner, 2026-12-22: "It is just a runaway protection, not
+#: something that should block perfectly feasible tasks"). No field and no count
+#: has a limit of its own. The number is an estimate, not a measurement: a plan
+#: of 40 criteria and 60 files (the most Foreman took before), with 300
+#: characters in every field, is about 65,000, and this is half as much again.
+#: It is about 25,000 tokens, which a later prompt still has room for.
+MAX_PLAN_CHARS = 100_000
+#: What the refusal of a longer plan starts with: the corrective retry knows it by this.
+PLAN_TOO_LONG = "the plan is too long"
+#: Past this, :func:`plan_text` shortens the explanations (``why``), never anything else.
 MAX_PLAN_TEXT_CHARS = 16000
+#: What a shortened explanation keeps at least: a sentence or two, as the planner is asked for.
+MIN_WHY_CHARS = 200
+_SHORTENED = "… (shortened)"
+
+
+def plan_size(fields: Mapping[str, Any]) -> int:
+    """How long a plan is, in characters: all of it, as compact JSON, so its layout does not count."""
+
+    return len(json.dumps(fields, ensure_ascii=False, separators=(",", ":")))
 
 
 def _norm(text: str) -> str:
@@ -80,23 +95,22 @@ def check_plan(
     check must name one of them, so the developer is never handed a check in a
     file that already existed. ``touched`` are the frozen files a developer
     changed: each path in ``accept`` must be one. All are checked only when given.
+
+    A plan's length is refused only past ``MAX_PLAN_CHARS``, and then alone:
+    what else is wrong with runaway output could be as long as the output.
     """
 
+    size = plan_size(fields)
+    if size > MAX_PLAN_CHARS:
+        return [f"{PLAN_TOO_LONG}: it has {size} characters, and at most {MAX_PLAN_CHARS} are allowed"]
     criteria = fields.get("criteria")
     if not isinstance(criteria, list) or not criteria:
         return ["`criteria` lists no criterion: a plan states at least one"]
     problems: list[str] = []
     entries = [e for e in criteria if isinstance(e, Mapping)]
-    if len(entries) > MAX_CRITERIA:
-        problems.append(f"`criteria` lists {len(entries)} criteria: a plan has at most {MAX_CRITERIA}")
     files = [e for e in fields.get("expected_files") or [] if isinstance(e, Mapping)]
-    if len(files) > MAX_EXPECTED_FILES:
-        problems.append(f"`expected_files` lists {len(files)} files: a plan has at most {MAX_EXPECTED_FILES}")
     filed_norm = {_norm(item) for item in filed or ()}
     own = {normal_path(path) for path in new_files} if new_files is not None else None
-    for name in ("summary", "decision"):
-        if len(str(fields.get(name) or "")) > MAX_PROSE_CHARS:
-            problems.append(f"`{name}` is over {MAX_PROSE_CHARS} characters")
     accepted = fields.get("accept")
     if isinstance(accepted, list) and touched is not None:
         changed = {normal_path(path) for path in touched}
@@ -110,9 +124,6 @@ def check_plan(
         text = str(entry.get("criterion") or "").strip()
         if "\n" in text or "\r" in text:
             problems.append(f"criterion {text.splitlines()[0][:60]!r} has a line break: a criterion is one line")
-        for name in ("criterion", "how"):
-            if len(str(entry.get(name) or "")) > MAX_FIELD_CHARS:
-                problems.append(f"a criterion's `{name}` is over {MAX_FIELD_CHARS} characters: {text[:40]!r}")
         if filed and entry.get("added") is not True and _norm(text) not in filed_norm:
             problems.append(
                 f"criterion {text[:80]!r} is marked not added but is not one the task lists: "
@@ -128,9 +139,6 @@ def check_plan(
     seen: set[str] = set()
     for entry in files:
         path = str(entry.get("path") or "").strip()
-        for name in ("path", "why"):
-            if len(str(entry.get(name) or "")) > MAX_FIELD_CHARS:
-                problems.append(f"an expected file's `{name}` is over {MAX_FIELD_CHARS} characters: {path[:40]!r}")
         if path.startswith(("/", "~")) or ".." in path.replace("\\", "/").split("/"):
             problems.append(f"`expected_files` path {path!r} must be relative to the repository")
         elif "\\" in path:
@@ -431,7 +439,7 @@ def plan_fields(record: Mapping[str, Any] | None) -> dict[str, Any] | None:
 def plan_decision(fields: Mapping[str, Any] | None) -> str:
     """What the planner decided about a change to a frozen file, for the developer; empty when nothing."""
 
-    text = _clip((fields or {}).get("decision"), MAX_PROSE_CHARS) if fields else ""
+    text = _whole((fields or {}).get("decision"))
     return f"The planner judged your change to its frozen checks:\n\n{text}" if text else ""
 
 
@@ -449,9 +457,37 @@ def latest_plan(runs: Sequence[Run], events: Sequence[Event]) -> tuple[Run, dict
 _CHECK_WORDS = {"test": "test", "command": "command", "judgement": "the reviewer's judgement"}
 
 
-def _clip(text: Any, limit: int = MAX_FIELD_CHARS) -> str:
-    text = " ".join(str(text or "").split())
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+def _whole(text: Any) -> str:
+    """A field's text as the planner wrote it, without the space around it."""
+
+    return str(text or "").strip()
+
+
+def _in_item(text: Any, indent: str) -> str:
+    """:func:`_whole` inside a list item: the lines after the first are indented, so they stay in it."""
+
+    return _whole(text).replace("\n", f"\n{indent}")
+
+
+def _shortened_whys(whys: Sequence[str], room: int) -> list[str]:
+    """The explanations made to share ``room`` characters: the longest are shortened, and each says so.
+
+    Each keeps ``MIN_WHY_CHARS`` whatever the room.
+    """
+
+    limit: int | None = None
+    left = room
+    for place, length in enumerate(sorted(len(why) for why in whys)):
+        share = left // (len(whys) - place)
+        if length > share:
+            limit = max(share, MIN_WHY_CHARS)
+            break
+        left -= length
+    if limit is None:
+        return list(whys)
+    return [
+        why if len(why) <= limit else why[: limit - len(_SHORTENED)].rstrip() + _SHORTENED for why in whys
+    ]
 
 
 def plan_text(
@@ -461,10 +497,13 @@ def plan_text(
 
     The planner's own summary and reasoning are left out: another mind's
     reasoning is never an input (ADR-0040 principle 3). ``frozen_files`` are
-    the checks the plan froze, and come first and whole, whatever the plan
-    holds: the rest is bounded. The developer (``reader``) is told to make
-    them pass and not to edit them, and that a wrong check is a question for a
-    person; the reviewer is told only which files are frozen.
+    the checks the plan froze, and come first. Every criterion, how it is
+    checked, every frozen file and every expected path is there and whole,
+    however long the plan: over ``MAX_PLAN_TEXT_CHARS`` only the explanations
+    (``why``) are shortened, and a shortened one says so. The developer
+    (``reader``) is told to make the checks pass and not to edit them, and that
+    a wrong check is a question for a person; the reviewer is told only which
+    files are frozen.
     """
 
     if not fields:
@@ -487,28 +526,24 @@ def plan_text(
             )
     parts = ["#### Criteria and how each is checked"]
     for number, entry in enumerate(fields.get("criteria") or [], start=1):
-        if number > MAX_CRITERIA:
-            parts.append(f"... and {len(fields['criteria']) - MAX_CRITERIA} more (cut)")
-            break
         if not isinstance(entry, Mapping):
             continue
         kind = _CHECK_WORDS.get(str(entry.get("check")), str(entry.get("check") or ""))
         parts.append(
-            f"{number}. {_clip(entry.get('criterion'))}\n   - Checked by: {kind}: {_clip(entry.get('how'))}"
+            f"{number}. {_in_item(entry.get('criterion'), '   ')}\n"
+            f"   - Checked by: {kind}: {_in_item(entry.get('how'), '     ')}"
         )
     parts.append("#### Expected files, and why each will change")
-    files = [e for e in fields.get("expected_files") or [] if isinstance(e, Mapping)][:MAX_EXPECTED_FILES]
-    parts.append(
-        "\n".join(f"- `{_clip(e.get('path'), 300)}`: {_clip(e.get('why'))}" for e in files)
-        if files
-        else "None named."
-    )
-    first = "\n\n".join(head)
-    rest = "\n\n".join(parts)
-    room = max(MAX_PLAN_TEXT_CHARS - len(first), 2000)
-    if len(rest) > room:
-        rest = rest[:room] + "\n... (cut)"
-    return f"{first}\n\n{rest}"
+    files = [e for e in fields.get("expected_files") or [] if isinstance(e, Mapping)]
+
+    def text(whys: Sequence[str]) -> str:
+        listed = "\n".join(f"- `{_whole(e.get('path'))}`: {why}" for e, why in zip(files, whys))
+        return "\n\n".join([*head, *parts, listed or "None named."])
+
+    # An explanation is prose: on one line, whatever its layout.
+    whys = [" ".join(str(e.get("why") or "").split()) for e in files]
+    without = len(text([""] * len(files)))
+    return text(_shortened_whys(whys, MAX_PLAN_TEXT_CHARS - without))
 
 
 def _planner_written(runs: Sequence[Run], events: Sequence[Event]) -> set[str]:
@@ -548,21 +583,21 @@ def plan_payload(runs: Sequence[Run], events: Sequence[Event]) -> dict[str, Any]
         "run_id": run.id,
         "step": run.workflow_step,
         "completed_at": run.completed_at,
-        "summary": _clip(fields.get("summary"), MAX_PROSE_CHARS),
+        "summary": _whole(fields.get("summary")),
         "criteria": [
             {
-                "criterion": _clip(e.get("criterion")),
+                "criterion": _whole(e.get("criterion")),
                 "check": e.get("check"),
-                "how": _clip(e.get("how")),
+                "how": _whole(e.get("how")),
                 "added": e.get("added") is True,
                 "origin": "planner" if e.get("added") is True or _norm(str(e.get("criterion") or "")) in written else "filed",
             }
-            for e in (fields.get("criteria") or [])[:MAX_CRITERIA]
+            for e in fields.get("criteria") or []
             if isinstance(e, Mapping)
         ],
         "expected_files": [
-            {"path": _clip(e.get("path"), 300), "why": _clip(e.get("why"))}
-            for e in (fields.get("expected_files") or [])[:MAX_EXPECTED_FILES]
+            {"path": _whole(e.get("path")), "why": _whole(e.get("why"))}
+            for e in fields.get("expected_files") or []
             if isinstance(e, Mapping)
         ],
     }

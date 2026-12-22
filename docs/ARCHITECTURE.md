@@ -783,6 +783,9 @@ The current runtime supports:
   Activity line). The plan is read back from the run (`latest_plan`), not
   stored on the task: `PromptBuilder` renders it into the `{plan}` placeholder
   and `services/tasks.py` into the task payload's `plan`.
+  A plan's length is refused only by `MAX_PLAN_CHARS`, on the whole plan: the
+  corrective retry (`plan_too_long`) states both sizes, and a second plan over it
+  blocks. `plan_text` shortens only the explanations (`why`) of a long plan.
   `plan_problems` judges the planner's files against what the branch took
   from the default branch: every merge base of the default branch with the
   head before the step and after it (`merge_bases`), never its current head;

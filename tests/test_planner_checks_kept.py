@@ -12,8 +12,6 @@ from foreman.definitions.roles import load_roles, paths_outside_scope
 from foreman.domain.models import Task
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.plan import (
-    MAX_CRITERIA,
-    MAX_PLAN_TEXT_CHARS,
     apply_plan,
     check_plan,
     plan_payload,
@@ -118,13 +116,6 @@ class PlanUnitTests(unittest.TestCase):
         self.assertEqual(check_plan(fields, new_files={"tests/test_titles.py"}), [])
         problems = check_plan(fields, new_files={"tests/test_other.py"})
         self.assertIn("did not add", problems[0])
-
-    def test_a_plan_is_bounded(self):
-        many = plan([(f"c{i}", True) for i in range(MAX_CRITERIA + 1)])
-        self.assertTrue(any("at most" in p for p in check_plan(many)))
-        self.assertTrue(check_plan(plan([("x" * 5000, False)])))
-        big = plan([(f"criterion {i} " + "w " * 200, True) for i in range(MAX_CRITERIA)])
-        self.assertLessEqual(len(plan_text(big)), MAX_PLAN_TEXT_CHARS + 20)
 
     def test_the_plan_text_lists_the_frozen_files(self):
         text = plan_text(plan([("A", False)]), ["tests/test_titles.py"])

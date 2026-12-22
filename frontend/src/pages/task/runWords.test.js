@@ -164,6 +164,13 @@ describe("what a run recorded, in words", () => {
     expect(said.body).toBe("criterion 1 cites `make x`");
   });
 
+  it("shows the sizes a plan over the limit was given when it was asked for again", () => {
+    const refusal = "the plan is too long: it has 120000 characters, and at most 100000 are allowed";
+    const said = sayEntry(entry("engine.output_contract_retry", { reason: "plan_too_long", refusal }));
+    expect(said.says).toMatch(/Asked for it again, shorter/);
+    expect(said.body).toBe(refusal);
+  });
+
   it("leaves to the step's facts what they say: its model, its tools, how it started and ended, what came next", () => {
     for (const kind of [
       "workflow.step_started",

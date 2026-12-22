@@ -662,7 +662,8 @@ An independent review of FOR-121 found these, as built:
   planner. The frozen files and those words come first in `{plan}` and are
   never cut; the reviewer is told only which files are frozen.
 - **Bounds.** Every field of a plan is bounded: 600 characters for a criterion,
-  `how`, `path` and `why`, 2000 for `summary` and `decision`.
+  `how`, `path` and `why`, 2000 for `summary` and `decision`. (Replaced on
+  2026-12-22 by one limit on the whole plan: see the last amendment, FOR-325.)
 
 ## Amendment (2026-11-30, FOR-127): sprint 70's final review, write scope and freeze
 
@@ -721,3 +722,40 @@ Decided by Claude, 2026-11-30, on the findings of sprint 70's final review:
   and was refused (its plan, a leak) is said to have ended, not to have been
   cut off; a waiting Block with no start to check writes nothing; the task
   page's "Accept all" names the files it showed.
+
+## Amendment (2026-12-22, FOR-325): a plan is refused for its length only by one limit against runaway output
+
+The bounds on each field (600 and 2000 characters) and on the counts (40
+criteria, 60 files) are gone. On 2026-12-22 they stopped a feasible task over
+the length of one explanation, after the planner had written and committed good
+tests (finding FOR-F251); and a task with a filed criterion of over 600
+characters could not be planned at all, since the planner must keep it word for
+word. The owner, 2026-12-22, on the four points below: "Agreed. It is just a
+runaway protection, not something that should block perfectly feasible tasks."
+
+- **No field and no count is a reason to refuse a plan.** What a plan says is
+  still checked as before: whose test file a check names, a filed criterion
+  changed, a bad or repeated path, a line break in a criterion, `accept` of a
+  file nobody touched.
+- **The planner is asked for short explanations, and told why.** A `why` is a
+  sentence or two, because the developer and the reviewer are given the plan,
+  and it says what is checked and where, not how to build it.
+- **What the plan states is never cut.** The developer and the reviewer are
+  given every criterion, how it is checked, every frozen file and every expected
+  path whole. Over 16,000 characters only the explanations (`why`) are
+  shortened, the longest first and to no less than 200 characters, and a
+  shortened one ends "… (shortened)". The text may then be longer than 16,000:
+  a long prompt costs less than a missing criterion. The planner's `decision`
+  reaches the developer whole, and the task page shows the plan whole.
+- **One limit on the whole plan: 100,000 characters**, counted on the record as
+  compact JSON (`MAX_PLAN_CHARS`, `foreman/engine/plan.py`). It is an estimate,
+  not a measurement of the recorded plans, which an agent's step cannot read: a
+  plan of 40 criteria and 60 files, the most taken before, with 300 characters
+  in every field is about 65,000, and the limit is half as much again. It is
+  about 25,000 tokens, which the later prompts still have room for.
+- **A plan over the limit goes back once.** It uses the one corrective retry
+  (ADR-0042), which now says why: the size the plan had and the size allowed
+  (reason `plan_too_long`). Before, the retry said only that the form was wrong.
+  A second plan over the limit is the step's error, and the task blocks with
+  both numbers in its reason. The size is told alone: what else is wrong with
+  runaway output could be as long as the output.

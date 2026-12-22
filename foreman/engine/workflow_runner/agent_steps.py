@@ -37,6 +37,7 @@ from ..limits import resolve_project_settings
 from ...repo.facts import step_changes_payload
 from ...domain.step_reads import STEP_READS_EVENT, reads_before_first_change
 from ..output_contract import (
+    REASONS_TOLD,
     UNREAD_APPROVAL_DETAIL,
     UNREAD_CORRECTION_DETAIL,
     approved_without_reading,
@@ -708,6 +709,9 @@ class AgentSteps(WorkflowRunnerBase):
             retry_reason = "approved_unread"
         if retry_reason is None:
             return run, result
+        # Why it was refused goes into the retry's prompt: the review or the
+        # plan is given again knowing it, and blocks only if refused again.
+        refusal = result.detail if retry_reason in REASONS_TOLD else None
         self.records.emit_event(
             run,
             "engine.output_contract_retry",
@@ -716,13 +720,10 @@ class AgentSteps(WorkflowRunnerBase):
                 "role_id": role.id,
                 "reason": retry_reason,
                 "retry_attempt": 1,
-                **({"refusal": result.detail} if retry_reason == "verdict_agreement" else {}),
+                **({"refusal": refusal} if refusal else {}),
             },
         )
         retry_session_id = result.session_id or session_id
-        # The guard's reason goes into the retry's prompt: the review is done
-        # again knowing what was refused, and blocks only if refused again.
-        refusal = result.detail if retry_reason == "verdict_agreement" else None
         correction = retry_correction(role, retry_reason, refusal=refusal) or ""
         # A retry that resumes the session sends the correction alone: the
         # session holds the first prompt and the work done on it.
