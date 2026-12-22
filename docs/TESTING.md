@@ -182,6 +182,12 @@ of skipping. A step that was to have one and cannot (no runtime, no image, a ser
 that does not answer) is refused, not run without. A role's own `[agent.env]` and
 the host's environment cannot name another.
 
+**The test step has one too.** The run that counts (`_builtin:run_tests`, on the
+server) gets a container in the same way, and waits for a person when it cannot
+be made: it does not pass with the database tests skipped. An engine that was
+started with `FOREMAN_TEST_POSTGRES_URL` set uses the server it names instead.
+Tests that run on a worker use that worker's own.
+
 **What the step's login is.** Not the superuser: a role of its own, with a
 password, that owns a database of its own (the one its address names) and may
 create databases, which is what the Postgres cases do. It cannot run a program,
