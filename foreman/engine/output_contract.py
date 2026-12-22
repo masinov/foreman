@@ -322,14 +322,30 @@ UNREAD_APPROVAL_DETAIL = (
     "cut, and it opened no file, also after being asked to. A user should "
     "review this change, or unblock the task to have it reviewed again."
 )
+#: The same, when the first answer was sent back for another reason (its form,
+#: a command it cites): nobody had asked the reviewer to read.
+UNREAD_CORRECTION_DETAIL = (
+    "The reviewer approved a change it had not read: the diff it was given was "
+    "cut, and it opened no file in the session the approval came from. Its first "
+    "answer had been sent back for another reason. A user should review this "
+    "change, or unblock the task to have it reviewed again."
+)
 
 
 def approved_without_reading(
     role: RoleDefinition,
     prompt: str,
     result: AgentExecutionResult,
+    *,
+    first: AgentExecutionResult | None = None,
 ) -> bool:
     """Whether a role that must read approved a cut diff without opening a file.
+
+    ``first`` is the first attempt's result when ``result`` is the corrective
+    retry's. What it read counts when the retry really continued its session:
+    one review, whose answer was corrected (FOR-F246). A retry the backend
+    gave a fresh session holds nothing of it, as with the commands a verdict
+    cites (FOR-239).
 
     Seen on 2026-11-12: a 1,310-line change approved in seven seconds. A
     diff that reached the role whole needs no file opened; one that was cut
@@ -342,7 +358,10 @@ def approved_without_reading(
         return False
     if not _CUT_DIFF.search(prompt):
         return False
-    return not any(_shows_reading(event) for event in result.events)
+    events = list(result.events)
+    if first is not None and first.session_id and first.session_id == result.session_id:
+        events += first.events
+    return not any(_shows_reading(event) for event in events)
 
 
 def _shows_reading(event: object) -> bool:
