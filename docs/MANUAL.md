@@ -195,9 +195,11 @@ A paused task's block holds nothing (ADR-0043).
 exiting when the queue empties it waits and picks up work added later, from any
 process. See [§6.1](#61-foreman-serve-the-resident-engine).
 
-Most commands accept `--db` with a `postgresql://` address; by default they use
-the database `foreman db setup` configured, and with none set up they say to
-run `foreman db setup`.
+Signed in with `foreman login`, the commands that read and change a project's
+work go through the server's API and need no database; the server's own commands
+need its database. Section 6 says which is which: [Where a command
+runs](#where-a-command-runs). Most commands accept `--db` with a `postgresql://`
+address and then work on that database directly.
 
 ---
 
@@ -308,7 +310,73 @@ All entities live in Postgres (`foreman/store/` is the only data-access layer).
 Top-level: `init · projects · project · sprint · task · run · serve · engine ·
 status · board · watch · cost · history · transcript · approve · deny ·
 waive-merge · revoke-waiver · worktree · roles · workflows · config · db ·
-dashboard`.
+dashboard`, and the others listed next.
+
+### Where a command runs
+
+Only the server has a database (ADR-0047 §2). A command that reads or changes a
+project's work runs from any machine: it speaks the server's `/api/v1` as you,
+and never opens a database.
+
+```bash
+foreman login --server https://foreman.example    # once; approve the code in a browser
+foreman projects                                  # from here on, over the API
+```
+
+A script or a CI job sets two variables instead of signing in: `FOREMAN_TOKEN`,
+a token a person made for it (Workspace settings, Your tokens), and
+`FOREMAN_SERVER`, the server's address. Such a token does not decide a gate or
+make another token (`docs/guide/signing-in.md`).
+
+**From any machine, signed in, with no database address:**
+
+| Work | Commands |
+|---|---|
+| Projects | `projects`, `project`, `config` (host-level settings are refused, below), `status`, `member`, `token`, `notify` |
+| Sprints and tasks | `sprint`, `task`, `backlog` (every subcommand) |
+| Findings, notes, proposals | `finding`, `note`, `proposal` (every subcommand) |
+| Gates and holds | `approve`, `deny`, `waive-merge`, `revoke-waiver`, `pause`, `resume`, `block`, `unblock` |
+| Reports | `board`, `watch`, `cost`, `outcomes`, `history`, `transcript` |
+| The engine | `engine status`, `engine run-task`, `engine retry`, `engine shutdown` |
+| Worktrees (the server's) | `worktree list`, `worktree prune` |
+| Definitions | `role`, `workflow` (every subcommand) |
+| People and the server (an administrator) | `user`, `worker add` (without `--resource`), `worker list`, `worker revoke` |
+| Resources and model keys, read only | `resource list`, `resource show`, `gateway status`, `gateway usage` |
+
+**Only on the server's machine, with its database address:**
+
+| Work | Commands |
+|---|---|
+| The database | `db` (every subcommand) |
+| The engine and the dashboard themselves | `run`, `serve`, `dashboard`, `service install` |
+| The project's repository on that machine | `init`, `changelog`, `copies` |
+| Changes to resources | `resource add`, `resource remove`, `resource use`, `resource max-parallel-steps`, `worker change`, `worker add --resource` |
+| Host-level settings (ADR-0017) | `config --set` of a setting that decides what runs on the host: `worktree_setup_command`, `worktree_root`, `steps_run_on` and the like; the refusal names the setting |
+
+`gateway set-key` and `gateway remove-key` also run on the server's machine:
+they write its key file and open no database. The rest need neither a sign-in nor
+a database: `login`, `logout` and `whoami`; `roles` and `workflows`, which list
+what this installation ships; the `worker` commands of a worker's own machine
+(`enrol`, `run`, `setup`, `status` and the like); and `resource hold`, inside a
+step.
+
+How a command chooses, first match first:
+
+1. **An address is named** with `--db`, `$FOREMAN_DATABASE_URL` or `$FOREMAN_DB`:
+   it works directly on that database, signed in or not.
+2. **It runs under `.foreman/`** (a task's worktree or a sandbox) or in a
+   manager's session: it never uses your sign-in, nor `FOREMAN_TOKEN`. Under
+   `.foreman/` it is refused.
+3. **It is in the first table and you are signed in**, or `FOREMAN_TOKEN` is
+   set: it goes through the API, on the server's machine too.
+4. **Otherwise** it opens the database `foreman db setup` configured on this
+   machine. With none, it says so, names both ways on, and exits 1.
+
+So a host-level setting is refused to a signed-in command even on the server's
+machine: name the database's address there, or sign out first. Over the API the
+server checks your role and what you may see as it does for the dashboard. A
+refusal is printed as the command's error, and the command exits 1; a sign-in
+that has ended says to run `foreman login` again.
 
 ### Project lifecycle
 
@@ -1029,10 +1097,16 @@ to the forge. A worker on the server's own machine can be enrolled with
 (`foreman gateway set-key`), a worker's agent reaches its model through the
 server and the worker's machine holds no key.
 
-`foreman user` and `foreman member` run on the server's machine and need no
-sign-in. Signed in (`foreman login`), every command acts as that person and
-is held to their role; with no sign-in a command on the server's machine acts
-as the server (`docs/guide/signing-in.md`).
+Signed in (`foreman login`), every command acts as that person and is held to
+their role. The commands that read and change a project's work, `foreman user`
+and `foreman member` among them, then go through the server's API and run from
+any machine with no database address; so do they for a script with
+`FOREMAN_TOKEN` and `FOREMAN_SERVER`. The server's own commands (`db`, `run`,
+`serve`, `dashboard`, `service`, `init`, `changelog`, `copies`, and changes to
+resources) need its machine and its database address: [Where a command
+runs](#where-a-command-runs) lists both. With no sign-in, a command on the
+server's machine works on its database and acts as the server, which is how the
+first administrator is added (`docs/guide/signing-in.md`).
 
 ### API tokens
 
@@ -3831,8 +3905,9 @@ whole of it):
   `worktree_setup_command`, `worktree_root`,
   `worktree_link_paths`, `context_dir`, `merge_push_remote`,
   `agent_env_passthrough`. Set them
-  at a terminal with
-  `foreman config <project-id> --set <key>=<value>`. A role's `backend` and
+  on the server's machine with
+  `foreman config <project-id> --set <key>=<value>`, signed out or with the
+  database's address named: signed in, the command goes through the API. A role's `backend` and
   `permission_mode` are likewise changed only in its TOML file. See ADR-0017.
 - The intake endpoint (§25) is exempt from these three rules; it
   authenticates its own project API token. See ADR-0016.
@@ -4012,7 +4087,8 @@ uses a database and role a person made (the role owns the database and is not a
 superuser; the address is read from standard input). Either way the database is
 migrated and its address is kept in `~/.config/foreman/database.toml` (`0600`),
 which every command then uses unless `--db`, `$FOREMAN_DATABASE_URL` or
-`$FOREMAN_DB` says otherwise. `foreman db start [--upgrade]` starts the container
+`$FOREMAN_DB` says otherwise, or it goes through the API because you are signed
+in ([Where a command runs](#where-a-command-runs)). `foreman db start [--upgrade]` starts the container
 (a command that needs it starts it too). Postgres is Foreman's only database
 (ADR-0047 §2): there is no `.foreman.db`. An install from before, with a SQLite
 `.foreman.db` (at schema version 48; an older one is migrated first by the last

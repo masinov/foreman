@@ -21,10 +21,36 @@ from .common import (
     resolve_project_or_print,
     set_handler,
 )
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 
 
 def handle_token_create(args: argparse.Namespace) -> int:
     """Handle ``foreman token create``."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        body: dict[str, object] = {"name": args.name}
+        if args.scope:
+            body["scopes"] = list(args.scope)
+        if args.responsible:
+            body["responsible"] = args.responsible
+        created = api_call_or_print(
+            lambda: client.post(f"/projects/{quote_segment(args.project_id)}/tokens", body)
+        )
+        if created is None:
+            return 1
+        print_lines(
+            "API token created",
+            f"Project: {created['project_id']} | {created.get('project_name', created['project_id'])}",
+            f"Token: {created['id']} | {created['name']}",
+            f"Scopes: {', '.join(created['scopes'])}",
+            "",
+            f"  {created['secret']}",
+            "",
+            "This secret is shown once and is not stored — only its SHA-256 is.",
+            "Copy it now; if it is lost, revoke this token and create another.",
+        )
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -74,7 +100,11 @@ def handle_token_create(args: argparse.Namespace) -> int:
 def handle_token_list(args: argparse.Namespace) -> int:
     """Handle ``foreman token list``."""
 
-    listing = read_or_print(args, lambda store: project_tokens(store, args.project_id))
+    listing = read_or_print(
+        args,
+        lambda store: project_tokens(store, args.project_id),
+        api_read=lambda api: api.get(f"/projects/{quote_segment(args.project_id)}/tokens"),
+    )
     if listing is None:
         return 1
     if args.as_json:
@@ -100,6 +130,21 @@ def handle_token_list(args: argparse.Namespace) -> int:
 
 def handle_token_revoke(args: argparse.Namespace) -> int:
     """Handle ``foreman token revoke``."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        token = api_call_or_print(
+            lambda: client.post(f"/tokens/{quote_segment(args.token_id)}/revoke", {})
+        )
+        if token is None:
+            return 1
+        print_lines(
+            "API token revoked",
+            f"Project: {token['project_id']} | {token.get('project_name', token['project_id'])}",
+            f"Token: {token['id']} | {token['name']}",
+            f"Revoked: {token['revoked_at']}",
+        )
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:

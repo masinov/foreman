@@ -23,11 +23,29 @@ def build_router(ctx: ApiContext) -> APIRouter:
     router = APIRouter()
 
     @router.get("/resources")
-    def list_resources() -> dict[str, Any]:
+    def list_resources(
+        worker: str | None = None,
+        server_only: bool = False,
+    ) -> dict[str, Any]:
         person = ACTING_PERSON.get()
         if person is None or not person.is_administrator:
             raise NotAllowed("Only an administrator sees the server's whole registry of resources.")
-        return ctx.with_store(resource_reads.list_resources)
+        return ctx.with_store(
+            lambda store: resource_reads.list_resources(
+                store, worker_name=worker, server_only=server_only
+            )
+        )
+
+    @router.get("/resources/{resource_name}")
+    def show_resource(resource_name: str, worker: str | None = None) -> dict[str, Any]:
+        person = ACTING_PERSON.get()
+        if person is None or not person.is_administrator:
+            raise NotAllowed("Only an administrator sees the server's whole registry of resources.")
+        return ctx.with_store(
+            lambda store: resource_reads.show_resource(
+                store, resource_name, worker_name=worker
+            )
+        )
 
     @router.get("/projects/{project_id}/resources")
     def list_project_resources(project_id: str) -> dict[str, Any]:

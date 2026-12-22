@@ -16,6 +16,7 @@ from ...domain.facts import REGISTRY
 from ...services import Services
 from ...store import redacted_address
 from ..common import print_json, print_lines, read_or_print, resolve_task_or_print
+from ..remote import quote_segment
 
 
 def handle_task_timeline(args: argparse.Namespace) -> int:
@@ -27,7 +28,11 @@ def handle_task_timeline(args: argparse.Namespace) -> int:
             return {}
         return Services(store).reports.timeline(task.id)
 
-    timeline = read_or_print(args, read)
+    timeline = read_or_print(
+        args,
+        read,
+        api_read=lambda api: api.get(f"/tasks/{quote_segment(args.task_id)}/timeline"),
+    )
     if not timeline:
         return 1
     if args.as_json:

@@ -40,10 +40,64 @@ from .common import (
     resolve_project_or_print,
     set_handler,
 )
+from .remote import api_call_or_print, quote_segment, resolve_api_client
+
+
+def _resolve_remote_channel(client, project_id: str, reference: str) -> dict | None:
+    listing = api_call_or_print(
+        lambda: client.get(f"/projects/{quote_segment(project_id)}/notification-channels")
+    )
+    if listing is None:
+        return None
+    for channel in listing.get("channels") or []:
+        if channel["id"] == reference or channel["name"] == reference:
+            return channel
+    print(f"Unknown notification destination for project {project_id}: {reference}", file=sys.stderr)
+    return None
 
 
 def handle_notify_add(args: argparse.Namespace) -> int:
     """Handle ``foreman notify add``."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        try:
+            headers = _parse_header_arguments(args.header)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        body: dict[str, object] = {
+            "name": args.name,
+            "url": args.url,
+            "kind": args.kind,
+            "secret_env": args.secret_env,
+        }
+        if headers:
+            body["headers"] = headers
+        created = api_call_or_print(
+            lambda: client.post(
+                f"/projects/{quote_segment(args.project_id)}/notification-channels", body
+            )
+        )
+        if created is None:
+            return 1
+        policy = created.get("notification") or "none"
+        print_lines(
+            "Notification destination added",
+            f"Project: {created['project_id']} | {created.get('project_name', created['project_id'])}",
+            f"Destination: {created['id']} | {created['name']} ({created['kind']})",
+            f"Target: {created['target']}",
+            f"Signed: {created.get('secret_env') or ('yes' if created.get('signed') else 'no')}",
+            f"Policy: notification={policy}",
+            (
+                "This project's policy delivers nothing. Set `notification` to "
+                "'attention' or 'all' in its settings to start delivering."
+                if policy == "none"
+                else "Deliveries are queued by the engine and sent by `foreman serve` "
+                "or at the end of `foreman run`."
+            ),
+        )
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -91,7 +145,13 @@ def handle_notify_add(args: argparse.Namespace) -> int:
 def handle_notify_list(args: argparse.Namespace) -> int:
     """Handle ``foreman notify list``."""
 
-    listing = read_or_print(args, lambda store: project_channels(store, args.project_id))
+    listing = read_or_print(
+        args,
+        lambda store: project_channels(store, args.project_id),
+        api_read=lambda api: api.get(
+            f"/projects/{quote_segment(args.project_id)}/notification-channels"
+        ),
+    )
     if listing is None:
         return 1
     if args.as_json:
@@ -125,6 +185,24 @@ def handle_notify_list(args: argparse.Namespace) -> int:
 def handle_notify_remove(args: argparse.Namespace) -> int:
     """Handle ``foreman notify remove``."""
 
+    client = resolve_api_client(args)
+    if client is not None:
+        channel = _resolve_remote_channel(client, args.project_id, args.destination)
+        if channel is None:
+            return 1
+        res = api_call_or_print(
+            lambda: client.delete(f"/notification-channels/{quote_segment(channel['id'])}")
+        )
+        if res is None:
+            return 1
+        print_lines(
+            "Notification destination removed",
+            f"Project: {channel['project_id']} | {channel.get('project_name', channel['project_id'])}",
+            f"Destination: {channel['id']} | {channel['name']}",
+            "Its queued and recorded deliveries were removed with it.",
+        )
+        return 0
+
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
         return 1
@@ -154,6 +232,24 @@ def handle_notify_test(args: argparse.Namespace) -> int:
     Sends immediately and synchronously, unlike the engine, because the whole
     point is to find out right now whether the URL works.
     """
+
+    client = resolve_api_client(args)
+    if client is not None:
+        channel = _resolve_remote_channel(client, args.project_id, args.destination)
+        if channel is None:
+            return 1
+        res = api_call_or_print(
+            lambda: client.post(f"/notification-channels/{quote_segment(channel['id'])}/test", {})
+        )
+        if res is None:
+            return 1
+        print_lines(
+            "Test notification delivered",
+            f"Project: {res['project_id']} | {res.get('project_name', res['project_id'])}",
+            f"Destination: {res['id']} | {res['name']}",
+            f"Response: {res.get('detail', 'ok')}",
+        )
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -209,6 +305,10 @@ def handle_notify_deliveries(args: argparse.Namespace) -> int:
         args,
         lambda store: project_deliveries(
             store, args.project_id, status=args.status, limit=args.limit
+        ),
+        api_read=lambda api: api.get(
+            f"/projects/{quote_segment(args.project_id)}/notification-deliveries",
+            {"status": args.status, "limit": args.limit},
         ),
     )
     if listing is None:

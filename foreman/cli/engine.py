@@ -42,6 +42,7 @@ from .common import (
     resolve_task_or_print,
     set_handler,
 )
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 
 
 #: Tells a `foreman serve` that it is the engine before it, started again on
@@ -357,6 +358,10 @@ def handle_engine_status(args: argparse.Namespace) -> int:
     status = read_or_print(
         args,
         lambda store: Services(store).reports.engine(args.project_id, command_limit=args.limit),
+        api_read=lambda api: api.get(
+            f"/projects/{quote_segment(args.project_id)}/engine/status",
+            {"limit": args.limit},
+        ),
     )
     if status is None:
         return 1
@@ -434,6 +439,47 @@ def handle_engine_status(args: argparse.Namespace) -> int:
 
 def handle_engine_command(args: argparse.Namespace) -> int:
     """Handle every ``foreman engine`` verb that enqueues a command."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        pid = quote_segment(args.project_id)
+        command_name = args.engine_command_name
+        task_id = getattr(args, "task_id", None)
+        backend = getattr(args, "backend", None)
+        if command_name == "run_task":
+            result = api_call_or_print(
+                lambda: client.post(
+                    f"/projects/{pid}/agent/start",
+                    {"task_id": task_id, "requested_by": args.by},
+                )
+            )
+        else:
+            result = api_call_or_print(
+                lambda: client.post(
+                    f"/projects/{pid}/engine/commands",
+                    {
+                        "command": command_name,
+                        "requested_by": args.by,
+                        "backend": backend,
+                    },
+                )
+            )
+        if result is None:
+            return 1
+        command = result.get("command") or result
+        lines = [
+            f"Queued engine command: {command.get('command', command_name)}",
+            f"Server: {client.server}",
+            f"Project: {args.project_id}",
+            f"Command id: {command.get('id')}",
+            f"Requested by: {command.get('requested_by')}",
+        ]
+        if command.get("task_id"):
+            lines.append(f"Task: {command['task_id']}")
+        if command.get("backend"):
+            lines.append(f"Backend: {command['backend']}")
+        print_lines(*lines)
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:

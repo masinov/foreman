@@ -36,6 +36,7 @@ from .common import (
     token_split_parts,
     truncate_text,
 )
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 
 BOARD_STATUS_SECTIONS: tuple[tuple[str, str], ...] = (
     ("triage", "Triage"),
@@ -165,10 +166,16 @@ def _report(
     args: argparse.Namespace,
     read: Callable[..., dict[str, Any]],
     *,
+    api_read: Callable[[Any], dict[str, Any]] | None = None,
     missing: str | None = None,
     task_ref: str | None = None,
 ) -> dict[str, Any] | None:
-    """Read one report from the services, or say what was not found and return None."""
+    """Read one report from the server API (when signed in) or the local store."""
+
+    if api_read is not None:
+        client = resolve_api_client(args)
+        if client is not None:
+            return api_call_or_print(lambda: api_read(client))
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -198,7 +205,12 @@ def _report(
 def handle_board(args: argparse.Namespace) -> int:
     """Handle ``foreman board``."""
 
-    board = _report(args, lambda reports: reports.board(args.project_id), missing="project")
+    board = _report(
+        args,
+        lambda reports: reports.board(args.project_id),
+        api_read=lambda api: api.get(f"/projects/{quote_segment(args.project_id)}/board"),
+        missing="project",
+    )
     if board is None:
         return 1
     if args.as_json:
@@ -318,7 +330,12 @@ def handle_board(args: argparse.Namespace) -> int:
 def handle_history(args: argparse.Namespace) -> int:
     """Handle ``foreman history``."""
 
-    history = _report(args, lambda reports, task_id: reports.history(task_id), task_ref=args.task_id)
+    history = _report(
+        args,
+        lambda reports, task_id: reports.history(task_id),
+        api_read=lambda api: api.get(f"/tasks/{quote_segment(args.task_id)}/history"),
+        task_ref=args.task_id,
+    )
     if history is None:
         return 1
     if args.as_json:
@@ -391,7 +408,11 @@ def handle_history(args: argparse.Namespace) -> int:
 def handle_transcript(args: argparse.Namespace) -> int:
     """Handle ``foreman transcript``."""
 
-    transcript = _report(args, lambda reports: reports.transcript(args.run_id))
+    transcript = _report(
+        args,
+        lambda reports: reports.transcript(args.run_id),
+        api_read=lambda api: api.get(f"/runs/{quote_segment(args.run_id)}/transcript"),
+    )
     if transcript is None:
         return 1
     if args.as_json:
@@ -441,7 +462,12 @@ def handle_cost(args: argparse.Namespace) -> int:
     """Handle ``foreman cost``."""
 
     cost = _report(
-        args, lambda reports: reports.cost(args.project_id, sprint_id=args.sprint), missing="project"
+        args,
+        lambda reports: reports.cost(args.project_id, sprint_id=args.sprint),
+        api_read=lambda api: api.get(
+            f"/projects/{quote_segment(args.project_id)}/cost", {"sprint": args.sprint}
+        ),
+        missing="project",
     )
     if cost is None:
         return 1
@@ -508,6 +534,10 @@ def handle_watch(args: argparse.Namespace) -> int:
     if args.limit < 1:
         print("--limit must be at least 1.", file=sys.stderr)
         return 1
+
+    client = resolve_api_client(args)
+    if client is not None:
+        return _handle_watch_remote(args, client)
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -589,10 +619,167 @@ def handle_watch(args: argparse.Namespace) -> int:
     return 0
 
 
+def _handle_watch_remote(args: argparse.Namespace, client: Any) -> int:
+    """Follow persisted events over the server API."""
+
+    if args.run:
+        transcript = api_call_or_print(
+            lambda: client.get(f"/runs/{quote_segment(args.run)}/transcript")
+        )
+        if transcript is None:
+            return 1
+        run = transcript["run"]
+        header_lines = (
+            f"Server: {client.server}",
+            f"Scope: run {run['id']}",
+            f"Project: {transcript['project']['id']} | {transcript['project']['name'] or 'unknown'}",
+            f"Task: {transcript['task']['id']} | {transcript['task']['title'] or 'unknown'}",
+            f"Run: status={run['status']} | step={run['workflow_step']} | role={run['role_id']}",
+        )
+        all_events = transcript.get("events") or []
+        recent = all_events[-args.limit :]
+        seen_ids = {event["id"] for event in all_events}
+        fetch_next = lambda _after: [
+            event
+            for event in (
+                api_call_or_print(
+                    lambda: client.get(f"/runs/{quote_segment(args.run)}/transcript")
+                )
+                or {}
+            ).get("events", [])
+            if event["id"] not in seen_ids
+        ]
+    elif args.sprint:
+        sprint = api_call_or_print(lambda: client.get(f"/sprints/{quote_segment(args.sprint)}"))
+        if sprint is None:
+            return 1
+        events_page = api_call_or_print(
+            lambda: client.get(
+                f"/sprints/{quote_segment(args.sprint)}/events", {"limit": args.limit}
+            )
+        )
+        if events_page is None:
+            return 1
+        header_lines = (
+            f"Server: {client.server}",
+            f"Scope: sprint {sprint['id']}",
+            f"Project: {sprint['project_id']}",
+            f"Sprint: {sprint['id']} | {sprint['title']}",
+            format_task_counts(sprint["task_counts"]),
+            format_watch_activity_totals(sprint["totals"]),
+        )
+        recent = list(events_page.get("events") or [])
+        seen_ids = {event["id"] for event in recent}
+        fetch_next = lambda after: list(
+            (
+                api_call_or_print(
+                    lambda: client.get(
+                        f"/sprints/{quote_segment(args.sprint)}/events",
+                        {"after": after, "limit": WATCH_STREAM_BATCH_LIMIT},
+                    )
+                )
+                or {}
+            ).get("events", [])
+        )
+    else:
+        board = api_call_or_print(
+            lambda: client.get(f"/projects/{quote_segment(args.project_id)}/board")
+        )
+        if board is None:
+            return 1
+        project = board["project"]
+        sprint = board.get("sprint")
+        if sprint is not None:
+            events_page = api_call_or_print(
+                lambda: client.get(
+                    f"/sprints/{quote_segment(sprint['id'])}/events", {"limit": args.limit}
+                )
+            )
+            if events_page is None:
+                return 1
+            header_lines = (
+                f"Server: {client.server}",
+                f"Scope: project {project['id']}",
+                f"Project: {project['id']} | {project['name']}",
+                f"Stream: active sprint {sprint['id']} | {sprint['title']}",
+                format_task_counts(sprint["task_counts"]),
+                format_watch_activity_totals(sprint["totals"]),
+            )
+            recent = list(events_page.get("events") or [])
+            seen_ids = {event["id"] for event in recent}
+            sprint_id = sprint["id"]
+            fetch_next = lambda after: list(
+                (
+                    api_call_or_print(
+                        lambda: client.get(
+                            f"/sprints/{quote_segment(sprint_id)}/events",
+                            {"after": after, "limit": WATCH_STREAM_BATCH_LIMIT},
+                        )
+                    )
+                    or {}
+                ).get("events", [])
+            )
+        else:
+            header_lines = (
+                f"Server: {client.server}",
+                f"Scope: project {project['id']}",
+                f"Project: {project['id']} | {project['name']}",
+                "Stream: project-wide persisted events",
+            )
+            recent = []
+            seen_ids = set()
+            fetch_next = lambda _after: []
+
+    print_stream_lines(
+        "Watch",
+        *header_lines,
+        f"Delivery: recent {args.limit} persisted events followed by live updates",
+        f"Exit: {format_idle_timeout(args.idle_timeout)}",
+        "Recent activity:",
+    )
+    if not recent:
+        print_stream_lines("- none")
+    else:
+        for event in recent:
+            print_stream_lines(
+                f"- {render_event_line(event['event_type'], event['timestamp'], event.get('role_id'), event.get('payload') or {})}"
+            )
+
+    last_event_id = recent[-1]["id"] if recent else None
+    last_activity_at = time.monotonic()
+    try:
+        while True:
+            if args.idle_timeout is not None and time.monotonic() - last_activity_at >= args.idle_timeout:
+                if args.idle_timeout > 0:
+                    print_stream_lines(
+                        f"Watch ended after {args.idle_timeout:.1f}s without new activity."
+                    )
+                return 0
+            time.sleep(STREAM_POLL_INTERVAL_SECONDS)
+            new_events = fetch_next(last_event_id)
+            if new_events:
+                for event in new_events:
+                    if event["id"] in seen_ids:
+                        continue
+                    seen_ids.add(event["id"])
+                    print_stream_lines(
+                        f"- {render_event_line(event['event_type'], event['timestamp'], event.get('role_id'), event.get('payload') or {})}"
+                    )
+                    last_event_id = event["id"]
+                last_activity_at = time.monotonic()
+    except KeyboardInterrupt:
+        print_stream_lines("Watch interrupted.")
+        return 0
+
+
 def handle_status(args: argparse.Namespace) -> int:
     """Handle ``foreman status``."""
 
-    status = _report(args, lambda reports: reports.status())
+    status = _report(
+        args,
+        lambda reports: reports.status(),
+        api_read=lambda api: api.get("/reports/status"),
+    )
     if status is None:
         return 1
     if args.as_json:

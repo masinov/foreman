@@ -89,7 +89,7 @@ def add_person(
 
 
 def _person_by_id(store: ForemanStore, person_id: str) -> Person:
-    person = store.get_person(person_id)
+    person = store.get_person(person_id) or store.get_person_by_login(person_id)
     if person is None:
         raise NotFoundError(f"There is no person {person_id}.")
     return person

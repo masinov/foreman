@@ -13,10 +13,46 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
+from ..domain.models import Task
 from ..domain.people import Person
 from ..mutations import authority
 from ..store import ForemanStore
-from .errors import NotFoundError
+from .errors import InvalidRequestError, NotFoundError
+
+
+def resolve_task_ref(
+    store: ForemanStore,
+    task_ref: str,
+    *,
+    person: Person | None = None,
+    project_id: str | None = None,
+) -> Task | None:
+    """Resolve a task by id or by task key (``FOR-56``), respecting visibility.
+
+    An id wins. A key is matched only against projects ``person`` may see (all
+    projects when ``person`` is ``None`` or an administrator), so a stranger
+    never learns of another project's key. Raises :class:`InvalidRequestError`
+    when the same key appears in more than one visible project.
+    """
+
+    task = store.get_task(task_ref)
+    if task is not None:
+        return task
+    matches = store.find_tasks_by_key(task_ref, project_id=project_id)
+    if person is not None and not person.is_administrator:
+        matches = [
+            match
+            for match in matches
+            if authority.role_in(store, person, match.project_id) is not None
+        ]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        listing = ", ".join(f"{match.project_id} ({match.id})" for match in matches)
+        raise InvalidRequestError(
+            f"The key {task_ref} is in several projects: {listing}. Give the task's id instead."
+        )
+    return None
 
 
 def _of(get: str) -> Callable[[ForemanStore, str], str | None]:
@@ -42,6 +78,7 @@ SCOPES: dict[str, tuple[Callable[[ForemanStore, str], str | None], str]] = {
     "gate_id": (_of("get_decision_gate"), "Decision gate"),
     "token_id": (_of("get_api_token"), "API token"),
     "channel_id": (_of("get_notification_destination"), "Notification channel"),
+    "waiver_id": (_of("get_transition"), "Waiver"),
 }
 
 #: Names in a path that are read inside a project the path also names, or
@@ -62,8 +99,10 @@ UNSCOPED: frozenset[str] = frozenset(
         # The model gateway's relay: the gateway credential of a step opens it.
         "provider",
         "upstream_path",
-        # A resource's name, read inside the project the path also names.
+        # A resource's name, read inside the project the path also names (or admin-only).
         "resource_name",
+        # A worker's name: administrator-only.
+        "worker_name",
         # What a step's command asks of a resource it holds (ask, renew, ...):
         # the step's credential opens it, as ``step_id``.
         "hold_action",

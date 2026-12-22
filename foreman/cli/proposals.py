@@ -33,6 +33,7 @@ from .common import (
     set_handler,
     truncate_text,
 )
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 
 #: What `--json` reads: the document a proposal is made from.
 PROPOSAL_DOCUMENT_HELP = (
@@ -147,6 +148,22 @@ def handle_proposal_create(args: argparse.Namespace) -> int:
         print(f"Unknown fields in the proposal: {', '.join(unknown)}.", file=sys.stderr)
         return 1
 
+    client = resolve_api_client(args)
+    if client is not None:
+        payload = api_call_or_print(
+            lambda: client.post(f"/projects/{quote_segment(args.project_id)}/proposals", document)
+        )
+        if payload is None:
+            return 1
+        if args.as_json:
+            print_json(payload)
+            return 0
+        print_lines(
+            "Stored the proposal. Nothing changes until a user confirms it.",
+            *_proposal_lines(payload),
+        )
+        return 0
+
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
         return 1
@@ -186,24 +203,37 @@ def handle_proposal_create(args: argparse.Namespace) -> int:
 def handle_proposal_list(args: argparse.Namespace) -> int:
     """Handle ``foreman proposal list``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
     states = [piece.strip() for value in args.state for piece in value.split(",") if piece.strip()]
-    with ForemanStore(db_path) as store:
-        store.initialize()
-        project = resolve_project_or_print(store, args.project_id)
-        if project is None:
+    client = resolve_api_client(args)
+    if client is not None:
+        params: dict[str, Any] = {"limit": args.limit, "offset": args.offset}
+        if states:
+            params["state"] = states
+        page = api_call_or_print(
+            lambda: client.get(f"/projects/{quote_segment(args.project_id)}/proposals", params)
+        )
+        if page is None:
             return 1
-        try:
-            page = read_proposals(store, project, states=states, limit=args.limit, offset=args.offset)
-        except ProposalError as exc:
-            print(str(exc), file=sys.stderr)
+        project_id, project_name = args.project_id, page.get("project_name") or args.project_id
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
             return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            project = resolve_project_or_print(store, args.project_id)
+            if project is None:
+                return 1
+            try:
+                page = read_proposals(store, project, states=states, limit=args.limit, offset=args.offset)
+            except ProposalError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            project_id, project_name = project.id, project.name
     if args.as_json:
         print_json(page)
         return 0
-    lines = [f"Proposals: {project.id} | {project.name} | {page['total']} in all"]
+    lines = [f"Proposals: {project_id} | {project_name} | {page['total']} in all"]
     if not page["proposals"]:
         lines.append("None.")
     for proposal in page["proposals"]:
@@ -218,16 +248,24 @@ def handle_proposal_list(args: argparse.Namespace) -> int:
 def handle_proposal_show(args: argparse.Namespace) -> int:
     """Handle ``foreman proposal show``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
-        proposal = store.get_proposal(args.proposal_id)
-    if proposal is None:
-        print(f"Proposal not found: {args.proposal_id}", file=sys.stderr)
-        return 1
-    payload = serialize_proposal(proposal)
+    client = resolve_api_client(args)
+    if client is not None:
+        payload = api_call_or_print(
+            lambda: client.get(f"/proposals/{quote_segment(args.proposal_id)}")
+        )
+        if payload is None:
+            return 1
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
+            return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            proposal = store.get_proposal(args.proposal_id)
+        if proposal is None:
+            print(f"Proposal not found: {args.proposal_id}", file=sys.stderr)
+            return 1
+        payload = serialize_proposal(proposal)
     if args.as_json:
         print_json(payload)
     else:
@@ -236,6 +274,19 @@ def handle_proposal_show(args: argparse.Namespace) -> int:
 
 
 def _decide(args: argparse.Namespace, decision: str) -> int:
+    client = resolve_api_client(args)
+    if client is not None:
+        payload = api_call_or_print(
+            lambda: client.post(f"/proposals/{quote_segment(args.proposal_id)}/{decision}", {})
+        )
+        if payload is None:
+            return 1
+        if args.as_json:
+            print_json(payload)
+        else:
+            print_lines(*_proposal_lines(payload))
+        return 1 if payload["state"] == "failed" else 0
+
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
         return 1

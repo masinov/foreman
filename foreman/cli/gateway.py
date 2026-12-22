@@ -39,7 +39,7 @@ def _counts(row: dict) -> str:
 
 
 def handle_gateway_status(args: argparse.Namespace) -> int:
-    status = read_or_print(args, gateway_status)
+    status = read_or_print(args, gateway_status, api_read=lambda api: api.get("/gateway"))
     if status is None:
         return 1
     if getattr(args, "as_json", False):
@@ -61,7 +61,11 @@ def handle_gateway_status(args: argparse.Namespace) -> int:
 
 
 def handle_gateway_usage(args: argparse.Namespace) -> int:
-    usage = read_or_print(args, partial(gateway_usage, project_id=args.project_id))
+    usage = read_or_print(
+        args,
+        partial(gateway_usage, project_id=args.project_id),
+        api_read=lambda api: api.get("/gateway-usage", {"project_id": args.project_id}),
+    )
     if usage is None:
         return 1
     if getattr(args, "as_json", False):

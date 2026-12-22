@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from ...services import access
 from ..context import ACTING_PERSON, ApiContext
@@ -33,6 +33,10 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def list_tokens() -> dict[str, Any]:
         return with_store(lambda store: access.list_tokens(store, ACTING_PERSON.get()))
 
+    @router.get("/projects/{project_id}/tokens")
+    def list_project_tokens(project_id: str) -> dict[str, Any]:
+        return with_store(lambda store: access.project_tokens(store, project_id))
+
     @router.post("/projects/{project_id}/tokens")
     def create_token(project_id: str, body: TokenCreate = Depends(body_as(TokenCreate))) -> dict[str, Any]:
         return with_store(
@@ -54,6 +58,22 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def list_channels() -> dict[str, Any]:
         return with_store(lambda store: access.list_channels(store, ACTING_PERSON.get()))
 
+    @router.get("/projects/{project_id}/notification-channels")
+    def list_project_channels(project_id: str) -> dict[str, Any]:
+        return with_store(lambda store: access.project_channels(store, project_id))
+
+    @router.get("/projects/{project_id}/notification-deliveries")
+    def list_project_deliveries(
+        project_id: str,
+        status: str | None = None,
+        limit: int | None = Query(default=None, ge=1, le=500),
+    ) -> dict[str, Any]:
+        return with_store(
+            lambda store: access.project_deliveries(
+                store, project_id, status=status, limit=limit
+            )
+        )
+
     @router.post("/projects/{project_id}/notification-channels")
     def create_channel(
         project_id: str, body: ChannelCreate = Depends(body_as(ChannelCreate))
@@ -65,10 +85,15 @@ def build_router(ctx: ApiContext) -> APIRouter:
                 name=body.name,
                 url=body.url,
                 kind=body.kind,
+                headers=body.headers,
                 secret_env=body.secret_env,
                 person=ACTING_PERSON.get(),
             )
         )
+
+    @router.post("/notification-channels/{channel_id}/test")
+    def test_channel(channel_id: str) -> dict[str, Any]:
+        return with_store(lambda store: access.test_channel(store, channel_id, ACTING_PERSON.get()))
 
     @router.delete("/notification-channels/{channel_id}")
     def delete_channel(channel_id: str) -> dict[str, Any]:

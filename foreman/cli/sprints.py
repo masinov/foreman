@@ -24,10 +24,32 @@ from .common import (
     resolve_sprint_or_print,
     set_handler,
 )
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 
 
 def handle_sprint_add(args: argparse.Namespace) -> int:
     """Handle ``foreman sprint add``."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        body: dict[str, object] = {"title": args.title, "goal": args.goal}
+        if args.workflow is not None:
+            body["workflow"] = args.workflow
+        sprint = api_call_or_print(
+            lambda: client.post(f"/projects/{quote_segment(args.project_id)}/sprints", body)
+        )
+        if sprint is None:
+            return 1
+        print_lines(
+            "Created sprint",
+            f"Server: {client.server}",
+            f"Project: {sprint.get('project_id', args.project_id)}",
+            f"Sprint: {sprint['id']} | {sprint['title']}",
+            f"Goal: {sprint.get('goal') or 'n/a'}",
+            f"Status: {sprint['status']}",
+            f"Order: {sprint['order_index']}",
+        )
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -62,6 +84,22 @@ def handle_sprint_add(args: argparse.Namespace) -> int:
 
 def handle_sprint_activate(args: argparse.Namespace) -> int:
     """Handle ``foreman sprint activate``."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        sprint = api_call_or_print(
+            lambda: client.patch(f"/sprints/{quote_segment(args.sprint_id)}", {"status": "active"})
+        )
+        if sprint is None:
+            return 1
+        print_lines(
+            "Activated sprint",
+            f"Server: {client.server}",
+            f"Project: {sprint.get('project_id', '')}",
+            f"Sprint: {sprint['id']} | {sprint['title']}",
+            f"Status: {sprint['status']}",
+        )
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -105,7 +143,11 @@ def format_sprint_workflow(shown: dict | None) -> str:
 def handle_sprint_list(args: argparse.Namespace) -> int:
     """Handle ``foreman sprint list``."""
 
-    listing = read_or_print(args, lambda store: Services(store).reports.sprints(args.project_id))
+    listing = read_or_print(
+        args,
+        lambda store: Services(store).reports.sprints(args.project_id),
+        api_read=lambda api: api.get(f"/projects/{quote_segment(args.project_id)}/sprints/report"),
+    )
     if listing is None:
         return 1
     if getattr(args, "as_json", False):
@@ -134,6 +176,38 @@ def handle_sprint_list(args: argparse.Namespace) -> int:
 
 def handle_sprint_complete(args: argparse.Namespace) -> int:
     """Handle ``foreman sprint complete``."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        body: dict[str, object] = {"status": "completed"}
+        if args.pass_over:
+            body["pass_over"] = list(args.pass_over)
+        if args.note is not None:
+            body["note"] = args.note
+        sprint = api_call_or_print(
+            lambda: client.patch(f"/sprints/{quote_segment(args.sprint_id)}", body)
+        )
+        if sprint is None:
+            return 1
+        checkpoint = sprint.get("checkpoint")
+        lines = [
+            "Completed sprint",
+            f"Server: {client.server}",
+            f"Project: {sprint.get('project_id', '')}",
+            f"Sprint: {sprint['id']} | {sprint['title']}",
+            f"Status: {sprint['status']}",
+            f"Completed at: {sprint.get('completed_at')}",
+        ]
+        if checkpoint and checkpoint.get("problem"):
+            lines.append(f"Not tagged: {checkpoint['problem']}")
+        elif checkpoint:
+            lines.append(f"Tagged: {checkpoint['tag']} at {str(checkpoint['sha'] or '')[:7]}")
+            if checkpoint.get("note_path"):
+                lines.append(f"Note: {checkpoint['note_path']}")
+            if checkpoint.get("changelog_path"):
+                lines.append(f"Changelog: {checkpoint['changelog_path']}")
+        print_lines(*lines)
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:
@@ -177,6 +251,21 @@ def handle_sprint_complete(args: argparse.Namespace) -> int:
 
 def handle_sprint_send_back(args: argparse.Namespace) -> int:
     """Handle ``foreman sprint send-back``: a person's ``deny`` at the gate the sprint waits at."""
+
+    client = resolve_api_client(args)
+    if client is not None:
+        body = {"note": args.note} if args.note is not None else {}
+        sprint = api_call_or_print(
+            lambda: client.post(f"/sprints/{quote_segment(args.sprint_id)}/send-back", body)
+        )
+        if sprint is None:
+            return 1
+        print_lines(
+            "Sent the sprint back",
+            f"Sprint: {sprint['id']} | {sprint['title']}",
+            format_sprint_workflow(sprint.get("workflow")),
+        )
+        return 0
 
     db_path = resolve_db_path_or_print(args.db)
     if db_path is None:

@@ -114,7 +114,7 @@ class ReportService(Service):
         """Every project with its active sprint and where its tasks stand."""
 
         rows = []
-        for project in self.store.list_projects():
+        for project in self._visible_projects():
             active = self.store.get_active_sprint(project.id)
             rows.append(
                 {
@@ -283,19 +283,35 @@ class ReportService(Service):
         # Blocked splits by workflow, so the kinds are counted per project
         # and summed: "12 blocked" is not actionable, "10 waiting on me, 2
         # dead letters" is.
+        projects = self._visible_projects()
         blocked = {"gate": 0, "engine": 0}
-        for project in self.store.list_projects():
+        for project in projects:
             counts = blocked_kind_counts(
                 self.store.list_tasks(project_id=project.id, status="blocked"), self.store
             )
             for kind, value in counts.items():
                 # A question waits for a person, as a gate does.
                 blocked["engine" if kind == "engine" else "gate"] += value
+        if self.person is None or self.person.is_administrator:
+            project_count = self.store.count_projects()
+            active_sprints = self.store.count_active_sprints()
+            task_counts = self.store.task_counts()
+        else:
+            project_count = len(projects)
+            active_sprints = sum(
+                1 for project in projects if self.store.get_active_sprint(project.id) is not None
+            )
+            task_counts = {
+                status: 0 for status in ("triage", "todo", "in_progress", "blocked", "done", "cancelled")
+            }
+            for project in projects:
+                for status, count in self.store.task_counts(project_id=project.id).items():
+                    task_counts[status] = task_counts.get(status, 0) + count
         return {
             "database": redacted_address(str(self.store.db_path)),
-            "projects": self.store.count_projects(),
-            "active_sprints": self.store.count_active_sprints(),
-            "task_counts": self.store.task_counts(),
+            "projects": project_count,
+            "active_sprints": active_sprints,
+            "task_counts": task_counts,
             "blocked": blocked,
         }
 
@@ -324,9 +340,7 @@ class ReportService(Service):
     def history(self, task_id: str) -> dict[str, Any]:
         """One task with every run and event it has (`foreman history`, `task show`)."""
 
-        task = self.store.get_task(task_id)
-        if task is None:
-            raise NotFoundError(f"Unknown task: {task_id}")
+        task = self._require_task(task_id)
         project = self.store.get_project(task.project_id)
         sprint = self.store.get_sprint(task.sprint_id) if task.sprint_id else None
         kind = blocked_kind(task, self.store) if project else None
@@ -402,9 +416,7 @@ class ReportService(Service):
         visits could share a number (``domain/timeline.py``).
         """
 
-        task = self.store.get_task(task_id)
-        if task is None:
-            raise NotFoundError(f"Unknown task: {task_id}")
+        task = self._require_task(task_id)
         transitions = self.store.transitions(task.id)
         facts = self.store.facts(task.id)
         instance = self.store.workflow_instance("task", task.id)

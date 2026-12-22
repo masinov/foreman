@@ -207,10 +207,14 @@ rule on them):
   write to the database anyway; refusing would stop the engine and every
   script an operator has. Signed in, a command is held to its person's role
   and records name them.
-- **The command line still reads and writes the database itself.** ADR-0047
-  §2 wants a command line that needs no database: that is a command line
-  that speaks the API, and it is later work. The device code and the token
-  are what it will sign in with.
+- **The command line now speaks the API when signed in (FOR-198, ADR-0047 §2).**
+  When `credentials.toml` (from `foreman login`) or `FOREMAN_TOKEN` is present
+  and no explicit database address (`--db`, `FOREMAN_DATABASE_URL`,
+  `FOREMAN_DB`) is given, user-facing commands call `/api/v1` and need no
+  database address. Server-local commands (`db`, `run`, `serve`, `dashboard`,
+  `service`, `init`, `changelog`, `copies`, host-level resource mutations) and
+  unsigned commands on the server's own machine continue to open the database
+  directly. Host-level settings (ADR-0017) stay refused over HTTP.
 - **The command line's sign-in is a person's own:** it may decide a gate. A
   token a person makes for a script may not, makes no other token and
   approves no device code.

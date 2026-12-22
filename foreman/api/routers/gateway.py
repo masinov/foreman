@@ -126,6 +126,15 @@ def build_router(ctx: ApiContext) -> APIRouter:
             raise NotAllowed("Only an administrator sees the server's model gateway.")
         return ctx.with_store(gateway_reads.gateway_status)
 
+    @router.get("/gateway-usage")
+    def usage(project_id: str | None = None) -> dict[str, Any]:
+        person = ACTING_PERSON.get()
+        if person is None or not person.is_administrator:
+            raise NotAllowed("Only an administrator sees the server's model gateway.")
+        return ctx.with_store(
+            lambda store: gateway_reads.gateway_usage(store, project_id=project_id)
+        )
+
     @router.api_route(
         "/gateway/{provider}/{upstream_path:path}",
         methods=["GET", "POST", "HEAD"],

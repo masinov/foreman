@@ -5,26 +5,24 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 
 from ...domain.findings import STATE_WORDS
 from ...domain.rests_on import DocumentRef
 from ...services import Services
-from ...services.errors import NotFoundError
 from ...store import ForemanStore, redacted_address
 from ..common import (
-    read_or_print,
     BLOCKED_KIND_HINTS,
     describe_block,
     format_step_visits,
     format_usd,
     print_json,
     print_lines,
+    read_or_print,
     render_event_line,
-    resolve_db_path_or_print,
     resolve_task_or_print,
     truncate_text,
 )
+from ..remote import quote_segment
 
 
 def describe_filed_from(created_by: str | None, filed_from: dict | None) -> str | None:
@@ -125,19 +123,19 @@ def describe_finish(finished: dict | None) -> str | None:
 def handle_task_show(args: argparse.Namespace) -> int:
     """Handle ``foreman task show``."""
 
-    db_path = resolve_db_path_or_print(args.db)
-    if db_path is None:
-        return 1
-    with ForemanStore(db_path) as store:
-        store.initialize()
+    def read(store: ForemanStore):
         task_row = resolve_task_or_print(store, args.task_id)
         if task_row is None:
-            return 1
-        try:
-            history = Services(store).reports.history(task_row.id)
-        except NotFoundError as exc:
-            print(str(exc), file=sys.stderr)
-            return 1
+            return {}
+        return Services(store).reports.history(task_row.id)
+
+    history = read_or_print(
+        args,
+        read,
+        api_read=lambda api: api.get(f"/tasks/{quote_segment(args.task_id)}/history"),
+    )
+    if not history:
+        return 1
     if args.as_json:
         print_json(history)
         return 0
@@ -302,6 +300,13 @@ def handle_task_list(args: argparse.Namespace) -> int:
             args.project_id,
             sprint_id=getattr(args, "sprint", None),
             rests_on=getattr(args, "rests_on", None),
+        ),
+        api_read=lambda api: api.get(
+            f"/projects/{quote_segment(args.project_id)}/tasks",
+            {
+                "sprint": getattr(args, "sprint", None),
+                "rests_on": getattr(args, "rests_on", None),
+            },
         ),
     )
     if listing is None:

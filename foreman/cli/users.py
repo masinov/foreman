@@ -28,6 +28,7 @@ from .common import (
     resolve_db_path_or_print,
     set_handler,
 )
+from .remote import api_call_or_print, quote_segment, resolve_api_client
 
 DASHBOARD_URL_ENV = "FOREMAN_DASHBOARD_URL"
 
@@ -72,6 +73,34 @@ def _state(person: dict) -> str:
 
 
 def handle_user_add(args: argparse.Namespace) -> int:
+    client = resolve_api_client(args)
+    if client is not None:
+        result = api_call_or_print(
+            lambda: client.post(
+                "/people",
+                {
+                    "login": args.login,
+                    "name": args.name or args.login,
+                    "is_administrator": bool(args.administrator),
+                },
+            )
+        )
+        if result is None:
+            return 1
+        person = result["person"]
+        base_url = (getattr(args, "dashboard_url", None) or client.server).rstrip("/")
+        print_lines(
+            "Person added",
+            f"Login: {person['login']} | {person['name']}"
+            + (" | administrator" if person["is_administrator"] else ""),
+            "",
+            f"  {base_url}{result['link_path']}",
+            "",
+            f"This link sets the password of {person['login']}. It works once, until "
+            f"{result['expires_at']}, and is not stored: give it to them now.",
+        )
+        return 0
+
     issued = _change(
         args,
         lambda store: changes.add_person(
@@ -94,6 +123,26 @@ def handle_user_add(args: argparse.Namespace) -> int:
 
 
 def handle_user_reset(args: argparse.Namespace) -> int:
+    client = resolve_api_client(args)
+    if client is not None:
+        result = api_call_or_print(
+            lambda: client.post(f"/people/{quote_segment(args.login)}/reset-password", {})
+        )
+        if result is None:
+            return 1
+        person = result["person"]
+        base_url = (getattr(args, "dashboard_url", None) or client.server).rstrip("/")
+        print_lines(
+            f"Password reset for {person['login']}: their sessions are ended, and the "
+            "password they had works until the link is used.",
+            "",
+            f"  {base_url}{result['link_path']}",
+            "",
+            f"This link sets the password of {person['login']}. It works once, until "
+            f"{result['expires_at']}, and is not stored: give it to them now.",
+        )
+        return 0
+
     issued = _change(
         args,
         lambda store: changes.reset_password(
@@ -111,7 +160,7 @@ def handle_user_reset(args: argparse.Namespace) -> int:
 
 
 def handle_user_list(args: argparse.Namespace) -> int:
-    listing = read_or_print(args, list_people)
+    listing = read_or_print(args, list_people, api_read=lambda api: api.get("/people"))
     if listing is None:
         return 1
     if args.as_json:
@@ -129,7 +178,24 @@ def handle_user_list(args: argparse.Namespace) -> int:
     return 0
 
 
-def _handle_simple(args: argparse.Namespace, operation, done: str) -> int:
+def _handle_simple(
+    args: argparse.Namespace,
+    operation,
+    done: str,
+    *,
+    api_path: str | None = None,
+    api_body: dict | None = None,
+) -> int:
+    if api_path is not None:
+        client = resolve_api_client(args)
+        if client is not None:
+            result = api_call_or_print(
+                lambda: client.post(f"/people/{quote_segment(args.login)}/{api_path}", api_body or {})
+            )
+            if result is None:
+                return 1
+            print_lines(f"{result['person']['login']}: {done}")
+            return 0
     person = _change(args, lambda store: operation(store, args.login))
     if person is None:
         return 1
@@ -139,12 +205,20 @@ def _handle_simple(args: argparse.Namespace, operation, done: str) -> int:
 
 def handle_user_disable(args: argparse.Namespace) -> int:
     return _handle_simple(
-        args, changes.disable_person, "disabled. They cannot sign in, and their sessions are ended."
+        args,
+        changes.disable_person,
+        "disabled. They cannot sign in, and their sessions are ended.",
+        api_path="disable",
     )
 
 
 def handle_user_enable(args: argparse.Namespace) -> int:
-    return _handle_simple(args, changes.enable_person, "enabled. They can sign in again.")
+    return _handle_simple(
+        args,
+        changes.enable_person,
+        "enabled. They can sign in again.",
+        api_path="enable",
+    )
 
 
 def handle_user_administrator(args: argparse.Namespace) -> int:
@@ -152,6 +226,8 @@ def handle_user_administrator(args: argparse.Namespace) -> int:
         args,
         lambda store, login: changes.set_administrator(store, login, not args.remove),
         "no longer an administrator." if args.remove else "an administrator.",
+        api_path="administrator",
+        api_body={"is_administrator": not args.remove},
     )
 
 
