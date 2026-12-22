@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import sys
 from typing import Any
 
 from ..services import Services
@@ -17,7 +16,6 @@ from .common import (
     print_json,
     print_lines,
     read_or_print,
-    resolve_db_path_or_print,
     set_handler,
     token_split_parts,
 )

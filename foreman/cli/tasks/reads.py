@@ -5,23 +5,20 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 
 from ...domain.findings import STATE_WORDS
 from ...domain.rests_on import DocumentRef
 from ...services import Services
-from ...services.errors import NotFoundError
 from ...store import ForemanStore, redacted_address
 from ..common import (
-    read_or_print,
     BLOCKED_KIND_HINTS,
     describe_block,
     format_step_visits,
     format_usd,
     print_json,
     print_lines,
+    read_or_print,
     render_event_line,
-    resolve_db_path_or_print,
     resolve_task_or_print,
     truncate_text,
 )
