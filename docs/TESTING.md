@@ -38,6 +38,21 @@ validation, and the frontend tests and build. The built bundle under
 `foreman/dashboard_frontend_dist` is not in git: the Python job builds it
 before the tests, and the tests that serve it skip when it is absent.
 
+## Testing what runs at the same time
+
+A test of several places (`tests/test_parallel_tasks.py`,
+`tests/test_backend_step_cap.py`) must pass on a busy server (FOR-328):
+
+- Do not assume which task's thread goes first. Force it, and run the test
+  once with each first (`_goes_first`).
+- Wait for what the test then reads (`_until`), not for a fixed time, and not
+  for something written just before it: a wait is open before its event is
+  written. A fixed pause is only for showing that something does not happen.
+- Hold a step open with a gate the test opens, not with a `sleep` that has to
+  outlast another thread.
+- To imitate a busy server, delay the thread or the write inside the test
+  (`_slow_down`). Never load the machine: other projects share it.
+
 ## Running the suite inside a task worktree
 
 Foreman runs every task in its own git worktree (ADR-0012), and the engine runs

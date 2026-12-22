@@ -275,6 +275,23 @@ def _until(predicate, seconds: float = 60.0) -> None:
         time.sleep(0.05)
 
 
+def _goes_first(monkeypatch: pytest.MonkeyPatch, runner: _HeldRunner, title: str) -> None:
+    """Make *title*'s develop step start before any other task's place does anything.
+
+    The places are threads, and which one gets ahead is the machine's choice:
+    a test that must hold whichever does runs once with each (FOR-328).
+    """
+
+    run_task = ForemanOrchestrator._run_task_isolated
+
+    def run_in_turn(self: ForemanOrchestrator, project: Project, task: Task) -> Task:
+        if task.title != title:
+            runner.started(title)
+        return run_task(self, project, task)
+
+    monkeypatch.setattr(ForemanOrchestrator, "_run_task_isolated", run_in_turn)
+
+
 def _overlap(first: tuple[float, float], second: tuple[float, float]) -> bool:
     return first[0] < second[1] and second[0] < first[1]
 
@@ -328,10 +345,12 @@ def test_parallel_tasks_at_or_above_the_worktree_cap_is_refused_on_save(
 # --- The places --------------------------------------------------------------
 
 
+@pytest.mark.parametrize("goes_first", ["Task A", "Task B"])
 def test_two_tasks_steps_overlap_and_a_third_waits_for_a_free_place(
-    database: str, tmp_path: Path, capsys
+    database: str, tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch, goes_first: str
 ) -> None:
     runner = _HeldRunner()
+    _goes_first(monkeypatch, runner, goes_first)
     with ForemanStore(database) as seed:
         seed.initialize()
         _seed(seed, tmp_path, ["Task A", "Task B", "Task C"])
@@ -340,7 +359,9 @@ def test_two_tasks_steps_overlap_and_a_third_waits_for_a_free_place(
     try:
         runner.started("Task A")
         runner.started("Task B")
-        # Both develop at once; the third waits, todo, for a free place.
+        # Both develop at once; the third waits, todo, for a free place. The
+        # pause only gives a third that should not start the time to: both
+        # steps' runs are on record before their agents start.
         time.sleep(0.5)
         assert not runner.has_started("Task C")
         assert store.get_task("tC").status == "todo"
@@ -351,8 +372,9 @@ def test_two_tasks_steps_overlap_and_a_third_waits_for_a_free_place(
         # foreman board lists every running task.
         assert main(["board", "p", "--db", database]) == 0
         board = capsys.readouterr().out
-        # In the order their steps started, and either thread may be first.
-        assert re.search(r"Running \(2\): (P-A develop, P-B develop|P-B develop, P-A develop)", board), board
+        # In the order their steps started.
+        order = ("P-A", "P-B") if goes_first == "Task A" else ("P-B", "P-A")
+        assert f"Running (2): {order[0]} develop, {order[1]} develop" in board, board
         assert "Places: 2 at once (parallel_tasks=2; up to 3 on this server)" in board
 
         runner.release("Task A")

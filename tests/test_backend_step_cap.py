@@ -26,6 +26,8 @@ from foreman.domain.resources import (
 )
 from foreman.domain.settings import ProjectSettings
 from foreman.engine.command_holds import CommandHolds
+from foreman.engine.step_resources import StepResources
+from foreman.history.records import RunRecords
 from foreman.mutations import MutationError
 from foreman.mutations import resources
 from foreman.mutations.authority import NotAllowed
@@ -35,6 +37,7 @@ from test_command_holds import _place, _two_tasks
 from test_parallel_tasks import (
     _WORKFLOW,
     _engine,
+    _goes_first,
     _HeldRunner,
     _in_background,
     _runs,
@@ -52,6 +55,10 @@ def _at(text: str) -> datetime:
 def _agent_run(store: ForemanStore, task_id: str, step: str):
     [run] = [run for run in _runs(store, task_id, step) if run.agent_backend == "claude_code"]
     return run
+
+
+def _event_types(store: ForemanStore, task_id: str) -> set[str]:
+    return {event.event_type for event in store.list_events(task_id=task_id)}
 
 
 def test_the_backends_a_cap_is_set_for_are_the_roles_backends() -> None:
@@ -173,8 +180,39 @@ def test_a_command_hold_is_not_refused_for_the_backends_cap_its_step_holds(
 # --- The engine ---------------------------------------------------------------
 
 
+def _slow_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stretch the moments a busy server stretches (FOR-328).
+
+    A wait is open in the store before its event is written, and a step that
+    ended gave its resource back before the task's next step is on record.
+    """
+
+    record_wait = StepResources._record_wait
+    create_running_run = RunRecords.create_running_run
+
+    def record_wait_late(self, *args, **kwargs):
+        time.sleep(1.5)
+        return record_wait(self, *args, **kwargs)
+
+    def create_test_run_late(self, *args, **kwargs):
+        if kwargs["workflow_step"] == "test":
+            time.sleep(1.5)
+        return create_running_run(self, *args, **kwargs)
+
+    monkeypatch.setattr(StepResources, "_record_wait", record_wait_late)
+    monkeypatch.setattr(RunRecords, "create_running_run", create_test_run_late)
+
+
+@pytest.mark.parametrize(
+    ("first", "busy"), [("A", False), ("B", False), ("B", True)], ids=["A-first", "B-first", "busy"]
+)
 def test_with_a_cap_of_one_the_second_claude_code_step_starts_when_the_first_ends(
-    database: str, tmp_path: Path, capsys
+    database: str,
+    tmp_path: Path,
+    capsys,
+    monkeypatch: pytest.MonkeyPatch,
+    first: str,
+    busy: bool,
 ) -> None:
     """The task's criterion: a cap of 1 for Claude Code and two places.
 
@@ -182,10 +220,15 @@ def test_with_a_cap_of_one_the_second_claude_code_step_starts_when_the_first_end
     built-in step of the other task (its test run) runs.
     """
 
-    # Each test run lasts long enough for the other task's develop step to
-    # start beside it.
-    test_command = "sleep 3"
+    # A test run lasts until the test has seen the other task's develop step
+    # beside it, however long that step takes to start.
+    gate = tmp_path / "tests-may-end"
+    test_command = f"until [ -e {gate} ]; do sleep 0.05; done"
+    second = "B" if first == "A" else "A"
     runner = _HeldRunner()
+    _goes_first(monkeypatch, runner, f"Task {first}")
+    if busy:
+        _slow_down(monkeypatch)
     with ForemanStore(database) as seed:
         seed.initialize()
         _seed(seed, tmp_path, ["Task A", "Task B"], test_command=test_command)
@@ -193,11 +236,13 @@ def test_with_a_cap_of_one_the_second_claude_code_step_starts_when_the_first_end
     store, engine = _engine(database, runner)
     thread, outcome = _in_background(engine.run_project, "p")
     try:
-        # Both have a place, and either thread may reach Claude Code's one step first.
-        _until(lambda: runner.has_started("Task A") or runner.has_started("Task B"))
-        first, second = ("A", "B") if runner.has_started("Task A") else ("B", "A")
-        # The other waits at develop for it.
-        _until(lambda: store.open_resource_waits(task_id=f"t{second}") != [])
+        # Both have a place; one takes Claude Code's one step.
+        runner.started(f"Task {first}")
+        # The other waits at develop for it: its wait is recorded, then the
+        # step it is parked at.
+        _until(lambda: "engine.resource_wait" in _event_types(store, f"t{second}"))
+        _until(lambda: store.get_task(f"t{second}").workflow_current_step == "develop")
+        # Time for a second step that should not start to do so.
         time.sleep(0.5)
         assert not runner.has_started(f"Task {second}")
         waiting = store.get_task(f"t{second}")
@@ -217,8 +262,12 @@ def test_with_a_cap_of_one_the_second_claude_code_step_starts_when_the_first_end
         # Its develop ends; its test run (a built-in) runs while the other develops.
         runner.release(f"Task {first}")
         runner.started(f"Task {second}")
+        _until(lambda: "running" in {run.status for run in _runs(store, f"t{first}", "test")})
+        assert _agent_run(store, f"t{second}", "develop").status == "running"
+        gate.touch()
         runner.release(f"Task {second}")
     finally:
+        gate.touch()
         runner.release("Task A")
         runner.release("Task B")
         thread.join(timeout=180)
@@ -230,14 +279,10 @@ def test_with_a_cap_of_one_the_second_claude_code_step_starts_when_the_first_end
     # Never two Claude Code steps at once: the second began after the first's develop ended.
     assert b[0] >= a[1]
     assert runner.most_at_once == 1
-    # The second's develop ran beside the first's first test run (the store's times, one clock).
+    # The second's develop began after the first's ended (the store's times, one clock).
     a_develop = _agent_run(store, f"t{first}", "develop")
     b_develop = _agent_run(store, f"t{second}", "develop")
-    a_test = min(_runs(store, f"t{first}", "test"), key=lambda run: run.started_at)
     assert _at(b_develop.started_at) >= _at(a_develop.completed_at)
-    assert _at(a_test.started_at) <= _at(b_develop.started_at) < _at(a_test.completed_at), (
-        a_test.started_at, b_develop.started_at, a_test.completed_at,
-    )
 
     # Each develop step held the cap, and gave it back.
     holders = [
@@ -247,7 +292,12 @@ def test_with_a_cap_of_one_the_second_claude_code_step_starts_when_the_first_end
     ]
     assert sorted(holders) == ["tA", "tB"]
     assert store.list_leases(resource_type=RESOURCE_LEASE_TYPE, status="active") == []
-    [waited] = [e for e in store.list_events(task_id=f"t{second}") if e.event_type == "engine.resource_waited"]
+    # A merge that waited its turn says so too: this is develop's.
+    [waited] = [
+        event
+        for event in store.list_events(task_id=f"t{second}")
+        if event.event_type == "engine.resource_waited" and event.payload["step"] == "develop"
+    ]
     assert waited.payload["waited"][0]["name"] == "steps.claude_code"
     engine.close()
     store.close()
