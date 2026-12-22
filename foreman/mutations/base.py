@@ -9,6 +9,7 @@ and removing a finished task's worktree.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -17,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from ..domain.errors import ForemanError
+from ..domain.errors import FencedWriteError, ForemanError
 from ..domain.labels import LabelError, clean_labels, unknown_labels
 from ..domain.models import (
     Event,
@@ -37,6 +38,7 @@ from ..repo.git import run_git
 from ..repo.rests_on import name_documents
 from ..repo.worktrees import WorktreeError, WorktreeManager
 from ..store import ForemanStore
+from ..store.leases import TaskAsRead
 from . import authority
 
 
@@ -306,6 +308,78 @@ class MutationBase:
                 f"first with `foreman pause {task.project_id} --task {task.id} --now` "
                 f"(or Stop in the dashboard), then {verb} it."
             )
+
+    def _read_for_change(self, task: Task) -> TaskAsRead:
+        """Read ``task`` again for a person's change, and what the change is made from.
+
+        ``task`` is what the caller read: a task whose status, step or step
+        start is another by now is refused, since the person asked for the
+        change of the one they saw. Anything else that changed since (a title
+        edited meanwhile) is taken into ``task``, so that saving its row does
+        not undo it. What is returned is compared again where the change is
+        written (:meth:`_hold_for_change`).
+        """
+
+        # Before the row: a move made between the two reads is then refused
+        # by the hold, never missed.
+        last_move = self.store.last_task_move(task.id)
+        stored = self.store.get_task(task.id)
+        if stored is None:
+            raise MutationError(f"Task {task.task_key or task.id} is gone.")
+        for now, seen, what in (
+            (stored.status, task.status, "is"),
+            (stored.workflow_current_step, task.workflow_current_step, "is at step"),
+            (
+                (stored.step_start_step, stored.step_start_head),
+                (task.step_start_step, task.step_start_head),
+                "has the step start",
+            ),
+        ):
+            if now != seen:
+                raise MutationError(
+                    f"Task {task.task_key or task.id} was taken or changed since it was read "
+                    f"(it {what} {now} now, not {seen}); nothing was changed. Look at it again."
+                )
+        for field in dataclasses.fields(task):
+            setattr(task, field.name, getattr(stored, field.name))
+        return TaskAsRead(
+            status=task.status,
+            step=task.workflow_current_step,
+            step_start_step=task.step_start_step,
+            step_start_head=task.step_start_head,
+            last_move=last_move,
+        )
+
+    def _hold_for_change(
+        self,
+        task: Task,
+        read: TaskAsRead,
+        verb: str,
+        *,
+        nothing: str = "nothing was changed",
+        holder: str | None = None,
+        ignore_left_runs: bool = True,
+    ) -> None:
+        """Take the task's hold, first in the transaction that writes a person's change.
+
+        The task's lease, as an engine takes it, and the task as it was read:
+        its status, its step, its step start and its last move, with no step
+        of it running here or on a worker (``LeaseStore.hold_task_for_change``).
+        """
+
+        try:
+            self.store.hold_task_for_change(
+                project_id=task.project_id,
+                task_id=task.id,
+                holder_id=holder or self._who(),
+                read=read,
+                ignore_left_runs=ignore_left_runs,
+            )
+        except FencedWriteError as exc:
+            raise MutationError(
+                f"Task {task.task_key or task.id} was taken or changed since it was read "
+                f"({exc}); {nothing}. Stop its step first, then {verb} it."
+            ) from exc
 
     def _discard_worktree(self, task: Task) -> tuple[str | None, str | None]:
         """Remove a finished task's worktree. Returns (removed path, warning).

@@ -589,6 +589,12 @@ hand". It refuses a task an engine is running, a task in the backlog and a
 task that is already closed, and leaves the worktree for `worktree prune`.
 `task reopen` refuses a task whose sprint is finished.
 
+`task done`, `task cancel`, `task block` and `task reopen` change the task you
+saw: if an engine took it, or somebody else changed it, since it was read, the
+command is refused and nothing is changed. Look at the task again and repeat
+it. They are refused too while a worker still runs a step of the task, naming
+the worker (a block of a task under way waits for the step instead).
+
 Finished work is not rewritten (ADR-0053 decision 5). `task reopen` (and the
 API's `POST /api/tasks/{id}/reopen`, the dashboard's Reopen) refuses a task
 whose merge is recorded, by Foreman or by hand, and changes nothing: more work

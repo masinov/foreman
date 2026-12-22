@@ -165,8 +165,13 @@ class ADoneStepAnnouncesAfterItsClosingWrite(_Finished):
     def test_a_task_cancelled_while_its_done_step_works_is_not_announced_and_keeps_its_worktree(self) -> None:
         def cancel(store, task):
             # The cancel's own removal of the tree is held back, so that what
-            # is left is what the done step did to it.
-            with mock.patch.object(Mutations, "_discard_worktree", return_value=(False, None)):
+            # is left is what the done step did to it. A cancel is refused
+            # while the engine holds the task (FOR-F198); the engine's own
+            # guard is what is checked here, so this one passes the hold by.
+            with (
+                mock.patch.object(Mutations, "_discard_worktree", return_value=(None, None)),
+                mock.patch.object(ForemanStore, "hold_task_for_change"),
+            ):
                 Mutations(store, via="cli", actor="olga").cancel_task(store.get_task(task.id))
 
         store, _, _, task = self._run_with_done_hook(cancel)

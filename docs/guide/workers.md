@@ -409,6 +409,12 @@ Its limits:
 - **Stopping a step stops the harness.** When the engine stops reading (a
   person's Stop, a shutdown), the worker is told at its next renewal or batch
   of events and ends the harness's process.
+- **A step outlives the engine that sent it, and a person's change sees it.**
+  While a worker still runs a step of a task, a move, a done, a cancel or a
+  reopen of the task is refused and names the worker, and a block waits. Wait
+  for the step to end, or run `foreman worker stop` on that machine. A step
+  no worker took, or whose worker stopped renewing, is cancelled by the change
+  (`the-ledger-of-moves.md`).
 - **Retries stay on the server.** The worker runs one attempt and reports how
   it failed; the server decides to retry, to wait for a usage limit, or to
   give up, as it does for a harness it starts itself.

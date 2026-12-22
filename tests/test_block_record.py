@@ -352,7 +352,7 @@ class BlockRecordTests(OrchestratorTestCase):
         store.save_task(task)
         account = StartAccount(reason=VIOLATION["detail"], events=((VIOLATION_EVENT, dict(VIOLATION)),))
         with self.assertRaises(MutationError):
-            TaskMutations(store, via="cli")._refuse_unchecked_start(task, account, "develop", "reopened")
+            raise TaskMutations(store, via="cli")._block_for_start(task, account, "develop", "reopened")
         blocked = self._blocked(store, task.id, "step_start")
         self.assertEqual(blocked.block.step, "develop")
         TaskMutations(store, via="cli").unblock_task(blocked)

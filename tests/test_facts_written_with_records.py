@@ -124,8 +124,12 @@ class AStepsFactsSurviveTheEngineStopping(_Flow):
             def cancelled_meanwhile(runner, run, project_, task_, step_def, current, *args, **kwargs):
                 if current == "develop":
                     # A person cancels the task once the developer's run has ended,
-                    # before the engine's closing write for the step.
-                    Mutations(store, via="cli", actor="olga").cancel_task(store.get_task(task.id))
+                    # before the engine's closing write for the step. A cancel is
+                    # refused while the engine holds the task (FOR-F198); the
+                    # engine's own guard is what is checked here, so this one
+                    # passes the hold by.
+                    with mock.patch.object(ForemanStore, "hold_task_for_change"):
+                        Mutations(store, via="cli", actor="olga").cancel_task(store.get_task(task.id))
                 return real(runner, run, project_, task_, step_def, current, *args, **kwargs)
 
             with mock.patch.object(WorkflowRunner, "_record_step_completed", cancelled_meanwhile):

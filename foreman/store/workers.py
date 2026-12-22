@@ -53,6 +53,43 @@ def _row_to_worker_step(row: Any) -> WorkerStep:
     )
 
 
+def withdraw_left_worker_steps(connection: Any, task_id: str) -> None:
+    """Cancel the task's worker steps that nobody runs, for a change that found no engine on the task.
+
+    A step still waiting for a worker, or whose worker's lease has run out on
+    the database's clock, was left by an engine that is gone: no engine will
+    read what comes of it. It is closed as :meth:`WorkerStore.close_worker_step`
+    closes one, so that no worker takes it later, and a worker that comes back
+    is told to stop. In the caller's transaction, under the task's lease.
+    """
+
+    rows = connection.execute(
+        "UPDATE worker_steps SET state = 'cancelled', finished_at = clock_timestamp(), "
+        "config_json = '{}', gateway_token_hash = NULL "
+        "WHERE task_id = %s AND (state = 'queued' "
+        "OR (state = 'running' AND lease_expires_at < clock_timestamp())) RETURNING id",
+        (task_id,),
+    ).fetchall()
+    if rows:
+        connection.execute(
+            "DELETE FROM worker_step_events WHERE step_id = ANY(%s)", ([row["id"] for row in rows],)
+        )
+
+
+def worker_running_task(connection: Any, task_id: str) -> str | None:
+    """The name of the worker that runs a step of the task now, its lease not run out, or ``None``."""
+
+    row = connection.execute(
+        "SELECT COALESCE(w.name, s.worker_id, s.id) AS name FROM worker_steps s "
+        "LEFT JOIN workers w ON w.id = s.worker_id "
+        "WHERE s.task_id = %s AND s.state = 'running' "
+        "AND (s.lease_expires_at IS NULL OR s.lease_expires_at >= clock_timestamp()) "
+        "ORDER BY s.acquired_at DESC NULLS LAST LIMIT 1",
+        (task_id,),
+    ).fetchone()
+    return str(row["name"]) if row is not None else None
+
+
 class WorkerStore(StoreBase):
     """Workers and the steps sent to them."""
 
@@ -272,6 +309,11 @@ class WorkerStore(StoreBase):
             (task_id,),
         ).fetchone()
         return row[0] if row else None
+
+    def worker_running_task(self, task_id: str) -> str | None:
+        """The name of the worker that runs a step of the task now, its lease not run out, if one does."""
+
+        return worker_running_task(self._connection, task_id)
 
     def acquire_worker_step(
         self,

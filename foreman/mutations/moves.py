@@ -40,7 +40,7 @@ from typing import Any
 
 from ..definitions.task_workflow import task_workflow
 from ..domain.actors import person_actor
-from ..domain.errors import FencedWriteError, ForemanError
+from ..domain.errors import ForemanError
 from ..domain.hand_merge import MERGE_ROLE
 from ..domain.merge_checks import (
     MERGE_CHECKS,
@@ -205,18 +205,14 @@ class MoveMutations(MutationBase):
             # task's lease, taken in the write's own transaction as an engine
             # takes it, and the task as it was read: its status, its step, its
             # step start and its last move (``hold_task_for_change``).
-            try:
-                self.store.hold_task_for_change(
-                    project_id=current.project_id,
-                    task_id=current.id,
-                    holder_id=self._person_who_moves(),
-                    read=read,
-                )
-            except FencedWriteError as exc:
-                raise MutationError(
-                    f"Task {current.task_key or current.id} was taken or changed since it was read "
-                    f"({exc}); nothing was moved. Stop its step first, then move it."
-                ) from exc
+            self._hold_for_change(
+                current,
+                read,
+                "move",
+                nothing="nothing was moved",
+                holder=self._person_who_moves(),
+                ignore_left_runs=False,
+            )
 
         def mover(moved: Task, target: str | None) -> None:
             move_task(
