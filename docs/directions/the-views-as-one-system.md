@@ -1,6 +1,6 @@
 # The views, thought through as one system
 
-- Date: owner, 2026-11-23; the left bar 2026-11-26
+- Date: owner, 2026-11-23; the left bar 2026-11-26; the navigation decided by Claude as steward, 2026-12-23
 - Moved from the hand-written `docs/sprints/backlog.md` on 2026-11-26 (FOR-70). The words below are as they were written; only a reference to another section is now a link.
 
 **The views, thought through as one system (owner, 2026-11-23).**
@@ -109,3 +109,40 @@ is built, they are designed together: roadmap stage 5, the left bar.
   The workflow's graph, at the task and at the sprint
   ([workflows above the task](workflows-above-the-task.md)), is a view the
   draft does not have; the review of the research is under way (Claude).
+
+- **2026-12-23, the navigation's questions decided by Claude, as Foreman's
+  steward.** The owner's words, of 2026-12-22: "You are to be the steward of Foreman until 9 in the morning, moving it forward towards the generally agreed direction [...] Decisions that I would be prompted to take will be approved by yourself (unless ABSOLUTELY critical [...]) following your own advice and recommendation."
+  The decisions below are Claude's, taken under those words. They are not the
+  owner's: **they are for the owner to confirm or change**, any one without
+  the others, so each view is built so that it can be changed alone. The
+  numbers are those of the questions in
+  [the navigation draft](../design/navigation-draft/README.md), which keeps
+  each question with its alternatives.
+  - **Decided, each as the draft recommends or proposes:** 1 to 18, 20, 21,
+    23, 24 and 26 to 30.
+  - **The frame (1 to 7, 12, 14, 18):** the left bar is a tree and is the
+    navigation; the path stays on every width, in the strip; one project at a
+    time, with a switcher; the bar can be hidden; the project's page is the
+    node Sprints, and Activity, Backlog and Settings are nodes; a find field
+    at the top of the bar; no manager at workspace level.
+  - **Where each view stands (8, 10, 11, 15 to 17, 26 to 29):** Docs,
+    Resources and Statistics are project nodes; the server's and the workers'
+    resources and the backends' limits are tabs of Machines and workers; a
+    job on an outside manager is shown in its step; workspace People is a
+    node; a task has a Timeline tab, the workflow's graph is in Settings, a
+    sprint's workflow is in its Checks and releases tab, and notes are a tab
+    of Backlog that counts in Needs you.
+  - **What pages say, and their addresses (13, 20, 21, 23, 24, 30):** why a
+    task waits is on its card; the Work line tells the engine's state; an
+    empty page says what would be there; a member sees the same tree less
+    what they cannot open; addresses follow the tree and use keys; facts are
+    "Engine ran", "Engine saw", "Agent said", "Person said".
+  - **The code and the history (9):** one node, Repository, with tabs Files
+    and History, once either is built. Until then neither is in the bar.
+  - **Waiting for the owner,** since nothing is built on them yet: 19 (goals
+    or milestones above sprints), 22 (links between projects) and 25 (where
+    systems stand in the tree).
+  - The agreed structure is in
+    [the design reference](../design/dashboard-v7/README.md), "Structure".
+    Question 31 (the command step's fields) was the owner's own decision, of
+    2026-12-22.
