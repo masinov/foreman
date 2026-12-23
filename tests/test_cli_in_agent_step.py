@@ -1,10 +1,11 @@
-"""The command line inside an agent's step and the test step refuses a person's commands, from any directory
-(FOR-F155, FOR-F253, FOR-F254)."""
+"""The command line inside an agent's step, the test step and a worktree's setup command refuses a person's commands, from any directory
+(FOR-F155, FOR-F253, FOR-F254, FOR-F317)."""
 
 from __future__ import annotations
 
 import os
 import shlex
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,7 @@ from foreman.domain.database_config import DatabaseConfig, write_config
 from foreman.domain.models import Project, Sprint, Task
 from foreman.engine.builtins import BuiltinExecutor
 from foreman.manager.agent import manager_process_env
+from foreman.repo.worktrees import WorktreeError, WorktreeManager
 from foreman.runner.env import agent_environment
 from foreman.store import ForemanStore
 from foreman.store.addresses import address_for_database, may_be_on_same_server, on_same_server
@@ -280,6 +282,48 @@ def test_a_workflows_command_step_may_run_foreman(live: str, tmp_path: Path) -> 
     result = _run_builtin("_builtin:command", live, tmp_path, _foreman_line(tmp_path))
     assert result.outcome == "success", result.detail
     assert _status(live) == "blocked"
+
+
+# --- A worktree's setup command runs the branch's code too (FOR-F317, FOR-F318) ---
+
+
+def _prepare_a_tree(tmp_path: Path, command: str) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (
+        ["init", "-q"], ["checkout", "-q", "-b", "main"],
+        ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"],
+    ):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    project = Project(
+        id="alpha", name="Alpha", repo_path=str(repo), workflow_id="development",
+        default_branch="main", settings={"worktree_setup_command": command},
+    )
+    task = Task(id="t1", sprint_id="s1", project_id="alpha", title="A task", branch_name="feat/t1")
+    return WorktreeManager(project).ensure(task)
+
+
+def test_a_setup_command_that_gives_a_persons_command_does_not_open_the_configured_database(
+    live: str, tmp_path: Path
+) -> None:
+    with pytest.raises(WorktreeError, match=REFUSED):
+        _prepare_a_tree(tmp_path, _foreman_line(tmp_path))
+    assert _status(live) == "todo"
+
+
+def test_a_setup_command_does_not_act_with_a_sign_in_file(tmp_path: Path, monkeypatch) -> None:
+    """A signed-in command calls the server: this one is refused before a connection is made."""
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.delenv("FOREMAN_TOKEN", raising=False)
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(0.2)
+        address = f"http://127.0.0.1:{server.getsockname()[1]}"
+        write_credentials(Credentials(server=address, token="t", login="ada"))
+        with pytest.raises(WorktreeError, match=REFUSED):
+            _prepare_a_tree(tmp_path, _foreman_line(tmp_path))
+        with pytest.raises(TimeoutError):
+            server.accept()
 
 
 def test_the_suite_itself_runs_unmarked() -> None:

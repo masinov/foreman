@@ -705,6 +705,10 @@ The current runtime supports:
   (`CommandRequest.runs_agent_code`, `foreman/engine/commands.py`; FOR-F253). A
   workflow's command step does not: its command is the project's own and may run
   `foreman` on purpose (decided for the owner, 2026-12-23).
+- So does the `worktree_setup_command`, which runs the branch's install scripts
+  and build hooks: `WorktreeManager._run_setup_command`
+  (`foreman/repo/worktrees.py`) is the only place that runs it, for a task's
+  tree, a review's sandbox and a sprint's check tree (FOR-357). No worker runs it.
 - It stops a mistake and is not a wall: an agent has a shell as the engine's
   user, and can clear the variable.
 

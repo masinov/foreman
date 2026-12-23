@@ -360,14 +360,16 @@ what this installation ships; the `worker` commands of a worker's own machine
 (`enrol`, `run`, `setup`, `status` and the like); and `resource hold`, inside a
 step.
 
-**Inside an agent's step, and in the project's tests** (`$FOREMAN_AGENT_STEP` is
-set, which Foreman does for both, since the tests run code an agent wrote) only `resource hold`, `roles` and `workflows` run, from any directory. Every
-other command is refused and exits 1, whatever sign-in or `--db` it is given,
+**Inside an agent's step, in the project's tests and in the
+`worktree_setup_command`** (`$FOREMAN_AGENT_STEP` is set, which Foreman does for
+all three, since the last two run code an agent wrote) only `resource hold`,
+`roles` and `workflows` run, from any directory. Every other command is refused and exits 1, whatever sign-in or `--db` it is given,
 unless the database it names is on the step's own test server
 (`$FOREMAN_TEST_POSTGRES_URL`) and that is not the server Foreman's own database
-is on (`foreman db setup`). A `test_command` that needs `foreman` for more than
-that therefore fails; a workflow's command step (`_builtin:command`) is not
-marked, and may run it.
+is on (`foreman db setup`). A `test_command` or a `worktree_setup_command` that
+needs `foreman` for more than that therefore fails (§24 says what to do
+instead); a workflow's command step (`_builtin:command`) is not marked, and may
+run it.
 
 Elsewhere, how a command chooses, first match first:
 
@@ -2419,9 +2421,9 @@ carry_output = true
 - **It may run `foreman`.** The command is the project's own, so it does not
   carry the mark of an agent's step (`FOREMAN_AGENT_STEP`), under which the
   command line refuses a person's commands. The test step does carry it, a
-  task's and a sprint's: it runs code an agent wrote. Do not have a command step
-  run the branch's own code where the server's sign-in or database matters: give
-  that to the test step.
+  task's and a sprint's, and so does the `worktree_setup_command`: they run
+  code an agent wrote. Do not have a command step run the branch's own code
+  where the server's sign-in or database matters: give that to the test step.
 - **It is not the tests.** A merge is still reached only with the test step
   (`_builtin:run_tests`) having passed since the code last changed; a
   command step's failure is not counted as a test failure against the step
@@ -4622,6 +4624,24 @@ These variables are exported for it:
 | `FOREMAN_REPO_PATH` | your checkout — use it for the base interpreter or toolchain |
 | `FOREMAN_WORKTREE_BRANCH` | the branch checked out in the tree |
 | `FOREMAN_DEFAULT_BRANCH` | the project's default branch |
+| `FOREMAN_AGENT_STEP` | `1`: the command runs the branch's code (below) |
+
+**It may not run `foreman` on your behalf.** Install scripts and build hooks are
+the branch's code, which an agent may have written, so the command carries the
+mark of an agent's step, as the tests do, wherever Foreman runs it: a task's
+tree, a review's sandbox and a sprint's check. A `foreman` command in it is
+refused from any directory: it neither opens Foreman's database nor uses your
+sign-in (§6 lists the few that run). If your `worktree_setup_command` ran
+`foreman` on purpose, that command now exits 1, and where it fails the setup, no
+step runs in the tree. Take it out, and instead:
+
+- run it yourself, once, if it does not have to happen for each task;
+- or give it to a command step (`_builtin:command`) at the start of the
+  project's workflow, which is not marked (§8). It starts in the task's tree,
+  under `.foreman/`, where `foreman` is refused too, so change to a directory
+  outside it first (`cd / && foreman ...`). It gets none of the variables in the
+  table above, runs each time the task enters the step, and must not run the
+  branch's code.
 
 It runs **once per tree**, not once per step, tracked by a marker inside the
 tree's git admin directory (so it never dirties the tree). Change the setting
@@ -5000,7 +5020,7 @@ See [ADR-0013](adr/ADR-0013-intake-endpoint-and-api-tokens.md) and
 | SSE/watch feels laggy | Both gate on the `NOTIFY` doorbell a committed write rings; they only re-query after a write commits, or at the slow poll (5 s) when a notice was lost. |
 | Run refuses to start: "git does not ignore …" | The worktree root would be committed. Add `.foreman/` to `.gitignore`, or point `worktree_root` somewhere ignored (§24). |
 | `_builtin:run_tests` fails with "no such file or directory" | The test command needs ignored local state the fresh worktree does not have. Set `worktree_setup_command` to build it (§24). |
-| `worktree_setup_command failed with exit code …` | The tree's environment could not be built, so no step ran in it. The tree is still on disk — reproduce the command there by hand. Fixing the setting reprovisions every tree on its next visit. |
+| `worktree_setup_command failed with exit code …` | The tree's environment could not be built, so no step ran in it. The tree is still on disk — reproduce the command there by hand. If the output says `refused. This runs inside an agent's step`, the command runs `foreman`, which it may not (§24). Fixing the setting reprovisions every tree on its next visit. |
 | A task's tests pass in your checkout but fail in its worktree | The tree has its own environment now. Something your checkout has is missing from `worktree_setup_command` — or the tree is correct and your checkout is stale. |
 | `engine.worktree_limit_exceeded` in the event stream | Every reclaim candidate had uncommitted work or belonged to a task in use (a live lease or a running run), so the cap yielded rather than destroying it. Finish or cancel those tasks, or raise `max_live_worktrees` (§24). |
 | A paused task's worktree disappeared | It was reclaimed under `max_live_worktrees`. Nothing was lost — the tree was clean, so its branch has everything, and the next visit recreates it (§24). |
