@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .findings import parse_time
+from .models import Event
 
 #: The event that records a task's merge, whoever made it.
 MERGE_EVENT = "engine.merge"
@@ -39,6 +40,17 @@ def is_hand_merge_payload(payload: Mapping[str, Any] | None) -> bool:
     """Whether an ``engine.merge`` event's facts say a person made the merge."""
 
     return bool(payload) and payload.get("by_hand") is True
+
+
+def merge_recorded_at(event: Event) -> str:
+    """When a merge's event was recorded: what "since the task was reopened" asks.
+
+    A hand merge's event is stamped with its commit's time, which may be
+    before the reopening it was recorded after; ``recorded_at`` says when a
+    person recorded it. Any other event is stamped when it is recorded.
+    """
+
+    return str((event.payload or {}).get("recorded_at") or event.timestamp)
 
 
 def hand_merge_record(

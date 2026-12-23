@@ -16,11 +16,11 @@ from typing import Any
 from ..domain.hand_merge import (
     ENDED_WITHOUT_MERGE_EVENT,
     MERGE_CORRECTED_EVENT,
-    MERGE_EVENT,
     MERGE_ROLE,
     PERSON_BACKEND,
     hand_merged_by,
     is_hand_merge_payload,
+    merge_recorded_at,
     not_before,
 )
 from ..definitions.workflows import text_has_merge_step
@@ -66,7 +66,10 @@ def task_finish(store: ForemanStore, task: Task) -> dict[str, Any] | None:
     if task.status != "done":
         return None
     reopened = store.latest_task_event(task.id, REOPENED_EVENT)
-    merged = _since(store.latest_task_event(task.id, MERGE_EVENT), reopened)
+    merged = store.last_recorded_merge(task.id)
+    if merged is not None and reopened is not None:
+        # By when it was recorded: a hand merge's own time is its commit's.
+        merged = merged if not_before(merge_recorded_at(merged), reopened.timestamp) else None
     closed = _since(store.latest_task_event(task.id, CLOSED_EVENT), reopened)
     reason = closed.payload.get("reason") if closed is not None else None
     correction = _since(store.latest_task_event(task.id, MERGE_CORRECTED_EVENT), reopened)

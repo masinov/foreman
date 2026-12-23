@@ -43,6 +43,12 @@ it did carry.
 5. **The task is not reopened.** Its status, step, moves, runs and close stay.
    Who merged it stays too: only the commit is corrected.
 
+6. **"Since it was reopened" asks when a merge was recorded**
+   (`recorded_at`), not when its commit was made. A hand merge's event is
+   stamped with the commit's time (ADR-0049 decision 4), which may be before a
+   reopening it was recorded after. Correcting, refusing a second merge and
+   `finished` all read the merge recorded last by this rule.
+
 ## Alternatives
 
 - *A second `engine.merge` event.* Every reader would count it with no change,

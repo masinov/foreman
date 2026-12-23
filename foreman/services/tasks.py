@@ -656,7 +656,7 @@ class TaskService(Service):
             raise InvalidRequestError(str(exc)) from exc
         payload = self.get_task(task.id)
         if merged_commit:
-            merge = self.store.latest_task_event(task.id, "engine.merge")
+            merge = self.store.last_recorded_merge(task.id)
             payload["was_done"] = was_done
             payload["merge"] = dict(merge.payload) if merge is not None else None
         return payload

@@ -204,6 +204,22 @@ class EventStore(StoreBase):
         ).fetchone()
         return _row_to_event(row) if row is not None else None
 
+    def last_recorded_merge(self, task_id: str) -> Event | None:
+        """The task's ``engine.merge`` event that was recorded last, or None.
+
+        Not the one with the latest time: a merge a person made by hand is
+        stamped with its commit's time, and may be recorded after a merge
+        whose commit is newer (``domain.hand_merge.merge_recorded_at``).
+        """
+
+        row = self._connection.execute(
+            "SELECT e.* FROM events e WHERE e.task_id = %s AND e.event_type = 'engine.merge' "
+            "ORDER BY COALESCE((e.payload_json->>'recorded_at')::timestamptz, e.timestamp) DESC, "
+            "e.seq DESC, e.id DESC LIMIT 1",
+            (task_id,),
+        ).fetchone()
+        return _row_to_event(row) if row is not None else None
+
     def list_events(
         self,
         *,

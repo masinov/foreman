@@ -35,6 +35,7 @@ from ..domain.hand_merge import (
     PERSON_BACKEND,
     hand_merge_record,
     is_hand_merge_payload,
+    merge_recorded_at,
     not_before,
 )
 from ..domain.models import Event, HumanGateDecision, Project, Run, Task
@@ -171,13 +172,19 @@ class MergeMutations(MutationBase):
         return merge, gate
 
     def _merge_recorded_since_reopen(self, task: Task) -> Event | None:
-        """The task's merge recorded since it was last reopened, if there is one."""
+        """The task's merge recorded since it was last reopened, if there is one.
 
-        merged = self.store.latest_task_event(task.id, MERGE_EVENT)
+        By when it was recorded, not by its commit's time: a person may
+        record, after a reopening, a merge they made before it.
+        """
+
+        merged = self.store.last_recorded_merge(task.id)
         if merged is None:
             return None
         reopened = self.store.latest_task_event(task.id, "human.task_reopened")
-        return merged if reopened is None or not_before(merged.timestamp, reopened.timestamp) else None
+        if reopened is None or not_before(merge_recorded_at(merged), reopened.timestamp):
+            return merged
+        return None
 
     def _closed_by_hand_since_reopen(self, task: Task) -> bool:
         closed = self.store.latest_task_event(task.id, "human.task_completed")
@@ -320,7 +327,7 @@ class MergeMutations(MutationBase):
         retention has pruned it; empty for a merge Foreman made.
         """
 
-        merged = self.store.latest_task_event(task.id, MERGE_EVENT)
+        merged = self.store.last_recorded_merge(task.id)
         if merged is not None:
             recorded = merged.payload
         else:

@@ -505,7 +505,7 @@ def handle_task_done(args: argparse.Namespace) -> int:
         except MutationError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-        merge = store.latest_task_event(task.id, "engine.merge") if merged else None
+        merge = store.last_recorded_merge(task.id) if merged else None
         db_path = store.db_path
 
     print_lines(

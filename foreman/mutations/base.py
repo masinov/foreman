@@ -19,7 +19,6 @@ from pathlib import Path
 from uuid import uuid4
 
 from ..domain.errors import FencedWriteError, ForemanError
-from ..domain.hand_merge import MERGE_EVENT
 from ..domain.labels import LabelError, clean_labels, unknown_labels
 from ..domain.models import (
     Event,
@@ -322,7 +321,7 @@ class MutationBase:
             merges = self.store.task_merges(task.project_id, task.task_key)
             if merges:
                 return str(merges[-1].sha or "")
-        merged = self.store.latest_task_event(task.id, MERGE_EVENT)
+        merged = self.store.last_recorded_merge(task.id)
         return None if merged is None else str(merged.payload.get("sha") or "")
 
     def _has_started(self, task: Task) -> bool:

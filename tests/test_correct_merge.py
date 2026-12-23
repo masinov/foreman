@@ -19,6 +19,7 @@ import httpx
 
 from foreman.cli import main
 from foreman.domain.facts import PERSON_SAID
+from foreman.domain.hand_merge import not_before
 from foreman.domain.models import Event, Run, Task
 from foreman.mutations import MutationError, Mutations
 from foreman.services.task_finish import task_finish
@@ -180,6 +181,97 @@ class TheCorrection(CorrectingCase):
         self.store._connection.execute("DELETE FROM events WHERE task_id = 'b1' AND event_type = 'engine.merge'")
         finished = task_finish(self.store, self.store.get_task("b1"))
         self.assertEqual((finished["how"], finished["by"], finished["sha"]), ("merged_by_hand", "ada", right))
+
+
+class RecordedAfterAReopening(HandMergeCase):
+    """A merge made before the task was reopened, and recorded after: its commit is older than the reopening."""
+
+    def reopened(self, close: str) -> None:
+        if close == "cancel":
+            self.person.cancel_task(self.task)
+        else:
+            self.person.complete_task(self.task, "Finished elsewhere.")
+        self.person.reopen_task(self.store.get_task("t1"))
+
+    def older_merges(self) -> tuple[str, str]:
+        """The branch merged, moved on and merged again, both long before now: the first and the second."""
+
+        with mock.patch.dict("os.environ", {"GIT_COMMITTER_DATE": "2026-12-01T12:00:00Z"}):
+            first = self.merge_by_hand()
+        git(self.repo, "checkout", "-q", BRANCH)
+        (self.repo / "more.md").write_text("more\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "more")
+        git(self.repo, "checkout", "-q", "main")
+        with mock.patch.dict("os.environ", {"GIT_COMMITTER_DATE": "2026-12-01T13:00:00Z"}):
+            second = self.merge_by_hand()
+        # The wrong record is made while the branch still ends where the first merge took it.
+        git(self.repo, "branch", "-f", BRANCH, self.head)
+        return first, second
+
+    def test_it_is_the_tasks_merge_recorded_once_and_corrected(self) -> None:
+        for close in ("cancel", "complete"):
+            with self.subTest(close=close):
+                if close == "complete":
+                    self.setUp()
+                wrong, right = self.older_merges()
+                new_head = git(self.repo, "rev-parse", f"{right}^2")
+                self.reopened(close)
+                self.person.complete_task(self.store.get_task("t1"), "Merged by hand.", merged=wrong)
+
+                (merge,), (reopening,) = self.events("engine.merge"), self.events("human.task_reopened")
+                self.assertFalse(not_before(merge.timestamp, reopening.timestamp))
+                finished = task_finish(self.store, self.store.get_task("t1"))
+                self.assertEqual((finished["how"], finished["sha"]), ("merged_by_hand", wrong))
+                git(self.repo, "branch", "-f", BRANCH, new_head)
+                with self.assertRaisesRegex(MutationError, "already recorded"):
+                    self.person.complete_task(self.store.get_task("t1"), "Again.", merged=right)
+
+                self.person.correct_merge(self.store.get_task("t1"), right, REASON)
+
+                self.assertEqual([m.sha for m in self.store.task_merges("p1", "P-1")], [right])
+                self.assertEqual([m.sha for m in self.store.merge_records("p1", "P-1")], [wrong, right])
+                finished = task_finish(self.store, self.store.get_task("t1"))
+                self.assertEqual((finished["how"], finished["by"], finished["sha"]), ("merged_by_hand", "ada", right))
+                self.assertEqual(finished["corrected"]["earlier_sha"], wrong)
+
+    def test_the_merge_recorded_last_is_read_not_the_one_with_the_latest_commit(self) -> None:
+        """As tasks reopened and merged again before FOR-266 are: a merge, a reopening, an older commit recorded."""
+
+        wrong, right = self.older_merges()
+        self.reopened("complete")
+        (reopening,) = self.events("human.task_reopened")
+        # Foreman's merge, after the hand merge's commit and before the reopening.
+        self.store.save_event(
+            Event(id="ev-first", run_id="rv1", task_id="t1", project_id="p1", event_type="engine.merge",
+                  timestamp="2026-12-02T00:00:00Z", payload={"sha": self.base, "target": "main"})
+        )
+        self.assertTrue(not_before(reopening.timestamp, "2026-12-02T00:00:00Z"))
+        with self.assertRaisesRegex(MutationError, "is todo"):
+            self.person.correct_merge(self.store.get_task("t1"), right, REASON)
+        self.person.complete_task(self.store.get_task("t1"), "Merged by hand.", merged=wrong)
+        self.assertEqual(self.store.last_recorded_merge("t1").payload["sha"], wrong)
+        self.assertEqual(task_finish(self.store, self.store.get_task("t1"))["sha"], wrong)
+        git(self.repo, "branch", "-f", BRANCH, git(self.repo, "rev-parse", f"{right}^2"))
+
+        self.person.correct_merge(self.store.get_task("t1"), right, REASON)
+
+        # The merge from before the reopening was the task's too, and stands as it did.
+        self.assertEqual([m.sha for m in self.store.task_merges("p1", "P-1")], [self.base, right])
+
+    def test_a_merge_from_before_the_reopening_is_not_the_one_to_correct(self) -> None:
+        wrong, right = self.older_merges()
+        self.reopened("complete")
+        self.store.save_event(
+            Event(id="ev-first", run_id="rv1", task_id="t1", project_id="p1", event_type="engine.merge",
+                  timestamp="2026-12-02T00:00:00Z", payload={"sha": self.base, "target": "main"})
+        )
+        self.person.complete_task(self.store.get_task("t1"), "Finished elsewhere.")
+        with self.assertRaisesRegex(MutationError, "is from before it was reopened"):
+            self.person.correct_merge(self.store.get_task("t1"), wrong, REASON)
+        # What the refusal advises works.
+        self.person.complete_task(self.store.get_task("t1"), "Merged by hand.", merged=wrong)
+        self.assertEqual(task_finish(self.store, self.store.get_task("t1"))["sha"], wrong)
 
 
 class TheRefusals(CorrectingCase):
