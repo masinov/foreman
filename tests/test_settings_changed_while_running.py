@@ -43,6 +43,36 @@ def _change(database: str, **settings: object) -> None:
         )
 
 
+def _merges_first(root: Path, first: str, second: str) -> str:
+    """A test command that passes only so that *first* merges between *second*'s test and its merge.
+
+    *first*'s test waits until *second*'s has started, and *second*'s until
+    *first*'s file is on main. Which one merges first is otherwise the
+    machine's choice (FOR-F278). Each wait ends after a minute, as a failure.
+    """
+
+    first_file, second_file = (f"{title.lower().replace(' ', '-')}.txt" for title in (first, second))
+    started = root / "second-test-started"
+    script = root / "merges-first.sh"
+    script.write_text(
+        f"""if test -e {second_file}; then
+  touch '{started}'
+  ready() {{ git cat-file -e main:{first_file} 2>/dev/null; }}
+else
+  ready() {{ test -e '{started}'; }}
+fi
+tries=0
+until ready; do
+  tries=$((tries + 1))
+  test $tries -lt 1200 || exit 1
+  sleep 0.05
+done
+""",
+        encoding="utf-8",
+    )
+    return f"sh '{script}'"
+
+
 def _finish(runner: _HeldRunner, thread, titles: list[str]) -> None:
     for title in titles:
         runner.release(title)
@@ -50,11 +80,16 @@ def _finish(runner: _HeldRunner, thread, titles: list[str]) -> None:
     assert not thread.is_alive()
 
 
-@pytest.mark.parametrize("places", [1, 2])
+@pytest.mark.parametrize(
+    ("places", "first", "second"),
+    [(1, "Task A", "Task B"), (2, "Task A", "Task B"), (2, "Task B", "Task A")],
+)
 def test_a_new_test_command_is_used_by_the_next_test_step_of_every_task(
-    database: str, tmp_path: Path, places: int
+    database: str, tmp_path: Path, places: int, first: str, second: str
 ) -> None:
     titles = ["Task A", "Task B"]
+    # One place runs them in turn, so nothing merges between a test and its merge.
+    new = "echo new" if places == 1 else _merges_first(tmp_path, first, second)
     runner = _HeldRunner()
     with ForemanStore(database) as seed:
         seed.initialize()
@@ -63,13 +98,16 @@ def test_a_new_test_command_is_used_by_the_next_test_step_of_every_task(
     thread, outcome = _in_background(engine.run_project, "p")
     try:
         runner.started("Task A")
-        assert main(["config", "p", "--set", "test_command=echo new", "--db", database]) == 0
+        assert main(["config", "p", "--set", f"test_command={new}", "--db", database]) == 0
     finally:
         _finish(runner, thread, titles)
     assert "error" not in outcome, outcome
-    # The task under way when it changed, and the one after it.
-    assert _commands(store, "tA") == ["echo new"]
-    assert set(_commands(store, "tB")) == {"echo new"}
+    # The task under way when it changed, and the one after it. With two places
+    # the one that merges second is brought up to date and tested again
+    # (ADR-0026), with the new command too.
+    assert _commands(store, f"t{first[-1]}") == [new]
+    assert _commands(store, f"t{second[-1]}") == [new] * places
+    assert [store.get_task(t).status for t in ("tA", "tB")] == ["done", "done"]
     engine.close()
     store.close()
 
