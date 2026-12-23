@@ -339,6 +339,11 @@ were then.
   task's Details have a "Copy kept" row that says what it holds, and the notice
   after "Remove unused" names each copy kept. Chosen by the developer; the
   owner may change it.
+- 2026-12-23, FOR-371: a warning about a saved workflow, which the dashboard-v7
+  screens do not draw. It is a line above the workflows on a project's workflow
+  settings and on the workspace's, where the page returns after a save, and at
+  the top of the editor when the workflow is opened. Chosen by the developer;
+  the owner may change it.
 - 2026-12-24, FOR-372: a task held only by the engine's restart onto newer
   code, which the dashboard-v7 screens do not draw. Its Status reads "Waiting ·
   engine restart", and the reason, with the tasks the engine waits for, is said

@@ -362,7 +362,10 @@ language):
   alone. A plan's approval is not the merge's. The latest decision about the
   commit counts, at whichever of those gates: a denial takes away an earlier
   approval of the same commit, a person's or a setting's, until it is approved
-  again. A decision about another commit changes nothing.
+  again. A decision about another commit changes nothing. A workflow that
+  names `merge_approved` with no such gate is refused as one without the tests
+  is (`unapproved_merge_errors`); for a task already pinned to one, the merge's
+  refusal says that no gate gives the approval.
 - **Shipped workflows.** `development`, `development_planned` and
   `development_tiered` declare `requires = ["tests_passed", "code_review"]`;
   `development_secure` declares

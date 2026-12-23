@@ -53,6 +53,8 @@ IMPL_TASK_TYPES: frozenset[str] = frozenset({"feature", "fix", "refactor"})
 
 #: The requirement no merge step may leave out (ADR-0053 decision 4).
 TESTS_PASSED = "tests_passed"
+#: The requirement only a decision at one of the merge's own gates meets.
+MERGE_APPROVED = "merge_approved"
 
 #: The fact name the merge guard writes to the ledger (``domain/facts.py``).
 MERGE_GUARD_FACT = "merge.guard"
@@ -736,11 +738,16 @@ def _eval_merge_approved(ctx: EvaluationContext, required_level: str) -> Require
     override = ctx.pass_over_for("merge_approved")
     if override is not None:
         return _passed_over_outcome("merge_approved", required_level, override)
-    reason = (
-        "The latest decision at the merge's gate denied this commit."
-        if said is not None and not approved
-        else "Merge has not been approved for this commit."
-    )
+    if not ctx.merge_gates:
+        # A task that started with such a workflow before it was refused.
+        reason = (
+            "No gate of the task's workflow gives the merge's approval, so no approval of this "
+            "commit counts: a human gate is missing just before the merge step."
+        )
+    elif said is not None and not approved:
+        reason = "The latest decision at the merge's gate denied this commit."
+    else:
+        reason = "Merge has not been approved for this commit."
     return RequirementOutcome(
         name="merge_approved",
         required_level=required_level,

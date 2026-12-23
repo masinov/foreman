@@ -122,7 +122,7 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   run on the branch as it is, and the merge step meets the conflict. To have
   it resolved before the tests, add the transition to the workflow, from the
   test step to the step that reconciles the branch, with
-  `carry_output = true`.
+  `carry_output = true`. Saving such a workflow warns of it (FOR-371).
 - Up-to-date branches enter the test step unchanged. The merge step keeps
   its own check (ADR-0026) for commits that land on the default branch while
   tests, review, or merge approval are under way.
@@ -165,7 +165,8 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - `label_needs` may name a step of any workflow the project's tasks may run
   through: its own, a rule's, or one a task that has not started names. It is
   refused when none has the step, and so is a change of the workflow or the
-  rules that takes the step's last workflow away. Once the waiting task that
+  rules that takes the step's last workflow away, going back to the shipped or
+  the workspace's version of a workflow included (FOR-371). Once the waiting task that
   named the only such workflow has started, the entry stays and stops nothing.
 - Removing a resource, or the project's use of a server's, is refused while a
   step of any of those workflows (or of its sprints') or a `label_needs` entry
