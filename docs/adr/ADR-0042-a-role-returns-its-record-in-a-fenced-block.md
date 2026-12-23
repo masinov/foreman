@@ -86,7 +86,8 @@ description = "What changed and why."
    false"). It is routed as any error is.
 2. **One correction.** As for a missing marker, the agent gets one corrective
    retry that resumes its session and says the shape again, before the error
-   stands.
+   stands. It is told what was wrong first, in the words of the detail above,
+   which the `engine.output_contract_retry` event keeps as `refusal` (FOR-326).
 3. **Store.** A well-formed record is stored on the step's run in
    `runs.record_json` (migration 30) as `{"kind", "fields"}`. A run of a role
    with no record, and every earlier run, has none.

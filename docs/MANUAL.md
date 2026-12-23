@@ -1528,8 +1528,12 @@ the reason asks (run the command it cited, run the tests, read the files).
 The task page's step shows "The review was refused ... Asked to review
 again", with the reason below it (the `refusal` of the
 `engine.output_contract_retry` event). Refused a second time, the task blocks
-for a person, with the second reason. A malformed answer (no record, no
-decision line) is still asked for once again without more work.
+for a person, with the second reason. A malformed answer (no usable record, no
+decision line) is still asked for once again without more work. For a record
+that is not usable, of a review or of any other step, that request says what
+was wrong with it, word for word (an undeclared field, an absolute expected
+path), and the task page shows the same text (the event's `refusal`, with the
+reason `record_format`).
 
 What the first attempt read counts for the second one's approval when the
 second resumed its session, as its commands do: a review sent back for a

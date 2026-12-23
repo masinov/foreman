@@ -284,7 +284,7 @@ def extract_completion_output(
 
 
 #: The retry reasons whose correction is told why the answer was refused, word for word.
-REASONS_TOLD = frozenset({"verdict_agreement", "plan_too_long"})
+REASONS_TOLD = frozenset({"verdict_agreement", "plan_too_long", "record_format"})
 
 
 def contract_retry_reason(
@@ -408,9 +408,11 @@ def retry_correction(role: RoleDefinition, reason: str, *, refusal: str | None =
 
     ``refusal`` is why the answer was refused, for the reasons in
     ``REASONS_TOLD``. For a plan over the limit on its length it gives the size
-    it had and the size allowed. For a review it is the guard's (a verdict that
-    disagrees with its decision, cites a command it did not run, or approves
-    without the tests run): the retry is told it word for word, and may do the
+    it had and the size allowed. For a record that is not usable it is each
+    problem found (an absolute expected path, an undeclared field): told only
+    the shape again, the agent had to guess what it broke (FOR-326). For a
+    review it is the guard's (a verdict that disagrees with its decision, cites
+    a command it did not run, or approves without the tests run): the retry is told it word for word, and may do the
     review work it needs, since a guard's refusal is usually about work not
     done. Told only "do not do more review work", a reviewer that had not run
     a command it cited returned the same verdict and the task blocked for a
@@ -418,6 +420,8 @@ def retry_correction(role: RoleDefinition, reason: str, *, refusal: str | None =
     """
 
     options = "\n".join(decision_option_lines(role.completion.outcomes))
+    why = (refusal or "").strip()
+    told = f"The reason it gave:\n{why}\n\n" if why else ""
     declaration = role.completion.record
     marker = role.completion.marker.strip()
     if reason == "decision_format":
@@ -468,8 +472,9 @@ def retry_correction(role: RoleDefinition, reason: str, *, refusal: str | None =
         )
     elif reason == "record_format":
         correction = (
-            "Your previous response did not return its record in the required form.\n"
-            "Do not do more work.\n"
+            "Foreman could not use the record in your previous response.\n"
+            + told
+            + "Do not do more work: return the record again with that put right, the rest as it was.\n"
             + (declaration.instructions(marker) if declaration else "")
             + (
                 "\nThen, as the last line of your message, exactly one of:\n" + options
@@ -478,10 +483,9 @@ def retry_correction(role: RoleDefinition, reason: str, *, refusal: str | None =
             )
         )
     elif reason == "plan_too_long":
-        why = (refusal or "").strip()
         correction = (
             "Foreman refused your plan for its length alone.\n"
-            + (f"The reason it gave:\n{why}\n\n" if why else "")
+            + told
             + "Return the same plan, shorter, in one answer. Do not do more work: your commits stand.\n"
             "- Shorten the explanations first: a `why` is a sentence or two, and `summary` and "
             "`decision` are short.\n"
@@ -499,10 +503,9 @@ def retry_correction(role: RoleDefinition, reason: str, *, refusal: str | None =
             + "\nIf you do not need to ask, return your result instead."
         )
     elif reason == "verdict_agreement":
-        why = (refusal or "").strip()
         correction = (
             "Foreman refused your review: your verdict did not agree with your decision.\n"
-            + (f"The reason it gave:\n{why}\n\n" if why else "")
+            + told
             + "Do the review again where the reason needs it: run a command you cite and "
             "did not run (in this review, exactly as you cite it), run the tests that cover "
             "the change if you have not, read what you have not read, or change the "

@@ -709,8 +709,9 @@ class AgentSteps(WorkflowRunnerBase):
             retry_reason = "approved_unread"
         if retry_reason is None:
             return run, result
-        # Why it was refused goes into the retry's prompt: the review or the
-        # plan is given again knowing it, and blocks only if refused again.
+        # Why it was refused goes into the retry's prompt: the review, the
+        # plan or the record is given again knowing it, and blocks only if
+        # refused again.
         refusal = result.detail if retry_reason in REASONS_TOLD else None
         self.records.emit_event(
             run,
