@@ -21,6 +21,7 @@ from .lifecycle import (
     handle_task_answer,
     handle_task_block,
     handle_task_cancel,
+    handle_task_correct_merge,
     handle_task_done,
     handle_task_move,
     handle_task_reopen,
@@ -56,6 +57,7 @@ def register_task(subparsers: argparse._SubParsersAction) -> None:
     _register_answer(task_commands)
     _register_accept(task_commands)
     _register_done(task_commands)
+    _register_correct_merge(task_commands)
     _register_move(task_commands)
     _register_reopen(task_commands)
     _register_responsible(task_commands)
@@ -419,6 +421,37 @@ def _register_done(task_commands: argparse._SubParsersAction) -> None:
         help_text=f"The database containing the task. {DB_OPTION_NOTE}",
     )
     set_handler(task_done, handle_task_done, "task done")
+
+
+def _register_correct_merge(task_commands: argparse._SubParsersAction) -> None:
+    """`foreman task correct-merge`."""
+
+    correct = task_commands.add_parser(
+        "correct-merge",
+        help=(
+            "Correct which commit is recorded as a merged task's merge, with a reason; the "
+            "earlier record is kept and the task is not reopened."
+        ),
+    )
+    correct.add_argument("task_id", help="Task id or key (FOR-56).")
+    correct.add_argument(
+        "--merged",
+        required=True,
+        metavar="COMMIT",
+        help=(
+            "The commit the task was merged as, on the default branch. Foreman checks it as "
+            "`foreman task done --merged` does: it holds the task branch's head and is the "
+            "commit that brought it in."
+        ),
+    )
+    correct.add_argument(
+        "--reason", required=True, help="Why the recorded commit is wrong; recorded with the correction."
+    )
+    add_db_option(
+        correct,
+        help_text=f"The database containing the task. {DB_OPTION_NOTE}",
+    )
+    set_handler(correct, handle_task_correct_merge, "task correct-merge")
 
 
 def _register_move(task_commands: argparse._SubParsersAction) -> None:

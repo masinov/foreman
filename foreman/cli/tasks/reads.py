@@ -100,10 +100,20 @@ def describe_finish(finished: dict | None) -> str | None:
     if not finished:
         return None
     how, at, sha = finished["how"], finished.get("at"), (finished.get("sha") or "")[:10]
+    correction = finished.get("corrected")
+    corrected = (
+        f" (recorded as {(correction.get('earlier_sha') or 'no commit')[:10]} until "
+        f"{correction.get('by') or 'a person'} corrected it at {correction.get('at')}: {correction.get('reason')})"
+        if correction
+        else ""
+    )
     if how == "merged":
-        return f"Finished: merged{f' as {sha}' if sha else ''} at {at}"
+        return f"Finished: merged{f' as {sha}' if sha else ''} at {at}{corrected}"
     if how == "merged_by_hand":
-        return f"Finished: merged by hand by {finished.get('by') or 'a person'}{f' as {sha}' if sha else ''} at {at}"
+        return (
+            f"Finished: merged by hand by {finished.get('by') or 'a person'}"
+            f"{f' as {sha}' if sha else ''} at {at}{corrected}"
+        )
     if how == "ended_without_merge":
         return (
             f"Finished: ended without a merge at {at}: its workflow has no merge step, nothing was "

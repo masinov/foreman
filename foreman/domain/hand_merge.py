@@ -16,9 +16,13 @@ from collections.abc import Mapping
 from typing import Any
 
 from .findings import parse_time
+from .models import Event
 
 #: The event that records a task's merge, whoever made it.
 MERGE_EVENT = "engine.merge"
+#: The event that records a person's correction of which commit is a task's
+#: merge (``docs/adr/ADR-0060-a-merge-record-is-corrected-by-its-own-act.md``).
+MERGE_CORRECTED_EVENT = "human.merge_corrected"
 #: The event that records a task ended through a workflow without a merge
 #: step (ADR-0053 decision 4): done, nothing merged, its branch kept.
 ENDED_WITHOUT_MERGE_EVENT = "engine.task_ended_without_merge"
@@ -36,6 +40,17 @@ def is_hand_merge_payload(payload: Mapping[str, Any] | None) -> bool:
     """Whether an ``engine.merge`` event's facts say a person made the merge."""
 
     return bool(payload) and payload.get("by_hand") is True
+
+
+def merge_recorded_at(event: Event) -> str:
+    """When a merge's event was recorded: what "since the task was reopened" asks.
+
+    A hand merge's event is stamped with its commit's time, which may be
+    before the reopening it was recorded after; ``recorded_at`` says when a
+    person recorded it. Any other event is stamped when it is recorded.
+    """
+
+    return str((event.payload or {}).get("recorded_at") or event.timestamp)
 
 
 def hand_merge_record(

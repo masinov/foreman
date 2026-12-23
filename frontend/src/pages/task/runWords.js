@@ -244,6 +244,16 @@ export function sayEntry(entry) {
             tone: "passed",
           }
         : { says: join([`Merged into ${d.target}`, d.sha ? `at ${shortSha(d.sha)}` : ""], " "), mono: d.branch, tone: "passed" };
+    case "human.merge_corrected":
+      // The merge's own line keeps the commit it recorded; this one says which it is now.
+      return {
+        says: join(
+          ["Corrected the recorded merge", d.earlier?.sha ? `from ${shortSha(d.earlier.sha)}` : "", `to ${shortSha(d.sha)}`, d.by ? `by ${userName(d.by)}` : ""],
+          " ",
+        ),
+        body: d.reason || "",
+        prose: true,
+      };
     case "engine.push":
       return { says: `Pushed ${d.tag ? `the tag ${d.tag}` : d.branch} to ${d.remote}` };
     case "engine.push_failed":

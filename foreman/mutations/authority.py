@@ -70,6 +70,7 @@ REQUIRED: dict[str, str] = {
     # for inside ``set_responsible``.
     "set_responsible": MEMBER,
     "record_merge_of_done_task": MEMBER,
+    "correct_merge": MEMBER,
     "answer_question": MEMBER,
     # Gates. Approving a merge asks for more inside ``decide_gate``.
     "authorize_gate_decision": MEMBER,

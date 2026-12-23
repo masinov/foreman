@@ -336,6 +336,7 @@ const BY_HAND = {
   closed: { tone: "idle", word: "Closed by hand" },
   cancelled: { tone: "failed", word: "Cancelled" },
   unblocked: { tone: "idle", word: "Unblocked" },
+  "merge corrected": { tone: "idle", word: "Recorded merge corrected" },
 };
 
 const REVIEWER = /review/;

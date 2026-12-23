@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, MergeWaiver, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskBlockScope, TaskComplete, TaskDenial, TaskMove, TaskResponsible, TaskUnblock, body_as
+from ..schemas import DocumentRestamp, FrozenAcceptance, GuidanceNote, MergeCorrection, MergeWaiver, RequestedBy, TaskAnswer, TaskApproval, TaskBlock, TaskBlockScope, TaskComplete, TaskDenial, TaskMove, TaskResponsible, TaskUnblock, body_as
 from ...services.task_reads import TaskReads
 from ...services.task_models import FileDiff, RunOutput, TaskDocument, TaskDocumentChange, TaskChanges, TaskChecks, TaskRuns
 from ..context import (
@@ -118,6 +118,18 @@ def build_router(ctx: ApiContext) -> APIRouter:
         return with_api(
             lambda api: api.tasks.complete_task(
                 task_id, reason=body.reason, merged=body.merged, requested_by=body.requested_by
+            )
+        )
+
+    @router.post("/tasks/{task_id}/correct-merge")
+    def correct_merge(
+        task_id: str, body: MergeCorrection = Depends(body_as(MergeCorrection))
+    ) -> dict[str, Any]:
+        """Correct which commit is recorded as a merged task's merge, with a reason."""
+
+        return with_api(
+            lambda api: api.tasks.correct_merge(
+                task_id, merged=body.merged, reason=body.reason, requested_by=body.requested_by
             )
         )
 

@@ -8,6 +8,11 @@ of the workflow's merge step and an ``engine.merge`` event on it), and the
 person's approval at the merge-approval gate, both named for the person
 (``docs/adr/new-a-hand-merge-is-the-tasks-merge.md``). Every reader of a
 task's merges counts it; the steps that ran keep their own results.
+
+Which commit is recorded as a merged task's merge is corrected with ``foreman
+task correct-merge KEY --merged <commit> --reason ...``: checked as above,
+recorded as its own event, the earlier record kept
+(``docs/adr/ADR-0060-a-merge-record-is-corrected-by-its-own-act.md``).
 """
 
 from __future__ import annotations
@@ -21,13 +26,16 @@ from ..definitions.gate_steps import HUMAN_GATE_ROLE
 from ..definitions.task_workflow import task_workflow
 from ..domain.gate_version import MERGE_APPROVAL
 from ..domain.facts import PERSON_SAID, make_fact
+from ..domain.findings import TaskMerge
 from ..domain.hand_merge import (
     DEFAULT_MERGE_STEP,
+    MERGE_CORRECTED_EVENT,
     MERGE_EVENT,
     MERGE_ROLE,
     PERSON_BACKEND,
     hand_merge_record,
     is_hand_merge_payload,
+    merge_recorded_at,
     not_before,
 )
 from ..domain.models import Event, HumanGateDecision, Project, Run, Task
@@ -42,7 +50,7 @@ from ..repo.git import (
     is_ancestor,
     resolve_commit,
 )
-from .base import MutationBase, MutationError
+from .base import _RESOLVED_TASK_STATUSES, MutationBase, MutationError
 
 #: The role of the engine's own records on a task, which are not steps of it.
 _ENGINE_RECORD_ROLE = "_builtin:orchestrator"
@@ -164,13 +172,19 @@ class MergeMutations(MutationBase):
         return merge, gate
 
     def _merge_recorded_since_reopen(self, task: Task) -> Event | None:
-        """The task's merge recorded since it was last reopened, if there is one."""
+        """The task's merge recorded since it was last reopened, if there is one.
 
-        merged = self.store.latest_task_event(task.id, MERGE_EVENT)
+        By when it was recorded, not by its commit's time: a person may
+        record, after a reopening, a merge they made before it.
+        """
+
+        merged = self.store.last_recorded_merge(task.id)
         if merged is None:
             return None
         reopened = self.store.latest_task_event(task.id, "human.task_reopened")
-        return merged if reopened is None or not_before(merged.timestamp, reopened.timestamp) else None
+        if reopened is None or not_before(merge_recorded_at(merged), reopened.timestamp):
+            return merged
+        return None
 
     def _closed_by_hand_since_reopen(self, task: Task) -> bool:
         closed = self.store.latest_task_event(task.id, "human.task_completed")
@@ -182,10 +196,12 @@ class MergeMutations(MutationBase):
     def _refuse_second_merge(self, task: Task) -> None:
         merged = self._merge_recorded_since_reopen(task)
         if merged is not None:
-            sha = str(merged.payload.get("sha") or "")[:10]
+            sha = (self._recorded_merge_sha(task) or "")[:10]
             who = "by hand" if is_hand_merge_payload(merged.payload) else "by Foreman"
             raise MutationError(
-                f"Task {task.id}'s merge is already recorded ({who}{f' as {sha}' if sha else ''})."
+                f"Task {task.id}'s merge is already recorded ({who}{f' as {sha}' if sha else ''}). "
+                "To correct which commit it is: "
+                f"`foreman task correct-merge {task.task_key or task.id} --merged <commit> --reason ...`."
             )
 
     def _hand_merge_project(self, task: Task) -> Project:
@@ -215,6 +231,133 @@ class MergeMutations(MutationBase):
             event = self._write_hand_merge(task, project, merge, reason)
         self._announce(event)
         return event
+
+    def correct_merge(self, task: Task, commit: str, reason: str) -> Event:
+        """Correct which commit is recorded as a merged task's merge, on a person's word.
+
+        ``commit`` is checked as a hand merge is (``_check_hand_merge``). The
+        record that stands is replaced, never rewritten: its ``task_merges``
+        row, its event and its run stay, the row marked as replaced, and the
+        correction is an event (``human.merge_corrected``) and a fact
+        (``merge.corrected``) of its own, naming the person, the reason and
+        the earlier record. The task is not reopened: its status, its step
+        and its moves stay as they were.
+        """
+
+        clean_reason = (reason or "").strip()
+        if not clean_reason:
+            raise MutationError("Say why the recorded merge is corrected: a reason is required.")
+        if not self.decides_gates or not self.acting_as_person():  # type: ignore[attr-defined]
+            raise MutationError(
+                "Only a person may correct a task's recorded merge, themselves; "
+                f"{self.actor or self.role} ({self.role}, via {self.via}) may not."
+            )
+        read = self._read_for_change(task)
+        name = task.task_key or task.id
+        earlier = self._standing_merge(task)
+        project = self._hand_merge_project(task)
+        merge = self._check_hand_merge(task, project, commit)
+        if merge.sha == earlier.sha:
+            raise MutationError(
+                f"Commit {merge.sha[:10]} is already the recorded merge of task {name}: "
+                "there is nothing to correct."
+            )
+        merge_step, _ = self._merge_steps(project, task)
+        landed = {
+            "sha": merge.sha,
+            "target": project.default_branch,
+            "merged_at": merge.at,
+            "branch": task.branch_name,
+            "branch_head": merge.branch_head,
+            **merge_facts(project.repo_path, merge.target_before, merge.branch_head, merge.sha),
+        }
+        before = {
+            "sha": earlier.sha,
+            "merged_at": str(earlier.merged_at),
+            "event_id": earlier.event_id,
+            **self._merged_by_hand_as_recorded(task),
+        }
+        with self._one_transaction():
+            self._hold_for_change(task, read, "correct the merge of")
+            event = self._audit(
+                task,
+                MERGE_CORRECTED_EVENT,
+                step="correct_merge",
+                reason=clean_reason,
+                earlier=before,
+                **landed,
+            )
+            corrected = TaskMerge(
+                event_id=event.id,
+                project_id=task.project_id,
+                task_key=task.task_key,
+                merged_at=merge.at,
+                sha=merge.sha,
+                target_before=merge.target_before,
+            )
+            if not self.store.replace_task_merge(earlier, corrected):
+                raise MutationError(
+                    f"The recorded merge of task {name} was corrected since it was read; "
+                    "nothing was changed. Look at it again."
+                )
+            self.store.write_facts(
+                self.store._connection,
+                [
+                    make_fact(
+                        project_id=task.project_id,
+                        owner_id=task.id,
+                        name="merge.corrected",
+                        value={**landed, "reason": clean_reason, "earlier": before},
+                        level=PERSON_SAID,
+                        actor=self._who(),
+                        step=merge_step,
+                        # Of no visit: it is made after the workflow has ended.
+                        subject=merge.sha,
+                        at=event.timestamp,
+                    )
+                ],
+            )
+        self._announce(event)
+        return event
+
+    def _merged_by_hand_as_recorded(self, task: Task) -> dict[str, object]:
+        """Who made the merge by hand, as recorded: a correction changes the commit, not who merged.
+
+        Read from the merge's event, or from an earlier correction when
+        retention has pruned it; empty for a merge Foreman made.
+        """
+
+        merged = self.store.last_recorded_merge(task.id)
+        if merged is not None:
+            recorded = merged.payload
+        else:
+            corrected = self.store.latest_task_event(task.id, MERGE_CORRECTED_EVENT)
+            recorded = (corrected.payload.get("earlier") or {}) if corrected is not None else {}
+        if not is_hand_merge_payload(recorded):
+            return {}
+        return {"by_hand": True, "by": recorded.get("by")}
+
+    def _standing_merge(self, task: Task) -> TaskMerge:
+        """The merge record a correction replaces, or a refusal saying why there is none."""
+
+        name = task.task_key or task.id
+        merges = self.store.task_merges(task.project_id, task.task_key) if task.task_key else []
+        if not merges:
+            raise MutationError(
+                f"Task {name} has no recorded merge to correct. A merge a person made by hand is "
+                f"recorded with `foreman task done {name} --merged <commit> --reason ...`."
+            )
+        if task.status not in _RESOLVED_TASK_STATUSES:
+            raise MutationError(
+                f"Task {name} is {task.status}; the recorded merge is corrected once the task is finished."
+            )
+        reopened = self.store.latest_task_event(task.id, "human.task_reopened")
+        if reopened is not None and self._merge_recorded_since_reopen(task) is None:
+            raise MutationError(
+                f"The merge recorded for task {name} is from before it was reopened, and none is recorded "
+                f"since. Record it with `foreman task done {name} --merged <commit> --reason ...`."
+            )
+        return merges[-1]
 
     def _write_hand_merge(self, task: Task, project: Project, merge: HandMerge, reason: str) -> Event:
         """Write the person's approval at the merge gate, the merge run and its ``engine.merge`` event.

@@ -292,6 +292,14 @@ class TaskComplete(TaskBlock):
     merged: str | None = None
 
 
+class MergeCorrection(_Body):
+    #: The commit on the default branch the task was merged as.
+    merged: str
+    #: Why the recorded commit is wrong; required, recorded with the correction.
+    reason: str
+    requested_by: str | None = None
+
+
 class MergeWaiver(_Body):
     waiver_type: str = ""
     reason: str = ""

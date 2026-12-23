@@ -310,6 +310,11 @@ describe("a run's story", () => {
   it("says a merge a person made by hand, and who, beside Foreman's own", () => {
     const merge = { branch: "fix/x", target: "main", sha: "b8c00978e2f8" };
     expect(sayEntry(entry("engine.merge", merge))).toEqual({ says: "Merged into main at b8c0097", mono: "fix/x", tone: "passed" });
+    expect(sayEntry(entry("human.merge_corrected", { sha: "3f9c2a1000", earlier: { sha: merge.sha }, by: "masis", reason: "Wrong commit." }))).toEqual({
+      says: "Corrected the recorded merge from b8c0097 to 3f9c2a1 by masis",
+      body: "Wrong commit.",
+      prose: true,
+    });
     expect(sayEntry(entry("engine.merge", { ...merge, by: "masis", by_hand: true, reason: "Reviewed by hand." }))).toEqual({
       says: "Merged by hand into main at b8c0097 by masis",
       mono: "fix/x",

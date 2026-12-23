@@ -7,6 +7,8 @@
 - **Builds on:** ADR-0038 (what a step did to the repository is recorded),
   ADR-0045 (every merge of a task is kept in `task_merges`; its review
   findings are collected at its first merge)
+- **Amended by:** `docs/adr/ADR-0060-a-merge-record-is-corrected-by-its-own-act.md`
+  (which commit is recorded can be corrected, FOR-287)
 
 ## Context
 
