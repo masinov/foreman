@@ -407,8 +407,12 @@ Foreman now has:
   `code_review`, `security_review`, `merge_approved`), declared in `requires`
   on a workflow's `_builtin:merge` step (stored workflows without `requires`
   receive the old rules on load from the single function
-  `definitions/workflows.py` `legacy_merge_requirements`, written out on save
-  by `definitions/layers.py` `save_workflow`). `CompletionGuard`
+  `definitions/workflows.py` `legacy_merge_requirements`, which refuses to
+  answer without the workflow's roles, written out on save
+  by `definitions/layers.py` `save_workflow`). `requires` always names
+  `tests_passed`: refused on save and for a task that starts
+  (`definitions/workflow_choice.py`), and at the merge of a task already pinned
+  to a workflow without it (the guard's `tests_not_required`). `CompletionGuard`
   (`engine/builtins/completion.py`, naming no workflow, step, or review kind)
   evaluates declared requirements against the ledger (falling back to
   `CompletionEvidence` only for pre-ledger tasks) alongside the four

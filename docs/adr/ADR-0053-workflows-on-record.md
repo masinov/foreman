@@ -186,7 +186,10 @@ checked by reading):
   merge, and their branches are kept as what they produced. ADR-0027's rules
   4 and 5 hold for a workflow that has a merge step: the end is reached only
   through the merge, and the merge only with the tests passed since the last
-  step that may have changed the code.
+  step that may have changed the code. So a merge step's `requires` always
+  names `tests_passed` (decided for the owner, 2026-12-23): a list without it
+  is refused when the workflow is saved or a task starts with it, and a task
+  already pinned to one is told so at its merge, not merged.
 - **The rule that protects a branch is separate:** nothing an agent or a
   person judged reaches a protected branch except through a task's review
   and merge. What the engine writes by rule (an ADR's number, the generated
