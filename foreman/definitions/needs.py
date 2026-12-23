@@ -13,6 +13,13 @@ changes its workflow or its labels' needs, and when a resource it names is
 removed from the project's use. A name the project may not use refuses it,
 saying which step and what to do.
 
+A project's tasks may run through several workflows (its own, its rules',
+the one a task names; ADR-0053 decision 1), so ``label_needs`` is read
+against each for the steps that workflow has. A step none of them has is
+refused where the settings are saved
+(``workflow_choice.label_step_errors``), not where a workflow is loaded. A
+sprint's workflow takes no label's needs: a sprint carries no labels.
+
 The merge step needs the project's merge whatever its workflow says: every
 project has that resource (ADR-0051 decision 4), so it is never refused.
 An agent step needs its backend's cap, the server's ``steps.<backend>``,
@@ -198,7 +205,12 @@ def workflow_need_errors(
     *,
     usable: UsableResources | None = None,
 ) -> list[str]:
-    """What the workflow's steps, and the project's ``label_needs``, name that the project may not use."""
+    """What the workflow's steps, and the project's ``label_needs``, name that the project may not use.
+
+    A label's needs at a step this workflow does not have say nothing about
+    it: another of the project's workflows may have the step
+    (``workflow_choice.label_step_errors``).
+    """
 
     asked = any(step.needs for step in workflow.steps) or bool(settings.label_needs)
     if not asked:
@@ -218,14 +230,10 @@ def workflow_need_errors(
             )
             continue
         for step_id, names in by_step.items():
-            step = workflow.get_step(step_id)
-            said = f"Step {step_id!r}, for a task labelled {label!r},"
+            step = None if workflow.is_sprint_workflow else workflow.get_step(step_id)
             if step is None:
-                errors.append(
-                    f"label_needs[{label!r}] names step {step_id!r}, which workflow "
-                    f"{workflow.id!r} does not have."
-                )
                 continue
+            said = f"Step {step_id!r}, for a task labelled {label!r},"
             if step.role == "_builtin:human_gate":
                 errors.append(f"{said} is a human gate: it holds nothing, so it takes no needs.")
                 continue
@@ -242,33 +250,36 @@ def workflow_need_errors(
 def projects_needing(
     store: ForemanStore,
     resource: Resource,
-    workflow_of: Callable[[Project], WorkflowDefinition | Iterable[WorkflowDefinition] | None],
-) -> list[str]:
-    """The projects whose workflow or label needs name ``resource`` (to refuse its removal)."""
+    workflows_of: Callable[[Project, ProjectSettings], Iterable[tuple[WorkflowDefinition, Sequence[str]]]],
+) -> dict[str, list[str]]:
+    """The projects whose steps need ``resource``, each with what needs it (to refuse its removal).
 
-    found: list[str] = []
+    ``workflows_of`` gives the workflows a project's next tasks and sprints
+    may run through, each with what names it. A project's ``label_needs``
+    count whichever workflow has their step.
+    """
+
+    found: dict[str, list[str]] = {}
     for project in store.list_projects():
         if resource.place == PLACE_PROJECT and resource.project_id != project.id:
-            continue
-        try:
-            loaded = workflow_of(project)
-        except Exception:  # noqa: BLE001 - a project that does not load is refused where it loads
-            continue
-        if loaded is None:
-            continue
-        workflows = [loaded] if isinstance(loaded, WorkflowDefinition) else [w for w in loaded if w is not None]
-        if not workflows:
             continue
         try:
             settings = ProjectSettings.from_raw(project.settings or {})
         except ValueError:
             continue
-        named = {name for workflow in workflows for step in workflow.steps for name in step.needs}
-        for by_step in settings.label_needs.values():
-            for names in by_step.values():
-                named.update(names)
-        if resource.name in named:
-            found.append(project.id)
+        needing: list[str] = []
+        for workflow, users in workflows_of(project, settings):
+            steps = [repr(step.id) for step in workflow.steps if resource.name in step.needs]
+            if steps:
+                needing.append(
+                    f"workflow {workflow.id!r} at step {', '.join(steps)} (used by {', '.join(users)})"
+                )
+        for label, by_step in settings.label_needs.items():
+            steps = [repr(step_id) for step_id, names in by_step.items() if resource.name in names]
+            if steps:
+                needing.append(f"label_needs[{label!r}] at step {', '.join(steps)}")
+        if needing:
+            found[project.id] = needing
     return found
 
 

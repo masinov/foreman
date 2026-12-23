@@ -143,7 +143,11 @@ foreman config alpha --set label_needs='{"ui": {"test": ["screen"]}}'
   workflow, the workflow is not saved as the one the project runs, the
   project cannot change to it, and a `label_needs` naming it is refused. A
   resource that a project's steps need cannot be removed, nor its use
-  stopped, until the needs change.
+  stopped, until the needs change. Both read every workflow the project's
+  next tasks may run through: its own, each `workflow_rules` rule's, and each
+  one a task that has not started names. So a label's needs may name a step
+  only a rule's workflow has (`security_review` of `development_secure`), and
+  the refusal to remove a resource says which workflow and step need it.
 - **Taken together, given back at the end.** Before the step starts (before
   its visit is counted) the engine takes every resource of the step at once,
   in one fixed order (by the resource's id), or none. Each is a lease: a

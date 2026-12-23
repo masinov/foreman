@@ -16,6 +16,7 @@ from engine_support import SEEDED_CRITERIA
 from foreman.cli import main
 from foreman.definitions.layers import DefinitionError, save_workflow
 from foreman.definitions.needs import plans_for_step, workflow_need_errors
+from foreman.definitions.usable import project_unusable
 from foreman.definitions.workflows import WorkflowLoadError, load_workflow_text
 from foreman.domain.models import Project, Sprint, Task
 from foreman.domain.resources import RESOURCE_LEASE_TYPE
@@ -24,6 +25,7 @@ from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.engine.step_resources import RESOURCE_WAIT_EVENT, RESOURCE_WAITED_EVENT
 from foreman.mutations import MutationError, Mutations
 from foreman.mutations import resources
+from foreman.mutations.projects import SettingError
 from foreman.services.resources import resource_waits
 from foreman.store import ForemanStore
 
@@ -241,6 +243,128 @@ def test_label_needs_are_checked_against_the_project(database: str, tmp_path: Pa
         planned = plans_for_step(store, project, task, step, settings)
         assert planned.needs == ("screen",)
         assert [planned.resources[i].name for i in planned.plans[0]] == ["screen"]
+
+
+def _secure_project(store: ForemanStore, tmp_path: Path):
+    """A project whose label ``security`` is named, with a resource ``vault``, and a way to change it."""
+
+    project = _seed(store, tmp_path, "A")
+    resources.add_resource(store, "vault", holders=1, project_id=project.id, host_level=True)
+
+    def change(settings: dict | None = None, **fields) -> None:
+        Mutations(store, via="tests").change_project(
+            store.get_project(project.id), settings=settings, fields=fields, host_level=True
+        )
+
+    change({"labels": {"security": "Touches secrets"}})
+    return project, change
+
+
+_SECURE_RULE = [{"labels": ["security"], "workflow": "development_secure"}]
+_SECURE_NEEDS = {"security": {"security_review": ["vault"]}}
+
+
+def test_label_needs_may_name_a_step_only_a_rules_workflow_has(database: str, tmp_path: Path) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        project, change = _secure_project(store, tmp_path)
+
+        with pytest.raises(SettingError, match="'security_review', which no workflow") as refused:
+            change({"label_needs": _SECURE_NEEDS})
+        assert refused.value.field == "label_needs"
+        change({"workflow_rules": _SECURE_RULE})
+        change({"label_needs": _SECURE_NEEDS})
+        assert store.get_project(project.id).settings["label_needs"] == _SECURE_NEEDS
+
+        # What the label adds is still checked in the rule's workflow.
+        with pytest.raises(SettingError, match="needs 'nothing'"):
+            change({"label_needs": {"security": {"security_review": ["nothing"]}}})
+        # A step only a sprint's workflow has is no task's.
+        with pytest.raises(SettingError, match="'close', which no workflow"):
+            change({"label_needs": {"security": {"close": ["vault"]}}})
+        # The project's own workflow has no such step, and is usable all the same.
+        assert project_unusable(store, store.get_project(project.id)) == ()
+        # Taking away the rule would leave the step nowhere.
+        with pytest.raises(SettingError, match="'security_review', which no workflow") as refused:
+            change({"workflow_rules": []})
+        assert refused.value.field == "workflow_rules"
+        change({"workflow_rules": [], "label_needs": {}})
+
+
+def test_label_needs_may_name_a_step_only_a_waiting_tasks_workflow_has(
+    database: str, tmp_path: Path
+) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        project, change = _secure_project(store, tmp_path)
+        store.set_task_named_workflow("tA", "development_secure")
+        change({"label_needs": _SECURE_NEEDS})
+
+        # The task no longer waits: the entry is left over, and stops neither
+        # the engine nor another setting.
+        store.set_task_named_workflow("tA", None)
+        assert project_unusable(store, store.get_project(project.id)) == ()
+        change({"labels": {"security": "Touches secrets", "ui": "Drives the screen"}})
+        # A new entry at a step nothing has is refused still.
+        with pytest.raises(SettingError, match=r"label_needs\['ui'\] names step 'security_review'"):
+            change({"label_needs": {**_SECURE_NEEDS, "ui": {"security_review": ["vault"]}}})
+
+
+def test_a_workflow_or_its_text_is_not_changed_away_from_a_step_label_needs_names(
+    database: str, tmp_path: Path, capsys
+) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        project, change = _secure_project(store, tmp_path)
+        change(workflow_id="development_secure")
+        change({"label_needs": _SECURE_NEEDS})
+        with pytest.raises(SettingError, match="'security_review', which no workflow") as refused:
+            change(workflow_id="development")
+        assert refused.value.field == "workflow_id"
+        with pytest.raises(DefinitionError, match="'security_review', which no workflow"):
+            save_workflow(
+                store, project.id, _WORKFLOW.format(id="development_secure", needs=""), changed_by="tests"
+            )
+        repo = store.get_project(project.id).repo_path
+    arguments = ["init", repo, "--name", "A", "--spec", "README.md", "--workflow", "development"]
+    (Path(repo) / "README.md").touch()
+    assert main([*arguments, "--db", database]) == 1
+    assert "'security_review', which no workflow" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("named_by", ["workflow rule 1", "task KA-1"])
+def test_a_resource_a_rules_or_a_waiting_tasks_workflow_needs_is_not_removed(
+    database: str, tmp_path: Path, named_by: str
+) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        project, change = _secure_project(store, tmp_path)
+        _staging(store, project)
+        for workflow_id, name in (("held", "staging"), ("own", "vault")):
+            text = _WORKFLOW.format(id=workflow_id, needs=f'needs = ["{name}"]')
+            save_workflow(store, project.id, text, changed_by="tests")
+
+        def use(workflow_id: str | None) -> None:
+            if named_by.startswith("task"):
+                store.set_task_named_workflow("tA", workflow_id)
+            else:
+                rule = [{"labels": ["security"], "workflow": workflow_id}]
+                change({"workflow_rules": rule if workflow_id else []})
+
+        use("held")
+        says = rf"pA need staging \(pA: workflow 'held' at step 'test' \(used by {named_by}\)\)"
+        with pytest.raises(MutationError, match=says):
+            resources.use_server_resource(store, "staging", project.id, use=False)
+        with pytest.raises(MutationError, match=says):
+            resources.remove_resource(store, "staging", host_level=True)
+        use("own")
+        with pytest.raises(MutationError, match=f"need vault .*'own' at step 'test' .*{named_by}"):
+            resources.remove_resource(store, "vault", project_id=project.id, host_level=True)
+
+        # Nothing names either any more: both go.
+        use(None)
+        resources.remove_resource(store, "staging", host_level=True)
+        resources.remove_resource(store, "vault", project_id=project.id, host_level=True)
 
 
 # --- Held for the step, and given back ---------------------------------------

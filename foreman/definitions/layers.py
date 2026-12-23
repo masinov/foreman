@@ -34,7 +34,7 @@ from ..domain.models import utc_now_text
 from ..domain.settings import ProjectSettings, SettingsError
 from ..store import ForemanStore
 from .needs import workflow_need_errors
-from .workflow_choice import workflows_in_use
+from .workflow_choice import label_step_errors, label_steps_nowhere, workflows_in_use
 from .roles import RoleDefinition, RoleLoadError, branch_role_ids, write_scopes_of, ladder_room_of, load_role_text, load_roles
 from .workflows import (
     WorkflowDefinition,
@@ -512,6 +512,13 @@ def _check_projects_using(
             problems.append(f"Project {project.id}: {error}")
         # Its steps' needs name only resources the project may use (ADR-0051 decision 9).
         for error in workflow_need_errors(store, project, workflow, named):
+            problems.append(f"Project {project.id}: {error}")
+        # Nor does it drop the only step a label's needs name.
+        before = readable_definitions(store, project.id).workflows
+        already = label_steps_nowhere(store, project, named, before)
+        for error in label_step_errors(
+            store, project, named, {**before, workflow.id: workflow}, already=already
+        ):
             problems.append(f"Project {project.id}: {error}")
     if problems:
         raise DefinitionError(

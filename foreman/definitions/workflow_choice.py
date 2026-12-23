@@ -18,7 +18,7 @@ and blocks the task with the reason if it cannot be used then.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from ..domain.models import Project
 from ..domain.settings import ProjectSettings
@@ -90,6 +90,66 @@ def workflows_in_use(
     for workflow_id, tasks in store.workflows_named_by_waiting_tasks(project.id).items():
         users.setdefault(workflow_id, []).extend(f"task {name}" for name in tasks)
     return users
+
+
+def label_steps_nowhere(
+    store: ForemanStore,
+    project: Project,
+    settings: ProjectSettings,
+    workflows: Mapping[str, WorkflowDefinition],
+) -> list[tuple[str, str]]:
+    """The labels and steps of ``label_needs`` whose step no workflow of the project's tasks has.
+
+    Read against every workflow a next task may run through
+    (:func:`workflows_in_use`); a sprint's is not one of them. A label the
+    project does not name is refused as such, not here.
+    """
+
+    if not settings.label_needs:
+        return []
+    known = {
+        step.id
+        for workflow_id in workflows_in_use(store, project, settings)
+        if (workflow := workflows.get(workflow_id)) is not None and not workflow.is_sprint_workflow
+        for step in workflow.steps
+    }
+    return [
+        (label, step_id)
+        for label, by_step in settings.label_needs.items()
+        if label in settings.labels
+        for step_id in by_step
+        if step_id not in known
+    ]
+
+
+def label_step_errors(
+    store: ForemanStore,
+    project: Project,
+    settings: ProjectSettings,
+    workflows: Mapping[str, WorkflowDefinition],
+    *,
+    already: Collection[tuple[str, str]] = (),
+) -> list[str]:
+    """What a change leaves in ``label_needs`` at a step no workflow of the project's tasks has.
+
+    ``already`` is what was so before the change (:func:`label_steps_nowhere`):
+    the task that named the workflow may have started or finished since, which
+    is no fault of the change and stops nothing, as no task meets the step.
+    """
+
+    gone = [found for found in label_steps_nowhere(store, project, settings, workflows) if found not in already]
+    if not gone:
+        return []
+    used = [
+        workflow_id
+        for workflow_id in workflows_in_use(store, project, settings)
+        if workflow_id in workflows and not workflows[workflow_id].is_sprint_workflow
+    ]
+    return [
+        f"label_needs[{label!r}] names step {step_id!r}, which no workflow the project's tasks "
+        f"may run through has ({', '.join(used)})."
+        for label, step_id in gone
+    ]
 
 
 def rule_errors(
@@ -192,6 +252,8 @@ def template_errors(
 
 
 __all__ = [
+    "label_step_errors",
+    "label_steps_nowhere",
     "template_errors",
     "named_workflow_error",
     "owner_error",

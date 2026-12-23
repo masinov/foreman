@@ -142,9 +142,15 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   conditional routes (ADR-0041).
 - If the chosen workflow cannot be used when the task starts, the task
   blocks with the reason, as for a workflow that does not load.
-- `label_needs` and the check that refuses removing a resource still read
-  the project's own workflow only: a label's needs naming a step that only a
-  rule's workflow has is refused (a follow-up task).
+- `label_needs` may name a step of any workflow the project's tasks may run
+  through: its own, a rule's, or one a task that has not started names. It is
+  refused when none has the step, and so is a change of the workflow or the
+  rules that takes the step's last workflow away. Once the waiting task that
+  named the only such workflow has started, the entry stays and stops nothing.
+- Removing a resource, or the project's use of a server's, is refused while a
+  step of any of those workflows (or of its sprints') or a `label_needs` entry
+  needs it; the refusal names the resource, the workflow, the step and what
+  names the workflow (FOR-288).
 - `foreman task show` says what chose the workflow (`named by the task`,
   `chosen by workflow rule N: {...}`, `the project's`), and before the first
   step what would choose now; `foreman config` lists the rules in order. The
