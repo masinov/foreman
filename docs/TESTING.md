@@ -167,6 +167,9 @@ poll delivering when the listener is away, and a stale lease holder's write refu
 by its fencing token), and findings, gates, notifications, tokens, proposals,
 definitions, the manager's turns and the overview (`tests/test_store_the_rest.py`).
 Moving an old install's SQLite file is `tests/test_move_to_postgres.py`.
+That a live-update stream keeps the database off the dashboard's event loop is
+`tests/test_live_updates_off_the_loop.py`: it takes every connection of the shared
+pool while a stream reads, and asks for another page.
 
 ### A Postgres for an agent's steps
 

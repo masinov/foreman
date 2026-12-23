@@ -150,7 +150,8 @@ def build_router(ctx: ApiContext) -> APIRouter:
         )
 
     @router.get("/sprints/{sprint_id}/stream")
-    async def stream_sprint_events(
+    # Not async: its check reads the database, so it runs on a worker thread.
+    def stream_sprint_events(
         sprint_id: str,
         request: Request,
         after: str | None = None,
