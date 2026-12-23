@@ -416,10 +416,10 @@ describe("the conversation", () => {
 });
 
 describe("the narrow layout", () => {
-  it("covers the page below the width where both fit, with a close control shown only there", () => {
-    expect(shellCss).toMatch(/@media \(max-width: 960px\)\s*\{\s*\.manager-slot\s*\{[^}]*position: fixed;/);
+  it("covers the page where both do not fit, with a close control shown only there", () => {
+    expect(shellCss).toMatch(/\n\.manager-slot--over\s*\{[^}]*position: fixed;/);
     // Stretched between top and bottom, so the composer stays on the screen.
-    expect(shellCss).toMatch(/@media \(max-width: 960px\)\s*\{\s*\.manager-slot\s*\{[^}]*bottom: 0;/);
+    expect(shellCss).toMatch(/\n\.manager-slot--over\s*\{[^}]*bottom: 0;/);
     expect(shellCss).toMatch(/\.manager-slot\s*\{[^}]*flex: 0 0 var\(--manager-width\);[^}]*align-self: stretch;/);
     // Beside the page, what is in the bar stays in the window and ends at its
     // bottom edge while the page is at its top, under the strip.
@@ -427,7 +427,7 @@ describe("the narrow layout", () => {
       /\.manager-slot > \*\s*\{[^}]*position: sticky;[^}]*height: calc\(100vh - var\(--strip-height\) - var\(--line-width\)\);/,
     );
     expect(managerCss).toMatch(/\.manager \.manager__close\s*\{\s*display: none;/);
-    expect(managerCss).toMatch(/@media \(max-width: 960px\)\s*\{\s*\.manager \.manager__close\s*\{\s*display: inline-flex;/);
+    expect(managerCss).toMatch(/\.manager-slot--over \.manager__close\s*\{\s*display: inline-flex;/);
   });
 });
 

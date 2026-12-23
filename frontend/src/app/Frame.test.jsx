@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { createFakeFetch, renderApp, reply } from "../testing/fakeApi";
@@ -7,6 +10,7 @@ import { ACTIVE, FINISHED, PLANNED, projectRoutes } from "../testing/projectFixt
 import { sprintPayload, sprintRoutes, taskPayload, TASKS, TASKS_URL } from "../testing/sprintFixture";
 import { taskDetail, taskRoutes } from "../testing/taskFixture";
 import { MEMBER_SESSION, workspacePayload } from "../testing/workspaceFixture";
+import { OVERLAY_QUERY, OVERLAY_WITH_BAR_QUERY } from "./frame";
 import { WORKSPACE_POLL_MS } from "./useLiveData";
 
 const PROJECT = "/dashboard/projects/foreman";
@@ -194,6 +198,50 @@ describe("the bar as work moves", () => {
     fetchImpl.routes[TASKS_URL] = { tasks: [] };
     await act(() => vi.advanceTimersByTimeAsync(WORKSPACE_POLL_MS + 500));
     await waitFor(() => expect(within(bar()).queryByRole("link", { name: /^FOR-13/ })).toBeNull());
+  });
+});
+
+describe("the bar at an address with nothing behind it", () => {
+  it.each([
+    ["project", "/dashboard/projects/foremanx", "There is no project foremanx"],
+    ["sprint", "/dashboard/sprints/nope", "This sprint could not be shown"],
+  ])("marks no place for an unknown %s, though it shows the project last looked at", async (_kind, address, says) => {
+    window.localStorage.setItem("foreman.dashboard.project", "foreman");
+    const missing = reply(404, { error: "Not found.", code: "not_found" });
+    renderApp(address, createFakeFetch({ ...routes(), "GET /api/v1/sprints/nope": missing, "GET /api/v1/sprints/nope/tasks": missing }));
+    expect(await screen.findByText(says)).toBeInTheDocument();
+    const tree = await project();
+    await within(tree).findByRole("link", { name: /^FOR-13/ });
+    expect(within(bar()).queryAllByRole("link", { current: "page" })).toEqual([]);
+    expect(within(bar()).queryAllByRole("link", { current: true })).toEqual([]);
+  });
+});
+
+describe("the side bar where the window is narrow", () => {
+  const side = () => document.querySelector(".manager-slot");
+  const covers = () => side().classList.contains("manager-slot--over") && screen.queryByRole("dialog", { name: "Manager" }) !== null;
+
+  it("covers the page up to the bar's own width more while the bar is shown", async () => {
+    const resize = stubWidth(1213);
+    window.localStorage.setItem("foreman.dashboard.manager.open", "true");
+    renderApp(PROJECT, createFakeFetch(routes()));
+    await project();
+    expect(covers()).toBe(false);
+    act(() => resize(1212));
+    expect(covers()).toBe(true);
+    // The bar put away gives its room to the page.
+    fireEvent.click(screen.getByRole("button", { name: "Hide the bar" }));
+    expect(covers()).toBe(false);
+    act(() => resize(960));
+    expect(covers()).toBe(true);
+  });
+
+  it("is given widths that tokens.css records", () => {
+    const tokens = readFileSync(join(process.cwd(), "src", "styles", "tokens.css"), "utf8");
+    const px = (name) => Number(new RegExp(`--${name}: (\\d+)px;`).exec(tokens)[1]);
+    expect(OVERLAY_QUERY).toBe(`(max-width: ${px("breakpoint-manager-overlay")}px)`);
+    expect(OVERLAY_WITH_BAR_QUERY).toBe(`(max-width: ${px("breakpoint-manager-overlay-with-bar")}px)`);
+    expect(px("breakpoint-manager-overlay-with-bar")).toBe(px("breakpoint-manager-overlay") + px("bar-width"));
   });
 });
 
@@ -408,6 +456,18 @@ describe("the work in the strip", () => {
 });
 
 describe("the path", () => {
+  it("cuts a sprint's title, and a step in the middle, before the project's name and the task's key", async () => {
+    const css = readFileSync(join(process.cwd(), "src", "styles", "shell.css"), "utf8");
+    const rule = /\.path__step:not\(:first-child, :last-child\),\s*\.path__step--title\s*\{([^}]*)\}/.exec(css);
+    expect(Number(/flex-shrink: (\d+);/.exec(rule[1])[1])).toBeGreaterThanOrEqual(100000);
+    const titles = () => [...document.querySelectorAll(".path__step")].map((step) => step.classList.contains("path__step--title"));
+    const { unmount } = renderApp("/dashboard/tasks/t-run", createFakeFetch(routes()));
+    await waitFor(() => expect(titles()).toEqual([false, true, false]));
+    unmount();
+    renderApp("/dashboard/sprints/sprint-56", createFakeFetch(routes()));
+    await waitFor(() => expect(titles()).toEqual([false, true]));
+  });
+
   it("shows a title without a number whole, and links every step but the last", async () => {
     const all = routes();
     all["GET /api/v1/sprints/sprint-56"] = sprintPayload({ title: "Reliability: what is open" });

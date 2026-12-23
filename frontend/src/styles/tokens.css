@@ -125,6 +125,8 @@
      media query and app/frame.js, recorded here), with rows for a finger. */
   --breakpoint-bar: 760px;
   --bar-width: 252px;
+  /* What a step of the path that gives way keeps: its line and a letter or two */
+  --path-step-min: 44px;
   --drawer-width: 316px;
   --drawer-max-width: 86vw;
   --node-height: 28px;
@@ -142,9 +144,11 @@
   --long-text-lines-output: 3;
   /* The verb column of a proposal card in the manager side bar */
   --proposal-term-width: 76px;
-  /* Below this width the manager cannot sit beside the page and becomes an
-     overlay. Written in shell.css's media query, recorded here. */
+  /* Up to this width the side bar cannot sit beside the page and covers it;
+     with the bar on the left shown too, up to that much more (--bar-width).
+     Read in app/frame.js, recorded here. */
   --breakpoint-manager-overlay: 960px;
+  --breakpoint-manager-overlay-with-bar: 1212px;
   --layer-overlay: 15;
   /* The strip covers a menu the page scrolled under it; the drawer covers all
      but a dialog. */

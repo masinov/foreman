@@ -196,7 +196,12 @@ Workspace
   machine (question 20). A machine's page has the notes about it.
 - **Sprints** is the project's page (question 7): Work, Needs you, the sprint
   queue. It has no tabs, and its title row has no buttons to other pages.
-  New sprint sits on the line that heads the queue, at its right.
+  Two headings part its sprints: "Active and planned", which is the queue, and
+  "Finished", folded until opened (owner, 2026-11-24). New sprint sits on the
+  line that heads the queue, at its right.
+- **Activity**, the project's, has no tabs, so its filter
+  (All | Sprints | Pauses and blocks | Worker) sits on the title row, at its
+  right.
 - **A tab's own controls** sit on the tab line at its right, never in a
   heading row under it; a heading stays only where it marks one group off
   from another (owner, 2026-11-24).

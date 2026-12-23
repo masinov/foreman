@@ -7,7 +7,7 @@ import { plural } from "../../ui/format";
 import { Markdown } from "../../ui/Markdown";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { useDataRefresh } from "../../api/ApiProvider";
-import { useOverlay } from "../../app/manager";
+import { useOverlay } from "../../app/frame";
 import { onManagerRequest, takeManagerRequest } from "../../app/managerRequests";
 import { ProposalCard } from "./ProposalCard";
 import { useConversation } from "./useConversation";

@@ -387,7 +387,15 @@
   min-width: 0;
 }
 
-/* The project's name and the last step give way last. */
+/* A step in the middle, and a sprint's title wherever it is, gives way before
+   the project's name and the last step (a task's key): it takes the whole of
+   what is missing until it is down to its least width. */
+.path__step:not(:first-child, :last-child),
+.path__step--title {
+  flex-shrink: 1000000;
+  min-width: var(--path-step-min);
+}
+
 .path__step + .path__step::before {
   content: "/";
   margin-inline: var(--icon-gap);
@@ -434,7 +442,7 @@
 /* The side bar (the manager's, or on a task its agents'): its own column
    beside the page. The column runs the height of the page; what is in it
    stays in the window, under the strip.
-   Where both cannot fit it covers the page instead. */
+   Where both cannot fit it covers the page instead (`--over`, app/frame.js). */
 .manager-slot {
   flex: 0 0 var(--manager-width);
   align-self: stretch;
@@ -455,21 +463,19 @@
   display: none;
 }
 
-@media (max-width: 960px) {
-  .manager-slot {
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    z-index: var(--layer-overlay);
-    width: min(100%, var(--manager-width));
-    height: auto;
-  }
+.manager-slot--over {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--layer-overlay);
+  width: min(100%, var(--manager-width));
+  height: auto;
+}
 
-  .manager-slot > * {
-    position: static;
-    height: 100%;
-  }
+.manager-slot--over > * {
+  position: static;
+  height: 100%;
 }
 
 /* On a phone the bar is a drawer over the dimmed page, with rows for a finger.
@@ -518,7 +524,7 @@
   }
 
   /* The side bar is a sheet over the whole page. */
-  .manager-slot {
+  .manager-slot--over {
     width: 100%;
   }
 

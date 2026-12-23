@@ -1,4 +1,3 @@
-import { useMedia } from "./frame";
 import { useRememberedFlag } from "./remembered";
 
 // Whether a side bar is open is remembered per browser, so it stays as it was
@@ -51,16 +50,4 @@ export function managerTarget(route, params, { ownProjectId, sprint }) {
   const context = { page: page || undefined };
   if (route.level === "sprint") context.sprint_id = params.sprintId;
   return { hasManager: route.level !== "workspace", projectId: ownProjectId, page, context };
-}
-
-/**
- * Below this width the manager side bar covers the page instead of sitting
- * beside it (shell.css; a media query cannot read a custom property, so
- * tokens.css records the breakpoint and this repeats it).
- */
-export const OVERLAY_QUERY = "(max-width: 960px)";
-
-/** True while the side bar covers the page, kept current as the window changes. */
-export function useOverlay() {
-  return useMedia(OVERLAY_QUERY);
 }

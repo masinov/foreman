@@ -3,7 +3,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useDataRefresh } from "../../api/ApiProvider";
 import { getRunOutput, listTaskRuns } from "../../api/tasks";
 import { useResource } from "../../api/useResource";
-import { useOverlay } from "../../app/manager";
+import { useOverlay } from "../../app/frame";
 import { paths } from "../../app/paths";
 import { Link } from "../../app/router";
 import { Button } from "../../ui/Button";

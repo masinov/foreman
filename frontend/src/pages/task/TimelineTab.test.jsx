@@ -68,6 +68,66 @@ describe("a task's timeline", () => {
     expect(review).toHaveTextContent("ran npm test: passed (the engine did not see it run)");
   });
 
+  it("cuts a long command after its second line, with Show all, and leaves how it ended in view", async () => {
+    // jsdom measures nothing: a text of more than 100 characters is taller than its box.
+    const heights = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function height() {
+      return this.textContent.length > 100 ? 200 : 0;
+    });
+    const long = `npm test && ${"./venv/bin/python -m pytest tests -n auto -q && ".repeat(6)}true`;
+    const entries = [
+      visit("test", 1, {
+        runs: [visitRun("t", "_builtin:run_tests")],
+        engine: [fact("tests.result", "engine_ran", { command: long, exit_code: 1, timed_out: false })],
+      }),
+      visit("test", 2, {
+        runs: [visitRun("t2", "_builtin:run_tests")],
+        engine: [fact("tests.result", "engine_ran", { command: "pytest -q", exit_code: 0, timed_out: false })],
+      }),
+    ];
+    const { row } = await renderTimeline(timelinePayload(entries));
+    const text = within(row("1 · Test")).getByText(long).closest(".long-text__text");
+    expect(text).toHaveClass("long-text__text--folded");
+    expect(text.style.getPropertyValue("--long-text-lines")).toBe("2");
+    expect(text).not.toHaveTextContent("exit 1");
+    expect(row("1 · Test")).toHaveTextContent("exit 1");
+    fireEvent.click(within(row("1 · Test")).getByRole("button", { name: "Show all" }));
+    expect(text).not.toHaveClass("long-text__text--folded");
+    expect(within(row("2 · Test")).queryByRole("button", { name: "Show all" })).toBeNull();
+    heights.mockRestore();
+  });
+
+  it("shows a command seen again in a visit with the same exit once, with how many times", async () => {
+    const seen = (command, exit_code) => fact("review.command", "engine_saw", { command, cited_as: "tests", exit_code });
+    const ran = (output_tail) => fact("tests.result", "engine_ran", { command: "make test", exit_code: 1, timed_out: false, output_tail });
+    const said = { command: "pytest a", said: "passed", engine_saw: { exit_code: 0 }, check: "confirmed" };
+    const entries = [
+      visit("review", 1, {
+        runs: [visitRun("r", "code_reviewer")],
+        engine: [seen("pytest a", 0), seen("pytest b", 0), seen("pytest a", 1), seen("pytest a", 0), seen("pytest a", 0)],
+        said: [fact("review.tests", "agent_said", [], { checks: [said, said] })],
+      }),
+      visit("review", 2, { runs: [visitRun("r2", "code_reviewer")], engine: [seen("pytest a", 0)] }),
+      visit("test", 1, { runs: [visitRun("t", "_builtin:run_tests")], engine: [ran("first end"), ran("second end")] }),
+    ];
+    const { row } = await renderTimeline(timelinePayload(entries));
+    const lines = (name) => within(within(row(name)).getByRole("region", { name: "The engine established" })).getAllByRole("listitem");
+    expect(lines("1 · Review").map((line) => line.textContent)).toEqual([
+      "Engine saw ran pytest a: exit 0 · 3 times",
+      "Engine saw ran pytest b: exit 0",
+      "Engine saw ran pytest a: exit 1",
+    ]);
+    expect(row("1 · Review")).toHaveTextContent("ran pytest a: passed (the engine saw exit 0) · 2 times");
+    // Another visit counts its own.
+    expect(lines("2 · Review").map((line) => line.textContent)).toEqual(["Engine saw ran pytest a: exit 0"]);
+    // Each output is kept.
+    expect(lines("3 · Test")).toHaveLength(1);
+    expect(row("3 · Test")).toHaveTextContent("exit 1 · 2 times");
+    for (const [name, output] of [["1 of 2", "first end"], ["2 of 2", "second end"]]) {
+      fireEvent.click(within(row("3 · Test")).getByRole("button", { name: `The end of its output, ${name}` }));
+      expect(row("3 · Test")).toHaveTextContent(output);
+    }
+  });
+
   it("shows a person's override with the person, the reason, where the outcome led and the checks passed over", async () => {
     const { row } = await renderTimeline(timelinePayload(storyEntries()));
     const review = row("5 · Review");

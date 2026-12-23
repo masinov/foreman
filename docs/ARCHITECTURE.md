@@ -2219,8 +2219,11 @@ stream carries text, `tool_use`, `proposal`, `done` and `error`. A
 (`pages/manager/proposalWords.js`), with Not now and Confirm, which call
 `POST /proposals/{id}/decline|confirm`, show the outcome on the card, and call
 `refresh()` from `useDataRefresh` (`api/ApiProvider.jsx`) so every loaded
-resource loads again. Below 960px the bar covers the page as a modal region:
-it takes focus, `ui/focus.js` keeps Tab inside, Escape closes it.
+resource loads again. Up to 960px wide the side bar covers the page as a modal
+region: it takes focus, `ui/focus.js` keeps Tab inside, Escape closes it. While
+the bar on the left is shown it does so up to 1212px, the bar's own 252px more.
+`Shell` decides it once (`useSideOver` in `app/frame.js`); the stylesheets read
+its class (`manager-slot--over`) and the panels its context (`useOverlay`).
 
 ### Proposals (ADR-0022)
 

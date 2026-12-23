@@ -51,6 +51,9 @@ export function useNavigation({ route, params }) {
   const own = named(ownProjectId);
   const project = own ?? named(lastId) ?? projects?.[0] ?? null;
   const ownId = own?.id ?? null;
+  // A project that does not exist, or that the person cannot see: the bar shows
+  // another one's tree, and the page is nowhere in it.
+  const elsewhere = Boolean(projects && ownProjectId && !own);
   useEffect(() => {
     if (!ownId) return;
     setLastId(ownId);
@@ -118,6 +121,6 @@ export function useNavigation({ route, params }) {
     task,
     workspaceTree: workspaceNodes({ projects, session: session.data }),
     projectTree: tree,
-    trail: trailOf(route, params, { sprint, task, queue: sprints }),
+    trail: elsewhere ? [] : trailOf(route, params, { sprint, task, queue: sprints }),
   };
 }

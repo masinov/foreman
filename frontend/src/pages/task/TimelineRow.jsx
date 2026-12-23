@@ -12,6 +12,7 @@ import { Given } from "./TimelineGiven";
 import {
   checkWords,
   commitWord,
+  factLines,
   hasNoAgent,
   moveReason,
   moveTone,
@@ -144,8 +145,8 @@ function Facts({ visit }) {
         <Group title="The engine established">
           {engine.length ? (
             <ul className="timeline__facts">
-              {engine.map((fact) => (
-                <FactLine key={fact.id} fact={fact} />
+              {factLines(engine).map((facts) => (
+                <FactLine key={facts[0].id} facts={facts} />
               ))}
             </ul>
           ) : (
@@ -157,8 +158,8 @@ function Facts({ visit }) {
         <Group title="An agent or a person said">
           {visit.said.length ? (
             <ul className="timeline__facts">
-              {visit.said.map((fact) => (
-                <FactLine key={fact.id} fact={fact} />
+              {factLines(visit.said).map((facts) => (
+                <FactLine key={facts[0].id} facts={facts} />
               ))}
             </ul>
           ) : (
@@ -361,7 +362,7 @@ function FactRow({ fact }) {
       notes={<Mono quiet>{formatDayTime(fact.at)}</Mono>}
     >
       <ul className="timeline__facts">
-        <FactLine fact={fact} />
+        <FactLine facts={[fact]} />
       </ul>
     </Row>
   );
