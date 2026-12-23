@@ -25,10 +25,12 @@ from ...repo.git import GitError, head_sha
 from ...mutations.gates import current_gate_version
 from ..branch_sync import task_working_dir
 from ..builtins.base import BuiltinEventRecord, BuiltinResult
+from ..builtins.done import WORKTREE_REMOVE_FAILED_EVENT
 from ...domain.hand_merge import MERGE_EVENT, MERGE_ROLE
 from ..step_facts import COMMAND_RESULT_FACTS, facts_of_engine_event, facts_of_guard
 from ..document_changes import note_document_changes
 from ..gates import gate_policy_decision
+from ..recovery import record_worktree_removal
 from ...history.logs import get_logger
 from ...runner import process
 from .base import WorkflowRunnerBase
@@ -249,7 +251,7 @@ class BuiltinSteps(WorkflowRunnerBase):
         else:
             self._closing.pop(task.id, None)
         if step_def.role == "_builtin:merge" and result.outcome == "success":
-            self._note_document_changes(project, task, result.events)
+            self._note_document_changes(project, task)
             # The merge is done whatever happens here: a failure is recorded
             # and shown, and never fails the step (ADR-0045 section 2).
             ReviewFindings(self.store, self.records).collect(project, task.task_key)
@@ -297,19 +299,35 @@ class BuiltinSteps(WorkflowRunnerBase):
     ) -> None:
         """Do what a step left for after its closing write, and record it on the step's run.
 
-        The task's status is written: this follows it and never changes it. A
-        failure here is logged; what it left (a worktree) is reclaimed as a
-        finished task's is (``MarkDoneStep._remove_task_worktree``).
+        The task's status is written: this follows it and never changes it,
+        and an error here is never the task's. One in the work itself is
+        recorded, with the worktree it may have left. One in the write that
+        records a removal is logged, and the task still names a tree that is
+        gone: ``Recovery.finish_done_tasks`` finishes that at the engine's next
+        start, as it does for an engine that stopped anywhere in here (FOR-F153).
         """
 
         if after_close is None:
             return
+        recorded = task.worktree_path
         try:
             events = after_close()
-            self.emit_builtin_events(run, events)
-            self.tasks.save(task)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             _LOGGER.exception("What follows the closing write of task %s failed", task.id)
+            events = (
+                BuiltinEventRecord(
+                    event_type=WORKTREE_REMOVE_FAILED_EVENT,
+                    payload={"path": recorded, "error": f"{type(exc).__name__}: {exc}"},
+                ),
+            )
+        try:
+            record_worktree_removal(self.store, self.records, run, task, recorded, events)
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception(
+                "Could not record what followed the closing write of task %s; "
+                "the engine's next start finishes it",
+                task.id,
+            )
 
     def _builtin_subject(
         self, project: Project, task: Task, run: Run, events: tuple[BuiltinEventRecord, ...]
@@ -332,15 +350,19 @@ class BuiltinSteps(WorkflowRunnerBase):
                 return str(payload["head_sha"])
         return self._task_head(project, task)
 
-    def _note_document_changes(self, project: Project, task: Task, events) -> None:
+    def _note_document_changes(self, project: Project, task: Task) -> None:
         """Tell the unfinished tasks that rest on a document this merge changed.
 
-        The merge is done whatever happens here, so a failure is logged and
-        does not fail the step. A task whose work another task's merge carried
-        tells nobody: that merge told them when it landed.
+        Read from the merge's record, not from what this run of the step did:
+        a step finished from the record of a merge an earlier engine landed
+        tells the same tasks, each once (FOR-F165). The merge is done whatever
+        happens here, so a failure is logged and does not fail the step. A task
+        whose work another task's merge carried tells nobody: that merge told
+        them when it landed.
         """
 
-        merge = next((event for event in events if event.event_type == "engine.merge"), None)
+        merges = [event for event in self.store.list_events(task_id=task.id) if event.event_type == MERGE_EVENT]
+        merge = merges[-1] if merges else None
         if merge is None or merge.payload.get("carried_by"):
             return
         try:
@@ -494,8 +516,28 @@ class BuiltinSteps(WorkflowRunnerBase):
         task: Task | None = None,
         visit: int | None = None,
     ) -> None:
-        for event_record in events:
-            self.persist_builtin_event(run, event_record, task=task, visit=visit)
+        """Persist a built-in step's events and their facts, all or none.
+
+        One transaction: a merge is never on record without what the step did
+        with it (the push, the checkout brought along). An engine that stops
+        first leaves none, and the merge is recorded whole when the step is
+        finished from git (``merge_already_landed``).
+        """
+
+        self.records.emit_events(
+            run,
+            [
+                (record.event_type, {**record.payload, "schema_version": record.schema_version})
+                for record in events
+            ],
+            facts=(
+                None
+                if task is None
+                else lambda event: facts_of_engine_event(
+                    task, run, event, step=run.workflow_step or "", visit=visit
+                )
+            ),
+        )
 
     def persist_builtin_event(
         self,
@@ -512,13 +554,4 @@ class BuiltinSteps(WorkflowRunnerBase):
         (``step_facts.facts_of_engine_event``), never later.
         """
 
-        payload = dict(event_record.payload)
-        payload["schema_version"] = event_record.schema_version
-        facts = (
-            None
-            if task is None
-            else lambda event: facts_of_engine_event(
-                task, run, event, step=run.workflow_step or "", visit=visit
-            )
-        )
-        self.records.emit_event(run, event_record.event_type, payload, facts=facts)
+        self.emit_builtin_events(run, (event_record,), task=task, visit=visit)

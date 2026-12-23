@@ -140,6 +140,7 @@ class TaskStore(StoreBase):
         *,
         include_definition: bool = False,
         fencing_token: int | None = None,
+        also: Callable[[], object] | None = None,
     ) -> bool | None:
         """Write only the columns the engine owns for an existing task.
 
@@ -161,6 +162,12 @@ class TaskStore(StoreBase):
         lease is the task's active one and has not lapsed: another holder has
         taken it over, or its time has run out. The check and the write are
         one transaction.
+
+        ``also`` writes what must be on record with this write or not at all
+        (the notes that end as the task is done): it is called in the same
+        transaction once the row is written, never for a write that is not
+        made, and again if the transaction is tried again. An error it raises
+        undoes the whole write and leaves the task's queues as they were.
 
         The step is written only with the moves queued on the task, and the
         moves with it (``TransitionStore.write_moves``); once written the
@@ -235,6 +242,8 @@ class TaskStore(StoreBase):
                 FactStore.write_facts(connection, _with_block_facts(connection, task, stored, moves, facts))
                 for event in events:
                     self.save_event(event)
+                if also is not None:
+                    also()
             return cursor.rowcount
 
         if self._write_immediate(_write) > 0:
@@ -322,19 +331,19 @@ class TaskStore(StoreBase):
 
         return self._write(_write) > 0
 
-    def clear_task_worktree(self, task_id: str, worktree_path: str) -> None:
+    def clear_task_worktree(self, task_id: str, worktree_path: str) -> bool:
         """Forget a task's worktree once it is removed, and nothing else of its row.
 
         Only if the row still names that one: the worktree is removed after
-        the change that ended the task has committed.
+        the change that ended the task has committed. Returns whether it did.
         """
 
-        self._write(
+        return self._write(
             lambda connection: connection.execute(
                 "UPDATE tasks SET worktree_path = NULL WHERE id = %s AND worktree_path = %s",
                 (task_id, worktree_path),
-            )
-        )
+            ).rowcount
+        ) > 0
 
     def write_task_edit(self, task_id: str, values: Mapping[str, Any]) -> None:
         """Write a person's edit: the columns of the fields in ``values``, and no other.

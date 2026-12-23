@@ -15,7 +15,7 @@ from typing import Any
 from ..domain.models import Project, Task
 from ..domain.rests_on import DocumentRef
 from ..history.records import RunRecords
-from ..repo.git import run_git
+from ..repo.git import GitError, is_ancestor, run_git
 from ..store import ForemanStore
 
 #: The tasks that are still to be done, filed work not yet accepted included.
@@ -64,6 +64,11 @@ def note_document_changes(
     ``from_sha`` and ``sha`` are the default branch before and after the merge.
     Returns the lines written. A merge git cannot compare writes nothing: the
     merge is done whatever happens here.
+
+    Each line is written once per merge, however often this is called: a merge
+    step finished from its record calls it again (FOR-F165). A line and its
+    event are one transaction, a line already written is not repeated, and a
+    document named, or marked read, since the merge is not one it changed.
     """
 
     if not from_sha or not sha:
@@ -77,14 +82,34 @@ def note_document_changes(
             continue
         by_path: dict[str, list[DocumentRef]] = {}
         for ref in task.rests_on:
-            if ref.path in changed:
+            if ref.path in changed and not _named_since(project.repo_path, sha, ref):
                 by_path.setdefault(ref.path, []).append(ref)
-        for refs in by_path.values():
+        if not by_path:
+            continue
+        told = {
+            event.payload.get("path")
+            for event in store.list_events(task_id=task.id)
+            if event.event_type == EVENT_TYPE and event.payload.get("merge_sha") == sha
+        }
+        for path, refs in by_path.items():
+            if path in told:
+                continue
             line = line_for(refs, merged, sha)
-            run = records.create_system_run(task, workflow_step=STEP, outcome="noted", detail=line)
-            records.emit_event(run, EVENT_TYPE, event_payload(refs, merged, sha))
+            with store.atomic():
+                run = records.create_system_run(task, workflow_step=STEP, outcome="noted", detail=line)
+                event = store.save_event(records.run_event(run, EVENT_TYPE, event_payload(refs, merged, sha)))
+            records.announce(event, step=STEP)
             lines.append(line)
     return lines
+
+
+def _named_since(repo_path: str | Path, sha: str, ref: DocumentRef) -> bool:
+    """Whether the task named the document at a commit that already holds the merge ``sha``."""
+
+    try:
+        return bool(ref.commit) and is_ancestor(repo_path, sha, ref.commit)
+    except GitError:
+        return False  # a commit git does not know: told, as it always was
 
 
 def event_payload(refs: Sequence[DocumentRef], merged: Task, sha: str) -> dict[str, Any]:

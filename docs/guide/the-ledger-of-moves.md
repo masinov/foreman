@@ -276,7 +276,8 @@ A built-in step may change something outside the database (the merge lands a
 commit on the default branch; `done` removes the task's worktree), and that
 change cannot be in the transaction of the task's closing write. An engine
 that stops, a lease that lapses, an error or a cancel can come between the
-two. Since FOR-297, two rules hold for every built-in step:
+two. Three rules hold for every built-in step (the first two since FOR-297,
+the third since FOR-335):
 
 1. **What a step has done is recognised, and not done again.** It is read
    from the step's record, or from git when the record was never written.
@@ -310,6 +311,25 @@ two. Since FOR-297, two rules hold for every built-in step:
    on the task, and the tree is reclaimed as any finished task's is: first
    when a new tree needs room under `max_live_worktrees`
    (`enforce_worktree_limit`), or by `foreman worktree prune`.
+3. **What follows a merge is done from the record, each thing once.**
+   - A merge's events (`engine.merge`, the checkout brought along, the push)
+     are one transaction (`RunRecords.emit_events`): all on record or none.
+   - The tasks resting on a document the merge changed are told from the
+     stored `engine.merge`, whether this run of the step landed it or found
+     it on record. One line per task, path and merge: a line and its event
+     are one transaction, one already written is not repeated, and a document
+     named or marked read since the merge is not told of it
+     (`foreman/engine/document_changes.py`).
+   - The notes tied to the findings the task fixed end in the transaction of
+     its closing write (`TaskWrites.save(also=...)`). An error there undoes
+     the write, and the step runs again.
+   - The removal of the worktree cannot be in that transaction. Its event and
+     the path the task forgets are one write (`record_worktree_removal`), and
+     only while the task still names that path. An engine that stopped before
+     the removal, during it or before that write finishes it at the start of
+     its next pass with maintenance (`Recovery.finish_done_tasks`). It leaves
+     the tree of a task a person closed, one whose removal failed and says so,
+     and one that holds work the branch does not.
 
 So a task cancelled while its `done` step works is not announced as completed
 and keeps its worktree, and a `done` step run again after an error announces
@@ -317,8 +337,9 @@ once. The other built-in steps change nothing outside the database that a
 second run would repeat harmfully: the test step runs the tests again on the
 same commit and records a second result (the latest is read); a gate answered
 by its setting records a second approval of the same commit; a routing step
-does nothing. `tests/test_interrupted_builtin_steps.py` stops each step at
-these moments and checks.
+does nothing. `tests/test_interrupted_builtin_steps.py` and
+`tests/test_what_follows_a_merge.py` stop the engine at these moments and
+check.
 
 ## Kept for good
 

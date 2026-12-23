@@ -59,13 +59,22 @@ class TaskWrites:
         self._fencing_token_for = fencing_token_for or (lambda _task_id: None)
         self._announce = announce
 
-    def save(self, task: Task, *, include_definition: bool = False) -> None:
+    def save(
+        self,
+        task: Task,
+        *,
+        include_definition: bool = False,
+        also: Callable[[], object] | None = None,
+    ) -> None:
         """Persist the engine's view of a task without overwriting an operator's.
 
         Only workflow state is written (see ``update_task_engine_state``). A
         task the store does not know yet is inserted whole. A task an operator
         cancelled is left exactly as it is and ``TaskCancelledError`` stops
         whatever the engine was doing with it.
+
+        ``also`` writes, in the same transaction, what must not be on record
+        without this write nor missing beside it.
         """
 
         events = list(task.pending_events)
@@ -74,6 +83,7 @@ class TaskWrites:
                 task,
                 include_definition=include_definition,
                 fencing_token=self._fencing_token_for(task.id),
+                also=also,
             )
         except FencedWriteError as exc:
             raise LeaseLostError(
@@ -82,6 +92,8 @@ class TaskWrites:
             ) from exc
         if written is None:
             self.store.save_task(task)
+            if also is not None:
+                also()
         elif written is False:
             raise TaskCancelledError(task.id)
         if self._announce is not None:

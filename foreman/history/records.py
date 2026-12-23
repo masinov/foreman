@@ -265,6 +265,32 @@ class RunRecords:
         self.store.save_event_with_facts(event, facts(event))
         return self.announce(event, step=run.workflow_step)
 
+    def emit_events(
+        self,
+        run: Run,
+        events: Sequence[tuple[str, dict[str, Any]]],
+        *,
+        facts: Callable[[Event], Sequence[Fact]] | None = None,
+    ) -> None:
+        """Record several events of a run, each a type and a payload, in one transaction: all or none.
+
+        ``facts`` is as for :meth:`emit_event`. They are announced once all are saved.
+        """
+
+        if not events:
+            return
+        saved: list[Event] = []
+        with self.store.atomic():
+            for event_type, payload in events:
+                event = self.run_event(run, event_type, payload)
+                if facts is None:
+                    self.store.save_event(event)
+                else:
+                    self.store.save_event_with_facts(event, facts(event))
+                saved.append(event)
+        for event in saved:
+            self.announce(event, step=run.workflow_step)
+
     def run_event(
         self,
         run: Run,

@@ -393,7 +393,10 @@ Foreman now has:
   `refused_worker_event`, FOR-298),
   `step.changes` with `engine.step_changes`, the review's with
   `engine.review_recorded`, a developer's report with its run. Nothing waits
-  in memory for the step's closing write (FOR-290). A
+  in memory for the step's closing write (FOR-290). What follows a merge (the
+  tasks told of a changed document, the notes that end, the worktree removed)
+  is done from the record, once, whatever stops the engine (FOR-335; the third
+  rule in `docs/guide/the-ledger-of-moves.md`). A
   person's gate decision is queued in `mutations/gates.py`; a hand merge's
   fact is written with its `engine.merge` event by `mutations/merges.py`. A block's start and end are
   derived by the store from the row before and after each task write

@@ -428,11 +428,17 @@ class Transitions(WorkflowRunnerBase):
             # starts it over on Unblock.
             move(None)
             task.workflow_carried_output = None
-            self.tasks.save(task)
-            if task.status == "done" and task.task_key:
-                Mutations(
-                    self.store, via="engine", actor="engine", role="engine"
-                ).end_notes_for_closed_task(project, task)
+            # The notes its findings carried end in the write that makes the
+            # task done: an engine that stops leaves both or neither (FOR-F222).
+            mutations = Mutations(self.store, via="engine", actor="engine", role="engine")
+            self.tasks.save(
+                task,
+                also=(
+                    (lambda: mutations.end_notes_for_closed_task(project, task))
+                    if task.status == "done" and task.task_key
+                    else None
+                ),
+            )
             self.leases.release(task, project)
             if task.status == "blocked":
                 self._tell_of_block(run, task)

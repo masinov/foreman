@@ -25,6 +25,10 @@ from .base import BuiltinEventRecord, BuiltinExecutorBase, BuiltinResult, _task_
 from .completion import _completion_guard_payload
 
 
+#: The removal of a finished task's worktree failed; the path stays on the task.
+WORKTREE_REMOVE_FAILED_EVENT = "engine.worktree_remove_failed"
+
+
 class MarkDoneStep(BuiltinExecutorBase):
     """Marking a task done."""
 
@@ -168,20 +172,25 @@ class MarkDoneStep(BuiltinExecutorBase):
         task.workflow_carried_output = None
         task.completed_at = task.completed_at or utc_now_text()
 
-        def after_close() -> tuple[BuiltinEventRecord, ...]:
-            if task.frozen:
-                forget_frozen(project.repo_path, task)
-            # The worktree goes as any finished task's does; the branch is never
-            # deleted, so a task that ended without a merge keeps what it produced.
-            return self._remove_task_worktree(project, task)
-
         return BuiltinResult(
             outcome="success",
             detail="Task marked done." if ended is None else "Task marked done without a merge.",
             events=(ended,) if ended is not None else (),
             closing_events=(self._task_completed_event(project, task),),
-            after_close=after_close,
+            after_close=lambda: self.after_done(project, task),
         )
+
+    def after_done(self, project: Project, task: Task) -> tuple[BuiltinEventRecord, ...]:
+        """What follows the write that made the task done: its frozen refs and its worktree go.
+
+        Safe to do again, so an engine that stopped before or during it does
+        it when it starts (``Recovery.finish_done_tasks``). The branch is never
+        deleted: a task that ended without a merge keeps what it produced.
+        """
+
+        if task.frozen:
+            forget_frozen(project.repo_path, task)
+        return self._remove_task_worktree(project, task)
 
     @staticmethod
     def _ended_without_merge_event(
@@ -266,7 +275,7 @@ class MarkDoneStep(BuiltinExecutorBase):
         except (WorktreeError, OSError) as exc:
             return (
                 BuiltinEventRecord(
-                    event_type="engine.worktree_remove_failed",
+                    event_type=WORKTREE_REMOVE_FAILED_EVENT,
                     payload={"path": recorded, "error": str(exc)},
                 ),
             )
