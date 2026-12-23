@@ -73,7 +73,8 @@ def build_router(ctx: ApiContext) -> APIRouter:
         )
 
     @router.get("/projects/{project_id}/stream")
-    async def stream_project_events(
+    # Not async: its check reads the database, so it runs on a worker thread.
+    def stream_project_events(
         project_id: str,
         request: Request,
         after: str | None = None,

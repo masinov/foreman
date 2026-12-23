@@ -34,6 +34,12 @@ ACTING_PERSON: ContextVar[Person | None] = ContextVar("foreman_acting_person", d
 ACTING_BY_SCRIPT: ContextVar[bool] = ContextVar("foreman_acting_by_script", default=False)
 
 
+def open_shared_store(db_path: str) -> ForemanStore:
+    """A store that borrows its connections from the dashboard's one pool; its caller closes it."""
+
+    return ForemanStore(db_path, shared_pool=True)
+
+
 @contextmanager
 def open_store(db_path: str) -> Iterator[ForemanStore]:
     """Open a short-lived store for one request.
@@ -47,7 +53,7 @@ def open_store(db_path: str) -> Iterator[ForemanStore]:
     the migration runner.
     """
 
-    store = ForemanStore(db_path, shared_pool=True)
+    store = open_shared_store(db_path)
     try:
         yield store
     finally:
