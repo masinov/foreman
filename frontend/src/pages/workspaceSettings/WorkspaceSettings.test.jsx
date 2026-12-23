@@ -53,7 +53,7 @@ describe("Workspace settings", () => {
       routes["GET /api/v1/definitions"] = payload;
       await openDefinitions(routes);
       expect(within(section("Workflows")).getByText(/has no route for a conflict/)).toHaveTextContent(
-        "Warning for Light Review: Step 'test' has no route for a conflict.",
+        "Warning for Light Review light: Step 'test' has no route for a conflict.",
       );
       fireEvent.click(await screen.findByRole("button", { name: "Edit workflow Light Review" }));
       const dialog = await screen.findByRole("dialog", { name: "Light Review" });

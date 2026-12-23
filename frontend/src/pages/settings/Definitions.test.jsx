@@ -879,7 +879,7 @@ describe("A workflow with a warning", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
     expect(await screen.findByText(/has no route for a conflict/)).toHaveTextContent(
-      `Warning for Standard Development: ${WARNING}`,
+      `Warning for Standard Development development: ${WARNING}`,
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(sent(fetchImpl, "PUT")).toHaveLength(1);
