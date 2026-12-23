@@ -52,11 +52,11 @@ MERGE_CHECKS: dict[str, str] = {
     ),
     "tests_not_run": (
         "a feature, fix or refactor task whose tests have not run at all; not tests that "
-        "failed, nor tests that ran on an older commit"
+        "failed, nor tests that ran on an older commit or with uncommitted changes"
     ),
     "proof": (
-        "the rest of the proof: tests that failed or ran on an older commit than the "
-        "branch's head, a code review's approval of an older commit, acceptance criteria "
+        "the rest of the proof: tests that failed, or ran on an older commit than the "
+        "branch's head or with uncommitted changes, a code review's approval of an older commit, acceptance criteria "
         "no approving review covers yet; not missing criteria nor tests that never ran"
     ),
     "code_review": "a code review whose outcome is not an approval, or no code review",

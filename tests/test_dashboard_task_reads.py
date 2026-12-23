@@ -286,6 +286,16 @@ class TaskReadsCase(unittest.TestCase):
             timestamp="2026-01-01T00:00:02Z", payload={"command": "x", "exit_code": 0, "head_sha": "0" * 40}))
         self.assertEqual(self.get("/api/v1/tasks/t/checks").json()["facts"]["tests"]["status"], "stale")
 
+    def test_tests_that_ran_with_uncommitted_changes_are_not_shown_as_passed(self) -> None:
+        self.task()
+        self.store.save_run(Run(
+            id="r", task_id="t", project_id="p", role_id="_builtin:run_tests", workflow_step="test",
+            agent_backend="builtin", created_at="2026-01-01T00:00:01Z"))
+        self.store.save_event(Event(
+            id="e", run_id="r", task_id="t", project_id="p", event_type="engine.test_run",
+            timestamp="2026-01-01T00:00:02Z", payload={"command": "x", "exit_code": 0, "uncommitted": True}))
+        self.assertEqual(self.get("/api/v1/tasks/t/checks").json()["facts"]["tests"]["status"], "uncommitted")
+
     # ── runs ─────────────────────────────────────────────────────────────
 
     def add_runs(self, count: int) -> None:

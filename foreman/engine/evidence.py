@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from ..repo.git import GitError, head_sha
 from ..domain.childenv import run_clean
+from ..domain.merge_requirements import uncommitted_tests_text
 from ..domain.models import CompletionEvidence, Event, Project, Run, Task
 from ..definitions.roles import RoleDefinition
 from ..store import ForemanStore
@@ -96,7 +97,7 @@ def _test_facts(events: list[Event], head: str) -> _TestFacts:
     """What the test step ran, whether it passed, and whether that was of the head."""
 
     command = detail = tested_sha = ""
-    passed = False
+    passed = uncommitted = False
     exit_code: int | None = None
     duration_seconds: float | None = None
     test_events = [e for e in events if e.event_type in ("engine.test_run", "engine.test_output")]
@@ -107,6 +108,7 @@ def _test_facts(events: list[Event], head: str) -> _TestFacts:
             exit_code = payload.get("exit_code")
             passed = exit_code == 0
             tested_sha = str(payload.get("head_sha") or "")
+            uncommitted = bool(payload.get("uncommitted"))
             duration = payload.get("duration_seconds")
             duration_seconds = float(duration) if isinstance(duration, (int, float)) else None
         elif event.event_type == "engine.test_output":
@@ -121,6 +123,9 @@ def _test_facts(events: list[Event], head: str) -> _TestFacts:
         status = "not_run"
     elif tested_sha and head and tested_sha != head:
         status = "stale"
+    elif uncommitted:
+        # A result, pass or fail, of a tree that was not the commit alone (FOR-F203).
+        status = "uncommitted"
     else:
         status = "passed" if passed else "failed"
     return _TestFacts(command, passed, detail, exit_code, tested_sha, duration_seconds, status)
@@ -180,6 +185,8 @@ class EvidenceBuilder:
             failure_reasons.append(
                 f"Tests ran on {tests.tested_sha[:7]}; the branch is now at {git.head[:7]}."
             )
+        elif tests.status == "uncommitted":
+            failure_reasons.append(uncommitted_tests_text(tests.tested_sha))
         elif tests.status == "not_run":
             outstanding.append("Tests have not run.")
 

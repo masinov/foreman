@@ -144,7 +144,7 @@ def test_counts(report: Any) -> TestCounts | None:
 class TestsFact(BaseModel):
     __test__ = False  # not a test class, whatever pytest thinks of the name
 
-    status: Literal["passed", "failed", "not_run", "stale"]
+    status: Literal["passed", "failed", "not_run", "stale", "uncommitted"]
     exit_code: int | None = None
     duration_seconds: float | None = None
     command: str | None = None

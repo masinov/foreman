@@ -53,6 +53,7 @@ const TESTS_PARTS = {
   passed: { tone: "passed", text: "tests" },
   failed: { tone: "failed", text: "tests failed" },
   stale: { tone: "attention", text: "tests stale" },
+  uncommitted: { tone: "attention", text: "tests not of the commit" },
   not_run: { tone: "attention", text: "tests not run" },
 };
 const GOOD_REVIEWS = new Set(["approve", "approved", "pass", "passed"]);

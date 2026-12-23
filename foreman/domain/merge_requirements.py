@@ -75,6 +75,13 @@ def _short(sha: str) -> str:
     return sha[:7]
 
 
+def uncommitted_tests_text(tested_sha: str) -> str:
+    """Why a test run marked ``uncommitted`` is not the tests of the commit it names."""
+
+    at = f" on {_short(tested_sha)}" if tested_sha else ""
+    return f"The tests ran{at} with uncommitted changes, so they do not show the commit itself."
+
+
 @dataclass(frozen=True, slots=True)
 class MergeRequirement:
     """One requirement declared on a ``_builtin:merge`` step."""
@@ -252,6 +259,7 @@ def proof_refusal_text(
         and head
         and evidence.reviewed_sha != head
     )
+    tests_uncommitted = rest and evidence.tests_status == "uncommitted"
     tests_failed = rest and evidence.tests_status == "failed"
     tests_not_run = "tests_not_run" in parts and evidence.tests_status == "not_run"
     review_missing = rest and evidence.review_outcome != "approve"
@@ -271,6 +279,8 @@ def proof_refusal_text(
             details.append(
                 f"Review approved {_short(evidence.reviewed_sha)}; the branch is now at {_short(head)}."
             )
+    if tests_uncommitted:
+        details.append(uncommitted_tests_text(evidence.tested_sha))
     if tests_failed:
         code = evidence.test_exit_code
         details.append(
@@ -295,6 +305,9 @@ def proof_refusal_text(
         )
         heading = f"Not merged: the branch changed after it was {what}."
         step = "Unblock it to test and review it again."
+    elif tests_uncommitted:
+        heading = "Not merged: the tests ran with uncommitted changes."
+        step = "Unblock it to test it again."
     elif tests_failed:
         heading = "Not merged: the tests failed."
         step = "Send it back to fix the tests."
@@ -338,8 +351,10 @@ def _eval_tests_passed(ctx: EvaluationContext, required_level: str) -> Requireme
         tested_sha = latest.subject.commit or ""
         head = ctx.head_sha
         stale = bool(tested_sha and head and tested_sha != head)
+        # A run in a tree that was not the commit alone is no result of it (FOR-F203).
+        uncommitted = bool(value.get("uncommitted"))
         passed = value.get("exit_code") == 0 and not value.get("timed_out")
-        if passed and not stale and level_meets(latest.level, required_level):
+        if passed and not stale and not uncommitted and level_meets(latest.level, required_level):
             return RequirementOutcome(
                 name="tests_passed",
                 required_level=required_level,
@@ -355,6 +370,8 @@ def _eval_tests_passed(ctx: EvaluationContext, required_level: str) -> Requireme
             return _passed_over_outcome("tests_passed", required_level, override)
         if stale:
             reason = f"Tests ran on {_short(tested_sha)}; the branch is now at {_short(head)}."
+        elif uncommitted:
+            reason = uncommitted_tests_text(tested_sha)
         elif not passed:
             code = value.get("exit_code")
             reason = f"The tests failed with exit code {code}." if code is not None else "The tests failed."
@@ -856,4 +873,5 @@ __all__ = [
     "level_meets",
     "parse_requirement",
     "proof_refusal_text",
+    "uncommitted_tests_text",
 ]
