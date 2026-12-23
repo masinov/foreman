@@ -478,6 +478,7 @@ def install_shutdown_handlers() -> bool:
     """
 
     global _handlers_installed
+    raise_shutdowns()
     if _handlers_installed:
         return True
     if threading.current_thread() is not threading.main_thread():
@@ -500,6 +501,7 @@ def reset_shutdown_handlers() -> None:
 
     global _handlers_installed
     _shutting_down.clear()
+    raise_shutdowns()
     if not _handlers_installed:
         return
     for signum, previous in _previous_handlers.items():
@@ -551,6 +553,36 @@ def raise_if_shutting_down() -> None:
         raise EngineShutdown("shutdown")
 
 
+class _HeldShutdowns:
+    """Whether a shutdown signal is noted instead of raised, and the one noted last."""
+
+    holding = False
+    noted: str | None = None
+
+
+def hold_shutdowns() -> None:
+    """From here on a shutdown signal is noted, not raised.
+
+    For a program that is ending already: raised in the middle of its last
+    writes, a signal would lose them and turn a clean end into a traceback.
+    """
+
+    _HeldShutdowns.holding = True
+
+
+def raise_shutdowns() -> None:
+    """Raise ``EngineShutdown`` at a signal again, and forget the one noted."""
+
+    _HeldShutdowns.holding = False
+    _HeldShutdowns.noted = None
+
+
+def held_shutdown() -> str | None:
+    """The signal that arrived since :func:`hold_shutdowns`, by name."""
+
+    return _HeldShutdowns.noted
+
+
 def _handle_shutdown_signal(signum: int, _frame: Any) -> None:
     try:
         name = signal.Signals(signum).name
@@ -559,6 +591,9 @@ def _handle_shutdown_signal(signum: int, _frame: Any) -> None:
     # Said before the processes are ended, so no thread sees one end first.
     _shutting_down.set()
     terminate_all(grace_seconds=2.0)
+    if _HeldShutdowns.holding:
+        _HeldShutdowns.noted = name
+        return
     raise EngineShutdown(name)
 
 
