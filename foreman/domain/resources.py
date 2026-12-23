@@ -22,7 +22,9 @@ cannot take them waits, recorded as a ``ResourceWait``.
 
 Every project has one resource of its own that nobody adds: its merge
 (``MERGE_RESOURCE``), one holder, which the merge step holds from its
-preflight to the landed commit (ADR-0051 decision 4). It is made with the
+preflight to the landed commit (ADR-0051 decision 4), and a sprint's
+checkpoint, changelog or copies while they are committed in the same
+worktree (``foreman.mutations.merge_hold``). It is made with the
 project and cannot be removed, nor a resource elsewhere take its name.
 
 The server has one resource for each backend whose steps an operator caps
@@ -37,6 +39,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from uuid import uuid4
 
 from .errors import ForemanError
 from .models import utc_now_text
@@ -79,6 +82,11 @@ COMMAND_HOLD_DEFAULT_LIMIT_SECONDS = 900.0
 COMMAND_HOLD_MAX_LIMIT_SECONDS = 6 * 3600.0
 #: How long a command waits for its turn when it does not say.
 COMMAND_HOLD_DEFAULT_WAIT_SECONDS = 600.0
+
+#: The event a task or sprint gets when it starts waiting for resources.
+RESOURCE_WAIT_EVENT = "engine.resource_wait"
+#: The event it gets when it takes resources it waited for.
+RESOURCE_WAITED_EVENT = "engine.resource_waited"
 
 #: The name of every project's built-in resource: its merge, one at a time.
 MERGE_RESOURCE = "merge"
@@ -165,6 +173,26 @@ def merge_resource(project_id: str, *, created_at: str | None = None) -> "Resour
         created_by="foreman",
         created_at=created_at or utc_now_text(),
     )
+
+
+_SPRINT_WRITER_PREFIX = "sprint-commit:"
+
+
+def sprint_writer_id(sprint_id: str) -> str:
+    """A new owner of the merge: one commit of a sprint's checkpoint, changelog or copies.
+
+    It stands where a task's id does in the hold and the wait; no task has it.
+    """
+
+    return f"{_SPRINT_WRITER_PREFIX}{sprint_id}:{uuid4().hex[:12]}"
+
+
+def sprint_of_writer(owner_id: str | None) -> str | None:
+    """The sprint whose commit ``owner_id`` is (``sprint_writer_id``), or None for a task."""
+
+    if not owner_id or not owner_id.startswith(_SPRINT_WRITER_PREFIX):
+        return None
+    return owner_id[len(_SPRINT_WRITER_PREFIX):].rpartition(":")[0]
 
 
 def is_merge_resource(resource: "Resource") -> bool:

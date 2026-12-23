@@ -145,7 +145,9 @@ its facts, `engine_ran` by `foreman` (`docs/guide/the-ledger-of-facts.md`):
 pushed to) and, when the note, the changelog or the copies were committed,
 `sprint.commit` (the commit and the paths it wrote). A checkpoint that
 fails is `engine.checkpoint_failed`, as before, and the sprint stays
-completed.
+completed. A checkpoint that commits files waits for a merge that is being
+made, and holds the project's merge meanwhile (`docs/guide/resources.md`,
+"A project's merge").
 
 ## Sound for a sprint
 

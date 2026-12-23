@@ -209,6 +209,19 @@ server, a project or a worker can be added with that name.
   project's merge. One whose hold lapsed meanwhile (its engine stalled past
   the lease's five minutes) walks away as a lost lease and resumes at its
   merge, in turn.
+- **A sprint's commits hold it too.** Foreman commits a finished sprint's
+  checkpoint note, changelog and copies in the same worktree, and the copies
+  when a sprint starts or by `foreman copies`, and the changelog by
+  `foreman changelog`. Each holds the merge while it writes, commits and
+  pushes, and waits its turn behind the merges that asked before (FOR-258),
+  for ten minutes at most: longer than a killed engine's hold lasts. A
+  command or a request that finishes or starts a sprint waits with it. The
+  wait is on the sprint's Activity (`engine.resource_wait`, then
+  `engine.resource_waited`); past the ten minutes nothing is written, and
+  the reason, with who holds the merge, is the event
+  `engine.checkpoint_failed` or `engine.copies_failed` (`foreman changelog`
+  prints it). A checkpoint that only tags writes nothing there and does not
+  wait. A resource list names the sprint as the holder.
 - **Seen.** `foreman resource list` shows it at the project with its holder,
   the task by its key and the engine that runs it:
   `- merge | project alpha | Foreman counts it: 1 holder at once, held by 1: FOR-40 (engine …)`.

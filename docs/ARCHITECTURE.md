@@ -1517,6 +1517,13 @@ number of holders, a manager outside).
   waits at its step in the order it asked. `MergeStep._merge` checks, when
   it starts and just before git lands, that no other task holds it
   (`merge_held_by_another`); a hold that lapsed meanwhile is a lost lease.
+  The other writer of the integration worktree, `mutations/checkpoint.py`
+  (a sprint's note, changelog and copies), holds it for each commit through
+  `merge_held` (`mutations/merge_hold.py`, FOR-258). Its owner is the
+  writing, not a task: `sprint_writer_id` stands in the lease's and the
+  wait's `task_id`, and `sprint_of_writer` gives the sprint, which the
+  surfaces name. It is not the sprint's workflow instance, whose holds a
+  second take would end.
   `foreman/mutations/resources.py` refuses a resource elsewhere named
   `merge`, and the project's removal.
 - **A backend's steps at once (FOR-254, ADR-0051 decision 6).** The

@@ -132,7 +132,8 @@ every resident engine). `foreman board` prints it:
 and `foreman board --json` and the task's API payload carry it as
 `start_wait`. Sprint order is the order tasks start in, not
 a dependency. Merges are taken one at a time, as the project's `merge`
-resource (FOR-251), in the order tasks reach the merge step.
+resource (FOR-251), in the order tasks reach the merge step; a sprint's
+checkpoint, changelog and copies are committed in the same turn (FOR-258).
 
 ## Inside the engine
 
