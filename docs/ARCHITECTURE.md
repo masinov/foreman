@@ -1141,6 +1141,21 @@ with mode `now`.
   stopping, pausing, stopped, paused, working, some paused, ready to finish,
   waiting, not started; plus `no_worker`), the same on every page.
 
+### A person's edit of a task (FOR-F260)
+
+An edit is allowed while a step of the task runs, so it does not take the
+task's hold. `Mutations.edit_task` and `restamp_document`
+(`foreman/mutations/tasks.py`) check the new values first, which may read
+git, then read the row again in the transaction that writes, and write only
+the columns whose value differs (`TaskStore.write_task_edit`). It is the
+counterpart of `update_task_engine_state`, which leaves the columns a person
+edits alone (but for the wording of a task an agent picked and named itself):
+an edit never writes a column the engine owns. `save_task` writes the whole row and is not for an edit. Whether the task has started,
+and whether the edit is announced as `human.task_edited`, are judged on that
+second read; the event is in the same transaction. Two edits of one field:
+the later one stands, except that a list of documents made from one that
+changed meanwhile is refused, since it would put old commits back.
+
 ### One worktree per task
 
 `foreman/repo/worktrees.py` is the only module that constructs a working-tree path.
