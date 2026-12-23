@@ -359,7 +359,10 @@ language):
 - **Whose approval.** `merge_approved` reads only decisions and policy moves
   at the merge's own gates (`WorkflowDefinition.merge_gates`): the human gates
   whose approval leads to the merge step directly or through built-in steps
-  alone. A plan's approval is not the merge's.
+  alone. A plan's approval is not the merge's. The latest decision about the
+  commit counts, at whichever of those gates: a denial takes away an earlier
+  approval of the same commit, a person's or a setting's, until it is approved
+  again. A decision about another commit changes nothing.
 - **Shipped workflows.** `development`, `development_planned` and
   `development_tiered` declare `requires = ["tests_passed", "code_review"]`;
   `development_secure` declares

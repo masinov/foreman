@@ -5,6 +5,7 @@ merge. FOR-F230: a merge step whose ``requires`` leaves out the tests is
 refused where a workflow is saved or a task starts with it; a task already
 pinned to one is told so at its merge. FOR-F231: the list an older workflow is
 given is never made without the roles that say whether it reviews security.
+FOR-F309: the latest decision about a commit is the one that counts.
 """
 
 from __future__ import annotations
@@ -29,9 +30,14 @@ from foreman.definitions.workflows import (
 )
 from foreman.domain.actors import person_actor
 from foreman.domain.facts import AGENT_SAID, ENGINE_RAN, PERSON_SAID, make_fact
-from foreman.domain.merge_requirements import MergeRequirement
+from foreman.domain.merge_requirements import (
+    EvaluationContext,
+    MergeRequirement,
+    RequirementOutcome,
+    evaluate_requirements,
+)
 from foreman.domain.models import Project, Sprint, Task, utc_now_text
-from foreman.domain.transitions import POLICY, move_task
+from foreman.domain.transitions import POLICY, Transition, move_task
 from foreman.domain.workflow_instances import WorkflowInstance
 from foreman.engine.builtins import BuiltinExecutor
 from foreman.engine.builtins.completion import merge_refusals
@@ -154,12 +160,14 @@ def _merge(store: ForemanStore, project: Project, task: Task):
 # --- FOR-F229: only a merge gate's approval is the merge's --------------------------------
 
 
-def _decide(store: ForemanStore, task: Task, actor: str, step: str, head: str) -> None:
+def _decide(
+    store: ForemanStore, task: Task, actor: str, step: str, head: str, decision: str = "approve"
+) -> None:
     store.record_facts(
         [
             make_fact(
                 project_id=task.project_id, owner_id=task.id, name="gate.decision",
-                value={"decision": "approve", "note": None, "policy": None},
+                value={"decision": decision, "note": None, "policy": None},
                 level=PERSON_SAID, actor=actor, step=step, visit=1, subject=head,
             )
         ]
@@ -198,6 +206,95 @@ def test_a_plans_approval_does_not_approve_the_merge_and_the_merge_gates_does(
     assert _git(repo, "rev-parse", "main") == before
 
     approve("merge_approval", "merge")
+    merged = _merge(store, project, task)
+    assert merged.outcome == "success", merged.detail
+
+
+def _approval(*decided, gates=("merge_approval",), head: str = "a" * 40) -> RequirementOutcome:
+    """``merge_approved`` for ``head`` after ``decided``, in order: (who, outcome, gate, commit)."""
+
+    facts, moves = [], []
+    for number, (by, outcome, gate, commit) in enumerate(decided, start=1):
+        at = f"2026-12-23T10:00:{number:02d}.000000Z"
+        if by == "person":
+            facts.append(
+                make_fact(
+                    project_id="p", owner_id="t", name="gate.decision", value={"decision": outcome},
+                    level=PERSON_SAID, actor="mia", step=gate, visit=number, subject=commit, at=at,
+                )
+            )
+        else:
+            moves.append(
+                Transition(
+                    id=f"tr-{number}", project_id="p", owner_kind="task", owner_id="t", from_step=gate,
+                    to_step="merge", outcome=outcome, made_by=POLICY, actor="merge_approval=auto",
+                    subject=commit, at=at,
+                )
+            )
+    ctx = EvaluationContext(
+        task_type="fix", has_criteria=True, head_sha=head, facts=facts, transitions=moves,
+        evidence=None, pass_over_for=lambda _: None, merge_gates=frozenset(gates),
+    )
+    (outcome,) = evaluate_requirements((MergeRequirement("merge_approved"),), ctx)
+    return outcome
+
+
+HEAD, OTHER = "a" * 40, "b" * 40
+GATE, SECOND = "merge_approval", "release_approval"
+
+
+@pytest.mark.parametrize(
+    ("decided", "status"),
+    [
+        # Both orders at one gate, on one commit.
+        ([("person", "approve", GATE, HEAD), ("person", "deny", GATE, HEAD)], "unmet"),
+        ([("person", "deny", GATE, HEAD), ("person", "approve", GATE, HEAD)], "met"),
+        # Two gates that both lead to the merge: the latest decision of either.
+        ([("person", "approve", GATE, HEAD), ("person", "deny", SECOND, HEAD)], "unmet"),
+        ([("person", "deny", GATE, HEAD), ("person", "approve", SECOND, HEAD)], "met"),
+        # A gate that is not the merge's takes nothing away and gives nothing.
+        ([("person", "approve", GATE, HEAD), ("person", "deny", "plan_ok", HEAD)], "met"),
+        ([("person", "deny", GATE, HEAD), ("person", "approve", "plan_ok", HEAD)], "unmet"),
+        # A decision about another commit says nothing of this one.
+        ([("person", "approve", GATE, HEAD), ("person", "deny", GATE, OTHER)], "met"),
+        ([("person", "deny", GATE, HEAD), ("person", "approve", GATE, OTHER)], "unmet"),
+        ([("person", "approve", GATE, OTHER)], "unmet"),
+        # A setting's approval is one of the decisions, in its place in time.
+        ([("policy", "approve", GATE, HEAD), ("person", "deny", GATE, HEAD)], "unmet"),
+        ([("person", "deny", GATE, HEAD), ("policy", "approve", GATE, HEAD)], "met"),
+        ([("policy", "approve", GATE, HEAD), ("person", "deny", GATE, OTHER)], "met"),
+    ],
+)
+def test_the_latest_decision_about_the_commit_is_the_merges(decided, status: str) -> None:
+    """FOR-F309: an approval does not outlive a later denial of the same commit."""
+
+    outcome = _approval(*decided, gates=(GATE, SECOND))
+    assert outcome.status == status
+    denied = any(kind == "deny" and commit == HEAD and gate != "plan_ok" for _, kind, gate, commit in decided)
+    if status == "unmet":
+        assert outcome.reason == (
+            "The latest decision at the merge's gate denied this commit."
+            if denied
+            else "Merge has not been approved for this commit."
+        )
+
+
+def test_a_denied_commit_is_not_merged_until_it_is_approved_again(store: ForemanStore, tmp_path: Path) -> None:
+    repo, project, olga, task, head = _branch(store, tmp_path)
+    save_workflow(store, project.id, _with_plan_gate(), changed_by="olga")
+    project.workflow_id = "plan_gated"
+    store.save_project(project)
+    _record(store, task, head)
+    before = _git(repo, "rev-parse", "main")
+    who = person_actor(olga.id)
+
+    _decide(store, task, who, "merge_approval", head)
+    _decide(store, task, who, "merge_approval", head, "deny")
+    assert [name for name, _ in merge_refusals(store, project, task)] == ["merge_approved"]
+    assert _merge(store, project, task).outcome == "blocked"
+    assert _git(repo, "rev-parse", "main") == before
+
+    _decide(store, task, who, "merge_approval", head)
     merged = _merge(store, project, task)
     assert merged.outcome == "success", merged.detail
 

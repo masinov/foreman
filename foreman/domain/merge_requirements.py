@@ -672,45 +672,57 @@ def _eval_merge_approved(ctx: EvaluationContext, required_level: str) -> Require
     """Evaluate ``merge_approved`` from ``gate.decision`` (``person_said``) or a ``policy`` transition.
 
     Only what was decided at one of the merge's own gates counts: the
-    approval of a plan is no approval of the merge (FOR-F229).
+    approval of a plan is no approval of the merge (FOR-F229). Of what was
+    decided there about this commit, the latest counts, at whichever of the
+    gates: a denial takes an earlier approval away, a person's or a
+    setting's, and a later approval takes the denial away (FOR-F309). A
+    decision about another commit says nothing of this one; one that names no
+    commit is read as about this one.
     """
 
     head = ctx.head_sha
-    decisions = [
-        fact for fact in ctx.facts if fact.name == "gate.decision" and fact.step in ctx.merge_gates
-    ]
-    for fact in reversed(decisions):
-        value = fact.value if isinstance(fact.value, Mapping) else {}
-        if value.get("decision") != "approve":
-            continue
-        decided_sha = fact.subject.commit or ""
-        if decided_sha and head and decided_sha != head:
-            continue
-        if level_meets(fact.level, required_level):
-            return RequirementOutcome(
-                name="merge_approved",
-                required_level=required_level,
-                status="met",
-                fact_id=fact.id,
-                fact_name=fact.name,
-                level=fact.level,
-                actor=fact.actor,
-                subject=decided_sha or head or None,
-            )
+
+    def about_head(sha: str) -> bool:
+        return not (sha and head and sha != head)
+
+    said = next(
+        (
+            fact
+            for fact in reversed(ctx.facts)
+            if fact.name == "gate.decision"
+            and fact.step in ctx.merge_gates
+            and about_head(fact.subject.commit or "")
+        ),
+        None,
+    )
+    value = said.value if said is not None and isinstance(said.value, Mapping) else {}
+    approved = value.get("decision") == "approve"
+    if said is not None and approved and level_meets(said.level, required_level):
+        return RequirementOutcome(
+            name="merge_approved",
+            required_level=required_level,
+            status="met",
+            fact_id=said.id,
+            fact_name=said.name,
+            level=said.level,
+            actor=said.actor,
+            subject=said.subject.commit or head or None,
+        )
 
     # A project policy answers in a person's place when the workflow asks for
-    # person_said (not when it asks for a higher level).
+    # person_said (not when it asks for a higher level). It is a move, not a
+    # fact, so its place among the decisions is read from the time of each.
     if required_level == PERSON_SAID:
         for move in reversed(ctx.transitions):
             if (
                 move.made_by != POLICY
                 or move.outcome != "approve"
                 or move.from_step not in ctx.merge_gates
+                or not about_head(commit_of(move.subject) or "")
             ):
                 continue
-            move_sha = commit_of(move.subject) or ""
-            if move_sha and head and move_sha != head:
-                continue
+            if said is not None and move.at <= said.at:
+                break
             return RequirementOutcome(
                 name="merge_approved",
                 required_level=required_level,
@@ -718,13 +730,17 @@ def _eval_merge_approved(ctx: EvaluationContext, required_level: str) -> Require
                 transition_id=move.id,
                 level=POLICY,
                 actor=move.actor,
-                subject=move_sha or head or None,
+                subject=commit_of(move.subject) or head or None,
             )
 
     override = ctx.pass_over_for("merge_approved")
     if override is not None:
         return _passed_over_outcome("merge_approved", required_level, override)
-    reason = "Merge has not been approved for this commit."
+    reason = (
+        "The latest decision at the merge's gate denied this commit."
+        if said is not None and not approved
+        else "Merge has not been approved for this commit."
+    )
     return RequirementOutcome(
         name="merge_approved",
         required_level=required_level,
