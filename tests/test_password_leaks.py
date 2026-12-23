@@ -1,4 +1,4 @@
-"""The Postgres password never leaks (FOR-F20, FOR-F32).
+"""The Postgres password never leaks (FOR-F20, FOR-F32, FOR-F285, FOR-F286).
 
 Addresses with the password in the userinfo, in ``?password=``, with an
 unencoded ``#``, ``/`` or ``@`` and with malformed escapes go through every
@@ -42,6 +42,7 @@ ADDRESSES = [
     (f"postgresql://u:pa@{SECRET}@h/db", f"pa@{SECRET}"),
     (f"postgresql://u:%zz{SECRET}@h/db", f"%zz{SECRET}"),
     (f"postgres://u:{SECRET}@[::1]:5433/db", SECRET),
+    (f"postgresql://h?password={SECRET}@y", f"{SECRET}@y"),
 ]
 IDS = [f"a{n}" for n in range(len(ADDRESSES))]
 
@@ -87,6 +88,62 @@ def test_the_second_of_two_addresses_with_no_space_between_is_redacted(first, be
     shown = redact_text(f"{first}{between}postgresql://b:{SECRET}@h2/db2")
     assert SECRET not in shown and ":one@" not in shown
     assert shown.endswith("postgresql://b:***@h2/db2")
+
+
+@pytest.mark.parametrize(("address", "password"), ADDRESSES, ids=IDS)
+@pytest.mark.parametrize("driver", ["", "+psycopg", "+psycopg2", "+asyncpg", "+psycopg_async"])
+@pytest.mark.parametrize("slash", ["/", "\\/", "\\\\\\/"], ids=["plain", "escaped", "escaped-twice"])
+def test_an_address_with_a_driver_or_escaped_slashes_is_redacted(slash, driver, address, password):
+    """FOR-F285: SQLAlchemy names a driver in the scheme, and some JSON encoders write ``\\/``."""
+
+    scheme, _, rest = address.partition("://")
+    written = f"{scheme}{driver}://{rest}".replace("/", slash)
+    for text in (f"url={written} (twice)", f'{{"url": "{written}"}}', f"x\\n{written}"):
+        shown = redact_text(text)
+        assert SECRET not in shown
+        assert f"{scheme}{driver}:{slash}{slash}" in shown
+        assert SECRET not in redact_json(json.dumps({"preview": text}))
+
+
+def test_an_address_is_shown_in_the_spelling_it_was_found_in():
+    for before, after in [
+        (f"postgresql+psycopg://u:{SECRET}@h/db", "postgresql+psycopg://u:***@h/db"),
+        (f'"postgresql:\\/\\/u:{SECRET}@h\\/db",', '"postgresql:\\/\\/u:***@h\\/db",'),
+        ("postgresql+psycopg://h/db?sslmode=require", "postgresql+psycopg://h/db?sslmode=require"),
+    ]:
+        assert redact_text(before) == after
+    encoded = json.dumps({"url": f"postgresql://u:{SECRET}@h/db"}).replace("/", "\\/")
+    assert json.loads(redact_json(encoded)) == {"url": "postgresql://u:***@h/db"}
+
+
+@pytest.mark.parametrize("inner", ["postgres://x", "postgresql+psycopg://x/d", "postgres://v:one@x:5432/d", "postgres://x?a=1"])
+@pytest.mark.parametrize("option", ["password", "sslpassword", "PASSWORD", "%70assword"])
+@pytest.mark.parametrize("value", [SECRET, f"{SECRET}@y", f"a?{SECRET}", f"a/{SECRET}"])
+@pytest.mark.parametrize("slash", ["/", "\\/"], ids=["plain", "escaped"])
+def test_a_password_after_an_address_in_an_option_is_redacted(slash, value, option, inner):
+    """FOR-F286: the address in the option ends the one around it, whose password comes after."""
+
+    address = f"postgresql://u@h/db?application_name={inner}&sslmode=require&{option}={value}&connect_timeout=3"
+    shown = redact_text(address.replace("/", slash))
+    assert SECRET not in shown and ":one@" not in shown
+
+
+def test_what_stands_around_an_address_in_an_option_stays_readable():
+    assert (
+        redact_text(f"postgresql://u@h/db?application_name=postgres://x&password={SECRET}&sslmode=require")
+        == "postgresql://u@h/db?application_name=postgres://x&password=***&sslmode=require"
+    )
+
+
+@pytest.mark.parametrize("option", ["password", "sslpassword"])
+@pytest.mark.parametrize("before", ["", "x"])
+def test_a_password_option_that_holds_an_address_is_hidden_whole(before, option):
+    assert SECRET not in redact_text(f"postgresql://u@h/db?{option}={before}postgres://{SECRET}&sslmode=require")
+
+
+def test_a_login_that_reads_like_a_password_option_is_not_shown():
+    shown = redact_text(f"postgresql://u:{SECRET}&password=b@h/db")
+    assert shown == "postgresql://***"
 
 
 @pytest.mark.parametrize(

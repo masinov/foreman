@@ -40,12 +40,22 @@ def require_database_address(text: object) -> str:
     return raw.strip()
 
 
+#: How an address starts in a text: with the driver another tool's address names
+#: (``postgresql+psycopg://``), and with the slashes as a JSON encoder may write
+#: them (``postgresql:\/\/``, more backslashes when it is encoded again).
+_SCHEME_IN_TEXT = r"postgres(?:ql)?(?:\+[\w.-]+)?:(?:\\*/){2}"
 #: An address anywhere in a text, up to the first space (a quote may be in a password)
 #: or the next address. Whatever stands before it, a letter too: in a text that holds
 #: encoded JSON a line break is written ``\n``, so the address reads ``npostgresql://``.
 #: Two addresses with only such an escape or a comma between them are two, or the
-#: second one's password would be read as a part of the first one's database.
-_ADDRESS_IN_TEXT = re.compile(r"(?i)postgres(?:ql)?://(?:(?!postgres(?:ql)?://)[^\s<>])+")
+#: second one's password would be read as a part of the first one's database. An address
+#: directly in the value of a password option is a part of that password.
+_ADDRESS_IN_TEXT = re.compile(
+    rf"(?i){_SCHEME_IN_TEXT}"
+    rf"""(?:[?&](?:ssl)?password=[^\s<>&,"'\\]*|(?!{_SCHEME_IN_TEXT})[^\s<>])+"""
+)
+#: The scheme, the driver, the slashes and the rest of an address found in a text.
+_ADDRESS_PARTS = re.compile(r"(?is)(postgres(?:ql)?)(\+[\w.-]+)?:\\*/(\\*)/(.*)")
 #: What may follow an address in a text without being part of it.
 _AFTER_ADDRESS = "\"'),.;:]}"
 #: One string of an encoded JSON document, with its quotes. Nothing else in one holds a quote.
@@ -53,6 +63,9 @@ _JSON_STRING = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"')
 HIDDEN = "***"
 #: The options of an address that hold a secret (libpq's own names).
 _SECRET_OPTIONS = ("password", "sslpassword")
+#: A password option read as a part of the user: with no ``/`` before the ``?``, a ``@``
+#: in the option's value ends the login (``postgresql://h?password=a@b``).
+_OPTION_IN_USER = re.compile(r"(?i)[?&](?:ssl)?password=")
 #: The options a handed-out address never carries: they say who logs in, or to what.
 _LOGIN_OPTIONS = ("user", "password", "sslpassword", "dbname", "passfile", "service")
 
@@ -211,7 +224,7 @@ def redacted_address(address: str) -> str:
     address = require_database_address(address)
     scheme, _separator, _rest = address.partition("://")
     options = _libpq_options(address)
-    if options is None:
+    if options is None or _OPTION_IN_USER.search(options.get("user", "")):
         return f"{scheme}://{HIDDEN}"
     shown = _address_from_options(scheme, options)
     # A secret the hand reading finds and libpq does not (an unencoded ``#``
@@ -286,14 +299,55 @@ def scrub_secrets(text: str, addresses: Iterable[str | None]) -> str:
     return redact_text(text)
 
 
+def _options_of_another(address: str) -> int:
+    """Where a password option starts that ``address`` has no ``?`` for, or -1.
+
+    ``x&password=...`` is what is left of an address whose own option holds
+    this one (``?application_name=postgres://x&password=...``): libpq would
+    read it, alone, as a host or a database.
+    """
+
+    for option in re.finditer(r"&([^=&]*)=", address.partition("?")[0]):
+        if unquote(option.group(1)).lower() in _SECRET_OPTIONS:
+            return option.start()
+    return -1
+
+
+def _redacted_in_text(address: str) -> str:
+    """``redacted_address`` for an address found in a text, with what an address around it left behind."""
+
+    end = _options_of_another(address)
+    if end < 0:
+        return redacted_address(address)
+    options = address[end:]
+    if "@" in options:
+        # The ``&`` may as well be in this address's own login: nothing of it is shown.
+        return f"{address.partition('://')[0]}://{HIDDEN}"
+    pairs = []
+    for pair in options.split("&"):
+        key, equals, _value = pair.partition("=")
+        pairs.append(f"{key}={HIDDEN}" if equals and unquote(key).lower() in _SECRET_OPTIONS else pair)
+    return redacted_address(address[:end]) + "&".join(pairs)
+
+
 def _redact_match(match: "re.Match[str]") -> str:
     found = match.group(0)
     core = found.rstrip(_AFTER_ADDRESS)
-    return redacted_address(core) + found[len(core) :]
+    parts = _ADDRESS_PARTS.fullmatch(core)
+    if parts is None:  # pragma: no cover - what is matched starts with a scheme
+        return HIDDEN
+    scheme, driver, escape, rest = parts.groups()
+    if escape:
+        rest = re.sub(r"\\+/", "/", rest)
+    # Read as libpq's own spelling, and shown in the one it was found in.
+    shown = _redacted_in_text(f"{scheme}://{rest}").partition("://")[2]
+    if escape:
+        shown = shown.replace("/", f"{escape}/")
+    return f"{scheme}{driver or ''}:{escape}/{escape}/{shown}{found[len(core) :]}"
 
 
 def redact_text(text: str) -> str:
-    """``text`` with every ``postgresql://`` address in it redacted."""
+    """``text`` with every database address in it redacted, in whatever spelling it stands there."""
 
     return _ADDRESS_IN_TEXT.sub(_redact_match, text)
 

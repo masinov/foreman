@@ -179,7 +179,10 @@ only what ADR-0047 quotes them on.
   the Machine settings show; every `Database:` line wraps its value itself, and
   `print_lines`
   redacts any address in a line, whatever stands directly before it (in encoded
-  JSON a line break is `\n`, so its `n` does) and up to the next address;
+  JSON a line break is `\n`, so its `n` does) and up to the next address,
+  with a driver in its scheme (`postgresql+psycopg://`) or escaped slashes
+  (`postgresql:\/\/`) too, shown as it was spelled; a password option that
+  follows an address held in another option is hidden as well;
   `print_json` redacts inside each string of the
   document (`redact_json`), never across the encoded text, so `--json` always
   parses; and a driver error that quotes the address
