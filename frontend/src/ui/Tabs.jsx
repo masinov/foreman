@@ -7,8 +7,9 @@ import { normalizePath } from "../app/paths";
  * Text tabs with the gold underline under the current one. Each tab is a real
  * link, so a tab opens in a new browser tab and has an address.
  *
- * An item is `{ href, label, count?, current? }`: `count` is a figure beside
- * the label; `current` says the tab is the current one where more than one
+ * An item is `{ href, label, count?, attention?, current? }`: `count` is a
+ * figure beside the label, gold when `attention` says it counts what waits for
+ * a person; `current` says the tab is the current one where more than one
  * address shows it (a sprint's Tasks as a list or a board). `controls` are
  * the current tab's own controls, on the tab line at its right, so they
  * leave no row of their own under it.
@@ -38,7 +39,7 @@ export function Tabs({ label, items, controls = null, onBeforeNavigate = null })
                   {item.count !== undefined && item.count !== null ? (
                     <>
                       <span className="visually-hidden"> </span>
-                      <span className="tabs__count">{item.count}</span>
+                      <span className={item.attention && item.count > 0 ? "tabs__count tabs__count--attention" : "tabs__count"}>{item.count}</span>
                     </>
                   ) : null}
                 </Link>

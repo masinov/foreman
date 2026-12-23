@@ -206,6 +206,19 @@ class NoteStore(StoreBase):
         ).fetchall()
         return self._with_kept_for(rows)
 
+    def list_notes_for_projects(self, project_ids: Iterable[str], *, states: Iterable[str]) -> list[Note]:
+        """The notes recorded in ``states`` across the named projects, newest first, in one query."""
+
+        ids = sorted({pid for pid in project_ids if pid})
+        if not ids:
+            return []
+        rows = self._connection.execute(
+            "SELECT * FROM notes WHERE project_id = ANY(%s) AND state = ANY(%s) "
+            "ORDER BY created_at DESC, id DESC",
+            (ids, list(states)),
+        ).fetchall()
+        return self._with_kept_for(rows)
+
     def note_of_signal(self, project_id: str, signal_digest: str) -> Note | None:
         """The note an agent's signal with this digest wrote, if it did."""
 

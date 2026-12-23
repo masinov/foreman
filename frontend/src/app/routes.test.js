@@ -18,6 +18,7 @@ describe("route table", () => {
     ["/dashboard/projects/p1", "project", { projectId: "p1" }],
     ["/dashboard/projects/p1/backlog", "project-backlog", { projectId: "p1" }],
     ["/dashboard/projects/p1/findings", "project-findings", { projectId: "p1" }],
+    ["/dashboard/projects/p1/notes", "project-notes", { projectId: "p1" }],
     ["/dashboard/projects/p1/activity", "project-activity", { projectId: "p1" }],
     ["/dashboard/projects/p1/finished-sprints", "project-finished", { projectId: "p1" }],
     ["/dashboard/projects/p1/settings", "project-settings", { projectId: "p1" }],
@@ -101,6 +102,7 @@ describe("pageKey", () => {
     // The backlog and the settings are pages of their own, not tabs of the project.
     expect(pageKey("project-backlog", { projectId: "p" })).not.toBe(pageKey("project", { projectId: "p" }));
     expect(pageKey("project-findings", { projectId: "p" })).toBe(pageKey("project-backlog", { projectId: "p" }));
+    expect(pageKey("project-notes", { projectId: "p" })).toBe(pageKey("project-backlog", { projectId: "p" }));
     expect(pageKey("project-settings", { projectId: "p" })).not.toBe(pageKey("project", { projectId: "p" }));
   });
 });

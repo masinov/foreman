@@ -99,6 +99,13 @@ export const ROUTES = [
     title: "Findings",
   },
   {
+    name: "project-notes",
+    cli: ({ projectId }) => [`foreman note list ${projectId}`],
+    pattern: "/projects/:projectId/notes",
+    level: "project",
+    title: "Notes",
+  },
+  {
     name: "project-activity",
     pattern: "/projects/:projectId/activity",
     level: "project",

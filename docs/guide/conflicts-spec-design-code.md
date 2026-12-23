@@ -284,3 +284,14 @@ were then.
   Machines and workers is an administrator's, as its API is. At phone width the
   tables' rows stand as blocks, where the drawing scrolls them sideways and
   hides who holds a resource. Chosen by the developer; the owner may change it.
+- 2026-12-23, FOR-342: the Backlog's tab Notes and drawing 12 of the
+  navigation draft. Write a note stands on the tab line, where the design's rule
+  puts a tab's own controls (dashboard-v7 README, owner, 2026-11-24), not in the
+  title row. A note reported wrong comes before the reported ones, as the API
+  and `foreman note list` order them; the drawing has it last. No Edit on a kept
+  note (the API has none), no "Make a fix of FOR-F62" on a note tied to a
+  finding (the API refuses it: the finding is linked instead), and the task of
+  whoever reported a note wrong is not named (the note's answer has the role
+  only). The settings line is shown, not changed there: `notes` and
+  `note_acceptance` are set at the terminal. Chosen by the developer; the owner
+  may change it.

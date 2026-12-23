@@ -120,7 +120,7 @@ alternatives are in `docs/design/navigation-draft/` (FOR-255), of which 1 to
   the others: the bar, the strip, the switcher and the drawer (built, FOR-339); a task's
   Timeline tab (built, FOR-340); a project's Resources, and Machines and workers
   (built, FOR-341, without the time each resource kept steps waiting); notes beside
-  findings; a workflow as a graph with a task's path; finding a thing by its
+  findings (built, FOR-342, without Edit on a kept note); a workflow as a graph with a task's path; finding a thing by its
   key. A node appears in the bar only when its page exists.
 - **Later, when their data exists:** tests, docs, statistics, and the
   repository's files and history (one node, Repository, not in the bar until

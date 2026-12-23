@@ -31,6 +31,7 @@ const MAX_PAGE = 200;
 const KIND_WORDS = {
   [NEEDS_YOU_KINDS.acceptFiledWork]: "Accept filed work",
   [NEEDS_YOU_KINDS.decideFindings]: "Decide findings",
+  [NEEDS_YOU_KINDS.decideNotes]: "Decide notes",
   [NEEDS_YOU_KINDS.answerRequests]: "Answer requests",
   [NEEDS_YOU_KINDS.approvePlan]: "Approve plan",
   [NEEDS_YOU_KINDS.approveMerge]: "Approve merge",
@@ -148,6 +149,7 @@ function Detail({ item }) {
   }
   if (item.kind === NEEDS_YOU_KINDS.answerRequests) return <span className="quiet">Backlog</span>;
   if (item.kind === NEEDS_YOU_KINDS.decideFindings) return <span className="quiet">Findings · S1 and S2</span>;
+  if (item.kind === NEEDS_YOU_KINDS.decideNotes) return <span className="quiet">Notes · reported by agents</span>;
   if (item.kind === NEEDS_YOU_KINDS.finishSprint) return <span className="quiet">{describeTaskCounts(item.task_counts ?? {})}</span>;
   return <span className="quiet">{item.sprint_title || ""}</span>;
 }
@@ -276,6 +278,10 @@ export function NeedsYou({ projectId = null, note, empty, onChanged }) {
             href={paths.projectFindings(item.project_id, { state: "open,open_again", severity: "S1,S2" })}
           >
             {plural(item.count ?? 0, "finding")} to decide
+          </Link>
+        ) : item.kind === NEEDS_YOU_KINDS.decideNotes ? (
+          <Link className="row-link" href={paths.projectNotes(item.project_id)}>
+            {plural(item.count ?? 0, "note")} to decide
           </Link>
         ) : SPRINT_KINDS.has(item.kind) ? (
           <Link className="row-link" href={paths.sprint(item.sprint_id)}>

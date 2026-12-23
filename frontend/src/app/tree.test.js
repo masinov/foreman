@@ -98,6 +98,7 @@ describe("the place of a page", () => {
     ["/dashboard/projects/foreman/finished-sprints", "finished"],
     ["/dashboard/projects/foreman/backlog", "backlog"],
     ["/dashboard/projects/foreman/findings", "backlog"],
+    ["/dashboard/projects/foreman/notes", "backlog"],
     ["/dashboard/projects/foreman/activity", "activity"],
     ["/dashboard/projects/foreman/resources", "resources"],
     ["/dashboard/projects/foreman/settings/people", "project-settings"],

@@ -1782,10 +1782,16 @@ per project (`FOR-N3`).
   with `notes=True`, which `engine/prompts.py` passes where the project has
   notes on: off, the prompt is the text kept in `tests/data/prompts_before/`.
 - `foreman/services/notes.py` — the read shared by `GET
-  /projects/{id}/notes[/{note}]` (`?to_decide=true`, `given_to`, `history`)
+  /projects/{id}/notes[/{note}]` (`?to_decide=true`, `given_to`, `history`;
+  the API's list adds `can_decide`)
   and `foreman note list|show --json`, plus `add_note`, `keep_note`,
   `discard_note` and `fix_note`; `foreman/api/routers/notes.py`,
-  `foreman/cli/notes.py`. `QuestionMutations.answer_question`,
+  `foreman/cli/notes.py`. `waiting_notes()` counts, in one read for every
+  project, the notes that wait for a person (`services/workspace.py`: Needs you
+  and the Backlog's counts). In the frontend `pages/shared/NoteRow.jsx` and
+  `useNoteDecisions.jsx` are one note and what a person does with it, for the
+  Backlog's tab (`pages/project/NotesTab.jsx`) and for a worker's or a
+  resource's page (`pages/shared/Notes.jsx`). `QuestionMutations.answer_question`,
   `TaskService.answer_question`, `POST /tasks/{id}/answer` and
   `foreman task answer --keep-note` keep an answer as a note in one
   transaction.
@@ -1946,12 +1952,14 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
   `task_title`, `step` of the task in flight), `active_sprint` (`id`,
   `title`, `task_counts` by status, `needs_you`, `spend_usd`, or null),
   `needs_you`, `backlog` (filed and accepted tasks in the backlog),
-  `backlog_needs_you` (what in it waits for a person: requests to answer, findings to decide),
+  `backlog_needs_you` (what in it waits for a person: requests to answer, S1 and S2 findings and
+  agents' notes to decide), `notes_to_decide` (those notes alone),
   and `latest_milestone` (or null). Its query count depends on the number of
   projects, never on sprints or tasks.
 - `GET /needs-you` and `GET /projects/{id}/needs-you` return `items`, newest
   first: `kind` (`accept_filed_work`, `approve_plan`, `approve_merge`,
-  `unblock`), `project_id`, `project_name`, `sprint_id`, `sprint_title`,
+  `unblock`, and one line for a project each, with a `count`: `decide_findings`,
+  `decide_notes`), `project_id`, `project_name`, `sprint_id`, `sprint_title`,
   `task_id`, `task_key`, `task_title`, `since`, and for `approve_merge` an
   `evidence` object (`tests_status`: `passed`, `failed`, `not_run`, `stale` or
   `uncommitted`; `tested_sha`, `review_outcome`,

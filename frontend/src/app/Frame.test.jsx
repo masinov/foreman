@@ -80,6 +80,7 @@ describe("the bar", () => {
     [`${PROJECT}`, "Sprints", ["Foreman"]],
     [`${PROJECT}/finished-sprints`, /^Finished sprints/, ["Foreman", "Finished sprints"]],
     [`${PROJECT}/findings`, "Backlog", ["Foreman", "Backlog"]],
+    [`${PROJECT}/notes`, "Backlog", ["Foreman", "Backlog"]],
     [`${PROJECT}/activity`, "Activity", ["Foreman", "Activity"]],
     ["/dashboard/sprints/sprint-56/board", /^Sprint 56/, ["Foreman", "Sprint 56"]],
     ["/dashboard/tasks/t-run", /^FOR-13/, ["Foreman", "Sprint 56", "FOR-13"]],

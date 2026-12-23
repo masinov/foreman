@@ -42,6 +42,7 @@ from ..domain.people import Person
 from ..mutations import authority
 from .base import Service, visible_projects
 from .errors import InvalidRequestError
+from .notes import waiting_notes
 
 __all__ = [
     "NEEDS_YOU_KINDS",
@@ -58,9 +59,13 @@ __all__ = [
 #: the sprint page said "Ready to finish" and nothing led there).
 #: ``unblock_sprint`` is a sprint a user blocked (ADR-0043): nothing in it runs
 #: until someone lifts the block, so it waits for a user like a blocked task.
+#: ``decide_findings`` and ``decide_notes`` are one line for a project each: its
+#: undecided S1 and S2 findings, and the notes an agent reported or reported
+#: wrong (ADR-0053 decision 7).
 NEEDS_YOU_KINDS: tuple[str, ...] = (
     "accept_filed_work",
     "decide_findings",
+    "decide_notes",
     "approve_plan",
     "approve_merge",
     "unblock",
@@ -142,6 +147,7 @@ class WorkspaceReader:
         project_id: str | None,
         *,
         urgent_findings: dict[str, tuple[str, int]] | None = None,
+        notes: dict[str, tuple[str, int]] | None = None,
     ) -> list[_Attention]:
         found: list[_Attention] = []
         # Requests waiting in a backlog, by project: (backlog id, newest moment, how many).
@@ -206,8 +212,8 @@ class WorkspaceReader:
                     count=number,
                 )
             )
+        target_ids = [project_id] if project_id is not None else list(projects)
         if urgent_findings is None:
-            target_ids = [project_id] if project_id is not None else list(projects)
             urgent_findings, _ = self._open_findings_summary(target_ids)
         for pid, (newest, number) in urgent_findings.items():
             found.append(
@@ -219,6 +225,12 @@ class WorkspaceReader:
                     f"findings:{pid}",
                     count=number,
                 )
+            )
+        if notes is None:
+            notes = waiting_notes(self.store, target_ids, now=self._now)
+        for pid, (newest, number) in notes.items():
+            found.append(
+                _Attention("decide_notes", pid, "", newest, f"notes:{pid}", count=number)
             )
         return found
 
@@ -373,13 +385,14 @@ class WorkspaceReader:
         latest = self.store.latest_milestones()
 
         urgent_findings, open_findings = self._open_findings_summary(list(by_id))
+        notes = waiting_notes(self.store, list(by_id), now=self._now)
         needs_by_project: dict[str, int] = {}
         needs_by_sprint: dict[str, int] = {}
         # Of those, what is decided on the backlog's page: how many requests
-        # and S1 and S2 findings, not how many lines of Needs you.
+        # S1 and S2 findings and notes, not how many lines of Needs you.
         backlog_needs: dict[str, int] = {}
-        for item in self._attention(by_id, None, urgent_findings=urgent_findings):
-            if item.kind in ("answer_requests", "decide_findings"):
+        for item in self._attention(by_id, None, urgent_findings=urgent_findings, notes=notes):
+            if item.kind in ("answer_requests", "decide_findings", "decide_notes"):
                 backlog_needs[item.project_id] = (
                     backlog_needs.get(item.project_id, 0) + item.count
                 )
@@ -446,6 +459,7 @@ class WorkspaceReader:
                     "backlog": backlog.get(project.id, 0),
                     "backlog_needs_you": backlog_needs.get(project.id, 0),
                     "open_findings": open_findings.get(project.id, 0),
+                    "notes_to_decide": notes.get(project.id, ("", 0))[1],
                     "latest_milestone": (
                         _serialize_milestone(milestone) if milestone else None
                     ),

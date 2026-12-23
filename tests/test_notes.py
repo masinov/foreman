@@ -48,7 +48,7 @@ from foreman.engine.results import AgentEventRecord
 from foreman.engine.step_notes import notes_for_step
 from foreman.mutations import MutationError, Mutations, NotAllowed, people
 from foreman.runner.signals import extract_signal_events
-from foreman.services.notes import read_note, read_notes
+from foreman.services.notes import NoteService, read_note, read_notes
 from foreman.store import ForemanStore
 from sign_in_support import TEST_LOGIN, add_signed_in_person, signed_in_dashboard_app
 
@@ -590,6 +590,54 @@ class NoteApiTests(NoteStoreCase):
             {n["written_by"]["task_key"]: n["written_by"]["task_id"] for n in notes},
             {"FOR-9": "t-9", "FOR-404": None},
         )
+
+    def test_a_note_about_a_workers_resource_names_the_worker(self) -> None:
+        self.store.save_resource(Resource(id="r-gpu", name="gpu", place="worker", worker_id="w1"))
+        self.note(about=("resource", "r-gpu"))
+        self.note(about=("worker", "w1"))
+        self.note(about=("resource", "gone"))
+        about = {n["about"]["id"]: n["about"] for n in self.call("GET", "/projects/p1/notes").json()["notes"]}
+        self.assertEqual((about["r-gpu"]["name"], about["r-gpu"]["worker_name"]), ("gpu", "lab-1"))
+        self.assertEqual((about["w1"]["name"], about["w1"]["worker_name"]), ("lab-1", None))
+        self.assertEqual((about["gone"]["name"], about["gone"]["worker_name"]), (None, None))
+
+    def test_notes_that_wait_for_a_person_count_in_needs_you_and_the_backlog(self) -> None:
+        def counts() -> tuple[int, int, int]:
+            entry = next(p for p in self.call("GET", "/workspace").json()["projects"] if p["id"] == "p1")
+            return entry["notes_to_decide"], entry["backlog_needs_you"], entry["needs_you"]
+
+        self.note(state=KEPT)
+        self.note(state=DISCARDED)
+        # A date that has passed ends a note nobody decided: it waits for nobody.
+        self.note(ends_at="2020-01-01T00:00:00+00:00")
+        self.assertEqual(counts(), (0, 0, 0))
+        self.assertEqual(self.call("GET", "/needs-you").json()["items"], [])
+
+        self.note()
+        self.note(state=REPORTED_WRONG, wrong_reason="No.", wrong_at="2099-01-01T00:00:00+00:00")
+        self.note("p2")
+        # One line of Needs you for the project, two notes to decide on the backlog's page.
+        self.assertEqual(counts(), (2, 2, 1))
+        items = {i["project_id"]: i for i in self.call("GET", "/needs-you").json()["items"]}
+        self.assertEqual({pid: (i["kind"], i["count"]) for pid, i in items.items()},
+                         {"p1": ("decide_notes", 2), "p2": ("decide_notes", 1)})
+        self.assertEqual(items["p1"]["since"], "2099-01-01T00:00:00Z")
+        mine = self.call("GET", "/projects/p1/needs-you").json()["items"]
+        self.assertEqual([(i["project_id"], i["count"]) for i in mine], [("p1", 2)])
+
+        # Each decision takes one away, and the last the line.
+        for note in self.call("GET", "/projects/p1/notes?to_decide=true").json()["notes"]:
+            self.assertEqual(self.call("POST", f"/projects/p1/notes/{note['id']}/keep", json={}).status_code, 200)
+        self.assertEqual(counts(), (0, 0, 0))
+
+    def test_the_list_says_whether_the_reader_may_decide(self) -> None:
+        self.assertTrue(self.call("GET", "/projects/p1/notes").json()["can_decide"])
+        member, outsider = _add_person(self.store, "ana"), _add_person(self.store, "bo")
+        self.person.add_member(self.project, "ana", role="member")
+        service = NoteService(self.store)
+        for person, may in ((member, True), (outsider, False), (None, True)):
+            service.person = person
+            self.assertEqual(service.list_notes("p1")["can_decide"], may)
 
     def test_each_operation(self) -> None:
         response = self.call("POST", "/projects/p1/notes", json={

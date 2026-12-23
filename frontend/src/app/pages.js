@@ -36,6 +36,7 @@ export const BUILT_PAGES = {
   project: ProjectPage,
   "project-backlog": ProjectBacklogPage,
   "project-findings": ProjectBacklogPage,
+  "project-notes": ProjectBacklogPage,
   "project-activity": ProjectActivityPage,
   "project-resources": ProjectResourcesPage,
   "project-resource": ProjectResourcePage,
@@ -64,6 +65,7 @@ export const SIGNED_OUT_PAGES = {
 const TAB_OF = {
   "machines-resources": "machines",
   "project-findings": "project-backlog",
+  "project-notes": "project-backlog",
   "project-settings-workflow": "project-settings",
   "project-settings-roles": "project-settings",
   "project-settings-people": "project-settings",
