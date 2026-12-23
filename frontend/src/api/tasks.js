@@ -6,6 +6,11 @@ export function getTask(client, taskId, options) {
   return client.get(task(taskId), options);
 }
 
+/** What happened to a task, in order: its visits, moves and facts (`foreman task timeline`). */
+export function getTaskTimeline(client, taskId, options) {
+  return client.get(`${task(taskId)}/timeline`, options);
+}
+
 /** Change a task's title, type, description and acceptance criteria. */
 /**
  * Change a task's fields. `priority` is sent

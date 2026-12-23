@@ -309,6 +309,9 @@ def _move_detail(move: Mapping[str, Any], *, indent: str) -> list[str]:
             lines.append(f"{indent}Passed over: {passed['step'] or '(the end)'} (the default route), because {why}")
         else:
             lines.append(f"{indent}Default route: {conditions.get('default_step') or '(the end)'}")
+        for route in conditions.get("not_taken") or []:
+            why = "; ".join(_condition(item) for item in route["why"])
+            lines.append(f"{indent}Passed over: {route['step'] or '(the end)'}, because its route did not hold: {why}")
     led_to = move.get("led_to")
     if led_to:
         lines.append(

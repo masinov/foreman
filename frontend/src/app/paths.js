@@ -39,6 +39,7 @@ export const paths = {
   sprintBoard: (sprintId) => `${paths.sprint(sprintId)}/board`,
   sprintActivity: (sprintId) => `${paths.sprint(sprintId)}/activity`,
   task: (taskId) => `${DASHBOARD}/tasks/${enc(taskId)}`,
+  taskTimeline: (taskId) => `${paths.task(taskId)}/timeline`,
   taskChanges: (taskId) => `${paths.task(taskId)}/changes`,
   taskChecks: (taskId) => `${paths.task(taskId)}/checks`,
   taskActivity: (taskId) => `${paths.task(taskId)}/activity`,

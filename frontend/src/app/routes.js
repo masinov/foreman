@@ -139,6 +139,13 @@ export const ROUTES = [
     title: "Task, Overview",
   },
   {
+    name: "task-timeline",
+    cli: ({ taskId }) => [`foreman task timeline ${taskId}`],
+    pattern: "/tasks/:taskId/timeline",
+    level: "task",
+    title: "Task, Timeline",
+  },
+  {
     name: "task-changes",
     cli: ({ taskId }) => [`foreman task show ${taskId}`],
     pattern: "/tasks/:taskId/changes",

@@ -261,3 +261,11 @@ were then.
   navigation draft shows a running task first. With at most eight tasks listed,
   the other order could hide one that waits for a person. Chosen by the
   developer; the owner may change it (`frontend/src/app/tree.js`).
+- 2026-12-23, FOR-340: a task's Timeline tab and drawing 09 of the navigation
+  draft. The drawing's visits show "at most 4", its Merge visit the resource it
+  held, its role part a version, and its tabs a link to the task's path on the
+  workflow. The timeline's record holds none of the first three (a run records
+  its role's digest, not a version), so they are not shown; the link waits for
+  the workflow's graph. The workflow and how it was chosen stand in the tab,
+  not in a panel above the tabs, so that the other tabs stay as they are.
+  Chosen by the developer; the owner may change it.

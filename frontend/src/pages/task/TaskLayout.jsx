@@ -38,8 +38,8 @@ function useRefreshWhileRunning(task, refresh) {
 }
 
 /**
- * The task page, the same on its four tabs (docs/design/dashboard-v7/05, 12,
- * 13, 14): the head, the decision when the task waits for a person, and the
+ * The task page, the same on its five tabs (docs/design/dashboard-v7/05, 12,
+ * 13, 14, and navigation-draft/09): the head, the decision when the task waits for a person, and the
  * tabs. `children({ task, checks, changes, revision, changed, sawDiff })`
  * renders the current tab; `revision` grows whenever the page read the task
  * again; `sawDiff(sha)` says the person opened the diff read at that head.
@@ -117,6 +117,7 @@ export function TaskLayout({ taskId, children }) {
           label="Task"
           items={[
             { href: paths.task(taskId), label: "Overview" },
+            { href: paths.taskTimeline(taskId), label: "Timeline" },
             {
               href: paths.taskChanges(taskId),
               label: "Changes",

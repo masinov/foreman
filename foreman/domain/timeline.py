@@ -119,7 +119,7 @@ NOT_COMPARED = "not_compared"  # said failed or could not run: the check compare
 
 @dataclass(frozen=True, slots=True)
 class RunOnRecord:
-    """What is still on record of one run beside the ledger: who ran it, when it started, what is kept.
+    """What is still on record of one run beside the ledger: who ran it, on what and at what cost, when, what is kept.
 
     ``started_at`` is the run's start (else when it was created);
     ``step_started_at`` when its ``workflow.step_started`` event was written,
@@ -131,6 +131,9 @@ class RunOnRecord:
     role_id: str | None = None
     step: str | None = None
     status: str | None = None
+    backend: str | None = None
+    model: str | None = None
+    cost_usd: float | None = None
     started_at: str | None = None
     step_started_at: str | None = None
     prompt: bool = False
@@ -200,8 +203,29 @@ def _ends_visit(move: Transition) -> bool:
 
 
 
-def _conditions(move: Transition) -> dict[str, Any] | None:
-    """The conditions a route a condition chose read, and the step passed over (ADR-0053 decision 2)."""
+def _not_taken(
+    move: Transition, not_held: Sequence[str], routes: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """The steps the conditional routes tried before the default lead to, each with its conditions that did not hold.
+
+    ``routes`` are those of the workflow as it was pinned for the instance
+    the move belongs to. A route is named only when the move's record holds
+    a condition of it that did not hold.
+    """
+
+    trigger = (move.facts or {}).get("trigger")
+    found: list[dict[str, Any]] = []
+    for route in routes:
+        if route.get("from") != move.from_step or route.get("trigger") != trigger:
+            continue
+        why = [text for text in route.get("when") or [] if text in not_held]
+        if why and route.get("to") != move.to_step:
+            found.append({"step": route.get("to"), "why": why})
+    return found
+
+
+def _conditions(move: Transition, routes: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any] | None:
+    """The conditions a route a condition chose read, and the steps passed over (ADR-0053 decision 2)."""
 
     if move.facts is None:
         return None
@@ -218,6 +242,13 @@ def _conditions(move: Transition) -> dict[str, Any] | None:
         "not_held": not_held,
         "default_step": move.default_step,
         "passed_over_step": None,
+        # Where the routes that did not hold lead, when the default was taken.
+        "not_taken": [
+            {**route, "why": [{"condition": text, "value": values.get(text)} for text in route["why"]]}
+            for route in _not_taken(move, facts.get("not_held") or [], routes)
+        ]
+        if facts.get("default")
+        else [],
     }
     if facts.get("changes") is not None:
         conditions["changes"] = facts.get("changes")
@@ -228,7 +259,19 @@ def _conditions(move: Transition) -> dict[str, Any] | None:
     return conditions
 
 
-def _move(move: Transition, revoked: frozenset[str]) -> dict[str, Any]:
+@dataclass(frozen=True, slots=True)
+class _Ledger:
+    """What a move is read with beside itself: the overrides withdrawn, and its pinned workflow's routes."""
+
+    revoked: frozenset[str]
+    instance_id: str | None = None
+    routes: Sequence[Mapping[str, Any]] = ()
+
+    def routes_of(self, move: Transition) -> Sequence[Mapping[str, Any]]:
+        return self.routes if self.instance_id and move.instance_id == self.instance_id else ()
+
+
+def _move(move: Transition, ledger: _Ledger) -> dict[str, Any]:
     """One move as the timeline shows it."""
 
     shown: dict[str, Any] = {
@@ -244,13 +287,13 @@ def _move(move: Transition, revoked: frozenset[str]) -> dict[str, Any]:
         "subject": move.subject,
         "run_id": move.run_id,
         "visit": move.visit,
-        "conditions": _conditions(move),
+        "conditions": _conditions(move, ledger.routes_of(move)),
         "led_to": dict(move.led_to) if move.led_to is not None else None,
         "passed_over": [dict(entry) for entry in move.passed_over or ()],
     }
     if move.passed_over:
         # A person may withdraw what an override passed over; the move stays.
-        shown["revoked"] = move.id in revoked
+        shown["revoked"] = move.id in ledger.revoked
     return shown
 
 
@@ -488,6 +531,7 @@ def build_timeline(
     revoked: Iterable[str] = (),
     runs: Iterable[RunOnRecord] = (),
     numbered_since: str | None = None,
+    routes: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """The timeline of one task, from its ledger, its instance and its runs (see the module).
 
@@ -497,10 +541,13 @@ def build_timeline(
     still on record of the task and of the ledger; a run the ledger names
     that is not among them is gone. ``numbered_since`` is when migration 70
     was applied: a record written before it may share its number with
-    another visit's; None reads every number as one visit's.
+    another visit's; None reads every number as one visit's. ``routes`` are
+    the conditional routes of the instance's pinned workflow
+    (``text_conditional_routes``), which name the steps a default route
+    passed over.
     """
 
-    revoked_ids = frozenset(revoked)
+    ledger = _Ledger(frozenset(revoked), str(instance["id"]) if instance is not None else None, tuple(routes))
     records = {run.id: run for run in runs}
     since = _when(numbered_since) if numbered_since else None
 
@@ -561,14 +608,14 @@ def build_timeline(
                 and last_of_key[(visit.step, visit.number)] is visit
             ),
             handed_over=handed_over,
-            revoked=revoked_ids,
+            ledger=ledger,
             records=records,
         )
         shown_visits.append(shown)
         entries.append((_when(started or shown["ended_at"]), 1, shown))
 
     for move in loose_moves:
-        entries.append((_when(move.at), 0, {"kind": MOVE, **_move(move, revoked_ids)}))
+        entries.append((_when(move.at), 0, {"kind": MOVE, **_move(move, ledger)}))
     for block in _blocks(block_facts):
         entries.append((_when(block["at"]), 3, block))
 
@@ -764,6 +811,9 @@ def _show_run(
     return {
         "id": run_id,
         "role_id": record.role_id if record is not None else None,
+        "backend": record.backend if record is not None else None,
+        "model": record.model if record is not None else None,
+        "cost_usd": record.cost_usd if record is not None else None,
         "started_at": started,
         "start_read_from": read_from,
         "given": given,
@@ -782,7 +832,7 @@ def _show_visit(
     start_read_from: str | None,
     is_open: bool,
     handed_over: dict[str, dict[str, Any]],
-    revoked: frozenset[str],
+    ledger: _Ledger,
     records: Mapping[str, RunOnRecord],
 ) -> dict[str, Any]:
     runs = [_show_run(run_id, visit, records) for run_id in visit.run_ids()]
@@ -842,8 +892,8 @@ def _show_visit(
         "given": given,
         "engine": engine,
         "said": said,
-        "moves": [_move(move, revoked) for move in visit.moves],
-        "move_out": _move(visit.out, revoked) if visit.out is not None else None,
+        "moves": [_move(move, ledger) for move in visit.moves],
+        "move_out": _move(visit.out, ledger) if visit.out is not None else None,
     }
 
 

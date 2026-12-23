@@ -1607,6 +1607,25 @@ def text_has_merge_step(text: str) -> bool:
     return any(isinstance(step, dict) and step.get("role") == MERGE_ROLE for step in steps)
 
 
+def text_conditional_routes(text: str) -> list[dict[str, Any]]:
+    """The routes with a ``when`` in a workflow's pinned text: ``{from, trigger, to, when}``, in its order.
+
+    Read without the roles, for a reader that has only the instance's text
+    (a task's timeline). Text that does not parse names none.
+    """
+
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return []
+    routes = data.get("transitions")
+    return [
+        {"from": route.get("from"), "trigger": route.get("trigger"), "to": route.get("to"), "when": list(route["when"])}
+        for route in (routes if isinstance(routes, list) else [])
+        if isinstance(route, dict) and isinstance(route.get("when"), list) and route["when"]
+    ]
+
+
 def workflow_text(workflow: WorkflowDefinition) -> str:
     """The TOML text of a workflow as it was resolved: written from the definition.
 

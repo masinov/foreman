@@ -1993,7 +1993,7 @@ the visit's own number:
 | `step`, `visit` | The step, and the visit's number (one more each time the engine enters the step, never reused). |
 | `shares_number` | True when another visit of the step carries the same number. Only rows written before migration 70 was applied (the database's `schema_migrations`) can: they were numbered by the cap's count, which a question, a quota or a set-back gave back, and are read apart by their records (a fact after the move out that names another run than the move, or a hand-over to another run after a block ended). Rows written since are one visit to a number, in whatever order they were written (a gate's move, then its decision). |
 | `run_id` | The visit's last run. |
-| `runs` | Each run of the visit (a corrective retry is a second run of it), in the order they started: those its records name, and those no record names that started while it was open (the run that entered a gate and waited, a step still running); the visit the task is at is listed with its run before the ledger holds anything of it: `{id, role_id, started_at, start_read_from, given, sent, added, kept}`. `given`, `sent` and `added` are every `step.given`, `step.sent` and `step.added` of the run, each as a fact (below), so nothing of them is left out. `kept` is `{run, prompt, events}`: whether the run's record, its prompt and its events are still kept; `prompt` is null for a run that never had one (a built-in step's, or a pruned run with no `step.given`). |
+| `runs` | Each run of the visit (a corrective retry is a second run of it), in the order they started: those its records name, and those no record names that started while it was open (the run that entered a gate and waited, a step still running); the visit the task is at is listed with its run before the ledger holds anything of it: `{id, role_id, backend, model, cost_usd, started_at, start_read_from, given, sent, added, kept}`. `role_id`, `backend`, `model` and `cost_usd` are the run's record's, null once it is pruned. `given`, `sent` and `added` are every `step.given`, `step.sent` and `step.added` of the run, each as a fact (below), so nothing of them is left out. `kept` is `{run, prompt, events}`: whether the run's record, its prompt and its events are still kept; `prompt` is null for a run that never had one (a built-in step's, or a pruned run with no `step.given`). |
 | `started_at`, `start_read_from` | When the visit started: its earliest record, of its runs' `workflow.step_started` (`step_started`), else a run's start (`run`), and its first record in the ledger (`ledger`); not the move that brought the task to the step, so a gate's visit starts when the gate was entered. |
 | `ended_at` | When it left (its move out); null while it has not. |
 | `open` | Whether the task is at this visit now. |
@@ -2010,11 +2010,14 @@ subject, run_id, visit, conditions, led_to, passed_over}`, and `revoked`
 when it passed checks over. `made_by` is `step`, `policy` or `override`, and
 `actor` the person (by login), the setting, or null. `conditions` is null
 unless a condition chose the route; then it is `{trigger, default_taken,
-held, not_held, default_step, passed_over_step, changes?}`, where `held` and
+held, not_held, default_step, passed_over_step, not_taken, changes?}`, where `held` and
 `not_held` are `{condition, value}` with the value read when the route was
 chosen, and `passed_over_step` is `{step, why}` when the route taken was not
 the default one: the default's step was passed over, and `why` is the
-conditions that held. `led_to` is where the task's last outcome had led, and
+conditions that held. `not_taken` is, when the default was taken, each step a
+route tried before it leads to, `{step, why}`, with the conditions of that
+route that did not hold; the steps are read from the workflow as it was
+pinned, so it is empty when the move has no pinned workflow. `led_to` is where the task's last outcome had led, and
 `passed_over` each check a person passed over (`{check, branch, commit,
 base}`), for a person's move to a step or a waiver.
 
@@ -2067,6 +2070,14 @@ chose keeps the conditions it read and their values (`conditions`), which
 are not facts of the ledger, with no level or actor, and a move names no
 fact. The timeline lists the visit's facts beside its move, and does not
 say which of them the outcome rested on.
+
+The dashboard draws the same document in the task's **Timeline** tab
+(`/dashboard/tasks/<id>/timeline`): the visits numbered in order, each with who
+ran it, when and at what cost, the move out and who made it, the facts in two
+groups with who established each in words, and what the step was given, folded.
+A step a condition passed over is a row of its own with no number. What the
+record does not hold is said to be missing. A timeline of more than 12 rows
+opens on the latest; **Show the ... earlier** gives the rest.
 
 ### Workflow TOML anatomy
 
