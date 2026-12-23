@@ -106,15 +106,15 @@ a code browser no longer holds (owner, 2026-11-23).
 
 **Decided 2026-12-23, by Claude as Foreman's steward, for the owner to confirm
 or change** (FOR-338), under the owner's words of 2026-12-22: "You are to be
-the steward of Foreman until 9 in the morning, moving it forward towards the generally agreed direction [...]
-Decisions that I would be prompted to take will be approved by yourself
-(unless ABSOLUTELY critical [...]) following your own advice and
-recommendation." The left bar is a tree and is the navigation, with the
-path in a strip over the page, one project at a time through a switcher, and a
-drawer on a phone. The structure is in `docs/design/dashboard-v7/README.md`; the
-drawings and the questions with their alternatives are in
-`docs/design/navigation-draft/` (FOR-255), of which 1 to 18, 20, 21, 23, 24 and
-26 to 30 are decided as recommended or proposed.
+the steward of Foreman until 9 in the morning, moving it forward towards the
+generally agreed direction [...] Decisions that I would be prompted to take
+will be approved by yourself (unless ABSOLUTELY critical [...]) following your
+own advice and recommendation." The left bar is a tree and is the navigation,
+with the path in a strip over the page, one project at a time through a
+switcher, and a drawer on a phone. The structure is in
+`docs/design/dashboard-v7/README.md`; the drawings and the questions with their
+alternatives are in `docs/design/navigation-draft/` (FOR-255), of which 1 to
+18, 20, 21, 23, 24 and 26 to 30 are decided as recommended or proposed.
 
 - **Built next,** one view at a time, each so that it can be changed without
   the others: the bar, the strip, the switcher and the drawer; a task's

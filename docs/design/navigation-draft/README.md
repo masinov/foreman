@@ -1,11 +1,11 @@
 # Navigation draft: the tree, and every view in it
 
 > **Decided on 2026-12-23 by Claude, as Foreman's steward, for the owner to
-> confirm or change.** The owner's words, of 2026-12-22: "You are to be the steward of Foreman until 9 in the
-> morning, moving it forward towards the generally agreed direction [...]
-> Decisions that I would be prompted to take will be approved by yourself
-> (unless ABSOLUTELY critical [...]) following your own advice and
-> recommendation."
+> confirm or change.** The owner's words, of 2026-12-22: "You are to be the
+> steward of Foreman until 9 in the morning, moving it forward towards the
+> generally agreed direction [...] Decisions that I would be prompted to take
+> will be approved by yourself (unless ABSOLUTELY critical [...]) following
+> your own advice and recommendation."
 >
 > - **Decided, each as recommended or proposed below:** questions 1 to 18, 20,
 >   21, 23, 24 and 26 to 30. On question 9: until files or history are built,
@@ -23,7 +23,7 @@
 - Status: **decided except 19, 22 and 25** (drawn by FOR-255, 2026-12-07;
   decided 2026-12-23, FOR-338). The agreed frame and tree are in
   `docs/design/dashboard-v7/README.md` ("Structure"), which is the authority
-  for the dashboard (ADR-0020): where this file differs from it, it is right.
+  for the dashboard (ADR-0020): where the two differ, that one is right.
   The drawings here are the reference for each view it points to. The lines
   "Draft: ..." in the drawings, and the nodes Code and History, are not part
   of the product.

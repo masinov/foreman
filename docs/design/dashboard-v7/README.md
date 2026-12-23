@@ -8,13 +8,14 @@ the authority for the dashboard's structure, wording and look.
 the tree below replace the breadcrumb as the structure, the project page's two
 tabs and the two buttons in its title row. Claude decided it as Foreman's
 steward, for the owner to confirm or change, under the owner's words of
-2026-12-22: "You are to be the steward of Foreman until 9 in the morning, moving it forward towards the generally agreed direction [...]
-Decisions that I would be prompted to take will be approved by yourself
-(unless ABSOLUTELY critical [...]) following your own advice and
-recommendation." "Question N" below is a question of
-`docs/design/navigation-draft/README.md`, which keeps the alternatives; 1 to 18,
-20, 21, 23, 24 and 26 to 30 are decided. **Waiting for the owner**, and so not
-in this structure: goals (19), links between projects (22) and systems (25).
+2026-12-22: "You are to be the steward of Foreman until 9 in the morning,
+moving it forward towards the generally agreed direction [...] Decisions that I
+would be prompted to take will be approved by yourself (unless ABSOLUTELY
+critical [...]) following your own advice and recommendation." "Question N"
+below is a question of `docs/design/navigation-draft/README.md`, which keeps
+the alternatives; 1 to 18, 20, 21, 23, 24 and 26 to 30 are decided. **Waiting
+for the owner**, and so not in this structure: goals (19), links between
+projects (22) and systems (25).
 
 Each file is one screen as a standalone page. Open it in a browser. The
 pages are drawings: they show structure, wording and style with inline
@@ -76,8 +77,9 @@ In `docs/design/navigation-draft/`, each at 1440 and 390 wide; its
 `02` and `05` there draw a wide screen without the path, which was not chosen
 (question 1). The nodes Code and History in these drawings are not in the bar
 (question 9). What each view says is in that directory's README ("The views of
-ADR-0053"). Not drawn yet: Tests, Docs, Statistics, the Backends tab, the find
-field and the switcher's open list; each gets a drawing before it is built.
+ADR-0053"). The switcher's open list is in `prototype.html`. The find field and
+the Backends tab have no drawing: the words below are their reference. Tests,
+Docs and Statistics have only their place in the tree so far.
 
 ## Structure
 
@@ -92,7 +94,9 @@ page is in that tree.
   hides the bar; the find field; the **Workspace** group; the project's name,
   which is the switcher, and the project's tree; at its foot, who you are
   signed in as, with sign out. It scrolls on its own. Hidden, it is gone, with
-  no rail of icons, and that is remembered per browser (question 6).
+  no rail of icons, and that is remembered per browser (question 6). The
+  strip's menu button brings it back, as on a phone (the draft did not say
+  how; added when this was written down).
 - **The find field** (question 18) is also opened by `/` or Ctrl+K. A key
   (FOR-246, FOR-F62, N-12, "Sprint 58") opens the thing at once; words search
   titles, this project's first, then the workspace's.
