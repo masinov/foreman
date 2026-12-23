@@ -1,10 +1,11 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import {
   COPIES,
   COPIES_URL,
   copy,
+  DEVELOPMENT,
   LIGHT,
   PLANNED,
   PRUNE_URL,
@@ -361,40 +362,29 @@ describe("Workflow tab", () => {
     expect(document.querySelector(".engine")).toBeNull();
   });
 
-  it("derives each step from the definition: who, how, when it moves on, otherwise", async () => {
+  it("says each step's kind, where each of its ends leads, who answers a gate and what it holds", async () => {
     await renderWorkflow();
     const rows = rowsOf(screen.getByRole("table", { name: "Steps of the workflow" }));
+    const goes = (outcome, to, carried = "") => `${outcome} → : goes to ${to}${carried ? ", with its output" : ""}`;
     expect(rows).toEqual([
-      ["Develop", "Developer", "agent, project default model", "it reports the work done", ""],
-      [
-        "Test",
-        "Foreman",
-        "runs the project's test command",
-        "the tests pass",
-        "If the tests fail: back to Develop, with its output",
-      ],
+      ["Develop", "agent · developer", goes("done", "Test"), "", ""],
+      ["Test", "command · ./venv/bin/python -m unittest", goes("passed", "Review") + goes("failed", "Develop", "carried"), "", ""],
       [
         "Review",
-        "Code Reviewer",
-        "agent, claude-sonnet-5-5",
-        "it approves",
-        "If it denies or steers: back to Develop, with its output",
+        "agent · code reviewer",
+        goes("approved", "Merge approval") + goes("denied", "Develop", "carried") + goes("steered", "Develop", "carried"),
+        "",
+        "",
       ],
       [
         "Merge approval",
-        "Foreman",
-        "this project's Who decides setting",
-        "approved",
-        "If denied or sent back: back to Develop, with its output",
+        "gate · merge_approval",
+        goes("approved", "Merge") + goes("denied", "Develop", "carried") + goes("steered", "Develop", "carried"),
+        "answered by merge_approval: Foreman",
+        "",
       ],
-      [
-        "Merge",
-        "Foreman",
-        "merges the task branch into main",
-        "the merge succeeds",
-        "If the merge conflicts or the merge fails: back to Develop, with its output",
-      ],
-      ["Done", "Foreman", "marks the task done", "The last step", ""],
+      ["Merge", "merge", goes("merged", "Done") + goes("conflict", "Develop", "carried") + goes("failed", "Develop", "carried"), "", "the project's merge"],
+      ["Done", "end", "The last step", "", ""],
     ]);
   });
 
@@ -402,59 +392,55 @@ describe("Workflow tab", () => {
     await renderWorkflow(settingsRoutes({ workflow: PLANNED, workflows: [PLANNED] }));
     const table = screen.getByRole("table", { name: "Steps of the workflow" });
     const plan = within(table).getByRole("row", { name: /^Plan/ });
-    expect(plan).toHaveTextContent("Freezes the files it commits");
-    expect(plan).toHaveTextContent("At most 3 visits");
+    expect(plan).toHaveTextContent("freezes the files it commits");
+    expect(plan).toHaveTextContent("at most 3 visits");
     // A step with neither says nothing of them.
     const develop = within(table).getByRole("row", { name: /^Develop/ });
-    expect(develop).not.toHaveTextContent(/Freezes|visit/);
-    expect(within(table).getByRole("row", { name: /^Test/ })).not.toHaveTextContent(/Freezes|visit/);
+    expect(develop).not.toHaveTextContent(/freezes|visit/);
+    expect(within(table).getByRole("row", { name: /^Test/ })).not.toHaveTextContent(/freezes|visit/);
   });
 
   it("says a single visit in the singular", async () => {
     const once = { ...PLANNED, steps: PLANNED.steps.map((step) => (step.id === "develop" ? { ...step, max_visits: 1 } : step)) };
     await renderWorkflow(settingsRoutes({ workflow: once, workflows: [once] }));
     const table = screen.getByRole("table", { name: "Steps of the workflow" });
-    expect(within(table).getByRole("row", { name: /^Develop/ })).toHaveTextContent("At most 1 visit");
+    expect(within(table).getByRole("row", { name: /^Develop/ })).toHaveTextContent("at most 1 visit");
     expect(within(table).getByRole("row", { name: /^Develop/ })).not.toHaveTextContent("visits");
   });
 
   it("names a user at a gate that the project's Who decides setting gives to a user", async () => {
     await renderWorkflow(settingsRoutes({ effective: { merge_approval: "human" } }));
     const table = screen.getByRole("table", { name: "Steps of the workflow" });
-    expect(within(table).getByRole("row", { name: /Merge approval/ })).toHaveTextContent("A user");
+    expect(within(table).getByRole("row", { name: /^Merge approval/ })).toHaveTextContent("A user");
   });
 
   it("shows other steps and outcomes for a different workflow", async () => {
     await renderWorkflow(settingsRoutes({ workflow: LIGHT }));
     const rows = rowsOf(screen.getByRole("table", { name: "Steps of the workflow" }));
     expect(rows.map((row) => row[0])).toEqual(["Draft", "Plan approval", "Ship"]);
-    expect(rows[0]).toEqual(["Draft", "Developer", "agent, project default model", "it reports the work done", ""]);
-    expect(rows[1]).toEqual([
-      "Plan approval",
-      "A user",
-      "this project's Who decides setting",
-      "approved",
-      "If denied: back to Draft",
-    ]);
-    expect(rows[2][3]).toBe("The last step");
+    expect(rows[1][1]).toBe("gate · plan_approval");
+    expect(rows[1][3]).toBe("answered by plan_approval: A user");
+    expect(rows[2][2]).toBe("The last step");
     expect(screen.getByRole("heading", { name: /Light Review/ })).toBeInTheDocument();
     expect(screen.queryByText("Review")).toBeNull();
   });
 
-  it("states what finishing requires as facts and claims, from the definition", async () => {
+  it("states what the merge requires, each with who must have established it", async () => {
     await renderWorkflow();
-    const table = screen.getByRole("table", { name: "What finishing requires" });
+    const table = screen.getByRole("table", { name: "What the merge requires" });
     expect(rowsOf(table)).toEqual([
-      ["Tests pass at the commit being merged", "Fact", "measured by the engine"],
-      ["Code review approves that same commit", "Claim", "reported by the reviewing agent"],
-      ["Acceptance criteria marked met", "Claim", "reported by the reviewing agent"],
+      ["Tests pass at the commit being merged", "Engine ran", "the commit that is merged"],
+      ["Code review approves that same commit", "Agent said", "the commit that is merged"],
+      ["Acceptance criteria marked met", "Agent said", "the commit that is merged"],
     ]);
   });
 
-  it("says so when the workflow requires nothing, and when the guard is off", async () => {
-    await renderWorkflow(settingsRoutes({ workflow: { ...LIGHT, requirements_enforced: false } }));
-    expect(screen.queryByRole("table", { name: "What finishing requires" })).toBeNull();
-    expect(screen.getByText(/no test or review step/)).toBeInTheDocument();
+  it("says so when the merge requires nothing, and when the guard is off", async () => {
+    await renderWorkflow(settingsRoutes({ workflow: LIGHT }));
+    expect(screen.queryByRole("table", { name: "What the merge requires" })).toBeNull();
+    expect(screen.getByText("The merge requires no test and no review.")).toBeInTheDocument();
+    cleanup();
+    await renderWorkflow(settingsRoutes({ workflow: { ...DEVELOPMENT, requirements_enforced: false } }));
     expect(screen.getByText(/completion guard is off/)).toBeInTheDocument();
   });
 

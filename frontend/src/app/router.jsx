@@ -25,7 +25,7 @@ export function RouterProvider({ browser = window, children }) {
   }, [browser]);
 
   const navigate = useCallback(
-    (href) => {
+    (href, { keepPlace = false } = {}) => {
       const url = new URL(href, browser.location.href);
       if (!isAppPath(url.pathname)) {
         browser.location.assign(url.href);
@@ -38,7 +38,8 @@ export function RouterProvider({ browser = window, children }) {
       }
       setPathname(url.pathname);
       setSearch(url.search);
-      browser.scrollTo?.(0, 0);
+      // A choice made in the page (a task's path over a workflow) leaves the reader where they are.
+      if (!keepPlace) browser.scrollTo?.(0, 0);
     },
     [browser],
   );

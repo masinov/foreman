@@ -152,7 +152,7 @@
   align-items: center;
 }
 
-.workflow .table {
+.workflow .table:not(.table--stacked) {
   min-width: var(--table-min-width);
 }
 

@@ -295,3 +295,15 @@ were then.
   only). The settings line is shown, not changed there: `notes` and
   `note_acceptance` are set at the terminal. Chosen by the developer; the owner
   may change it.
+- 2026-12-23, the drawn workflow (FOR-343) against navigation-draft/10 and 11:
+  a version is the start of the definition's digest, since versions have no
+  number, and "since" has no date on record. Edges run in lanes with corners,
+  not curves, so that any workflow is drawn without a line through a step.
+  Where the sprint is and its workflow are at the top of the tab Checks and
+  releases, not in the sprint's head. The creating step says how many tasks it
+  created, not "1 of 3": its cap counts again after a person's decision. "Which
+  let it in" says a finding tells it, not that it is unset. The sentence on what
+  comes next is left out; the table of steps says it. The merge's facts have the
+  column About in place of "since"; the sections on roles and other workflows
+  stay. "Edit as TOML" is inside Edit steps, as it was. Chosen by the developer;
+  the owner may change it.

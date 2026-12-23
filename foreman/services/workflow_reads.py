@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from ..definitions.roles import RoleDefinition
-from ..definitions.workflows import WorkflowDefinition
+from ..definitions.workflows import WorkflowDefinition, workflow_digest
 
 BUILTIN_PREFIX = "_builtin:"
 _RUN_TESTS = "_builtin:run_tests"
@@ -121,6 +121,8 @@ def describe_workflow(
         "name": workflow.name,
         "methodology": workflow.methodology,
         "source_path": str(workflow.source_path),
+        # Which version of it this is: what a task or a sprint pins (ADR-0053 decision 1).
+        "digest": workflow_digest(workflow),
         "steps": [
             {
                 "id": step.id,
@@ -128,6 +130,10 @@ def describe_workflow(
                 "policy": step.policy,
                 "freeze": step.freeze,
                 "max_visits": step.max_visits,
+                # What a command step runs, and the resources a step holds (ADR-0051).
+                "command": step.command,
+                "timeout_seconds": step.timeout_seconds,
+                "needs": list(step.needs),
                 "requires": [req.as_dict() for req in step.requires] if step.requires is not None else None,
                 # A creating step's cap, and what it creates (ADR-0053 decision 5).
                 "max_tasks": step.max_tasks,

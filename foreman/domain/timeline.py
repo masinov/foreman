@@ -94,6 +94,7 @@ FACT = "fact"
 #: Where a visit's or a run's start was read from, best first.
 FROM_STEP_STARTED = "step_started"  # the run's workflow.step_started event
 FROM_RUN = "run"  # the run's record: when it started, else when it was created
+FROM_MOVE = "move"  # the move that took a sprint to the step
 FROM_LEDGER = "ledger"  # its first record in the ledger (the run and its events pruned)
 
 #: The steps a task's filing is recorded under: that run is the filing, not a step it ran.
@@ -635,6 +636,70 @@ def build_timeline(
         # in a visit's runs or here, once.
         "runs_apart": apart,
     }
+
+
+def build_sprint_visits(
+    *,
+    instance: Mapping[str, Any],
+    transitions: Sequence[Transition],
+    facts: Sequence[Fact],
+    runs: Iterable[RunOnRecord] = (),
+    revoked: Iterable[str] = (),
+) -> list[dict[str, Any]]:
+    """A sprint's visits of its workflow's steps, in order, in the shape of a task's timeline.
+
+    A sprint enters a step at the move that takes it there (``SprintPlace``),
+    so that move is when a visit starts (``start_read_from`` ``move``) and the
+    next is when it ends. The last is ``open`` while the sprint is at its
+    step, which no other record may say: its tasks step has no run of its
+    own. A move from no step (the start, a reopening) and a fact of no visit
+    are entries of their own. ``runs`` are those of the sprint's instance (a
+    check's), each in the visit of its step it started in.
+    """
+
+    ledger = _Ledger(frozenset(revoked), str(instance["id"]))
+    records = {run.id: run for run in runs}
+    ordered = sorted(transitions, key=lambda move: move.seq or 0)
+    entries: list[tuple[datetime, int, dict[str, Any]]] = []
+    entered: list[tuple[_Visit, Transition]] = []
+    counted: dict[str, int] = {}
+    for move in ordered:
+        if entered and entered[-1][0].out is None and move.from_step == entered[-1][0].step:
+            entered[-1][0].out = move
+        else:
+            entries.append((_when(move.at), 0, {"kind": MOVE, **_move(move, ledger)}))
+        if move.to_step is not None:
+            counted[move.to_step] = counted.get(move.to_step, 0) + 1
+            entered.append((_Visit(step=move.to_step, number=counted[move.to_step]), move))
+    by_key = {(visit.step, visit.number): visit for visit, _ in entered}
+    for fact in facts:
+        visit = by_key.get((fact.step or "", fact.visit or 0))
+        if visit is None:
+            entries.append((_when(fact.at), 2, {"kind": FACT, **_fact(fact)}))
+        else:
+            visit.facts.append(fact)
+    named = {run_id for visit, _ in entered for run_id in visit.run_ids() if run_id}
+    for record in records.values():
+        if record.id in named:
+            continue
+        for visit, into in reversed(entered):
+            if visit.step == record.step and _when(into.at) <= _when(record.at):
+                visit.assigned.append(record.id)
+                break
+    for visit, into in entered:
+        shown = _show_visit(
+            visit,
+            started=into.at,
+            start_read_from=FROM_MOVE,
+            is_open=visit.out is None,
+            handed_over={},
+            ledger=ledger,
+            records=records,
+        )
+        entries.append((_when(into.at), 1, shown))
+    # Entries of one instant keep the order they were made in: the sort is stable.
+    entries.sort(key=lambda item: (item[0], item[1]))
+    return [entry for _, _, entry in entries]
 
 
 def _place_runs(

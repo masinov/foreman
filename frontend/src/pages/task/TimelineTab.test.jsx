@@ -316,4 +316,12 @@ describe("a task's timeline", () => {
     renderApp(PATH, createFakeFetch({ ...taskRoutes(), [TIMELINE_URL]: reply(500, { error: "The database is away", code: "internal" }) }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The database is away");
   });
+
+  it("leads to the task's path on its workflow", async () => {
+    await renderTimeline(timelinePayload(storyEntries()));
+    expect(await screen.findByRole("link", { name: "See its path on the workflow" })).toHaveAttribute(
+      "href",
+      `/dashboard/projects/foreman/settings/workflow?task=${TASK_ID}`,
+    );
+  });
 });

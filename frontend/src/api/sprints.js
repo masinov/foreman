@@ -52,6 +52,15 @@ export function getSprint(client, sprintId, options) {
   return client.get(`/sprints/${segment(sprintId)}`, options);
 }
 
+/**
+ * The workflow a sprint runs through, as it was pinned: `{ instance, step,
+ * visits, workflow, entries }`. `entries` are its visits, moves and facts in
+ * the shape of a task's timeline; `instance` is null before it starts.
+ */
+export function getSprintWorkflow(client, sprintId, options) {
+  return client.get(`/sprints/${segment(sprintId)}/workflow`, options);
+}
+
 export function listSprintTasks(client, sprintId, options) {
   return client
     .get(`/sprints/${segment(sprintId)}/tasks`, options)

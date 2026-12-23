@@ -30,6 +30,7 @@ describe("route table", () => {
     ["/dashboard/tasks/t1/timeline", "task-timeline", { taskId: "t1" }],
     ["/dashboard/tasks/t1/changes", "task-changes", { taskId: "t1" }],
     ["/dashboard/tasks/t1/checks", "task-checks", { taskId: "t1" }],
+    ["/dashboard/sprints/s1/checks", "sprint-checks", { sprintId: "s1" }],
     ["/dashboard/tasks/t1/activity", "task-activity", { taskId: "t1" }],
   ])("resolves %s", (pathname, name, params) => {
     const match = matchRoute(pathname);

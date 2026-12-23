@@ -43,12 +43,15 @@ export const paths = {
   projectResource: (projectId, resource) => `${paths.projectResources(projectId)}/${enc(resource.name)}${ofWorker(resource)}`,
   projectFinishedSprints: (projectId) => `${paths.project(projectId)}/finished-sprints`,
   projectSettings: (projectId) => `${paths.project(projectId)}/settings`,
-  projectSettingsWorkflow: (projectId) => `${paths.project(projectId)}/settings/workflow`,
+  // With a task, its path is laid over the workflow.
+  projectSettingsWorkflow: (projectId, taskId = null) =>
+    `${paths.project(projectId)}/settings/workflow${taskId ? `?task=${enc(taskId)}` : ""}`,
   projectSettingsRoles: (projectId) => `${paths.project(projectId)}/settings/roles`,
   projectSettingsPeople: (projectId) => `${paths.project(projectId)}/settings/people`,
   sprint: (sprintId) => `${DASHBOARD}/sprints/${enc(sprintId)}`,
   sprintBoard: (sprintId) => `${paths.sprint(sprintId)}/board`,
   sprintActivity: (sprintId) => `${paths.sprint(sprintId)}/activity`,
+  sprintChecks: (sprintId) => `${paths.sprint(sprintId)}/checks`,
   task: (taskId) => `${DASHBOARD}/tasks/${enc(taskId)}`,
   taskTimeline: (taskId) => `${paths.task(taskId)}/timeline`,
   taskChanges: (taskId) => `${paths.task(taskId)}/changes`,

@@ -1924,7 +1924,16 @@ The project settings page reads and writes through four routes.
   description, backend, model), `source_path` (the TOML file it was read from)
   and `requirements`, what finishing needs as facts and claims (ADR-0018),
   read from the steps: a test step is a fact, a deciding role is a claim.
-  The project's read adds `requirements_enforced` (the completion guard).
+  Each step also has its `command`, `timeout_seconds` and `needs`, and the
+  workflow its `digest`, the version a task or a sprint pins.
+  The project's read adds `requirements_enforced` (the completion guard) and
+  `tasks_on_other_versions`, the open tasks that started with another version.
+- `GET /tasks/{id}/workflow` is the workflow a task runs through, at the version
+  it started with (`instance` is null before it starts).
+  `GET /sprints/{id}/workflow` is a sprint's: `instance`, `step`, `visits` and
+  `entries`, its visits, moves and facts in the shape of a task's timeline
+  (`domain/timeline.py` `build_sprint_visits`: a sprint's visit starts at the
+  move into its step, since its tasks step has no run) (FOR-343).
 
 ### Outcome numbers (sprint 61, ADR-0034)
 
@@ -2209,7 +2218,7 @@ drawer (`app/frame.js`), and opening it closes the side bar's sheet and the
 other way round.
 
 The addresses of one thing's tabs (a task's five, a sprint's
-two views, the project settings' three) are one page: `app/pages.js` maps
+list, board, activity and checks, the project settings' four) are one page: `app/pages.js` maps
 them to one component and `pageKey` gives them one key, so the head of the
 page stays mounted and is not read again when the tab changes.
 
@@ -2228,6 +2237,16 @@ the task. Overview also holds
 "Overrides for this task": one `PATCH /tasks/{id}` with the whole
 `executor_overrides` (who decides at the workflow's gates, a model per agent
 step), keeping the keys the page does not edit.
+
+A workflow is drawn by `pages/workflow/` (FOR-343), the same in the project's
+Settings, on a sprint's tab Checks and releases and in Roles and workflows:
+`layout.js` places steps and edges (pure, from any definition),
+`drawingWords.js` says what each step and edge is and reads a path from a
+timeline's rows (`pathOf`), `WorkflowDrawing.jsx` draws it as one labelled
+picture in a frame that scrolls, and `WorkflowTables.jsx` says the same in a
+table. `?task=<id>` on the Settings tab names the task whose path is laid over
+it. The editor keeps its own upright graph (`settings/WorkflowGraph.jsx`),
+whose steps are picked to be edited; the two share their words.
 
 The side bar belongs to the shell, not to a page. On a project's pages and a
 sprint it is the manager's (`pages/manager/`); on a task it is the task's

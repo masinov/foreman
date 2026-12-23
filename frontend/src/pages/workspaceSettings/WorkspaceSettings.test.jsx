@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import { accessRoutes, CHANNEL, MACHINE, MEMBERS_URL, membersPayload, RUNNERS, TOKEN } from "../../testing/accessFixture";
 import { SESSION } from "../../testing/workspaceFixture";
-import { definitionsPayload, editableRole } from "../../testing/settingsFixture";
+import { definitionsPayload, DEVELOPMENT, editableRole, LIGHT } from "../../testing/settingsFixture";
 
 function section(name) {
   return screen.getByRole("region", { name });
@@ -58,6 +58,19 @@ describe("Workspace settings", () => {
       expect(roles.getByText("Each project's default")).toBeInTheDocument();
       expect(within(section("Workflows")).getByRole("button", { name: "New workflow" })).toBeInTheDocument();
       expect(within(section("Roles")).getByRole("button", { name: "New role" })).toBeInTheDocument();
+    });
+
+    it("draws a workflow in its row, with its steps in words", async () => {
+      const fetchImpl = await openDefinitions();
+      fetchImpl.routes["GET /api/v1/workflows"] = { workflows: [DEVELOPMENT, LIGHT] };
+      const button = screen.getByRole("button", { name: "3 steps of Light Review" });
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-expanded", "true");
+      expect(await screen.findByRole("img", { name: "The workflow light" })).toBeInTheDocument();
+      expect(screen.getByRole("table", { name: "Steps of the workflow" })).toHaveTextContent("Plan approval");
+      fireEvent.click(button);
+      expect(screen.queryByRole("img", { name: "The workflow light" })).toBeNull();
     });
 
     it("edits a role and saves it as the workspace's", async () => {

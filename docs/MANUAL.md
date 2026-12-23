@@ -2081,6 +2081,20 @@ A step a condition passed over is a row of its own with no number. What the
 record does not hold is said to be missing. A timeline of more than 12 rows
 opens on the latest; **Show the ... earlier** gives the rest.
 
+**See its path on the workflow** opens the project's **Settings, Workflow**
+with the task's path laid over the drawing
+(`/dashboard/projects/<id>/settings/workflow?task=<task id>`): the way it went
+in gold with its visits counted, a person's override dashed and named, a step a
+condition passed over dashed and named, and where it is now. The drawing is of
+the version the task started with, and says so when the project's is another.
+**Lay a task's path over it** chooses another task. The table under the drawing
+says the same in words, then what the merge requires.
+
+A sprint's tab **Checks and releases** (`/dashboard/sprints/<id>/checks`) draws
+the sprint's own workflow the same way: where the sprint is, its visits, and the
+fix task a failed check created with the failure it carries. **Roles and
+workflows** draws each shared workflow in its row.
+
 ### Workflow TOML anatomy
 
 ```toml
@@ -4004,6 +4018,8 @@ filed each task.
 | `GET /api/sprints/{id}/tasks` · `POST` | list / create tasks |
 | `GET /api/sprints/{id}/events` | paginated sprint events |
 | `GET /api/sprints/{id}/activity` | what happened to the sprint's tasks, newest first: runs and what a person did by hand; `only=problems` for send-backs, failures and blocks |
+| `GET /api/sprints/{id}/workflow` | the workflow the sprint runs through as pinned, where the sprint is, and its visits |
+| `GET /api/tasks/{id}/workflow` | the workflow the task runs through, at the version it started with |
 | `GET /api/sprints/{id}/stream` | **SSE** live activity (waits on `store.watch_changes()`) |
 | `GET /api/tasks/{id}` · `PATCH` · `DELETE` | task detail / edit / delete |
 | `POST /api/tasks/{id}/stop\|cancel\|approve\|deny\|accept` | task actions; `accept` moves a `triage` task to `todo` (§14) |

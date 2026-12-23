@@ -39,7 +39,7 @@ const CHOSEN_BY = {
 
 /** The workflow the task runs through, as it was pinned. */
 function Pinned({ timeline }) {
-  const { instance } = timeline;
+  const { instance, task } = timeline;
   if (!instance) {
     return timeline.entries.length ? <p className="timeline__about">The workflow it ran through is not on record.</p> : null;
   }
@@ -48,7 +48,10 @@ function Pinned({ timeline }) {
     <p className="timeline__about">
       Workflow {instance.workflow_id} <Mono quiet>{String(instance.digest ?? "").slice(0, 7)}</Mono>, pinned {formatDayTime(instance.started_at)}
       {chosen ? `; ${chosen}` : ""}
-      {instance.rule_text ? <> “{instance.rule_text}”</> : null}.
+      {instance.rule_text ? <> “{instance.rule_text}”</> : null}.{" "}
+      <Link className="timeline__link" href={paths.projectSettingsWorkflow(task.project_id, task.id)}>
+        See its path on the workflow
+      </Link>
     </p>
   );
 }

@@ -11,7 +11,11 @@ export function getTaskTimeline(client, taskId, options) {
   return client.get(`${task(taskId)}/timeline`, options);
 }
 
-/** Change a task's title, type, description and acceptance criteria. */
+/** The workflow a task runs through, at the version it started with: `{ task, instance, workflow }`; `instance` is null before it starts. */
+export function getTaskWorkflow(client, taskId, options) {
+  return client.get(`${task(taskId)}/workflow`, options);
+}
+
 /**
  * Change a task's fields. `priority` is sent
  * when given; `dependsOn` (the ids it waits for) only when given, since it

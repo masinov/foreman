@@ -160,6 +160,14 @@ a tasks step, a close or a creating step, and a task, a workflow rule or the
 project's `workflow` cannot name a sprint's workflow; `sprint_workflow` and
 a sprint cannot name a task's.
 
+## On the dashboard
+
+The sprint's tab Checks and releases (`frontend/src/pages/sprint/SprintWorkflow.jsx`)
+draws the pinned workflow with the way the sprint has gone, then its visits and
+what a failed check created. It reads `GET /api/v1/sprints/<id>/workflow`. A
+planned sprint shows the workflow it would start with. Which merge let a failure
+in is not said there: whoever diagnoses it says it on a finding.
+
 ## Where it is
 
 - `foreman/definitions/sprint_workflow.py`: choosing and pinning.

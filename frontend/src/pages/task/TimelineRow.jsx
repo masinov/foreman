@@ -78,8 +78,8 @@ function Override({ move }) {
   );
 }
 
-/** A move: where to, who made it and why. A person's is on a band of its own. */
-function Move({ move, ended = false, stays = false }) {
+/** A move: where to, who made it and why. A person's is on a band of its own. With `why`, a step's move says its reason too. */
+function Move({ move, ended = false, stays = false, why = false }) {
   const override = move.made_by === "override";
   return (
     <div className={override ? "timeline__move timeline__move--override" : "timeline__move"}>
@@ -107,6 +107,7 @@ function Move({ move, ended = false, stays = false }) {
               by the step: its outcome <Outcome>{move.outcome}</Outcome>
               {move.actor ? `, given by ${personWord(move.actor)}` : ""}
               <RouteWords conditions={move.conditions} />
+              {why && move.reason ? `; ${move.reason}` : ""}
             </>
           )}
         </span>
@@ -187,7 +188,7 @@ function Row({ title, now = false, over = false, notes, children }) {
   );
 }
 
-function VisitRow({ row, rows, task, ended }) {
+function VisitRow({ row, rows, task, ended, atNow }) {
   const { visit, number } = row;
   const cost = visitCost(visit);
   const lost = notKept(visit);
@@ -209,7 +210,7 @@ function VisitRow({ row, rows, task, ended }) {
             {cost ? " · " : ""}
             {cost ? <Spend amount={cost} where="row" /> : null}
           </Mono>
-          {run ? (
+          {run && task ? (
             <Link className="timeline__link timeline__note-line" href={paths.taskRun(task.id, run.id)}>
               In Activity
               <span className="visually-hidden"> ({`${number} · ${humanize(visit.step)}`})</span>
@@ -219,13 +220,14 @@ function VisitRow({ row, rows, task, ended }) {
       }
     >
       {visit.move_out ? (
-        <Move move={visit.move_out} ended={ended} />
+        <Move move={visit.move_out} ended={ended} why={!task} />
       ) : (
         <p className="timeline__move-line secondary">{visit.open ? "Still at this step." : "How it left this step is not on record."}</p>
       )}
       {visit.moves.map((move) => (
         <Move key={move.id} move={move} stays />
       ))}
+      {visit.open ? atNow : null}
       <Facts visit={visit} />
       {visit.given ? (
         <Given visit={visit} rows={rows} task={task} />
@@ -368,11 +370,14 @@ function FactRow({ fact }) {
   );
 }
 
-/** One row of the timeline, by what it is. */
-export function TimelineRow({ row, rows, task, ended }) {
+/**
+ * One row of the timeline, by what it is. A sprint's rows have no `task`:
+ * their runs have no page of their own. `atNow` is shown in the visit that is open.
+ */
+export function TimelineRow({ row, rows, task = null, ended, atNow = null }) {
   switch (row.kind) {
     case "visit":
-      return <VisitRow row={row} rows={rows} task={task} ended={ended} />;
+      return <VisitRow row={row} rows={rows} task={task} ended={ended} atNow={atNow} />;
     case "passed-over":
       return <PassedOverRow row={row} />;
     case "block":
