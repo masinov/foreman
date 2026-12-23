@@ -39,6 +39,12 @@ MessageSource = Callable[[Services, str | None], list[dict[str, Any]]]
 
 _T = TypeVar("_T")
 
+#: The thread of every stream whose store and listener are not closed yet. An
+#: executor that nothing refers to lets its thread end, and the garbage collector
+#: can find an abandoned stream and its executor together, before the
+#: generator's ``finally`` asks for the closing: held here, the thread is there to do it.
+_OPEN_THREADS: set[ThreadPoolExecutor] = set()
+
 
 class _StreamReader:
     """One stream's store and watcher, opened, used and closed on one thread of its own.
@@ -47,7 +53,8 @@ class _StreamReader:
     other open pages, and calls run one after another in the order they were
     made. So ``close`` can be called at any moment, also when the stream's task
     was cancelled while a call runs: it returns at once, and the thread
-    finishes that call, closes what is open and ends.
+    finishes that call, closes what is open and ends. That holds for a stream
+    that is garbage-collected too (``_OPEN_THREADS``).
     """
 
     def __init__(self, db_path: str, next_messages: MessageSource) -> None:
@@ -56,6 +63,7 @@ class _StreamReader:
         self._store: ForemanStore | None = None
         self._watcher: Any = None
         self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="foreman-stream")
+        _OPEN_THREADS.add(self._thread)
 
     async def open(self) -> None:
         await self._call(self._open)
@@ -71,8 +79,10 @@ class _StreamReader:
         return await self._call(self._wait, timeout)
 
     def close(self) -> None:
-        self._thread.submit(self._close)
-        self._thread.shutdown(wait=False)
+        thread = self._thread
+        closing = thread.submit(self._close)
+        thread.shutdown(wait=False)
+        closing.add_done_callback(lambda _: _OPEN_THREADS.discard(thread))
 
     async def _call(self, function: Callable[..., _T], *args: Any) -> _T:
         return await asyncio.get_running_loop().run_in_executor(self._thread, function, *args)

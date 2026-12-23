@@ -8,6 +8,7 @@ read is held by taking every connection of the dashboard's shared pool.
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import threading
 import time
@@ -282,6 +283,46 @@ def test_a_stream_stopped_during_a_call_closes_what_the_call_opened(
         assert stream_threads(), "the call still runs"
         go_on.set()
         await nothing_is_left(project)
+
+    asyncio.run(main())
+
+
+def test_a_suspended_stream_that_is_garbage_collected_leaves_nothing(project: str) -> None:
+    """The browser stops reading in the middle of a batch, and nothing ends the generator.
+
+    The collector then finds the generator and its reader together, in a cycle:
+    the closing must not rest on anything the collector has already let go.
+    """
+
+    save_event(project, "e2")
+
+    async def connected() -> bool:
+        return False
+
+    async def suspended_in_a_cycle() -> None:
+        response = streaming.event_stream_response(
+            SimpleNamespace(db_path=project),  # type: ignore[arg-type]
+            SimpleNamespace(headers={}, is_disconnected=connected),  # type: ignore[arg-type]
+            after=None,
+            next_messages=lambda api, last: api.sprints.list_project_stream_messages("p1"),
+        )
+        chunks = response.body_iterator
+        assert await anext(chunks) == b"retry: 1000\n\n"
+        assert b"id: e1\n" in await anext(chunks)
+        cycle: list[Any] = [response, chunks]
+        cycle.append(cycle)
+
+    async def main() -> None:
+        gc.disable()  # So that it is the collection below that finds the cycle.
+        try:
+            await suspended_in_a_cycle()
+            assert stream_threads() and await asyncio.to_thread(listeners, project) == 1
+            gc.collect()
+        finally:
+            gc.enable()
+        await until(lambda: not stream_threads(), "the stream's thread ended")
+        await nothing_is_left(project)
+        assert not streaming._OPEN_THREADS
 
     asyncio.run(main())
 

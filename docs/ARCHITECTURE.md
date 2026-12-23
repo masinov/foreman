@@ -145,7 +145,7 @@ A stream's generator runs on the dashboard's event loop and never touches the
 database there: `_StreamReader` (`foreman/api/streaming.py`) opens, reads, waits
 and closes on one thread of the stream's own, so a slow read or a full pool holds
 up that stream and no other request. A stream that ends, or is cancelled while a
-call runs, leaves the closing to that thread, which then ends.
+call runs, or is garbage-collected, leaves the closing to that thread, which then ends.
 A lease row takes its fencing number and its
 expiry on the database's clock (`clock_timestamp()`) in one conditional
 statement, and a write under a lease holds that lease's row until it commits.
