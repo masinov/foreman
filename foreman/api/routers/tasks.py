@@ -33,6 +33,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
 
         return with_api(lambda api: api.reports.timeline(task_id))
 
+    @router.get("/tasks/{task_id}/workflow")
+    def get_task_workflow(task_id: str) -> dict[str, Any]:
+        """The workflow a task runs through, at the version it started with (ADR-0053)."""
+
+        return with_api(lambda api: api.definitions.get_task_workflow(task_id))
+
     @router.delete("/tasks/{task_id}")
     def delete_task(task_id: str) -> dict[str, Any]:
         return with_api(lambda api: api.tasks.delete_task(task_id))

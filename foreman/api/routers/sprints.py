@@ -73,6 +73,12 @@ def build_router(ctx: ApiContext) -> APIRouter:
     def get_sprint(sprint_id: str) -> dict[str, Any]:
         return with_api(lambda api: api.sprints.get_sprint(sprint_id))
 
+    @router.get("/sprints/{sprint_id}/workflow")
+    def get_sprint_workflow(sprint_id: str) -> dict[str, Any]:
+        """The workflow a sprint runs through, the step it is at and its visits (ADR-0053)."""
+
+        return with_api(lambda api: api.definitions.get_sprint_workflow(sprint_id))
+
     @router.get("/sprints/{sprint_id}/tasks")
     def list_sprint_tasks(sprint_id: str) -> dict[str, Any]:
         return with_api(lambda api: api.sprints.list_sprint_tasks(sprint_id))

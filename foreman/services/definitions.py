@@ -11,10 +11,13 @@ from ..definitions.layers import (
     workspace_definitions,
 )
 from ..definitions.roles import RoleLoadError
+from ..definitions.task_workflow import TaskWorkflowError, open_task_instances, task_workflow
+from ..definitions.sprint_workflow import SprintWorkflowError, sprint_workflow
 from ..definitions.workflows import WorkflowLoadError
 from ..domain.settings import (
     settings_of,
 )
+from ..domain.timeline import RunOnRecord, build_sprint_visits
 from ..mutations import authority
 from .base import Service
 from .definition_forms import (
@@ -76,10 +79,84 @@ class DefinitionService(Service):
         workflow = workflows.get(project.workflow_id)
         if workflow is None:
             raise NotFoundError(f"Workflow not found: {project.workflow_id}")
+        described = describe_workflow(workflow, roles)
         return {
-            **describe_workflow(workflow, roles),
+            **described,
             # Whether the engine holds a merge to these requirements.
             "requirements_enforced": settings_of(project).completion_guard_enabled,
+            # The tasks not ended that started with another version of it, and keep that one.
+            "tasks_on_other_versions": sum(
+                instance.workflow_id == workflow.id and instance.definition_digest != described["digest"]
+                for instance in open_task_instances(self.store, project_id).values()
+            ),
+        }
+
+    def get_task_workflow(self, task_id: str) -> dict[str, Any]:
+        """The workflow a task runs through, as it started with it; the one chosen now when it has not started.
+
+        ``instance`` is null for a task no step has started for. ``workflow``
+        has the fields of the project's.
+        """
+
+        task = self._require_task(task_id)
+        project = self._require_project(task.project_id)
+        roles, workflows = self.workflow_catalogue(task.project_id)
+        try:
+            workflow = task_workflow(self.store, task, roles=roles, workflows=workflows, project=project)
+        except (TaskWorkflowError, WorkflowLoadError) as exc:
+            raise InvalidRequestError(f"The workflow of this task could not be loaded: {exc}") from exc
+        if workflow is None:
+            raise NotFoundError("The workflow of this task is not among the project's.")
+        instance = self.store.workflow_instance("task", task.id)
+        return {
+            "task": {"id": task.id, "task_key": task.task_key, "title": task.title, "status": task.status},
+            "instance": instance.as_dict() if instance is not None else None,
+            "workflow": {
+                **describe_workflow(workflow, roles),
+                "requirements_enforced": settings_of(project).completion_guard_enabled,
+            },
+        }
+
+    def get_sprint_workflow(self, sprint_id: str) -> dict[str, Any]:
+        """The workflow a sprint runs through, where the sprint is in it, and its visits so far.
+
+        The definition is the one pinned when the sprint was activated, else
+        the one that would be pinned now (``instance`` null, no visits).
+        ``entries`` are in the shape of a task's timeline (``domain/timeline.py``
+        ``build_sprint_visits``).
+        """
+
+        sprint = self._require_sprint(sprint_id)
+        project = self._require_project(sprint.project_id)
+        roles, workflows = self.workflow_catalogue(sprint.project_id)
+        try:
+            workflow = sprint_workflow(self.store, sprint, roles=roles, workflows=workflows, project=project)
+        except (SprintWorkflowError, WorkflowLoadError) as exc:
+            raise InvalidRequestError(f"The workflow of this sprint could not be loaded: {exc}") from exc
+        if workflow is None:
+            raise NotFoundError("The workflow of this sprint is not among the project's.")
+        place = self.store.sprint_place(sprint.id)
+        entries: list[dict[str, Any]] = []
+        if place is not None:
+            moves = self.store.transitions(sprint.id, owner_kind="sprint")
+            facts = self.store.facts(sprint.id, owner_kind="sprint")
+            run_ids = [run.id for run in self.store.list_runs(instance_id=place.instance.id)]
+            run_ids += [record.run_id for record in [*moves, *facts] if record.run_id]
+            entries = build_sprint_visits(
+                instance=place.instance.as_dict(),
+                transitions=moves,
+                facts=facts,
+                # A sprint's runs have no task: they are read by their ids.
+                runs=[RunOnRecord.of(row) for row in self.store.runs_on_record("", run_ids)],
+                revoked=self.store.revoked_overrides(sprint.id, owner_kind="sprint"),
+            )
+        return {
+            "sprint": {"id": sprint.id, "title": sprint.title, "status": sprint.status},
+            "instance": place.instance.as_dict() if place is not None else None,
+            "step": place.workflow_current_step if place is not None else None,
+            "visits": dict(place.step_visit_numbers) if place is not None else {},
+            "workflow": describe_workflow(workflow, roles),
+            "entries": entries,
         }
 
     def list_workflows(self) -> dict[str, Any]:

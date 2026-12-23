@@ -294,6 +294,76 @@ class SprintCheckedTests(unittest.TestCase):
         self.assertFalse((self.repo / "ran-here").exists())
         self.assertEqual(self.files(integration), integration_files)
 
+    def test_the_sprints_workflow_is_read_with_its_visits_and_where_it_is(self) -> None:
+        project = self.project()
+        self.sprint()
+        self.task("t1")
+        before = Services(self.store).definitions.get_sprint_workflow("s")
+        self.assertEqual((before["workflow"]["id"], before["instance"], before["step"], before["entries"]),
+                         ("sprint_checked", None, None, []))
+        self.activate()
+
+        # At its tasks nothing but the move into the step is on record: the visit is shown, open.
+        started = Services(self.store).definitions.get_sprint_workflow("s")
+        self.assertEqual(started["step"], "tasks")
+        [start, visit] = started["entries"]
+        self.assertEqual((start["kind"], start["outcome"]), ("move", "start"))
+        self.assertEqual((visit["step"], visit["visit"], visit["open"], visit["move_out"]), ("tasks", 1, True, None))
+        self.assertEqual((visit["started_at"], visit["start_read_from"]), (start["at"], "move"))
+
+        self.orchestrator(fixes=True).run_project(project.id)
+        # The project's setting changed since: the sprint keeps the workflow it pinned.
+        project.settings = {**project.settings, "sprint_workflow": "sprint_default"}
+        self.store.save_project(project)
+
+        shown = Services(self.store).definitions.get_sprint_workflow("s")
+        self.assertEqual(shown["workflow"]["id"], "sprint_checked")
+        self.assertEqual(shown["workflow"]["digest"], shown["instance"]["digest"])
+        self.assertEqual(shown["visits"], {"tasks": 2, "check": 2, "fix": 1, "finish": 1})
+        visits = [entry for entry in shown["entries"] if entry["kind"] == "visit"]
+        self.assertEqual(
+            [(v["step"], v["visit"], v["open"], v["move_out"] and v["move_out"]["to_step"]) for v in visits],
+            [
+                ("tasks", 1, False, "check"),
+                ("check", 1, False, "fix"),
+                ("fix", 1, False, "tasks"),
+                ("tasks", 2, False, "check"),
+                ("check", 2, False, "finish"),
+                ("finish", 1, True, None),
+            ],
+        )
+        for earlier, later in zip(visits, visits[1:]):
+            self.assertEqual(earlier["ended_at"], later["started_at"])
+        failed, passed = visits[1], visits[4]
+        self.assertEqual([f["value"]["exit_code"] for f in failed["engine"]], [1])
+        self.assertEqual([f["value"]["exit_code"] for f in passed["engine"]], [0])
+        self.assertEqual([run["role_id"] for run in failed["runs"]], ["_builtin:run_tests"])
+        [created] = visits[2]["engine"]
+        self.assertEqual(created["value"]["failure_fact"], failed["engine"][0]["id"])
+
+    def test_a_check_that_is_running_is_in_the_open_visit(self) -> None:
+        from foreman.domain.models import Run
+        from foreman.domain.transitions import STEP, move_task
+
+        self.project()
+        self.sprint()
+        self.task("t1")
+        self.activate()
+        place = self.store.sprint_place("s")
+        move_task(place, "check", made_by=STEP, outcome="done")
+        place.enter("check")
+        self.store.write_sprint_place(place)
+        self.store.save_run(
+            Run(
+                id="run-now", task_id=None, project_id="p", role_id="_builtin:run_tests",
+                workflow_step="check", agent_backend="builtin", status="running",
+                instance_id=place.instance.id,
+            )
+        )
+
+        visit = Services(self.store).definitions.get_sprint_workflow("s")["entries"][-1]
+        self.assertEqual((visit["step"], visit["open"], [run["id"] for run in visit["runs"]]), ("check", True, ["run-now"]))
+
     def test_a_person_cannot_finish_a_sprint_before_its_check_and_nothing_moves(self) -> None:
         self.project()
         self.sprint()

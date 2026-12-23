@@ -9,7 +9,10 @@ from pathlib import Path
 
 import httpx
 
-from foreman.domain.models import Project
+from foreman.definitions.layers import save_workflow
+from foreman.definitions.task_workflow import pin_task_workflow
+from foreman.definitions.workflows import default_workflows_dir
+from foreman.domain.models import Project, Sprint, Task
 from foreman.store import ForemanStore
 from sign_in_support import signed_in_dashboard_app
 
@@ -36,6 +39,45 @@ class WorkflowApiCase(unittest.TestCase):
         self.store.save_project(
             Project(id=pid, name=pid, repo_path=self._temp.name, workflow_id=workflow, settings=settings)
         )
+
+
+class TaskWorkflowTests(WorkflowApiCase):
+    """The workflow a task runs through is the version it started with, not the project's of now."""
+
+    def test_a_started_task_shows_what_it_pinned_and_the_project_counts_it(self) -> None:
+        self.project("p1")
+        self.store.save_sprint(Sprint(id="s1", project_id="p1", title="S", status="active"))
+        task = Task(id="t1", sprint_id="s1", project_id="p1", title="T", status="in_progress")
+        self.store.save_task(task)
+
+        fresh = self.call("GET", "/api/v1/tasks/t1/workflow").json()
+        self.assertIsNone(fresh["instance"])
+        self.assertEqual(fresh["workflow"]["id"], "development")
+
+        pin_task_workflow(self.store, task)
+        self.assertEqual(self.call("GET", "/api/v1/projects/p1/workflow").json()["tasks_on_other_versions"], 0)
+        text = default_workflows_dir().joinpath("development.toml").read_text(encoding="utf-8")
+        save_workflow(self.store, "p1", text.replace('role = "developer"', 'role = "developer"\nmax_visits = 2'), changed_by="olga")
+
+        project = self.call("GET", "/api/v1/projects/p1/workflow").json()
+        self.assertEqual(project["tasks_on_other_versions"], 1)
+        self.assertEqual(project["steps"][0]["max_visits"], 2)
+        shown = self.call("GET", "/api/v1/tasks/t1/workflow").json()
+        self.assertEqual(shown["instance"]["digest"], shown["workflow"]["digest"])
+        self.assertNotEqual(shown["workflow"]["digest"], project["digest"])
+        self.assertIsNone(shown["workflow"]["steps"][0]["max_visits"])
+
+    def test_unknown_ones_are_404(self) -> None:
+        self.assertEqual(self.call("GET", "/api/v1/tasks/nope/workflow").status_code, 404)
+        self.assertEqual(self.call("GET", "/api/v1/sprints/nope/workflow").status_code, 404)
+
+    def test_a_sprint_not_activated_shows_the_workflow_it_would_get(self) -> None:
+        self.project("p1")
+        self.store.save_sprint(Sprint(id="s1", project_id="p1", title="S", status="planned"))
+        shown = self.call("GET", "/api/v1/sprints/s1/workflow").json()
+        self.assertEqual((shown["workflow"]["id"], shown["instance"], shown["entries"]), ("sprint_default", None, []))
+        self.assertEqual(shown["workflow"]["steps"][0]["needs"], [])
+        self.assertIsNone(shown["workflow"]["steps"][0]["command"])
 
 
 class ProjectWorkflowTests(WorkflowApiCase):
