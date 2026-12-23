@@ -11,6 +11,10 @@ records the tag and the commit as its facts (``sprint.tag``,
 whatever happens here: a tag, a note or a changelog that could not be made is recorded
 as ``engine.checkpoint_failed``, with the reason, and the sprint stays
 completed.
+
+What is committed is committed in the integration worktree, where merges are
+made: each writing holds the project's merge meanwhile, and waits its turn
+for it (``mutations/merge_hold.py``).
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ from typing import Any
 
 from ..domain.facts import Fact
 from ..domain.models import Project, Sprint, Task, same_instant
-from ..domain.settings import SettingsError, settings_of
+from ..domain.settings import ProjectSettings, SettingsError, settings_of
 from ..history.records import RunRecords
 from ..notifications.delivery import NotificationDispatcher
 from ..repo.git import (
@@ -41,9 +45,13 @@ from ..repo.worktrees import WorktreeError, WorktreeManager
 from ..store import ForemanStore
 from .changelog import CHANGELOG_FILE, stage_changelog
 from .copies import render_copies, stage_copies
+from .merge_hold import MergeHold, MergeNotHeld, merge_held
 
 #: Where checkpoint notes go, in the repository.
 NOTES_DIR = "docs/checkpoints"
+
+#: What stops a writing and is recorded as the reason it was not made.
+_FAILURES = (GitError, WorktreeError, SettingsError, MergeNotHeld, OSError, ValueError)
 
 #: The longest a tag's sprint part may be.
 _SLUG_LIMIT = 48
@@ -147,7 +155,7 @@ class SprintCheckpoints:
         records: list[tuple[str, dict[str, Any]]] = []
         try:
             checkpoint = self._make(project, sprint, records)
-        except (GitError, WorktreeError, SettingsError, OSError, ValueError) as exc:
+        except _FAILURES as exc:
             checkpoint = Checkpoint(problem=str(exc))
         if checkpoint.problem is None:
             records.append(
@@ -197,6 +205,22 @@ class SprintCheckpoints:
         self, project: Project, sprint: Sprint, records: list[tuple[str, dict[str, Any]]]
     ) -> Checkpoint:
         settings = settings_of(project)
+        if not (settings.write_checkpoint_notes or settings.generate_changelog or settings.generate_copies):
+            # Only a tag: nothing is written in the integration worktree.
+            return self._make_in_turn(project, sprint, settings, records, None)
+        with merge_held(self.store, self.records, project, sprint, "checkpoint") as hold:
+            return self._make_in_turn(project, sprint, settings, records, hold)
+
+    def _make_in_turn(
+        self,
+        project: Project,
+        sprint: Sprint,
+        settings: ProjectSettings,
+        records: list[tuple[str, dict[str, Any]]],
+        hold: MergeHold | None,
+    ) -> Checkpoint:
+        """The checkpoint, with its files where ``hold`` has the project's merge, else its tag alone."""
+
         repo = Path(project.repo_path)
         branch = project.default_branch
         sha = head_sha(repo, f"refs/heads/{branch}")
@@ -210,8 +234,9 @@ class SprintCheckpoints:
         commit_sha: str | None = None
         committed_paths: tuple[str, ...] = ()
         integration: Path | None = None
-        if settings.write_checkpoint_notes or settings.generate_changelog or settings.generate_copies:
+        if hold is not None:
             integration = WorktreeManager(project).ensure_integration()
+            hold.require()
             if settings.write_checkpoint_notes:
                 note_path = f"{NOTES_DIR}/{tag}.md"
             committed = self._commit_files(
@@ -243,7 +268,8 @@ class SprintCheckpoints:
         if remote:
             # The default branch first, when the note moved it: a tag on a
             # commit the remote does not have would point at nothing there.
-            if integration is not None:
+            if integration is not None and hold is not None:
+                hold.renew()
                 pushed = push_branch(integration, remote=remote, branch=branch)
                 records.append(_push_record(pushed, {"remote": remote, "branch": branch, "sha": sha}))
             pushed = push_tag(repo, remote=remote, tag=tag)
@@ -379,24 +405,27 @@ class SprintCheckpoints:
 
         records: list[tuple[str, dict[str, Any]]] = []
         try:
-            integration = WorktreeManager(project).ensure_integration()
-            committed = self._commit_files(
-                integration, project, sprint, "", _completed_at(sprint), note_path=None, changelog=True
-            )
-            if isinstance(committed, Checkpoint):
-                return committed
-            sha, changelog_path, _ = committed
-            if changelog_path is None:
-                return Checkpoint(sha=sha)
-            followed = _checkout_record(project, sha)
-            if followed is not None:
-                records.append(followed)
-            remote = settings_of(project).merge_push_remote
-            if remote:
-                pushed = push_branch(integration, remote=remote, branch=project.default_branch)
-                records.append(_push_record(pushed, {"remote": remote, "branch": project.default_branch, "sha": sha}))
-            return Checkpoint(sha=sha, changelog_path=changelog_path)
-        except (GitError, WorktreeError, SettingsError, OSError, ValueError) as exc:
+            with merge_held(self.store, self.records, project, sprint, "changelog") as hold:
+                integration = WorktreeManager(project).ensure_integration()
+                hold.require()
+                committed = self._commit_files(
+                    integration, project, sprint, "", _completed_at(sprint), note_path=None, changelog=True
+                )
+                if isinstance(committed, Checkpoint):
+                    return committed
+                sha, changelog_path, _ = committed
+                if changelog_path is None:
+                    return Checkpoint(sha=sha)
+                followed = _checkout_record(project, sha)
+                if followed is not None:
+                    records.append(followed)
+                remote = settings_of(project).merge_push_remote
+                if remote:
+                    hold.renew()
+                    pushed = push_branch(integration, remote=remote, branch=project.default_branch)
+                    records.append(_push_record(pushed, {"remote": remote, "branch": project.default_branch, "sha": sha}))
+                return Checkpoint(sha=sha, changelog_path=changelog_path)
+        except _FAILURES as exc:
             return Checkpoint(problem=str(exc))
         finally:
             self._emit(project, sprint, records)
@@ -425,40 +454,43 @@ class SprintCheckpoints:
 
         records: list[tuple[str, dict[str, Any]]] = []
         try:
-            integration = WorktreeManager(project).ensure_integration()
-            files = render_copies(
-                self.store,
-                project,
-                finished=sprint if archive and sprint.status == "completed" else None,
-                backlog=backlog,
-            )
-            dirty = _dirty(integration)
-            if dirty:
-                records.append(("engine.copies_failed", {"sprint_id": sprint.id, "reason": dirty}))
-                return Checkpoint(problem=dirty)
-            try:
-                changed, created = stage_copies(integration, files)
-            except (GitError, OSError):
-                self._undo(integration, [], [])
-                raise
-            if not changed:
-                return Checkpoint()
-            done = self._commit(
-                integration, changed, created, "status and sprint copies", f"docs: status and sprint copies, {why}"
-            )
-            if isinstance(done, Checkpoint):
-                records.append(("engine.copies_failed", {"sprint_id": sprint.id, "reason": done.problem}))
-                return done
-            followed = _checkout_record(project, done)
-            if followed is not None:
-                records.append(followed)
-            remote = settings_of(project).merge_push_remote
-            if remote:
-                pushed = push_branch(integration, remote=remote, branch=project.default_branch)
-                records.append(_push_record(pushed, {"remote": remote, "branch": project.default_branch, "sha": done}))
-            records.append(("engine.copies_written", {"sprint_id": sprint.id, "sha": done, "paths": changed, "why": why}))
-            return Checkpoint(sha=done, changelog_path=None)
-        except (GitError, WorktreeError, SettingsError, OSError, ValueError) as exc:
+            with merge_held(self.store, self.records, project, sprint, "status and sprint copies") as hold:
+                integration = WorktreeManager(project).ensure_integration()
+                hold.require()
+                files = render_copies(
+                    self.store,
+                    project,
+                    finished=sprint if archive and sprint.status == "completed" else None,
+                    backlog=backlog,
+                )
+                dirty = _dirty(integration)
+                if dirty:
+                    records.append(("engine.copies_failed", {"sprint_id": sprint.id, "reason": dirty}))
+                    return Checkpoint(problem=dirty)
+                try:
+                    changed, created = stage_copies(integration, files)
+                except (GitError, OSError):
+                    self._undo(integration, [], [])
+                    raise
+                if not changed:
+                    return Checkpoint()
+                done = self._commit(
+                    integration, changed, created, "status and sprint copies", f"docs: status and sprint copies, {why}"
+                )
+                if isinstance(done, Checkpoint):
+                    records.append(("engine.copies_failed", {"sprint_id": sprint.id, "reason": done.problem}))
+                    return done
+                followed = _checkout_record(project, done)
+                if followed is not None:
+                    records.append(followed)
+                remote = settings_of(project).merge_push_remote
+                if remote:
+                    hold.renew()
+                    pushed = push_branch(integration, remote=remote, branch=project.default_branch)
+                    records.append(_push_record(pushed, {"remote": remote, "branch": project.default_branch, "sha": done}))
+                records.append(("engine.copies_written", {"sprint_id": sprint.id, "sha": done, "paths": changed, "why": why}))
+                return Checkpoint(sha=done, changelog_path=None)
+        except _FAILURES as exc:
             records.append(("engine.copies_failed", {"sprint_id": sprint.id, "reason": str(exc)}))
             return Checkpoint(problem=str(exc))
         finally:

@@ -23,18 +23,21 @@ from dataclasses import dataclass
 from ..definitions.needs import StepPlans, plans_for_step
 from ..definitions.workflows import WorkflowDefinition, WorkflowStep
 from ..domain.leases import generate_lease_token
-from ..domain.models import Lease, Project, Sprint, Task
-from ..domain.resources import ResourceTake, backend_of_steps_resource, backend_steps_words
+from ..domain.models import Project, Sprint, Task
+from ..domain.resources import (
+    RESOURCE_WAIT_EVENT,
+    RESOURCE_WAITED_EVENT,
+    ResourceTake,
+    backend_of_steps_resource,
+    backend_steps_words,
+)
 from ..domain.workflow_instances import SprintPlace
+from ..history.holders import holder_words
 from ..history.records import RunRecords
 from ..store import ForemanStore
 from .leasing import TaskLeases
 from .limits import resolve_project_settings
 
-#: The event a task gets when its step starts waiting for resources.
-RESOURCE_WAIT_EVENT = "engine.resource_wait"
-#: The event a task gets when its step takes resources it waited for.
-RESOURCE_WAITED_EVENT = "engine.resource_waited"
 #: The event a task blocked by a resource it can no longer have gets.
 RESOURCE_REFUSED_EVENT = "engine.resource_refused"
 
@@ -53,23 +56,6 @@ class StepHold:
     reason: str = ""
     #: The lease token of a sprint step's held resources (None when nothing is held or for a task, whose TaskLeases keeps it).
     token: str | None = None
-
-
-def holder_words(store: ForemanStore, lease: Lease, project_id: str) -> str:
-    """Who holds a resource, as a task or sprint of this project or another's says it."""
-
-    if lease.project_id != project_id:
-        return "another project" if lease.task_id is None else "a task of another project"
-    if lease.task_id is None and lease.instance_id:
-        instance = store.get_workflow_instance(lease.instance_id)
-        if instance is not None and instance.owner_kind == "sprint":
-            sprint = store.get_sprint(instance.owner_id)
-            return f"sprint {sprint.title!r}" if sprint is not None else f"sprint {instance.owner_id}"
-        return "a step that is ending"
-    task = store.get_task(lease.task_id) if lease.task_id else None
-    if task is None:
-        return "a step that is ending"
-    return task.task_key or task.id
 
 
 def wait_words(store: ForemanStore, take: ResourceTake, plans: StepPlans, project_id: str) -> str:

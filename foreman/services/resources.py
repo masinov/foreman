@@ -18,8 +18,10 @@ from ..domain.resources import (
     backend_of_steps_resource,
     backend_steps_words,
     is_merge_resource,
+    sprint_of_writer,
 )
 from ..domain.settings import ProjectSettings
+from ..history.holders import holder_words
 from ..store import ForemanStore
 from .errors import NotFoundError
 
@@ -68,6 +70,9 @@ class _Owners:
     def payload(self, record: Lease | ResourceWait) -> dict[str, Any]:
         """The task, or the sprint when it has none, that holds or waits, and the step it is at."""
 
+        writing = sprint_of_writer(record.task_id)
+        if writing is not None:
+            return self._writing(record, writing)
         task_key, task_title, step = self.task(record.task_id)
         sprint_id, sprint_title, sprint_step = (
             self.sprint(record.instance_id) if record.task_id is None else (None, None, None)
@@ -81,6 +86,22 @@ class _Owners:
             "sprint_id": sprint_id,
             "sprint_title": sprint_title,
             "step": step or sprint_step,
+            "another_project": False,
+        }
+
+    def _writing(self, record: Lease | ResourceWait, sprint_id: str) -> dict[str, Any]:
+        """A sprint's commit in the integration worktree, which holds the merge: the sprint, and no task."""
+
+        sprint = self._store.get_sprint(sprint_id)
+        return {
+            "project_id": record.project_id,
+            "task_id": None,
+            "task_key": None,
+            "task_title": None,
+            "instance_id": None,
+            "sprint_id": sprint_id,
+            "sprint_title": sprint.title if sprint is not None else sprint_id,
+            "step": None,
             "another_project": False,
         }
 
@@ -316,31 +337,14 @@ def resource_waits(store: ForemanStore, *, project_id: str) -> dict[str, dict[st
     blocking = sorted({resource_id for wait in waits for resource_id in wait.blocking_ids})
     holders = store.resource_holders(blocking)
     resources = {resource_id: store.get_resource(resource_id) for resource_id in blocking}
-    keys: dict[str, str] = {}
-
-    def holder_words(lease: Lease) -> str:
-        if lease.project_id != project_id:
-            return "another project" if lease.task_id is None else "a task of another project"
-        if not lease.task_id:
-            if lease.instance_id:
-                instance = store.get_workflow_instance(lease.instance_id)
-                if instance is not None and instance.owner_kind == "sprint":
-                    sprint = store.get_sprint(instance.owner_id)
-                    return f"sprint {sprint.title!r}" if sprint else f"sprint {instance.owner_id}"
-            return "a step that is ending"
-        if lease.task_id not in keys:
-            task = store.get_task(lease.task_id)
-            keys[lease.task_id] = (task.task_key or task.id) if task else lease.task_id
-        return keys[lease.task_id]
-
     found: dict[str, dict[str, Any]] = {}
     for wait in waits:
-        if wait.task_id is None:
+        if wait.task_id is None or sprint_of_writer(wait.task_id) is not None:
             continue
         waits_for = []
         for resource_id in wait.blocking_ids:
             resource = resources.get(resource_id)
-            held_by = [holder_words(lease) for lease in holders.get(resource_id, [])]
+            held_by = [holder_words(store, lease, project_id) for lease in holders.get(resource_id, [])]
             backend = backend_of_steps_resource(resource) if resource else None
             waits_for.append(
                 {
