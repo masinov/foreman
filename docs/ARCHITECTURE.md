@@ -428,8 +428,11 @@ Foreman now has:
   it, the conditions and the default step passed over, the checks passed
   over); the blocks between visits (`block.started` with its
   `block.ended`); and the moves and facts of no visit. It reads nothing
-  pruning removes: `RunStore.runs_on_record` only says which runs, prompts
-  and events are still kept, to mark the detail that is gone. It adds
+  pruning removes: `RunStore.runs_on_record` only says who ran each run still
+  kept (its role, backend, model and cost) and which runs, prompts and events
+  are still kept, to mark the detail that is gone. The steps the routes that
+  did not hold lead to are read from the instance's pinned text
+  (`definitions/workflows.py` `text_conditional_routes`). It adds
   nothing to the record (FOR-302): a visit is the records of one step and
   number (only rows written before migration 70 was applied, read from
   `schema_migrations`, may be two visits); every run on record is in one
@@ -438,7 +441,7 @@ Foreman now has:
   `ReportService.timeline` (`services/reports.py`) is read by
   `foreman task timeline [--json]` (`cli/tasks/timeline.py`) and
   `GET /api/v1/tasks/<id>/timeline`, through the same `show_actors`, so the
-  two give one document. The history payload (`task show --json`) and
+  two give one document; the dashboard's Timeline tab draws it. The history payload (`task show --json`) and
   `GET /api/v1/tasks/<id>` no longer carry `transitions` and `facts`.
   Guide: `docs/guide/a-tasks-timeline.md`.
 - what a step was given (ADR-0053 decision 3, FOR-274, FOR-296): an agent
@@ -2157,14 +2160,18 @@ and which side bar is open are kept in `localStorage`. Up to 760px the bar is a
 drawer (`app/frame.js`), and opening it closes the side bar's sheet and the
 other way round.
 
-The addresses of one thing's tabs (a task's four, a sprint's
+The addresses of one thing's tabs (a task's five, a sprint's
 two views, the project settings' three) are one page: `app/pages.js` maps
 them to one component and `pageKey` gives them one key, so the head of the
 page stays mounted and is not read again when the tab changes.
 
 The task page (`pages/task/`) reads `GET /tasks/{id}`, `/checks` and
 `/changes` once for its head and decision, whichever tab is open; Overview
-adds the project's workflow (steps and who decides), Changes one file's diff
+adds the project's workflow (steps and who decides), Timeline
+`GET /tasks/{id}/timeline` (read only while its tab is open; `timelineWords.js`
+turns its entries into rows and says what the record does not hold, and
+`TimelineRow.jsx`, `TimelineFacts.jsx` and `TimelineGiven.jsx` draw them, a
+visit's notes read when what it was given is opened), Changes one file's diff
 at a time, Activity the paged runs and the selected run's output. While the
 task is `in_progress` it listens, through `app/projectEvents.js`, to the
 project's stream that `useLiveData` already holds open (the page opens no

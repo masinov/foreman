@@ -67,7 +67,7 @@ describe("the task page header", () => {
   });
 
 
-  it.each([BASE, `${BASE}/changes`, `${BASE}/checks`, `${BASE}/activity`])("is the same at %s", async (path) => {
+  it.each([BASE, `${BASE}/timeline`, `${BASE}/changes`, `${BASE}/checks`, `${BASE}/activity`])("is the same at %s", async (path) => {
     await renderTask(path);
     expect(await screen.findByText("FOR-14 · fix · foreman/for-14 · b232eb1 · +118 −7")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
@@ -75,6 +75,7 @@ describe("the task page header", () => {
     const tabs = screen.getByRole("navigation", { name: "Task" });
     expect(within(tabs).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       BASE,
+      `${BASE}/timeline`,
       `${BASE}/changes`,
       `${BASE}/checks`,
       `${BASE}/activity`,

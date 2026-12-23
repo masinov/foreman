@@ -1,0 +1,329 @@
+// A task's timeline in words. Everything here is read from the record
+// (`GET /tasks/{id}/timeline`); what the record does not hold is said to be
+// missing and never worked out from something else.
+
+import { formatDayTime, humanize, plural, shortSha } from "../../ui/format";
+import { BACKEND_NAMES } from "../settings/definitionWords";
+import { outcomeTone, testCountWords, userName } from "../shared/activityWords";
+
+/** Who established a fact, in two words (navigation question 30). */
+export const LEVEL_WORDS = {
+  engine_ran: "Engine ran",
+  engine_saw: "Engine saw",
+  worker_said: "Worker said",
+  agent_said: "Agent said",
+  person_said: "Person said",
+};
+
+export const LEGEND = [
+  ["engine_ran", "the engine ran it and read the result"],
+  ["engine_saw", "seen in the agent's session"],
+  ["agent_said", "an agent's statement or judgement"],
+  ["person_said", "a named person"],
+];
+
+const BUILTIN = "_builtin:";
+
+/** What a built-in step is, where there is no agent to name. */
+const BUILTIN_WORDS = {
+  run_tests: "the project's tests",
+  command: "command",
+  human_gate: "gate",
+  merge: "merge",
+  mark_done: "closes the task",
+};
+
+const builtinOf = (role) => (String(role ?? "").startsWith(BUILTIN) ? role.slice(BUILTIN.length) : null);
+
+// Facts only a built-in step writes: they say what a step was once pruning
+// removed the run that named its role.
+const BUILTIN_FACTS = {
+  "tests.result": "run_tests",
+  "command.result": "command",
+  "gate.decision": "human_gate",
+  "merge.guard": "merge",
+  "merge.landed": "merge",
+};
+
+function factBuiltin(visit) {
+  const fact = [...visit.engine, ...visit.said].find((item) => BUILTIN_FACTS[item.name]);
+  return fact ? BUILTIN_FACTS[fact.name] : null;
+}
+
+const same = (list) => [...new Set(list.filter(Boolean))];
+
+/** Whether every run of a visit was a built-in step's: it has no agent, so nothing said is not a gap. */
+export function hasNoAgent(visit) {
+  if (!visit.runs.length) return false;
+  return visit.runs.every((run) => (run.role_id ? builtinOf(run.role_id) : factBuiltin(visit)));
+}
+
+/** The worker a visit's facts name: where its command ran. */
+function workerOf(visit) {
+  return same(visit.engine.map((fact) => fact.value?.worker))[0] ?? null;
+}
+
+/**
+ * Who ran a visit, in words: the role and the program it ran in, or what the
+ * built-in step is. A run pruning removed no longer says who it was; what an
+ * agent said in it still names the role.
+ */
+export function whoRan(visit) {
+  const words = same(
+    visit.runs.map((run) => {
+      if (!run.role_id) return null;
+      const builtin = builtinOf(run.role_id);
+      if (builtin) return BUILTIN_WORDS[builtin] ?? humanize(builtin).toLowerCase();
+      return [humanize(run.role_id), BACKEND_NAMES[run.backend] ?? run.backend].filter(Boolean).join(" · ");
+    }),
+  );
+  const worker = workerOf(visit);
+  if (words.length) return [words.join(", then "), worker ? `on ${worker}` : ""].filter(Boolean).join(" · ");
+  const builtin = factBuiltin(visit);
+  if (builtin) return [BUILTIN_WORDS[builtin], worker ? `on ${worker}` : ""].filter(Boolean).join(" · ");
+  const said = same(visit.said.filter((fact) => fact.level === "agent_said").map((fact) => fact.actor));
+  if (said.length) return said.map(humanize).join(", then ");
+  return visit.runs.length ? "Who ran it is not on record" : "No run on record";
+}
+
+/** "10:31" on the day `since` is of, else with its day. */
+function until(at, since) {
+  const [day, time] = [formatDayTime(at), formatDayTime(since)];
+  const cut = day.lastIndexOf(", ");
+  return time && day.slice(0, cut) === time.slice(0, time.lastIndexOf(", ")) ? day.slice(cut + 2) : day;
+}
+
+/** When a visit ran: "11 Nov, 10:02–10:31", and which end of it is not on record. */
+export function whenRan(visit) {
+  const start = formatDayTime(visit.started_at);
+  const pruned = visit.start_read_from === "ledger" && visit.runs.some((run) => run.id && run.kept?.run === false);
+  // Its run is gone: the first thing the ledger holds of it is not its start.
+  const from = !start ? "Start not on record" : pruned ? `First record ${start}` : start;
+  // Over within the minute (a gate a policy answered): one time says it.
+  if (visit.ended_at && start === formatDayTime(visit.ended_at)) return from;
+  if (visit.ended_at) return start ? `${from}–${until(visit.ended_at, visit.started_at)}` : `${from}, left ${formatDayTime(visit.ended_at)}`;
+  return visit.open ? `${from}, not ended` : `${from}, end not on record`;
+}
+
+/** What a visit's runs cost together, or null when no run on record says a cost. */
+export function visitCost(visit) {
+  const costs = visit.runs.map((run) => run.cost_usd).filter((cost) => cost !== null && cost !== undefined);
+  return costs.length ? costs.reduce((sum, cost) => sum + Number(cost), 0) : null;
+}
+
+/** What pruning removed of a visit's runs, in a sentence, or "". */
+export function notKept(visit) {
+  const named = visit.runs.filter((run) => run.id && run.kept);
+  const gone = named.filter((run) => run.kept.run === false).length;
+  if (gone) {
+    return gone === visit.runs.length
+      ? `${gone === 1 ? "Its run is" : "Its runs are"} no longer kept: the prompt, the transcript and the cost are gone.`
+      : `${gone} of its ${visit.runs.length} runs are no longer kept.`;
+  }
+  const lost = [
+    named.some((run) => run.kept.prompt === false) ? "prompt" : "",
+    named.some((run) => run.kept.events === false) ? "transcript" : "",
+  ].filter(Boolean);
+  return lost.length ? `Its ${lost.join(" and its ")} ${lost.length > 1 ? "are" : "is"} no longer kept.` : "";
+}
+
+/** A step as the page names it; none is "no step". */
+export function stepWord(step) {
+  return step ? humanize(step) : "no step";
+}
+
+/** Where a move went, after its arrow. */
+export function whereTo(move, { ended = false } = {}) {
+  if (!move.to_step) return ended ? "The end" : "No step";
+  return move.to_step === move.from_step ? `${humanize(move.to_step)} again` : humanize(move.to_step);
+}
+
+/** A person as a record names them: their login, or "a person" when only the channel was kept. */
+export function personWord(actor) {
+  const name = userName(actor);
+  return name === "a user" ? "a person who is not named" : name;
+}
+
+/** A person's reason for a move; one that is only the action's name gives none. */
+export function moveReason(move) {
+  const reason = String(move.reason ?? "").trim();
+  return reason && reason !== move.outcome ? reason : "";
+}
+
+/** Whether a person's move replaces what a step's outcome chose, so that its record says where that led. */
+export function replacesOutcome(move) {
+  return move.outcome === "move" || move.outcome === "waive" || move.passed_over.length > 0;
+}
+
+// The merge guard's checks and requirements (foreman/domain/merge_checks.py,
+// merge_requirements.py), as short as a row needs.
+const CHECK_WORDS = {
+  frozen_files_touched: "frozen files unchanged",
+  no_code_delta: "the branch changes files",
+  docs_only_impl_task: "the change is not only documentation or tests",
+  missing_acceptance_criteria: "the task has acceptance criteria",
+  tests_not_run: "the tests have run",
+  tests_passed: "tests passed",
+  proof: "the rest of the proof (tests and review of this commit)",
+  code_review: "code review approved",
+  security_review: "security review approved",
+  merge_approved: "merge approved",
+};
+
+export function checkWords(name) {
+  return CHECK_WORDS[name] ?? humanize(name).toLowerCase();
+}
+
+/** How a command ended: "exit 1", "timed out", or that no exit was read. */
+export function exitWords(value) {
+  if (value.timed_out) return "timed out";
+  if (value.exit_code === null || value.exit_code === undefined) return "no exit status on record";
+  return `exit ${value.exit_code}`;
+}
+
+/** What a test command counted, where its report was read: "2 of 1,412 tests failed". */
+export function countWords(value) {
+  const words = testCountWords(value.counts);
+  if (!words) return "";
+  const [tests, ...skipped] = words.split(/, (?=\S+ skipped$)/);
+  return [`${tests} ${Number(value.counts.failed) ? "failed" : "passed"}`, ...skipped].join(", ");
+}
+
+/** 1, 2, 3, 5 -> "1–3 and 5". */
+export function numberWords(numbers) {
+  const spans = [];
+  for (const number of numbers) {
+    const last = spans[spans.length - 1];
+    if (last && last[1] === number - 1) last[1] = number;
+    else spans.push([number, number]);
+  }
+  const words = spans.flatMap(([from, to]) => (from === to ? [`${from}`] : to === from + 1 ? [`${from}`, `${to}`] : [`${from}–${to}`]));
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? "");
+}
+
+/** The criteria by what was said of them: "criteria 1–3 verified", "criterion 4 judgement". */
+export function criteriaWords(criteria, wordOf) {
+  const groups = new Map();
+  criteria.forEach((item, index) => {
+    const word = wordOf(item);
+    groups.set(word, [...(groups.get(word) ?? []), index + 1]);
+  });
+  return [...groups].map(([word, numbers]) => `${numbers.length === 1 ? "criterion" : "criteria"} ${numberWords(numbers)} ${word}`).join("; ");
+}
+
+/** What the engine saw of a test a review says it ran. */
+export function checkedWords(check) {
+  const saw = check.engine_saw;
+  if (!saw) return "the engine did not see it run";
+  if (saw.exit_code === null || saw.exit_code === undefined) return "the engine saw it run, with no exit status on record";
+  return `the engine saw exit ${saw.exit_code}${check.check === "contradicted" ? ", which contradicts it" : ""}`;
+}
+
+/** What a hand-over's part is, by the name the engine gives it (foreman/engine/prompts.py). */
+const PART_WORDS = {
+  template: "Role",
+  notes: "Notes",
+  notes_told_to_the_working_role: "Notes the working role was told",
+  previous_feedback: "Carried feedback",
+  previous_output: "The last step's output",
+  developer_report: "The developer's report",
+  task_documents: "Documents the task rests on",
+  repo_instructions: "Repository instructions",
+};
+
+export function partWords(part) {
+  const role = part.name === "template" ? part.records?.find((record) => record.kind === "role") : null;
+  const word = PART_WORDS[part.name] ?? humanize(part.name);
+  return role ? `${word}: ${humanize(role.id).toLowerCase()}` : word;
+}
+
+/** How a part compares with the step's hand-over before it. */
+export function changeWords(part, given) {
+  if (part.change === "changed") return `changed since visit ${given.compared_with_visit}`;
+  if (part.change === "added") return `not given at visit ${given.compared_with_visit}`;
+  return "";
+}
+
+/** A digest as a row shows it. */
+export function digestWords(digest) {
+  return digest ? `sha256:${String(digest).slice(0, 6)}…` : "not on record";
+}
+
+/** Whether a note was kept or only reported when a step was given it, and what a person did since. */
+export function noteWords(note, givenAt) {
+  const written = note.written_by?.kind === "person";
+  const kept = written || (note.kept_at && givenAt && new Date(note.kept_at) <= new Date(givenAt));
+  if (kept) return { kept: true, word: "kept", since: note.state === "kept" ? "" : `now ${note.state_words ?? note.state}` };
+  return { kept: false, word: "reported", since: note.state === "reported" ? "" : `now ${note.state_words ?? note.state}` };
+}
+
+/** A value with no words of its own, field by field, so nothing recorded is hidden. */
+export function valueWords(value) {
+  const short = (item) => {
+    const text = typeof item === "string" ? item : JSON.stringify(item);
+    return text && text.length > 100 ? `${text.slice(0, 100)}…` : String(text);
+  };
+  if (value === null || typeof value !== "object") return short(value);
+  if (Array.isArray(value)) return `${plural(value.length, "item")}: ${value.map(short).join(", ")}`;
+  return Object.entries(value).map(([key, item]) => `${humanize(key).toLowerCase()} ${short(item)}`).join(" · ");
+}
+
+/** The tone a step's outcome is shown in; an outcome that only says it is done has none. */
+export function moveTone(outcome) {
+  const tone = outcomeTone(outcome);
+  return outcome === "done" || tone === "idle" ? "" : tone;
+}
+
+/** "Read at 77b2d10", or that the record holds no commit. */
+export function commitWord(sha) {
+  return shortSha(sha) || "not on record";
+}
+
+function passedOver(move, key) {
+  const conditions = move?.conditions;
+  if (!conditions) return [];
+  const rows = [];
+  const add = (step, why, held) => rows.push({ kind: "passed-over", key: `${key}:over:${rows.length}`, step, why, held, move });
+  // A condition chose another route: the default's step was passed over.
+  if (conditions.passed_over_step) add(conditions.passed_over_step.step, conditions.passed_over_step.why, true);
+  const routes = conditions.not_taken ?? [];
+  for (const route of routes) add(route.step, route.why, false);
+  // A condition did not hold, and the workflow as it was then is not there to say where it led.
+  if (conditions.default_taken && !routes.length && conditions.not_held.length) add(undefined, conditions.not_held, false);
+  return rows;
+}
+
+/**
+ * The timeline's rows, in order. A visit has its number in the task; a step a
+ * condition passed over is a row of its own after the visit it was passed
+ * over from, with no number, since it did not run. Each row has a `key` that
+ * stays its own when the timeline is read again.
+ */
+export function timelineRows(entries) {
+  const rows = [];
+  const seen = new Map();
+  let number = 0;
+  for (const entry of entries) {
+    if (entry.kind === "visit") {
+      number += 1;
+      // Before visits were numbered apart, two of a step may share a number.
+      const name = `${entry.step}:${entry.visit}`;
+      seen.set(name, (seen.get(name) ?? 0) + 1);
+      const key = `${name}:${seen.get(name)}`;
+      rows.push({ kind: "visit", key, number, visit: entry }, ...passedOver(entry.move_out, key));
+    } else if (entry.kind === "move") {
+      rows.push({ kind: "move", key: entry.id, move: entry }, ...passedOver(entry, entry.id));
+    } else if (entry.kind === "block") {
+      rows.push({ kind: "block", key: `block:${entry.at}`, block: entry });
+    } else {
+      rows.push({ kind: "fact", key: entry.id, fact: entry });
+    }
+  }
+  return rows;
+}
+
+/** A person's moves among some rows, so that folding them away does not hide that there were any. */
+export function overridesIn(rows) {
+  const moves = rows.flatMap((row) => (row.kind === "visit" ? [...row.visit.moves, row.visit.move_out] : row.kind === "move" ? [row.move] : []));
+  return moves.filter((move) => move?.made_by === "override").length;
+}

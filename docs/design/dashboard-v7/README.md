@@ -459,9 +459,10 @@ say what is true and what happens next.
 
 ## Mark and motion
 
-The mark is the word "Foreman" alone, in Source Serif 4, at the top of the bar
-and, on a phone, in the strip. (The F of `16-identity-and-motion.html` was not
-taken: the owner found it unclear.) The motion samples are in that file.
+The mark is the word "Foreman" alone, set in Fraunces (`--font-logo` in
+`frontend/src/styles/tokens.css`), at the top of the bar and, on a phone, in
+the strip. (The F of `16-identity-and-motion.html` was not taken: the owner
+disliked it, commit 1def708c.) The motion samples are in that file.
 
 Something moves only when something is happening: the status dot while a
 step runs, a thin line under a step in progress, placeholder rows if loading

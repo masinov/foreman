@@ -254,6 +254,67 @@ def test_the_default_route_taken_passes_no_step_over() -> None:
     conditions = timeline["entries"][0]["move_out"]["conditions"]
     assert conditions["passed_over_step"] is None
     assert conditions["not_held"] == [{"condition": "changed:docs", "value": False}]
+    # Where the route that did not hold leads is in the pinned workflow; with none, it is not said.
+    assert conditions["not_taken"] == []
+
+
+PINNED = """
+[[transitions]]
+from = "test"
+trigger = "completion:success"
+to = "security_review"
+when = ["changed:security"]
+
+[[transitions]]
+from = "test"
+trigger = "completion:success"
+to = "plan"
+when = ["frozen_touched"]
+
+[[transitions]]
+from = "test"
+trigger = "completion:success"
+to = "review"
+"""
+
+
+def test_a_default_route_names_the_steps_the_pinned_workflow_s_other_routes_lead_to() -> None:
+    from foreman.definitions.workflows import text_conditional_routes
+    from foreman.domain.transitions import Transition
+
+    def timeline(instance_id: str) -> dict:
+        move = Transition(
+            id="tr-1", project_id="p", owner_kind="task", owner_id="t", from_step="test",
+            to_step="review", outcome="success", made_by="step", at=OLD, visit=1, seq=1,
+            facts={"trigger": "completion:success", "when": [], "default": True, "held": [],
+                   "not_held": ["changed:security"], "values": {"changed:security": False}},
+            default_step="review", instance_id=instance_id,
+        )
+        return build_timeline(
+            task={"id": "t", "task_key": "T-1", "title": "T", "status": "done", "open_visit": None},
+            instance={"id": "wi-1", "workflow_id": "w", "digest": "d", "started_at": OLD},
+            transitions=[move], facts=[], routes=text_conditional_routes(PINNED),
+        )
+
+    # Only the route whose condition the move's record says did not hold.
+    shown = timeline("wi-1")
+    assert shown["entries"][0]["move_out"]["conditions"]["not_taken"] == [
+        {"step": "security_review", "why": [{"condition": "changed:security", "value": False}]}
+    ]
+    text = "\n".join(describe_timeline({"database": "postgresql://u:p@h/db", **shown}))
+    assert "Passed over: security_review, because its route did not hold: changed:security = false" in text
+    # A move of another instance is not read with this one's workflow.
+    assert timeline("wi-0")["entries"][0]["move_out"]["conditions"]["not_taken"] == []
+    assert text_conditional_routes("not toml =") == []
+
+
+def test_a_run_says_the_program_the_model_and_the_cost_it_is_recorded_with(store: ForemanStore) -> None:
+    _, task = _story(store)
+    run = store.get_run("run-dev-1")
+    run.model, run.cost_usd = "opus", 0.84
+    store.save_run(run)
+    shown = _visits(_timeline(store, task.id))[0]["runs"][0]
+    assert (shown["backend"], shown["model"], shown["cost_usd"]) == ("claude_code", "opus", 0.84)
 
 
 def test_an_override_appears_with_its_person_its_reason_and_the_checks_passed_over(

@@ -20,6 +20,7 @@ describe("route table", () => {
     ["/dashboard/sprints/s1", "sprint", { sprintId: "s1" }],
     ["/dashboard/sprints/s1/board", "sprint-board", { sprintId: "s1" }],
     ["/dashboard/tasks/t1", "task", { taskId: "t1" }],
+    ["/dashboard/tasks/t1/timeline", "task-timeline", { taskId: "t1" }],
     ["/dashboard/tasks/t1/changes", "task-changes", { taskId: "t1" }],
     ["/dashboard/tasks/t1/checks", "task-checks", { taskId: "t1" }],
     ["/dashboard/tasks/t1/activity", "task-activity", { taskId: "t1" }],

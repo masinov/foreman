@@ -20,7 +20,7 @@ export function changeSize(changes) {
 
 /**
  * Title, the mono line (key, type, branch, commit, size of change), Edit and
- * More. The same on all four tabs. `onChanged(sentence)` runs after an edit
+ * More. The same on all five tabs. `onChanged(sentence)` runs after an edit
  * or an action; `onDeleted()` after the task is gone.
  */
 export function TaskHead({ task, changes, checks, onChanged, onDeleted }) {

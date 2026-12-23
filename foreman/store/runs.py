@@ -530,8 +530,8 @@ class RunStore(StoreBase):
     def runs_on_record(self, task_id: str, run_ids: Sequence[str] = ()) -> list[dict[str, Any]]:
         """The runs of ``task_id`` still kept, and those of ``run_ids``, as a task's timeline reads them.
 
-        For each: its id, role, step, status and when it started (its
-        record's start, else when it was created); when its first
+        For each: its id, role, step, status, backend, model, cost and when
+        it started (its record's start, else when it was created); when its first
         ``workflow.step_started`` event was written, while its events are
         kept; and whether its prompt and its events are still kept. Only
         that, not what they hold (``domain/timeline.py``). A run pruning
@@ -541,7 +541,7 @@ class RunStore(StoreBase):
         ids = sorted({run_id for run_id in run_ids if run_id})
         rows = self._connection.execute(
             """
-            SELECT r.id, r.role_id, r.workflow_step, r.status,
+            SELECT r.id, r.role_id, r.workflow_step, r.status, r.agent_backend, r.model, r.cost_usd,
                    COALESCE(r.started_at, r.created_at) AS started_at,
                    (r.prompt_text IS NOT NULL) AS prompt_kept,
                    EXISTS (SELECT 1 FROM events AS e WHERE e.run_id = r.id) AS events_kept,
@@ -559,6 +559,9 @@ class RunStore(StoreBase):
                 "role_id": row["role_id"],
                 "step": row["workflow_step"],
                 "status": row["status"],
+                "backend": row["agent_backend"],
+                "model": row["model"],
+                "cost_usd": row["cost_usd"],
                 "started_at": row["started_at"],
                 "step_started_at": row["step_started_at"],
                 "prompt": bool(row["prompt_kept"]),

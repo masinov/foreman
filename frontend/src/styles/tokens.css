@@ -190,6 +190,13 @@
   --changes-diff-min-width: 520px;
   --changes-list-offset: 140px;
 
+  /* A task's timeline: the column of steps, and those inside a row */
+  --timeline-at-width: 200px;
+  --timeline-level-width: 76px;
+  --timeline-term-width: 130px;
+  --timeline-part-width: 240px;
+  --timeline-digest-width: 130px;
+
   /* Spacing scale */
   --space-1: 4px;
   --space-2: 8px;

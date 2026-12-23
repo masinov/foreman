@@ -18,7 +18,7 @@ The task's moves (`transitions`), its facts (`facts`), the revoked
 overrides (`override_revocations`) and its workflow instance
 (`workflow_instances`): records kept for good. Beside them it reads the
 task's runs still on record (`RunStore.runs_on_record`): each run's role,
-step, status and start, when its `workflow.step_started` event was written,
+step, status, backend, model, cost and start, when its `workflow.step_started` event was written,
 and whether its prompt and its events are still kept; never a run's
 content. A pruned task's timeline is the same as it was but for when each
 visit started (read from its first ledger record once its runs are gone,
@@ -121,7 +121,31 @@ The code: `foreman/domain/timeline.py` (`build_timeline`, pure),
 - **A step passed over**: a move whose route a condition chose
   (`facts_json`) and that did not go where the default route goes names the
   default's step as passed over, with the conditions that held and their
-  values as they were read.
+  values as they were read. When the default was taken, the steps the routes
+  tried before it lead to are `not_taken` (FOR-340). The move does not record
+  them: they are read from the instance's pinned workflow, only for a move of
+  that instance, and only for a route with a condition the move says did not
+  hold.
+
+## On the dashboard
+
+The task's Timeline tab (`frontend/src/pages/task/TimelineTab.jsx`, drawing
+`docs/design/navigation-draft/09-task-timeline.html`) draws the document the
+API returns. Its words are in `timelineWords.js`:
+
+- A visit's number in the tab is its place in the task; the step's own number
+  follows it as "visit 2".
+- A step passed over is a row after the visit it was passed over from. When a
+  condition did not hold and the pinned workflow is not on record, the row says
+  the step is not on record.
+- A note is read as it is now (`GET /projects/<id>/notes/<note>`) when what a
+  step was given is opened. It is "kept" when a person wrote it or kept it
+  before the step was given it, else "reported", with what it is now beside it.
+- A run pruning removed no longer names its role: an agent's fact of the visit
+  still does, or a fact only a built-in step writes (`tests.result`), else the
+  tab says who ran it is not on record.
+- A fact with no words of its own is shown field by field, so a new name in
+  the registry is never hidden.
 
 ## Runs apart
 

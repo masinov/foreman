@@ -14,6 +14,7 @@ from typing import Any
 
 from ..history.blocks import blocked_kind, blocked_kind_counts
 from ..definitions.task_workflow import describe_task_workflow
+from ..definitions.workflows import text_conditional_routes
 from ..domain.given import STEP_SENT, given_by_run
 from ..domain.models import Event, Project, Run, Sprint, Task
 from ..domain.settings import places_in_force, settings_of
@@ -447,6 +448,7 @@ class ReportService(Service):
                 # Since migration 70 no two visits of a step share a number
                 # (FOR-F120); a row written before it may.
                 numbered_since=self.store.migration_applied_at(VISITS_NUMBERED_AT),
+                routes=text_conditional_routes(instance.definition_text) if instance is not None else (),
             ),
         }
 

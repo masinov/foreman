@@ -1,0 +1,384 @@
+import React from "react";
+
+import { paths } from "../../app/paths";
+import { Link } from "../../app/router";
+import { LongText } from "../../ui/LongText";
+import { Mono } from "../../ui/Mono";
+import { Spend } from "../../ui/Spend";
+import { formatDayTime, humanize } from "../../ui/format";
+import { factWords, whenWords } from "../settings/workflowWords";
+import { FactLine, Level, MergeGuard, Quote } from "./TimelineFacts";
+import { Given } from "./TimelineGiven";
+import {
+  checkWords,
+  commitWord,
+  hasNoAgent,
+  moveReason,
+  moveTone,
+  notKept,
+  personWord,
+  replacesOutcome,
+  stepWord,
+  visitCost,
+  whenRan,
+  whereTo,
+  whoRan,
+} from "./timelineWords";
+
+const Outcome = ({ children }) => <Mono className={moveTone(children) ? `tone-${moveTone(children)}` : ""}>{children}</Mono>;
+
+/** The conditions a move's route was chosen by, after who made it. */
+function RouteWords({ conditions }) {
+  if (!conditions) return null;
+  if (!conditions.default_taken) return <>, on the route for “{whenWords(conditions.held.map((item) => item.condition))}”</>;
+  if (!conditions.not_held.length) return <>, on the default route</>;
+  const steps = (conditions.not_taken ?? []).map((route) => stepWord(route.step));
+  return steps.length ? (
+    <>, on the default route; the route to {steps.join(" and to ")} did not hold</>
+  ) : (
+    <>, on the default route; a route with a condition did not hold</>
+  );
+}
+
+/** What a person's move rested on: their reason, where the outcome led, and the checks passed over. */
+function Override({ move }) {
+  const reason = moveReason(move);
+  const led = move.led_to;
+  return (
+    <>
+      {reason ? <Quote>{reason}</Quote> : <p className="timeline__detail">No reason is on record.</p>}
+      {replacesOutcome(move) ? (
+        <p className="timeline__detail">
+          {led ? (
+            <>
+              The outcome {led.outcome ? <Mono>{led.outcome}</Mono> : "(not on record)"} would have led to {stepWord(led.step)}
+              {led.status === "blocked" ? ", blocked" : ""}.{" "}
+            </>
+          ) : (
+            "Where the outcome would have led is not on record. "
+          )}
+          {move.passed_over.length ? (
+            <>
+              Passed over:{" "}
+              {move.passed_over.map((check, index) => (
+                <React.Fragment key={check.check}>
+                  {index ? "; " : ""}
+                  <em>{checkWords(check.check)}</em>, at <Mono title={check.commit}>{commitWord(check.commit)}</Mono>
+                </React.Fragment>
+              ))}
+              .{move.revoked ? " Withdrawn since." : ""}
+            </>
+          ) : (
+            "It passed over no check."
+          )}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** A move: where to, who made it and why. A person's is on a band of its own. */
+function Move({ move, ended = false, stays = false }) {
+  const override = move.made_by === "override";
+  return (
+    <div className={override ? "timeline__move timeline__move--override" : "timeline__move"}>
+      <p className="timeline__move-line">
+        <span className="timeline__to">
+          {stays ? "Stayed here" : (
+            <>
+              <span aria-hidden="true">→ </span>
+              <span className="visually-hidden">Moved to: </span>
+              {whereTo(move, { ended })}
+            </>
+          )}
+        </span>{" "}
+        <span className="secondary">
+          {override ? (
+            <>
+              by an override (<Mono>{move.outcome}</Mono>): {personWord(move.actor)}, {formatDayTime(move.at)}
+            </>
+          ) : move.made_by === "policy" ? (
+            <>
+              by a policy: <Mono>{move.actor}</Mono>, for commit <Mono>{commitWord(move.subject === "no-commit" ? null : move.subject)}</Mono>
+            </>
+          ) : (
+            <>
+              by the step: its outcome <Outcome>{move.outcome}</Outcome>
+              {move.actor ? `, given by ${personWord(move.actor)}` : ""}
+              <RouteWords conditions={move.conditions} />
+            </>
+          )}
+        </span>
+      </p>
+      {override ? <Override move={move} /> : null}
+    </div>
+  );
+}
+
+function Group({ title, children }) {
+  return (
+    <section className="timeline__group" aria-label={title}>
+      <h4 className="timeline__group-title">{title}</h4>
+      {children}
+    </section>
+  );
+}
+
+const nothing = (visit) => (visit.open ? "Nothing yet: it has not ended." : "Nothing is on record.");
+
+/** A visit's facts in two groups: what the engine established, and what was said. */
+function Facts({ visit }) {
+  const noAgent = hasNoAgent(visit);
+  // A gate or a closing step establishes nothing, and has nobody to say anything.
+  if (noAgent && !visit.engine.length && !visit.said.length) return null;
+  const guards = visit.engine.filter((fact) => fact.name === "merge.guard");
+  const engine = visit.engine.filter((fact) => fact.name !== "merge.guard");
+  return (
+    <div className="timeline__groups">
+      {guards.map((fact) => (
+        <Group key={fact.id} title="What the merge requires, and how each was met">
+          <MergeGuard fact={fact} />
+        </Group>
+      ))}
+      {guards.length && !engine.length ? null : (
+        <Group title="The engine established">
+          {engine.length ? (
+            <ul className="timeline__facts">
+              {engine.map((fact) => (
+                <FactLine key={fact.id} fact={fact} />
+              ))}
+            </ul>
+          ) : (
+            <p className="quiet">{nothing(visit)}</p>
+          )}
+        </Group>
+      )}
+      {guards.length && !visit.said.length ? null : (
+        <Group title="An agent or a person said">
+          {visit.said.length ? (
+            <ul className="timeline__facts">
+              {visit.said.map((fact) => (
+                <FactLine key={fact.id} fact={fact} />
+              ))}
+            </ul>
+          ) : (
+            <p className="quiet">{noAgent ? "Nothing: this step has no agent." : nothing(visit)}</p>
+          )}
+        </Group>
+      )}
+    </div>
+  );
+}
+
+/** The shape every row has: what and when at the left, what happened beside it. */
+function Row({ title, now = false, over = false, notes, children }) {
+  return (
+    <li className={over ? "timeline__row timeline__row--over" : "timeline__row"} aria-current={now ? "step" : undefined}>
+      <div className="timeline__at">
+        <h3 className="timeline__step">
+          {title}
+          {now ? <span className="tone-running"> · now</span> : null}
+        </h3>
+        {notes}
+      </div>
+      <div className="timeline__what">{children}</div>
+    </li>
+  );
+}
+
+function VisitRow({ row, rows, task, ended }) {
+  const { visit, number } = row;
+  const cost = visitCost(visit);
+  const lost = notKept(visit);
+  // The run a reader would open: the visit's last, while it is still kept.
+  const run = [...visit.runs].reverse().find((item) => item.id && item.kept?.run);
+  return (
+    <Row
+      title={`${number} · ${humanize(visit.step)}`}
+      now={visit.open}
+      notes={
+        <>
+          <span className="timeline__note-line">
+            {whoRan(visit)}
+            {visit.visit > 1 ? ` · visit ${visit.visit}` : ""}
+            {visit.runs.length > 1 ? ` · ${visit.runs.length} runs` : ""}
+          </span>
+          <Mono quiet>
+            {whenRan(visit)}
+            {cost ? " · " : ""}
+            {cost ? <Spend amount={cost} where="row" /> : null}
+          </Mono>
+          {run ? (
+            <Link className="timeline__link timeline__note-line" href={paths.taskRun(task.id, run.id)}>
+              In Activity
+              <span className="visually-hidden"> ({`${number} · ${humanize(visit.step)}`})</span>
+            </Link>
+          ) : null}
+        </>
+      }
+    >
+      {visit.move_out ? (
+        <Move move={visit.move_out} ended={ended} />
+      ) : (
+        <p className="timeline__move-line secondary">{visit.open ? "Still at this step." : "How it left this step is not on record."}</p>
+      )}
+      {visit.moves.map((move) => (
+        <Move key={move.id} move={move} stays />
+      ))}
+      <Facts visit={visit} />
+      {visit.given ? (
+        <Given visit={visit} rows={rows} task={task} />
+      ) : visit.runs.length && !hasNoAgent(visit) ? (
+        <p className="timeline__detail">What it was given is not on record.</p>
+      ) : null}
+      {lost ? <p className="timeline__detail">{lost}</p> : null}
+      {visit.shares_number ? (
+        <p className="timeline__detail">Another visit of this step has the same number: they were numbered before each had its own.</p>
+      ) : null}
+    </Row>
+  );
+}
+
+const PATH_FACT = /^(?:not:)?changed(?:_only)?:/;
+
+function PathList({ paths: listed = [], total = 0, none }) {
+  if (!total) return none;
+  const more = total - listed.length;
+  return (
+    <LongText short>
+      <Mono>{listed.join(", ")}</Mono>
+      {more > 0 ? ` and ${more} more` : ""}
+    </LongText>
+  );
+}
+
+/** A step a condition passed over: it did not run, and this is what was read to decide it. */
+function PassedOverRow({ row }) {
+  const { move, why, held, step } = row;
+  const { changes } = move.conditions;
+  const asksPaths = why.some((item) => PATH_FACT.test(item.condition));
+  const conditions = why.map((item) => factWords(item.condition)).join(" and ").replace(/^it /, "the task ");
+  const changed = changes ? [...(changes.paths ?? []), ...(changes.other_paths ?? [])] : [];
+  const facts = asksPaths && changes
+    ? [
+        ["Commit", <Mono key="commit" title={changes.head}>{commitWord(changes.head)}</Mono>],
+        ["Changed paths", <PathList key="paths" paths={changed} total={(changes.paths_total ?? changes.paths?.length ?? 0) + (changes.other_paths_total ?? 0)} none="none" />],
+        ...Object.entries(changes.groups ?? {}).map(([name, patterns]) => [
+          `Group ${name}`,
+          patterns.length ? <Mono key={name}>{patterns.join(", ")}</Mono> : "it named no path then",
+        ]),
+        ["Matched", <PathList key="matched" paths={changes.paths} total={changes.paths_total ?? changes.paths?.length ?? 0} none="none" />],
+      ]
+    : why.map((item) => [<Mono key={item.condition}>{item.condition}</Mono>, <Mono key="value">{JSON.stringify(item.value ?? null)}</Mono>]);
+  return (
+    <Row
+      over
+      title={step === undefined ? "A step not on record" : step ? humanize(step) : "The end"}
+      notes={
+        <>
+          <span className="timeline__note-line">passed over · not run</span>
+          <Mono quiet>{formatDayTime(move.at)}</Mono>
+        </>
+      }
+    >
+      <p className="secondary">
+        {held
+          ? `The default route goes here. It was passed over because ${conditions}.`
+          : `Its route holds when ${conditions}.${step === undefined ? " Which step it leads to is not on record." : ""}`}{" "}
+        As recorded then:
+      </p>
+      <dl className="timeline__conditions">
+        {facts.map(([term, value], index) => (
+          <div key={index} className="timeline__condition">
+            <dt>{term}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+        <div className="timeline__condition">
+          <dt>Went to</dt>
+          <dd>
+            {stepWord(move.to_step)}, on {held ? "the route that held" : "the default route"}
+          </dd>
+        </div>
+      </dl>
+      {asksPaths && !changes ? <p className="timeline__detail">What had changed is not on record.</p> : null}
+    </Row>
+  );
+}
+
+function BlockRow({ block }) {
+  const { started, ended } = block;
+  const by = (side) => (side.level === "person_said" ? personWord(side.actor) : side.actor === "foreman" ? "Foreman" : humanize(side.actor));
+  return (
+    <Row
+      title="Blocked"
+      notes={
+        <>
+          <span className="timeline__note-line">
+            {humanize(block.block_kind).toLowerCase()}
+            {started?.step ? ` · at ${humanize(started.step)}` : ""}
+          </span>
+          <Mono quiet>{started ? formatDayTime(started.at) : "Start not on record"}</Mono>
+        </>
+      }
+    >
+      {started ? (
+        <div className="timeline__fact">
+          <Level level={started.level} /> <div className="timeline__fact-value">
+            {by(started)}: {started.reason ? <Quote>{started.reason}</Quote> : "no reason on record"}
+          </div>
+        </div>
+      ) : null}
+      <p className="secondary">
+        {ended
+          ? `Ended ${formatDayTime(ended.at)} by ${by(ended)}${ended.how ? `: ${humanize(ended.how).toLowerCase()}` : ""}.`
+          : "It has not ended."}
+      </p>
+    </Row>
+  );
+}
+
+function MoveRow({ move, ended }) {
+  return (
+    <Row
+      title={humanize(move.outcome)}
+      notes={
+        <>
+          <span className="timeline__note-line">{move.from_step ? `from ${humanize(move.from_step)}, outside a visit` : "from no step"}</span>
+          <Mono quiet>{formatDayTime(move.at)}</Mono>
+        </>
+      }
+    >
+      <Move move={move} ended={ended} />
+    </Row>
+  );
+}
+
+function FactRow({ fact }) {
+  return (
+    <Row
+      title="On record outside a visit"
+      notes={<Mono quiet>{formatDayTime(fact.at)}</Mono>}
+    >
+      <ul className="timeline__facts">
+        <FactLine fact={fact} />
+      </ul>
+    </Row>
+  );
+}
+
+/** One row of the timeline, by what it is. */
+export function TimelineRow({ row, rows, task, ended }) {
+  switch (row.kind) {
+    case "visit":
+      return <VisitRow row={row} rows={rows} task={task} ended={ended} />;
+    case "passed-over":
+      return <PassedOverRow row={row} />;
+    case "block":
+      return <BlockRow block={row.block} />;
+    case "move":
+      return <MoveRow move={row.move} ended={ended} />;
+    default:
+      return <FactRow fact={row.fact} />;
+  }
+}
