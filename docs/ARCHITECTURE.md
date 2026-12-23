@@ -2222,8 +2222,9 @@ The find field (`app/Find.jsx`, FOR-344) asks nothing until something is typed.
 see is found: a task's key from `GET /tasks/{key}`, a finding's or a note's from
 each of the person's projects, and words from each project's tasks, backlog and
 notes, read once per search, and its findings (`q`). `app/useFound.js` puts the
-current project first and drops an answer that something newer typed has
-overtaken; `app/findKeys.js` says which key presses open the field, never one
+current project first, drops an answer that something newer typed has
+overtaken, and keeps the result that has the focus in the list when a later
+answer (the backlog's, the slowest) puts closer ones before it; `app/findKeys.js` says which key presses open the field, never one
 made in a field. `/dashboard/<key>` is the route `key` (`pages/find/KeyPage.jsx`):
 it looks the key up the same way and puts the thing's own address in its place.
 A finding is at `.../findings?finding=<key>`, a note at `.../notes?note=<key>`.

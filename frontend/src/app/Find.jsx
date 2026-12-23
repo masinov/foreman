@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { readKey } from "../api/find";
 import { useDelayedFlag } from "../api/useResource";
@@ -10,6 +10,12 @@ import { useFound } from "./useFound";
 
 function noneWords(text, byKey) {
   return byKey ? `Nothing has the key ${readKey(text)?.key ?? text}.` : `No title has “${text}”.`;
+}
+
+/** The id of the found thing that has the focus, or null. */
+function heldIn(root) {
+  const active = document.activeElement;
+  return root?.contains(active) ? (active.dataset.found ?? null) : null;
 }
 
 /**
@@ -28,7 +34,7 @@ export function Find({ projects, project, fieldRef, onLeave }) {
   const [open, setOpen] = useState(false);
   const root = useRef(null);
   const listId = useId();
-  const { wanted, asked, found } = useFound(text, projects, project);
+  const { wanted, asked, found } = useFound(text, projects, project, () => heldIn(root.current));
   // Enter pressed on a key before its answer came: it opens when it comes.
   const [entered, setEntered] = useState(null);
 
@@ -52,6 +58,14 @@ export function Find({ projects, project, fieldRef, onLeave }) {
     document.addEventListener("mousedown", onPointer);
     return () => document.removeEventListener("mousedown", onPointer);
   }, [open]);
+
+  // A result that had the focus and is no longer found (its project is gone
+  // from the person's) gives it to the field. Read while rendering on purpose:
+  // once React has removed the link, the document no longer says it had it.
+  const held = heldIn(root.current);
+  useLayoutEffect(() => {
+    if (held && shown && document.activeElement === document.body) fieldRef.current?.focus();
+  });
 
   useEffect(() => {
     if (!entered || !current || !shown) return;

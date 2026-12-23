@@ -1,6 +1,6 @@
 import React from "react";
 
-import { FOUND } from "../api/find";
+import { FOUND, foundId } from "../api/find";
 import { humanize } from "../ui/format";
 import { Mono } from "../ui/Mono";
 import { paths } from "./paths";
@@ -31,8 +31,8 @@ export function FoundList({ items, here = null, label, labelledBy }) {
       {items.map((found) => {
         const href = placeOfFound(found);
         return (
-          <li key={`${found.kind}:${found.id}`}>
-            <Link className="found__link" href={href} aria-current={href === here ? "page" : undefined}>
+          <li key={foundId(found)}>
+            <Link className="found__link" data-found={foundId(found)} href={href} aria-current={href === here ? "page" : undefined}>
               <span className="found__title">
                 {found.key ? <Mono quiet>{found.key}</Mono> : null} {found.title}
               </span>

@@ -232,6 +232,53 @@ describe("words in the find field", () => {
     await says("7 matches.");
   });
 
+  it("keep the focused result in the list when the backlog's answer would push it out", async () => {
+    // Eight tasks fill the list; each of the backlog's three begins with the word, so is closer.
+    const tasks = Array.from({ length: 8 }, (_, index) => ({ id: `r${index}`, key: `FOR-${20 - index}`, title: `A review ${index}`, status: "done" }));
+    const closer = [31, 32, 33].map((number) => ({ id: `b${number}`, task_key: `FOR-${number}`, title: `Review ${number}`, status: "todo" }));
+    const routesOf = { [`${API}/projects/foreman/tasks`]: { sprints: [], tasks } };
+    searched(routesOf, "foreman", ["review"]);
+    searched(routesOf, "other", ["review"]);
+    let answer;
+    await open(ACTIVITY, { ...routesOf, [backlogOf("foreman")]: () => new Promise((resolve) => (answer = resolve)) });
+    press("/");
+    type("review");
+    await waitFor(() => expect(found()).toHaveLength(8));
+    press("ArrowUp");
+    const last = found()[7];
+    expect(last).toHaveFocus();
+    expect(last).toHaveTextContent("A review 7");
+
+    act(() => answer({ tasks: closer, total: 3 }));
+    await says("11 matches.");
+    expect(last).toBeInTheDocument();
+    expect(last).toHaveFocus();
+    expect(found()).toHaveLength(8);
+    expect(found()[0]).toHaveTextContent("Review 33");
+    press("ArrowUp");
+    expect(found()[6]).toHaveFocus();
+    press("ArrowDown");
+    // Enter on a link is a click, which jsdom leaves to the test.
+    fireEvent.click(document.activeElement);
+    await waitFor(() => expect(path()).toBe("/dashboard/tasks/r7"));
+  });
+
+  it("give the focus to the field when the focused result is no longer found", async () => {
+    const { fetchImpl } = await open();
+    type("merge");
+    await says("7 matches.");
+    act(() => found().at(-1).focus());
+    expect(document.activeElement).toHaveTextContent("OTH-1");
+    // The person is no longer in the other project.
+    const seen = fetchImpl.routes[`${API}/workspace`];
+    fetchImpl.routes[`${API}/workspace`] = { ...seen, projects: seen.projects.filter((project) => project.id === "foreman") };
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    await says("6 matches.");
+    expect(field()).toHaveFocus();
+    press("Escape");
+    expect(found()).toEqual([]);
+  });
+
   it("asks once for what it reads whole, and for nothing until something is typed", async () => {
     const { fetchImpl } = await open();
     const asked = (url) => fetchImpl.calls.filter((call) => call.url === url).length;

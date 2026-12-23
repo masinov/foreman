@@ -28,6 +28,9 @@ export function readKey(text) {
   return sprint ? { kind: FOUND.sprint, key: `Sprint ${sprint[1]}` } : null;
 }
 
+/** What tells one found thing from every other. */
+export const foundId = ({ kind, id }) => `${kind}:${id}`;
+
 const taskFound = (projectId, task) => ({
   kind: FOUND.task,
   id: task.id,

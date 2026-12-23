@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useApiClient } from "../api/ApiProvider";
 import { errorSentence } from "../api/client";
-import { createFinder, FOUND, LEAST_WORDS, readKey } from "../api/find";
+import { createFinder, FOUND, foundId, LEAST_WORDS, readKey } from "../api/find";
 
 /** How long the typing rests before anything is asked. */
 export const FIND_DELAY_MS = 150;
@@ -11,21 +11,31 @@ export const FOUND_CAP = 8;
 
 const NOTHING = { text: "", byKey: false, groups: [], error: null, done: false };
 
+/** The first of a project's, up to the cap; `held` keeps the last place when it would be cut. */
+function cut(all, held) {
+  const items = all.slice(0, FOUND_CAP);
+  const kept = all.slice(FOUND_CAP).find((entry) => foundId(entry) === held);
+  if (kept) items[FOUND_CAP - 1] = kept;
+  return items;
+}
+
 /** Found things by project, in the order of `projects`, each cut to the cap. */
-function grouped(projects, found) {
+function grouped(projects, found, held) {
   return projects
     .map((project) => ({ project, all: found.filter((entry) => entry.projectId === project.id) }))
     .filter(({ all }) => all.length)
-    .map(({ project, all }) => ({ project, items: all.slice(0, FOUND_CAP), total: all.length }));
+    .map(({ project, all }) => ({ project, items: cut(all, held), total: all.length }));
 }
 
 /**
  * What `text` finds in the projects a person sees, `current` first:
  * `{ text, byKey, groups, error, done }`. `text` is what the answer is for,
  * which is behind what is typed until `done`. The current project's matches
- * are shown as they come, and the others' come under them.
+ * are shown as they come, and the others' come under them. `heldNow` answers
+ * the id of the result that has the focus, if one has: a later answer puts
+ * closer matches before it, but never takes it out of the list.
  */
-export function useFound(text, projects, current) {
+export function useFound(text, projects, current, heldNow) {
   const client = useApiClient();
   const wanted = text.trim().replace(/\s+/g, " ");
   const asked = wanted.length >= LEAST_WORDS && projects ? wanted : "";
@@ -36,6 +46,8 @@ export function useFound(text, projects, current) {
   const idsKey = JSON.stringify(ordered.map((project) => project.id));
   const inOrder = useRef(ordered);
   inOrder.current = ordered;
+  const held = useRef(heldNow);
+  held.current = heldNow;
   // One finder for as long as something is typed: it reads a project's tasks once.
   const finder = useRef(null);
 
@@ -52,8 +64,8 @@ export function useFound(text, projects, current) {
     const controller = new AbortController();
     const { signal } = controller;
     const within = inOrder.current;
-    const show = (answer) => {
-      if (!signal.aborted) setFound({ ...NOTHING, text: asked, ...answer });
+    const show = ({ things = [], ...answer }) => {
+      if (!signal.aborted) setFound({ ...NOTHING, text: asked, groups: grouped(within, things, held.current()), ...answer });
     };
 
     async function find() {
@@ -64,7 +76,7 @@ export function useFound(text, projects, current) {
         const things = await byKey(asked, { signal });
         // "Sprint 5" may also be words of a title; FOR-5 is only ever a key.
         if (things.length || named.kind !== FOUND.sprint) {
-          show({ byKey: true, groups: grouped(within, things), done: true });
+          show({ byKey: true, things, done: true });
           return;
         }
       }
@@ -75,12 +87,12 @@ export function useFound(text, projects, current) {
       }
       for (const backlog of [false, true]) {
         const own = await byWords(asked, first.id, { backlog });
-        if (own.length) show({ groups: grouped(within, own) });
+        if (own.length) show({ things: own });
         // Something else is typed by now: what it needs is asked for by its own search.
         if (signal.aborted) return;
       }
       const all = await Promise.all(within.map((project) => byWords(asked, project.id)));
-      show({ groups: grouped(within, all.flat()), done: true });
+      show({ things: all.flat(), done: true });
     }
 
     const timer = setTimeout(() => {
