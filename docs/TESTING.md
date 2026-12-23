@@ -41,10 +41,14 @@ before the tests, and the tests that serve it skip when it is absent.
 ## Testing what runs at the same time
 
 A test of several places (`tests/test_parallel_tasks.py`,
-`tests/test_backend_step_cap.py`) must pass on a busy server (FOR-328):
+`tests/test_backend_step_cap.py`, `tests/test_settings_changed_while_running.py`)
+must pass on a busy server (FOR-328):
 
 - Do not assume which task's thread goes first. Force it, and run the test
   once with each first (`_goes_first`).
+- Nor which task merges first: the other is then brought up to date and tested
+  again (ADR-0026), so it has two test runs. Before counting them, force the
+  order with the test command (`_merges_first`) and run the test with each first.
 - Wait for what the test then reads (`_until`), not for a fixed time, and not
   for something written just before it: a wait is open before its event is
   written. A fixed pause is only for showing that something does not happen.
