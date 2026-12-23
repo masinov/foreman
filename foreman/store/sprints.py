@@ -177,6 +177,7 @@ class SprintStore(StoreBase):
         from_statuses: Sequence[str],
         to_sprint_id: str,
         new_sprint: Sprint | None = None,
+        accept: bool = False,
     ) -> None:
         """Move tasks between sprints in one transaction, all or none.
 
@@ -185,7 +186,8 @@ class SprintStore(StoreBase):
         ``from_sprint_id`` with a status in ``from_statuses`` when the write
         happens; if any is not (someone changed it since it was read),
         nothing is written and ``StaleTaskError`` names it. Tasks go to the
-        end of the destination, in the order given.
+        end of the destination, in the order given. ``accept`` also makes a
+        request among them (``triage``) accepted work (``todo``).
         """
 
         status_marks = ", ".join("%s" for _ in from_statuses)
@@ -220,12 +222,13 @@ class SprintStore(StoreBase):
                 cursor = self._connection.execute(
                     f"""
                     UPDATE tasks SET sprint_id = %s, order_index = %s,
+                        status = CASE WHEN %s AND status = 'triage' THEN 'todo' ELSE status END,
                         -- A hold does not move with the task (ADR-0043).
                         paused_at = NULL, paused_by = NULL, pause_mode = NULL,
                         block_requested = NULL
                     WHERE id = %s AND sprint_id = %s AND status IN ({status_marks})
                     """,
-                    (to_sprint_id, next_index, task_id, from_sprint_id, *from_statuses),
+                    (to_sprint_id, next_index, accept, task_id, from_sprint_id, *from_statuses),
                 )
                 if cursor.rowcount != 1:
                     raise StaleTaskError(task_id)

@@ -530,8 +530,8 @@ class GateMutations(MutationBase):
 
         written = self.store.update_task_engine_state(task)
         if written is None:
-            self.store.save_task(task)
-        elif written is False:
+            raise MutationError(f"Task {task.task_key or task.id} is gone; its gate cannot be decided.")
+        if written is False:
             raise MutationError(f"Task {task.id} was cancelled; its gate cannot be decided.")
 
     def send_back(self, task: Task, guidance: str) -> Task:

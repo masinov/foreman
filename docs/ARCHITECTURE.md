@@ -334,8 +334,8 @@ Foreman now has:
   `step_visit_counts`; migration 70, FOR-F120), the time, and for a route a condition chose the facts that held and
   the default route's step). `move_task` is the one function that changes
   `Task.workflow_current_step`: it queues the move on the task
-  (`Task.pending_moves`), and `TaskStore.update_task_engine_state` and
-  `save_task` write the step only with the queued moves, in the same
+  (`Task.pending_moves`), and `TaskStore.update_task_engine_state`,
+  `write_task_change` and `save_task` write the step only with the queued moves, in the same
   transaction; a task read from the store that moved nothing leaves the
   stored step alone. `HoldStore.apply_requested_block` makes a person's
   Block's move in its own transaction (`tasks.block_requested_by` names
@@ -380,7 +380,7 @@ Foreman now has:
   `record_fact` queues a fact on the task (`Task.pending_facts`), as a
   built-in step queues what announces its closing write (`task.completed`,
   a gate's `workflow.paused`) as `Task.pending_events` (FOR-297), and
-  `TaskStore.update_task_engine_state` and `save_task` write the queued facts
+  `TaskStore.update_task_engine_state`, `write_task_change` and `save_task` write the queued facts
   and events with the task and its moves, in one transaction. A step's facts are
   written with the record of what each records, as the step makes it
   (`engine/step_facts.py` builds them; `RunRecords.emit_event` and
@@ -1150,11 +1150,34 @@ git, then read the row again in the transaction that writes, and write only
 the columns whose value differs (`TaskStore.write_task_edit`). It is the
 counterpart of `update_task_engine_state`, which leaves the columns a person
 edits alone (but for the wording of a task an agent picked and named itself):
-an edit never writes a column the engine owns. `save_task` writes the whole row and is not for an edit. Whether the task has started,
+an edit never writes a column the engine owns. Whether the task has started,
 and whether the edit is announced as `human.task_edited`, are judged on that
 second read; the event is in the same transaction. Two edits of one field:
 the later one stands, except that a list of documents made from one that
 changed meanwhile is refused, since it would put old commits back.
+
+### Who writes which columns of a task (FOR-F288)
+
+`TaskStore.save_task` writes the whole row from the object it is given, so a
+caller that read the task before its transaction undoes what the engine or a
+person stored since. It is for a task being created, or one read again and
+held inside the writing transaction (accepting and declining filed work).
+`tests/test_no_whole_task_row_saved.py` names its callers and fails on a new
+one. Every other writer has a method for its own columns:
+
+- `update_task_engine_state`: the engine, the workflow's state.
+- `write_task_change`: a person's block, unblock, cancel, close, reopen, move
+  or answer, through `MutationBase._write_change`, after the task's hold in
+  the same transaction. The hold compares the status, the step, the step's
+  start and the last move, so an edit made since the task was read does not
+  refuse the change, and is not undone by it.
+- `write_task_edit`: a person's edit (above).
+- `write_step_start`: the start of a cut-off step once its range is checked,
+  and the frozen files that check changed.
+- `clear_task_worktree`: a worktree removed (a cancel, the reclaim, the
+  prune), only while the task still names that one.
+- `move_tasks_to_sprint`: the sprint and the place in it; with `accept`,
+  planning a request accepts it in the same write.
 
 ### One worktree per task
 

@@ -253,7 +253,7 @@ row. The answer to the question is one (above).
 
 `move_task` (`foreman/domain/transitions.py`) is the one function that
 changes the step a task is at. It sets the step on the task in memory and
-queues the move on it; `update_task_engine_state` and `save_task`
+queues the move on it; `update_task_engine_state`, `write_task_change` and `save_task`
 (`foreman/store/tasks.py`) write the step **only** with the moves queued,
 and the rows in the same transaction. A task read from the store that moved
 nothing leaves the stored step as it is: an older copy of a task never puts

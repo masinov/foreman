@@ -210,7 +210,7 @@ class TaskMutations(MutationBase):
         with self._one_transaction():
             self._hold_for_change(task, read, "block")
             self._record_step_start(task, start_step, found)
-            self.store.save_task(task)
+            self._write_change(task)
             self.store.clear_task_hold(task.id)
             self._audit(
                 task, "human.task_blocked", step="block", from_status=from_status, reason=reason
@@ -249,8 +249,7 @@ class TaskMutations(MutationBase):
 
         if account is None or step is None:
             return
-        # ``save_task`` does not write the frozen files, the engine's own state does.
-        self.store.update_task_engine_state(task)
+        self.store.write_step_start(task)
         if account.reason is not None:
             for event_type, payload in account.events:
                 self._audit(task, event_type, step=step, extra={**payload, "detail": account.reason})
@@ -313,7 +312,7 @@ class TaskMutations(MutationBase):
         # The checks of the step that was cut off block it, not the person.
         move_task(task, None, made_by=STEP, outcome="blocked", reason=reason, subject=self._subject(task))
         task.workflow_carried_output = None
-        self.store.save_task(task)
+        self._write_change(task)
         self.store.clear_task_hold(task.id)
         return MutationError(f"Task {task.id} was blocked, not {verb}: {reason}")
 
@@ -328,8 +327,9 @@ class TaskMutations(MutationBase):
             # No start to check: nothing changes, and nothing is written.
             return
         account = self._account_step_start_full(fresh)
-        if fresh.step_start_step is None or account is not None:
-            self.store.save_task(fresh)
+        if fresh.step_start_step is None:
+            # Also where there was nothing to check it by, and so no account.
+            self.store.write_step_start(fresh)
         if account is not None:
             self.store.request_task_block(
                 fresh.id,
@@ -466,7 +466,7 @@ class TaskMutations(MutationBase):
             task.blocked_reason = with_reason(reason, StartAccount(reason=why))
             with self._one_transaction():
                 hold()
-                self.store.save_task(task)
+                self._write_change(task)
             return self.store.get_task(task.id) or task
 
         start_step = task.step_start_step
@@ -486,7 +486,7 @@ class TaskMutations(MutationBase):
             with self._one_transaction():
                 hold()
                 self._record_step_start(task, start_step, account)
-                self.store.save_task(task)
+                self._write_change(task)
             return self.store.get_task(task.id) or task
         past: PastCap | None = None
         if capped is not None and unreadable is None and not reset_visits:
@@ -565,7 +565,7 @@ class TaskMutations(MutationBase):
                 # What the checks found clean (or the freezes they made) and the
                 # start an unchecked range dropped.
                 self._record_step_start(task, start_step, account)
-            self.store.save_task(task)
+            self._write_change(task)
             extra: dict[str, object] = dict(unchecked)
             if resumed_after is not None:
                 extra["resumed_after"] = {
@@ -755,7 +755,7 @@ class TaskMutations(MutationBase):
         with self._one_transaction():
             self._hold_for_change(task, read, "cancel")
             self._record_step_start(task, settlement.step, settlement.account)
-            self.store.save_task(task)
+            self._write_change(task)
             self.store.clear_task_hold(task.id)
             self._audit(
                 task,
@@ -880,7 +880,7 @@ class TaskMutations(MutationBase):
             self._write_settlement(task, settlement, "marked done")
             if hand_merge is not None:
                 merge_event = self._write_hand_merge(task, hand_merge[0], hand_merge[1], reason)
-            self.store.save_task(task)
+            self._write_change(task)
             self.store.clear_task_hold(task.id)
             self._end_notes_for_closed_task(task)  # type: ignore[attr-defined]
             self._audit(
@@ -944,7 +944,7 @@ class TaskMutations(MutationBase):
         with self._one_transaction():
             self._hold_for_change(task, read, "reopen")
             self._write_settlement(task, settlement, "reopened")
-            self.store.save_task(task)
+            self._write_change(task)
             self.store.clear_task_hold(task.id)
             self._audit(
                 task,

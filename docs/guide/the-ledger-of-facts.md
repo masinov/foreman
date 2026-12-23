@@ -311,7 +311,7 @@ server takes from a worker's stream only `agent.*`, `signal.*` and
 `record_step_events`; `docs/guide/workers.md`).
 
 `record_fact` (`domain/facts.py`) queues a fact on a task, and
-`update_task_engine_state` and `save_task` (`store/tasks.py`) write the
+`update_task_engine_state`, `write_task_change` and `save_task` (`store/tasks.py`) write the
 queued facts with the task and its moves, in one transaction. A write
 refused because the task was cancelled drops them, as it drops its moves.
 A person's decision at a gate is queued in `mutations/gates.py` and written

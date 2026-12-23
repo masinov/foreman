@@ -227,10 +227,13 @@ class EngineSideTests(_base.CutOffScopedStepTests):
         self.store.request_task_block(self.task_id, reason="hold on")
         with mock.patch.object(self.store, "save_task", wraps=self.store.save_task) as saved, mock.patch.object(
             self.store, "update_task_engine_state", wraps=self.store.update_task_engine_state
-        ) as engine_saved:
+        ) as engine_saved, mock.patch.object(
+            self.store, "write_step_start", wraps=self.store.write_step_start
+        ) as start_saved:
             self.mutations().settle_requested_block(self.current())
         saved.assert_not_called()
         engine_saved.assert_not_called()
+        start_saved.assert_not_called()
         self.assertEqual(self.current().block_requested, "hold on")
 
     # S4: the merge lands the head its guard judged, not one read again after.
