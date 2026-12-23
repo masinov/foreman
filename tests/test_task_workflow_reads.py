@@ -34,7 +34,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     ),
     "engine/orchestrator/base.py": (1, "the project's workflow is checked before any of its tasks runs"),
     "mutations/projects.py": (1, "setting the project's workflow"),
-    "mutations/resources.py": (1, "whether the project's steps need a resource that is removed"),
     "store/projects.py": (1, "the project's own record"),
     "api/routers/projects.py": (1, "a project created through the API names its workflow"),
     "cli/projects.py": (
