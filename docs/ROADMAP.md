@@ -101,13 +101,32 @@ statistics, tests (what must be tested, suites, coverage), settings.
 Workspace level: projects, shared roles and workflows, later machines. The
 views are designed together as one system before any one is built (owner,
 2026-11-23; `docs/directions/the-views-as-one-system.md` and
-`docs/directions/tests-designed-not-only-watched.md`). It revises the approved
-design (v7), so a design reference comes first, then one screen at a time.
-A view of the code and one of the repository's history are open questions
-in that design. The June rule against a code browser no longer holds (owner,
-2026-11-23). The design reference's draft, the tree and its mockups with the
-questions left for the owner, is `docs/design/navigation-draft/` (FOR-255,
-2026-12-07); nothing is built from it before the owner approves it.
+`docs/directions/tests-designed-not-only-watched.md`). The June rule against
+a code browser no longer holds (owner, 2026-11-23).
+
+**Decided 2026-12-23, by Claude as Foreman's steward, for the owner to confirm
+or change** (FOR-338), under the owner's words of 2026-12-22: "You are to be
+the steward of Foreman until 9 in the morning, moving it forward towards the
+generally agreed direction [...] Decisions that I would be prompted to take
+will be approved by yourself (unless ABSOLUTELY critical [...]) following your
+own advice and recommendation." The left bar is a tree and is the navigation,
+with the path in a strip over the page, one project at a time through a
+switcher, and a drawer on a phone. The structure is in
+`docs/design/dashboard-v7/README.md`; the drawings and the questions with their
+alternatives are in `docs/design/navigation-draft/` (FOR-255), of which 1 to
+18, 20, 21, 23, 24 and 26 to 30 are decided as recommended or proposed.
+
+- **Built next,** one view at a time, each so that it can be changed without
+  the others: the bar, the strip, the switcher and the drawer; a task's
+  Timeline tab; a project's Resources, and Machines and workers; notes beside
+  findings; a workflow as a graph with a task's path; finding a thing by its
+  key. A node appears in the bar only when its page exists.
+- **Later, when their data exists:** tests, docs, statistics, and the
+  repository's files and history (one node, Repository, not in the bar until
+  either is built).
+- **Waiting for the owner:** goals or milestones above sprints (question 19),
+  links between projects (22), and where systems stand in the tree (25).
+  Nothing is built on them.
 
 ### Stage 6 — central server and workers (`docs/directions/central-server-and-workers.md`)
 

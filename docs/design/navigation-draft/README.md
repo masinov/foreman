@@ -1,24 +1,39 @@
 # Navigation draft: the tree, and every view in it
 
-> **Not approved.** This draft is a proposal, and nothing in it is decided.
-> The owner is asked to look at the drawings (or click through
-> `prototype.html`), then answer the questions at the end by number:
-> "as proposed", another of the alternatives, or a correction in your own
-> words. Correct any drawing directly by saying what is wrong in it. Nothing
-> here is built until you have approved it (ADR-0020).
+> **Decided on 2026-12-23 by Claude, as Foreman's steward, for the owner to
+> confirm or change.** The owner's words, of 2026-12-22: "You are to be the
+> steward of Foreman until 9 in the morning, moving it forward towards the
+> generally agreed direction [...] Decisions that I would be prompted to take
+> will be approved by yourself (unless ABSOLUTELY critical [...]) following
+> your own advice and recommendation."
+>
+> - **Decided, each as recommended or proposed below:** questions 1 to 18, 20,
+>   21, 23, 24 and 26 to 30. On question 9: until files or history are built,
+>   neither is in the bar.
+> - **Waiting for the owner,** since nothing is built on them yet: 19 (goals),
+>   22 (links between projects) and 25 (systems).
+> - **Decided by the owner, 2026-12-22:** 31 (the command step's fields).
+>
+> The owner may revise any of them, one without the others. The questions and
+> their alternatives are kept below as they were asked, so where one says that
+> it is not decided, or that the frame is not approved, this note is the later
+> word. The decisions are recorded in
+> `docs/directions/the-views-as-one-system.md` (2026-12-23).
 
-- Status: **Draft, for the owner to correct** (FOR-255, 2026-12-07). Nothing is
-  built from it before the owner approves it. Until then
-  `docs/design/dashboard-v7/` stays the authority for the dashboard's
-  structure, wording and look (ADR-0020); once approved, the agreed parts go
-  into the v7 README and its screens, and this directory is kept as history.
+- Status: **decided except 19, 22 and 25** (drawn by FOR-255, 2026-12-07;
+  decided 2026-12-23, FOR-338). The agreed frame and tree are in
+  `docs/design/dashboard-v7/README.md` ("Structure"), which is the authority
+  for the dashboard (ADR-0020): where the two differ, that one is right.
+  The drawings here are the reference for each view it points to. The lines
+  "Draft: ..." in the drawings, and the nodes Code and History, are not part
+  of the product.
 - Direction: `docs/directions/the-views-as-one-system.md`, to its entries of
   2026-12-07 ("Go with your recommendations").
 - Resources and several tasks at once: ADR-0051 (decisions 8 and 9) and
   `docs/proposals/2026-12-07-several-tasks-at-once.md` §9.
 - The views of ADR-0053 (a task's timeline, a workflow as a graph, a sprint's
   workflow, notes) and questions 16 to 30 were added by FOR-264 on
-  2026-12-08, also for the owner to correct.
+  2026-12-08.
 - The workflow editor's command-step fields (`15-workflow-editor-command.html`)
   and question 31 were added by FOR-305 on 2026-12-15; the owner approved
   those fields (only the fields, not the navigation frame around them) on
@@ -56,7 +71,7 @@ product. Each drawing is the same file at both widths: the layout changes at
 | `12-project-notes.html` | Notes beside findings: a tab of Backlog, where a person keeps a note, makes a fix of it or discards it (ADR-0053, decision 7) |
 | `13-worker-notes.html` | A machine's page (a worker), with the notes about it (ADR-0053, decision 7) |
 | `14-resource-notes.html` | A resource's page, with the notes about it (ADR-0053, decision 7) |
-| `15-workflow-editor-command.html` | The workflow editor with a command step selected: `Command` (one line) and `Time limit, seconds`, plus the inline error when saved without a command (ADR-0053, decision 4; FOR-305 — **fields only approved by owner, 2026-12-22**; navigation frame remains draft) |
+| `15-workflow-editor-command.html` | The workflow editor with a command step selected: `Command` (one line) and `Time limit, seconds`, plus the inline error when saved without a command (ADR-0053, decision 4; FOR-305 — **fields approved by the owner, 2026-12-22**) |
 
 ## The frame on every page
 
@@ -141,8 +156,7 @@ Workspace                                  (group)
   Resources                  node   tabs: Now | Waits
   Statistics                 node   how agents do over many sprints
   Settings                   node   tabs: General | Workflow (drawn as a graph) | Roles | People (as today)
-  Code                       open   not decided (question 9)
-  History                    open   not decided (question 9)
+  Repository                 later  tabs: Files | History; not in the bar until either is built (question 9)
 [your name]                                (foot: who you are, sign out)
 ```
 
@@ -172,8 +186,8 @@ People, and Machines and workers.
 | A task's timeline (ADR-0053) | task | the task's Timeline tab | 09 |
 | A workflow as a graph (ADR-0053) | project; workspace | project: Settings, tab Workflow; the shared ones: Roles and workflows | 10 |
 | Notes (ADR-0053) | project; machine; resource; step | Backlog, tab Notes; a machine's page; a resource's page; a step's "What it was given" | 12, 13, 14, 09 |
-| A view of the code (open) | project | Code, not decided | the tree |
-| The repository's history (open) | project | History, not decided | the tree |
+| A view of the code | project | Repository, tab Files; not in the bar until built (question 9) | not drawn |
+| The repository's history | project | Repository, tab History; not in the bar until built (question 9) | not drawn |
 
 ### What never appears in the bar
 
@@ -227,7 +241,7 @@ backlog item "Backlog".
 ## The views of ADR-0053
 
 ADR-0053 (workflows on record) leaves its views to this draft. Each is drawn
-at both widths; none is built before the owner approves it.
+at both widths; their questions (26 to 30) are decided, as the top says.
 
 ### A task's timeline (09): decisions 2 and 3
 
@@ -316,8 +330,7 @@ When a command step is saved without a command in the form, the message
 **Command** field (outlined in red, `aria-invalid="true"`), and that step is
 selected if another step was open when Save was pressed. The loader's own
 refusal stays as it is for the text editor and the command line. Nothing else
-of the workflow editor changes. (Fields approved by the owner on 2026-12-22;
-the navigation frame around them in drawing 15 remains an unapproved draft.)
+of the workflow editor changes. (Fields approved by the owner on 2026-12-22.)
 
 ## Questions for the owner
 
@@ -493,9 +506,9 @@ Questions on the views of ADR-0053:
 
 ## Next
 
-When the owner has answered, the agreed tree and frame go into
-`docs/design/dashboard-v7/README.md` (or a v8 reference, if the owner prefers),
-then one view at a time is built from its mockup, as the direction orders.
+The agreed tree and frame are in `docs/design/dashboard-v7/README.md`. One view
+at a time is built from its mockup, as the direction orders, each so that it
+can be changed without the others. Questions 19, 22 and 25 wait for the owner.
 
 ## To click through it
 
