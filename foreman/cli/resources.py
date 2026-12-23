@@ -244,6 +244,13 @@ def handle_resource_list(args: argparse.Namespace) -> int:
         lines += [_line(item) for item in listing["resources"]] or ["- none of its own"]
         lines += ["", "The server's resources it uses"]
         lines += [_line(item) for item in listing["uses"]] or ["- none"]
+        # A server from before these were listed answers without them.
+        for title, key in (
+            ("Resources of the workers that may serve it", "of_workers"),
+            ("Caps on a backend's steps, for every project", "caps"),
+        ):
+            if listing.get(key):
+                lines += ["", title, *(_line(item) for item in listing[key])]
     elif not listing["resources"]:
         lines = [
             "Resources: none.",

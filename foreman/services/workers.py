@@ -42,12 +42,22 @@ def _step_payload(store: ForemanStore, step: WorkerStep) -> dict[str, Any]:
 
     task = store.get_task(step.task_id) if step.task_id else None
     instance = store.get_workflow_instance(step.instance_id) if step.instance_id else None
+    of_sprint = task is None and instance is not None and instance.owner_kind == "sprint"
+    sprint = store.get_sprint(instance.owner_id) if of_sprint and instance is not None else None
+    place = store.sprint_place(instance.owner_id) if of_sprint and instance is not None else None
     return {
         "id": step.id,
         "project_id": step.project_id,
         "task_id": step.task_id,
         "instance_id": step.instance_id,
         "sprint_id": instance.owner_id if instance is not None and instance.owner_kind == "sprint" else None,
+        "sprint_title": sprint.title if sprint is not None else None,
+        #: The step of the workflow it is, by its name there.
+        "step": (
+            task.workflow_current_step
+            if task is not None
+            else place.workflow_current_step if place is not None else None
+        ),
         "task_key": task.task_key if task is not None else "",
         "task_title": task.title if task is not None else "",
         "backend": step.backend,

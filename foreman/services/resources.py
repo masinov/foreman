@@ -9,53 +9,114 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..domain.models import Lease
+from ..definitions.needs import usable_resources
+from ..domain.models import Lease, Project
 from ..domain.resources import (
     PLACE_SERVER,
     Resource,
+    ResourceWait,
     backend_of_steps_resource,
     backend_steps_words,
     is_merge_resource,
 )
+from ..domain.settings import ProjectSettings
 from ..store import ForemanStore
 from .errors import NotFoundError
 
 
-def _holder_payload(
-    lease: Lease,
-    task_keys: dict[str, str] | None = None,
-    sprint_holders: dict[str, tuple[str, str]] | None = None,
-) -> dict[str, Any]:
-    sprint = (
-        (sprint_holders or {}).get(lease.instance_id or "")
-        if lease.task_id is None and lease.instance_id
-        else None
-    )
+class _Owners:
+    """Who holds or waits, for a person: each task, sprint and step read once."""
+
+    def __init__(self, store: ForemanStore) -> None:
+        self._store = store
+        self._tasks: dict[str, tuple[str, str, str | None]] = {}
+        self._sprints: dict[str, tuple[str, str, str | None] | None] = {}
+
+    def task(self, task_id: str | None) -> tuple[str | None, str | None, str | None]:
+        """A task's key (else its id), its title and the step it is at."""
+
+        if not task_id:
+            return None, None, None
+        if task_id not in self._tasks:
+            task = self._store.get_task(task_id)
+            self._tasks[task_id] = (
+                (task.task_key or task.id, task.title, task.workflow_current_step or None)
+                if task is not None
+                else (task_id, "", None)
+            )
+        return self._tasks[task_id]
+
+    def sprint(self, instance_id: str | None) -> tuple[str | None, str | None, str | None]:
+        """The id, title and step of the sprint a workflow instance is of."""
+
+        if not instance_id:
+            return None, None, None
+        if instance_id not in self._sprints:
+            instance = self._store.get_workflow_instance(instance_id)
+            found = None
+            if instance is not None and instance.owner_kind == "sprint":
+                sprint = self._store.get_sprint(instance.owner_id)
+                place = self._store.sprint_place(instance.owner_id)
+                found = (
+                    instance.owner_id,
+                    sprint.title if sprint is not None else instance.owner_id,
+                    place.workflow_current_step if place is not None else None,
+                )
+            self._sprints[instance_id] = found
+        return self._sprints[instance_id] or (None, None, None)
+
+    def payload(self, record: Lease | ResourceWait) -> dict[str, Any]:
+        """The task, or the sprint when it has none, that holds or waits, and the step it is at."""
+
+        task_key, task_title, step = self.task(record.task_id)
+        sprint_id, sprint_title, sprint_step = (
+            self.sprint(record.instance_id) if record.task_id is None else (None, None, None)
+        )
+        return {
+            "project_id": record.project_id,
+            "task_id": record.task_id,
+            "task_key": task_key,
+            "task_title": task_title,
+            "instance_id": record.instance_id,
+            "sprint_id": sprint_id,
+            "sprint_title": sprint_title,
+            "step": step or sprint_step,
+            "another_project": False,
+        }
+
+
+def _holder_payload(lease: Lease, owners: _Owners) -> dict[str, Any]:
     return {
+        **owners.payload(lease),
         "holder_id": lease.holder_id,
-        "project_id": lease.project_id,
-        "task_id": lease.task_id,
-        "task_key": (task_keys or {}).get(lease.task_id or "") if lease.task_id else None,
-        "instance_id": lease.instance_id,
-        "sprint_id": sprint[0] if sprint is not None else None,
-        "sprint_title": sprint[1] if sprint is not None else None,
         "run_id": lease.run_id,
+        #: ``step``, or ``command`` when an agent holds it for one command.
+        "kind": lease.hold_kind,
         "acquired_at": lease.acquired_at,
         "expires_at": lease.expires_at,
-        "another_project": False,
+    }
+
+
+def _waiter_payload(wait: ResourceWait, owners: _Owners) -> dict[str, Any]:
+    return {
+        **owners.payload(wait),
+        "holder_id": wait.holder_id,
+        "run_id": None,
+        "kind": wait.kind,
+        "step": wait.step,
+        "asked_at": wait.asked_at,
     }
 
 
 def resource_payload(
     resource: Resource,
     *,
-    holders: list[Lease] | None = None,
+    held_by: list[dict[str, Any]] | None = None,
+    waiting: list[dict[str, Any]] | None = None,
     worker_names: dict[str, str] | None = None,
     used_by: list[str] | None = None,
-    task_keys: dict[str, str] | None = None,
-    sprint_holders: dict[str, tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """One resource: where it lives, who decides its use, its number and its holders."""
+    """One resource: where it lives, who decides its use, its number, who holds it and who waits."""
 
     payload: dict[str, Any] = {
         "id": resource.id,
@@ -72,7 +133,9 @@ def resource_payload(
         "secret_ref": resource.secret_ref or None,
         "created_by": resource.created_by,
         "created_at": resource.created_at,
-        "held_by": [_holder_payload(lease, task_keys, sprint_holders) for lease in holders or []],
+        "held_by": list(held_by or []),
+        #: The steps (and commands) that wait for it, the first asked first.
+        "waiting": list(waiting or []),
         #: A project's merge (ADR-0051 decision 4): made with the project, never removed.
         "built_in": is_merge_resource(resource),
         #: The backend whose steps it caps (``max_parallel_steps``), for the
@@ -97,58 +160,45 @@ def _payloads(
     ids = [resource.id for resource in resources]
     holders = store.resource_holders(ids)
     used_by = store.projects_naming([r.id for r in resources if r.place == PLACE_SERVER])
-    task_keys: dict[str, str] = {}
-    sprint_holders: dict[str, tuple[str, str]] = {}
-    for lease in (lease for held in holders.values() for lease in held):
-        if lease.task_id and lease.task_id not in task_keys:
-            task = store.get_task(lease.task_id)
-            if task is not None:
-                task_keys[lease.task_id] = task.task_key or task.id
-        elif lease.task_id is None and lease.instance_id and lease.instance_id not in sprint_holders:
-            instance = store.get_workflow_instance(lease.instance_id)
-            if instance is not None and instance.owner_kind == "sprint":
-                sprint = store.get_sprint(instance.owner_id)
-                sprint_holders[lease.instance_id] = (
-                    instance.owner_id,
-                    sprint.title if sprint is not None else instance.owner_id,
-                )
+    waiting: dict[str, list[ResourceWait]] = {}
+    if resources:
+        for wait in store.open_resource_waits(kind=None):
+            for resource_id in wait.blocking_ids:
+                waiting.setdefault(resource_id, []).append(wait)
+    owners = _Owners(store)
     worker_names: dict[str, str] = {}
     if any(resource.worker_id for resource in resources):
         worker_names = {worker.id: worker.name for worker in store.list_workers()}
     payloads = [
         resource_payload(
             resource,
-            holders=holders.get(resource.id, []),
+            held_by=[_holder_payload(lease, owners) for lease in holders.get(resource.id, [])],
+            waiting=[_waiter_payload(wait, owners) for wait in waiting.get(resource.id, [])],
             worker_names=worker_names,
             used_by=used_by.get(resource.id, []),
-            task_keys=task_keys,
-            sprint_holders=sprint_holders,
         )
         for resource in resources
     ]
     if of_project is not None:
         for payload in payloads:
             payload.pop("used_by_projects", None)
-            payload["held_by"] = [
-                holder if holder["project_id"] == of_project else _another_projects(holder)
-                for holder in payload["held_by"]
-            ]
+            for who in ("held_by", "waiting"):
+                payload[who] = [
+                    entry if entry["project_id"] == of_project else _another_projects(entry)
+                    for entry in payload[who]
+                ]
     return payloads
 
 
-def _another_projects(holder: dict[str, Any]) -> dict[str, Any]:
-    """A hold by another project's task or sprint, said without naming it."""
+#: What a hold or a wait of another project still says: that there is one, and since when.
+_SAID_OF_ANOTHER_PROJECT = frozenset({"acquired_at", "expires_at", "asked_at"})
+
+
+def _another_projects(entry: dict[str, Any]) -> dict[str, Any]:
+    """A hold or a wait of another project's task or sprint, said without naming it."""
 
     return {
-        **holder,
-        "holder_id": None,
-        "project_id": None,
-        "task_id": None,
-        "task_key": None,
-        "instance_id": None,
-        "sprint_id": None,
-        "sprint_title": None,
-        "run_id": None,
+        **{key: value if key in _SAID_OF_ANOTHER_PROJECT else None for key, value in entry.items()},
         "another_project": True,
     }
 
@@ -160,9 +210,23 @@ def _worker_id(store: ForemanStore, worker_name: str) -> str:
     return worker.id
 
 
-def _require_project(store: ForemanStore, project_id: str) -> None:
-    if store.get_project(project_id) is None:
+def _require_project(store: ForemanStore, project_id: str) -> Project:
+    project = store.get_project(project_id)
+    if project is None:
         raise NotFoundError(f"Project not found: {project_id}")
+    return project
+
+
+def _of_workers(store: ForemanStore, project: Project) -> list[Resource]:
+    """The resources of the workers that may serve the project, as its steps may name them."""
+
+    try:
+        settings = ProjectSettings.from_raw(project.settings or {})
+    except ValueError:
+        # Settings that cannot be read stop its engine, not this page.
+        return []
+    usable = usable_resources(store, project, settings).of_workers
+    return [resource for name in sorted(usable) for resource in usable[name]]
 
 
 def list_resources(
@@ -174,18 +238,26 @@ def list_resources(
 ) -> dict[str, Any]:
     """Resources: every one of the server, or one project's, worker's or the server's own.
 
-    A project's listing holds its own resources and the server's it names
-    (``uses``): everything its steps may ask for.
+    A project's listing holds its own resources, the server's it names
+    (``uses``), those of the workers that may serve it (``of_workers``) and
+    the server's caps on a backend's steps (``caps``), which its agents'
+    steps take without naming them: everything its steps may hold.
     """
 
     if project_id is not None:
-        _require_project(store, project_id)
+        project = _require_project(store, project_id)
         own = store.list_resources(project_id=project_id)
         uses = store.server_resources_of_project(project_id)
         return {
             "project_id": project_id,
             "resources": _payloads(store, own, of_project=project_id),
             "uses": _payloads(store, uses, of_project=project_id),
+            "of_workers": _payloads(store, _of_workers(store, project), of_project=project_id),
+            "caps": _payloads(
+                store,
+                [r for r in store.list_resources(place=PLACE_SERVER) if backend_of_steps_resource(r)],
+                of_project=project_id,
+            ),
         }
     if worker_name is not None:
         worker_id = _worker_id(store, worker_name)

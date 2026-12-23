@@ -581,6 +581,16 @@ class NoteApiTests(NoteStoreCase):
 
         return asyncio.run(go())
 
+    def test_a_note_an_agent_wrote_names_its_task_by_id_while_the_task_is_there(self) -> None:
+        self.store.save_task(Task(id="t-9", sprint_id="s1", project_id="p1", title="T", task_key="FOR-9"))
+        self.note(task_key="FOR-9")
+        self.note(task_key="FOR-404")
+        notes = self.call("GET", "/projects/p1/notes").json()["notes"]
+        self.assertEqual(
+            {n["written_by"]["task_key"]: n["written_by"]["task_id"] for n in notes},
+            {"FOR-9": "t-9", "FOR-404": None},
+        )
+
     def test_each_operation(self) -> None:
         response = self.call("POST", "/projects/p1/notes", json={
             "text": "When the GPU is busy, wait.", "about": "backend:codex", "kept_for": ["p2"],
@@ -589,6 +599,7 @@ class NoteApiTests(NoteStoreCase):
         note = response.json()["note"]
         self.assertEqual((note["note_key"], note["state"], note["kept_by"]), ("FOR-N1", KEPT, TEST_LOGIN))
         self.assertEqual(note["written_by"]["person"], TEST_LOGIN)
+        self.assertIsNone(note["written_by"]["task_id"])
         self.assertEqual(note["kept_for"], ["p2"])
         listing = self.call("GET", "/projects/p1/notes?state=kept").json()
         self.assertEqual([n["note_key"] for n in listing["notes"]], ["FOR-N1"])

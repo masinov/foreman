@@ -10,7 +10,13 @@ from starlette.testclient import TestClient
 from foreman.api.app import create_dashboard_app
 from foreman.api.sessions import CSRF_HEADER, SESSION_COOKIE
 from foreman.cli import main
-from foreman.domain.resources import RESOURCE_LEASE_TYPE, parse_resource_assignment, ResourceError
+from foreman.domain.models import Sprint, Task
+from foreman.domain.resources import (
+    RESOURCE_LEASE_TYPE,
+    ResourceError,
+    backend_steps_resource,
+    parse_resource_assignment,
+)
 from foreman.mutations import MutationError, Mutations, NotAllowed, people, workers
 from foreman.mutations import resources
 from foreman.services import resources as resource_reads
@@ -297,3 +303,86 @@ def test_the_api_reads_what_the_cli_reads(database: str, capsys) -> None:
     assert owner.get(f"{BASE}/projects/{project.id}/resources/nothing").status_code == 404
     # A person not in the project is told it does not exist.
     assert eve.get(f"{BASE}/projects/{project.id}/resources").status_code == 404
+
+
+# --- Who holds and who waits, for the dashboard's pages (FOR-341) -------------
+
+
+def _task(store: ForemanStore, project, key: str, step: str) -> Task:
+    sprint = Sprint(id=f"s-{project.id}", project_id=project.id, title=f"Sprint of {project.name}", status="active")
+    if store.get_sprint(sprint.id) is None:
+        store.save_sprint(sprint)
+    task = Task(
+        id=f"t-{key}", sprint_id=sprint.id, project_id=project.id, title=f"Secret title of {key}",
+        status="in_progress", task_key=key, workflow_current_step=step,
+    )  # fmt: skip
+    store.save_task(task)
+    return task
+
+
+def _ask(store: ForemanStore, project, task: Task, name: str, resource_id: str):
+    return store.take_resources(
+        project_id=project.id, task_id=task.id, step=task.workflow_current_step, holder_id="engine",
+        lease_token="t", needs=(name,), plans=((resource_id,),),
+    )  # fmt: skip
+
+
+def test_a_resource_says_who_holds_it_and_who_waits_and_names_no_other_project(database: str) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        alpha, beta = _project(store, "Alpha"), _project(store, "Beta")
+        staging = resources.add_resource(store, "staging", holders=1, host_level=True)
+        for project in (alpha, beta):
+            resources.use_server_resource(store, "staging", project.id)
+        assert _ask(store, alpha, _task(store, alpha, "ALP-1", "test"), "staging", staging.id).ready
+        assert not _ask(store, beta, _task(store, beta, "BET-1", "review"), "staging", staging.id).ready
+        assert not _ask(store, alpha, _task(store, alpha, "ALP-2", "test"), "staging", staging.id).ready
+
+        everything = resource_reads.show_resource(store, "staging")["resource"]
+        assert [(h["task_key"], h["step"], h["kind"]) for h in everything["held_by"]] == [("ALP-1", "test", "step")]
+        assert [(w["task_key"], w["step"]) for w in everything["waiting"]] == [("BET-1", "review"), ("ALP-2", "test")]
+
+        of_alpha = resource_reads.list_resources(store, project_id=alpha.id)["uses"][0]
+        held, first, second = of_alpha["held_by"][0], *of_alpha["waiting"]
+        assert (held["task_id"], held["task_title"], held["another_project"]) == (
+            "t-ALP-1", "Secret title of ALP-1", False,
+        )  # fmt: skip
+        # Another project's wait keeps its place in the order and its time, and nothing else.
+        assert {key for key, value in first.items() if value is not None} == {"another_project", "asked_at"}
+        assert (second["task_key"], second["another_project"]) == ("ALP-2", False)
+
+        of_beta = resource_reads.list_resources(store, project_id=beta.id)["uses"][0]
+        assert {key for key, value in of_beta["held_by"][0].items() if value is not None} == {
+            "another_project", "acquired_at", "expires_at",
+        }  # fmt: skip
+        assert "ALP" not in json.dumps(of_beta) and alpha.id not in json.dumps(of_beta["held_by"])
+
+
+def test_a_project_lists_the_workers_resources_it_may_use_and_the_caps(database: str) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        alpha, beta = _project(store, "Alpha"), _project(store, "Beta")
+        workers.add_worker(store, name="box", project_ids=[alpha.id], resources=[("screen", 1)])
+        workers.add_worker(store, name="anyone", resources=[("gpu", 2)])
+        store.save_resource(backend_steps_resource("codex", 2))
+
+        def names(project_id: str, key: str) -> list[tuple[str, str | None]]:
+            listed = resource_reads.list_resources(store, project_id=project_id)[key]
+            return [(item["name"], item["worker_name"]) for item in listed]
+
+        assert names(alpha.id, "of_workers") == [("gpu", "anyone"), ("screen", "box")]
+        assert names(beta.id, "of_workers") == [("gpu", "anyone")]
+        assert names(alpha.id, "caps") == [("steps.codex", None)]
+        assert names(alpha.id, "uses") == []
+
+
+def test_the_terminal_lists_the_workers_resources_and_the_caps_too(database: str, capsys) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        project = _project(store)
+        workers.add_worker(store, name="box", resources=[("screen", 1)])
+        store.save_resource(backend_steps_resource("codex", 2))
+    assert main(["resource", "list", "--project", project.id, "--db", database]) == 0
+    out = capsys.readouterr().out
+    assert "Resources of the workers that may serve it\n- screen | worker box" in out
+    assert "Caps on a backend's steps, for every project\n- steps.codex | the server" in out
