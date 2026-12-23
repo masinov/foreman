@@ -22,6 +22,43 @@ function cacheOf(client) {
   return cache;
 }
 
+// The requests started in the pass that is running now, per API client. The
+// frame, its bar and the page often show the same thing (the workspace, a
+// sprint), and are drawn and refreshed together: they share one request.
+// Only within one pass: a later reload always asks again, so an answer from
+// before a change is never taken for one after it.
+const started = new WeakMap();
+
+/** Load `key`, or join the request for it that this pass already started. `leave()` aborts it when the last one leaves. */
+function join(client, key, load) {
+  let requests = started.get(client);
+  if (!requests) {
+    requests = new Map();
+    started.set(client, requests);
+  }
+  let request = requests.get(key);
+  if (!request) {
+    const controller = new AbortController();
+    request = { users: 0, controller, answer: Promise.resolve().then(() => load(client, { signal: controller.signal })) };
+    requests.set(key, request);
+    const mine = request;
+    queueMicrotask(() => {
+      if (requests.get(key) === mine) requests.delete(key);
+    });
+  }
+  const joined = request;
+  joined.users += 1;
+  return {
+    answer: joined.answer,
+    leave() {
+      joined.users -= 1;
+      if (joined.users > 0) return;
+      joined.controller.abort();
+      if (requests.get(key) === joined) requests.delete(key);
+    },
+  };
+}
+
 /**
  * Forget what was loaded for each of the given keys (and any key that
  * continues one), so the next page to ask starts with nothing, not with a
@@ -59,6 +96,9 @@ export function useForgetResources() {
  * - `reload()` starts a new request for the same key, and so does every
  *   `refresh()` from `useDataRefresh` (after a change the page did not make
  *   through this resource, such as confirming a manager's proposal).
+ *
+ * Parts of one page that ask for the same key at the same moment share the
+ * request, so `load` must be the same for the same key.
  */
 export function useResource(key, load, { enabled = true } = {}) {
   const client = useApiClient();
@@ -83,33 +123,31 @@ export function useResource(key, load, { enabled = true } = {}) {
     }
     const request = latestRequest.current + 1;
     latestRequest.current = request;
-    const controller = new AbortController();
     setState((previous) =>
       previous.key === resourceKey
         ? { ...previous, loading: true }
         : { key: resourceKey, data: cache.get(resourceKey) ?? null, error: null, loading: true },
     );
 
-    Promise.resolve()
-      .then(() => loadRef.current(client, { signal: controller.signal }))
-      .then(
-        (data) => {
-          if (latestRequest.current !== request) return;
-          cache.set(resourceKey, data);
-          setState({ key: resourceKey, data, error: null, loading: false });
-        },
-        (error) => {
-          if (latestRequest.current !== request || error?.name === "AbortError") return;
-          setState((previous) => ({
-            key: resourceKey,
-            data: previous.key === resourceKey ? previous.data : null,
-            error: errorSentence(error),
-            loading: false,
-          }));
-        },
-      );
+    const { answer, leave } = join(client, resourceKey, loadRef.current);
+    answer.then(
+      (data) => {
+        if (latestRequest.current !== request) return;
+        cache.set(resourceKey, data);
+        setState({ key: resourceKey, data, error: null, loading: false });
+      },
+      (error) => {
+        if (latestRequest.current !== request || error?.name === "AbortError") return;
+        setState((previous) => ({
+          key: resourceKey,
+          data: previous.key === resourceKey ? previous.data : null,
+          error: errorSentence(error),
+          loading: false,
+        }));
+      },
+    );
 
-    return () => controller.abort();
+    return leave;
   }, [client, cache, resourceKey, reloads, generation, enabled]);
 
   const reload = useCallback(() => setReloads((count) => count + 1), []);
