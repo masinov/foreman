@@ -20,7 +20,9 @@ already taken off). It runs tests when both hold:
      ``test_command`` starts (``scripts/test.sh``, ``python
      scripts/run_tests.py``, ``python -m tests.run``), with any arguments: a
      run without the project's ``--report`` option, with ``--jobs 1`` or with
-     chosen tests is a narrowed run of the project's tests (FOR-361). A module
+     chosen tests is a narrowed run of the project's tests (FOR-361). Node's
+     own test runner (``node --test``) is such a program too: only ``--test``
+     has to be there, and ``node server.js`` is not it. A module
      that does more than run tests (``python -m coverage``, ``python -m
      django``) is not enough by itself;
    - any other configured ``test_command`` (``just verify``) or a narrowing of
@@ -293,12 +295,41 @@ def own_module(words: Sequence[str]) -> str | None:
     return None
 
 
+#: Node with its own test runner, as :func:`own_program` names it.
+_NODE_TEST = "node --test"
+#: Node's options that take the next word as their value (``--test-reporter
+#: junit`` and the other ``--test-x`` ones may, too).
+_NODE_VALUE_OPTION = re.compile(
+    r"^(?:-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--test-[\w-]+)$"
+)
+
+
+def _is_node_test(words: Sequence[str]) -> bool:
+    """Whether a command is ``node --test``, whatever its other options.
+
+    ``--test`` counts only as node's own option: in ``node server.js --test``
+    it is an argument of the script.
+    """
+
+    if not words or program_name(words[0]) != "node":
+        return False
+    value = False
+    for word in words[1:]:
+        if word == "--test":
+            return True
+        if word == "--" or (not word.startswith("-") and not value):
+            return False
+        value = _NODE_VALUE_OPTION.match(word) is not None
+    return False
+
+
 def own_program(words: Sequence[str]) -> str | None:
     """The project's own program a command starts, as a person would name it, or None.
 
     A script (``scripts/test.sh``) or a Python module (``python -m
     tests.run``), whichever interpreter it is given to, also behind ``uv
-    run`` and the like. A module that does more than run tests is none.
+    run`` and the like, or ``node --test``. A module that does more than run
+    tests is none.
     """
 
     words = list(words)
@@ -307,6 +338,8 @@ def own_program(words: Sequence[str]) -> str | None:
         if len(at) < 2 or words[1 + at[0]] != "run":
             return None
         words = words[1 + at[1] :]
+    if _is_node_test(words):
+        return _NODE_TEST
     module = own_module(words)
     if module is not None:
         return None if module.split(".")[0] in _NOT_ONLY_TESTS else f"python -m {module}"
@@ -327,13 +360,6 @@ def _lacks(words: Sequence[str], configured: Sequence[str]) -> list[str]:
         return ["the project's command names no program"]
     if given[:1] != wanted[:1]:
         return [f"it starts `{words[0]}`, not `{wanted[0]}`"]
-    if len(wanted) == 1 and _INTERPRETERS.match(program_name(wanted[0])):
-        # ``node --test``: only the option says that the interpreter runs tests.
-        return [
-            f"the option {word} is missing"
-            for word in configured[1:]
-            if word.startswith("-") and not _RESULTS_OPTION.match(word.split("=", 1)[0]) and word not in words
-        ]
     if given[: len(wanted)] == wanted:
         return []
     lacks = []
@@ -355,8 +381,8 @@ def _lacks(words: Sequence[str], configured: Sequence[str]) -> list[str]:
 def _is_projects(words: Sequence[str], configured: Sequence[str]) -> bool:
     """Whether a command starts the project's own test program, or narrows its test command."""
 
-    program = own_program(words)
-    return (program is not None and program == own_program(configured)) or not _lacks(words, configured)
+    wanted = own_program(configured)
+    return own_program(words) == wanted if wanted is not None else not _lacks(words, configured)
 
 
 def runs_tests(words: Sequence[str], test_command: Sequence[Sequence[str]] = ()) -> bool:
@@ -402,6 +428,8 @@ def why_no_tests(
     wanted = own_program(configured)
     if wanted is None:
         differs = "; ".join(_lacks(words, configured))
+    elif wanted == _NODE_TEST and program_name(words[0]) == "node":
+        differs = "the option --test is missing"
     else:
         module = own_module(words)
         started = own_program(words) or (f"python -m {module}" if module else words[0])

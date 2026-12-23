@@ -49,8 +49,8 @@ clone. Neither required it to run anything.
    whatever its result said):
    - its command is one that runs tests: the project's `test_command`, that
      command with paths or selectors added, the project's own test program (the
-     script or, since FOR-361, the Python module `test_command` starts) with
-     any arguments, or a recognised test runner (pytest, unittest,
+     script or, since FOR-361, the Python module `test_command` starts, or
+     `node --test`) with any arguments, or a recognised test runner (pytest, unittest,
      `npm|pnpm|yarn test`, vitest, jest, `dotnet test`, `cargo test`,
      `go test`, `mvn|gradle test`, ctest, `make test|check`, tox, nox). The
      rule is one function, `foreman/engine/testing_commands.py`

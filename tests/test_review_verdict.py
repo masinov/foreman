@@ -739,6 +739,43 @@ class TestsRunTests(unittest.TestCase):
                 reading = self.approves(command, test_command=configured)
                 self.assertEqual(reading.outcome, "approve", reading.detail)
 
+    def test_nodes_own_test_runner_needs_only_its_test_option(self) -> None:
+        destination = '"$FOREMAN_TEST_REPORT_DIR/node.xml"'
+        for options in (
+            "",
+            f" --test-reporter=junit --test-reporter-destination={destination}",
+            f" --test-reporter junit --test-reporter-destination {destination}",
+            " --test-concurrency=4",
+            " --test-concurrency 4",
+            " --experimental-test-coverage",
+            " --import tsx test/",
+        ):
+            configured = f"node --test{options}"
+            for command in (
+                "node --test",
+                "node --test test/queue.test.js",
+                "node --test --test-concurrency=1 test/queue.test.js",
+                "node --test-reporter spec --import ./setup.mjs --test test/queue.test.js",
+                configured,
+            ):
+                with self.subTest(configured=configured, command=command):
+                    reading = self.approves(command, test_command=configured)
+                    self.assertEqual(reading.outcome, "approve", reading.detail)
+            for command in (
+                "node server.js",
+                "node server.js --test",
+                "node --import tsx server.js",
+                "node --test-reporter=junit server.js",
+                "node -e 'run()' --test",
+            ):
+                with self.subTest(configured=configured, command=command):
+                    reading = self.approves(command, test_command=configured)
+                    self.assertEqual(reading.outcome, "error")
+                    self.assertIn("the option --test is missing", reading.detail)
+            for command in ("echo node --test", "node --test --help"):
+                with self.subTest(configured=configured, command=command):
+                    self.assertEqual(self.approves(command, test_command=configured).outcome, "error")
+
     def test_a_command_that_is_not_the_projects_test_program_is_refused_with_what_differs(self) -> None:
         other = "not `python -m tests.run`"
         for configured, command, differs in (
