@@ -798,6 +798,7 @@ max_visits = 3
 [[steps]]
 id = "merge"
 role = "_builtin:merge"
+requires = ["tests_passed", "code_review"]
 
 [[steps]]
 id = "done"
@@ -882,6 +883,7 @@ role = "_builtin:run_tests"
 [[steps]]
 id = "merge"
 role = "_builtin:merge"
+requires = ["tests_passed", "code_review"]
 
 [[steps]]
 id = "done"

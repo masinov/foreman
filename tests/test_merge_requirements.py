@@ -806,14 +806,15 @@ def test_merge_approved_requirement_met_by_person_or_policy(
         reviewed_sha=head, proof_status="passed",
     )
     guard = CompletionGuard()
-    reqs = (MergeRequirement("merge_approved"),)
+    reqs = (MergeRequirement("tests_passed"), MergeRequirement("merge_approved"))
 
     # Unmet initially.
     ev_unmet = guard.evaluate_guard(task, evidence, project, store, requires=reqs)
     assert not ev_unmet.passed
     assert [name for name, _ in ev_unmet.refusals] == ["merge_approved"]
 
-    # Met by policy transition.
+    # Met by policy transition, out of the merge's gate.
+    task.workflow_current_step = "merge_approval"
     policy_move = move_task(
         task, "merge", made_by=POLICY, outcome="approve", actor="merge_approval=auto", subject=head
     )
@@ -822,8 +823,8 @@ def test_merge_approved_requirement_met_by_person_or_policy(
     task.pending_moves.clear()
     ev_policy = guard.evaluate_guard(task, evidence, project, store, requires=reqs)
     assert ev_policy.passed
-    assert ev_policy.requirements[0].level == POLICY
-    assert ev_policy.requirements[0].actor == "merge_approval=auto"
+    assert ev_policy.requirements[1].level == POLICY
+    assert ev_policy.requirements[1].actor == "merge_approval=auto"
 
     # Met by person_said gate.decision fact (takes precedence).
     gate_fact = make_fact(
@@ -834,8 +835,8 @@ def test_merge_approved_requirement_met_by_person_or_policy(
     store.record_facts([gate_fact])
     ev_person = guard.evaluate_guard(task, evidence, project, store, requires=reqs)
     assert ev_person.passed
-    assert ev_person.requirements[0].level == PERSON_SAID
-    assert ev_person.requirements[0].fact_id == gate_fact.id
+    assert ev_person.requirements[1].level == PERSON_SAID
+    assert ev_person.requirements[1].fact_id == gate_fact.id
 
 
 # --- 6. Guard source contains no workflow name, step name, or kind of review -----------------

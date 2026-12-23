@@ -14,7 +14,13 @@ from .roles import RoleDefinition, WriteScope, scopes_may_overlap, write_scope_t
 from .routes import CHANGE_FACTS, FROZEN_TOUCHED, VISITS, FactError, parse_fact, project_route_errors
 from ..domain.errors import ForemanError
 from ..domain.hand_merge import MERGE_ROLE
-from ..domain.merge_requirements import MergeRequirement, MergeRequirementError, parse_requirement
+from ..domain.merge_requirements import (
+    TESTS_PASSED,
+    MergeRequirement,
+    MergeRequirementError,
+    parse_requirement,
+    requires_tests,
+)
 from ..domain.resources import ResourceError, clean_resource_name
 from ..data import WORKFLOWS_DIR, definition_files, definition_text
 
@@ -57,6 +63,8 @@ RUN_TASKS_ROLE = "_builtin:run_tasks"
 CLOSE_SPRINT_ROLE = "_builtin:close_sprint"
 #: The step that creates tasks in its owner sprint, under a cap (ADR-0053 decision 5).
 CREATE_TASKS_ROLE = "_builtin:create_tasks"
+#: The step where a person, or a project's policy in their place, decides.
+HUMAN_GATE_ROLE = "_builtin:human_gate"
 #: The command step and the test step: in a sprint's workflow, a check of the
 #: default branch's head, run in a tree of its own.
 COMMAND_ROLE = "_builtin:command"
@@ -93,7 +101,7 @@ def review_kinds(workflow: WorkflowDefinition, roles: Mapping[str, RoleDefinitio
 
 def legacy_merge_requirements(
     workflow: WorkflowDefinition,
-    roles: Mapping[str, RoleDefinition] | None = None,
+    roles: Mapping[str, RoleDefinition],
 ) -> tuple[MergeRequirement, ...]:
     """The requirements the old guard rules applied to a merge step that declares none.
 
@@ -103,13 +111,28 @@ def legacy_merge_requirements(
     ``requires``) whose ``_builtin:merge`` step omits ``requires`` is given
     these requirements when it is loaded, and saving the workflow writes
     them out.
+
+    Whether a security review is one of them is read from the roles, so a
+    step whose role is not among ``roles`` is refused
+    (:class:`WorkflowLoadError`): what it reviews cannot be told, and a
+    security review must not be left out unsaid (FOR-F231).
     """
 
+    untold = [
+        step for step in workflow.steps if not step.role.startswith("_builtin:") and step.role not in roles
+    ]
+    if untold:
+        named = ", ".join(f"{step.id!r} (role {step.role!r})" for step in untold)
+        raise WorkflowLoadError(
+            f"{workflow.source_path}: a {MERGE_ROLE} step declares no `requires`, and what it "
+            f"required before merge steps declared it cannot be told without the roles of the "
+            f"steps {named}: load the workflow with its roles, or declare `requires`."
+        )
     reqs: list[MergeRequirement] = [
         MergeRequirement("tests_passed"),
         MergeRequirement("code_review"),
     ]
-    if roles is not None and "security" in review_kinds(workflow, roles):
+    if "security" in review_kinds(workflow, roles):
         reqs.append(MergeRequirement("security_review"))
     return tuple(reqs)
 
@@ -274,6 +297,43 @@ class WorkflowDefinition:
                 if req.name not in seen:
                     seen[req.name] = req
         return tuple(seen.values())
+
+    def untested_merge_errors(self) -> list[str]:
+        """What is missing where a merge step's ``requires`` leaves out the tests; empty when none does.
+
+        A merge always rests on passed tests (ADR-0053 decision 4). A workflow
+        that says otherwise is refused when it is saved, and for a task that
+        starts (``definitions/workflow_choice.py``).
+        """
+
+        return [
+            f"step {step.id!r}: requires does not name {TESTS_PASSED!r}, and a merge always rests "
+            f"on passed tests: add {TESTS_PASSED!r} to its requires."
+            for step in self.steps_of_role(MERGE_ROLE)
+            if step.requires is not None and not requires_tests(step.requires)
+        ]
+
+    def merge_gates(self, merge_step: str | None = None) -> frozenset[str]:
+        """The human gates whose approval is the approval of the merge at ``merge_step`` (any merge: ``None``).
+
+        The last gate before the merge: its approval leads to the merge step
+        directly, or through built-in steps alone. A gate whose approval
+        leads to an agent's step or to another gate (a plan's approval)
+        approves what comes next there, not the merge.
+        """
+
+        merges = {
+            step.id for step in self.steps_of_role(MERGE_ROLE) if merge_step is None or step.id == merge_step
+        }
+        return frozenset(
+            gate.id
+            for gate in self.steps_of_role(HUMAN_GATE_ROLE)
+            if any(
+                self._reaches_merge_unattended(transition.to_step, merges)
+                for transition in self.transitions
+                if transition.from_step == gate.id and transition.trigger == "completion:approve"
+            )
+        )
 
     def merge_conflict_steps(self) -> frozenset[str]:
         """The steps a merge conflict sends a task back to: where its branch is reconciled.
@@ -1308,7 +1368,8 @@ def _optional_requires(
 
     Returns ``None`` when omitted (for non-merge steps, or for a stored
     workflow's merge step whose list is filled by :func:`legacy_merge_requirements`
-    on load). An explicit ``requires = []`` on a merge step returns ``()``.
+    on load). A list without ``tests_passed``, an empty one included, is
+    read as written: :func:`parse_workflow` refuses it.
     """
 
     if "requires" not in step_data or step_data.get("requires") is None:
@@ -1376,8 +1437,12 @@ def load_workflow_text(
     write_scopes: Mapping[str, WriteScope | None] | None = None,
     ladder_room: Mapping[str, int] | None = None,
     roles: Mapping[str, RoleDefinition] | None = None,
+    kept: bool = False,
 ) -> WorkflowDefinition:
-    """Load one workflow definition from TOML text; ``source`` names it in errors."""
+    """Load one workflow definition from TOML text; ``source`` names it in errors.
+
+    ``kept`` is for text already in the database, as :func:`parse_workflow` says.
+    """
 
     try:
         data = tomllib.loads(text)
@@ -1392,6 +1457,7 @@ def load_workflow_text(
         write_scopes=write_scopes,
         ladder_room=ladder_room,
         roles=roles,
+        kept=kept,
     )
 
 
@@ -1405,9 +1471,17 @@ def parse_workflow(
     write_scopes: Mapping[str, WriteScope | None] | None = None,
     ladder_room: Mapping[str, int] | None = None,
     roles: Mapping[str, RoleDefinition] | None = None,
+    kept: bool = False,
 ) -> WorkflowDefinition:
-    """Build one workflow definition from decoded TOML."""
+    """Build one workflow definition from decoded TOML.
 
+    A merge step whose ``requires`` leaves out the tests is refused. With
+    ``kept`` (text a project or a task's instance keeps, which may have been
+    saved before that was refused) it loads: the project's other work and the
+    tasks already started with it go on, no task starts with it
+    (``definitions/workflow_choice.py``), and the merge guard refuses its
+    merges.
+    """
 
     try:
         workflow_data = _require_mapping(data, "workflow", workflow_path)
@@ -1536,10 +1610,16 @@ def parse_workflow(
         )
     )
     if any(step.role == MERGE_ROLE and step.requires is None for step in definition.steps):
-        default_requires = legacy_merge_requirements(definition, resolved_roles)
+        default_requires = legacy_merge_requirements(
+            definition, resolved_roles if resolved_roles is not None else {}
+        )
         for step in definition.steps:
             if step.role == MERGE_ROLE and step.requires is None:
                 step.requires = default_requires
+
+    untested = definition.untested_merge_errors()
+    if untested and not kept:
+        raise WorkflowLoadError(f"{workflow_path}: {' '.join(untested)}")
 
     validation_errors = definition.validate(
         role_outcomes=role_outcomes, branch_roles=branch_roles, write_scopes=write_scopes,

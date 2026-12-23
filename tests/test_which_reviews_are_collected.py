@@ -120,6 +120,7 @@ role = "security_reviewer"
 [[steps]]
 id = "merge"
 role = "_builtin:merge"
+requires = ["tests_passed", "code_review"]
 [[steps]]
 id = "done"
 role = "_builtin:mark_done"
@@ -209,6 +210,7 @@ policy = "merge_approval"
 [[steps]]
 id = "merge"
 role = "_builtin:merge"
+requires = ["tests_passed", "code_review"]
 [[steps]]
 id = "done"
 role = "_builtin:mark_done"

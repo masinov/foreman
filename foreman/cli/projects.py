@@ -97,6 +97,7 @@ def handle_init(args: argparse.Namespace) -> int:
                 "its steps need resources, and a project not yet registered may use none; "
                 "register it with another workflow, name the resources, then change its workflow."
             )
+        unnamed += workflow.untested_merge_errors()
         if unnamed:
             print(f"Workflow {workflow_id} cannot be used by this project: {' '.join(unnamed)}", file=sys.stderr)
             return 1

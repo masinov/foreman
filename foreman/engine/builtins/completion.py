@@ -15,7 +15,7 @@ This module names no workflow, no step, and no kind of review.
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -33,9 +33,11 @@ from ...domain.merge_requirements import (
     STRICT_REQUIREMENTS,
     EvaluationContext,
     GuardEvaluation,
+    TESTS_PASSED,
     MergeRequirement,
     evaluate_requirements,
     proof_refusal_text,
+    requires_tests,
 )
 from ...domain.models import CompletionEvidence, Project, Task
 from ...domain.settings import settings_of
@@ -78,6 +80,16 @@ def frozen_refusal_text(task: Task) -> str:
         "(foreman task accept-frozen <task>, or the control on the task page) "
         "and unblock the task."
     )
+
+
+#: Why a merge step that does not require the tests merges nothing (FOR-F230).
+UNTESTED_MERGE_TEXT = (
+    f"Not merged: the workflow this task started with does not require {TESTS_PASSED!r} at its merge "
+    "step (its `requires` leaves it out), and a merge always rests on passed tests. A task keeps the "
+    f"workflow it started with: add {TESTS_PASSED!r} to that step's requires, and file the work as a new "
+    "task; or, if the tests passed on this commit, pass over this check by its name "
+    "(foreman task move <task> --to <merge step> --pass-over tests_not_required --reason ...)."
+)
 
 
 def _ended(expires_at: str | None, now: datetime) -> bool:
@@ -172,6 +184,7 @@ class CompletionGuard(BuiltinExecutorBase):
         merge_commit: str | None = None,
         *,
         requires: Sequence[MergeRequirement] | None = None,
+        merge_gates: Collection[str] | None = None,
         _out: list[GuardEvaluation] | None = None,
     ) -> str | None:
         """Return a block reason when guard checks refuse, or ``None`` when allowed."""
@@ -183,6 +196,7 @@ class CompletionGuard(BuiltinExecutorBase):
             store,
             merge_commit,
             requires=requires,
+            merge_gates=merge_gates,
         )
         if _out is not None:
             _out.append(evaluation)
@@ -209,6 +223,7 @@ class CompletionGuard(BuiltinExecutorBase):
         merge_commit: str | None = None,
         *,
         requires: Sequence[MergeRequirement] | None = None,
+        merge_gates: Collection[str] | None = None,
         frozen_only: bool = False,
     ) -> list[tuple[str, str]]:
         """The guard's checks that refuse this commit, by name, each with its reason, in order."""
@@ -220,6 +235,7 @@ class CompletionGuard(BuiltinExecutorBase):
             store,
             merge_commit,
             requires=requires,
+            merge_gates=merge_gates,
             frozen_only=frozen_only,
         )
         return list(evaluation.refusals)
@@ -233,9 +249,17 @@ class CompletionGuard(BuiltinExecutorBase):
         merge_commit: str | None = None,
         *,
         requires: Sequence[MergeRequirement] | None = None,
+        merge_gates: Collection[str] | None = None,
         frozen_only: bool = False,
     ) -> GuardEvaluation:
-        """Evaluate repository checks and declared requirements against the ledger for ``merge_commit``."""
+        """Evaluate repository checks and declared requirements against the ledger for ``merge_commit``.
+
+        ``requires`` and ``merge_gates`` are the running merge step's: what it
+        declares, and the gates whose approval is its approval. Without them
+        they are read from the task's own workflow. A declaration that leaves
+        out the tests is refused by a check of its own, and the tests are read
+        as if it had them.
+        """
 
         head_sha = evidence.head_sha or merge_commit or ""
         refused: list[tuple[str, str]] = []
@@ -279,6 +303,28 @@ class CompletionGuard(BuiltinExecutorBase):
         def pass_over_for(check_name: str) -> PassOver | None:
             return self._active_pass_over(store, task, evidence.head_sha, check_name, project=project)
 
+        def non_ledger_check(name: str, reason: str) -> None:
+            passed = pass_over_for(name)
+            if passed is not None:
+                other_refusals.append(
+                    {
+                        "check": name,
+                        "status": "passed_over",
+                        "passed_over_by": passed.actor,
+                        "transition_id": passed.transition_id,
+                    }
+                )
+            else:
+                refused.append((name, reason))
+                other_refusals.append({"check": name, "status": "unmet", "reason": reason})
+
+        # A merge always rests on passed tests, for every kind of task
+        # (ADR-0053 decision 4). A workflow kept from before that was refused
+        # is told so here, and its tests are read all the same.
+        if not requires_tests(declared):
+            non_ledger_check("tests_not_required", UNTESTED_MERGE_TEXT)
+            declared = (MergeRequirement(TESTS_PASSED), *declared)
+
         facts = store.facts(task.id) if store is not None else []
         transitions = store.transitions(task.id) if store is not None else []
         ctx = EvaluationContext(
@@ -289,6 +335,9 @@ class CompletionGuard(BuiltinExecutorBase):
             transitions=transitions,
             evidence=evidence,
             pass_over_for=pass_over_for,
+            merge_gates=(
+                merge_gates if merge_gates is not None else self._workflow_merge_gates(project, task, store)
+            ),
         )
 
         if task.task_type not in IMPL_TASK_TYPES:
@@ -305,21 +354,6 @@ class CompletionGuard(BuiltinExecutorBase):
             )
 
         # Non-ledger checks 2 & 3: branch delta checks (implementation tasks).
-        def non_ledger_check(name: str, reason: str) -> None:
-            passed = pass_over_for(name)
-            if passed is not None:
-                other_refusals.append(
-                    {
-                        "check": name,
-                        "status": "passed_over",
-                        "passed_over_by": passed.actor,
-                        "transition_id": passed.transition_id,
-                    }
-                )
-            else:
-                refused.append((name, reason))
-                other_refusals.append({"check": name, "status": "unmet", "reason": reason})
-
         if not evidence.changed_files:
             non_ledger_check(
                 "no_code_delta",
@@ -436,6 +470,17 @@ class CompletionGuard(BuiltinExecutorBase):
         if workflow is None:
             return BASE_REQUIREMENTS
         return workflow.merge_requires
+
+    def _workflow_merge_gates(
+        self, project: Project, task: Task, store: ForemanStore | None
+    ) -> frozenset[str]:
+        """The gates whose approval is the merge's in the task's own workflow; none when it cannot be read."""
+
+        try:
+            workflow, _ = self._task_workflow_and_roles(project, task, store)
+        except ForemanError:
+            return frozenset()
+        return workflow.merge_gates() if workflow is not None else frozenset()
 
     def _workflow_has_merge_step(
         self, project: Project, task: Task, store: ForemanStore | None

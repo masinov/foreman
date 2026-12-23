@@ -25,7 +25,7 @@ from ...repo.git import GitError, head_sha
 from ...mutations.gates import current_gate_version
 from ..branch_sync import task_working_dir
 from ..builtins.base import BuiltinEventRecord, BuiltinResult
-from ...domain.hand_merge import MERGE_EVENT
+from ...domain.hand_merge import MERGE_EVENT, MERGE_ROLE
 from ..step_facts import COMMAND_RESULT_FACTS, facts_of_engine_event, facts_of_guard
 from ..document_changes import note_document_changes
 from ..gates import gate_policy_decision
@@ -176,6 +176,13 @@ class BuiltinSteps(WorkflowRunnerBase):
                     step_def.requires
                     if step_def.requires is not None
                     else (workflow.merge_requires if workflow is not None else None)
+                ),
+                # The gates whose approval is this merge's; any merge's for
+                # mark_done.
+                merge_gates=(
+                    workflow.merge_gates(step if step_def.role == MERGE_ROLE else None)
+                    if workflow is not None
+                    else None
                 ),
                 # Whether the task ends through a merge: a workflow without a
                 # merge step ends its tasks without one (ADR-0053 decision 4).

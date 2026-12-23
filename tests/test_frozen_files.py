@@ -54,6 +54,7 @@ role = "_builtin:run_tests"
 [[steps]]
 id = "merge"
 role = "_builtin:merge"
+requires = ["tests_passed", "code_review"]
 
 [[steps]]
 id = "done"

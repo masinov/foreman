@@ -5,8 +5,9 @@ one by a task's type and labels (``domain/workflow_rules.py``). Whatever
 names it, the workflow must exist among the project's definitions (which
 load only when sound: ADR-0027's checks are part of loading) and be one the
 project can use: its routes name only the labels and path groups the
-project names (ADR-0041) and its steps need only resources the project may
-use (ADR-0051 decision 9). The project's own workflow is held to the same.
+project names (ADR-0041), its steps need only resources the project may
+use (ADR-0051 decision 9) and its merge rests on passed tests (ADR-0053
+decision 4). The project's own workflow is held to the same.
 
 These checks run where a name is saved: a task's (``foreman backlog add
 --workflow``, ``foreman task edit --workflow``, the API), a project's rules
@@ -56,7 +57,8 @@ def workflow_use_errors(
     """Why ``project`` cannot run ``workflow``: names its routes or steps use that the project does not have.
 
     And for whom: a task's workflow for a task, a sprint's for a sprint
-    (``owner_kind``).
+    (``owner_kind``). A stored workflow with a merge that does not rest on
+    passed tests, saved before that was refused, is not used either.
     """
 
     wrong_owner = owner_error(workflow, owner_kind)
@@ -64,6 +66,7 @@ def workflow_use_errors(
         return [wrong_owner[0].upper() + wrong_owner[1:]]
     errors = workflow.route_project_errors(labels=settings.labels, path_groups=settings.path_groups)
     errors += workflow_need_errors(store, project, workflow, settings)
+    errors += [error[0].upper() + error[1:] for error in workflow.untested_merge_errors()]
     return errors
 
 

@@ -51,6 +51,9 @@ LEVEL_RANK: dict[str, int] = {
 #: Task types to which implementation-task merge requirements apply today.
 IMPL_TASK_TYPES: frozenset[str] = frozenset({"feature", "fix", "refactor"})
 
+#: The requirement no merge step may leave out (ADR-0053 decision 4).
+TESTS_PASSED = "tests_passed"
+
 #: The fact name the merge guard writes to the ledger (``domain/facts.py``).
 MERGE_GUARD_FACT = "merge.guard"
 
@@ -122,6 +125,9 @@ class EvaluationContext:
     evidence: CompletionEvidence | None
     #: Active pass-over lookup by check name -> PassOver (or None when not passed over).
     pass_over_for: Callable[[str], PassOver | None]
+    #: The gate steps whose approval is this merge's
+    #: (``WorkflowDefinition.merge_gates``); an approval elsewhere is not.
+    merge_gates: Collection[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -663,10 +669,16 @@ def _eval_security_review(ctx: EvaluationContext, required_level: str) -> Requir
 
 
 def _eval_merge_approved(ctx: EvaluationContext, required_level: str) -> RequirementOutcome:
-    """Evaluate ``merge_approved`` from ``gate.decision`` (``person_said``) or a ``policy`` transition."""
+    """Evaluate ``merge_approved`` from ``gate.decision`` (``person_said``) or a ``policy`` transition.
+
+    Only what was decided at one of the merge's own gates counts: the
+    approval of a plan is no approval of the merge (FOR-F229).
+    """
 
     head = ctx.head_sha
-    decisions = [fact for fact in ctx.facts if fact.name == "gate.decision"]
+    decisions = [
+        fact for fact in ctx.facts if fact.name == "gate.decision" and fact.step in ctx.merge_gates
+    ]
     for fact in reversed(decisions):
         value = fact.value if isinstance(fact.value, Mapping) else {}
         if value.get("decision") != "approve":
@@ -690,7 +702,11 @@ def _eval_merge_approved(ctx: EvaluationContext, required_level: str) -> Require
     # person_said (not when it asks for a higher level).
     if required_level == PERSON_SAID:
         for move in reversed(ctx.transitions):
-            if move.made_by != POLICY or move.outcome != "approve":
+            if (
+                move.made_by != POLICY
+                or move.outcome != "approve"
+                or move.from_step not in ctx.merge_gates
+            ):
                 continue
             move_sha = commit_of(move.subject) or ""
             if move_sha and head and move_sha != head:
@@ -769,6 +785,12 @@ STRICT_REQUIREMENTS: tuple[MergeRequirement, ...] = (
     MergeRequirement("code_review"),
     MergeRequirement("security_review"),
 )
+
+
+def requires_tests(declared: Collection[MergeRequirement]) -> bool:
+    """Whether a merge step's declared requirements include the tests, as they must."""
+
+    return any(requirement.name == TESTS_PASSED for requirement in declared)
 
 
 def parse_requirement(entry: Any) -> MergeRequirement:
