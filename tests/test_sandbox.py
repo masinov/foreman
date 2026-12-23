@@ -140,6 +140,17 @@ class SandboxWorktreeTests(SandboxCase):
         self.assertFalse(box.path.exists())
         self.assertEqual(self.sandboxes(project), [])
 
+    def test_its_setup_command_carries_the_mark_of_an_agents_step(self) -> None:
+        """FOR-357: a review's sandbox and a sprint's check tree run the branch's setup code too."""
+
+        manager = WorktreeManager(
+            self.project(worktree_setup_command='echo "${FOREMAN_AGENT_STEP-none}" > mark.txt')
+        )
+        with manager.sandbox(self.task) as box:
+            self.assertEqual((box.path / "mark.txt").read_text().strip(), "1")
+        with manager.check_tree("s") as (tree, _commit):
+            self.assertEqual((tree / "mark.txt").read_text().strip(), "1")
+
     def test_it_is_removed_when_the_step_raises(self) -> None:
         project = self.project()
         manager = WorktreeManager(project)

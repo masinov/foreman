@@ -689,6 +689,26 @@ def test_a_worker_marks_the_tests_as_an_agents_code_and_not_a_command_step(
     assert ran["stdout"] == "MARK=none"
 
 
+def test_a_worker_does_not_run_the_setup_command(database: str, server_repo, tmp_path) -> None:
+    """A worker's checkout is the repository's files only, so no unmarked setup runs there (FOR-357).
+
+    Should a worker come to run it, it must carry ``FOREMAN_AGENT_STEP`` as on the server.
+    """
+
+    _repo, checkout = server_repo
+    site = _Site(database, checkout, tmp_path / "worker")
+    ran = tmp_path / "setup-ran"
+    with ForemanStore(database) as store:
+        project = store.get_project(site.project.id)
+        project.settings["worktree_setup_command"] = f'touch "{ran}"'
+        store.save_project(project)
+
+    result, _recorded = _command_on_the_worker(site, checkout, "true")
+
+    assert result.outcome == "success", result.detail
+    assert not ran.exists()
+
+
 _TASK_BASE_PROBE = """\
 import os, subprocess
 base = os.environ.get("FOREMAN_TASK_BASE")

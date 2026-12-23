@@ -36,6 +36,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from ..domain.childenv import AGENT_STEP_ENV
 from ..domain.errors import ForemanError
 from ..domain.models import Project, Task
 from ..domain.settings import ProjectSettings, SettingsError, settings_of, without_database_env
@@ -965,7 +966,9 @@ class WorktreeManager:
         if marker is not None and _read_marker(marker) == fingerprint:
             return False
 
-        # The setup command runs the branch's code: no FOREMAN_DB (FOR-101).
+        # The setup command runs the branch's code (install scripts, build hooks): no
+        # FOREMAN_DB (FOR-101), and the mark of an agent's step, so that ``foreman``
+        # refuses a person's commands in it, as in the project's tests (FOR-357).
         env = without_database_env(os.environ)
         env.update(
             {
@@ -973,6 +976,7 @@ class WorktreeManager:
                 "FOREMAN_REPO_PATH": str(self.repo_path),
                 "FOREMAN_WORKTREE_BRANCH": worktree_branch(path) or "",
                 "FOREMAN_DEFAULT_BRANCH": self.project.default_branch,
+                AGENT_STEP_ENV: "1",
             }
         )
         timeout = _setup_timeout(self.project)

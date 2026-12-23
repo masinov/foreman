@@ -226,6 +226,10 @@ rule on them):
   command is the project's own and may run `foreman` on purpose. No database of
   the server Foreman runs on counts as a step's own, and a command under
   `.foreman/` that names a database never acts as the person signed in.
+- **So does the `worktree_setup_command` (FOR-357, agreed by the owner on
+  2026-12-23).** It runs the branch's install scripts and build hooks, so it
+  carries the mark wherever Foreman prepares a tree. One that ran `foreman` on
+  purpose is refused; that belongs in a command step.
 - **The command line's sign-in is a person's own:** it may decide a gate. A
   token a person makes for a script may not, makes no other token and
   approves no device code.

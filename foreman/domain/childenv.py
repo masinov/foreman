@@ -22,8 +22,9 @@ DASHBOARD_DATABASE_ENV = "FOREMAN_DASHBOARD_DB_PATH"
 DATABASE_ENV_NAMES: tuple[str, ...] = (DATABASE_ENV, DATABASE_URL_ENV, DASHBOARD_DATABASE_ENV)
 
 #: Set in the environment of every agent's step (``runner.env.agent_environment``)
-#: and of the project's tests, which run what an agent wrote (``engine.commands``), so
-#: that a ``foreman`` command run there knows it, whatever directory it runs in.
+#: and of what runs code an agent wrote: the project's tests (``engine.commands``) and
+#: the ``worktree_setup_command`` (``repo.worktrees``). A ``foreman`` command run there
+#: then knows it, whatever directory it runs in.
 AGENT_STEP_ENV = "FOREMAN_AGENT_STEP"
 
 #: The addresses of the databases this process opened: registered by the store's
@@ -79,7 +80,7 @@ def _holds(value: str, known: set[str]) -> bool:
 
 
 def in_agent_step(environ: Mapping[str, str] | None = None) -> bool:
-    """Whether this process was started from inside an agent's step, or by the project's tests."""
+    """Whether an agent's step, the project's tests or a worktree's setup command started this process."""
 
     return bool(((os.environ if environ is None else environ).get(AGENT_STEP_ENV) or "").strip())
 

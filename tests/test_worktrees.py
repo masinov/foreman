@@ -591,12 +591,41 @@ class WorktreeSetupCommandTests(unittest.TestCase):
         """It runs the branch's code: run there, FOREMAN_DB would reach the live database."""
 
         project = self.project(
-            worktree_setup_command='printf "%s" "${FOREMAN_DB-unset}" > db.txt'
+            worktree_setup_command=(
+                'printf "%s %s %s" "${FOREMAN_DB-unset}" "${FOREMAN_DATABASE_URL-unset}" '
+                '"${FOREMAN_DASHBOARD_DB_PATH-unset}" > db.txt'
+            )
         )
-        with mock.patch.dict(os.environ, {"FOREMAN_DB": "/live/.foreman.db"}):
+        live = "postgresql://foreman:live-password@live.example/foreman"
+        names = ("FOREMAN_DB", "FOREMAN_DATABASE_URL", "FOREMAN_DASHBOARD_DB_PATH")
+        with mock.patch.dict(os.environ, dict.fromkeys(names, live)):
             path = WorktreeManager(project).ensure(self.task())
 
-        self.assertEqual((path / "db.txt").read_text(encoding="utf-8"), "unset")
+        self.assertEqual((path / "db.txt").read_text(encoding="utf-8"), "unset unset unset")
+
+    def test_setup_command_carries_the_mark_of_an_agents_step_wherever_a_task_tree_is_prepared(self) -> None:
+        """FOR-357: it runs the branch's code, in a new tree, a changed command's and one made again."""
+
+        def project(name: str) -> Project:
+            return self.project(
+                worktree_setup_command=f'printf "%s" "${{FOREMAN_AGENT_STEP-none}}" > {name}.txt'
+            )
+
+        def mark(name: str) -> str:
+            return (path / f"{name}.txt").read_text(encoding="utf-8")
+
+        task = self.task()
+        path = WorktreeManager(project("new")).ensure(task)
+        self.assertEqual(mark("new"), "1")
+
+        self.assertEqual(WorktreeManager(project("changed")).ensure(task), path)
+        self.assertEqual(mark("changed"), "1")
+
+        shutil.rmtree(path)
+        self.assertEqual(WorktreeManager(project("again")).ensure(task), path)
+        self.assertEqual(mark("again"), "1")
+        self.assertFalse((path / "new.txt").exists())
+        self.assertNotIn("FOREMAN_AGENT_STEP", os.environ)
 
     def test_setup_marker_lives_outside_the_tree_so_it_stays_clean(self) -> None:
         """A marker inside the tree would be untracked and block the merge."""

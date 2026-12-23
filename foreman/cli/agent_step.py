@@ -11,8 +11,9 @@ Foreman itself runs its commands against the throwaway Postgres it was given
 (``FOREMAN_TEST_POSTGRES_URL``), which holds nobody's work. No database of the
 server Foreman itself runs on is one, whatever that variable says (FOR-F254).
 
-The project's test step runs code an agent wrote, so its command carries the
-variable too (``engine.commands``). A workflow's command step does not: its
+The project's test step and the ``worktree_setup_command`` run code an agent
+wrote, so their commands carry the variable too (``engine.commands``,
+``repo.worktrees``). A workflow's command step does not: its
 line is the project's own and may run ``foreman`` on purpose.
 
 It stops a mistake and is not a wall: an agent has a shell as the engine's
