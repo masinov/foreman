@@ -11,7 +11,11 @@ are when the playwright package is missing. Run them with the plugin on:
 
     ./venv/bin/python -m pytest -o addopts="" tests/test_e2e.py
 
-The fixture starts a real uvicorn server with a seeded SQLite database and
+Add ``--browser-channel chrome`` to use an installed Google Chrome in place of
+Playwright's Chromium. A Postgres server is needed (``FOREMAN_TEST_POSTGRES_URL``,
+``docs/TESTING.md``), and so is the built frontend.
+
+The fixture starts a real uvicorn server with a seeded Postgres database and
 serves the built React frontend assets from
 ``foreman/dashboard_frontend_dist/``.  No Vite dev server or network access is
 required.
@@ -171,7 +175,7 @@ def live_dashboard_url(postgres_server):
 def dashboard_page(page: Page, live_dashboard_url: str) -> Page:
     """Open the workspace (ADR-0020) and wait for its projects table."""
     page.goto(f"{live_dashboard_url}/dashboard")
-    expect(page.get_by_role("link", name="E2E Test Project")).to_be_visible(timeout=10_000)
+    expect(page.get_by_role("link", name="E2E Test Project", exact=True)).to_be_visible(timeout=10_000)
     return page
 
 
@@ -182,7 +186,7 @@ def dashboard_page(page: Page, live_dashboard_url: str) -> Page:
 class TestWorkspace:
 
     def test_project_list_visible(self, dashboard_page: Page) -> None:
-        expect(dashboard_page.get_by_role("link", name="E2E Test Project")).to_be_visible()
+        expect(dashboard_page.get_by_role("link", name="E2E Test Project", exact=True)).to_be_visible()
 
     def test_page_title_set(self, dashboard_page: Page) -> None:
         expect(dashboard_page).to_have_title("Workspace \u00b7 Foreman")
@@ -191,16 +195,17 @@ class TestWorkspace:
 class TestProjectNavigation:
 
     def test_open_project_shows_sprint_queue(self, dashboard_page: Page) -> None:
-        dashboard_page.get_by_role("link", name="E2E Test Project").click()
+        dashboard_page.get_by_role("link", name="E2E Test Project", exact=True).click()
         expect(dashboard_page).to_have_url(re.compile(f"/dashboard/projects/{_PROJECT_ID}$"))
         expect(dashboard_page.get_by_role("main").get_by_text("E2E Sprint One")).to_be_visible()
 
-    def test_task_address_says_the_page_is_not_built_and_names_a_command(
-        self, dashboard_page: Page, live_dashboard_url: str
-    ) -> None:
+    def test_task_address_shows_the_task(self, dashboard_page: Page, live_dashboard_url: str) -> None:
         dashboard_page.goto(f"{live_dashboard_url}/dashboard/tasks/{_TASK_TODO_ID}")
-        expect(dashboard_page.get_by_role("heading", name="This page is not built yet")).to_be_visible()
-        expect(dashboard_page.get_by_text(f"foreman approve {_TASK_TODO_ID}")).to_be_visible()
+        main = dashboard_page.get_by_role("main")
+        expect(main.get_by_role("heading", level=1, name="Scaffold the database layer", exact=True)).to_be_visible()
+        expect(main.get_by_text("Criteria for: Scaffold the database layer")).to_be_visible()
+        tabs = main.get_by_role("navigation", name="Task", exact=True).get_by_role("link")
+        expect(tabs).to_have_text(["Overview", "Timeline", "Changes", "Checks", "Activity"])
 
     def test_legacy_address_is_not_found(self, dashboard_page: Page, live_dashboard_url: str) -> None:
         dashboard_page.goto(f"{live_dashboard_url}/dashboard/legacy")
@@ -210,7 +215,7 @@ class TestProjectNavigation:
 class TestNewSprint:
 
     def _open_project(self, page: Page) -> None:
-        page.get_by_role("link", name="E2E Test Project").click()
+        page.get_by_role("link", name="E2E Test Project", exact=True).click()
         expect(page.get_by_role("main").get_by_text("E2E Sprint One")).to_be_visible()
 
     def test_new_sprint_button_opens_dialog(self, dashboard_page: Page) -> None:

@@ -526,7 +526,13 @@ Browser tests (`tests/test_e2e.py`) are skipped in an ordinary run: the
 pytest-playwright plugin is off by default (`addopts` in `pyproject.toml`),
 because once loaded it leaves an event loop running on its worker and later
 `asyncio.run()` calls there fail. Run them with
-`./venv/bin/python -m pytest -o addopts="" tests/test_e2e.py`. A review
+`./venv/bin/python -m pytest -o addopts="" tests/test_e2e.py`, after
+`npm --prefix frontend run build` and with `FOREMAN_TEST_POSTGRES_URL` set;
+`--browser-channel chrome` uses an installed Google Chrome in place of
+Playwright's Chromium. No ordinary run and no CI job runs them, so run them
+when you change the workspace, the project page, the task page's head or tabs,
+or the New sprint dialog. Playwright matches a link's name by a part of it:
+give `exact=True` for a name that others contain. A review
 sandbox takes screenshots with `scripts/review_screenshots.py`, which uses
 the playwright package directly and does not need the plugin.
 
