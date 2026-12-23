@@ -17,11 +17,11 @@ const sprintsOf = (nodes) => nodes[0].children;
 describe("the workspace's nodes", () => {
   it("are the pages there are, with what needs the person across projects", () => {
     const nodes = workspaceNodes({ projects: [{ needs_you: 2 }, { needs_you: 1 }, {}], session: SESSION });
-    expect(nodes.map((node) => node.label)).toEqual(["Projects", "Roles and workflows", "People", "Settings"]);
+    expect(nodes.map((node) => node.label)).toEqual(["Projects", "Machines and workers", "Roles and workflows", "People", "Settings"]);
     expect(nodes[0]).toMatchObject({ count: 3, attention: true });
   });
 
-  it("leave out People for someone who cannot open it, and while who they are is not known", () => {
+  it("leave out People and the machines for someone who cannot open it, and while who they are is not known", () => {
     for (const session of [MEMBER_SESSION, null]) {
       expect(workspaceNodes({ projects: [], session }).map((node) => node.label)).toEqual([
         "Projects",
@@ -99,6 +99,7 @@ describe("the place of a page", () => {
     ["/dashboard/projects/foreman/backlog", "backlog"],
     ["/dashboard/projects/foreman/findings", "backlog"],
     ["/dashboard/projects/foreman/activity", "activity"],
+    ["/dashboard/projects/foreman/resources", "resources"],
     ["/dashboard/projects/foreman/settings/people", "project-settings"],
     ["/dashboard/sprints/sprint-56/board", "sprint:sprint-56"],
     ["/dashboard/sprints/sprint-57", "sprint:sprint-57"],

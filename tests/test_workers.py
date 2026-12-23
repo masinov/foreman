@@ -13,6 +13,7 @@ from starlette.testclient import TestClient
 
 from foreman.api.app import create_dashboard_app
 from foreman.cli import main
+from foreman.domain.models import Task
 from foreman.domain.settings import SettingsError, settings_of
 from foreman.domain.workers import STEP_LEASE_SECONDS
 from foreman.engine.orchestrator import ForemanOrchestrator
@@ -27,6 +28,7 @@ from foreman.runner.base import (
     run_with_retry,
 )
 from foreman.runner.worker_steps import WorkerStepRunner
+from foreman.services import workers as worker_reads
 from foreman.store import ForemanStore
 from foreman.store.review_copy import TABLES_EMPTIED_IN_A_COPY
 from foreman.store.session_login import UNREADABLE_TABLES
@@ -548,6 +550,22 @@ def test_a_workers_secret_opens_the_worker_routes_and_nothing_else(database: str
     assert listed.status_code == 200
     assert [worker["name"] for worker in listed.json()["workers"]] == ["box"]
     assert "credential" not in str(listed.json()) and "hash" not in str(listed.json())
+
+
+def test_the_list_says_which_step_a_worker_runs(store: ForemanStore) -> None:
+    project, other = _project_and_task(store)
+    task = Task(
+        id="t-review", sprint_id=other.sprint_id, project_id=project.id, title="Reviewed", task_key="REV-1",
+        status="in_progress", workflow_current_step="review",
+    )  # fmt: skip
+    store.save_task(task)
+    box, _ = _enrolled(store, "box")
+    following = _queue(store, project, task)
+    workers.acquire_step(store, box, workers.offered_step(store, box).id)
+
+    step = worker_reads.list_workers(store)["workers"][0]["step"]
+    assert (step["task_id"], step["step"], step["sprint_title"]) == (task.id, "review", None)
+    following.close()
 
 
 def test_only_an_administrator_lists_the_workers(database: str) -> None:

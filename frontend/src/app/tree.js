@@ -23,6 +23,8 @@ export function workspaceNodes({ projects = null, session = null } = {}) {
   const needsYou = (projects ?? []).reduce((sum, project) => sum + (project.needs_you ?? 0), 0);
   return [
     { id: "projects", label: "Projects", href: paths.workspace(), count: needsYou || null, attention: true },
+    // The server's workers and its registry of resources are an administrator's (ADR-0047, ADR-0051).
+    session?.is_administrator ? { id: "machines", label: "Machines and workers", href: paths.machines() } : null,
     { id: "definitions", label: "Roles and workflows", href: paths.definitions() },
     // The accounts are an administrator's to see and manage (ADR-0050).
     session?.is_administrator ? { id: "people", label: "People", href: paths.people() } : null,
@@ -118,6 +120,7 @@ export function projectNodes(project, { queue = null, tasks = {}, finished = nul
       attention: true,
     },
     { id: "activity", label: "Activity", href: paths.projectActivity(project.id) },
+    { id: "resources", label: "Resources", href: paths.projectResources(project.id) },
     { id: "project-settings", label: "Settings", href: paths.projectSettings(project.id) },
   ];
 }
@@ -140,6 +143,14 @@ export function trailOf(route, params, { sprint = null, task = null, queue = nul
       return ["projects"];
     case "definitions":
       return ["definitions"];
+    case "machines":
+    case "machines-resources":
+      return ["machines"];
+    // One worker or one resource is a place of its own, below its list and never in the bar.
+    case "worker":
+      return ["machines", `worker:${params.workerName}`];
+    case "machine-resource":
+      return ["machines", `resource:${params.resourceName}`];
     case "people":
       return ["people"];
     case "workspace-settings":
@@ -153,6 +164,10 @@ export function trailOf(route, params, { sprint = null, task = null, queue = nul
       return ["sprints", "finished"];
     case "project-activity":
       return ["activity"];
+    case "project-resources":
+      return ["resources"];
+    case "project-resource":
+      return ["resources", `resource:${params.resourceName}`];
     case "project-backlog":
     case "project-findings":
       return ["backlog"];

@@ -398,6 +398,79 @@
   border-top: var(--line-width) solid var(--color-line-row);
 }
 
+/* At phone width a stacked table's row is a block: its first cell on a line of
+   its own, then each value after its column's header. The header row stays for
+   assistive technology. */
+@media (max-width: 640px) {
+  .table.table--stacked,
+  .table--stacked > tbody {
+    display: block;
+    min-width: 0;
+  }
+
+  .table--stacked > thead {
+    position: absolute;
+    width: var(--line-width);
+    height: var(--line-width);
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .table--stacked > tbody > tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-5);
+    padding: var(--space-2) var(--row-inset);
+  }
+
+  .table--stacked > tbody > tr + tr {
+    border-top: var(--line-width) solid var(--color-line-row);
+  }
+
+  .table.table--stacked > tbody > tr > td {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: 0;
+    border-top: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .table.table--stacked > tbody > tr > td:first-child {
+    flex-basis: 100%;
+  }
+
+  /* No value, no header alone. */
+  .table.table--stacked > tbody > tr > td:empty {
+    display: none;
+  }
+
+  .table--stacked > tbody > tr > td .status {
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .table--stacked > tbody > tr > td[data-header]:not(:first-child)::before {
+    content: attr(data-header);
+    flex: none;
+    color: var(--color-text-quiet);
+    font-size: var(--font-size-control);
+  }
+
+  .table.table--stacked > tbody > .table__detail-row {
+    border-top: 0;
+    padding: 0;
+  }
+
+  .table.table--stacked > tbody > .table__detail-row > td {
+    display: block;
+    padding: var(--space-2) var(--row-inset);
+  }
+}
+
 .table--tinted tbody tr + tr td {
   border-top-color: var(--color-line-row-tinted);
 }

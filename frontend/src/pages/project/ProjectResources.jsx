@@ -1,0 +1,177 @@
+import React, { useState } from "react";
+
+import { getSession } from "../../api/access";
+import { ABOUT } from "../../api/notes";
+import { listProjectResources, PLACES } from "../../api/resources";
+import { useDelayedFlag, useResource } from "../../api/useResource";
+import { getWorkspace } from "../../api/workspace";
+import { paths } from "../../app/paths";
+import { Link, useRoute } from "../../app/router";
+import { Button } from "../../ui/Button";
+import { Mono } from "../../ui/Mono";
+import { SectionHeading } from "../../ui/SectionHeading";
+import { Notes } from "../shared/Notes";
+import { isNamed, resourceTitle } from "../shared/resourceWords";
+import { OrderTable, ResourceFacts, ResourceSub, ResourceTable } from "../shared/ResourceTable";
+
+import "../../styles/resources.css";
+
+const FILTERS = [
+  { key: "all", label: "All" },
+  { key: PLACES.project, label: "Project" },
+  { key: PLACES.server, label: "Server" },
+  { key: PLACES.worker, label: "Workers" },
+];
+
+const EMPTY = {
+  [PLACES.project]: "The project has no resources of its own.",
+  [PLACES.server]: (
+    <>
+      The project uses none of the server’s resources yet. One is here once it is recorded at the server’s terminal and
+      the project names it, with <Mono>foreman resource use</Mono>.
+    </>
+  ),
+  [PLACES.worker]: (
+    <>
+      No worker that may serve the project offers a resource yet. One is here once it is added at the server’s terminal
+      with <Mono>foreman worker change --resource</Mono>.
+    </>
+  ),
+};
+
+function useProjectResources(projectId) {
+  return useResource(["project-resources", projectId], (client, options) => listProjectResources(client, projectId, options));
+}
+
+/**
+ * The project's Resources (docs/design/navigation-draft/06): its own, and the
+ * server's and the workers' its steps may hold, so that what a project waits
+ * for is read in one place. Read only (ADR-0017).
+ */
+export function ProjectResources({ projectId }) {
+  const [filter, setFilter] = useState("all");
+  const resources = useProjectResources(projectId);
+  const placeholder = useDelayedFlag(resources.loading && !resources.data);
+  const shown = (resources.data ?? []).filter((resource) => filter === "all" || resource.place === filter);
+  // The merge is every project's; until something else is recorded, the page says how that comes.
+  const onlyMerge = resources.data?.every((resource) => resource.built_in);
+
+  return (
+    <div className="project-page">
+      <div className="page-head">
+        <div className="project-page__head">
+          <h1 className="page-title">Resources</h1>
+          <div className="filter-group" role="group" aria-label="Where">
+            {FILTERS.map((entry) => (
+              <Button
+                key={entry.key}
+                variant="quiet"
+                inRow
+                className="filter-group__option"
+                aria-pressed={entry.key === filter}
+                onClick={() => setFilter(entry.key)}
+              >
+                {entry.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+        <p className="page-sub">
+          What the project’s steps use that is not unlimited, who decides its use, who holds it now and who waits for it.
+        </p>
+      </div>
+      {resources.error ? (
+        <p className="notice notice--error" role="alert">
+          {resources.error}
+        </p>
+      ) : null}
+      {shown.length || placeholder ? (
+        <ResourceTable
+          caption="Resources"
+          resources={shown}
+          placeholder={placeholder}
+          href={(resource) => paths.projectResource(projectId, resource)}
+        />
+      ) : null}
+      {resources.data && !shown.length ? <p className="empty">{EMPTY[filter] ?? "No resources yet."}</p> : null}
+      {onlyMerge ? (
+        <p className="empty">
+          Nothing else is recorded yet: a device, a test environment or a licence that tasks share would be here, once it
+          is added at the server’s terminal with <Mono>foreman resource add</Mono> and a workflow step names it in what it needs.
+        </p>
+      ) : null}
+      {shown.length ? (
+        <p className="quiet resources__note">
+          A hold is given back when its step ends, however it ends. A waiting task keeps its place in the order.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * One resource, as the project uses it, with the project's notes about it
+ * (docs/design/navigation-draft/14). A worker's is named with its worker
+ * (`?worker=`): two workers may each have one of the same name.
+ */
+export function ProjectResource({ projectId, name }) {
+  const { query } = useRoute();
+  const worker = query.get("worker");
+  const resources = useProjectResources(projectId);
+  const workspace = useResource(["workspace"], getWorkspace);
+  const session = useResource(["session"], getSession);
+  const project = workspace.data?.projects.find((entry) => entry.id === projectId) ?? null;
+  const named = (resources.data ?? []).filter((entry) => entry.name === name);
+  const resource = worker ? named.find((entry) => entry.worker_name === worker) : named.find((entry) => entry.place !== PLACES.worker);
+
+  if (resources.error && !resources.data) {
+    return (
+      <p className="notice notice--error" role="alert">
+        {resources.error}
+      </p>
+    );
+  }
+  if (!resources.data) return null;
+  if (!resource) {
+    return (
+      <div className="project-page">
+        <h1 className="page-title">There is no resource {name} here</h1>
+        <p className="empty">
+          It may have been removed, or the project does not use it.{" "}
+          <Link className="row-link" href={paths.projectResources(projectId)}>
+            Go to the project’s resources
+          </Link>
+        </p>
+      </div>
+    );
+  }
+  const title = resourceTitle(resource);
+  // A note is written about a resource the project names: a worker's, or a
+  // cap on a backend's steps, the API does not take from a person.
+  const writable = resource.place !== PLACES.worker && !resource.caps_backend;
+  return (
+    <div className="project-page">
+      <div className="page-head">
+        <h1 className="page-title">{title}</h1>
+        <ResourceSub resource={resource} projectName={project?.name} />
+        <ResourceFacts resource={resource} />
+      </div>
+      {resource.held_by.length + resource.waiting.length ? (
+        <section className="page-section" aria-labelledby="order-title">
+          <SectionHeading id="order-title" title="Holds and waits" />
+          <OrderTable resource={resource} />
+        </section>
+      ) : null}
+      <Notes
+        about={{ kind: ABOUT.resource, id: resource.id }}
+        title="Notes about this resource"
+        note="given to every step that holds it, where the project has notes on"
+        empty={`No notes yet. An agent leaves one when whoever holds ${isNamed(resource) ? title : "it"} next should know something${writable ? ", or you write one" : ""}.`}
+        projects={[{ id: projectId, name: project?.name ?? projectId }]}
+        projectNames={{ [projectId]: project?.name ?? projectId }}
+        writeAbout={writable ? `resource:${resource.name}` : null}
+        mayKeepForAll={Boolean(session.data?.is_administrator) && resource.place === PLACES.server}
+      />
+    </div>
+  );
+}

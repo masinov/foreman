@@ -21,7 +21,9 @@ import { useOptionalNavigate } from "../app/router";
  * own link stays the way in for the keyboard and for opening a new tab.
  *
  * The table scrolls inside its own container, so the page never scrolls
- * sideways at phone width.
+ * sideways at phone width. With `stacked` nothing is left to scroll to there:
+ * each row is a small block, its first cell on a line of its own and every
+ * other after its column's header.
  */
 const cellClass = (column) =>
   [column.className, column.numeric ? "table__number" : ""].filter(Boolean).join(" ") || undefined;
@@ -40,10 +42,11 @@ export function Table({
   tinted = false,
   hideHeader = false,
   placeholderRows = null,
+  stacked = false,
   className = "",
 }) {
   const navigate = useOptionalNavigate();
-  const classes = ["table", tinted ? "table--tinted" : "", className].filter(Boolean).join(" ");
+  const classes = ["table", tinted ? "table--tinted" : "", stacked ? "table--stacked" : "", className].filter(Boolean).join(" ");
   const pick = (row) => (event) => {
     if (event.target.closest?.("a, button, input, select, textarea, summary")) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -101,7 +104,7 @@ export function Table({
                       onClick={onRowClick ? pick(row) : rowHref ? follow(row) : undefined}
                     >
                       {columns.map((column) => (
-                        <td key={column.key} className={cellClass(column)}>
+                        <td key={column.key} className={cellClass(column)} data-header={stacked ? column.header : undefined}>
                           {column.render(row)}
                         </td>
                       ))}

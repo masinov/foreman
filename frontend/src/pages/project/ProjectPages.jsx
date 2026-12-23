@@ -7,6 +7,7 @@ import { BacklogTab } from "./BacklogTab";
 import { FindingsTab } from "./FindingsTab";
 import { FinishedList } from "./FinishedSprints";
 import { ProjectActivity } from "./ProjectActivity";
+import { ProjectResource, ProjectResources } from "./ProjectResources";
 import { ProjectLayout } from "./ProjectLayout";
 import { SprintQueue } from "./SprintQueue";
 import { NoProjectPage } from "../status/NoProjectPage";
@@ -34,6 +35,18 @@ function useNoProject(projectId) {
 export function ProjectActivityPage({ params }) {
   if (useNoProject(params.projectId)) return <NoProjectPage projectId={params.projectId} />;
   return <ProjectActivity projectId={params.projectId} />;
+}
+
+/** /dashboard/projects/{id}/resources: what its steps share, who holds it and who waits. */
+export function ProjectResourcesPage({ params }) {
+  if (useNoProject(params.projectId)) return <NoProjectPage projectId={params.projectId} />;
+  return <ProjectResources projectId={params.projectId} />;
+}
+
+/** /dashboard/projects/{id}/resources/{name}: one of them, with the notes about it. */
+export function ProjectResourcePage({ params }) {
+  if (useNoProject(params.projectId)) return <NoProjectPage projectId={params.projectId} />;
+  return <ProjectResource projectId={params.projectId} name={params.resourceName} />;
 }
 
 /** /dashboard/projects/{id}/finished-sprints: the whole list the project's page keeps folded. */

@@ -115,6 +115,15 @@ def _about_name(store: ForemanStore, note: Note) -> str | None:
     return note.about_id
 
 
+def _task_id(store: ForemanStore, note: Note) -> str | None:
+    """The task that wrote it, by id, for a link; None for a person's, or a task no longer there."""
+
+    if not note.task_key:
+        return None
+    found = store.find_tasks_by_key(note.task_key, project_id=note.project_id)
+    return found[0].id if len(found) == 1 else None
+
+
 def _states_now(
     store: ForemanStore, notes: Sequence[Note], now: datetime
 ) -> dict[str, str]:
@@ -179,6 +188,7 @@ def serialize_note(
             "run_id": note.run_id,
             "role_id": note.role_id,
             "task_key": note.task_key,
+            "task_id": _task_id(store, note),
             "person": note.person,
             "words": note.written_by,
         },

@@ -7,6 +7,12 @@ describe("route table", () => {
     ["/dashboard/settings", "workspace-settings", {}],
     ["/dashboard/roles-and-workflows", "definitions", {}],
     ["/dashboard/people", "people", {}],
+    ["/dashboard/machines", "machines", {}],
+    ["/dashboard/machines/resources", "machines-resources", {}],
+    ["/dashboard/machines/resources/gpu", "machine-resource", { resourceName: "gpu" }],
+    ["/dashboard/machines/workers/box", "worker", { workerName: "box" }],
+    ["/dashboard/projects/p1/resources", "project-resources", { projectId: "p1" }],
+    ["/dashboard/projects/p1/resources/gpu", "project-resource", { projectId: "p1", resourceName: "gpu" }],
     ["/dashboard/set-password/s3-cret", "set-password", { secret: "s3-cret" }],
     ["/dashboard/device", "device", {}],
     ["/dashboard/projects/p1", "project", { projectId: "p1" }],
@@ -46,6 +52,8 @@ describe("route table", () => {
     expect(matchRoute(paths.taskChecks("t")).route.name).toBe("task-checks");
     expect(matchRoute(paths.sprintBoard("s")).route.name).toBe("sprint-board");
     expect(matchRoute(paths.setPassword("a/b")).params).toEqual({ secret: "a/b" });
+    expect(paths.projectResource("p", { name: "gpu", worker_name: "box" })).toBe("/dashboard/projects/p/resources/gpu?worker=box");
+    expect(paths.machineResource({ name: "staging", worker_name: null })).toBe("/dashboard/machines/resources/staging");
     expect(paths.device()).toBe("/dashboard/device");
     expect(paths.device("ABCD-EFGH")).toBe("/dashboard/device?code=ABCD-EFGH");
     expect(matchRoute(new URL(paths.device("AB CD"), "http://x").pathname).route.name).toBe("device");
@@ -64,7 +72,7 @@ describe("route table", () => {
     expect(byName["sprint-board"].cli({ sprintId: "s1" })).toEqual(["foreman board"]);
     expect(byName["project-settings"].cli({ projectId: "p1" })).toEqual(["foreman config p1"]);
     for (const route of ROUTES) {
-      for (const command of route.cli?.({ projectId: "p", sprintId: "s", taskId: "t" }) ?? []) {
+      for (const command of route.cli?.({ projectId: "p", sprintId: "s", taskId: "t", resourceName: "r", workerName: "w" }) ?? []) {
         expect(command).toMatch(/^foreman [a-z]/);
       }
     }
