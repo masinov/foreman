@@ -271,16 +271,7 @@ def known_tasks(store: ForemanStore, tasks: Iterable[Task]) -> dict[str, Task]:
 def pulled_task_ids(store: ForemanStore, sprint: Sprint) -> list[str]:
     """The tasks Foreman took from the backlog into this sprint on its own, oldest first."""
 
-    seen: list[str] = []
-    for event in store.list_events(project_id=sprint.project_id):
-        if (
-            event.event_type == PULLED_EVENT
-            and event.payload.get("sprint_id") == sprint.id
-            and event.task_id
-            and event.task_id not in seen
-        ):
-            seen.append(event.task_id)
-    return seen
+    return store.event_task_ids(sprint.project_id, PULLED_EVENT, sprint_id=sprint.id)
 
 
 def backlog_ready_for_foreman(store: ForemanStore, project: Project) -> list[Task]:

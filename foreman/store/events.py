@@ -10,6 +10,7 @@ from ..domain.models import (
     Event,
 )
 
+from . import fragments
 from .base import (
     StoreBase,
     _PRUNE_PROTECTED_TASK_STATUSES,
@@ -203,6 +204,22 @@ class EventStore(StoreBase):
             (task_id, event_type),
         ).fetchone()
         return _row_to_event(row) if row is not None else None
+
+    def event_task_ids(self, project_id: str, event_type: str, *, sprint_id: str) -> list[str]:
+        """The tasks a project's events of one type name for a sprint, oldest first, each once.
+
+        The sprint is the one the event's payload names (``sprint_id``), which
+        is not where the task is now. Only the matching events are read: a
+        project's whole history is never loaded for this (FOR-356).
+        """
+
+        rows = self._connection.execute(
+            "SELECT e.task_id FROM events e WHERE e.project_id = %s AND e.event_type = %s "
+            f"AND {fragments.json_text('e.payload_json', 'sprint_id')} = %s "
+            "AND e.task_id <> '' ORDER BY e.timestamp ASC, e.seq ASC, e.id ASC",
+            (project_id, event_type, sprint_id),
+        ).fetchall()
+        return list(dict.fromkeys(row["task_id"] for row in rows))
 
     def last_recorded_merge(self, task_id: str) -> Event | None:
         """The task's ``engine.merge`` event that was recorded last, or None.

@@ -219,7 +219,10 @@ Primary persisted entities:
   that names no task, a pruning), never pinned to a task it is not about
   (ADR-0037). `RunRecords.emit_event`, `emit_sprint_event` and
   `emit_project_event` write them; a sprint's events are its tasks' and
-  its own (`EventStore.list_sprint_events`).
+  its own (`EventStore.list_sprint_events`). A page's read never loads
+  a project's whole history: it asks the store for the events it needs
+  (`event_task_ids`), which `tests/test_long_history_reads.py` checks by the
+  rows read (FOR-356).
 - a step's repository facts are recorded when it ends (ADR-0038): git is
   read in `repo/git.py`, shaped in `repo/facts.py`, stored as
   `engine.step_changes` and extra fields of `engine.merge`, read in
