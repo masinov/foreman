@@ -1445,7 +1445,9 @@ number of holders, a manager outside).
 - **`foreman/services/resources.py`** is the one read: `foreman resource
   list|show` and `GET /resources`, `GET /projects/{id}/resources[/{name}]`
   (`foreman/api/routers/resources.py`, reads only). Read for one project, it
-  names no other project.
+  names no other project, and adds the resources of the workers that may serve
+  it (`definitions/needs.usable_resources`, what its steps may name) and the
+  caps on a backend's steps. Each resource has who holds it and who waits.
 - **A step's resources (FOR-249).** A workflow step's `needs` (and the
   project's `label_needs`) are read by `foreman/definitions/needs.py`: the
   names a project may use (its own, the server's it uses, its workers'),
@@ -2146,7 +2148,7 @@ The frontend was rebuilt to `docs/design/dashboard-v7/` in sprint 58.
 | `app/` | `main.jsx` (entry), `mountApp.jsx`, `router.jsx` (History API router and `Link`), `routes.js` (the route table), `paths.js` (every address), `pages.js` (which routes have a built page), and the frame: `Shell.jsx` (the bar or the drawer, the strip, the side bar), `Bar.jsx`, `Tree.jsx`, `ProjectSwitcher.jsx`, `Path.jsx`, `tree.js` (which nodes there are, as pure functions), `useNavigation.js` (what they are made from) |
 | `api/` | `client.js` (the `/api/v1` client; errors are `ApiError` from the ADR-0019 envelope; `queryString`; `stream()` follows an SSE stream with the token in the query), one module per resource (`projects`, `sprints`, `tasks`, `workspace`, `needsYou`, `milestones`, `engine`, `backlog`), `useResource.js` (`{data, error, loading, reload}`, stale responses ignored), `usePagedList.js` (server paging: first page, `loadMore`, `reload`, stale pages ignored), `useEventStream.js` (one stream while a path is given) and `ApiProvider.jsx` |
 | `ui/` | primitives: `Button`, `Table`, `Surface`, `StatusDot`, `Tabs`, `SectionHeading`, `Mono`, `Menu`, `Dialog`, `Field`, `Disclosure`, and `format.js` |
-| `pages/` | `workspace/`, `project/` (the project's page with its sprints, and Finished sprints, Backlog and Activity, each a page of its own), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Advanced and Working copies, Workflow), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the milestone table, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
+| `pages/` | `workspace/`, `project/` (the project's page with its sprints, and Finished sprints, Backlog, Activity and Resources, each a page of its own), `machines/` (Machines and workers, a worker, a resource of the server or a worker; an administrator's), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Advanced and Working copies, Workflow), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the table of resources, notes about a machine or a resource, the milestone table, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
 | `styles/` | `tokens.css` (the only place a colour, size, radius or line weight is written), `base.css`, `shell.css`, `ui.css`, and one stylesheet per page area |
 | `testing/` | the fake API used by tests |
 
@@ -2159,8 +2161,8 @@ follows `GET /projects/{id}/stream` and calls the application-wide
 meanwhile), ignoring agent and test output and the replay a new listener is
 sent, once per burst and at most every two seconds, and hands every event to
 `app/projectEvents.js` for parts of a page that need the events themselves
-(a running step's output, the task page's reload); the workspace reads again
-every 20 seconds; any page reads again when its tab becomes visible. Forms
+(a running step's output, the task page's reload); the workspace, Machines and workers and a project's Resources
+read again every 20 seconds; any page reads again when its tab becomes visible. Forms
 restart their draft only when the values read differ, so a reload never wipes
 typing.
 

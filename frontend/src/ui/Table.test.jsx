@@ -77,5 +77,14 @@ describe("Table", () => {
     fireEvent.click(within(first).getByText("1"));
     expect(window.location.pathname).toBe("/dashboard/things/a");
   });
-});
 
+  it("names each cell's column for a stacked table, where the headers are not beside it", () => {
+    const { rerender } = render(<Table caption="Things" columns={columns} rows={rows} stacked />);
+    const [first] = within(screen.getByRole("table", { name: "Things" })).getAllByRole("row").slice(1);
+    expect(screen.getByRole("table", { name: "Things" })).toHaveClass("table--stacked");
+    expect(within(first).getAllByRole("cell").map((cell) => cell.dataset.header)).toEqual(["Name", "Count"]);
+
+    rerender(<Table caption="Things" columns={columns} rows={rows} />);
+    expect(within(first).getAllByRole("cell")[0]).not.toHaveAttribute("data-header");
+  });
+});

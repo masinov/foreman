@@ -22,6 +22,14 @@ export function sprintStep(title) {
 export function pathSteps(route, params, { ownProjectId, ownProject, sprint, task }) {
   if (route.level === "workspace") {
     const home = { key: "workspace", label: "Workspace", href: paths.workspace() };
+    const machines = { key: "machines", label: "Machines and workers", href: paths.machines() };
+    if (route.name === "machines" || route.name === "machines-resources") return [home, machines];
+    if (route.name === "worker") {
+      return [home, machines, { key: "worker", label: params.workerName, href: paths.worker(params.workerName) }];
+    }
+    if (route.name === "machine-resource") {
+      return [home, machines, { key: "resource", label: params.resourceName, href: null }];
+    }
     const page = {
       definitions: { label: "Roles and workflows", href: paths.definitions() },
       people: { label: "People", href: paths.people() },
@@ -41,6 +49,9 @@ export function pathSteps(route, params, { ownProjectId, ownProject, sprint, tas
       below.push({ key: "backlog", label: "Backlog", href: paths.projectBacklog(params.projectId) });
     } else if (route.name === "project-activity") {
       below.push({ key: "activity", label: "Activity", href: paths.projectActivity(params.projectId) });
+    } else if (route.name === "project-resources" || route.name === "project-resource") {
+      below.push({ key: "resources", label: "Resources", href: paths.projectResources(params.projectId) });
+      if (route.name === "project-resource") below.push({ key: "resource", label: params.resourceName, href: null });
     } else if (route.name === "project-finished") {
       below.push({ key: "finished", label: "Finished sprints", href: paths.projectFinishedSprints(params.projectId) });
     }

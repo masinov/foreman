@@ -236,4 +236,7 @@
   --checks-result-width: 220px;
   --table-min-width: 720px;
   --projects-sprint-width: 220px;
+  --resources-table-width: 860px;
+  --resource-order-width: 560px;
+  --workers-doing-width: 280px;
 }

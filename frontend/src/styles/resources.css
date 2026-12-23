@@ -1,0 +1,210 @@
+/* A project's Resources, and the workspace's Machines and workers
+   (docs/design/navigation-draft/06, 07, 13 and 14). */
+.machines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.machines__tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.page-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.page-head .resource-facts {
+  margin-top: var(--space-2);
+}
+
+.page-sub {
+  max-width: var(--text-measure);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.resources__note {
+  max-width: var(--text-measure);
+}
+
+/* The tables: at phone width each row is a block (Table's `stacked`). */
+.resources > .table-scroll > .table,
+.workers {
+  min-width: var(--resources-table-width);
+}
+
+.resource-order {
+  min-width: var(--resource-order-width);
+}
+
+.resources__nowrap {
+  white-space: nowrap;
+}
+
+.workers__doing {
+  min-width: var(--workers-doing-width);
+}
+
+.resources__name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.resources__toggle {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  justify-content: center;
+  width: var(--node-toggle-width);
+  height: var(--control-height-row);
+  margin-block: calc(-1 * var(--space-1));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text-quiet);
+  cursor: pointer;
+}
+
+.resources__toggle:hover {
+  color: var(--color-text);
+}
+
+.resource-facts .summary__item dd,
+.resource-facts .status {
+  min-width: 0;
+  white-space: normal;
+}
+
+/* What a row opens to: the order, under the resource's name. */
+.resources__opened {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-left: var(--node-toggle-width);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-tinted);
+}
+
+/* The order is a table of its own: its cells do not take the opened row's look. */
+.resources__opened .table td {
+  padding-block: var(--cell-padding-block);
+  background: transparent;
+}
+
+@media (max-width: 640px) {
+  .resources > .table-scroll > .table,
+  .workers,
+  .resource-order,
+  .workers__doing {
+    min-width: 0;
+  }
+
+  .resources__opened {
+    margin-left: 0;
+  }
+}
+
+.resources__about {
+  overflow-wrap: anywhere;
+}
+
+.resource-who {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The list keeps the focus when what had it is gone; it is no control itself. */
+.resources:focus,
+.machines__tab:focus {
+  outline: none;
+}
+
+.resources:focus-visible,
+.machines__tab:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-gold);
+  outline-offset: var(--focus-ring-width);
+}
+
+/* Notes about a machine or a resource */
+.notes__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  padding-block: var(--space-3);
+}
+
+.note + .note {
+  border-top: var(--line-width) solid var(--color-line-row);
+}
+
+.note__words {
+  display: flex;
+  flex: 1 1 var(--menu-min-width);
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note__state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-control);
+}
+
+.note__state--reported,
+.note__text--reported {
+  color: var(--color-text-secondary);
+}
+
+/* Kept is a filled dot, reported an open ring; the word beside it says which. */
+.note__mark {
+  flex: none;
+  width: var(--status-dot-size);
+  height: var(--status-dot-size);
+  border: var(--line-width) solid var(--color-text);
+  border-radius: 50%;
+  background: var(--color-text);
+}
+
+.note__mark--open {
+  border-color: var(--color-text-quiet);
+  background: transparent;
+}
+
+.note__text {
+  max-width: var(--text-measure);
+}
+
+.note__meta {
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-control);
+}
+
+.note__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

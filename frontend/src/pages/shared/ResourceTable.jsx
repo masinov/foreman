@@ -1,0 +1,255 @@
+import React, { useState } from "react";
+
+import { paths } from "../../app/paths";
+import { sprintStep } from "../../app/Path";
+import { Link } from "../../app/router";
+import { Caret } from "../../ui/Caret";
+import { Mono } from "../../ui/Mono";
+import { StatusDot } from "../../ui/StatusDot";
+import { Table } from "../../ui/Table";
+import { useFocusKept } from "../../ui/useFocusKept";
+import { aboutWords, atOnce, decidedWords, freeWords, isNamed, resourceTitle, stepWords, turnWords, whereWords } from "./resourceWords";
+import { whenSet } from "./workWords";
+
+/**
+ * Who holds a resource or waits for it: a task or a sprint, as a link. Of
+ * another project's the API says only that it is one. `projectNames` (by id) is
+ * given on the workspace's pages, where whose task it is must be said.
+ */
+function Who({ entry, titled = false, projectNames = null }) {
+  if (entry.another_project) return <span className="secondary">Another project</span>;
+  const project = projectNames ? <span className="quiet"> · {projectNames[entry.project_id] ?? entry.project_id}</span> : null;
+  if (entry.task_id) {
+    return (
+      <span>
+        <Link className="row-link" href={paths.task(entry.task_id)} title={entry.task_title || undefined}>
+          <Mono>{entry.task_key}</Mono>
+          {titled && entry.task_title ? ` ${entry.task_title}` : null}
+        </Link>
+        {project}
+      </span>
+    );
+  }
+  if (entry.sprint_id) {
+    return (
+      <span>
+        <Link className="row-link" href={paths.sprint(entry.sprint_id)} title={entry.sprint_title}>
+          {titled ? entry.sprint_title : sprintStep(entry.sprint_title)}
+        </Link>
+        {project}
+      </span>
+    );
+  }
+  return <span className="secondary">A step that is ending</span>;
+}
+
+/** One line for each that holds it, or each that waits: who, the step, since when. */
+export function WhoList({ entries, since, running = false, empty, projectNames = null }) {
+  if (!entries.length) return <span className="quiet">{empty}</span>;
+  return (
+    <ul className="resource-who">
+      {entries.map((entry, index) => {
+        const project = projectNames && !entry.another_project ? projectNames[entry.project_id] ?? entry.project_id : "";
+        const words = [stepWords(entry), project, entry[since] ? `since ${whenSet(entry[since])}` : ""].filter(Boolean).join(" · ");
+        const who = <Who entry={entry} />;
+        return (
+          <li key={`${entry.task_id ?? entry.instance_id ?? "other"}-${index}`}>
+            {running ? <StatusDot tone="running">{who}</StatusDot> : who} <span className="secondary">{words}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Until when it is held; of another project's hold the API does not say whether a step or a command has it. */
+function untilWords(entry) {
+  if (entry.another_project) return "it is given back";
+  return entry.kind === "command" ? "the command ends" : "the step ends";
+}
+
+/** Who holds a resource and then who waits, in the order they take it. */
+export function OrderTable({ resource, projectNames = null }) {
+  const rows = [
+    ...resource.held_by.map((entry) => ({ entry, order: "Holds", at: entry.acquired_at, until: untilWords(entry) })),
+    ...resource.waiting.map((entry, index) => ({ entry, order: turnWords(index), at: entry.asked_at, until: "keeps its place" })),
+  ].map((row, index) => ({ ...row, id: index }));
+  if (!rows.length) return null;
+  return (
+    <Table
+      caption={`Who holds ${resourceTitle(resource)} and who waits, in order`}
+      className="resource-order"
+      stacked
+      rows={rows}
+      columns={[
+        { key: "order", header: "In order", className: "resources__nowrap", render: (row) => <span className="secondary">{row.order}</span> },
+        { key: "who", header: "Task", render: (row) => <Who entry={row.entry} titled projectNames={projectNames} /> },
+        { key: "step", header: "Step", render: (row) => stepWords(row.entry) },
+        { key: "since", header: "Since", className: "resources__nowrap", render: (row) => <Mono quiet>{whenSet(row.at)}</Mono> },
+        { key: "until", header: "Until", className: "resources__nowrap", render: (row) => <span className="secondary">{row.until}</span> },
+      ]}
+    />
+  );
+}
+
+function AtOnce({ resource }) {
+  const { counted, text } = atOnce(resource);
+  return <Mono quiet={!counted}>{text}</Mono>;
+}
+
+function Opened({ resource, projectNames }) {
+  const about = aboutWords(resource);
+  return (
+    <div className="resources__opened" id={`resource-${resource.id}`} data-place-of={resource.id}>
+      <OrderTable resource={resource} projectNames={projectNames} />
+      {resource.held_by.length + resource.waiting.length === 0 ? (
+        <p className="quiet">
+          {resource.decided_by === "foreman" ? "Nothing holds it now and nothing waits for it." : "Foreman does not count it, so who uses it is not recorded."}
+        </p>
+      ) : null}
+      {about ? <p className="quiet resources__about">{about}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * Resources, one a row: where each lives, who decides its use, how many may
+ * hold it, who does and who waits. A row opens in place to show the order;
+ * its name leads to its page (`href(resource)`). With `projectNames` the table
+ * is the workspace's, which names each project that holds or uses one.
+ */
+export function ResourceTable({ caption, resources, href, projectNames = null, placeholder = false }) {
+  const [opened, setOpened] = useState(() => new Set());
+  const root = useFocusKept();
+  function toggle(id) {
+    setOpened((before) => {
+      const next = new Set(before);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+  const columns = [
+    {
+      key: "name",
+      header: "Resource",
+      className: "resources__name-cell",
+      render: (resource) => {
+        const open = opened.has(resource.id);
+        const title = resourceTitle(resource);
+        return (
+          <span className="resources__name">
+            <button
+              type="button"
+              className="resources__toggle"
+              aria-expanded={open}
+              aria-controls={open ? `resource-${resource.id}` : undefined}
+              aria-label={`Who holds ${title} and who waits, in order`}
+              onClick={() => toggle(resource.id)}
+            >
+              <Caret direction={open ? "down" : "right"} />
+            </button>
+            <Link className="row-link" href={href(resource)} data-place={resource.id}>
+              {isNamed(resource) ? <Mono>{title}</Mono> : title}
+            </Link>
+          </span>
+        );
+      },
+    },
+    { key: "where", header: "Where", className: "resources__nowrap", render: (resource) => <span className="secondary">{whereWords(resource)}</span> },
+    { key: "decides", header: "Who decides", render: (resource) => <span className="secondary">{decidedWords(resource)}</span> },
+    { key: "at-once", header: "At once", numeric: true, render: (resource) => <AtOnce resource={resource} /> },
+    {
+      key: "held",
+      header: "Held by",
+      render: (resource) => (
+        <WhoList entries={resource.held_by} since="acquired_at" running empty={freeWords(resource)} projectNames={projectNames} />
+      ),
+    },
+    {
+      key: "waiting",
+      header: "Waiting",
+      render: (resource) => <WhoList entries={resource.waiting} since="asked_at" empty="Nobody" projectNames={projectNames} />,
+    },
+    projectNames
+      ? {
+          key: "used-by",
+          header: "Used by",
+          render: (resource) => <span className="secondary">{usedByWords(resource, projectNames)}</span>,
+        }
+      : null,
+  ].filter(Boolean);
+  return (
+    <div className="resources" ref={root} tabIndex={-1} role="group" aria-label={caption}>
+      <Table
+        caption={caption}
+        columns={columns}
+        stacked
+        rows={resources ?? []}
+        placeholderRows={placeholder ? 3 : null}
+        isExpanded={(resource) => opened.has(resource.id)}
+        renderExpanded={(resource) => <Opened resource={resource} projectNames={projectNames} />}
+      />
+    </div>
+  );
+}
+
+/** The projects that name a server's resource; a cap and a worker's are not named. */
+export function usedByWords(resource, projectNames) {
+  if (resource.caps_backend) return "Every project";
+  if (!resource.used_by_projects) return "Projects it may serve";
+  if (!resource.used_by_projects.length) return "No project";
+  return resource.used_by_projects.map((id) => projectNames[id] ?? id).join(", ");
+}
+
+/** The facts at the head of a resource's page (docs/design/navigation-draft/14). */
+export function ResourceFacts({ resource, projectNames = null }) {
+  return (
+    <dl className="summary resource-facts">
+      <div className="summary__item">
+        <dt>At once</dt>
+        <dd>
+          <AtOnce resource={resource} />
+        </dd>
+      </div>
+      <div className="summary__item">
+        <dt>Held by</dt>
+        <dd>
+          <WhoList entries={resource.held_by} since="acquired_at" running empty={freeWords(resource)} projectNames={projectNames} />
+        </dd>
+      </div>
+      <div className="summary__item">
+        <dt>Waiting</dt>
+        <dd>
+          <WhoList entries={resource.waiting} since="asked_at" empty="Nobody" projectNames={projectNames} />
+        </dd>
+      </div>
+      {projectNames ? (
+        <div className="summary__item">
+          <dt>Used by</dt>
+          <dd className="secondary">{usedByWords(resource, projectNames)}</dd>
+        </div>
+      ) : null}
+    </dl>
+  );
+}
+
+/** "Recorded at the server; Foreman decides its use.", after what was written of it. */
+export function ResourceSub({ resource, projectName = "the project" }) {
+  const where = {
+    project: `Recorded at ${projectName}`,
+    server: "Recorded at the server",
+    worker: `Recorded at the worker ${resource.worker_name}`,
+  }[resource.place];
+  const who = {
+    foreman: "Foreman decides its use",
+    manager: `a manager outside decides its use (${resource.manager})`,
+    nobody: "nobody decides its use, so it is not counted",
+  }[resource.decided_by];
+  const about = aboutWords(resource);
+  return (
+    <p className="page-sub">
+      {about ? `${/[.!?]$/.test(about) ? about : `${about}.`} ` : ""}
+      {where}; {who}.
+    </p>
+  );
+}

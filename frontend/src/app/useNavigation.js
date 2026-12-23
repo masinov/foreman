@@ -7,7 +7,7 @@ import { useResource } from "../api/useResource";
 import { getWorkspace } from "../api/workspace";
 import { readRemembered, writeRemembered } from "./remembered";
 import { projectNodes, trailOf, workspaceNodes } from "./tree";
-import { WORKSPACE_POLL_MS } from "./useLiveData";
+import { isPolled, WORKSPACE_POLL_MS } from "./useLiveData";
 
 /** The project the bar last showed, for the pages that belong to no project. */
 export const PROJECT_KEY = "foreman.dashboard.project";
@@ -77,9 +77,9 @@ export function useNavigation({ route, params }) {
     enabled: Boolean(activeId),
   });
 
-  // The workspace's home reads everything again on its own timer (useLiveData);
+  // The workspace's home and some others read everything again on their own timer (useLiveData);
   // inside a project its stream does that for all but the other projects.
-  const onHome = route.name === "workspace";
+  const polled = isPolled(route.name);
   const inProject = route.level !== "workspace";
   const again = useRef(() => {});
   again.current = () => {
@@ -90,12 +90,12 @@ export function useNavigation({ route, params }) {
     tasks.reload();
   };
   useEffect(() => {
-    if (onHome) return undefined;
+    if (polled) return undefined;
     const id = setInterval(() => {
       if (document.visibilityState === "visible") again.current();
     }, WORKSPACE_POLL_MS);
     return () => clearInterval(id);
-  }, [onHome]);
+  }, [polled]);
 
   const tree = useMemo(
     () =>

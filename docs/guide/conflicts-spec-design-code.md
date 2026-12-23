@@ -254,8 +254,8 @@ were then.
   change (`docs/directions/the-views-as-one-system.md`; ADR-0020, amendment of
   2026-12-23). FOR-339 built the bar, the strip, the path, the switcher, the
   drawer and the project's Activity page, which closes that part. Still ahead
-  of the dashboard: the find field, the nodes whose pages are not built
-  (Machines and workers, Resources) and the words "No engine running".
+  of the dashboard: the find field and the words "No engine running" (FOR-341
+  built the pages of Machines and workers and of Resources).
 - 2026-12-23, FOR-339: under the active sprint the bar lists what needs you
   before what runs, as the sprint's page does, where drawing 01 of the
   navigation draft shows a running task first. With at most eight tasks listed,
@@ -269,3 +269,18 @@ were then.
   the workflow's graph. The workflow and how it was chosen stand in the tab,
   not in a panel above the tabs, so that the other tabs stay as they are.
   Chosen by the developer; the owner may change it.
+- 2026-12-23, FOR-341: a project's Resources, Machines and workers, and
+  drawings 06, 07, 13 and 14 of the navigation draft. Not shown, because
+  nothing records or serves them yet: "Waited this sprint" and the Waits tab,
+  a worker's restarts, its machine and system (so workers are one list, not
+  grouped by machine), the backends it can run, a machine's Steps and Activity
+  tabs, and a hold's heartbeat. The bar's quiet counts ("1 waiting", the
+  number of workers) are left out too: every page would read the registry for
+  them, and the README's list of counts has neither. The Backends tab is a task of its own (question
+  16). There is no button to add a resource or enrol a worker (ADR-0017: at the
+  server's terminal), no Edit on a kept note (the API has none), and no Write a
+  note where the API takes none from a person (a worker's resource, a cap on a
+  backend's steps). "Not seen" is a worker silent for three minutes. The node
+  Machines and workers is an administrator's, as its API is. At phone width the
+  tables' rows stand as blocks, where the drawing scrolls them sideways and
+  hides who holds a resource. Chosen by the developer; the owner may change it.

@@ -22,6 +22,8 @@ const PROJECT_PAGES = {
   "project-backlog": "Backlog",
   "project-findings": "Findings",
   "project-activity": "Activity",
+  "project-resources": "Resources",
+  "project-resource": "Resources",
   "project-finished": "Finished sprints",
   "project-settings": "Settings",
   "project-settings-workflow": "Workflow settings",

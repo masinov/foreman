@@ -11,7 +11,7 @@ import { managerTarget, useAgentOpen, useManagerOpen } from "./manager";
 import { onManagerRequest } from "./managerRequests";
 import { ManagerToggle } from "./ManagerToggle";
 import { useRoute } from "./router";
-import { useLiveData } from "./useLiveData";
+import { isPolled, useLiveData } from "./useLiveData";
 import { useNavigation } from "./useNavigation";
 import { ToastProvider } from "../ui/Toast";
 import { Shell } from "./Shell";
@@ -30,13 +30,18 @@ function StripRight({ route, params, projectId, toggle }) {
   );
 }
 
-function titleOf(route, { ownProject, sprint, task }) {
+function titleOf(route, params, { ownProject, sprint, task }) {
   const name = ownProject?.name ?? "";
+  if (route.name === "worker") return params.workerName;
+  if (route.name === "machine-resource") return params.resourceName;
+  if (route.name === "project-resource") return [params.resourceName, name].filter(Boolean).join(" · ");
   if (route.level === "sprint") return sprint?.title || route.title;
   if (route.level === "task") return [task?.task_key, task?.title].filter(Boolean).join(" ") || route.title;
   if (route.level !== "project" || !name) return route.title;
   if (route.name.startsWith("project-settings")) return route.title.replace(/^Project settings\b/, `${name} settings`);
-  if (route.name === "project-backlog" || route.name === "project-findings") return `${route.title} · ${name}`;
+  if (route.name === "project-backlog" || route.name === "project-findings" || route.name === "project-resources") {
+    return `${route.title} · ${name}`;
+  }
   return route.title.replace(/^Project\b/, name);
 }
 
@@ -76,9 +81,9 @@ function SignedInApp() {
   const panelOpen = onTask ? agentOpen : managerOpen;
   const setPanel = onTask ? setAgentOpen : setManagerOpen;
   useEffect(() => onManagerRequest(() => setManagerOpen(true)), [setManagerOpen]);
-  useLiveData({ projectId: target.projectId, poll: route.name === "workspace" });
+  useLiveData({ projectId: target.projectId, poll: isPolled(route.name) });
 
-  const title = titleOf(route, navigation);
+  const title = titleOf(route, params, navigation);
   useEffect(() => {
     document.title = `${title} · Foreman`;
   }, [title]);

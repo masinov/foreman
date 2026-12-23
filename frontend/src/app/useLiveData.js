@@ -31,6 +31,22 @@ export const MIN_INTERVAL_MS = 2000;
 // The workspace spans projects and follows no single stream; it reads again
 // this often while it is the page being looked at.
 export const WORKSPACE_POLL_MS = 20000;
+// So do the pages of resources and workers: who holds what in another project,
+// and when a worker was last heard from, are on no stream of this project.
+const POLLED = new Set([
+  "workspace",
+  "machines",
+  "machines-resources",
+  "machine-resource",
+  "worker",
+  "project-resources",
+  "project-resource",
+]);
+
+/** Whether a page reads everything again on the timer. */
+export function isPolled(routeName) {
+  return POLLED.has(routeName);
+}
 
 /**
  * Keep what the page shows current without a reload.

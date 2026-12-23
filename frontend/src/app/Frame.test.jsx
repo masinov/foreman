@@ -48,6 +48,7 @@ describe("the bar", () => {
     const links = (list) => within(list).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]);
     expect(links(screen.getByRole("list", { name: "Workspace" }))).toEqual([
       ["Projects, 2 need you", "/dashboard"],
+      ["Machines and workers", "/dashboard/machines"],
       ["Roles and workflows", "/dashboard/roles-and-workflows"],
       ["People", "/dashboard/people"],
       ["Settings", "/dashboard/settings"],
@@ -62,6 +63,7 @@ describe("the bar", () => {
       ["Finished sprints, 12", `${PROJECT}/finished-sprints`],
       ["Backlog", `${PROJECT}/backlog`],
       ["Activity", `${PROJECT}/activity`],
+      ["Resources", `${PROJECT}/resources`],
       ["Settings", `${PROJECT}/settings`],
     ]);
     // A list as long as the finished sprints is a page, never nodes.
@@ -71,6 +73,9 @@ describe("the bar", () => {
   it.each([
     ["/dashboard", "Projects", ["Workspace"]],
     ["/dashboard/roles-and-workflows", "Roles and workflows", ["Workspace", "Roles and workflows"]],
+    ["/dashboard/machines", "Machines and workers", ["Workspace", "Machines and workers"]],
+    ["/dashboard/machines/resources", "Machines and workers", ["Workspace", "Machines and workers"]],
+    [`${PROJECT}/resources`, "Resources", ["Foreman", "Resources"]],
     ["/dashboard/people", "People", ["Workspace", "People"]],
     [`${PROJECT}`, "Sprints", ["Foreman"]],
     [`${PROJECT}/finished-sprints`, /^Finished sprints/, ["Foreman", "Finished sprints"]],
@@ -92,6 +97,17 @@ describe("the bar", () => {
     expect(await within(bar()).findByRole("link", { current: true })).toHaveTextContent("Backlog");
     expect(within(bar()).queryByRole("link", { current: "page" })).toBeNull();
     await waitFor(() => expect(path()).toEqual(["Foreman", "Backlog", "FOR-90"]));
+  });
+
+  it.each([
+    ["/dashboard/machines/workers/box", "Machines and workers", ["Workspace", "Machines and workers", "box"]],
+    ["/dashboard/machines/resources/staging", "Machines and workers", ["Workspace", "Machines and workers", "staging"]],
+    [`${PROJECT}/resources/staging`, "Resources", ["Foreman", "Resources", "staging"]],
+  ])("marks the list that %s is of, and the path names it", async (address, name, steps) => {
+    renderApp(address, createFakeFetch(routes()));
+    await waitFor(() => expect(within(bar()).getByRole("link", { current: true })).toHaveTextContent(name));
+    expect(within(bar()).queryByRole("link", { current: "page" })).toBeNull();
+    await waitFor(() => expect(path()).toEqual(steps));
   });
 
   it("folds and opens a sprint from a button beside its link; planned ones start closed", async () => {

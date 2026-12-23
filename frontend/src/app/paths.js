@@ -4,12 +4,20 @@ export const DASHBOARD = "/dashboard";
 
 const enc = (value) => encodeURIComponent(String(value));
 
+/** Two workers may each have a resource of one name: a worker's is addressed with its worker. */
+const ofWorker = (resource) => (resource.worker_name ? `?worker=${enc(resource.worker_name)}` : "");
+
 export const paths = {
   workspace: () => DASHBOARD,
   workspaceSettings: () => `${DASHBOARD}/settings`,
   // The shared workflows and roles, and the accounts.
   definitions: () => `${DASHBOARD}/roles-and-workflows`,
   people: () => `${DASHBOARD}/people`,
+  // The workers, and the resources of the server and the workers, with a page for each.
+  machines: () => `${DASHBOARD}/machines`,
+  machinesResources: () => `${paths.machines()}/resources`,
+  worker: (workerName) => `${paths.machines()}/workers/${enc(workerName)}`,
+  machineResource: (resource) => `${paths.machinesResources()}/${enc(resource.name)}${ofWorker(resource)}`,
   // The link an administrator gives a person to set their password.
   setPassword: (secret) => `${DASHBOARD}/set-password/${enc(secret)}`,
   // Where a person answers the command line's sign-in (`foreman login`); the
@@ -30,6 +38,8 @@ export const paths = {
     return text ? `${base}?${text}` : base;
   },
   projectActivity: (projectId) => `${paths.project(projectId)}/activity`,
+  projectResources: (projectId) => `${paths.project(projectId)}/resources`,
+  projectResource: (projectId, resource) => `${paths.projectResources(projectId)}/${enc(resource.name)}${ofWorker(resource)}`,
   projectFinishedSprints: (projectId) => `${paths.project(projectId)}/finished-sprints`,
   projectSettings: (projectId) => `${paths.project(projectId)}/settings`,
   projectSettingsWorkflow: (projectId) => `${paths.project(projectId)}/settings/workflow`,

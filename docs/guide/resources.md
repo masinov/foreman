@@ -14,9 +14,11 @@ declares what it needs, and the engine holds it for the step (FOR-249,
 below), and a project's merges are taken one at a time as its built-in
 `merge` resource (FOR-251, below), and an agent holds one for a single
 command (FOR-250, below), and a backend's steps are capped as a resource
-of the server (FOR-254, below). Not yet: a worker's one step as a resource (R4),
-the waits on the dashboard (R5), and a job submitted to a manager outside
-(R6).
+of the server (FOR-254, below). The dashboard shows them (FOR-341, below): a
+project's on its Resources page, the server's and the workers' under Machines
+and workers. Not yet: a worker's one step as a resource (R4), how long each
+resource kept steps waiting (the rest of R5: the wait is recorded, no page
+reads it), and a job submitted to a manager outside (R6).
 
 ## What a resource says
 
@@ -87,16 +89,36 @@ lives, who decides its use, its number and who holds it now, and for the
 server's the projects that use it. `foreman worker list` adds each worker's
 resources.
 
+## On the dashboard
+
+Both pages read only; a resource is changed at the terminal, as above.
+
+- **A project's Resources** (`/dashboard/projects/<id>/resources`) lists its
+  own, the server's it uses, those of the workers that may serve it, and the
+  caps on a backend's steps: how many may hold each, who holds it, who waits
+  and since when. A row opens to the order, and a resource's name leads to its
+  own page, with the project's notes about it. A hold or a wait of another
+  project is shown as "Another project", without its task.
+- **Machines and workers** (`/dashboard/machines`), an administrator's, lists
+  the workers, and in a tab the server's and the workers' resources with whose
+  task holds each. A worker's page has the notes about its machine.
+
 ## Over the API
 
 The API and the CLI read the same service (`foreman/services/resources.py`):
 
 - `GET /api/v1/resources`: the whole registry; an administrator's.
-- `GET /api/v1/projects/{project}/resources`: the project's own (`resources`)
-  and the server's it uses (`uses`), for the project's people. A server's
+- `GET /api/v1/projects/{project}/resources`: the project's own (`resources`),
+  the server's it uses (`uses`), those of the workers that may serve it
+  (`of_workers`) and the caps on a backend's steps (`caps`), for the project's
+  people. A server's
   resource read here does not say which other projects use it, and a hold by
   another project's task is shown without naming it.
 - `GET /api/v1/projects/{project}/resources/{name}`: one of them.
+
+Each has `held_by` and `waiting` (first asked first): the task or the sprint,
+its step, `kind` (`step`, or `command` for an agent's hold of one command) and
+since when (`acquired_at`, `asked_at`).
 
 ## A step that needs resources
 
