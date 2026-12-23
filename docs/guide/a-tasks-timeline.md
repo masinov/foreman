@@ -155,6 +155,9 @@ API returns. Its words are in `timelineWords.js`:
   first record, not why: Foreman's own records (role `_builtin:orchestrator`,
   such as `document_changed`) are made on tasks that have not started. A task
   with only those and its filing reads "Nothing has run on this task yet".
+- The path laid over a drawn workflow (`frontend/src/pages/workflow/drawingWords.js`
+  `pathOf`) is counted from these same rows, so the drawing and the Timeline
+  cannot disagree.
 
 ## Runs apart
 
