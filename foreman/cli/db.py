@@ -10,7 +10,7 @@ from pathlib import Path
 
 from ..domain.database_config import DatabaseConfig, DatabaseConfigError, config_path, read_config, write_config
 from ..domain.settings import DATABASE_ENV
-from ..repo.scaffold import DEFAULT_CONTEXT_DIR
+from ..repo.scaffold import DEFAULT_CONTEXT_DIR, inside_runtime_dir
 from ..store import ForemanStore, redacted_address, scrub_secrets
 from ..store.postgres_container import PostgresContainerError
 from ..store.move_to_postgres import MoveRefused, move
@@ -18,7 +18,6 @@ from ..store.server_database import ServerContainer, check_existing, server_stat
 from .machine import set_up_machine
 from .common import (
     RUNTIME_DIR_REFUSAL,
-    _inside_runtime_dir,
     add_db_option,
     add_json_option,
     discover_repo_root,
@@ -116,7 +115,7 @@ def _read_address() -> str:
 def handle_db_setup(args: argparse.Namespace) -> int:
     """Handle ``foreman db setup``: Foreman's own container, or an existing Postgres."""
 
-    if _inside_runtime_dir(Path.cwd()):
+    if inside_runtime_dir(Path.cwd()):
         print(RUNTIME_DIR_REFUSAL, file=sys.stderr)
         return 1
     try:
@@ -189,7 +188,7 @@ def handle_db_setup(args: argparse.Namespace) -> int:
 def handle_db_migrate_to_postgres(args: argparse.Namespace) -> int:
     """Handle ``foreman db migrate-to-postgres``: set a server's database up and move the install into it."""
 
-    if _inside_runtime_dir(Path.cwd()):
+    if inside_runtime_dir(Path.cwd()):
         print(RUNTIME_DIR_REFUSAL, file=sys.stderr)
         return 1
     try:

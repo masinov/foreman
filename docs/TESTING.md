@@ -203,7 +203,14 @@ the host's environment cannot name another.
 
 **The step's commands may use it.** Inside an agent's step the `foreman` command
 line refuses every database but one on this server (FOR-320): to try a command by
-hand there, make a database with the step's login and name it with `--db`.
+hand there, make a database with the step's login and name it with `--db`. It
+must not be the server Foreman's own database is on: every database there is
+refused, whichever `FOREMAN_TEST_POSTGRES_URL` names.
+
+**The test step carries the same mark** (`FOREMAN_AGENT_STEP`), since it runs code
+an agent wrote. This suite takes it off as it starts (`tests/conftest.py`), and
+has a configuration directory of its own, so the commands it runs act on
+databases of the test server and find neither the live one nor a sign-in.
 
 **The test step has one too.** The run that counts (`_builtin:run_tests`, on the
 server) gets a container in the same way, and waits for a person when it cannot

@@ -1,8 +1,10 @@
-"""The command line inside an agent's step refuses a person's commands, from any directory (FOR-F155)."""
+"""The command line inside an agent's step and the test step refuses a person's commands, from any directory
+(FOR-F155, FOR-F253, FOR-F254)."""
 
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -15,10 +17,11 @@ from foreman.domain.childenv import AGENT_STEP_ENV
 from foreman.domain.credentials import Credentials, write_credentials
 from foreman.domain.database_config import DatabaseConfig, write_config
 from foreman.domain.models import Project, Sprint, Task
+from foreman.engine.builtins import BuiltinExecutor
 from foreman.manager.agent import manager_process_env
 from foreman.runner.env import agent_environment
 from foreman.store import ForemanStore
-from foreman.store.addresses import is_same_database, on_same_server
+from foreman.store.addresses import address_for_database, may_be_on_same_server, on_same_server
 
 REFUSED = "inside an agent's step"
 ROOT = Path(__file__).resolve().parent.parent
@@ -90,8 +93,34 @@ def test_the_configured_database_is_refused_even_on_the_steps_test_server(live: 
     assert _status(live) == "todo"
 
 
+def test_another_database_of_the_configured_server_is_refused_too(live: str, monkeypatch, capsys) -> None:
+    """FOR-F254: the step names Foreman's own server as its test server, and another database there."""
+
+    write_config(DatabaseConfig(kind="existing", address=address_for_database(live, "foreman")))
+    monkeypatch.setenv(AGENT_STEP_ENV, "1")
+    monkeypatch.setenv("FOREMAN_TEST_POSTGRES_URL", live)
+    assert main(_block(live)) == 1
+    assert REFUSED in capsys.readouterr().err
+    assert _status(live) == "todo"
+
+
+@pytest.mark.parametrize("text", ["", "address = "])
+def test_a_configuration_that_cannot_be_read_refuses_every_database(
+    live: str, text: str, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """FOR-F254: with no telling which server is Foreman's own, none is taken for the step's."""
+
+    (tmp_path / "config" / "foreman" / "database.toml").write_text(text)
+    monkeypatch.setenv(AGENT_STEP_ENV, "1")
+    monkeypatch.setenv("FOREMAN_TEST_POSTGRES_URL", live)
+    assert main(_block(live)) == 1
+    assert REFUSED in capsys.readouterr().err
+    assert _status(live) == "todo"
+
+
 def test_the_steps_own_database_is_open_to_it(live: str, make_database, monkeypatch, capsys) -> None:
     own = make_database()
+    write_config(DatabaseConfig(kind="existing", address=OTHER_SERVER))
     monkeypatch.setenv(AGENT_STEP_ENV, "1")
     monkeypatch.setenv("FOREMAN_TEST_POSTGRES_URL", own)
     assert main(["projects", "--db", own]) == 0
@@ -101,11 +130,13 @@ def test_the_steps_own_database_is_open_to_it(live: str, make_database, monkeypa
     assert REFUSED in capsys.readouterr().err
 
 
-def test_a_review_that_cannot_read_the_configuration_still_opens_its_copy(
+def test_a_review_whose_sandbox_hides_the_configuration_still_opens_its_copy(
     live: str, make_database, tmp_path: Path, monkeypatch, capsys
 ) -> None:
+    """The sandbox closes the operator's whole home directory: the file is not there."""
+
     own = make_database()
-    (tmp_path / "config" / "foreman" / "database.toml").write_text("")
+    (tmp_path / "config" / "foreman" / "database.toml").unlink()
     monkeypatch.setenv(AGENT_STEP_ENV, "1")
     monkeypatch.setenv("FOREMAN_TEST_POSTGRES_URL", own)
     assert main(["projects", "--db", own]) == 0
@@ -160,25 +191,95 @@ def test_a_manager_session_keeps_its_own_mark() -> None:
 
 
 @pytest.mark.parametrize(
-    ("address", "same_server", "same_database"),
+    ("address", "same_server"),
     [
-        ("postgresql://b:y@h/one", True, True),
-        ("postgresql://b:y@h:5432/one", True, True),
-        ("postgresql://b:y@h/two", True, False),
-        ("postgresql://b:y@h:6000/one", False, False),
-        ("postgresql://b:y@h,live/one", False, False),
-        ("postgresql://b:y@h/one?hostaddr=10.0.0.1", False, False),
-        ("postgresql://b:y@h/one?host=/run/live", False, False),
-        ("postgresql://b:y@h/one?service=live", False, False),
-        ("postgresql:///one", False, False),
-        ("host=h dbname=one", False, False),
-        ("", False, False),
+        ("postgresql://b:y@h/one", True),
+        ("postgresql://b:y@h:5432/one", True),
+        ("postgresql://b:y@h/two", True),
+        ("postgresql://b:y@h:6000/one", False),
+        ("postgresql://b:y@h,live/one", False),
+        ("postgresql://b:y@h/one?hostaddr=10.0.0.1", False),
+        ("postgresql://b:y@h/one?host=/run/live", False),
+        ("postgresql://b:y@h/one?service=live", False),
+        ("postgresql:///one", False),
+        ("host=h dbname=one", False),
+        ("", False),
     ],
 )
-def test_which_server_an_address_names(address: str, same_server: bool, same_database: bool) -> None:
-    own = "postgresql://a:x@h/one"
-    assert on_same_server(address, own) is same_server
-    assert is_same_database(address, own) is same_database
+def test_which_server_an_address_names(address: str, same_server: bool) -> None:
+    assert on_same_server(address, "postgresql://a:x@h/one") is same_server
+
+
+@pytest.mark.parametrize(
+    ("address", "other", "may_be"),
+    [
+        ("postgresql://b:y@h/two", "postgresql://a:x@H.:5432/one", True),
+        ("postgresql://b:y@h:6000/one", "postgresql://a:x@h/one", False),
+        ("postgresql://b:y@other/one", "postgresql://a:x@h/one", False),
+        # One server in several spellings.
+        ("postgresql://127.0.0.1/two", "postgresql://localhost/one", True),
+        ("postgresql://[::1]/two", "postgresql://localhost/one", True),
+        ("postgresql://h/two?hostaddr=127.0.0.1", "postgresql://localhost/one", True),
+        ("postgresql:///two?host=/var/run/postgresql", "postgresql://localhost/one", True),
+        ("postgresql://localhost/two", "postgresql:///one", True),
+        ("postgresql://localhost:6000/two", "postgresql:///one", False),
+        ("postgresql:///two?host=/state/s/../live", "postgresql:///one?host=/state/live/", True),
+        ("postgresql:///two?host=/state/step", "postgresql:///one?host=/state/live", False),
+        # A step's own container beside a server on the machine's loopback.
+        ("postgresql:///two?host=/state/step", "postgresql://localhost/one", False),
+        # Any of several.
+        ("postgresql://spare,live/two", "postgresql://live/one", True),
+        ("postgresql://spare:1,live:2/two", "postgresql://live:1/one", False),
+        # No telling.
+        ("postgresql:///two?service=live", "postgresql://h/one", True),
+        ("postgresql://h/one", "postgresql:///one?service=live", True),
+        ("host=h dbname=one", "postgresql://h/one", True),
+    ],
+)
+def test_two_addresses_that_may_name_one_server(address: str, other: str, may_be: bool) -> None:
+    assert may_be_on_same_server(address, other) is may_be
+    assert may_be_on_same_server(other, address) is may_be
+
+
+# --- The test step runs code an agent wrote (FOR-F253) ---
+
+
+def _run_builtin(role: str, live: str, tmp_path: Path, command: str):
+    """The built-in step with a real command, in a tree beside (not under) ``.foreman/``."""
+
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    with ForemanStore(live) as store:
+        project = store.get_project("alpha")
+        project.settings["test_command"] = command
+        return BuiltinExecutor().execute(
+            role,
+            project=project,
+            task=store.get_task("t1"),
+            step_id="check",
+            carried_output=None,
+            store=store,
+            working_dir=tree,
+            command=command if role == "_builtin:command" else None,
+        )
+
+
+def _foreman_line(outside: Path) -> str:
+    line = shlex.join([sys.executable, "-m", "foreman", *_block()])
+    return f"cd {shlex.quote(str(outside))} && PYTHONPATH={shlex.quote(str(ROOT))} {line}"
+
+
+def test_a_test_that_gives_a_persons_command_is_refused(live: str, tmp_path: Path) -> None:
+    result = _run_builtin("_builtin:run_tests", live, tmp_path, _foreman_line(tmp_path))
+    assert _status(live) == "todo"
+    assert result.outcome == "failure"
+    assert REFUSED in result.detail
+
+
+def test_a_workflows_command_step_may_run_foreman(live: str, tmp_path: Path) -> None:
+    result = _run_builtin("_builtin:command", live, tmp_path, _foreman_line(tmp_path))
+    assert result.outcome == "success", result.detail
+    assert _status(live) == "blocked"
 
 
 def test_the_suite_itself_runs_unmarked() -> None:

@@ -6,7 +6,9 @@ logged or handed to another process is made here.
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import os
 import re
 from typing import Iterable
 from urllib.parse import quote, unquote
@@ -202,16 +204,53 @@ def on_same_server(address: str, other: str) -> bool:
     return bool(server[0] or server[1]) and server == _server_of(second)
 
 
-def is_same_database(address: str, other: str) -> bool:
-    """Whether both addresses name the same database of the same server, whoever logs in."""
+#: A server on this machine at its usual place: the loopback, or a system's socket directory.
+_THIS_MACHINE = "localhost"
+#: Where the packaged servers put their socket, and libpq looks when no host is named.
+_SYSTEM_SOCKET_DIRECTORIES = ("/tmp", "/run/postgresql", "/var/run/postgresql")
 
-    if not on_same_server(address, other):
-        return False
-    names = [
-        options.get("dbname") or options.get("user")
-        for options in (_libpq_options(address) or {}, _libpq_options(other) or {})
-    ]
-    return names[0] == names[1]
+
+def _place(host: str) -> str:
+    """One spelling for a host of an address: a name, an IP address or a socket's directory."""
+
+    if not host:
+        return _THIS_MACHINE
+    if host.startswith("/"):
+        directory = os.path.realpath(host)
+        system = {os.path.realpath(name) for name in _SYSTEM_SOCKET_DIRECTORIES}
+        return _THIS_MACHINE if directory in system else directory
+    name = host.lower().rstrip(".")
+    try:
+        number = ipaddress.ip_address(name)
+    except ValueError:
+        return name
+    return _THIS_MACHINE if number.is_loopback or number.is_unspecified else str(number)
+
+
+def _places(address: str) -> set[tuple[str, str]] | None:
+    """Every place (host and port) ``address`` may connect to, or ``None`` when it cannot be told."""
+
+    options = _libpq_options(address) if is_database_address(address) else None
+    if options is None or "service" in options:
+        return None
+    hosts = (options.get("hostaddr") or options.get("host") or "").split(",")
+    ports = (options.get("port") or "").split(",")
+    if len(ports) != len(hosts):
+        ports = ports[:1] * len(hosts)
+    return {(_place(host.strip()), port.strip() or "5432") for host, port in zip(hosts, ports)}
+
+
+def may_be_on_same_server(address: str, other: str) -> bool:
+    """Whether the two addresses may name one server: for a refusal, where doubt counts as yes.
+
+    ``on_same_server`` asks for the same spelling and is for a permission. Here
+    the loopback's names, a socket directory's paths and any one of several
+    hosts count, and so does an address that does not say its server. No name
+    is looked up: two DNS names of one server are not seen to be one.
+    """
+
+    first, second = _places(address), _places(other)
+    return first is None or second is None or bool(first & second)
 
 
 def redacted_address(address: str) -> str:

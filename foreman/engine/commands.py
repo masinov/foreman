@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from ..domain.childenv import AGENT_STEP_ENV
 from ..domain.settings import without_database_env
 from ..repo.git import GitError, head_sha, merge_bases, run_git
 from ..repo.transport import repository_of
@@ -62,6 +63,10 @@ class CommandRequest:
     task_base: str | None = None
     #: What the command's environment has besides the engine's (on the server only).
     env: Mapping[str, str] = field(default_factory=dict)
+    #: The command runs code an agent wrote (the project's tests), so it carries the mark
+    #: of an agent's step and the command line refuses a person's commands in it (FOR-F253).
+    #: A workflow's command step does not: its line is the project's own.
+    runs_agent_code: bool = False
     #: What is being run, for the words a wait is said in ("the tests").
     what: str = "the command"
 
@@ -158,6 +163,8 @@ class ServerCommands:
             env[command_step.TASK_BASE_ENV] = request.task_base
         if request.report_dir is not None:
             env[command_step.REPORT_DIR_ENV] = str(request.report_dir)
+        if request.runs_agent_code:
+            env[AGENT_STEP_ENV] = "1"
         proc = subprocess.Popen(
             ["bash", "-lc", request.command],
             cwd=request.working_dir,
@@ -296,6 +303,8 @@ class WorkerCommands:
             if request.task_base is not None
             else {}
         )
+        if request.runs_agent_code:
+            env[AGENT_STEP_ENV] = "1"
         events = runner.run(
             AgentRunConfig(
                 backend=command_step.COMMAND_BACKEND,

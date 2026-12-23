@@ -82,6 +82,8 @@ class _Kind:
     no_checkout: str
     #: Whether the command's JUnit reports are read (ADR-0035).
     reads_report: bool
+    #: Whether it runs code an agent wrote, and so with the mark of an agent's step.
+    runs_agent_code: bool
 
 
 _TESTS = _Kind(
@@ -98,6 +100,7 @@ _TESTS = _Kind(
     failed="failed",
     no_checkout="to test",
     reads_report=True,
+    runs_agent_code=True,
 )
 _COMMAND = _Kind(
     started="engine.command_started",
@@ -113,6 +116,7 @@ _COMMAND = _Kind(
     failed="failed",
     no_checkout="to run it in",
     reads_report=False,
+    runs_agent_code=False,
 )
 
 
@@ -513,6 +517,7 @@ class CommandStep(BuiltinExecutorBase):
             timeout_seconds=timeout_seconds,
             report_dir=report_dir,
             task_base=task_base,
+            runs_agent_code=kind.runs_agent_code,
             what=kind.what,
         )
         try:

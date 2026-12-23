@@ -360,16 +360,20 @@ what this installation ships; the `worker` commands of a worker's own machine
 (`enrol`, `run`, `setup`, `status` and the like); and `resource hold`, inside a
 step.
 
-**Inside an agent's step** (`$FOREMAN_AGENT_STEP` is set, which Foreman does)
-only `resource hold`, `roles` and `workflows` run, from any directory. Every
+**Inside an agent's step, and in the project's tests** (`$FOREMAN_AGENT_STEP` is
+set, which Foreman does for both, since the tests run code an agent wrote) only `resource hold`, `roles` and `workflows` run, from any directory. Every
 other command is refused and exits 1, whatever sign-in or `--db` it is given,
 unless the database it names is on the step's own test server
-(`$FOREMAN_TEST_POSTGRES_URL`).
+(`$FOREMAN_TEST_POSTGRES_URL`) and that is not the server Foreman's own database
+is on (`foreman db setup`). A `test_command` that needs `foreman` for more than
+that therefore fails; a workflow's command step (`_builtin:command`) is not
+marked, and may run it.
 
 Elsewhere, how a command chooses, first match first:
 
 1. **An address is named** with `--db`, `$FOREMAN_DATABASE_URL` or `$FOREMAN_DB`:
-   it works directly on that database, signed in or not.
+   it works directly on that database, signed in or not. Signed in, it acts as
+   you, except under `.foreman/` or in a manager's session.
 2. **It runs under `.foreman/`** (a task's worktree or a sandbox) or in a
    manager's session: it never uses your sign-in, nor `FOREMAN_TOKEN`. Under
    `.foreman/` it is refused.
@@ -2385,6 +2389,12 @@ carry_output = true
 - **A Stop** ends the command and what it started, and nothing else.
 - **A command that could not be run** (no worker answered) is not a failure:
   the task waits for a person, and Unblock runs the step again.
+- **It may run `foreman`.** The command is the project's own, so it does not
+  carry the mark of an agent's step (`FOREMAN_AGENT_STEP`), under which the
+  command line refuses a person's commands. The test step does carry it, a
+  task's and a sprint's: it runs code an agent wrote. Do not have a command step
+  run the branch's own code where the server's sign-in or database matters: give
+  that to the test step.
 - **It is not the tests.** A merge is still reached only with the test step
   (`_builtin:run_tests`) having passed since the code last changed; a
   command step's failure is not counted as a test failure against the step

@@ -16,6 +16,15 @@ from .adrs import MARKER as ADR_INDEX_MARKER
 
 _TEMPLATES_DIR = TEMPLATES_DIR
 DEFAULT_CONTEXT_DIR = ".foreman"
+
+
+def inside_runtime_dir(path: Path) -> bool:
+    """Whether ``path`` is in Foreman's runtime directory, where worktrees and sandboxes live."""
+
+    resolved = path.expanduser().resolve()
+    return any(part.name == DEFAULT_CONTEXT_DIR for part in (resolved, *resolved.parents))
+
+
 #: A project whose stack is not recognised starts with no test command: the
 #: run_tests step then says it is not configured, rather than running a
 #: command written for another language (FOR-F1).
