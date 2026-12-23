@@ -168,6 +168,7 @@ export function checksOf(task) {
   if (checks?.tests === "passed") parts.push({ key: "tests", tone: "passed", text: "tests" });
   else if (checks?.tests === "failed") parts.push({ key: "tests", tone: "failed", text: "tests failed" });
   else if (checks?.tests === "stale") parts.push({ key: "tests", tone: "attention", text: "tests stale" });
+  else if (checks?.tests === "uncommitted") parts.push({ key: "tests", tone: "attention", text: "tests not of the commit" });
   if (checks?.review) {
     parts.push(
       GOOD_REVIEWS.has(checks.review)

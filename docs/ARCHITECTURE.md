@@ -1910,7 +1910,8 @@ bad one is a 400 `invalid_request` envelope (ADR-0019). Paged lists take
   first: `kind` (`accept_filed_work`, `approve_plan`, `approve_merge`,
   `unblock`), `project_id`, `project_name`, `sprint_id`, `sprint_title`,
   `task_id`, `task_key`, `task_title`, `since`, and for `approve_merge` an
-  `evidence` object (`tests_status`, `tested_sha`, `review_outcome`,
+  `evidence` object (`tests_status`: `passed`, `failed`, `not_run`, `stale` or
+  `uncommitted`; `tested_sha`, `review_outcome`,
   `reviewed_sha`, `head_sha`, `proof_status`; ADR-0018) or null, and for
   `unblock` a `blocked` object (`reason`, `step`: why the task is blocked and
   the step it stopped at; ADR-0030). A gate whose

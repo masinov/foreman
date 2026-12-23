@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-11-11
 - Deciders: engine team
+- Amended: 2026-12-23 (the end of this file)
 
 ## Context
 
@@ -70,3 +71,21 @@ insufficient). The 2026-11-10 review found three problems:
   and `outstanding`.
 - Still open in the backlog: a judge on by default, and acceptance tests in
   a path the developer role cannot edit.
+
+## Amendment, 2026-12-23: tests that ran with uncommitted changes
+
+Decision 2 tied a test run to its commit by `head_sha` alone. A run in a tree
+with changes that were not committed names the head and is not a result of it
+(finding FOR-F203), and since FOR-277 the test step records that
+(`uncommitted: true`, ADR-0054 decision 5).
+
+- `tests_status` has a fifth value, `uncommitted`: the latest run was at the
+  branch head and carries the mark, whether it passed or failed.
+  `proof_status` is then `failed`, and the requirement `tests_passed` is not
+  met. A run on an older commit is `stale`, marked or not.
+- The merge step sends such a task back through its test step, as it does a
+  stale one.
+- A test command that itself changes tracked files is marked every time. A
+  person's pass-over of `proof` at that commit lets the merge past it; for
+  that reason a move to the merge is refused by `proof` here, where it is not
+  for stale tests.

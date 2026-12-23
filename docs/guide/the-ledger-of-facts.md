@@ -90,7 +90,8 @@ the transaction that saves it, and only on a built-in step's own run.
   changed files git tracks (a fixer); what it leaves beside them (a report,
   a build) is no change. A tree git cannot read is not taken for its
   commit. A worker runs in a copy of the commit, so its results never carry
-  the mark.
+  the mark. The merge's `tests_passed` is not met by a marked result, pass or
+  fail (FOR-334).
 - **Every result is a run.** A step that is entered runs its command; no
   result is copied from an earlier one (ADR-0054 decision 5).
 

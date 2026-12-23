@@ -1798,6 +1798,15 @@ describe("Checks", () => {
     expect(claims).not.toHaveTextContent("`");
   });
 
+  it("does not call tests that ran with uncommitted changes passed", async () => {
+    const checks = checksPayload();
+    checks.facts.tests = { ...checks.facts.tests, status: "uncommitted", exit_code: 0 };
+    await renderTask(`${BASE}/checks`, taskRoutes({ checks }));
+    const facts = await screen.findByRole("table", { name: "Measured by Foreman" });
+    expect(facts).toHaveTextContent("Not of the commit");
+    expect(facts).toHaveTextContent("there were uncommitted changes");
+  });
+
   it("says when nothing was claimed and the tests did not run", async () => {
     const checks = checksPayload();
     checks.facts.tests = { status: "not_run", exit_code: null, duration_seconds: null, command: null, result_line: null, commit: null, head_sha: null };

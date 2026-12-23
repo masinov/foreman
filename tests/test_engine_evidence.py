@@ -203,6 +203,7 @@ class CompletionEvidenceTests(RepoTestCase):
         exit_code: int,
         head_sha: str | None,
         timestamp: str = "2026-04-22T10:22:00Z",
+        uncommitted: bool = False,
     ) -> None:
         run = self.seed_run(
             store,
@@ -222,6 +223,8 @@ class CompletionEvidenceTests(RepoTestCase):
         }
         if head_sha is not None:
             payload["head_sha"] = head_sha
+        if uncommitted:
+            payload["uncommitted"] = True
         store.save_event(
             Event(
                 id=f"event-test-run-{run.id}",
@@ -326,6 +329,39 @@ class CompletionEvidenceTests(RepoTestCase):
             any(reason.startswith("Tests ran on") for reason in evidence.failure_reasons),
             evidence.failure_reasons,
         )
+
+    def test_tests_that_ran_with_uncommitted_changes_do_not_count(self) -> None:
+        for exit_code in (0, 1):
+            with self.subTest(exit_code=exit_code):
+
+                def arrange(store, project, task, repo_path, head):
+                    self.seed_tests_at(
+                        store, project=project, task=task, exit_code=exit_code, head_sha=head, uncommitted=True
+                    )
+                    self.seed_review_at(store, project=project, task=task, outcome="approve", head_sha=head)
+
+                evidence, head = self.evidence_for(arrange=arrange)
+
+                self.assertEqual(evidence.tests_status, "uncommitted")
+                self.assertEqual(evidence.proof_status, "failed")
+                self.assertEqual(
+                    evidence.failure_reasons,
+                    (f"The tests ran on {head[:7]} with uncommitted changes, so they do not show the commit itself.",),
+                )
+                self.assertIn("not a result of the commit", evidence.tests_line())
+
+    def test_a_later_run_of_the_commit_alone_replaces_an_uncommitted_one(self) -> None:
+        def arrange(store, project, task, repo_path, head):
+            self.seed_tests_at(
+                store, project=project, task=task, exit_code=0, head_sha=head, uncommitted=True
+            )
+            self.seed_tests_at(
+                store, project=project, task=task, exit_code=0, head_sha=head,
+                timestamp="2026-04-22T10:23:00Z",
+            )
+
+        evidence, _ = self.evidence_for(arrange=arrange)
+        self.assertEqual(evidence.tests_status, "passed")
 
     def test_a_review_of_an_earlier_commit_does_not_count(self) -> None:
         def arrange(store, project, task, repo_path, head):
