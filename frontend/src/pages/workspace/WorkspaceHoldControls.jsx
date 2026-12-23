@@ -22,6 +22,27 @@ export function workspaceControls(projects, block) {
   };
 }
 
+/** Stop every running step, asked first: it cuts work in every project. */
+export function StopAllDialog({ open, onClose, onStopped }) {
+  const { client, show } = useHoldAction();
+  return (
+    <ReasonDialog
+      open={open}
+      title="Stop every running step"
+      effect="Cuts every step running across all projects right now and stops every unfinished task. Each cut step runs again from its start when resumed."
+      confirm="Stop all"
+      doing="Stopping…"
+      run={() => stopAll(client)}
+      onClose={onClose}
+      onDone={(result) => {
+        onClose();
+        show(changedSentence("Stopped", result?.task_keys ?? []));
+        onStopped?.();
+      }}
+    />
+  );
+}
+
 /**
  * Pause all, Stop all, Resume all, and Block or Unblock the workspace
  * (ADR-0043). Pause, Stop and Resume act on each task of every planned or
@@ -75,18 +96,11 @@ export function WorkspaceHoldControls({ projects, block, onChanged }) {
           {notice}
         </p>
       ) : null}
-      <ReasonDialog
+      <StopAllDialog
         open={stopping}
-        title="Stop every running step"
-        effect="Cuts every step running across all projects right now and stops every unfinished task. Each cut step runs again from its start when resumed."
-        confirm="Stop all"
-        doing="Stopping…"
-        run={() => stopAll(client)}
         onClose={() => setStopping(false)}
-        onDone={(result) => {
-          setStopping(false);
+        onStopped={() => {
           setNotice(null);
-          show(changedSentence("Stopped", keys(result)));
           onChanged?.();
         }}
       />

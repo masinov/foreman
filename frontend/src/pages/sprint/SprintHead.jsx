@@ -215,7 +215,7 @@ export function SprintHead({ sprint, onChanged }) {
   ].filter(Boolean);
   const open = sprint.status === SPRINT_STATUSES.planned || sprint.status === SPRINT_STATUSES.active;
   if (open && sprint.work) {
-    // What its work is doing now (ADR-0043), the line the top bar shows.
+    // What its work is doing now (ADR-0043), the line the strip shows.
     details.splice(1, 0, { key: "work", term: "Work", value: <WorkStatus work={sprint.work} /> });
   }
   const goalLines = useLinesBeside(goalColumn, detailsColumn, { deps: [sprint.goal, details.length] });

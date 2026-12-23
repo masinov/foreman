@@ -19,7 +19,8 @@ async function openPage(routes = accessRoutes()) {
 }
 
 async function openPeople(routes = accessRoutes()) {
-  const fetchImpl = await openPage(routes);
+  const fetchImpl = createFakeFetch(routes);
+  renderApp("/dashboard/people", fetchImpl);
   const table = await screen.findByRole("table", { name: "People" });
   await within(table).findByText("Ana Example");
   return { fetchImpl, table };
@@ -27,7 +28,7 @@ async function openPeople(routes = accessRoutes()) {
 
 const posts = (fetchImpl) => fetchImpl.calls.filter((call) => call.method === "POST");
 
-describe("People in workspace settings", () => {
+describe("The people page", () => {
   it("lists every account with its login and its state", async () => {
     const { table } = await openPeople();
     const row = (name) => within(table).getByText(name).closest("tr");
@@ -45,10 +46,11 @@ describe("People in workspace settings", () => {
     expect(within(row("Ada Lovelace")).getByRole("button", { name: "Stop Ada Lovelace being an administrator" })).toBeInTheDocument();
   });
 
-  it("is not shown to someone who is not an administrator, and their accounts are not asked for", async () => {
-    const fetchImpl = await openPage(accessRoutes({ session: MEMBER_SESSION }));
-    await screen.findByText(/You are signed in as Ana Example/);
-    expect(screen.queryByRole("region", { name: "People" })).toBeNull();
+  it("says whose it is to someone who is not an administrator, and does not ask for the accounts", async () => {
+    const fetchImpl = createFakeFetch(accessRoutes({ session: MEMBER_SESSION }));
+    renderApp("/dashboard/people", fetchImpl);
+    expect(await screen.findByText(/^Only an administrator sees and manages the accounts\./)).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "People" })).toBeNull();
     expect(fetchImpl.calls.some((call) => call.url === "/api/v1/people")).toBe(false);
   });
 
@@ -65,7 +67,7 @@ describe("People in workspace settings", () => {
     };
     const { fetchImpl, table } = await openPeople(routes);
 
-    fireEvent.click(within(section("People")).getByRole("button", { name: "Add a person" }));
+    fireEvent.click(within(section("Accounts")).getByRole("button", { name: "Add a person" }));
     const form = screen.getByRole("dialog", { name: "Add a person" });
     fireEvent.click(within(form).getByRole("button", { name: "Add person" }));
     expect(within(form).getByText("A person needs a login.")).toBeInTheDocument();
@@ -95,7 +97,7 @@ describe("People in workspace settings", () => {
     const routes = accessRoutes();
     routes["POST /api/v1/people"] = issuedLink({ ...ANA, is_administrator: true });
     const { fetchImpl } = await openPeople(routes);
-    fireEvent.click(within(section("People")).getByRole("button", { name: "Add a person" }));
+    fireEvent.click(within(section("Accounts")).getByRole("button", { name: "Add a person" }));
     const form = screen.getByRole("dialog", { name: "Add a person" });
     fireEvent.change(within(form).getByLabelText(/^Login/), { target: { value: "cy" } });
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: "Cy Example" } });
@@ -109,7 +111,7 @@ describe("People in workspace settings", () => {
     const routes = accessRoutes();
     routes["POST /api/v1/people"] = reply(400, { error: "There is already a person with the login ana", code: "invalid_request" });
     await openPeople(routes);
-    fireEvent.click(within(section("People")).getByRole("button", { name: "Add a person" }));
+    fireEvent.click(within(section("Accounts")).getByRole("button", { name: "Add a person" }));
     const form = screen.getByRole("dialog", { name: "Add a person" });
     fireEvent.change(within(form).getByLabelText(/^Login/), { target: { value: "ana" } });
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: "Ana Again" } });
@@ -186,7 +188,7 @@ describe("People in workspace settings", () => {
     routes[`POST /api/v1/people/${ADA.id}/administrator`] = reply(400, { error: sentence, code: "invalid_request" });
     await openPeople(routes);
     fireEvent.click(screen.getByRole("button", { name: "Stop Ada Lovelace being an administrator" }));
-    expect(await within(section("People")).findByRole("alert")).toHaveTextContent(sentence);
+    expect(await within(section("Accounts")).findByRole("alert")).toHaveTextContent(sentence);
   });
 });
 
@@ -194,7 +196,7 @@ describe("the workspace's workflows and roles for someone who is not an administ
   it("are listed without the ways to change them, with one sentence", async () => {
     const routes = accessRoutes({ session: MEMBER_SESSION });
     routes["GET /api/v1/workspace"] = workspacePayloadAs("owner");
-    await openPage(routes);
+    renderApp("/dashboard/roles-and-workflows", createFakeFetch(routes));
     await screen.findByRole("table", { name: "Workflows" });
     await screen.findByRole("table", { name: "Roles" });
     expect(await screen.findByText("Only an administrator changes the workspace's workflows and roles.")).toBeInTheDocument();
@@ -204,7 +206,7 @@ describe("the workspace's workflows and roles for someone who is not an administ
   });
 
   it("are an administrator's to change", async () => {
-    await openPage();
+    renderApp("/dashboard/roles-and-workflows", createFakeFetch(accessRoutes()));
     expect(await screen.findByRole("button", { name: "New workflow" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "New role" })).toBeInTheDocument();
     expect(screen.queryByText(/Only an administrator changes/)).toBeNull();

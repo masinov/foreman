@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useState } from "react";
 
-import { listProjectSprints, SPRINT_STATUSES } from "../../api/sprints";
+import { latestFinishedSprint, listProjectSprints, SPRINT_STATUSES } from "../../api/sprints";
 import { usePagedList } from "../../api/usePagedList";
 import { useResource } from "../../api/useResource";
 import { paths } from "../../app/paths";
@@ -51,7 +51,8 @@ const COLUMNS = [
   },
 ];
 
-function FinishedList({ projectId }) {
+/** Every finished sprint, newest first: filtered and paged on the server. */
+export function FinishedList({ projectId }) {
   const [filter, setFilter] = useState("");
   const trimmed = filter.trim();
   const [q, setQ] = useState(trimmed);
@@ -119,7 +120,7 @@ function FinishedList({ projectId }) {
  */
 export function FinishedSprints({ projectId, revision }) {
   const latest = useResource(["finished-sprints-latest", projectId], (client, options) =>
-    listProjectSprints(client, projectId, finished(projectId, { limit: 1, ...options })),
+    latestFinishedSprint(client, projectId, options),
   );
   const reload = latest.reload;
   useEffect(() => {

@@ -3,29 +3,49 @@ import React, { useCallback, useState } from "react";
 import { useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 
-import { ActivityTab } from "./ActivityTab";
 import { BacklogTab } from "./BacklogTab";
 import { FindingsTab } from "./FindingsTab";
+import { FinishedList } from "./FinishedSprints";
+import { ProjectActivity } from "./ProjectActivity";
 import { ProjectLayout } from "./ProjectLayout";
-import { SprintsTab } from "./SprintsTab";
+import { SprintQueue } from "./SprintQueue";
+import { NoProjectPage } from "../status/NoProjectPage";
 import { Tabs } from "../../ui/Tabs";
 import { paths } from "../../app/paths";
 
-/**
- * /dashboard/projects/{id} (the Sprints tab) and its /activity: one page. The
- * head, the engine row and Needs you stay as they are when the tab changes.
- */
-export function ProjectPage({ params, routeName }) {
+import "../../styles/lists.css";
+import "../../styles/project.css";
+
+/** /dashboard/projects/{id}: the project's page, the node Sprints. */
+export function ProjectPage({ params }) {
   return (
     <ProjectLayout projectId={params.projectId}>
-      {(revision, changed, { tabLine, queue }) =>
-        routeName === "project-activity" ? (
-          <ActivityTab projectId={params.projectId} tabLine={tabLine} />
-        ) : (
-          <SprintsTab projectId={params.projectId} revision={revision} tabLine={tabLine} queue={queue} />
-        )
-      }
+      {(revision, queue) => <SprintQueue projectId={params.projectId} revision={revision} queue={queue} />}
     </ProjectLayout>
+  );
+}
+
+function useNoProject(projectId) {
+  const { data } = useResource(["workspace"], getWorkspace);
+  return Boolean(data) && !data.projects.some((entry) => entry.id === projectId);
+}
+
+/** /dashboard/projects/{id}/activity: what happened in the project, a page of its own. */
+export function ProjectActivityPage({ params }) {
+  if (useNoProject(params.projectId)) return <NoProjectPage projectId={params.projectId} />;
+  return <ProjectActivity projectId={params.projectId} />;
+}
+
+/** /dashboard/projects/{id}/finished-sprints: the whole list the project's page keeps folded. */
+export function FinishedSprintsPage({ params }) {
+  if (useNoProject(params.projectId)) return <NoProjectPage projectId={params.projectId} />;
+  return (
+    <div className="project-page">
+      <div className="project-page__head">
+        <h1 className="page-title">Finished sprints</h1>
+      </div>
+      <FinishedList projectId={params.projectId} />
+    </div>
   );
 }
 
@@ -54,8 +74,8 @@ export function ProjectBacklogPage({ params, routeName = "project-backlog" }) {
     />
   );
   return (
-    <div className="backlog-page">
-      <div className="backlog-page__head">
+    <div className="project-page">
+      <div className="project-page__head">
         <h1 className="page-title">Backlog</h1>
       </div>
       {routeName === "project-findings" ? (

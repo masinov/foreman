@@ -1,9 +1,11 @@
 import { DevicePage } from "../pages/account/DevicePage";
 import { SetPasswordPage } from "../pages/account/SetPasswordPage";
-import { ProjectBacklogPage, ProjectPage } from "../pages/project/ProjectPages";
+import { FinishedSprintsPage, ProjectActivityPage, ProjectBacklogPage, ProjectPage } from "../pages/project/ProjectPages";
 import { ProjectSettingsPage } from "../pages/settings/SettingsPages";
 import { SprintPage } from "../pages/sprint/SprintPages";
 import { TaskPage } from "../pages/task/TaskPages";
+import { DefinitionsPage } from "../pages/workspaceSettings/DefinitionsPage";
+import { PeoplePage } from "../pages/workspaceSettings/PeoplePage";
 import { WorkspaceSettingsPage } from "../pages/workspaceSettings/WorkspaceSettingsPage";
 import { WorkspacePage } from "../pages/workspace/WorkspacePage";
 
@@ -16,11 +18,14 @@ import { WorkspacePage } from "../pages/workspace/WorkspacePage";
 export const BUILT_PAGES = {
   workspace: WorkspacePage,
   "workspace-settings": WorkspaceSettingsPage,
+  definitions: DefinitionsPage,
+  people: PeoplePage,
   device: DevicePage,
   project: ProjectPage,
   "project-backlog": ProjectBacklogPage,
   "project-findings": ProjectBacklogPage,
-  "project-activity": ProjectPage,
+  "project-activity": ProjectActivityPage,
+  "project-finished": FinishedSprintsPage,
   "project-settings": ProjectSettingsPage,
   "project-settings-workflow": ProjectSettingsPage,
   "project-settings-roles": ProjectSettingsPage,
@@ -42,7 +47,6 @@ export const SIGNED_OUT_PAGES = {
 
 // The page a route belongs to, where several routes are tabs of one page.
 const TAB_OF = {
-  "project-activity": "project",
   "project-findings": "project-backlog",
   "project-settings-workflow": "project-settings",
   "project-settings-roles": "project-settings",

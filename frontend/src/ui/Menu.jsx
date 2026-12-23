@@ -63,6 +63,12 @@ export function Menu({ label, trigger, triggerLabel, items, className = "", trig
   }, [open]);
 
   function handleTriggerKeyDown(event) {
+    // A list of notes alone leaves the focus here, and closes from here.
+    if (event.key === "Escape" && open) {
+      event.preventDefault();
+      close();
+      return;
+    }
     const selectable = selectableIndexes();
     if (!selectable.length) return;
     if (event.key === "ArrowDown") {

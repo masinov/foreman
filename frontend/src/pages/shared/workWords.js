@@ -85,6 +85,30 @@ export function workWords(work, now = new Date()) {
   return result;
 }
 
+const many = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/**
+ * The status line of every project's work together, for the workspace's pages:
+ * `{ tone, text }`. "Working · 2 projects · 4 tasks", or what holds for all of
+ * them when nothing runs.
+ */
+export function workspaceWorkWords(projects, block, now = new Date()) {
+  if (block) return { tone: "attention", text: joined("Blocked", whenSet(block.at, now)) };
+  const works = (projects ?? []).map((project) => project.work).filter(Boolean);
+  const running = works.filter((work) => work.step_running);
+  const paused = works.reduce((sum, work) => sum + (work.paused ?? 0), 0);
+  if (running.length) {
+    const tasks = running.reduce((sum, work) => sum + (work.running ?? 1), 0);
+    return {
+      tone: "running",
+      text: joined("Working", many(running.length, "project"), many(tasks, "task"), paused ? `${paused} paused` : ""),
+    };
+  }
+  if (paused) return { tone: "idle", text: `${paused} paused` };
+  const waits = works.some((work) => work.state !== "not_started" && work.state !== "ready_to_finish");
+  return { tone: "idle", text: waits ? "Waiting" : "Nothing running" };
+}
+
 /** Which controls apply to a sprint's work: Pause, Stop, Resume, Block, Unblock. */
 export function workControls(work, { planned = false } = {}) {
   const blocked = work?.state === "blocked";

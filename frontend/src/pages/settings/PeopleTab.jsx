@@ -57,7 +57,7 @@ function AddMemberDialog({ open, projectId, roles, onClose, onAdded }) {
     <Dialog
       open={open}
       title="Add a person"
-      description="They see this project and can work in it. They need an account first: an administrator makes one in workspace settings."
+      description="They see this project and can work in it. They need an account first: an administrator makes one on the People page."
       onClose={onClose}
       busy={saving}
     >

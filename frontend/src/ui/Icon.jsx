@@ -18,6 +18,16 @@ const PATHS = {
       <path d="M10 3v10" />
     </>
   ),
+  "panel-left": (
+    <>
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <path d="M6 3v10" />
+    </>
+  ),
+  menu: <path d="M2 4h12M2 8h12M2 12h12" />,
+  "chevron-right": <path d="M6 4l4 4-4 4" />,
+  "chevron-down": <path d="M4 6l4 4 4-4" />,
+  updown: <path d="M5 6.25L8 3.25l3 3M5 9.75l3 3 3-3" />,
   play: <path d="M5.5 3.75v8.5L12 8z" />,
   pause: <path d="M5.75 3.75v8.5M10.25 3.75v8.5" />,
   stop: <rect x="4.25" y="4.25" width="7.5" height="7.5" rx="1" />,

@@ -248,7 +248,7 @@
 
 .task-changes__files {
   position: sticky;
-  top: var(--space-4);
+  top: calc(var(--strip-height) + var(--space-4));
   flex: 1 1 var(--changes-files-width);
   max-width: var(--changes-files-max-width);
   min-width: 0;

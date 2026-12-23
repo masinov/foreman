@@ -84,20 +84,20 @@ describe("the task page header", () => {
     expect(within(tabs).getByRole("link", { name: /Changes/ })).toHaveTextContent(/^Changes$/);
   });
 
-  it("puts the project, the sprint and the task key in the breadcrumb", async () => {
+  it("puts the project, the sprint and the task key in the path", async () => {
     await renderTask();
-    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
     expect(await within(crumbs).findByRole("link", { name: /Foreman/ })).toHaveAttribute("href", "/dashboard/projects/foreman");
-    expect(await within(crumbs).findByRole("link", { name: "Sprint 56: engine truthfulness" })).toHaveAttribute(
+    expect(await within(crumbs).findByRole("link", { name: "Sprint 56" })).toHaveAttribute(
       "href",
       "/dashboard/sprints/sprint-56",
     );
     expect(await within(crumbs).findByText("FOR-14")).toHaveAttribute("aria-current", "page");
   });
 
-  it("names the backlog in the breadcrumb for a task that is in it", async () => {
+  it("names the backlog in the path for a task that is in it", async () => {
     await renderTask(BASE, taskRoutes({ task: taskDetail({ status: "todo", in_backlog: true, blocked_kind: null, awaiting_human_gate: false }) }));
-    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
     expect(await within(crumbs).findByRole("link", { name: "Backlog" })).toHaveAttribute("href", "/dashboard/projects/foreman/backlog");
   });
 

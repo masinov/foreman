@@ -1,8 +1,8 @@
-/* The frame: top bar, page container, manager side bar slot. */
+/* The frame: the bar, the strip, the page container, the side bar's slot. */
 .skip-link {
   position: absolute;
   left: var(--space-2);
-  top: calc(-1 * var(--topbar-height));
+  top: calc(-1 * var(--strip-height));
   padding: var(--space-1) var(--space-2);
   background: var(--color-selected);
   border-radius: var(--radius);
@@ -12,78 +12,405 @@
   top: var(--space-2);
 }
 
-.topbar {
-  background: var(--color-bar);
-  border-bottom: var(--line-width) solid var(--color-line-structural);
+/* The frame: the bar on the left, the strip over the page. */
+.shell {
+  display: flex;
+  align-items: flex-start;
 }
 
-.topbar__inner {
+.shell__column {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The bar: the tree of places, a column the height of the window that scrolls
+   on its own between its head and its foot. */
+.bar {
+  position: sticky;
+  top: 0;
+  flex: 0 0 var(--bar-width);
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  width: var(--bar-width);
+  height: 100vh;
+  background: var(--color-bar);
+  border-right: var(--line-width) solid var(--color-line-structural);
+}
+
+.bar__head {
+  flex: none;
+  display: flex;
   align-items: center;
-  gap: var(--space-2);
-  min-height: var(--topbar-height);
-  padding-inline: var(--page-gutter);
+  justify-content: space-between;
+  height: calc(var(--strip-height) + var(--line-width));
+  padding: 0 var(--space-2) 0 var(--space-4);
+  border-bottom: var(--line-width) solid var(--color-line-structural);
 }
 
 /* The wordmark is the way home, and answers the pointer like every other
    link so that it reads as one. */
-.topbar__home {
+.bar__home,
+.strip__home {
   display: inline-flex;
   align-items: center;
-  margin-right: var(--space-3);
   border-radius: var(--radius);
 }
 
-.topbar__home:hover .logo,
-.topbar__home:focus-visible .logo {
+.bar__home:hover .logo,
+.bar__home:focus-visible .logo,
+.strip__home:hover .logo,
+.strip__home:focus-visible .logo {
   color: var(--color-gold);
 }
 
-.topbar__toggle[aria-pressed="true"] {
+.bar__close,
+.strip__menu {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.bar__close:hover,
+.strip__menu:hover {
   background: var(--color-selected);
   color: var(--color-text);
 }
 
-.topbar__right {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin-left: auto;
+.bar__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--space-2) var(--space-2) var(--space-4);
+  overflow-y: auto;
 }
 
-.topbar__link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--icon-gap);
-  color: var(--color-text-secondary);
+.bar__group {
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-table-header);
 }
 
-.topbar__link[aria-current="page"] {
-  color: var(--color-text);
+/* The project's name follows the workspace's nodes after a line. */
+.bar__project {
+  margin-top: var(--space-2);
+  padding-top: var(--space-1);
+  border-top: var(--line-width) solid var(--color-line-structural);
 }
 
-.breadcrumb__list {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+.bar__foot {
+  flex: none;
+  padding: var(--space-2);
+  border-top: var(--line-width) solid var(--color-line-structural);
+}
+
+.tree__list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.breadcrumb__item + .breadcrumb__item::before {
-  content: "/";
-  margin-right: var(--space-2);
-  color: var(--color-text-quiet);
-}
-
-.breadcrumb__link {
+/* A node: its fold button, when it has one, in a column of its own, and its
+   link over the rest of the row. */
+.node {
+  display: flex;
+  align-items: stretch;
+  min-height: var(--node-height);
+  border-radius: var(--radius);
   color: var(--color-text-secondary);
 }
 
-.breadcrumb__current {
+.node--depth-1 {
+  padding-left: var(--node-indent);
+}
+
+.node--depth-2 {
+  padding-left: calc(2 * var(--node-indent));
+}
+
+.node:hover {
+  background: var(--color-tinted);
+}
+
+.node--current {
+  background: var(--color-selected);
+}
+
+.node--more {
+  font-size: var(--font-size-control);
+}
+
+.node__toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--node-toggle-width);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-text-quiet);
+  cursor: pointer;
+}
+
+.node__toggle:hover {
+  color: var(--color-text);
+}
+
+.node__link {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--icon-gap);
+  min-width: 0;
+  padding-inline: var(--node-toggle-width) var(--space-2);
+  border-radius: var(--radius);
+  color: inherit;
+}
+
+.node__toggle + .node__link {
+  padding-left: 0;
+}
+
+.node__link .status__dot,
+.switcher__choice .status__dot {
+  margin-right: 0;
+}
+
+.node--more .node__link {
+  color: var(--color-text-quiet);
+}
+
+.node .node__link:hover,
+.node--current .node__link {
+  color: var(--color-text);
+}
+
+/* The focus ring stays inside the bar, which scrolls and would cut it. */
+.bar :focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.node__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node__key,
+.node__count {
+  flex: none;
+  color: var(--color-text-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-table-header);
+}
+
+.node__count--attention {
+  color: var(--color-gold);
+}
+
+/* The switcher: the project's name as a plain row, and the list it opens. */
+.switcher {
+  position: relative;
+}
+
+.switcher__trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--node-height);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-project);
+  font-weight: var(--font-weight-strong);
+  text-align: left;
+  cursor: pointer;
+}
+
+.switcher__trigger:hover,
+.switcher__trigger[aria-expanded="true"] {
+  background: var(--color-tinted);
+}
+
+.switcher__trigger .icon {
+  color: var(--color-text-quiet);
+}
+
+.switcher__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher__list {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + var(--space-1));
+  z-index: var(--layer-menu);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: var(--menu-max-height);
+  padding: var(--space-1);
+  background: var(--color-bar);
+  border: var(--line-width) solid var(--color-border-control);
+  border-radius: var(--radius);
+}
+
+.switcher__find {
+  flex: none;
+  width: 100%;
+}
+
+.switcher__projects {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.switcher__choice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+}
+
+.switcher__choice:hover,
+.switcher__choice[aria-current] {
+  background: var(--color-selected);
+  color: var(--color-text);
+}
+
+.switcher__words {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.switcher__project,
+.switcher__doing {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher__doing,
+.switcher__none {
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-control);
+}
+
+.switcher__none {
+  padding-inline: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.switcher__none:empty {
+  display: none;
+}
+
+.switcher__all {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+/* The strip over the page: the path, then what acts on the work and the side
+   bar. It stays in the window as the page scrolls. */
+.strip {
+  position: sticky;
+  top: 0;
+  z-index: var(--layer-strip);
+  display: flex;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: calc(var(--strip-height) + var(--line-width));
+  padding-inline: var(--page-gutter);
+  background: var(--color-bar);
+  border-bottom: var(--line-width) solid var(--color-line-structural);
+}
+
+.strip__menu {
+  margin-left: calc(-1 * var(--space-2));
+}
+
+.strip__right {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.strip__toggle[aria-pressed="true"] {
+  background: var(--color-selected);
+  color: var(--color-text);
+}
+
+.path {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--font-size-control);
+}
+
+.path__list {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.path__step {
+  display: flex;
+  min-width: 0;
+}
+
+/* The project's name and the last step give way last. */
+.path__step + .path__step::before {
+  content: "/";
+  margin-inline: var(--icon-gap);
+  color: var(--color-text-quiet);
+}
+
+.path__link,
+.path__here {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The ring is drawn inside: what cuts a long name would cut the ring too. */
+.path__link:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.path__link {
+  color: var(--color-text-secondary);
+}
+
+.path__here {
   color: var(--color-text);
 }
 
@@ -106,7 +433,7 @@
 
 /* The side bar (the manager's, or on a task its agents'): its own column
    beside the page. The column runs the height of the page; what is in it
-   stays in the window, under the top bar while the page is at its top.
+   stays in the window, under the strip.
    Where both cannot fit it covers the page instead. */
 .manager-slot {
   flex: 0 0 var(--manager-width);
@@ -120,8 +447,8 @@
 
 .manager-slot > * {
   position: sticky;
-  top: 0;
-  height: calc(100vh - var(--topbar-height) - var(--line-width));
+  top: calc(var(--strip-height) + var(--line-width));
+  height: calc(100vh - var(--strip-height) - var(--line-width));
 }
 
 .manager-slot[hidden] {
@@ -145,49 +472,57 @@
   }
 }
 
-/* At phone width the bar is two rows: the word and the controls, then the
-   breadcrumb on a row of its own. The controls keep their icons and drop
-   their words, so nothing in the bar wraps. */
-@media (max-width: 640px) {
-  .topbar__inner,
-  .page {
+/* On a phone the bar is a drawer over the dimmed page, with rows for a finger.
+   The strip is two rows: the menu, the wordmark and the controls, then the
+   path. The controls keep their icons and drop their words, so nothing wraps. */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-drawer);
+  background: var(--color-backdrop);
+}
+
+.bar--drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: var(--layer-drawer);
+  width: min(var(--drawer-width), var(--drawer-max-width));
+  height: auto;
+}
+
+@media (max-width: 760px) {
+  .bar {
+    --node-height: var(--node-height-touch);
+  }
+
+  .bar__close,
+  .strip__menu {
+    width: var(--node-height-touch);
+    height: var(--node-height-touch);
+  }
+
+  .strip {
+    flex-wrap: wrap;
     padding-inline: var(--page-gutter-narrow);
   }
 
-  .topbar__inner {
-    gap: 0 var(--space-2);
-  }
-
-  .topbar__right {
+  .strip__right {
     gap: var(--space-2);
-    min-height: var(--topbar-height);
+    min-height: var(--strip-height);
   }
 
-  .breadcrumb {
+  .path {
     order: 3;
     flex-basis: 100%;
     padding-bottom: var(--space-2);
   }
 
-  .breadcrumb:has(.breadcrumb__list:empty) {
-    display: none;
+  /* The side bar is a sheet over the whole page. */
+  .manager-slot {
+    width: 100%;
   }
 
-  .topbar__word {
-    position: absolute;
-    width: var(--line-width);
-    height: var(--line-width);
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-
-  .topbar__toggle .icon {
-    margin-right: 0;
-  }
-
-  /* The work's status line is the menu's name (ADR-0043); at phone width the
-     bar shows its dot, and the line is in the menu's label and on the page. */
+  .strip__word,
   .work-menu__trigger .status__word {
     position: absolute;
     width: var(--line-width);
@@ -197,19 +532,19 @@
     white-space: nowrap;
   }
 
-  /* The trigger is not at the screen's edge (the controls after it take the
-     room), so a list anchored to its right edge runs off the left. At phone
-     width the list is anchored to the bar instead, between the page's gutters. */
-  .topbar__inner {
-    position: relative;
+  .strip__toggle .icon {
+    margin-right: 0;
   }
 
-  .topbar .work-menu .menu {
+  /* The trigger is not at the screen's edge (the toggle after it takes the
+     room), so a list anchored to its right edge runs off the left. Here the
+     list is anchored to the strip instead, between the page's gutters. */
+  .strip .work-menu .menu {
     position: static;
   }
 
-  .topbar .work-menu .menu__list {
-    top: var(--topbar-height);
+  .strip .work-menu .menu__list {
+    top: var(--strip-height);
     right: var(--page-gutter-narrow);
     left: var(--page-gutter-narrow);
     width: auto;
@@ -218,21 +553,13 @@
   }
 }
 
-.topbar__right,
-.work-menu__trigger,
-.user-menu__trigger {
-  white-space: nowrap;
+@media (max-width: 640px) {
+  .page {
+    padding-inline: var(--page-gutter-narrow);
+  }
 }
 
-.breadcrumb__switcher {
-  color: var(--color-text);
-}
-
-.breadcrumb__count {
-  color: var(--color-gold);
-}
-
-/* The active sprint's work in the top bar below project level (ADR-0043) */
+/* The work in the strip (ADR-0043) */
 .work-menu {
   display: flex;
   align-items: center;
@@ -255,30 +582,29 @@
   right: 0;
 }
 
-.breadcrumb__project {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.topbar__manager[aria-pressed="true"] {
-  border-color: var(--color-gold-outline);
-  color: var(--color-gold);
-}
-
-/* The user menu is the last thing in the bar; its list opens leftwards so it
-   stays on the screen. */
+/* Who is signed in is at the foot of the bar, so its list opens upwards. */
+.user-menu,
 .user-menu__trigger {
-  height: var(--control-height-row);
+  max-width: 100%;
+}
+
+.user-menu .user-menu__trigger {
+  height: var(--control-height);
   padding-inline: var(--space-2);
   border-radius: var(--radius);
   color: var(--color-text-secondary);
   font-size: var(--font-size-control);
 }
 
+.user-menu__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .user-menu .menu__list {
-  left: auto;
-  right: 0;
+  top: auto;
+  bottom: calc(100% + var(--space-1));
 }
 
 /* Signed out (sign in, set a password): no bar; the wordmark above one

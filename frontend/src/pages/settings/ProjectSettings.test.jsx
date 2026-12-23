@@ -30,9 +30,9 @@ async function renderGeneral(routes = settingsRoutes()) {
 const saves = (fetchImpl) => fetchImpl.calls.filter((call) => `${call.method} ${call.url}` === SAVE_URL);
 
 describe("the page around project settings", () => {
-  it("is a page of its own: breadcrumb, four tabs, no work row and no Needs you", async () => {
+  it("is a page of its own: path, four tabs, no work row and no Needs you", async () => {
     await renderGeneral();
-    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
     expect(within(crumbs).queryByRole("link", { name: "Workspace" })).toBeNull();
     expect(await within(crumbs).findByRole("link", { name: /^Foreman/ })).toHaveAttribute(
       "href",
@@ -47,7 +47,7 @@ describe("the page around project settings", () => {
     expect(screen.queryByRole("region", { name: /needs you/i })).toBeNull();
     expect(screen.queryByText(/Needs you/i, { selector: "h2" })).toBeNull();
     expect(document.querySelector(".work")).toBeNull();
-    // The project's work and the manager are in the top bar.
+    // The project's work and the manager are in the strip.
     const banner = screen.getByRole("banner");
     expect(await within(banner).findByRole("button", { name: /^Work: / })).toBeInTheDocument();
     expect(within(banner).getByRole("button", { name: "Manager" })).toBeInTheDocument();

@@ -197,7 +197,7 @@ export function PeopleSection() {
     <section className="settings-block" aria-labelledby="people-title">
       <SectionHeading
         id="people-title"
-        title="People"
+        title="Accounts"
         actions={<Button onClick={() => setAdding(true)}>Add a person</Button>}
       />
       {people.error ? (

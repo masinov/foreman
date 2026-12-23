@@ -42,9 +42,9 @@ describe("Setting a password from a link", () => {
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute("autocomplete", "new-password");
     expect(screen.getByLabelText(/^Repeat password/)).toHaveAttribute("autocomplete", "new-password");
     expect(document.title).toBe("Set your password · Foreman");
-    // Outside the sign-in and the shell: no sign-in page, no breadcrumb, one request.
+    // Outside the sign-in and the shell: no sign-in page, no path, one request.
     expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
-    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Where you are" })).toBeNull();
     expect(fetchImpl.calls).toEqual([{ method: "GET", url: LINK, body: undefined }]);
   });
 

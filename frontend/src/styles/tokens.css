@@ -55,6 +55,7 @@
   --font-size-section: 13px;
   --font-size-table-header: 11px;
   --font-size-control: 12px;
+  --font-size-project: 14px;
   --font-size-count: 12px;
   --count-gap: 6px;
   --font-weight-regular: 400;
@@ -119,7 +120,17 @@
   --page-max-width: 1200px;
   --page-gutter: 24px;
   --page-gutter-narrow: 12px;
-  --topbar-height: 44px;
+  --strip-height: 40px;
+  /* The bar with the tree. Up to 760px it is a drawer (written in shell.css's
+     media query and app/frame.js, recorded here), with rows for a finger. */
+  --breakpoint-bar: 760px;
+  --bar-width: 252px;
+  --drawer-width: 316px;
+  --drawer-max-width: 86vw;
+  --node-height: 28px;
+  --node-height-touch: 36px;
+  --node-indent: 16px;
+  --node-toggle-width: 24px;
   --manager-width: 380px;
   /* The longest comfortable line of prose, and how many lines of a long
      text show before "Show all" */
@@ -135,6 +146,10 @@
      overlay. Written in shell.css's media query, recorded here. */
   --breakpoint-manager-overlay: 960px;
   --layer-overlay: 15;
+  /* The strip covers a menu the page scrolled under it; the drawer covers all
+     but a dialog. */
+  --layer-strip: 12;
+  --layer-drawer: 18;
   --block-cursor-width: 7px;
   --block-cursor-height: 14px;
   --tab-underline-width: 2px;
@@ -144,7 +159,7 @@
   --logo-size: 18px;
   --logo-tracking: -0.01em;
   /* The serif sits a little lower in its box than the sans beside it; this
-     lifts it onto the same baseline as the breadcrumb. */
+     lifts it onto the same baseline as the path. */
   --logo-lift: -1px;
   /* The pages of someone who is not signed in: the wordmark stands alone
      above one panel, with controls a size up from the dashboard's. */
@@ -209,4 +224,5 @@
   --checks-check-width: 160px;
   --checks-result-width: 220px;
   --table-min-width: 720px;
+  --projects-sprint-width: 220px;
 }

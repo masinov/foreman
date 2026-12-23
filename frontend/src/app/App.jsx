@@ -1,74 +1,43 @@
 import React, { useEffect } from "react";
 
-import { getSprint } from "../api/sprints";
-import { getWorkspace } from "../api/workspace";
-import { getTask } from "../api/tasks";
-import { useResource } from "../api/useResource";
 import { WorkMenu } from "../pages/shared/WorkMenu";
+import { WorkspaceWorkMenu } from "../pages/shared/WorkspaceWorkMenu";
 import { NotFoundPage } from "../pages/status/NotFoundPage";
 import { RebuildingPage } from "../pages/status/RebuildingPage";
 import { BUILT_PAGES, SIGNED_OUT_PAGES, pageKey } from "./pages";
 import { ManagerPanel } from "../pages/manager/ManagerPanel";
 import { AgentPanel } from "../pages/task/AgentPanel";
-import { useAgentOpen, useManagerOpen, useManagerTarget } from "./manager";
+import { managerTarget, useAgentOpen, useManagerOpen } from "./manager";
 import { onManagerRequest } from "./managerRequests";
 import { ManagerToggle } from "./ManagerToggle";
 import { useRoute } from "./router";
 import { useLiveData } from "./useLiveData";
+import { useNavigation } from "./useNavigation";
 import { ToastProvider } from "../ui/Toast";
 import { Shell } from "./Shell";
 import { SignInGate } from "./SignInGate";
 
-/** The work of the project a sprint or task belongs to (ADR-0043). */
-function WorkOf({ resourceKey, load, sprintId = null }) {
-  const { data } = useResource(resourceKey, load);
-  const viewedSprintId = sprintId ?? data?.sprint_id ?? null;
-  return data?.project_id ? <WorkMenu projectId={data.project_id} viewedSprintId={viewedSprintId} /> : null;
+/** The strip's right end: the work of the project, or of the workspace on its pages, and the side bar's toggle. */
+function StripRight({ route, params, projectId, toggle }) {
+  if (route.level === "workspace") return <WorkspaceWorkMenu />;
+  return (
+    <>
+      {projectId ? (
+        <WorkMenu projectId={projectId} viewedSprintId={route.level === "sprint" ? params.sprintId : null} />
+      ) : null}
+      {toggle}
+    </>
+  );
 }
 
-function TopBarRight({ route, params, manager }) {
-  if (route.level === "sprint") {
-    return (
-      <>
-        <WorkOf
-          resourceKey={["sprint", params.sprintId]}
-          load={(client, options) => getSprint(client, params.sprintId, options)}
-          sprintId={params.sprintId}
-        />
-        {manager}
-      </>
-    );
-  }
-  if (route.level === "task") {
-    return (
-      <>
-        <WorkOf
-          resourceKey={["task", params.taskId]}
-          load={(client, options) => getTask(client, params.taskId, options)}
-        />
-        {manager}
-      </>
-    );
-  }
-  if (route.level === "project") {
-    // The project page shows its work in the page. The pages below it
-    // (settings, backlog) are pages of their own, so the work is in the bar.
-    return route.name.startsWith("project-settings") || route.name === "project-backlog" || route.name === "project-findings" ? (
-      <>
-        <WorkMenu projectId={params.projectId} />
-        {manager}
-      </>
-    ) : (
-      manager
-    );
-  }
-  return null;
-}
-
-function useProjectName(projectId) {
-  const { data } = useResource(["workspace"], getWorkspace, { enabled: Boolean(projectId) });
-  const loaded = data?.projects.find((project) => project.id === projectId)?.name || "";
-  return { loaded, display: loaded || projectId };
+function titleOf(route, { ownProject, sprint, task }) {
+  const name = ownProject?.name ?? "";
+  if (route.level === "sprint") return sprint?.title || route.title;
+  if (route.level === "task") return [task?.task_key, task?.title].filter(Boolean).join(" ") || route.title;
+  if (route.level !== "project" || !name) return route.title;
+  if (route.name.startsWith("project-settings")) return route.title.replace(/^Project settings\b/, `${name} settings`);
+  if (route.name === "project-backlog" || route.name === "project-findings") return `${route.title} · ${name}`;
+  return route.title.replace(/^Project\b/, name);
 }
 
 /**
@@ -96,7 +65,8 @@ function SignedInApp() {
   const { route, params } = useRoute();
   const [managerOpen, setManagerOpen] = useManagerOpen();
   const [agentOpen, setAgentOpen] = useAgentOpen();
-  const target = useManagerTarget(route, params);
+  const navigation = useNavigation({ route, params });
+  const target = managerTarget(route, params, navigation);
   // The side bar is the conversation with whoever works at this level: the
   // manager on a project or a sprint, the task's agents on a task. Each is
   // closed until the user opens it and stays as the user left it, across
@@ -105,34 +75,13 @@ function SignedInApp() {
   const taskId = onTask ? params.taskId : null;
   const panelOpen = onTask ? agentOpen : managerOpen;
   const setPanel = onTask ? setAgentOpen : setManagerOpen;
-  const projectName = useProjectName(target.projectId);
-  const sprint = useResource(
-    ["sprint", params.sprintId],
-    (client, options) => getSprint(client, params.sprintId, options),
-    { enabled: route.level === "sprint" },
-  );
   useEffect(() => onManagerRequest(() => setManagerOpen(true)), [setManagerOpen]);
   useLiveData({ projectId: target.projectId, poll: route.name === "workspace" });
 
+  const title = titleOf(route, navigation);
   useEffect(() => {
-    let title = route.title;
-    if (route.level === "project") {
-      if (route.name.startsWith("project-settings")) {
-        title = projectName.loaded ? route.title.replace(/^Project settings\b/, `${projectName.loaded} settings`) : route.title;
-      } else if (route.name === "project-backlog") {
-        title = projectName.loaded ? `Backlog · ${projectName.loaded}` : route.title;
-      } else if (route.name === "project-findings") {
-        title = projectName.loaded ? `Findings · ${projectName.loaded}` : route.title;
-      } else {
-        title = projectName.loaded ? route.title.replace(/^Project\b/, projectName.loaded) : route.title;
-      }
-    } else if (route.level === "sprint") {
-      title = sprint.data?.title || route.title;
-    } else if (route.level === "task") {
-      title = [target.task?.task_key, target.task?.title].filter(Boolean).join(" ") || route.title;
-    }
     document.title = `${title} · Foreman`;
-  }, [route, projectName.loaded, sprint.data?.title, target.task?.task_key, target.task?.title]);
+  }, [title]);
 
   let page;
   if (route.name === "not-found") {
@@ -146,27 +95,32 @@ function SignedInApp() {
 
   return (
     <Shell
-      topBarRight={
-        <TopBarRight
+      route={route}
+      params={params}
+      navigation={navigation}
+      stripRight={
+        <StripRight
           route={route}
           params={params}
-          manager={
+          projectId={target.projectId}
+          toggle={
             target.hasManager ? (
               <ManagerToggle open={panelOpen} word={onTask ? "Agent" : "Manager"} onToggle={() => setPanel(!panelOpen)} />
             ) : null
           }
         />
       }
-      managerOpen={panelOpen}
-      managerLabel={onTask ? "Agent" : "Manager"}
-      manager={
+      onDrawerOpen={() => target.hasManager && setPanel(false)}
+      sideOpen={target.hasManager && panelOpen}
+      sideLabel={onTask ? "Agent" : "Manager"}
+      side={
         onTask ? (
-          <AgentPanel key={taskId} task={target.task} onClose={() => setPanel(false)} />
+          <AgentPanel key={taskId} task={navigation.task} onClose={() => setPanel(false)} />
         ) : target.hasManager ? (
           <ManagerPanel
             key={target.projectId || "no-project"}
             projectId={target.projectId}
-            projectName={projectName.display}
+            projectName={navigation.ownProject?.name ?? target.projectId}
             page={target.page}
             context={target.context}
             onClose={() => setPanel(false)}

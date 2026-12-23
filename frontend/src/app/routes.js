@@ -2,7 +2,7 @@ import { DASHBOARD, normalizePath } from "./paths";
 
 /**
  * The route table (ADR-0020, decision 6). Each route names its level, which
- * drives the breadcrumb, a title for the browser tab and the "being rebuilt"
+ * drives the path in the strip, a title for the browser tab and the "being rebuilt"
  * page. `cli` (optional) returns the commands from docs/MANUAL.md that do the
  * same job in a terminal, for the "being rebuilt" page to name until the page
  * is built.
@@ -21,10 +21,23 @@ export const ROUTES = [
   },
   {
     name: "workspace-settings",
-    cli: () => ["foreman roles", "foreman workflows"],
     pattern: "/settings",
     level: "workspace",
     title: "Workspace settings",
+  },
+  {
+    name: "definitions",
+    cli: () => ["foreman roles", "foreman workflows"],
+    pattern: "/roles-and-workflows",
+    level: "workspace",
+    title: "Roles and workflows",
+  },
+  {
+    name: "people",
+    cli: () => ["foreman user list"],
+    pattern: "/people",
+    level: "workspace",
+    title: "People",
   },
   {
     name: "set-password",
@@ -62,6 +75,12 @@ export const ROUTES = [
     pattern: "/projects/:projectId/activity",
     level: "project",
     title: "Project, Activity",
+  },
+  {
+    name: "project-finished",
+    pattern: "/projects/:projectId/finished-sprints",
+    level: "project",
+    title: "Project, Finished sprints",
   },
   {
     name: "project-settings",
