@@ -14,11 +14,14 @@ from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 
+from foreman.cli.common import format_transcript_payload, print_lines
 from foreman.cli.parser import main
+from foreman.domain.models import Event
 from foreman.engine import control
 from foreman.store import (
     ForemanStore,
     is_database_address,
+    redact_json,
     redact_text,
     redacted_address,
     scrub_secrets,
@@ -61,6 +64,46 @@ def test_a_redacted_address_and_a_text_holding_one_hide_the_password(address, pa
     assert password not in redacted_address(address)
     assert SECRET not in redact_text(f"could not connect to {address} (twice)")
     assert SECRET not in scrub_secrets(f"invalid percent-encoded token: {password!r}", [address])
+
+
+@pytest.mark.parametrize(("address", "password"), ADDRESSES, ids=IDS)
+@pytest.mark.parametrize("before", ["x\n", "x\t", "x\r\n", "x\u0001", "x"], ids=["n", "t", "rn", "u0001", "letter"])
+def test_an_address_after_an_escape_in_a_text_that_holds_json_is_redacted(before, address, password):
+    """FOR-F272: an encoded line break puts its ``n`` directly before the address."""
+
+    once = json.dumps({"o": before + address})
+    for text in (once, json.dumps({"preview": once})):
+        assert SECRET not in redact_text(text)
+        assert "postgres" in redact_text(text)
+        # The same text inside a document printed with --json, which stays valid.
+        printed = redact_json(json.dumps({"preview": text}))
+        assert SECRET not in printed
+        assert json.loads(printed)["preview"] == redact_text(text)
+
+
+@pytest.mark.parametrize("first", ["postgresql://a:one@h1/db1", "postgresql://h1/db1", "postgresql://a:one@h1/db1?sslmode=require"])
+@pytest.mark.parametrize("between", ["\\n", "\\t", ",", '","'])
+def test_the_second_of_two_addresses_with_no_space_between_is_redacted(first, between):
+    shown = redact_text(f"{first}{between}postgresql://b:{SECRET}@h2/db2")
+    assert SECRET not in shown and ":one@" not in shown
+    assert shown.endswith("postgresql://b:***@h2/db2")
+
+
+@pytest.mark.parametrize(
+    ("event_type", "payload"),
+    [
+        ("agent.tool_result", {"preview": f"env:\npostgresql://u:{SECRET}@h/db"}),
+        ("agent.raw_output", {"stream": "stdout", "message": {"text": f"env:\npostgresql://u:{SECRET}@h/db"}}),
+    ],
+)
+def test_the_plain_transcript_hides_the_password_after_a_line_break(event_type, payload, capsys):
+    """FOR-F271: the transcript prints a payload as encoded JSON."""
+
+    event = Event(id="e", task_id="t", run_id="r", project_id="p", event_type=event_type, payload=payload)
+    print_lines(*format_transcript_payload(event))
+    printed = capsys.readouterr().out
+    assert SECRET not in printed
+    assert "env:\\npostgresql://u:***@h/db" in printed
 
 
 def test_the_parts_of_an_address_other_than_the_password_stay_readable():
