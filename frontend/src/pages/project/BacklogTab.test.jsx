@@ -400,10 +400,10 @@ describe("paging and filtering", () => {
 });
 
 describe("the backlog page", () => {
-  it("is a page of its own below the project: its own title, its own breadcrumb step, no project tabs", async () => {
+  it("is a page of its own below the project: its own title, its own step in the path, no project tabs", async () => {
     await renderBacklog();
     expect(screen.getByRole("heading", { level: 1, name: "Backlog" })).toBeInTheDocument();
-    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
     expect(await within(crumbs).findByRole("link", { name: /Foreman/ })).toHaveAttribute("href", "/dashboard/projects/foreman");
     expect(within(crumbs).getByText("Backlog")).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();

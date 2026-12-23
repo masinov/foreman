@@ -252,4 +252,12 @@ were then.
   where the design says "No engine running". Each view closes its part when it
   is built. Decided by Claude as Foreman's steward, for the owner to confirm or
   change (`docs/directions/the-views-as-one-system.md`; ADR-0020, amendment of
-  2026-12-23).
+  2026-12-23). FOR-339 built the bar, the strip, the path, the switcher, the
+  drawer and the project's Activity page, which closes that part. Still ahead
+  of the dashboard: the find field, the nodes whose pages are not built
+  (Machines and workers, Resources) and the words "No engine running".
+- 2026-12-23, FOR-339: under the active sprint the bar lists what needs you
+  before what runs, as the sprint's page does, where drawing 01 of the
+  navigation draft shows a running task first. With at most eight tasks listed,
+  the other order could hide one that waits for a person. Chosen by the
+  developer; the owner may change it (`frontend/src/app/tree.js`).

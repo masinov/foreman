@@ -193,7 +193,7 @@ class TestProjectNavigation:
     def test_open_project_shows_sprint_queue(self, dashboard_page: Page) -> None:
         dashboard_page.get_by_role("link", name="E2E Test Project").click()
         expect(dashboard_page).to_have_url(re.compile(f"/dashboard/projects/{_PROJECT_ID}$"))
-        expect(dashboard_page.get_by_text("E2E Sprint One")).to_be_visible()
+        expect(dashboard_page.get_by_role("main").get_by_text("E2E Sprint One")).to_be_visible()
 
     def test_task_address_says_the_page_is_not_built_and_names_a_command(
         self, dashboard_page: Page, live_dashboard_url: str
@@ -211,7 +211,7 @@ class TestNewSprint:
 
     def _open_project(self, page: Page) -> None:
         page.get_by_role("link", name="E2E Test Project").click()
-        expect(page.get_by_text("E2E Sprint One")).to_be_visible()
+        expect(page.get_by_role("main").get_by_text("E2E Sprint One")).to_be_visible()
 
     def test_new_sprint_button_opens_dialog(self, dashboard_page: Page) -> None:
         self._open_project(dashboard_page)
@@ -225,4 +225,4 @@ class TestNewSprint:
         dialog.get_by_role("textbox", name="Title").fill("E2E New Sprint")
         dialog.get_by_role("button", name="Create sprint").click()
         expect(dialog).not_to_be_visible()
-        expect(dashboard_page.get_by_text("E2E New Sprint")).to_be_visible()
+        expect(dashboard_page.get_by_role("main").get_by_text("E2E New Sprint")).to_be_visible()

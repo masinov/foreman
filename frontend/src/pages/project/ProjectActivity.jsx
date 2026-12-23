@@ -19,11 +19,11 @@ const EMPTY = {
 };
 
 /**
- * The Activity tab: what happened to the project's sprints, the pauses and
+ * The project's Activity: what happened to the project's sprints, the pauses and
  * blocks put on its work (ADR-0043), and its worker, newest first. What
  * happened to a task is on its sprint's page.
  */
-export function ActivityTab({ projectId, tabLine }) {
+export function ProjectActivity({ projectId }) {
   const [filterKey, setFilterKey] = useState("all");
   const filter = MILESTONE_FILTERS.find((entry) => entry.key === filterKey);
   const list = usePagedList(
@@ -34,8 +34,9 @@ export function ActivityTab({ projectId, tabLine }) {
   const placeholder = useDelayedFlag(list.loading && !list.items);
 
   return (
-    <div className="project__tabs">
-      {tabLine(
+    <div className="project-page">
+      <div className="project-page__head">
+        <h1 className="page-title">Activity</h1>
         <div className="filter-group" role="group" aria-label="Show">
           {MILESTONE_FILTERS.map((entry) => (
             <Button
@@ -49,9 +50,9 @@ export function ActivityTab({ projectId, tabLine }) {
               {entry.label}
             </Button>
           ))}
-        </div>,
-      )}
-      <section className="activity project__tab">
+        </div>
+      </div>
+      <section className="activity" aria-label="Activity">
       {list.error ? (
         <p className="notice notice--error" role="alert">
           {list.error}

@@ -5,7 +5,7 @@ import { accessRoutes } from "../testing/accessFixture";
 import { workspaceRoutes } from "../testing/workspaceFixture";
 
 function trigger(name) {
-  return within(screen.getByRole("banner")).findByRole("button", { name: new RegExp(`^You: ${name}`) });
+  return screen.findByRole("button", { name: new RegExp(`^You: ${name}`) });
 }
 
 /** Stand in for `window.location` so a reload can be seen; returns how to put it back. */
@@ -20,13 +20,12 @@ function watchReload() {
 }
 
 describe("The user menu", () => {
-  it("shows who is signed in, at the right end of the bar", async () => {
+  it("shows who is signed in, at the foot of the bar", async () => {
     renderApp("/dashboard", createFakeFetch(workspaceRoutes()));
     const button = await trigger("Ada Lovelace");
     expect(button).toHaveTextContent("Ada Lovelace");
     expect(button).toHaveAttribute("aria-haspopup", "menu");
-    const right = document.querySelector(".topbar__right");
-    expect(right.lastElementChild).toContainElement(button);
+    expect(document.querySelector(".bar").lastElementChild).toContainElement(button);
   });
 
   it.each([
@@ -38,27 +37,18 @@ describe("The user menu", () => {
     expect(await trigger("Ada Lovelace")).toBeInTheDocument();
   });
 
-  it("opens from the keyboard, links to workspace settings and offers to sign out", async () => {
+  it("opens from the keyboard and offers to sign out; Settings is a node of the bar", async () => {
     renderApp("/dashboard", createFakeFetch(workspaceRoutes()));
     const button = await trigger("Ada Lovelace");
     button.focus();
     fireEvent.keyDown(button, { key: "ArrowDown" });
     const menu = screen.getByRole("menu", { name: "You" });
     const items = within(menu).getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Workspace settings", "Sign out"]);
+    expect(items.map((item) => item.textContent)).toEqual(["Sign out"]);
     expect(items[0]).toHaveFocus();
-    expect(items[0]).toHaveAttribute("href", "/dashboard/settings");
     fireEvent.keyDown(menu, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
     expect(button).toHaveFocus();
-  });
-
-  it("goes to workspace settings when chosen", async () => {
-    renderApp("/dashboard", createFakeFetch(accessRoutes()));
-    fireEvent.click(await trigger("Ada Lovelace"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Workspace settings" }));
-    expect(window.location.pathname).toBe("/dashboard/settings");
-    expect(await screen.findByRole("heading", { name: "Workspace settings", level: 1 })).toBeInTheDocument();
   });
 
   it("signs out by ending the session on the server, then loading the page again", async () => {
@@ -88,7 +78,7 @@ describe("The user menu", () => {
     }
   });
 
-  it("still offers workspace settings and Sign out when the session cannot be read", async () => {
+  it("still offers Sign out when the session cannot be read", async () => {
     const { reload, restore } = watchReload();
     try {
       renderApp(
@@ -100,12 +90,11 @@ describe("The user menu", () => {
         }),
       );
       const button = await waitFor(() =>
-        within(screen.getByRole("banner")).getByRole("button", { name: "You: Workspace settings, sign out" }),
+        screen.getByRole("button", { name: "You: Sign out" }),
       );
       expect(button).toHaveTextContent("You");
       fireEvent.click(button);
       const menu = screen.getByRole("menu", { name: "You" });
-      expect(within(menu).getByRole("menuitem", { name: "Workspace settings" })).toHaveAttribute("href", "/dashboard/settings");
       fireEvent.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
       await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     } finally {

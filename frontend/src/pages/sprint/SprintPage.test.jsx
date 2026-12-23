@@ -60,13 +60,12 @@ describe("the sprint page head", () => {
     expect(screen.getByText("Started by Foreman").closest("div")).toHaveTextContent("2 of 5");
   });
 
-  it("puts the project, with what needs you, in the breadcrumb", async () => {
+  it("puts the project and the sprint in the path", async () => {
     await renderSprint();
-    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
     const project = await within(crumbs).findByRole("link", { name: /Foreman/ });
     expect(project).toHaveAttribute("href", "/dashboard/projects/foreman");
-    expect(project).toHaveTextContent("2");
-    expect(within(crumbs).getByText("Sprint 56: engine truthfulness")).toHaveAttribute("aria-current", "page");
+    expect(within(crumbs).getByText("Sprint 56")).toHaveAttribute("aria-current", "page");
   });
 });
 
@@ -746,7 +745,7 @@ describe("activity", () => {
   });
 });
 
-describe("the work menu in the top bar", () => {
+describe("the work menu in the strip", () => {
   function routesWithWork(state, fields = {}) {
     const routes = sprintRoutes();
     const payload = workspacePayload();

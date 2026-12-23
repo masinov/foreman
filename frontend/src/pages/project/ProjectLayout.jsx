@@ -1,20 +1,18 @@
 import React, { useCallback, useEffect, useState } from "react";
 
 import { useResource } from "../../api/useResource";
-import { listProjectSprints, SPRINT_STATUSES } from "../../api/sprints";
+import { listSprintQueue } from "../../api/sprints";
 import { getWorkspace } from "../../api/workspace";
-import { paths } from "../../app/paths";
-import { Link } from "../../app/router";
 import { Icon } from "../../ui/Icon";
 import { Mono } from "../../ui/Mono";
-import { Tabs } from "../../ui/Tabs";
 import { NeedsYou } from "../shared/NeedsYou";
+import { NoProjectPage } from "../status/NoProjectPage";
 import { WorkRow } from "./WorkRow";
 
 import "../../styles/lists.css";
 import "../../styles/project.css";
 
-function TitleRow({ projectId, project }) {
+function TitleRow({ project }) {
   // Where the project lives, which branch it lands on, how it works: each
   // with the icon that says which is which.
   const facts = project
@@ -42,35 +40,16 @@ function TitleRow({ projectId, project }) {
           </Mono>
         ) : null}
       </div>
-      {/* Tabs change what this page shows. These go to other pages, so they
-          are buttons, at the top right where a page's actions are. */}
-      <nav className="project__pages" aria-label="Project pages">
-        <Link className="button button--default" href={paths.projectBacklog(projectId)}>
-          <Icon name="inbox" />
-          Backlog
-          {project ? (
-            <>
-              <span className="visually-hidden"> </span>
-              <span className="tabs__count">{project.backlog ?? 0}</span>
-            </>
-          ) : null}
-        </Link>
-        <Link className="button button--default" href={paths.projectSettings(projectId)}>
-          <Icon name="settings" />
-          Project settings
-        </Link>
-      </nav>
     </div>
   );
 }
 
 /**
- * Everything above the tabs of a project page, the same on every tab
- * (docs/design/dashboard-v7/02, 09 and 11): title row, the work's status and
- * controls, Needs you and the tabs. `children(revision, changed, { tabLine, queue })`
- * is the tab; `revision` grows whenever something changed the project (a hold, an approval, or the tab
- * itself calling `changed()`), so the tab can reload what it shows and the
- * head and tab counts are read again.
+ * Everything above the sprints on the project's page
+ * (docs/design/navigation-draft/01): title row, the work's status and
+ * controls, Needs you. `children(revision, queue)` is what follows;
+ * `revision` grows whenever something changed the project (a hold, an
+ * approval), so what is shown can be read again.
  */
 export function ProjectLayout({ projectId, children }) {
   const workspace = useResource(["workspace"], getWorkspace);
@@ -81,14 +60,8 @@ export function ProjectLayout({ projectId, children }) {
     setRevision((value) => value + 1);
   }, [reloadWorkspace]);
 
-  // The active and planned sprints: the Sprints tab lists them and its tab
-  // carries their count, whichever tab is open.
   const queue = useResource(["sprint-queue", projectId], (client, options) =>
-    listProjectSprints(client, projectId, {
-      statuses: [SPRINT_STATUSES.active, SPRINT_STATUSES.planned],
-      order: "queue",
-      ...options,
-    }),
+    listSprintQueue(client, projectId, options),
   );
   const reloadQueue = queue.reload;
   useEffect(() => {
@@ -96,36 +69,12 @@ export function ProjectLayout({ projectId, children }) {
   }, [revision, reloadQueue]);
 
   const project = workspace.data?.projects.find((entry) => entry.id === projectId) ?? null;
-  if (workspace.data && !project) {
-    return (
-      <div className="status-page">
-        <h1 className="page-title">There is no project {projectId}</h1>
-        <p className="status-page__text">
-          It may have been removed, or the address is wrong.{" "}
-          <Link className="status-page__link" href={paths.workspace()}>
-            Go to the workspace
-          </Link>
-        </p>
-      </div>
-    );
-  }
-
-  // Each tab puts its own controls on the tab line, as the sprint page does.
-  const tabLine = (controls) => (
-    <Tabs
-      label="Project"
-      controls={controls}
-      items={[
-        { href: paths.project(projectId), label: "Sprints", count: queue.data ? queue.data.items.length : undefined },
-        { href: paths.projectActivity(projectId), label: "Activity" },
-      ]}
-    />
-  );
+  if (workspace.data && !project) return <NoProjectPage projectId={projectId} />;
 
   return (
     <div className="project">
       <div className="project__head">
-        <TitleRow projectId={projectId} project={project} />
+        <TitleRow project={project} />
         {workspace.error ? (
           <p className="notice notice--error" role="alert">
             {workspace.error}
@@ -138,9 +87,7 @@ export function ProjectLayout({ projectId, children }) {
         empty="Nothing needs you in this project. When a task waits for a decision, it appears here."
         onChanged={changed}
       />
-      <div className="project__tabs">
-        {children(revision, changed, { tabLine, queue })}
-      </div>
+      {children(revision, queue)}
     </div>
   );
 }

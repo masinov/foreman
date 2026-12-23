@@ -59,7 +59,7 @@ describe("the Manager toggle", () => {
     ["a project page", "/dashboard/projects/foreman", projectRoutes],
     ["a project's Backlog", "/dashboard/projects/foreman/backlog", projectRoutes],
     ["a sprint page", "/dashboard/sprints/sprint-56", sprintRoutes],
-  ])("is in the top bar on %s, not pressed to start with", async (_name, path, routes) => {
+  ])("is in the strip on %s, not pressed to start with", async (_name, path, routes) => {
     renderApp(path, createFakeFetch(withManager(routes())));
     expect(toggle()).toHaveAttribute("aria-pressed", "false");
     expect(document.querySelector(".manager-slot")).toBeNull();
@@ -85,7 +85,7 @@ describe("the Manager toggle", () => {
     expect(window.localStorage.getItem("foreman.dashboard.manager.open")).toBe("true");
 
     // Project to sprint: the same side bar stays open.
-    fireEvent.click(await screen.findByRole("link", { name: /Sprint 56/ }));
+    fireEvent.click(await within(screen.getByRole("main")).findByRole("link", { name: /Sprint 56/ }));
     await screen.findByRole("heading", { level: 1, name: /Sprint 56/ });
     expect(toggle()).toHaveAttribute("aria-pressed", "true");
     expect(panel()).toBeInTheDocument();
@@ -131,8 +131,8 @@ describe("You are on", () => {
 
     fireEvent.click(await screen.findByRole("link", { name: /^Backlog/ }));
     expect(await within(panel()).findByText("You are on: Backlog")).toBeInTheDocument();
-    // Back to the project from the backlog's breadcrumb, then its Activity tab.
-    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    // Back to the project from the backlog's path, then to its Activity in the bar.
+    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
     fireEvent.click(await within(crumbs).findByRole("link", { name: /Foreman/ }));
     fireEvent.click(await screen.findByRole("link", { name: "Activity" }));
     expect(await within(panel()).findByText("You are on: Activity")).toBeInTheDocument();
@@ -422,9 +422,9 @@ describe("the narrow layout", () => {
     expect(shellCss).toMatch(/@media \(max-width: 960px\)\s*\{\s*\.manager-slot\s*\{[^}]*bottom: 0;/);
     expect(shellCss).toMatch(/\.manager-slot\s*\{[^}]*flex: 0 0 var\(--manager-width\);[^}]*align-self: stretch;/);
     // Beside the page, what is in the bar stays in the window and ends at its
-    // bottom edge while the page is at its top, under the top bar.
+    // bottom edge while the page is at its top, under the strip.
     expect(shellCss).toMatch(
-      /\.manager-slot > \*\s*\{[^}]*position: sticky;[^}]*height: calc\(100vh - var\(--topbar-height\) - var\(--line-width\)\);/,
+      /\.manager-slot > \*\s*\{[^}]*position: sticky;[^}]*height: calc\(100vh - var\(--strip-height\) - var\(--line-width\)\);/,
     );
     expect(managerCss).toMatch(/\.manager \.manager__close\s*\{\s*display: none;/);
     expect(managerCss).toMatch(/@media \(max-width: 960px\)\s*\{\s*\.manager \.manager__close\s*\{\s*display: inline-flex;/);

@@ -5,6 +5,7 @@ import { startWorker } from "../../api/engine";
 import { pauseSprint, resumeSprint, stopSprint, unblockSprint } from "../../api/holds";
 import { useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
+import { usePhone } from "../../app/frame";
 import { paths } from "../../app/paths";
 import { useRoute } from "../../app/router";
 import { Menu } from "../../ui/Menu";
@@ -13,16 +14,18 @@ import { useHoldAction } from "./useHoldAction";
 import { changedSentence, workControls, workWords } from "./workWords";
 
 /**
- * The project's work below project level (ADR-0043): the active sprint's
- * status line in the top bar's right-hand slot, as a menu of what applies
- * (Resume, Pause, Stop, Unblock, Start worker). Block takes a reason and is on
- * the sprint's page.
+ * The project's work (ADR-0043) in the strip on every page of a project: the
+ * active sprint's status line, as a menu of what applies (Resume, Pause, Stop,
+ * Unblock, Start worker). Block takes a reason and is on the sprint's page. On
+ * a phone the strip has room for the dot alone, so the menu begins with the
+ * line.
  */
 const SPRINT_ROUTES = new Set(["sprint", "sprint-board", "sprint-activity"]);
 
 export function WorkMenu({ projectId, viewedSprintId = null }) {
   const { refresh } = useDataRefresh();
   const route = useRoute();
+  const phone = usePhone();
   const workspace = useResource(["workspace"], getWorkspace);
   const { busy, notice, setNotice, act } = useHoldAction({
     onChanged: () => {
@@ -77,6 +80,7 @@ export function WorkMenu({ projectId, viewedSprintId = null }) {
   ].filter(Boolean);
 
   const items = [
+    phone ? { key: "line", kind: "note", label: text } : null,
     viewingOtherSprint && actionItems.length
       ? { key: "scope-heading", kind: "heading", label: `Active sprint: ${activeSprint.title || sprintId}` }
       : null,

@@ -35,7 +35,7 @@ describe("Signing in the command line", () => {
     ).toBeInTheDocument();
     expect(document.title).toBe("Sign in the command line · Foreman");
     // An ordinary page of the dashboard: inside the shell, behind the sign-in.
-    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Sign in the command line");
+    expect(screen.getByRole("navigation", { name: "Where you are" })).toHaveTextContent("Sign in the command line");
     expect(posts(fetchImpl)).toHaveLength(0);
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));

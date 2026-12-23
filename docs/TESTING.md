@@ -408,9 +408,11 @@ The current suite covers:
   answers
 - `frontend/src/app/` tests for the route table (every ADR-0020 route,
   not-found, and the terminal commands a route without a page names) and the
-  shell: route-driven breadcrumb, the not-built page naming those commands
+  shell: the not-built page naming those commands
   and linking nowhere, `/dashboard/legacy` rendering not-found, anchors,
-  in-app navigation and back
+  in-app navigation and back; `tree.test.js` for the bar's nodes, their caps
+  and the node nearest to a page; `Frame.test.jsx` for the bar, the path, the
+  switcher and the drawer (`testing/phone.js` gives jsdom a width)
 - `frontend/src/ui/` one test file per primitive
 - `frontend/src/pages/workspace/WorkspacePage.test.jsx` for rows from API
   data, the empty Needs you, Approve calling the approve endpoint and
@@ -435,9 +437,8 @@ What a change to the frontend is checked against, before a person sees it:
 
 1. Tabs change what a page shows. Anything that opens another page is a
    button or a link and is never in a tab row.
-2. Every breadcrumb step is a place: clicking it lands on a page that shows
-   that breadcrumb. No tab names. The wordmark is the only link to the
-   workspace.
+2. Every step of the path and every node of the bar is a place: clicking it
+   lands on a page that shows that path. No tab names.
 3. One way to each place; no two adjacent controls go to the same page.
 4. A section title sits on a rule, joined to what it names. It is a short
    name; details and actions go beside it on the same row.

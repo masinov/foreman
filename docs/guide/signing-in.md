@@ -36,7 +36,7 @@ administrator is locked out.
 A person is disabled, never deleted. The last administrator who can sign in
 cannot be disabled or stop being one.
 
-An administrator does the same in the dashboard (Workspace settings, People)
+An administrator does the same in the dashboard (Workspace, People)
 and from the API (`GET|POST /api/v1/people`,
 `POST /api/v1/people/{id}/reset-password|disable|enable|administrator`).
 

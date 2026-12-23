@@ -405,6 +405,8 @@ class ForemanAndTheBacklogApiTests(BacklogApiTests):
         self.assertTrue(self.request("GET", f"/api/v1/tasks/{first.id}").json()["foreman_starts_backlog_work"])
         # The workspace counts that one line, not each request.
         workspace = self.request("GET", "/api/v1/workspace").json()
+        # The bar's Backlog count says how many requests, not one line.
+        self.assertEqual(workspace["projects"][0]["backlog_needs_you"], 2)
         self.assertEqual(workspace["projects"][0]["needs_you"], 1)
 
     def test_a_request_another_system_filed_into_a_sprint_is_its_own_line_anywhere(self) -> None:

@@ -5,12 +5,15 @@ describe("route table", () => {
   it.each([
     ["/dashboard", "workspace", {}],
     ["/dashboard/settings", "workspace-settings", {}],
+    ["/dashboard/roles-and-workflows", "definitions", {}],
+    ["/dashboard/people", "people", {}],
     ["/dashboard/set-password/s3-cret", "set-password", { secret: "s3-cret" }],
     ["/dashboard/device", "device", {}],
     ["/dashboard/projects/p1", "project", { projectId: "p1" }],
     ["/dashboard/projects/p1/backlog", "project-backlog", { projectId: "p1" }],
     ["/dashboard/projects/p1/findings", "project-findings", { projectId: "p1" }],
     ["/dashboard/projects/p1/activity", "project-activity", { projectId: "p1" }],
+    ["/dashboard/projects/p1/finished-sprints", "project-finished", { projectId: "p1" }],
     ["/dashboard/projects/p1/settings", "project-settings", { projectId: "p1" }],
     ["/dashboard/projects/p1/settings/workflow", "project-settings-workflow", { projectId: "p1" }],
     ["/dashboard/projects/p1/settings/people", "project-settings-people", { projectId: "p1" }],
@@ -82,7 +85,7 @@ describe("pageKey", () => {
     expect(pageKey("task-activity", task)).toBe(pageKey("task", task));
     expect(pageKey("task-changes", task)).toBe(pageKey("task-checks", task));
     expect(pageKey("task", { taskId: "t-2" })).not.toBe(pageKey("task", task));
-    expect(pageKey("project-activity", { projectId: "p" })).toBe(pageKey("project", { projectId: "p" }));
+    expect(pageKey("project-activity", { projectId: "p" })).not.toBe(pageKey("project", { projectId: "p" }));
     expect(pageKey("sprint-board", { sprintId: "s" })).toBe(pageKey("sprint", { sprintId: "s" }));
     expect(pageKey("project-settings-roles", { projectId: "p" })).toBe(pageKey("project-settings", { projectId: "p" }));
     expect(pageKey("project-settings-people", { projectId: "p" })).toBe(pageKey("project-settings", { projectId: "p" }));

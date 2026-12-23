@@ -7,6 +7,9 @@ const enc = (value) => encodeURIComponent(String(value));
 export const paths = {
   workspace: () => DASHBOARD,
   workspaceSettings: () => `${DASHBOARD}/settings`,
+  // The shared workflows and roles, and the accounts.
+  definitions: () => `${DASHBOARD}/roles-and-workflows`,
+  people: () => `${DASHBOARD}/people`,
   // The link an administrator gives a person to set their password.
   setPassword: (secret) => `${DASHBOARD}/set-password/${enc(secret)}`,
   // Where a person answers the command line's sign-in (`foreman login`); the
@@ -27,6 +30,7 @@ export const paths = {
     return text ? `${base}?${text}` : base;
   },
   projectActivity: (projectId) => `${paths.project(projectId)}/activity`,
+  projectFinishedSprints: (projectId) => `${paths.project(projectId)}/finished-sprints`,
   projectSettings: (projectId) => `${paths.project(projectId)}/settings`,
   projectSettingsWorkflow: (projectId) => `${paths.project(projectId)}/settings/workflow`,
   projectSettingsRoles: (projectId) => `${paths.project(projectId)}/settings/roles`,

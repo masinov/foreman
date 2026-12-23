@@ -12,29 +12,42 @@ function section(name) {
 async function openPage(routes = accessRoutes()) {
   const fetchImpl = createFakeFetch(routes);
   renderApp("/dashboard/settings", fetchImpl);
-  await screen.findByRole("table", { name: "Workflows" });
   await screen.findByRole("table", { name: "API tokens" });
   return fetchImpl;
 }
 
+async function openDefinitions(routes = accessRoutes()) {
+  const fetchImpl = createFakeFetch(routes);
+  renderApp("/dashboard/roles-and-workflows", fetchImpl);
+  await screen.findByRole("table", { name: "Workflows" });
+  return fetchImpl;
+}
+
 describe("Workspace settings", () => {
-  it("renders its sections from the server and names itself in the breadcrumb", async () => {
+  it("renders its sections from the server and names itself in the path", async () => {
     await openPage();
     expect(screen.getByRole("heading", { name: "Workspace settings", level: 1 })).toBeInTheDocument();
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
-    ).toEqual(["Workflows", "Roles", "Access", "People", "Your tokens", "Notification channels", "Runners", "This machine"]);
-    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
-    // The wordmark is the way to the workspace; the breadcrumb names this page.
-    expect(within(crumbs).getByText("Workspace settings")).toHaveAttribute("aria-current", "page");
+    ).toEqual(["Access", "Your tokens", "Notification channels", "Runners", "This machine"]);
+    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
+    expect(within(crumbs).getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/dashboard");
+    expect(within(crumbs).getByText("Settings")).toHaveAttribute("aria-current", "page");
     expect(document.title).toBe("Workspace settings · Foreman");
   });
 
   describe("workflows and roles", () => {
     const sent = (fetchImpl, method) => fetchImpl.calls.filter((call) => call.method === method);
 
+    it("are a page of their own", async () => {
+      await openDefinitions();
+      expect(screen.getByRole("heading", { name: "Roles and workflows", level: 1 })).toBeInTheDocument();
+      expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Workflows", "Roles"]);
+      expect(document.title).toBe("Roles and workflows · Foreman");
+    });
+
     it("lists the workflows with the projects that use each, and the roles", async () => {
-      await openPage();
+      await openDefinitions();
       const workflows = within(within(section("Workflows")).getByRole("table", { name: "Workflows" }));
       const development = workflows.getByText("Standard Development").closest("tr");
       expect(within(development).getByText("Foreman, Other project")).toBeInTheDocument();
@@ -48,7 +61,7 @@ describe("Workspace settings", () => {
     });
 
     it("edits a role and saves it as the workspace's", async () => {
-      const fetchImpl = await openPage();
+      const fetchImpl = await openDefinitions();
       fetchImpl.routes["PUT /api/v1/roles/code_reviewer"] = definitionsPayload();
       fireEvent.click(screen.getByRole("button", { name: "Edit role Code Reviewer" }));
       const dialog = await screen.findByRole("dialog", { name: "Code Reviewer" });
@@ -64,7 +77,7 @@ describe("Workspace settings", () => {
     it("saves what an approval needs as the workspace's, every project's default", async () => {
       const routes = accessRoutes();
       routes["GET /api/v1/definitions"] = definitionsPayload({ roles: [editableRole({ approve_needs: "checked" })] });
-      const fetchImpl = await openPage(routes);
+      const fetchImpl = await openDefinitions(routes);
       fetchImpl.routes["PUT /api/v1/roles/code_reviewer"] = definitionsPayload();
       fireEvent.click(screen.getByRole("button", { name: "Edit role Code Reviewer" }));
       const dialog = await screen.findByRole("dialog", { name: "Code Reviewer" });
@@ -78,7 +91,7 @@ describe("Workspace settings", () => {
     });
 
     it("edits a workflow's steps and saves them as the workspace's", async () => {
-      const fetchImpl = await openPage();
+      const fetchImpl = await openDefinitions();
       fetchImpl.routes["PUT /api/v1/workflows/development"] = definitionsPayload();
       fireEvent.click(screen.getByRole("button", { name: "Edit workflow Standard Development" }));
       const dialog = await screen.findByRole("dialog", { name: "Standard Development" });
@@ -91,7 +104,7 @@ describe("Workspace settings", () => {
     it("offers the way back to the shipped role for one the workspace changed", async () => {
       const routes = accessRoutes();
       routes["GET /api/v1/definitions"] = definitionsPayload({ roles: [editableRole({ origin: "changed" })] });
-      await openPage(routes);
+      await openDefinitions(routes);
       expect(screen.getByText("changed")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Edit role Code Reviewer" }));
       const dialog = await screen.findByRole("dialog", { name: "Code Reviewer" });

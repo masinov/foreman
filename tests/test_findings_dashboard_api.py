@@ -122,6 +122,7 @@ class FindingsDashboardApiTests(unittest.TestCase):
         ws = self.call("GET", "/workspace").json()
         self.assertEqual(ws["projects"][0]["open_findings"], 2)
         self.assertEqual(ws["projects"][0]["needs_you"], 0)
+        self.assertEqual(ws["projects"][0]["backlog_needs_you"], 0)
         self.assertEqual(self.call("GET", "/needs-you").json()["items"], [])
         self.assertEqual(self.call("GET", "/projects/p1/needs-you").json()["items"], [])
 
@@ -131,6 +132,8 @@ class FindingsDashboardApiTests(unittest.TestCase):
         ws = self.call("GET", "/workspace").json()
         self.assertEqual(ws["projects"][0]["open_findings"], 4)
         self.assertEqual(ws["projects"][0]["needs_you"], 1)
+        # One line of Needs you, two findings to decide on the backlog's page.
+        self.assertEqual(ws["projects"][0]["backlog_needs_you"], 2)
 
         all_ny = self.call("GET", "/needs-you").json()["items"]
         proj_ny = self.call("GET", "/projects/p1/needs-you").json()["items"]

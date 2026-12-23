@@ -117,7 +117,7 @@ alternatives are in `docs/design/navigation-draft/` (FOR-255), of which 1 to
 18, 20, 21, 23, 24 and 26 to 30 are decided as recommended or proposed.
 
 - **Built next,** one view at a time, each so that it can be changed without
-  the others: the bar, the strip, the switcher and the drawer; a task's
+  the others: the bar, the strip, the switcher and the drawer (built, FOR-339); a task's
   Timeline tab; a project's Resources, and Machines and workers; notes beside
   findings; a workflow as a graph with a task's path; finding a thing by its
   key. A node appears in the bar only when its page exists.

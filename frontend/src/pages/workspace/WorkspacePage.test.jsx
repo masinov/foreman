@@ -51,6 +51,9 @@ describe("WorkspacePage", () => {
     expect(fetchImpl.calls.map((call) => call.url).sort()).toEqual([
       "/api/v1/milestones?limit=10",
       "/api/v1/needs-you?limit=5&offset=0",
+      // The bar's: the project's sprints under way and planned, and how many are finished.
+      "/api/v1/projects/foreman/sprints?status=active&status=planned&order=queue",
+      "/api/v1/projects/foreman/sprints?status=completed&limit=1&order=recent",
       "/api/v1/session",
       "/api/v1/workspace",
     ]);

@@ -30,7 +30,7 @@
   margin-left: auto;
 }
 
-/* Only the overlay needs a way out; beside the page the top bar toggles it. */
+/* Only the overlay needs a way out; beside the page the strip toggles it. */
 .manager .manager__close {
   display: none;
 }

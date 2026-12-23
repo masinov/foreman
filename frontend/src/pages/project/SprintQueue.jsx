@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 
-import { useApiClient } from "../../api/ApiProvider";
+import { useApiClient, useDataRefresh } from "../../api/ApiProvider";
 import { errorSentence } from "../../api/client";
 import { moveSprint, SPRINT_STATUSES } from "../../api/sprints";
 import { useDelayedFlag } from "../../api/useResource";
@@ -74,15 +74,16 @@ function EmptyQueue({ active, planned }) {
 }
 
 /**
- * The Sprints tab: the queue only, the active sprint then the planned ones
- * in the order they will run; finished sprints are a closed line below.
+ * The sprint queue on the project's page: the active sprint, then the planned
+ * ones in the order they will run; finished sprints are a closed line below.
  */
-export function SprintsTab({ projectId, revision, tabLine, queue }) {
+export function SprintQueue({ projectId, revision, queue }) {
   const placeholder = useDelayedFlag(queue.loading && !queue.data);
   const [creating, setCreating] = useState(false);
   const { show } = useToast();
   const [allPlanned, setAllPlanned] = useState(false);
-  const reload = queue.reload;
+  // The bar lists the queue too, so a change to it reads everything again.
+  const { refresh } = useDataRefresh();
 
   const sprints = queue.data?.items ?? [];
   const active = sprints.filter((sprint) => sprint.status === SPRINT_STATUSES.active);
@@ -97,7 +98,7 @@ export function SprintsTab({ projectId, revision, tabLine, queue }) {
     setMoveError(null);
     try {
       await moveSprint(client, sprint.id, direction);
-      reload();
+      refresh();
     } catch (error) {
       setMoveError(errorSentence(error));
     } finally {
@@ -147,17 +148,16 @@ export function SprintsTab({ projectId, revision, tabLine, queue }) {
       : COLUMNS;
 
   return (
-    <div className="project__tabs">
-      {tabLine(
-        <Button icon="plus" onClick={() => setCreating(true)}>
-          New sprint
-        </Button>,
-      )}
-      <div className="sprints-tab project__tab">
+    <div className="sprints">
       <section className="queue" aria-labelledby="queue-title">
         <SectionHeading
           id="queue-title"
           title="Active and planned"
+          actions={
+            <Button icon="plus" onClick={() => setCreating(true)}>
+              New sprint
+            </Button>
+          }
         />
         {queue.error ? (
           <p className="notice notice--error" role="alert">
@@ -189,10 +189,9 @@ export function SprintsTab({ projectId, revision, tabLine, queue }) {
         onCreated={(sprint) => {
           setCreating(false);
           show(`${sprint?.title ?? "The sprint"} is planned, last in the queue.`);
-          queue.reload();
+          refresh();
         }}
       />
-      </div>
     </div>
   );
 }

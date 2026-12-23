@@ -3,9 +3,10 @@ import React, { useEffect, useState } from "react";
 import { useResource } from "../../api/useResource";
 import { getWorkspace } from "../../api/workspace";
 import { paths } from "../../app/paths";
-import { Link, useNavigate } from "../../app/router";
+import { useNavigate } from "../../app/router";
 import { Mono } from "../../ui/Mono";
 import { Tabs } from "../../ui/Tabs";
+import { NoProjectPage } from "../status/NoProjectPage";
 import { ConfirmDialog } from "../workspaceSettings/ConfirmDialog";
 import { GeneralTab } from "./GeneralTab";
 import { PeopleTab } from "./PeopleTab";
@@ -18,24 +19,12 @@ import "../../styles/settings.css";
 /**
  * Project settings is a page of its own, not a tab of the project: a title,
  * its tabs, and nothing of the project page's head (no engine row, no
- * Needs you). The engine and manager are in the top bar.
+ * Needs you). The work and the manager are in the strip.
  */
 function SettingsLayout({ projectId, onBeforeNavigate = null, children }) {
   const workspace = useResource(["workspace"], getWorkspace);
   const project = workspace.data?.projects.find((entry) => entry.id === projectId) ?? null;
-  if (workspace.data && !project) {
-    return (
-      <div className="status-page">
-        <h1 className="page-title">There is no project {projectId}</h1>
-        <p className="status-page__text">
-          It may have been removed, or the address is wrong.{" "}
-          <Link className="status-page__link" href={paths.workspace()}>
-            Go to the workspace
-          </Link>
-        </p>
-      </div>
-    );
-  }
+  if (workspace.data && !project) return <NoProjectPage projectId={projectId} />;
   return (
     <div className="settings-page">
       <div className="settings-page__title">

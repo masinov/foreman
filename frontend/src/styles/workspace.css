@@ -9,13 +9,18 @@
   min-width: var(--column-min-width);
 }
 
+/* Beside the bar the table is narrower: a sprint's title keeps room for words. */
+.projects__sprint {
+  min-width: var(--projects-sprint-width);
+}
+
 .projects__number {
   text-align: right;
   white-space: nowrap;
 }
 
 .projects__last {
-  white-space: nowrap;
+  min-width: var(--column-min-width);
 }
 
 .workspace .table:not(.activity-table) {

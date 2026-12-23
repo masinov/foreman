@@ -24,6 +24,25 @@ export function listProjectSprints(
     .then((payload) => ({ items: payload?.sprints ?? [], total: payload?.total ?? 0 }));
 }
 
+/** The active and planned sprints, in the order they run. */
+export function listSprintQueue(client, projectId, options) {
+  return listProjectSprints(client, projectId, {
+    statuses: [SPRINT_STATUSES.active, SPRINT_STATUSES.planned],
+    order: "queue",
+    ...options,
+  });
+}
+
+/** The sprint that finished last, as a page of one: its `total` is how many have finished. */
+export function latestFinishedSprint(client, projectId, options) {
+  return listProjectSprints(client, projectId, {
+    statuses: [SPRINT_STATUSES.completed],
+    order: "recent",
+    limit: 1,
+    ...options,
+  });
+}
+
 /** Create a planned sprint at the end of the queue. */
 export function createSprint(client, projectId, { title, goal }, options) {
   return client.post(`/projects/${segment(projectId)}/sprints`, { title, goal: goal || null }, options);

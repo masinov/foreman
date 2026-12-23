@@ -8,6 +8,7 @@ a,
 .button,
 .tabs__link,
 .menu__item,
+.node,
 .field__input {
   transition:
     color var(--motion-fast) ease,
@@ -38,12 +39,17 @@ a,
   animation: rise var(--motion-enter) ease-out;
 }
 
-.dialog-backdrop {
+.dialog-backdrop,
+.drawer-backdrop {
   animation: appear var(--motion-enter) ease-out;
 }
 
 .manager-slot {
   animation: slide-in var(--motion-enter) ease-out;
+}
+
+.bar--drawer {
+  animation: slide-in-left var(--motion-enter) ease-out;
 }
 
 @keyframes breathe {
@@ -93,6 +99,13 @@ a,
   from {
     opacity: 0;
     transform: translateX(var(--motion-slide));
+  }
+}
+
+@keyframes slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--motion-slide)));
   }
 }
 

@@ -17,14 +17,12 @@ function goBack() {
 }
 
 describe("App routing and shell", () => {
-  it("renders the workspace with the word, the breadcrumb and no manager", async () => {
+  it("renders the workspace with the bar, the path and no manager", async () => {
     renderApp("/dashboard", createFakeFetch(workspaceRoutes()));
+    expect(screen.getByRole("link", { name: "Foreman" })).toHaveAttribute("href", "/dashboard");
     const banner = screen.getByRole("banner");
-    expect(within(banner).getByRole("link", { name: "Foreman" })).toHaveAttribute("href", "/dashboard");
-    const crumbs = within(banner).getByRole("navigation", { name: "Breadcrumb" });
-    // The wordmark is the one link to the workspace; the breadcrumb is empty here.
-    expect(within(crumbs).queryAllByRole("listitem")).toHaveLength(0);
-    expect(await within(banner).findByRole("button", { name: /^You: Ada Lovelace/ })).toBeInTheDocument();
+    const path = within(banner).getByRole("navigation", { name: "Where you are" });
+    expect(within(path).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Workspace"]);
     expect(document.querySelector(".manager-slot")).toBeNull();
     expect(within(banner).queryByRole("button", { name: "Manager" })).toBeNull();
     expect(await screen.findByText("FOR-14")).toBeInTheDocument();
@@ -46,31 +44,11 @@ describe("App routing and shell", () => {
     expect(page.innerHTML).not.toMatch(/legacy|previous dashboard/i);
   });
 
-  it("puts project settings below the project in the breadcrumb", async () => {
+  it("puts project settings below the project in the path", async () => {
     renderApp("/dashboard/projects/foreman/settings/workflow", createFakeFetch(settingsRoutes()));
-    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
     expect(await within(crumbs).findByRole("link", { name: /^Foreman/ })).toHaveAttribute("href", "/dashboard/projects/foreman");
     expect(within(crumbs).getByText("Settings")).toHaveAttribute("aria-current", "page");
-  });
-
-  it("switches project from the breadcrumb, with what waits in each", async () => {
-    renderApp("/dashboard/projects/other/activity", createFakeFetch(workspaceRoutes()));
-    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
-    const switcher = await within(crumbs).findByRole("button", { name: "Other project" });
-    // A tab is not a place: the breadcrumb is the project alone.
-    expect(within(crumbs).queryByText("Activity")).toBeNull();
-    expect(switcher).toHaveAttribute("aria-haspopup", "menu");
-    fireEvent.click(switcher);
-    const menu = screen.getByRole("menu", { name: "Projects" });
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Foreman2", "Other project"]);
-    expect(within(menu).getByRole("menuitem", { name: "Other project" })).toHaveFocus();
-    fireEvent.keyDown(menu, { key: "ArrowUp" });
-    const foreman = within(menu).getByRole("menuitem", { name: /Foreman/ });
-    expect(foreman).toHaveFocus();
-    expect(foreman).toHaveAttribute("href", "/dashboard/projects/foreman");
-    fireEvent.click(foreman);
-    expect(window.location.pathname).toBe("/dashboard/projects/foreman");
-    expect(await within(crumbs).findByRole("button", { name: "Foreman 2 need you" })).toBeInTheDocument();
   });
 
   it("renders not-found at the old legacy address", () => {
@@ -101,7 +79,7 @@ describe("App routing and shell", () => {
 
   it("leaves a modified click to the browser", async () => {
     renderApp("/dashboard/settings", createFakeFetch(workspaceRoutes()));
-    const link = within(screen.getByRole("banner")).getByRole("link", { name: "Foreman" });
+    const link = screen.getByRole("link", { name: "Foreman" });
     let preventedByApp = null;
     // Runs after the application's handler; stops jsdom from attempting a real page load.
     const observe = (event) => {
@@ -129,7 +107,7 @@ describe("App routing and shell", () => {
     await waitFor(() => expect(document.title).toBe("FOR-14 Make the test step report what happened · Foreman"));
   });
 
-  it("omits empty breadcrumb items while sprint and project labels are still loading", async () => {
+  it("omits steps of the path while sprint and project labels are still loading", async () => {
     let resolveSprint;
     const sprintPromise = new Promise((resolve) => (resolveSprint = resolve));
     const routes = {
@@ -137,7 +115,7 @@ describe("App routing and shell", () => {
       [SPRINT_URL]: () => sprintPromise,
     };
     renderApp("/dashboard/sprints/sprint-56", createFakeFetch(routes));
-    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const crumbs = screen.getByRole("navigation", { name: "Where you are" });
     expect(within(crumbs).queryAllByRole("listitem")).toHaveLength(0);
 
     await act(async () => resolveSprint(reply(200, sprintRoutes()[SPRINT_URL])));
@@ -177,7 +155,7 @@ describe("signing in", () => {
     renderApp("/dashboard", fetchImpl);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Where you are" })).toBeNull();
     // A page of its own: the wordmark above one panel, no bar, and the one
     // thing to do as the page's filled button.
     expect(screen.queryByRole("banner")).toBeNull();
@@ -228,8 +206,7 @@ describe("signing in", () => {
     renderApp("/dashboard", fetchImpl);
     await screen.findByRole("region", { name: /Needs you/ });
     for (const key of Object.keys(routes)) routes[key] = refusal;
-    fireEvent.click(await within(screen.getByRole("banner")).findByRole("button", { name: /^You: Ada Lovelace/ }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Workspace settings" }));
+    fireEvent.click(within(screen.getByRole("list", { name: "Workspace" })).getByRole("link", { name: "Settings" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
   });
 
