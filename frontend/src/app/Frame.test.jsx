@@ -36,7 +36,11 @@ describe("the bar", () => {
   it("shows the workspace's places and the project's tree, as links", async () => {
     renderApp(PROJECT, createFakeFetch(routes()));
     const tree = await project();
-    await within(tree).findByRole("link", { name: /FOR-13/ });
+    // Each is there once its own request has answered: the sprint's tasks (the
+    // sprint's own link names FOR-13 too, before them), the count and the session.
+    await within(tree).findByRole("link", { name: /^FOR-13/ });
+    await within(tree).findByRole("link", { name: /^Finished sprints.*12$/ });
+    await within(bar()).findByRole("link", { name: "People" });
     const links = (list) => within(list).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]);
     expect(links(screen.getByRole("list", { name: "Workspace" }))).toEqual([
       ["Projects, 2 need you", "/dashboard"],
