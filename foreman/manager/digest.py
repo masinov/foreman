@@ -19,6 +19,7 @@ _TRIGGER_LABELS: dict[str, str] = {
     "loop_limit": "A task hit the workflow step-visit loop limit.",
     "models_exhausted": "A step failed on the last of its role's models and a person decides what next.",
     "new_code_refused": "Foreman's own code changed and its engine cannot start with it; it goes on with the old code.",
+    "definitions_unusable": "A stored role or workflow cannot be used, so nothing runs for the project until it is corrected.",
     "sprint_resolved": "Every task of the sprint is finished and the next move is a user's.",
 }
 

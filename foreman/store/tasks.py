@@ -786,26 +786,31 @@ class TaskStore(StoreBase):
 
         return self._write_immediate(_set)
 
-    def workflows_named_by_waiting_tasks(self, project_id: str) -> dict[str, list[str]]:
+    def workflows_named_by_waiting_tasks(
+        self, project_id: str, *, queued_in: str | None = None
+    ) -> dict[str, list[str]]:
         """The workflows a project's tasks name that have not started, each with those tasks' keys.
 
         A task that has its instance has its workflow already; one done or
-        cancelled will not start.
+        cancelled will not start. With ``queued_in``, only the To do tasks of
+        that sprint: the ones an engine may start next.
         """
 
+        queued = "AND t.sprint_id = %s AND t.status = 'todo'" if queued_in is not None else ""
         rows = self._connection.execute(
-            """
+            f"""
             SELECT t.named_workflow_id, COALESCE(NULLIF(t.task_key, ''), t.id) AS name
             FROM tasks t
             WHERE t.project_id = %s AND t.named_workflow_id IS NOT NULL
               AND t.status NOT IN ('done', 'cancelled')
+              {queued}
               AND NOT EXISTS (
                   SELECT 1 FROM workflow_instances w
                   WHERE w.owner_kind = 'task' AND w.owner_id = t.id
               )
             ORDER BY name
             """,
-            (project_id,),
+            (project_id,) if queued_in is None else (project_id, queued_in),
         ).fetchall()
         named: dict[str, list[str]] = {}
         for row in rows:

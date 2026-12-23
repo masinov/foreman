@@ -214,7 +214,9 @@ def test_definitions_that_do_not_load_start_no_task_and_let_the_running_one_end(
             _write_unchecked(person, "role", "stray", "not a role")
         time.sleep(0.5)
         running.finish()
-        assert "stray" in str(running.outcome.get("error")), running.outcome
+        result = running.outcome["result"]
+        assert result.stop_reason == "unusable_definitions" and "role 'stray'" in result.detail
+        assert "tA" in result.executed_task_ids
         assert running.store.get_task("tA").status == "done"
         assert running.store.get_task("tC").status == "todo"
         assert running.store.list_leases(resource_type="task", status="active") == []
@@ -236,7 +238,9 @@ def test_a_workflow_the_project_cannot_run_with_starts_no_task(
             )
         time.sleep(0.5)
         running.finish()
-        assert "cannot run for project 'p'" in str(running.outcome.get("error")), running.outcome
+        result = running.outcome["result"]
+        assert result.stop_reason == "unusable_definitions"
+        assert "cannot run for project 'p'" in result.detail
         assert running.store.get_task("tA").status == "done"
         assert running.store.get_task("tC").status == "todo"
 

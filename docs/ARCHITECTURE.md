@@ -1018,6 +1018,15 @@ task or a sprint. Never during a step: a place has definitions of its own and
 reloads them between its task's steps. A task's workflow stays the one it
 pinned, loaded with the roles of the moment. Stored definitions that do not load
 leave a task under way on those in force, and the pass starts no other.
+Which definitions keep a project from running is one question,
+`foreman/definitions/usable.py` (`project_unusable`), asked by the pass's check,
+`foreman engine status`, `serve --check` and the dashboard's work status
+(`docs/adr/new-unusable-definitions-hold-the-project.md`). The pass raises
+`DefinitionsUnusableError` inside and ends with the stop reason
+`unusable_definitions`, a result and not an error, so the resident engine stays
+up. `readable_definitions` (`definitions/layers.py`) reads a set that has broken
+texts, for the surfaces that show and correct them; running work reads
+`project_definitions`, which raises.
 A pass with one place whose project now has more goes on in `_run_in_places`.
 
 ### Resident engine and the project engine lock

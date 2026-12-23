@@ -150,6 +150,34 @@ def parse_workflow_rules(value: Any) -> tuple[WorkflowRule, ...]:
     return tuple(rules)
 
 
+def shadowed_rules(rules: Sequence[WorkflowRule]) -> list[tuple[int, int]]:
+    """The rules that never choose, each with the earlier rule that matches every task it does.
+
+    Positions from 1, as an instance records them. A rule is shadowed by an
+    earlier one that asks for no type it does not ask for, and for no label
+    beyond its own.
+    """
+
+    found: list[tuple[int, int]] = []
+    for position, rule in enumerate(rules, start=1):
+        for earlier_position, earlier in enumerate(rules[: position - 1], start=1):
+            types = not earlier.types or (bool(rule.types) and set(rule.types) <= set(earlier.types))
+            if types and set(earlier.labels) <= set(rule.labels):
+                found.append((position, earlier_position))
+                break
+    return found
+
+
+def shadow_warnings(rules: Sequence[WorkflowRule]) -> list[str]:
+    """:func:`shadowed_rules` in words, one line for each."""
+
+    return [
+        f"Rule {position} never chooses: rule {earlier} comes first and matches every task it does. "
+        "Put the more specific rule first."
+        for position, earlier in shadowed_rules(rules)
+    ]
+
+
 @dataclass(frozen=True, slots=True)
 class WorkflowChoice:
     """Which workflow a task gets, and what chose it."""
@@ -207,4 +235,6 @@ __all__ = [
     "WorkflowRuleError",
     "choose_workflow",
     "parse_workflow_rules",
+    "shadow_warnings",
+    "shadowed_rules",
 ]

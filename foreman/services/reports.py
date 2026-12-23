@@ -17,6 +17,7 @@ from ..definitions.task_workflow import describe_task_workflow
 from ..definitions.workflows import text_conditional_routes
 from ..domain.given import STEP_SENT, given_by_run
 from ..domain.models import Event, Project, Run, Sprint, Task
+from ..definitions.usable import project_unusable
 from ..domain.settings import places_in_force, settings_of
 from ..domain.timeline import RunOnRecord, build_timeline
 from ..domain.rests_on import DocumentRef, RestsOnError, parse_entry
@@ -28,7 +29,7 @@ from .errors import InvalidRequestError, NotFoundError
 from .findings import findings_of_tasks
 from .sprints import SprintService
 from .task_finish import task_finish
-from .views import dependencies_of, serialize_backend_waits, task_filed_from
+from .views import dependencies_of, serialize_backend_waits, serialize_unusable, task_filed_from
 from .resources import resource_waits
 
 #: The migration since which a visit's number is its own (``tasks.step_visit_numbers``).
@@ -263,6 +264,8 @@ class ReportService(Service):
             "lease_expired": lock.is_expired(now) if lock is not None else False,
             "running_tasks": [{"id": task.id, "title": task.title} for task in running],
             "backend_waits": serialize_backend_waits(engine),
+            # The stored roles and workflows that keep it from running anything.
+            "unusable_definitions": serialize_unusable(project_unusable(self.store, project)),
             "commands": [
                 {
                     "id": command.id,

@@ -62,8 +62,34 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   that names a workflow made a moment ago starts with it.
 - A stored role or workflow that does not load (a save refuses one, so it was
   written another way) stops no task under way: the engine logs
-  `definitions.change_refused`, starts no other task, and its pass ends with
-  the error.
+  `definitions.change_refused`, starts no other task, and its pass ends as
+  held by it (the next section).
+
+## A role or workflow that cannot be used holds the project, once (FOR-F125, FOR-F179, 2026-12-23)
+
+- A stored role or workflow can stop being usable after it was saved: a newer
+  Foreman checks more, or no longer ships a workflow a rule names. Before each
+  task it starts, the engine checks every role and workflow the project runs
+  with, and every workflow named by the project, its `workflow_rules`, its
+  active sprint and that sprint's To do tasks.
+- While one cannot be used the engine stays up and starts nothing for that
+  project. No task is blocked, so there is nothing to unblock. Before, a role
+  that did not load ended the engine, which its unit started again without
+  limit, and a workflow that was gone blocked each matching task in turn.
+- It is said once, with the definition and why: an attention notice
+  (`definitions_unusable`), `engine.definitions_unusable` on the project's
+  record, and "Held" in `foreman engine status` and on the board for as long as
+  it lasts. An engine started again does not repeat the notice; another
+  definition that fails is a new one.
+- Correct it with `foreman role show` and `foreman role set` (or `workflow`),
+  or on the settings page, where it is listed with its reason and opens as
+  text. The project then goes on by itself (`engine.definitions_usable`).
+- A save is refused for what it breaks, not for another definition that was
+  broken before it, so two broken ones are corrected one after the other.
+- `foreman run` and `foreman serve --once` end with exit status 1 when held;
+  `foreman serve <project> --check` refuses, naming the definition.
+- A task of the backlog, of a planned sprint, or one that is blocked, holds
+  nothing up with the workflow it names.
 
 ## A branch is brought up to date before its test step (FOR-315, 2026-12-15)
 

@@ -1199,6 +1199,13 @@ sleeps until either another process writes to the database or `--poll-seconds`
 dashboard, or by another machine sharing the database is picked up without
 anyone pressing Run.
 
+A stored role or workflow that cannot be used does not end it: it starts
+nothing for the project, says which one and why (once as a notice, and as
+`Held:` in `foreman engine status`), and goes on once the definition is
+corrected (`foreman role show` and `set`, or the settings page). `foreman run`
+and `serve --once` then end with exit status 1 and the stop reason
+`unusable_definitions`.
+
 **One engine per project.** Before it touches a task, `serve` takes a lease with
 `resource_type="engine"` on the project id, and holds it for the whole session.
 `foreman run` takes the same lock. A second `serve` — or a `run` — exits
@@ -1853,9 +1860,13 @@ workflow). Choosing by the paths a task changes is not a rule: the paths are
 not known when a task starts. It is a workflow's conditional route
 (`when = ["changed:<group>"]`, ADR-0041).
 
-If the workflow chosen cannot be used when the task starts (its definition
-was changed so that it names a label the project no longer has, say), the
-step does not start and the task blocks with the reason.
+A rule that an earlier one shadows never chooses: `foreman config` and the
+workflow page warn of it. Put the more specific rule first.
+
+If a workflow that a rule, a To do task of the active sprint or the project
+names cannot be used (Foreman no longer ships it, or it names a label the
+project no longer has, say), nothing starts for the project and one message says
+which and why (6.1). No task is blocked for it.
 
 - **Roles are not pinned.** A corrected role reaches the next step of every
   task. A run records which version of its role's definition it ran with:
@@ -3356,6 +3367,7 @@ event. Triggers:
 | `evidence_failed` | a completion/merge guard block where `proof_status` is `failed` |
 | `loop_limit` | a task exceeds `max_step_visits` |
 | `new_code_refused` | Foreman's own code changed and its engine cannot start with it, so it goes on with the old code |
+| `definitions_unusable` | a stored role or workflow cannot be used, so nothing runs for the project until it is corrected |
 | `sprint_resolved` | a sprint finishes and the engine stops (supervised/directed handoff, or no further work) |
 
 The dashboard (or an operator) calls
@@ -3519,6 +3531,7 @@ done:
 | a task waiting at a human gate (`merge_approval`, `plan_approval`) | `workflow.paused` (`human_gate`) | `foreman approve <key>` (or `foreman deny <key>`), or the task's page |
 | a question an agent asked a person | `workflow.paused` (`question`) | `foreman task answer <key> --option <1-n>` when the question has options, `foreman task answer <key> --text "..."` when it has none, or the task's page |
 | Foreman's own code changed and the engine cannot start with it | `engine.attention_needed` (`new_code_refused`) | what `foreman serve <project> --check` says is in the way, often `foreman db migrate` |
+| a stored role or workflow cannot be used, so nothing runs for the project | `engine.attention_needed` (`definitions_unusable`) | `foreman engine status <project>`, which says which and why, or the project's workflow settings |
 | a sprint with no task left to run, left open for a person | `engine.attention_needed` (`sprint_resolved`) | `foreman sprint complete <sprint>`, or the sprint's page |
 | a sprint Foreman finished (`sprint_completion = "auto"`) with no sprint after it | `engine.attention_needed` (`sprint_resolved`) | `foreman sprint add <project> ...`, or the project's page |
 | work an agent filed, waiting for triage | `engine.attention_needed` (`triage`) | `foreman backlog list <project>`, or the task's page |
@@ -3539,7 +3552,7 @@ Answer: foreman task unblock FOR-12, or https://foreman.example.org/dashboard/ta
 ```
 
 and the same in fields: `moment` (`task_blocked`, `human_gate`, `question`,
-`sprint_resolved`, `new_code_refused`, `triage`, `task_completed`), `reason`, and `answer`
+`sprint_resolved`, `new_code_refused`, `definitions_unusable`, `triage`, `task_completed`), `reason`, and `answer`
 (`command`, `page`, `url`), beside `summary`, `project`, `task` and the whole
 `event`. No free text leaves as it was written: the reason, a question, a
 task's title and every text of the event have what reads as a secret hidden
@@ -4967,7 +4980,7 @@ See [ADR-0013](adr/ADR-0013-intake-endpoint-and-api-tokens.md) and
 | Dashboard header says "not running" while work is happening | Residency is the engine lease. A `foreman run` that crashed leaves the lease until it expires (120 s); an engine started outside the dashboard shows as resident as soon as it takes the lock. |
 | Dashboard Pause seems to do nothing | `pause` is queued, not signalled. Check `foreman engine status <project>`: a `pending` command means no engine is resident to apply it, and it will be rejected as stale when one starts. |
 | `Another Foreman engine is already running project ...` | A resident `foreman serve` (or another `run`) holds the project engine lock. Stop it with `foreman engine shutdown <project>`, or wait out its 120 s lease if the holder was killed. |
-| `serve` never picks up a queued task | Check the task is `todo` in the **active** sprint and its dependencies are satisfied. `serve.idle` with `stop_reason` tells you which. |
+| `serve` never picks up a queued task | Check the task is `todo` in the **active** sprint and its dependencies are satisfied. `serve.idle` with `stop_reason` tells you which; for `unusable_definitions`, `foreman engine status <project>` names the role or workflow to correct. |
 | SSE/watch feels laggy | Both gate on the `NOTIFY` doorbell a committed write rings; they only re-query after a write commits, or at the slow poll (5 s) when a notice was lost. |
 | Run refuses to start: "git does not ignore …" | The worktree root would be committed. Add `.foreman/` to `.gitignore`, or point `worktree_root` somewhere ignored (§24). |
 | `_builtin:run_tests` fails with "no such file or directory" | The test command needs ignored local state the fresh worktree does not have. Set `worktree_setup_command` to build it (§24). |

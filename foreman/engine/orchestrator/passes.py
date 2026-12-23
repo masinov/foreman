@@ -14,10 +14,12 @@ the queue (ADR-0051, amending ADR-0039 rule 1).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from ..review_findings import ReviewFindings
 from ...definitions.backends import next_step_backend
+from ...definitions.sprint_workflow import SprintWorkflowError
+from ...definitions.workflows import WorkflowLoadError
 from ...domain.errors import EngineCommandInterrupt, FencedWriteError, TaskStoppedInterrupt
 from ...domain.holds import Hold, cuts_running_step, task_hold
 from ...domain.models import (
@@ -27,6 +29,7 @@ from ...domain.models import (
 from ...runner import process
 from ...runner.process import EngineShutdown
 from ..errors import (
+    DefinitionsUnusableError,
     LeaseLostError,
     OrchestratorError,
     QuotaPauseError,
@@ -39,6 +42,7 @@ from ..limits import (
     resolve_project_settings,
 )
 from ..results import (
+    UNUSABLE_DEFINITIONS,
     ProjectRunResult,
     quota_run_result,
 )
@@ -150,7 +154,45 @@ class ProjectPass(PlacesPass):
         pruning and crash recovery). A resident engine passes ``False`` on an
         idle wake: nothing has executed since the last pass, so re-pruning and
         re-scanning for orphans on every wake would be pure load.
+
+        A stored role or workflow that cannot be used is a result, not an
+        error (``UNUSABLE_DEFINITIONS``): the pass starts nothing, a person
+        has been told once, and a later pass goes on once it is corrected.
         """
+
+        try:
+            return self._run_project(project_id, task_id=task_id, maintenance=maintenance)
+        except DefinitionsUnusableError as exc:
+            return self._held_by_definitions(project_id, exc)
+        except (SprintWorkflowError, WorkflowLoadError):
+            # The sprint reached a workflow that cannot be used (the next one
+            # was started): the check of a pass's start says so, if it is that.
+            project = self.store.get_project(project_id)
+            found = self._read_unusable(project)[0] if project is not None else ()
+            if not found:
+                raise
+            self._tell_unusable(project, found)
+            return self._held_by_definitions(project_id, DefinitionsUnusableError(found))
+
+    @staticmethod
+    def _held_by_definitions(
+        project_id: str,
+        exc: DefinitionsUnusableError,
+        executed: Sequence[str] = (),
+        blocked: Sequence[str] = (),
+    ) -> ProjectRunResult:
+        """A pass that starts nothing more because stored definitions cannot be used."""
+
+        return ProjectRunResult(
+            project_id=project_id,
+            executed_task_ids=tuple(executed),
+            blocked_task_ids=tuple(blocked),
+            stop_reason=UNUSABLE_DEFINITIONS,
+            detail=str(exc),
+        )
+
+    def _run_project(self, project_id: str, *, task_id: str | None, maintenance: bool) -> ProjectRunResult:
+        """:meth:`run_project`, raising what keeps the project from running."""
 
         project = self.store.get_project(project_id)
         if project is None:
@@ -250,7 +292,10 @@ class ProjectPass(PlacesPass):
                 stop_reason = "yielded"
                 break
             # What a person changed since the last task is used from here (FOR-F174).
-            project = self._project_now(project)
+            try:
+                project = self._project_now(project)
+            except DefinitionsUnusableError as exc:
+                return self._held_by_definitions(project.id, exc, executed_task_ids, blocked_task_ids)
             places = self.places_for(project)
             if places > 1:
                 # The project runs several tasks at once from now on.

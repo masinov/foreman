@@ -10,19 +10,24 @@ shows a project's work reads its definitions through
 
 Wherever a function takes ``project_id``, ``None`` means the workspace.
 
-A save is refused unless every set it reaches still loads afterwards, so
-no project is left with a workflow that names a missing role or an outcome
-its role cannot produce.
+A save is refused when it breaks a definition of a set it reaches, so no
+save leaves a project with a workflow that names a missing role or an outcome
+its role cannot produce. A stored text can stop loading all the same: a newer
+Foreman checks more, or ships another role. The engine then runs nothing for
+the project (``usable.py``), and :func:`readable_definitions` still reads the
+set, so that a person can open and correct the text.
 """
 
 from __future__ import annotations
 
 import re
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import tomlkit
 
+from ..data import definition_files, definition_text
 from ..domain.errors import ForemanError
 from ..domain.hand_merge import MERGE_ROLE
 from ..domain.models import utc_now_text
@@ -34,6 +39,8 @@ from .roles import RoleDefinition, RoleLoadError, branch_role_ids, write_scopes_
 from .workflows import (
     WorkflowDefinition,
     WorkflowLoadError,
+    default_workflows_dir,
+    load_workflow,
     load_workflow_text,
     load_workflows,
 )
@@ -60,6 +67,30 @@ Texts = tuple[dict[str, str], dict[str, str]]
 StoredTexts = tuple[Texts, Texts]
 
 
+@dataclass(frozen=True, slots=True)
+class BrokenDefinition:
+    """A role or workflow in force for a scope that does not load, with why."""
+
+    kind: str
+    definition_id: str
+    #: Whose text it is: a project's id, or None for the workspace's.
+    project_id: str | None
+    text: str
+    error: RoleLoadError | WorkflowLoadError
+    #: The file Foreman ships, which does not fit the scope's own roles.
+    shipped: bool = False
+
+    @property
+    def reason(self) -> str:
+        """Why it does not load; it names the definition and whose it is."""
+
+        return str(self.error)
+
+    @property
+    def key(self) -> tuple[str, str, str | None, bool]:
+        return self.kind, self.definition_id, self.project_id, self.shipped
+
+
 @dataclass(slots=True)
 class ProjectDefinitions:
     """What one project runs with, and which of it is the project's own."""
@@ -76,6 +107,11 @@ class ProjectDefinitions:
     #: The workspace's text under a project's: what "back to the default" restores.
     default_roles: dict[str, str] = field(default_factory=dict)
     default_workflows: dict[str, str] = field(default_factory=dict)
+
+    #: The definitions in force that do not load. Empty except where they were
+    #: read to be looked at or corrected (:func:`readable_definitions`): what
+    #: runs a project's work never gets a set with one.
+    broken: tuple[BrokenDefinition, ...] = ()
 
     @property
     def texts(self) -> StoredTexts:
@@ -98,68 +134,120 @@ def _assemble(project_id: str | None, own: Texts, default: Texts = ({}, {})) -> 
     """Load the shipped definitions and lay the given texts over them.
 
     ``default`` is the workspace's texts under a project's ``own``; for the
-    workspace itself there is nothing between it and what is shipped.
+    workspace itself there is nothing between it and what is shipped. Raises
+    the first error of a definition in force that does not load.
+    """
+
+    definitions = _lay(project_id, own, default)
+    if definitions.broken:
+        raise definitions.broken[0].error
+    return definitions
+
+
+def _lay(project_id: str | None, own: Texts, default: Texts = ({}, {})) -> ProjectDefinitions:
+    """:func:`_assemble` that goes past a definition that does not load, and names it in ``broken``.
+
+    Under the id of a broken one the layer below stays, where it loads, so
+    that the rest is read as well as it can be. Only the text in force is
+    held against the scope: a workspace's text a project has its own over is
+    not one the project runs with.
     """
 
     own_roles, own_workflows = own
     default_roles, default_workflows = default
+    broken: list[BrokenDefinition] = []
 
-    def lay_roles(scope: str | None, texts: dict[str, str]) -> None:
-        for role_id, text in texts.items():
-            role = load_role_text(text, _source(scope, ROLE, role_id))
-            if role.id != role_id:
-                raise RoleLoadError(
-                    f"{_source(scope, ROLE, role_id)}: the file says its id is {role.id!r}."
-                )
-            roles[role_id] = role
+    def in_force(own_texts: dict[str, str], default_texts: dict[str, str]):
+        """Each id a layer keeps a text for, with its texts from the one in force down."""
 
-    def lay_workflows(scope: str | None, texts: dict[str, str]) -> None:
-        for workflow_id, text in texts.items():
-            workflow = load_workflow_text(
-                text,
-                _source(scope, WORKFLOW, workflow_id),
-                available_role_ids=set(roles),
-                role_outcomes=outcomes,
-                branch_roles=branch_role_ids(roles),
-                write_scopes=write_scopes_of(roles),
-                ladder_room=ladder_room_of(roles),
-                roles=roles,
-                kept=True,
-            )
-            if workflow.id != workflow_id:
-                raise WorkflowLoadError(
-                    f"{_source(scope, WORKFLOW, workflow_id)}: the file says its id is {workflow.id!r}."
-                )
-            workflows[workflow_id] = workflow
+        for definition_id in dict.fromkeys([*default_texts, *own_texts]):
+            yield definition_id, [
+                (scope, texts[definition_id])
+                for scope, texts in ((project_id, own_texts), (None, default_texts))
+                if definition_id in texts
+            ]
 
     roles = load_roles()
-    lay_roles(None, default_roles)
-    below_roles = frozenset(roles)
-    lay_roles(project_id, own_roles)
+    shipped_roles = frozenset(roles) | frozenset(default_roles)
+    for role_id, texts in in_force(own_roles, default_roles):
+        for position, (scope, text) in enumerate(texts):
+            source = _source(scope, ROLE, role_id)
+            try:
+                role = load_role_text(text, source)
+                if role.id != role_id:
+                    raise RoleLoadError(f"{source}: the file says its id is {role.id!r}.")
+            except RoleLoadError as exc:
+                if position == 0:
+                    broken.append(BrokenDefinition(ROLE, role_id, scope, text, exc))
+                continue
+            roles[role_id] = role
+            break
 
-    outcomes = _role_outcomes(roles)
-    workflows = load_workflows(
-        available_role_ids=set(roles),
-        role_outcomes=outcomes,
-        branch_roles=branch_role_ids(roles),
-        write_scopes=write_scopes_of(roles),
-        ladder_room=ladder_room_of(roles),
-        roles=roles,
+    checks = {
+        "available_role_ids": set(roles),
+        "role_outcomes": _role_outcomes(roles),
+        "branch_roles": branch_role_ids(roles),
+        "write_scopes": write_scopes_of(roles),
+        "ladder_room": ladder_room_of(roles),
+        "roles": roles,
+    }
+    workflows: dict[str, WorkflowDefinition] = {}
+    replaced = {*default_workflows, *own_workflows}
+    try:
+        workflows = load_workflows(**checks)
+    except WorkflowLoadError:
+        # A shipped workflow does not fit the scope's roles: find which.
+        for path in definition_files(default_workflows_dir()):
+            try:
+                workflow = load_workflow(path, **checks)
+            except WorkflowLoadError as exc:
+                text = definition_text(path)
+                workflow_id = _id_in(text, WORKFLOW) or path.name.removesuffix(".toml")
+                if workflow_id not in replaced:
+                    broken.append(BrokenDefinition(WORKFLOW, workflow_id, None, text, exc, shipped=True))
+                continue
+            workflows[workflow.id] = workflow
+    shipped_workflows = (
+        frozenset(workflows)
+        | frozenset(default_workflows)
+        | frozenset(found.definition_id for found in broken if found.shipped)
     )
-    lay_workflows(None, default_workflows)
-    below_workflows = frozenset(workflows)
-    lay_workflows(project_id, own_workflows)
+    for workflow_id, texts in in_force(own_workflows, default_workflows):
+        for position, (scope, text) in enumerate(texts):
+            source = _source(scope, WORKFLOW, workflow_id)
+            try:
+                workflow = load_workflow_text(text, source, kept=True, **checks)
+                if workflow.id != workflow_id:
+                    raise WorkflowLoadError(f"{source}: the file says its id is {workflow.id!r}.")
+            except WorkflowLoadError as exc:
+                if position == 0:
+                    broken.append(BrokenDefinition(WORKFLOW, workflow_id, scope, text, exc))
+                continue
+            workflows[workflow_id] = workflow
+            break
 
     return ProjectDefinitions(
         roles=roles,
         workflows=workflows,
         own_roles=dict(own_roles),
         own_workflows=dict(own_workflows),
-        shipped_roles=below_roles,
-        shipped_workflows=below_workflows,
+        shipped_roles=shipped_roles,
+        shipped_workflows=shipped_workflows,
         default_roles=dict(default_roles),
         default_workflows=dict(default_workflows),
+        broken=tuple(broken),
     )
+
+
+def _id_in(text: str, kind: str) -> str | None:
+    """The id a definition's text says it has, or None when it cannot be read."""
+
+    try:
+        section = tomllib.loads(text).get(kind)
+    except tomllib.TOMLDecodeError:
+        return None
+    found = section.get("id") if isinstance(section, dict) else None
+    return found if isinstance(found, str) else None
 
 
 def _own_texts(store: ForemanStore, project_id: str | None) -> Texts:
@@ -198,29 +286,66 @@ def project_definitions(store: ForemanStore, project_id: str | None) -> ProjectD
     return _assemble(project_id, own, default)
 
 
+def readable_definitions(store: ForemanStore, project_id: str | None) -> ProjectDefinitions:
+    """:func:`project_definitions` to look at and correct: one that does not load is in ``broken``.
+
+    Never raises for a stored text. Not for running work: under the id of a
+    broken definition is the one of the layer below, if there is one.
+    """
+
+    own, default = stored_texts(store, project_id)
+    return _lay(project_id, own, default)
+
+
 def workspace_definitions(store: ForemanStore) -> ProjectDefinitions:
     """The defaults: what Foreman ships with the workspace's own over it."""
 
     return project_definitions(store, None)
 
 
-def _checked(store: ForemanStore, project_id: str | None, own: Texts) -> ProjectDefinitions:
-    """Load the scope with these texts, and every project a workspace change reaches."""
+def _refuse_new_breaks(
+    before: ProjectDefinitions, after: ProjectDefinitions, *, saved: tuple[str, str] | None = None
+) -> None:
+    """Raise what a change would break: the definition ``saved``, or one that loaded before it.
 
+    One that did not load before the change does not refuse it: otherwise
+    two broken definitions could never be corrected, each save being refused
+    for the other.
+    """
+
+    known = {found.key for found in before.broken}
+    for found in after.broken:
+        if found.key not in known or (found.kind, found.definition_id) == saved:
+            raise found.error
+
+
+def _checked(
+    store: ForemanStore, project_id: str | None, own: Texts, *, saved: tuple[str, str] | None = None
+) -> ProjectDefinitions:
+    """Load the scope with these texts, and every project a workspace change reaches.
+
+    ``saved`` is the kind and id of the definition the change writes, which
+    must load itself.
+    """
+
+    definitions = _lay(project_id, own, _default_texts(store, project_id))
     try:
-        definitions = _assemble(project_id, own, _default_texts(store, project_id))
+        if definitions.broken:
+            _refuse_new_breaks(readable_definitions(store, project_id), definitions, saved=saved)
     except (RoleLoadError, WorkflowLoadError) as exc:
         raise DefinitionError(str(exc)) from exc
     if project_id is None:
         for project in store.list_projects():
+            before = readable_definitions(store, project.id)
+            theirs = _lay(project.id, _own_texts(store, project.id), own)
             try:
-                theirs = _assemble(project.id, _own_texts(store, project.id), own)
+                _refuse_new_breaks(before, theirs)
             except (RoleLoadError, WorkflowLoadError) as exc:
                 raise DefinitionError(
                     f"Project {project.id!r} would no longer load with this change: {exc}"
                 ) from exc
             for workflow_id, users in _workflows_in_use(store, project).items():
-                if workflow_id not in theirs.workflows:
+                if workflow_id in before.workflows and workflow_id not in theirs.workflows:
                     raise DefinitionError(
                         f"Project {project.id!r} uses workflow {workflow_id!r} "
                         f"({', '.join(users)}). {_change_first(users)}"
@@ -331,9 +456,9 @@ def save_role(
         )
     own_roles, own_workflows = _own_texts(store, project_id)
     own_roles[role.id] = text
-    definitions = _checked(store, project_id, (own_roles, own_workflows))
+    definitions = _checked(store, project_id, (own_roles, own_workflows), saved=(ROLE, role.id))
     if check_model is not None:
-        before = project_definitions(store, project_id).roles.get(role.id)
+        before = readable_definitions(store, project_id).roles.get(role.id)
         known = set()
         if before is not None and before.agent.backend == role.agent.backend:
             known = {before.agent.model, *before.agent.model_ladder}
@@ -433,7 +558,7 @@ def save_workflow(
 
     _require_project(store, project_id)
     own_roles, own_workflows = _own_texts(store, project_id)
-    current = _checked(store, project_id, (own_roles, own_workflows))
+    current = readable_definitions(store, project_id)
     try:
         workflow = load_workflow_text(
             text,
@@ -454,7 +579,7 @@ def save_workflow(
         )
     written = _with_declared_requires(text, workflow)
     own_workflows[workflow.id] = written
-    definitions = _checked(store, project_id, (own_roles, own_workflows))
+    definitions = _checked(store, project_id, (own_roles, own_workflows), saved=(WORKFLOW, workflow.id))
     _check_projects_using(store, project_id, workflow)
     store.add_definition_revision(
         project_id=project_id,

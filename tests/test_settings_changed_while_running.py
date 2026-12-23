@@ -16,7 +16,6 @@ import pytest
 from foreman.cli import main
 from foreman.definitions.layers import save_workflow
 from foreman.domain.models import Task
-from foreman.engine.errors import OrchestratorError
 from foreman.engine.orchestrator import ForemanOrchestrator
 from foreman.mutations import Mutations
 from foreman.store import ForemanStore
@@ -227,8 +226,9 @@ def test_a_change_the_pass_cannot_run_with_lets_the_running_tasks_end(
         assert thread.is_alive()
     finally:
         _finish(runner, thread, titles)
-    assert isinstance(outcome.get("error"), OrchestratorError), outcome
-    assert "Unknown workflow 'gone'" in str(outcome["error"])
+    result = outcome["result"]
+    assert result.stop_reason == "unusable_definitions", outcome
+    assert "Unknown workflow 'gone'" in result.detail
     # No step was cut, and nothing new started.
     for task_id in ("tA", "tB"):
         assert [run.status for run in _runs(store, task_id, "develop")] == ["completed"]

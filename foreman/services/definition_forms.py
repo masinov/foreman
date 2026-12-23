@@ -19,9 +19,10 @@ from ..data import definition_text
 from ..definitions.layers import (
     ROLE,
     WORKFLOW,
+    BrokenDefinition,
     DefinitionError,
     ProjectDefinitions,
-    project_definitions,
+    readable_definitions,
     remove_definition,
     save_role,
     save_workflow,
@@ -39,11 +40,12 @@ from ..definitions.roles import (
     branch_role_ids,
     write_scopes_of, ladder_room_of,
     load_role_text,
+    load_roles,
 )
 from ..domain.settings import settings_of
 from ..domain.sandbox import ACCEPT_OPEN_READS_FLAG
 from ..definitions.routes import FactError, parse_facts
-from ..definitions.workflows import _BUILTIN_OUTCOMES, WorkflowDefinition, load_workflow_text
+from ..definitions.workflows import _BUILTIN_OUTCOMES, WorkflowDefinition, WorkflowLoadError, load_workflow_text
 
 DECISIONS: tuple[str, ...] = ("approve", "deny", "steer", "escalate")
 DEFAULT_MARKER = "TASK_COMPLETE"
@@ -337,20 +339,45 @@ def _describe_workflow(
     }
 
 
+def _describe_broken(found: BrokenDefinition, definitions: ProjectDefinitions) -> dict[str, Any]:
+    """A definition that does not load: its text to correct, and why it does not."""
+
+    own, below = (
+        (definitions.own_roles, definitions.shipped_roles)
+        if found.kind == ROLE
+        else (definitions.own_workflows, definitions.shipped_workflows)
+    )
+    return {
+        "kind": found.kind,
+        "id": found.definition_id,
+        "name": found.definition_id,
+        "origin": _origin(found.definition_id, own, below),
+        "reason": found.reason,
+        "text": found.text,
+    }
+
+
 def _describe_blank(definitions: ProjectDefinitions) -> dict[str, Any]:
     """The empty role, and the shortest workflow that can finish a task, to start a new one from."""
 
+    def blank_workflow(roles: Mapping[str, RoleDefinition]) -> WorkflowDefinition:
+        return load_workflow_text(
+            _BLANK_WORKFLOW,
+            "the empty workflow",
+            available_role_ids=set(roles),
+            role_outcomes={role_id: r.completion.outcomes for role_id, r in roles.items()},
+            branch_roles=branch_role_ids(roles),
+            write_scopes=write_scopes_of(roles),
+            ladder_room=ladder_room_of(roles),
+            roles=roles,
+        )
+
     role = load_role_text(_BLANK_ROLE, "the empty role")
-    workflow = load_workflow_text(
-        _BLANK_WORKFLOW,
-        "the empty workflow",
-        available_role_ids=set(definitions.roles),
-        role_outcomes={role_id: r.completion.outcomes for role_id, r in definitions.roles.items()},
-        branch_roles=branch_role_ids(definitions.roles),
-        write_scopes=write_scopes_of(definitions.roles),
-        ladder_room=ladder_room_of(definitions.roles),
-        roles=definitions.roles,
-    )
+    try:
+        workflow = blank_workflow(definitions.roles)
+    except WorkflowLoadError:
+        # The scope's own roles do not fit it: the page still opens, with the shipped ones.
+        workflow = blank_workflow(load_roles())
     with_blank = replace(
         definitions,
         own_roles={**definitions.own_roles, role.id: _BLANK_ROLE},
@@ -366,10 +393,12 @@ def describe_project_definitions(store, project_id: str | None) -> dict[str, Any
     """Everything the editor needs: the roles, workflows and the words to choose from.
 
     For a project, what it runs with; for ``None``, the workspace's defaults,
-    each workflow with the projects that use it.
+    each workflow with the projects that use it. A definition that does not
+    load is in ``broken``, with its text and why, and not in the other lists.
     """
 
-    definitions = project_definitions(store, project_id)
+    definitions = readable_definitions(store, project_id)
+    broken = {(found.kind, found.definition_id) for found in definitions.broken}
     if project_id is None:
         default_model = ""
         users = store.list_projects()
@@ -417,13 +446,19 @@ def describe_project_definitions(store, project_id: str | None) -> dict[str, Any
             models.append(model)
     return {
         "blank": _describe_blank(definitions),
-        "roles": [_describe_role(role, definitions) for role in definitions.roles.values()],
+        "roles": [
+            _describe_role(role, definitions)
+            for role in definitions.roles.values()
+            if (ROLE, role.id) not in broken
+        ],
         "workflows": [
             _describe_workflow(
                 workflow, definitions, [user.name for user in users if user.workflow_id == workflow.id]
             )
             for workflow in definitions.workflows.values()
+            if (WORKFLOW, workflow.id) not in broken
         ],
+        "broken": [_describe_broken(found, definitions) for found in definitions.broken],
         "vocabulary": {
             "backends": list(BACKENDS),
             "tools": {backend: list(names) for backend, names in KNOWN_TOOLS.items()},
@@ -792,12 +827,18 @@ def workflow_text_from_fields(base_text: str, workflow_id: str, fields: Mapping[
 def _base_text(kind: str, definitions: ProjectDefinitions, definition_id: str, copy_of: str | None) -> str:
     loaded = definitions.roles if kind == ROLE else definitions.workflows
     own = definitions.own_roles if kind == ROLE else definitions.own_workflows
-    if copy_of is not None and definition_id in loaded:
+    if copy_of is not None and (definition_id in loaded or definition_id in own):
         raise DefinitionError(
             f"A {kind} named {definition_id!r} already exists. Choose another name, or edit the existing {kind}."
         )
     if definition_id not in loaded and copy_of == BLANK:
         return _BLANK_ROLE if kind == ROLE else _BLANK_WORKFLOW
+    for found in definitions.broken:
+        # A copy of nothing is never one, and what cannot be read has no fields.
+        if found.kind == kind and found.definition_id in (definition_id, copy_of):
+            raise DefinitionError(
+                f"{found.reason} Correct its text first: as text in the settings, or with `foreman {kind} set`."
+            )
     source = definition_id if definition_id in loaded else copy_of
     if source is None or source not in loaded:
         raise DefinitionError(
@@ -817,7 +858,7 @@ def save_from_dashboard(
     if isinstance(body.get("text"), str):
         text = body["text"]
     elif isinstance(body.get("fields"), dict):
-        definitions = project_definitions(store, project_id)
+        definitions = readable_definitions(store, project_id)
         base = _base_text(kind, definitions, definition_id, body.get("copy_of"))
         build = role_text_from_fields if kind == ROLE else workflow_text_from_fields
         text = build(base, definition_id, body["fields"])

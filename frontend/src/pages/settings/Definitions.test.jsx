@@ -822,3 +822,38 @@ describe("Definition editor safety and Codex backend support", () => {
     expect(sent(fetchImpl, "PUT")).toHaveLength(0);
   });
 });
+
+describe("Definitions that cannot be used", () => {
+  const reason = "role 'developer' of project 'foreman': [prompt] template: {task_title!r} cannot be filled";
+  const broken = [{ kind: "role", id: "developer", name: "developer", origin: "changed", reason, text: "[role]\nid = 'developer'\n" }];
+
+  it("shows why a stored role cannot be used and saves its corrected text", async () => {
+    const routes = settingsRoutes();
+    routes[DEFINITIONS_URL] = { ...definitionsPayload(), broken };
+    routes[`PUT ${ROLE_URL}/developer`] = definitionsPayload();
+    const fetchImpl = await renderRoles(routes);
+    const table = screen.getByRole("table", { name: "Roles that cannot be used" });
+    expect(within(table).getByText(reason)).toBeInTheDocument();
+    fireEvent.click(within(table).getByRole("button", { name: "Correct role developer" }));
+    const dialog = await screen.findByRole("dialog", { name: "developer" });
+    expect(within(dialog).queryByRole("button", { name: "Edit as a form" })).toBeNull();
+    const text = within(dialog).getByLabelText("The role as TOML");
+    expect(text).toHaveValue(broken[0].text);
+    fireEvent.change(text, { target: { value: "[role]\nid = 'corrected'\n" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent(fetchImpl, "PUT")).toHaveLength(1));
+    expect(sent(fetchImpl, "PUT")[0].body).toEqual({ text: "[role]\nid = 'corrected'\n" });
+  });
+
+  it("opens a stored workflow for correction when the project's workflow cannot be read", async () => {
+    const routes = settingsRoutes();
+    routes[DEFINITIONS_URL] = {
+      ...definitionsPayload(),
+      broken: [{ kind: "workflow", id: "development", name: "development", origin: "changed", reason: "it is broken", text: "x" }],
+    };
+    routes["GET /api/v1/projects/foreman/workflow"] = reply(400, { error: "The workflow could not be loaded.", code: "invalid_request" });
+    renderApp(WORKFLOW, createFakeFetch(routes));
+    fireEvent.click(await screen.findByRole("button", { name: "Correct workflow development" }));
+    expect(await screen.findByRole("dialog", { name: "development" })).toBeInTheDocument();
+  });
+});

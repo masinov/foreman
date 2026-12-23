@@ -16,7 +16,9 @@ import { idFromName } from "./definitionWords";
  *
  * `definition` is the one being edited, or null for a new one, which starts
  * as a copy of `copyOf`. `fields()` answers the form's fields, or throws an
- * Error whose message says what is missing. `children` is the form.
+ * Error whose message says what is missing. `children` is the form. With
+ * `textOnly` there is no form: the definition does not load, so only its text
+ * can be corrected.
  */
 export function DefinitionDialog({
   open,
@@ -33,6 +35,7 @@ export function DefinitionDialog({
   onError = null,
   children,
   className = "dialog--wide",
+  textOnly = false,
 }) {
   const client = useApiClient();
   const { show } = useToast();
@@ -46,7 +49,7 @@ export function DefinitionDialog({
 
   useEffect(() => {
     if (!open) return;
-    setAsText(false);
+    setAsText(textOnly);
     setText(definition?.text ?? "");
     setError(null);
     setConfirmingReset(false);
@@ -152,7 +155,7 @@ export function DefinitionDialog({
                   {resetLabel}
                 </Button>
               ) : null}
-              {isNew ? null : (
+              {isNew || textOnly ? null : (
                 <Button variant="quiet" disabled={busy} onClick={requestToggleMode}>
                   {asText ? "Edit as a form" : "Edit as text"}
                 </Button>
@@ -171,7 +174,11 @@ export function DefinitionDialog({
           {asText ? (
             <Field
               label={`The ${kind} as TOML`}
-              hint="Saving as text saves this TOML directly; unsaved changes made in the form are not carried over."
+              hint={
+                textOnly
+                  ? definition?.reason
+                  : "Saving as text saves this TOML directly; unsaved changes made in the form are not carried over."
+              }
               multiline
               className="definition__text"
               spellCheck={false}

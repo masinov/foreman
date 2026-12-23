@@ -12,6 +12,8 @@ fixed states, task keys, steps and times.
 - ``pausing``: a user paused the task whose step is running; it finishes.
 - ``stopped`` / ``paused``: every unfinished task is paused (``stopped``
   when the last pause cut a step).
+- ``unusable_definitions``: nothing runs, and nothing can start, because a
+  stored role or workflow cannot be used (``unusable``).
 - ``working``: a step of ``task_key`` is running (``paused`` counts the rest).
 - ``some_paused``: nothing runs and ``paused`` tasks are paused.
 - ``ready_to_finish``: every task is done or cancelled.
@@ -20,7 +22,8 @@ fixed states, task keys, steps and times.
 
 ``no_worker`` is true when work could run and no worker holds the project.
 ``paused``, ``unfinished`` and ``step_running`` are given in every state, for
-the controls: Pause where something unpaused could run, Resume where
+the controls (with ``unusable``, the stored definitions that keep the project
+from running, or null): Pause where something unpaused could run, Resume where
 something is paused, Stop where a step runs.
 """
 
@@ -28,9 +31,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..definitions.usable import project_unusable
 from ..domain.holds import LevelBlock
 from ..domain.models import FINISHED_TASK_STATUSES, Sprint, Task
 from ..store import ForemanStore
+from .views import serialize_unusable
 
 #: Unfinished work: what a Pause applies to and what can run.
 _UNFINISHED = frozenset({"todo", "in_progress", "blocked"})
@@ -42,11 +47,14 @@ def sprint_work_status(
     *,
     workspace_block: LevelBlock | None = None,
     resident: bool | None = None,
+    project_id: str | None = None,
 ) -> dict[str, Any]:
-    """The status line of one sprint (None: the project has no active sprint)."""
+    """The status line of one sprint (None: ``project_id`` has no active sprint)."""
 
+    project = store.get_project(sprint.project_id if sprint is not None else project_id or "")
+    unusable = serialize_unusable(project_unusable(store, project)) if project is not None else None
     if sprint is None:
-        return {"state": "not_started", "no_worker": False}
+        return {"state": "not_started", "no_worker": False, "unusable": unusable}
     tasks = store.list_tasks(sprint_id=sprint.id)
     running_ids = {
         run.task_id for run in store.list_runs(project_id=sprint.project_id, status="running")
@@ -55,6 +63,9 @@ def sprint_work_status(
         resident = store.get_engine_lock(sprint.project_id) is not None
     block = workspace_block or store.get_sprint_block(sprint.id)
     status = _state(sprint, tasks, running_ids, block)
+    status["unusable"] = unusable
+    if unusable is not None and status["state"] == "waiting":
+        status["state"] = "unusable_definitions"
     unfinished = [task for task in tasks if task.status in _UNFINISHED]
     # What the controls need, whatever the state: how much is paused, how
     # much could be, and whether a step runs (Stop).
@@ -70,6 +81,7 @@ def sprint_work_status(
         "working",
         "some_paused",
         "waiting",
+        "unusable_definitions",
         "pausing",
         "stopping",
     )

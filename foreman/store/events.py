@@ -184,6 +184,16 @@ class EventStore(StoreBase):
         row = self._connection.execute(sql + " LIMIT 1", params).fetchone()
         return row is not None
 
+    def last_project_event(self, project_id: str, event_types: Sequence[str]) -> Event | None:
+        """The project's newest event of any of these types, or None."""
+
+        row = self._connection.execute(
+            "SELECT * FROM events WHERE project_id = %s AND event_type = ANY(%s) "
+            "ORDER BY seq DESC LIMIT 1",
+            (project_id, list(event_types)),
+        ).fetchone()
+        return _row_to_event(row) if row is not None else None
+
     def latest_task_event(self, task_id: str, event_type: str) -> Event | None:
         """The task's most recent event of one type, or None."""
 

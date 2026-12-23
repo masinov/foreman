@@ -55,9 +55,9 @@ from ...history.logs import get_logger, log_event
 from ...runner import process
 from ...runner.process import EngineShutdown
 from ...store import ForemanStore
-from ..errors import LeaseLostError, QuotaPauseError, TaskExecutionError
+from ..errors import DefinitionsUnusableError, LeaseLostError, QuotaPauseError, TaskExecutionError
 from ..limits import resolve_project_settings
-from ..results import ProjectRunResult
+from ..results import UNUSABLE_DEFINITIONS, ProjectRunResult
 from ..selection import PlaceChoice, queue_holders
 from .base import OrchestratorBase
 
@@ -227,7 +227,8 @@ class PlacesPass(OrchestratorBase):
         The project is read again each time the places are filled, and
         ``places`` with it: a person's change counts from the next task that
         starts (FOR-F174). A change the pass cannot run with starts nothing,
-        lets the running tasks end, and then ends the pass with its error.
+        lets the running tasks end, and then ends the pass: as held, when it
+        is of a role or workflow that cannot be used, else with its error.
         """
 
         # A pass is started by an engine that goes on: a shutdown noted by
@@ -406,6 +407,9 @@ class PlacesPass(OrchestratorBase):
                             places = self.places_for(project)
                         except ForemanError as exc:
                             if not running:
+                                if isinstance(exc, DefinitionsUnusableError):
+                                    final = (UNUSABLE_DEFINITIONS, str(exc))
+                                    break
                                 raise
                             fill = False
                             if str(exc) != refused_change:

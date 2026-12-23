@@ -182,10 +182,7 @@ class DefinitionService(Service):
 
         if project_id is not None:
             self._require_project(project_id)
-        try:
-            return describe_project_definitions(self.store, project_id)
-        except (RoleLoadError, WorkflowLoadError) as exc:
-            raise InvalidRequestError(f"The definitions do not load: {exc}") from exc
+        return describe_project_definitions(self.store, project_id)
 
     def _require_may_define(self, project_id: str | None) -> None:
         """Roles and workflows are settings (ADR-0050 section 2): a project's

@@ -15,9 +15,7 @@ from typing import Any
 from uuid import uuid4
 
 from .. import __version__
-from ..definitions.layers import project_definitions, workspace_definitions
-from ..definitions.roles import RoleLoadError
-from ..definitions.workflows import WorkflowLoadError
+from ..definitions.layers import readable_definitions
 from ..domain.api_tokens import API_TOKEN_SCOPES, ApiTokenError
 from ..domain.models import ApiToken, Event, NotificationDelivery, NotificationDestination
 from ..notifications.destinations import (
@@ -58,12 +56,10 @@ def describe_runner_backends(store: ForemanStore) -> dict[str, Any]:
     read through the definitions layer the engine uses.
     """
 
-    try:
-        roles = list(workspace_definitions(store).roles.values())
-        for project in store.list_projects():
-            roles.extend(project_definitions(store, project.id).roles.values())
-    except (RoleLoadError, WorkflowLoadError) as exc:
-        raise InvalidRequestError(f"The roles could not be loaded: {exc}") from exc
+    # One that does not load names no model; the settings pages say it is broken.
+    roles = list(readable_definitions(store, None).roles.values())
+    for project in store.list_projects():
+        roles.extend(readable_definitions(store, project.id).roles.values())
     return {"runners": describe_runners(roles)}
 
 

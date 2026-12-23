@@ -20,6 +20,7 @@ import { useLinesBeside } from "../../ui/useLinesBeside";
 import { TaskCounts } from "../shared/TaskCounts";
 import { ReasonDialog } from "../shared/ReasonDialog";
 import { SprintHoldControls } from "../shared/SprintHoldControls";
+import { UnusableDefinitions } from "../shared/UnusableDefinitions";
 import { WorkStatus } from "../shared/WorkStatus";
 import { EditSprintDialog } from "./EditSprintDialog";
 
@@ -308,6 +309,7 @@ export function SprintHead({ sprint, onChanged }) {
       {sprint.status === SPRINT_STATUSES.planned && blocked ? (
         <p className="notice">Unblock before starting this sprint.</p>
       ) : null}
+      {open ? <UnusableDefinitions projectId={sprint.project_id} unusable={sprint.work?.unusable} /> : null}
       {refusal ? (
         <p className="notice notice--error" role="alert">
           {refusal}

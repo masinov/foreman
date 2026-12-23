@@ -6,6 +6,7 @@ import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
+import { BrokenDefinitions } from "./BrokenDefinitions";
 import { BACKEND_NAMES, endsWords, originWords, toolsWords } from "./definitionWords";
 import { RoleEditor } from "./RoleEditor";
 import { BLANK, StartFrom } from "./StartFrom";
@@ -33,7 +34,7 @@ export function RolesTab({ projectId = null }) {
   }
   if (!definitions.data) return <p className="notice">Loading the roles…</p>;
 
-  const { roles, vocabulary, blank } = definitions.data;
+  const { roles, vocabulary, blank, broken } = definitions.data;
   const edited = !editing ? null : editing.id === BLANK ? blank.role : roles.find((role) => role.id === editing.id);
 
   return (
@@ -44,6 +45,7 @@ export function RolesTab({ projectId = null }) {
         actions={canEdit ? <Button onClick={() => setStarting(true)}>New role</Button> : null}
       />
       {canEdit || !projectId ? null : <p className="notice">{OWNERS_ONLY}</p>}
+      <BrokenDefinitions kind="role" projectId={projectId} broken={broken} canEdit={canEdit} onSaved={definitions.reload} />
       <Table
         caption="Roles"
         rows={roles}
