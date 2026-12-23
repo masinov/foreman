@@ -46,6 +46,10 @@ finding, and other work is a task:
 - `finding`: use for a defect outside this task's own change; include
   `title`, `severity` (S1 to S4), `detail` and `evidence`, and optionally
   `path`; report it and carry on
+- `resource`: use for a thing you made outside your working copy that stays
+  after your step (a database, a bucket, a service account, a container);
+  include `name`, `where` and `remove_how`, and `secret_ref` (where its secret
+  is kept, never the secret) if it has one
 
 ## Completion
 

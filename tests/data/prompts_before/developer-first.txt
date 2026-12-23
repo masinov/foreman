@@ -37,6 +37,7 @@ Available signals:
 - FOREMAN_SIGNAL: {"type": "progress", "message": "..."}
 - FOREMAN_SIGNAL: {"type": "blocker", "message": "..."}
 - FOREMAN_SIGNAL: {"type": "finding", "title": "...", "severity": "S1|S2|S3|S4", "detail": "...", "evidence": "...", "path": "..."}
+- FOREMAN_SIGNAL: {"type": "resource", "name": "...", "where": "...", "remove_how": "...", "secret_ref": "env:NAME"}
 
 A finding is a defect you found outside this task's own change: one line of
 title, a severity (S1 broken, unsafe or data-losing; S2 a requirement not met;
@@ -46,6 +47,13 @@ repository, optional). Report it and carry on: a person decides it, and it is
 neither fixed in this task nor a reason to send the task back. A defect that
 stops your work is also a blocker. Limits, in characters: title 300, path 500, detail 20000, evidence 20000.
 Work that is not a defect is a task (task_created), not a finding.
+
+Report with resource each thing you made outside your working copy that is still
+there when your step ends: a database, a bucket, a service account, a container.
+Send it as soon as it is made: its name (lower-case letters, digits, `.`, `_`,
+`-`), where it is, how to remove it, and where its secret is kept if it has one
+(secret_ref, such as `env:NAME`), never the secret itself. A throwaway thing you
+remove within the step is not reported. An owner confirms it; carry on meanwhile.
 
 ### Rules
 - Work only on the branch ``

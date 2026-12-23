@@ -10,7 +10,9 @@ from typing import Any
 
 from ..domain.findings import FIELD_LIMITS, SEVERITIES, has_visible, parse_time, too_long
 from ..domain.notes import NOTE_TEXT_LIMIT, NOTE_WRONG_REASON_LIMIT, NoteError, split_about
+from ..domain.resources import REPORT_LIMITS, ResourceError, clean_report
 from ..domain.text import clean_incoming, without_lone_surrogates
+from ..domain.written_secrets import holds_written_secret
 from .base import AgentEvent
 
 SIGNAL_PREFIX = "FOREMAN_SIGNAL:"
@@ -19,6 +21,7 @@ _SIGNAL_TYPES = {
     "progress": "signal.progress",
     "blocker": "signal.blocker",
     "finding": "signal.finding",
+    "resource": "signal.resource",
     "note": "signal.note",
     "note_wrong": "signal.note_wrong",
 }
@@ -28,6 +31,7 @@ SIGNAL_TASK_CREATED = "signal.task_created"
 SIGNAL_PROGRESS = "signal.progress"
 SIGNAL_BLOCKER = "signal.blocker"
 SIGNAL_FINDING = "signal.finding"
+SIGNAL_RESOURCE = "signal.resource"
 SIGNAL_NOTE = "signal.note"
 SIGNAL_NOTE_WRONG = "signal.note_wrong"
 SIGNAL_INVALID = "signal.invalid"
@@ -233,6 +237,11 @@ SIGNAL_FIELDS: dict[str, dict[str, _Field]] = {
         # decision 7; the engine refuses it where notes are off.
         "note": _Field(False, NOTE_TEXT_LIMIT, hard=True),
     },
+    # A resource the agent made outside its working copy (ADR
+    # agents-report-resources).
+    SIGNAL_RESOURCE: {
+        name: _Field(name != "secret_ref", limit, hard=True) for name, limit in REPORT_LIMITS.items()
+    },
     SIGNAL_NOTE: {
         "text": _Field(True, NOTE_TEXT_LIMIT, hard=True),
         "about": _Field(True, 300, hard=True),
@@ -323,6 +332,14 @@ def _read_signal(payload_text: str, *, timestamp: str | None) -> AgentEvent:
             timestamp,
         )
     fields = SIGNAL_FIELDS[signal_type]
+    if signal_type == SIGNAL_RESOURCE:
+        others = {name: value for name, value in payload.items() if name not in fields}
+        if holds_written_secret(json.dumps(others)):
+            return _rejected(
+                signal_type,
+                "resource holds a secret written out: give where it is kept as 'secret_ref', never its value",
+                timestamp,
+            )
     kept: dict[str, Any] = {}
     cut_lines_notes: list[str] = []
     for name, field in fields.items():
@@ -371,7 +388,14 @@ def _event(event_type: str, payload: dict[str, Any], timestamp: str | None) -> A
     return AgentEvent(event_type, payload=payload, timestamp=timestamp)
 
 
+#: A signal that means to report a resource, in text that is not valid JSON.
+_MEANS_RESOURCE = re.compile(r"""type["']?\s*[:=]\s*["']?resource\b""")
+
+
 def _invalid_event(raw: str, timestamp: str | None, reason: str) -> AgentEvent:
+    if _MEANS_RESOURCE.search(raw):
+        # Its text may hold a secret that nothing in it says is one: none of it is kept.
+        return _rejected(SIGNAL_RESOURCE, reason, timestamp)
     payload = {
         "raw": _cut(without_lone_surrogates(raw[: MAX_KEPT_CHARACTERS + 1]), MAX_KEPT_CHARACTERS),
         "reason": _cut(reason, MAX_REASON_CHARACTERS),
@@ -452,6 +476,19 @@ def validate_finding_payload(payload: dict[str, Any]) -> str | None:
     return None
 
 
+def validate_resource_payload(payload: dict[str, Any]) -> str | None:
+    """Required: name, where, remove_how. Optional: secret_ref. None of them holds a secret.
+
+    Whether the name is free is the engine's to check: it knows the project.
+    """
+
+    try:
+        clean_report(payload)
+    except ResourceError as exc:
+        return str(exc)
+    return None
+
+
 def validate_note_payload(payload: dict[str, Any]) -> str | None:
     """Required: text (something visible), about (``project``, ``worker``, ``backend`` or ``resource:<name>``). Optional: until, a date or a time.
 
@@ -490,6 +527,7 @@ _VALIDATORS: dict[str, Any] = {
     SIGNAL_PROGRESS: validate_progress_payload,
     SIGNAL_BLOCKER: validate_blocker_payload,
     SIGNAL_FINDING: validate_finding_payload,
+    SIGNAL_RESOURCE: validate_resource_payload,
     SIGNAL_NOTE: validate_note_payload,
     SIGNAL_NOTE_WRONG: validate_note_wrong_payload,
 }

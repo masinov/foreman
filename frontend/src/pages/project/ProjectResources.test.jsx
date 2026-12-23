@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import {
-  ANOTHER, by, CAP, CLUSTER, madeByTask, MERGE, note, PROJECT_RESOURCES_URL, projectResources, RESOURCE_NOTES_URL, resourceRoutes, STAGING,
+  ANOTHER, by, CAP, CLUSTER, madeByTask, MERGE, note, PROJECT_RESOURCES_URL, projectResources, RESOURCE_NOTES_URL, resource, resourceRoutes, STAGING,
 } from "../../testing/resourcesFixture"; // prettier-ignore
 import { MEMBER_SESSION } from "../../testing/workspaceFixture";
 
@@ -90,6 +90,25 @@ describe("a project's Resources", () => {
     open("cluster");
     expect(fact("Made by")).toHaveTextContent("Not known");
     expect(fact("How to remove it")).toHaveTextContent("Not recorded");
+  });
+
+  it("shows what an agent reported and waits for an owner to confirm, and who confirmed it once done", async () => {
+    const reported = resource("demo-db", {
+      place: "project", project_id: "foreman", decided_by: "nobody", holders: null, made_by: madeByTask("FOR-7"),
+      reported_by: "agent:developer", waits_confirmation: true,
+    }); // prettier-ignore
+    const confirmed = { ...reported, id: "r-2", name: "bucket", waits_confirmation: false, confirmed_by: "ana" };
+    renderApp(LIST, createFakeFetch(resourceRoutes({ resources: projectResources({ resources: [MERGE, reported, confirmed] }) })));
+    const list = await table();
+    expect(screen.getByText(/^1 resource an agent reported waits/)).toBeInTheDocument();
+    expect(row(list, "demo-db")).toHaveTextContent("Not confirmed");
+    expect(row(list, "bucket")).not.toHaveTextContent("Not confirmed");
+    const open = (name) => fireEvent.click(screen.getByRole("button", { name: `Who holds ${name} and who waits, in order` }));
+    open("demo-db");
+    expect(fact("Reported by")).toHaveTextContent("foreman resource confirm demo-db --project foreman");
+    open("demo-db");
+    open("bucket");
+    expect(fact("Reported by")).toHaveTextContent("An agent, confirmed by ana");
   });
 
   it("shows those of one place, and says so when there are none", async () => {

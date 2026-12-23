@@ -94,3 +94,4 @@ Numbered files are `ADR-0001-short-title.md`.
 | ADR-0058 | An Engine Runs One Version, And Restarts Itself Onto The Next | accepted |
 | ADR-0059 | A Definition That Cannot Be Used Holds The Project, Not The Engine Or Its Tasks | accepted |
 | ADR-0060 | A Task's Merge Record Is Corrected By Its Own Act, And The Earlier One Is Kept | proposed |
+| ADR-0061 | An Agent Reports What It Made Outside The Repository, And An Owner Confirms It | accepted |

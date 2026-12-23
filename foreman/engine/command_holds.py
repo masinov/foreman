@@ -33,7 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from ..definitions.needs import StepPlans, usable_resources
+from ..definitions.needs import StepPlans, unconfirmed_words, usable_resources
 from ..domain.leases import generate_lease_token
 from ..domain.models import Event, Run
 from ..domain.resources import (
@@ -349,6 +349,8 @@ class CommandHolds:
                 f"{name} is a worker's resource, and this step runs on {here}: only a step "
                 "that runs on that worker may hold it."
             )
+        if name in usable.unconfirmed:
+            return f"{name} is a resource {unconfirmed_words(project.id, name)}."
         return (
             f"{name} is neither project {project.id}'s own resource, nor a server's resource it "
             f"uses (`foreman resource use {name} --project {project.id}`), nor a resource of "

@@ -16,6 +16,8 @@ const SILENT = new Set([
   "policy.resolved",
   // The engine records the same task as `engine.task_created`.
   "signal.task_created",
+  // The same resource is `engine.resource_reported`, or the signal is refused.
+  "signal.resource",
   // What the step's facts say: its model, what it may use, how it was
   // started, how it ended, how long it took, what came next.
   "workflow.step_started",
@@ -344,6 +346,8 @@ export function sayEntry(entry) {
         body: d.title || "",
         prose: true,
       };
+    case "engine.resource_reported":
+      return { says: `Reported a resource it made: ${d.name}. An owner confirms it.`, body: d.where || "", prose: true };
     case "engine.finding_sighted":
       return { says: `Reported ${d.finding_key} (${d.severity}) again: recorded as a sighting`, body: d.title || "", prose: true };
     case "engine.review_findings_collected":

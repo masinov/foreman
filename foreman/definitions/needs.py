@@ -11,7 +11,8 @@ A workflow is checked against a project wherever it is loaded for one: when
 the project's engine starts on it, when it is saved, when the project
 changes its workflow or its labels' needs, and when a resource it names is
 removed from the project's use. A name the project may not use refuses it,
-saying which step and what to do.
+saying which step and what to do. A resource an agent reported is not one a
+step may name until an owner confirms it (ADR agents-report-resources).
 
 A project's tasks may run through several workflows (its own, its rules',
 the one a task names; ADR-0053 decision 1), so ``label_needs`` is read
@@ -59,6 +60,8 @@ class UsableResources:
     single: Mapping[str, Resource]
     #: The workers' (of the workers that may serve it): each worker's of a name.
     of_workers: Mapping[str, tuple[Resource, ...]]
+    #: Names of the project's an agent reported and nobody has confirmed: no step may name them.
+    unconfirmed: frozenset[str] = frozenset()
 
     def knows(self, name: str) -> bool:
         return name in self.single or name in self.of_workers
@@ -91,7 +94,11 @@ def usable_resources(store: ForemanStore, project: Project, settings: ProjectSet
     single: dict[str, Resource] = {}
     for resource in store.server_resources_of_project(project.id):
         single[resource.name] = resource
+    unconfirmed: set[str] = set()
     for resource in store.list_resources(project_id=project.id):
+        if resource.waits_confirmation:
+            unconfirmed.add(resource.name)
+            continue
         # A project's own is the one its name means.
         single[resource.name] = resource
     workers = {
@@ -106,6 +113,7 @@ def usable_resources(store: ForemanStore, project: Project, settings: ProjectSet
     return UsableResources(
         single=single,
         of_workers={name: tuple(found) for name, found in of_workers.items()},
+        unconfirmed=frozenset(unconfirmed),
     )
 
 
@@ -129,6 +137,15 @@ def task_step_needs(
     if step.role == MERGE_ROLE and MERGE_RESOURCE not in names:
         names = (MERGE_RESOURCE, *names)
     return names
+
+
+def unconfirmed_words(project_id: str, name: str) -> str:
+    """Why a resource an agent reported cannot be used yet, and what an owner does."""
+
+    return (
+        "which an agent reported and nobody has confirmed: an owner confirms it with "
+        f"`foreman resource confirm {name} --project {project_id}`"
+    )
 
 
 def _where(project: Project) -> str:
@@ -155,6 +172,9 @@ def _step_errors(
             continue
         if name in usable.of_workers:
             worker_names.append(name)
+            continue
+        if name in usable.unconfirmed:
+            errors.append(f"{said} needs {name!r}, {unconfirmed_words(project.id, name)}.")
             continue
         errors.append(f"{said} needs {name!r}, which is {_where(project)}.")
     if not worker_names:

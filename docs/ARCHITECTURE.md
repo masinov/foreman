@@ -1533,6 +1533,17 @@ number of holders, a manager outside).
   text both follow. `resources_made_by_task` is a task's own list. A review's
   copy of the database does not carry another project's task named there
   (`store/review_copy.py`).
+- **What an agent reports it made (FOR-367,
+  `docs/adr/ADR-0061-agents-report-resources.md`).** `foreman/runner/signals.py`
+  reads `signal.resource` for every backend and on a worker; `clean_report`
+  (`domain/resources.py`) checks it there, and again in `engine/signals.py`
+  before its event is kept, so a refused one leaves its reason and no value.
+  `mutations/resources.py` (`report_resource`) records it at the project with
+  `reported_by` set, under the task's fence, with its digest in
+  `agent_resource_reports` (migration 83), which outlives the resource.
+  `Resource.waits_confirmation` holds until `confirm_resource`, or a
+  `change_resource`, by an owner; `usable_resources` leaves such a resource
+  out, so no step's `needs` and no command's hold may name it.
 - **A step's resources (FOR-249).** A workflow step's `needs` (and the
   project's `label_needs`) are read by `foreman/definitions/needs.py`: the
   names a project may use (its own, the server's it uses, its workers'),

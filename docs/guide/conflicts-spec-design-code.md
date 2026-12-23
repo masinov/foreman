@@ -328,3 +328,9 @@ were then.
   resource's page, not in columns: the table is as wide as it was drawn. A
   task's Details have a "Resources made" row when it made any. Chosen by the
   developer; the owner may change it.
+- 2026-12-23, FOR-367: a resource an agent reported waits for an owner to
+  confirm it, which the drawing of Resources (navigation draft 06) does not
+  have. Such a row says "Not confirmed" beside its name, a line above the
+  table counts them, and the opened row and the resource's page give the
+  command: resources are changed at the terminal only (ADR-0017). Chosen by
+  the developer; the owner may change it.

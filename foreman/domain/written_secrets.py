@@ -18,6 +18,12 @@ import re
 #: scheme (``env:NAME``, ``file:/path``, ``vault:kv/staging``).
 _REFERENCE = re.compile(r"^[a-z][a-z0-9+.-]{0,30}:\S{1,400}$")
 
+#: What is a secret's name and not a place it is kept: ``password:hunter2`` is the secret.
+_NOT_A_PLACE = re.compile(r"^(?:password|passwd|passphrase|passcode|pwd|token|api-?key):", re.IGNORECASE)
+
+#: A login in an address: ``scheme://user:value@host``.
+_LOGIN = re.compile(r"(?i)[a-z][a-z0-9+.-]*://[^\s/:@]*:(?P<value>[^\s/@]+)@")
+
 #: What is read when the command runs, or stands for a value: ``$NAME``,
 #: ``${NAME}``, ``%NAME%``, ``$(command)``, a backquoted command, ``<token>``, ``***``.
 _NOT_WRITTEN = re.compile(r"^(?:\$\w+|\$\{\w+\}|\$env:\w+|%\w+%|\$\(.*|`.*|<[^<>]*>?|\*+)$", re.IGNORECASE)
@@ -38,8 +44,7 @@ _GIVEN_A_VALUE = (
     re.compile(rf"(?i)(?<!\S)--?{_SECRET_NAME}\s+(?!-){_VALUE}"),
     # Authorization: Bearer value
     re.compile(rf"(?i)\bauthorization[\"']?\s*[:=]\s*(?:(?:bearer|basic|token)\s+)?{_VALUE}"),
-    # scheme://user:value@host
-    re.compile(r"(?i)[a-z][a-z0-9+.-]*://[^\s/:@]*:(?P<value>[^\s/@]+)@"),
+    _LOGIN,
     # curl -u user:value
     re.compile(r"""(?i)\bcurl\b[^|;&\n]*?\s(?:-u|--user)[\s=]*["']?[^\s:"']+:(?P<value>[^\s"']+)"""),
 )
@@ -57,9 +62,18 @@ _KNOWN_SHAPE = re.compile(
 
 
 def is_secret_reference(text: str) -> bool:
-    """Whether ``text`` says where a secret is kept (``env:NAME``), as ``--secret-ref`` takes it."""
+    """Whether ``text`` says where a secret is kept (``env:NAME``), as ``--secret-ref`` takes it.
 
-    return bool(_REFERENCE.match(text))
+    ``password:hunter2``, an address with a login in it and a token of a well
+    known shape have the form of one and are the secret.
+    """
+
+    return bool(
+        _REFERENCE.match(text)
+        and not _NOT_A_PLACE.match(text)
+        and not _LOGIN.match(text)
+        and not _KNOWN_SHAPE.search(text)
+    )
 
 
 def _is_written(value: str) -> bool:

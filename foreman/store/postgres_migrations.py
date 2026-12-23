@@ -1549,4 +1549,28 @@ ALTER TABLE resources ADD COLUMN changed_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE resources ADD COLUMN changed_at TIMESTAMPTZ;
 """,
     ),
+    (
+        83,
+        "a resource an agent reported it made, who confirmed it, and the reports recorded "
+        "(ADR agents-report-resources, FOR-367)",
+        """
+-- Additive only: a row an engine of the version before writes was recorded by
+-- a person, with reported_by empty, and waits for nobody.
+ALTER TABLE resources ADD COLUMN reported_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE resources ADD COLUMN confirmed_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE resources ADD COLUMN confirmed_at TIMESTAMPTZ;
+
+-- Each report recorded, by its digest: the same one again changes nothing,
+-- also once a person corrected the resource or removed it.
+CREATE TABLE agent_resource_reports (
+    project_id     TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    digest         TEXT NOT NULL,
+    task_key       TEXT NOT NULL,
+    resource_name  TEXT NOT NULL,
+    created_at     TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (project_id, digest)
+);
+CREATE INDEX idx_agent_resource_reports_task ON agent_resource_reports (project_id, task_key);
+""",
+    ),
 ]

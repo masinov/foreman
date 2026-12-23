@@ -9,7 +9,9 @@ who may change it follows from where it lives:
 - a project's are changed by an owner of the project, as its settings are.
 
 A project names the server's resources it may use; an owner of the project
-names them, and a project cannot remove a server's resource. A resource is
+names them, and a project cannot remove a server's resource. What an agent
+reports it made (``report_resource``) is recorded at its project and waits for
+an owner (``confirm_resource``; ADR agents-report-resources). A resource is
 the server's, not a project's operation, so these are functions of the store
 like ``mutations.workers``, not operations of ``Mutations``.
 """
@@ -21,6 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from ..domain.models import Project, Task
 from ..domain.people import Person, instant_text
 from ..domain.resources import (
     BACKEND_STEPS_PREFIX,
@@ -33,13 +36,16 @@ from ..domain.resources import (
     PLACE_WORKER,
     Resource,
     ResourceError,
+    ResourceReport,
     backend_of_steps_resource,
     backend_steps_name,
     backend_steps_resource,
     backend_steps_resource_id,
     clean_holders,
+    clean_location,
     clean_remove_how,
     clean_resource_name,
+    clean_secret_ref,
     is_merge_resource,
     new_resource_fields,
 )
@@ -47,7 +53,7 @@ from ..domain.workers import Worker
 from ..store import INTEGRITY_ERRORS, ForemanStore
 from . import authority
 from .authority import NotAllowed
-from .base import MutationError
+from .base import FilingRefused, MutationError
 
 Clock = Callable[[], datetime]
 
@@ -266,20 +272,25 @@ def change_resource(
     made_by_task: str | None = None,
     made_by_actor: bool = False,
     remove_how: str | None = None,
+    location: str | None = None,
+    secret_ref: str | None = None,
     person: Person | None = None,
     host_level: bool = False,
     actor: str = "",
     now: Clock = _utc_now,
 ) -> Resource:
-    """Set or correct which task or person made a resource, and how to remove it.
+    """Set or correct who made a resource, where it and its secret are, and how to remove it.
 
     ``made_by_actor`` says the ``actor`` made it and no task did. An empty
-    ``remove_how`` takes away what is recorded. Who changed the record last,
-    and when, is kept with it.
+    text takes away what is recorded. Who changed the record last, and when,
+    is kept with it. One an agent reported is confirmed by the correction.
     """
 
-    if made_by_task is None and not made_by_actor and remove_how is None:
-        raise MutationError("Nothing to change: say who made the resource or how to remove it.")
+    if made_by_task is None and not made_by_actor and (remove_how, location, secret_ref) == (None,) * 3:
+        raise MutationError(
+            "Nothing to change: say who made the resource, where it is, where its secret is kept "
+            "or how to remove it."
+        )
     if made_by_task is not None and made_by_actor:
         raise MutationError("A resource was made by a task or by you, not both.")
     place = place_of(store, project_id=project_id, worker_name=worker_name)
@@ -298,6 +309,8 @@ def change_resource(
         )
     try:
         removal = clean_remove_how(remove_how) if remove_how is not None else None
+        place_text = clean_location(location) if location is not None else None
+        reference = clean_secret_ref(secret_ref) if secret_ref is not None else None
     except ResourceError as exc:
         raise MutationError(str(exc)) from exc
     maker: tuple[str, MakingTask | None] | None = None
@@ -305,17 +318,114 @@ def change_resource(
         maker = ("", _making_task(store, made_by_task, person, place.project_id))
     elif made_by_actor:
         maker = (actor, None)
-    changed = store.change_resource_record(
-        resource.id,
-        maker=maker,
-        remove_how=removal,
-        changed_by=actor,
-        changed_at=instant_text(now()),
-    )
+    at = instant_text(now())
+    with store.atomic():
+        changed = store.change_resource_record(
+            resource.id,
+            maker=maker,
+            remove_how=removal,
+            location=place_text,
+            secret_ref=reference,
+            changed_by=actor,
+            changed_at=at,
+        )
+        store.confirm_resource(resource.id, confirmed_by=actor, confirmed_at=at)
     fresh = store.get_resource(resource.id) if changed else None
     if fresh is None:
         raise MutationError(f"{cleaned} was removed meanwhile.")
     return fresh
+
+
+def confirm_resource(
+    store: ForemanStore,
+    name: str,
+    *,
+    project_id: str,
+    person: Person | None = None,
+    actor: str = "",
+    now: Clock = _utc_now,
+) -> Resource:
+    """An owner confirms, as it is recorded, a resource an agent reported: steps may name it from now on."""
+
+    place = place_of(store, project_id=project_id)
+    cleaned = _name(name)
+    resource = _to_change(
+        store, cleaned, place, f"{cleaned} is a resource of the server: no agent reported it."
+    )
+    _require(store, person, place, host_level=False, to="confirm a resource there")
+    if not store.confirm_resource(resource.id, confirmed_by=actor, confirmed_at=instant_text(now())):
+        raise MutationError(f"{cleaned} does not wait to be confirmed.")
+    fresh = store.get_resource(resource.id)
+    if fresh is None:
+        raise MutationError(f"{cleaned} was removed meanwhile.")
+    return fresh
+
+
+def report_resource(
+    store: ForemanStore,
+    project: Project,
+    task: Task,
+    report: ResourceReport,
+    *,
+    reported_by: str,
+    digest: str,
+    limit: int,
+    now: Clock = _utc_now,
+) -> Resource | None:
+    """Record what an agent's ``resource`` signal says it made (ADR agents-report-resources).
+
+    At the project, recorded only, made by ``task``, waiting for an owner to
+    confirm it. ``None`` for a report recorded before (``digest``): it changes
+    nothing, also when the resource was corrected or removed since. Refused
+    with ``MutationError`` for a name in use, and with ``FilingRefused`` once
+    the task's agents have reported ``limit`` of them.
+    """
+
+    place = Place(PLACE_PROJECT, project_id=project.id)
+    at = instant_text(now())
+    try:
+        with store.atomic():
+            store.assert_task_fence(task.id)
+            if store.resource_report_recorded(project.id, digest):
+                return None
+            _refuse_a_clash(store, report.name, place)
+            for other in store.resources_named(report.name):
+                if other.place == PLACE_WORKER:
+                    raise MutationError(f"{report.name} is already the name of a worker's resource.")
+                if other.project_id == project.id:
+                    raise MutationError(f"The project already has a resource named {report.name}.")
+            reported = store.resource_reports_count(project.id, task.task_key)
+            if reported >= limit:
+                raise FilingRefused(
+                    f"Refused: task {task.task_key} has reported {reported} resources, which is its "
+                    f"limit (max_filings_per_task = {limit}); {report.name} was not recorded."
+                )
+            resource = store.save_resource(
+                Resource(
+                    id=f"resource-{uuid4().hex[:12]}",
+                    name=report.name,
+                    place=PLACE_PROJECT,
+                    project_id=project.id,
+                    location=report.location,
+                    secret_ref=report.secret_ref,
+                    remove_how=report.remove_how,
+                    created_by=reported_by,
+                    created_at=at,
+                    made_by_task=MakingTask(task.id, task.task_key, project.id),
+                    reported_by=reported_by,
+                )
+            )
+            store.save_resource_report(
+                project.id,
+                digest=digest,
+                task_key=task.task_key,
+                resource_name=report.name,
+                created_at=at,
+            )
+            return resource
+    except INTEGRITY_ERRORS as exc:
+        # Another task's step took the name meanwhile.
+        raise MutationError(f"The project already has a resource named {report.name}.") from exc
 
 
 def remove_resource(
@@ -357,7 +467,7 @@ def remove_resource(
             f"{cleaned} is held now ({len(held)} holder{'s' if len(held) != 1 else ''}): "
             "remove it once it is given back."
         )
-    if resource.place != PLACE_WORKER:
+    if resource.place != PLACE_WORKER and not resource.waits_confirmation:
         # A worker's may be another worker's too; what is left is checked
         # where the workflow is loaded.
         _refuse_while_needed(store, resource, to="remove it")

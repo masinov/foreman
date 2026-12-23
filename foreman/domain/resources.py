@@ -15,9 +15,11 @@ one registry, and says two things besides its name:
 A recorded resource may say where it is (an address, a bucket's name) and
 where its secret is kept, as a reference such as ``env:STAGING_TOKEN``;
 never the secret itself. It says which task or person made it and how to
-remove it, for a person to read: Foreman never runs that text. A hold of a resource is a lease (``leases``, with
-``resource_type = "resource"``, the resource's id, and the task and run that
-hold it). A workflow step takes the resources it needs before it starts and
+remove it, for a person to read: Foreman never runs that text. One an agent
+reported it made (``ResourceReport``, ADR agents-report-resources) waits until
+an owner of the project confirms it, and no step may name it before. A hold of
+a resource is a lease (``leases``, with ``resource_type = "resource"``, the
+resource's id, and the task and run that hold it). A workflow step takes the resources it needs before it starts and
 gives them back when it ends (``foreman.engine.step_resources``); a step that
 cannot take them waits, recorded as a ``ResourceWait``.
 
@@ -39,10 +41,12 @@ never added, used or removed by name.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from uuid import uuid4
 
 from .errors import ForemanError
+from .findings import has_visible
 from .models import utc_now_text
 from .written_secrets import holds_written_secret, is_secret_reference
 
@@ -204,6 +208,13 @@ def is_merge_resource(resource: "Resource") -> bool:
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
 _TEXT_LIMIT = 2000
+#: The fields of an agent's report of a resource it made, each with its longest text.
+REPORT_LIMITS: dict[str, int] = {
+    "name": 63,
+    "where": _TEXT_LIMIT,
+    "remove_how": _TEXT_LIMIT,
+    "secret_ref": 500,
+}
 _MANAGER_LIMIT = 200
 
 
@@ -256,6 +267,17 @@ class Resource:
     #: Who last changed the record, and when; empty while it is as it was added.
     changed_by: str = ""
     changed_at: str | None = None
+    #: The agent whose report recorded it (``agent:developer``); empty when a person did.
+    reported_by: str = ""
+    #: Who confirmed a reported one, and when; empty while it waits.
+    confirmed_by: str = ""
+    confirmed_at: str | None = None
+
+    @property
+    def waits_confirmation(self) -> bool:
+        """Whether an agent reported it and no owner has confirmed it: no step may name it."""
+
+        return bool(self.reported_by) and self.confirmed_at is None
 
     @property
     def owner_id(self) -> str | None:
@@ -324,6 +346,54 @@ def clean_remove_how(value: str | None) -> str:
     return text
 
 
+def clean_location(value: str | None) -> str:
+    """Where a resource is, on one line; one that holds a secret, as a login in an address, is refused."""
+
+    text = _clean_text(value, "Where it is", _TEXT_LIMIT)
+    if holds_written_secret(text):
+        raise ResourceError(
+            "Where it is holds a secret written out, and a secret is recorded by reference only, "
+            "never its value: leave it out, and say where it is kept as the secret's reference."
+        )
+    return text
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceReport:
+    """A resource an agent says it made outside its working copy, checked."""
+
+    name: str
+    location: str
+    remove_how: str
+    secret_ref: str = ""
+
+
+def clean_report(payload: Mapping[str, object]) -> ResourceReport:
+    """An agent's report of a resource it made (the ``resource`` signal), or why it is refused.
+
+    The reason is kept with the refused signal, so it never repeats a value.
+    """
+
+    given = {name: str(payload.get(name) or "") for name in REPORT_LIMITS}
+    for name in ("name", "where", "remove_how"):
+        if not has_visible(given[name]):
+            raise ResourceError(f"resource missing required {name!r}")
+    if holds_written_secret(given["name"]):
+        raise ResourceError("resource's 'name' holds a secret written out")
+    name = given["name"].strip().lower()
+    if not _NAME.match(name):
+        raise ResourceError(
+            "resource's 'name' is not a resource's name: 1 to 63 characters, lower-case letters, "
+            "digits, `.`, `_` and `-`, starting with a letter or a digit"
+        )
+    return ResourceReport(
+        name=name,
+        location=clean_location(given["where"]),
+        remove_how=clean_remove_how(given["remove_how"]),
+        secret_ref=clean_secret_ref(given["secret_ref"]),
+    )
+
+
 def _clean_text(value: str | None, what: str, limit: int) -> str:
     text = " ".join((value or "").split())
     if len(text) > limit:
@@ -363,7 +433,7 @@ def new_resource_fields(
         "holders": number,
         "manager": manager_name,
         "description": _clean_text(description, "A description", _TEXT_LIMIT),
-        "location": _clean_text(location, "Where it is", _TEXT_LIMIT),
+        "location": clean_location(location),
         "secret_ref": clean_secret_ref(secret_ref),
         "remove_how": clean_remove_how(remove_how),
     }

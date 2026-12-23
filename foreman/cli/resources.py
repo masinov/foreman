@@ -72,6 +72,8 @@ def _decided_words(resource: dict[str, Any]) -> str:
 
 def _line(resource: dict[str, Any]) -> str:
     parts = [resource["name"], _where(resource), _decided_words(resource)]
+    if resource.get("waits_confirmation"):
+        parts.append("reported by an agent, not yet confirmed")
     if "used_by_projects" in resource:
         parts.append(f"used by: {', '.join(resource['used_by_projects']) or 'no project'}")
     if resource.get("caps_backend"):
@@ -93,6 +95,20 @@ def _origin_lines(resource: dict[str, Any]) -> list[str]:
     return [
         f"Made by: {resource['made_by']['words']}",
         "How to remove it: " + resource["remove_how_words"].replace("\n", "\n  "),
+    ]
+
+
+def _waiting_lines(resources: list[dict[str, Any]]) -> list[str]:
+    """What agents reported and no owner has confirmed, and what an owner does about it."""
+
+    waiting = [item for item in resources if item.get("waits_confirmation")]
+    if not waiting:
+        return []
+    return [
+        "",
+        f"Waiting for an owner to confirm: {len(waiting)}",
+        *(f"- foreman resource confirm {item['name']} --project {item['project_id']}" for item in waiting),
+        "(`resource change` corrects one, which confirms it; `resource remove` takes the record away.)",
     ]
 
 
@@ -130,11 +146,27 @@ def handle_resource_change(args: argparse.Namespace) -> int:
             made_by_task=args.made_by_task,
             made_by_actor=args.made_by_me,
             remove_how=args.remove_how,
+            location=args.where,
+            secret_ref=args.secret_ref,
             person=acting_person(store),
             host_level=True,
             actor=acting_name(store),
         ),
         "Resource changed",
+    )
+
+
+def handle_resource_confirm(args: argparse.Namespace) -> int:
+    return _change(
+        args,
+        lambda store: resource_changes.confirm_resource(
+            store,
+            args.name,
+            project_id=args.project,
+            person=acting_person(store),
+            actor=acting_name(store),
+        ),
+        "Resource confirmed",
     )
 
 
@@ -295,6 +327,7 @@ def handle_resource_list(args: argparse.Namespace) -> int:
         ]
     else:
         lines = ["Resources", *(_line(item) for item in listing["resources"])]
+    lines += _waiting_lines(listing["resources"])
     print_lines(*lines)
     return 0
 
@@ -348,6 +381,13 @@ def handle_resource_show(args: argparse.Namespace) -> int:
         lines.append(f"Used by: {', '.join(resource['used_by_projects']) or 'no project'}")
     lines += _origin_lines(resource)
     lines.append(f"Added by {resource['created_by'] or 'the server'} at {resource['created_at']}")
+    if resource.get("waits_confirmation"):
+        lines += [f"Reported by {resource['reported_by']}, not yet confirmed", *_waiting_lines([resource])[2:]]
+    elif resource.get("reported_by"):
+        lines.append(
+            f"Reported by {resource['reported_by']}, confirmed by {resource['confirmed_by'] or 'the server'} "
+            f"at {resource['confirmed_at']}"
+        )
     if resource.get("changed_at"):
         lines.append(f"Last changed by {resource['changed_by'] or 'the server'} at {resource['changed_at']}")
     print_lines(*lines)
@@ -430,7 +470,11 @@ def register_resource(subparsers: argparse._SubParsersAction) -> None:
     set_handler(show, handle_resource_show, "resource show")
 
     change = commands.add_parser(
-        "change", help="Set or correct which task or person made a resource, and how to remove it."
+        "change",
+        help=(
+            "Set or correct who made a resource, where it is, where its secret is kept and how to "
+            "remove it. One an agent reported is confirmed by it."
+        ),
     )
     change.add_argument("name", help="The resource's name.")
     _add_place_options(change)
@@ -440,8 +484,22 @@ def register_resource(subparsers: argparse._SubParsersAction) -> None:
     change.add_argument(
         "--remove-how", metavar="TEXT", help=f"{REMOVE_HOW_HELP} An empty text takes away what is recorded."
     )
+    change.add_argument("--where", help="Where it is: an address, a bucket's name, a machine's.")
+    change.add_argument(
+        "--secret-ref",
+        help="Where its secret is kept, such as `env:STAGING_TOKEN`; never the secret itself.",
+    )
     add_db_option(change, help_text=server_db)
     set_handler(change, handle_resource_change, "resource change")
+
+    confirm = commands.add_parser(
+        "confirm",
+        help="Confirm a resource an agent reported it made, as recorded: steps may name it from then on.",
+    )
+    confirm.add_argument("name", help="The resource's name.")
+    confirm.add_argument("--project", required=True, help="The project, by id.")
+    add_db_option(confirm, help_text=server_db)
+    set_handler(confirm, handle_resource_confirm, "resource confirm")
 
     remove = commands.add_parser(
         "remove", help="Remove a resource. A project cannot remove the server's."

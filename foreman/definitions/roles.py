@@ -40,6 +40,10 @@ SIGNAL_FORMATS: dict[str, str] = {
         'FOREMAN_SIGNAL: {"type": "finding", "title": "...", "severity": "S1|S2|S3|S4", '
         '"detail": "...", "evidence": "...", "path": "..."}'
     ),
+    "resource": (
+        'FOREMAN_SIGNAL: {"type": "resource", "name": "...", "where": "...", '
+        '"remove_how": "...", "secret_ref": "env:NAME"}'
+    ),
     "note": (
         'FOREMAN_SIGNAL: {"type": "note", "text": "When ..., do ...", '
         '"about": "project|worker|backend|resource:<name>", "until": "YYYY-MM-DD"}'
@@ -67,6 +71,16 @@ FINDING_SIGNAL_NOTE = (
     f"detail {FIELD_LIMITS['detail']}, evidence {FIELD_LIMITS['evidence']}."
 )
 
+
+#: What the prompt says of ``resource`` (ADR agents-report-resources), wherever a role may send it.
+RESOURCE_SIGNAL_NOTE = (
+    "Report with resource each thing you made outside your working copy that is still\n"
+    "there when your step ends: a database, a bucket, a service account, a container.\n"
+    "Send it as soon as it is made: its name (lower-case letters, digits, `.`, `_`,\n"
+    "`-`), where it is, how to remove it, and where its secret is kept if it has one\n"
+    "(secret_ref, such as `env:NAME`), never the secret itself. A throwaway thing you\n"
+    "remove within the step is not reported. An owner confirms it; carry on meanwhile."
+)
 
 #: What the prompt says of notes, to a role that may write one, where the
 #: project has notes on (ADR-0053 decision 7): what a note is for, and what is
@@ -112,6 +126,8 @@ def signal_format_doc(
             if "task_created" in allowed
             else "Work that is not a defect is not a finding: say it in your final message."
         )
+    if "resource" in allowed:
+        lines.extend(["", RESOURCE_SIGNAL_NOTE])
     if "note" in allowed:
         lines.extend(["", NOTE_SIGNAL_NOTE])
     if "note_wrong" in allowed:
