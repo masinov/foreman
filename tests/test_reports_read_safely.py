@@ -165,6 +165,7 @@ VALID: dict[str, dict[str, str]] = {
     "progress": {"message": "m"},
     "blocker": {"message": "m"},
     "finding": {"title": "T", "severity": "S3", "detail": "d", "evidence": "e", "path": "a.py"},
+    "resource": {"name": "demo-db", "where": "db.example", "remove_how": "dropdb demo", "secret_ref": "env:DEMO"},
     "note": {"text": "When the GPU is busy, wait.", "about": "resource:gpu", "until": "2027-01-01"},
     "note_wrong": {"note": "FOR-N1", "reason": "r"},
 }

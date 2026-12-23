@@ -1,7 +1,7 @@
 """Acting on what an agent reports while it works.
 
 Agents emit ``FOREMAN_SIGNAL`` lines: the task they chose, a task they want
-created, progress, a blocker. ``SignalHandler`` persists every agent event
+created, progress, a blocker, a resource they made. ``SignalHandler`` persists every agent event
 and applies the signals a role is allowed to send.
 """
 
@@ -11,15 +11,18 @@ import hashlib
 import json
 import logging
 from collections.abc import Mapping
+from dataclasses import asdict, replace
 
 from ..domain.blocks import Block
 from ..domain.errors import FencedWriteError
 from ..domain.findings import Finding
 from ..domain.models import TASK_TYPES, Event, Project, Run, Task
+from ..domain.resources import ResourceError, ResourceReport, clean_report
 from ..domain.notes import ABOUT_BACKEND, ABOUT_PROJECT, ABOUT_WORKER, NoteError, split_about
 from ..mutations import Mutations, MutationError
 from ..mutations.base import FilingRefused
 from ..mutations.findings import ReportedFinding
+from ..mutations.resources import report_resource
 from ..repo.git import GitError, head_sha
 from ..definitions.roles import BACKENDS, RoleDefinition
 from ..store import ForemanStore
@@ -76,7 +79,7 @@ class SignalHandler:
         role_id: str,
         events: tuple[AgentEventRecord, ...],
     ) -> None:
-        for event_record in events:
+        for event_record in map(_checked, events):
             self.records.emit_event(
                 run,
                 event_record.event_type,
@@ -96,6 +99,7 @@ class SignalHandler:
     ) -> None:
         """Persist one agent event immediately while a native step is active."""
 
+        event_record = _checked(event_record)
         self.records.emit_event(
             run,
             event_record.event_type,
@@ -206,6 +210,10 @@ class SignalHandler:
                 self._write_note(run, task, project, role_id, payload, finding=reported.finding)
             return
 
+        if event_record.event_type == "signal.resource":
+            self._report_resource(run, task, project, role_id, payload)
+            return
+
         if event_record.event_type == "signal.note":
             if self._may_write_note(run, project, role_id, "note"):
                 self._write_note(run, task, project, role_id, payload)
@@ -308,6 +316,54 @@ class SignalHandler:
             except Exception:  # noqa: BLE001 - the line is saved; only its log or notice is lost
                 _LOGGER.exception("Could not announce event %s", reported.activity.id)
         return reported
+
+    def _report_resource(
+        self,
+        run: Run,
+        task: Task,
+        project: Project,
+        role_id: str,
+        payload: Mapping[str, object],
+    ) -> None:
+        """Record a resource an agent made outside its working copy (ADR agents-report-resources).
+
+        It waits for an owner to confirm it and stops nothing: a report that
+        cannot be recorded is ``signal.rejected`` with the reason, and the
+        step carries on.
+        """
+
+        digest: str | None = None
+        try:
+            report = clean_report(payload)
+            digest = _report_digest(task, report)
+            resource = report_resource(
+                self.store,
+                project,
+                task,
+                report,
+                reported_by=f"agent:{role_id}",
+                digest=digest,
+                limit=self._filing_limit(project),
+            )
+        except (ResourceError, MutationError) as exc:
+            self._reject_filing(run, task, project, role_id, "resource", digest, str(exc))
+            return
+        except FencedWriteError:
+            raise  # the task is another engine's now: the step stops, nothing is recorded
+        except Exception as exc:  # noqa: BLE001 - a report never stops the step
+            _LOGGER.exception("Could not record a resource of run %s", run.id)
+            self._reject_filing(
+                run, task, project, role_id, "resource", None,
+                f"Could not be recorded ({type(exc).__name__}).",
+            )  # fmt: skip
+            return
+        if resource is None:
+            return  # this report was recorded before: it changes nothing
+        self.records.emit_event(
+            run,
+            "engine.resource_reported",
+            {"resource_id": resource.id, "name": resource.name, "where": resource.location},
+        )
 
     # ── notes (ADR-0053 decision 7) ──────────────────────────────────────
 
@@ -559,6 +615,41 @@ class SignalHandler:
             return head_sha(project.repo_path, f"refs/heads/{task.branch_name}")
         except (GitError, OSError):
             return None
+
+
+def _checked(event_record: AgentEventRecord) -> AgentEventRecord:
+    """An agent's event as it may be kept: a resource's report that is refused leaves only why.
+
+    The runner checks a report where it reads it; a worker's is checked again
+    here, so that nothing it sends puts a secret in the record.
+    """
+
+    if event_record.event_type != "signal.resource":
+        return event_record
+    try:
+        report = clean_report(event_record.payload)
+    except ResourceError as exc:
+        return replace(
+            event_record,
+            event_type="signal.invalid",
+            payload={"signal": "resource", "reason": str(exc)},
+        )
+    return replace(
+        event_record,
+        payload={
+            "name": report.name,
+            "where": report.location,
+            "remove_how": report.remove_how,
+            **({"secret_ref": report.secret_ref} if report.secret_ref else {}),
+        },
+    )
+
+
+def _report_digest(task: Task, report: ResourceReport) -> str:
+    """What makes a report of a resource the same report: its task and what it says, whichever step sent it."""
+
+    text = json.dumps({"task": task.task_key or task.id, "resource": asdict(report)}, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _signal_digest(

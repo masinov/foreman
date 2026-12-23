@@ -71,6 +71,9 @@ def _row_to_resource(row: Any) -> Resource:
         remove_how=row["remove_how"],
         changed_by=row["changed_by"],
         changed_at=row["changed_at"],
+        reported_by=row["reported_by"],
+        confirmed_by=row["confirmed_by"],
+        confirmed_at=row["confirmed_at"],
     )
 
 
@@ -117,8 +120,9 @@ class ResourceStore(StoreBase):
                 INSERT INTO resources (
                     id, name, place, project_id, worker_id, decided_by, holders, manager,
                     description, location, secret_ref, created_by, created_at,
-                    made_by, made_by_task_id, made_by_task_key, made_by_project_id, remove_how
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    made_by, made_by_task_id, made_by_task_key, made_by_project_id, remove_how,
+                    reported_by
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     resource.id,
@@ -137,6 +141,7 @@ class ResourceStore(StoreBase):
                     resource.made_by,
                     *_making_task_values(resource.made_by_task),
                     resource.remove_how,
+                    resource.reported_by,
                 ),
             )
 
@@ -162,10 +167,12 @@ class ResourceStore(StoreBase):
         *,
         maker: tuple[str, MakingTask | None] | None = None,
         remove_how: str | None = None,
+        location: str | None = None,
+        secret_ref: str | None = None,
         changed_by: str,
         changed_at: str,
     ) -> bool:
-        """Say who made a resource (an actor, or the task) and how to remove it.
+        """Say who made a resource (an actor, or the task), where it and its secret are, how to remove it.
 
         ``None`` leaves what is recorded. ``False`` when the resource is no longer there.
         """
@@ -175,9 +182,12 @@ class ResourceStore(StoreBase):
             made_by, task = maker
             columns += ["made_by", "made_by_task_id", "made_by_task_key", "made_by_project_id"]
             values += [made_by, *_making_task_values(task)]
-        if remove_how is not None:
-            columns.append("remove_how")
-            values.append(remove_how)
+        for column, value in (
+            ("remove_how", remove_how), ("location", location), ("secret_ref", secret_ref),
+        ):  # fmt: skip
+            if value is not None:
+                columns.append(column)
+                values.append(value)
         assignments = ", ".join(f"{column} = %s" for column in columns)
         return (
             self._write(
@@ -187,6 +197,51 @@ class ResourceStore(StoreBase):
                 ).rowcount
             )
             > 0
+        )
+
+    def confirm_resource(self, resource_id: str, *, confirmed_by: str, confirmed_at: str) -> bool:
+        """Confirm a resource an agent reported; ``False`` when it does not wait for that."""
+
+        return (
+            self._write(
+                lambda connection: connection.execute(
+                    "UPDATE resources SET confirmed_by = %s, confirmed_at = %s "
+                    "WHERE id = %s AND reported_by <> '' AND confirmed_at IS NULL",
+                    (confirmed_by, confirmed_at, resource_id),
+                ).rowcount
+            )
+            > 0
+        )
+
+    # What a task's agents reported they made (ADR agents-report-resources) ---
+
+    def resource_report_recorded(self, project_id: str, digest: str) -> bool:
+        """Whether an agent's report with this digest was recorded, whatever became of the resource."""
+
+        row = self._connection.execute(
+            "SELECT 1 FROM agent_resource_reports WHERE project_id = %s AND digest = %s",
+            (project_id, digest),
+        ).fetchone()
+        return row is not None
+
+    def resource_reports_count(self, project_id: str, task_key: str) -> int:
+        """How many resources a task's agents reported, those removed since included."""
+
+        row = self._connection.execute(
+            "SELECT COUNT(*) FROM agent_resource_reports WHERE project_id = %s AND task_key = %s",
+            (project_id, task_key),
+        ).fetchone()
+        return int(row[0])
+
+    def save_resource_report(
+        self, project_id: str, *, digest: str, task_key: str, resource_name: str, created_at: str
+    ) -> None:
+        self._write(
+            lambda connection: connection.execute(
+                "INSERT INTO agent_resource_reports "
+                "(project_id, digest, task_key, resource_name, created_at) VALUES (%s, %s, %s, %s, %s)",
+                (project_id, digest, task_key, resource_name, created_at),
+            )
         )
 
     def resources_made_by(self, task_id: str, task_key: str) -> list[Resource]:

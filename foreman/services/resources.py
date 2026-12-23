@@ -225,6 +225,11 @@ def resource_payload(
         "remove_how_words": _remove_how_words(resource),
         "changed_by": resource.changed_by or None,
         "changed_at": resource.changed_at,
+        #: The agent whose report recorded it, or None; and whether it still waits for an owner.
+        "reported_by": resource.reported_by or None,
+        "waits_confirmation": resource.waits_confirmation,
+        "confirmed_by": resource.confirmed_by or None,
+        "confirmed_at": resource.confirmed_at,
         "held_by": list(held_by or []),
         #: The steps (and commands) that wait for it, the first asked first.
         "waiting": list(waiting or []),
@@ -434,6 +439,7 @@ def resources_made_by_task(store: ForemanStore, task: Task) -> list[dict[str, An
                 "remove_how_words": "not shown here" if another else _remove_how_words(resource),
                 "in_project": resource.project_id == project.id or resource.id in uses,
                 "another_project": another,
+                "waits_confirmation": resource.waits_confirmation,
             }
         )
     return found

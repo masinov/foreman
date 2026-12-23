@@ -118,7 +118,8 @@ class ProjectSettings:
     max_parallel_tasks: int = 3
     max_step_visits: int = 5
     # The most findings and tasks one task's agents may file by signal,
-    # over all its runs (ADR-0045 section 4). 0 lets them file none.
+    # over all its runs (ADR-0045 section 4), and, counted apart, the most
+    # resources they may report. 0 lets them file none.
     max_filings_per_task: int = 10
     # Notes for whoever works next (ADR-0053 decision 7): off, an agent's
     # ``note`` and ``note_wrong`` signals, and a finding's note, are refused

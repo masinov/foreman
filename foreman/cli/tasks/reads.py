@@ -139,6 +139,8 @@ def describe_made_resource(made: dict[str, Any]) -> str:
     where = {"project": "the project", "server": "the server"}.get(
         made["place"], f"worker {made['worker_name'] or 'no longer there'}"
     )
+    if made.get("waits_confirmation"):
+        where += " | reported by an agent, not yet confirmed"
     return f"{made['name']} at {where} | to remove it: {' '.join(made['remove_how_words'].split())}"
 
 

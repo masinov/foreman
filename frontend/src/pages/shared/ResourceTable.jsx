@@ -122,6 +122,23 @@ export function ResourceOrigin({ resource, projectNames = null }) {
           {resource.remove_how ?? upperFirst(resource.remove_how_words)}
         </dd>
       </div>
+      {resource.reported_by ? (
+        <div className="details-list__row">
+          <dt>Reported by</dt>
+          <dd>
+            {resource.waits_confirmation ? (
+              <>
+                An agent, and not yet confirmed. No step may name it until an owner confirms it at the terminal, with{" "}
+                <Mono>
+                  foreman resource confirm {resource.name} --project {resource.project_id}
+                </Mono>
+              </>
+            ) : (
+              `An agent, confirmed by ${resource.confirmed_by ?? "the server"}`
+            )}
+          </dd>
+        </div>
+      ) : null}
     </dl>
   );
 }
@@ -181,6 +198,7 @@ export function ResourceTable({ caption, resources, href, projectNames = null, p
             <Link className="row-link" href={href(resource)} data-place={resource.id}>
               {isNamed(resource) ? <Mono>{title}</Mono> : title}
             </Link>
+            {resource.waits_confirmation ? <StatusDot tone="attention">Not confirmed</StatusDot> : null}
           </span>
         );
       },

@@ -54,6 +54,7 @@ export function ProjectResources({ projectId }) {
   const placeholder = useDelayedFlag(resources.loading && !resources.data);
   const shown = (resources.data ?? []).filter((resource) => filter === "all" || resource.place === filter);
   // The merge is every project's; until something else is recorded, the page says how that comes.
+  const unconfirmed = (resources.data ?? []).filter((resource) => resource.waits_confirmation).length;
   const onlyMerge = resources.data?.every((resource) => resource.built_in);
 
   return (
@@ -83,6 +84,12 @@ export function ProjectResources({ projectId }) {
       {resources.error ? (
         <p className="notice notice--error" role="alert">
           {resources.error}
+        </p>
+      ) : null}
+      {unconfirmed ? (
+        <p className="notice" role="status">
+          {unconfirmed === 1 ? "1 resource an agent reported waits" : `${unconfirmed} resources agents reported wait`} for an owner
+          to confirm, correct or remove the record at the terminal. Open its row to see how. No task waits for this.
         </p>
       ) : null}
       {shown.length || placeholder ? (

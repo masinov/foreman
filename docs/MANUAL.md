@@ -350,7 +350,7 @@ make another token (`docs/guide/signing-in.md`).
 | The database | `db` (every subcommand) |
 | The engine and the dashboard themselves | `run`, `serve`, `dashboard`, `service install` |
 | The project's repository on that machine | `init`, `changelog`, `copies` |
-| Changes to resources | `resource add`, `resource change`, `resource remove`, `resource use`, `resource max-parallel-steps`, `worker change`, `worker add --resource` |
+| Changes to resources | `resource add`, `resource change`, `resource confirm`, `resource remove`, `resource use`, `resource max-parallel-steps`, `worker change`, `worker add --resource` |
 | Host-level settings (ADR-0017) | `config --set` of a setting that decides what runs on the host: `worktree_setup_command`, `worktree_root`, `steps_run_on` and the like; the refusal names the setting |
 
 `gateway set-key` and `gateway remove-key` also run on the server's machine:
@@ -938,6 +938,17 @@ written: a finding that carries a note is refused whole. A role whose
 finding with one. Shipped roles that list no signals (the developer, the
 planner) may; the reviewers, which name theirs, may not.
 
+An agent reports a resource it made outside its working copy (a database, a
+bucket, a service account, a container) with
+`{"type": "resource", "name": "...", "where": "...", "remove_how": "...", "secret_ref": "env:NAME"}`;
+`secret_ref` is optional. It is recorded at the project as reported and not
+yet confirmed: an owner confirms, corrects or removes the record at the
+terminal, and until then no step may name it in `needs`
+(`docs/guide/resources.md`). A report that is malformed or holds a secret is
+`signal.invalid`, and one whose name is in use `signal.rejected`, each with
+the reason; the step goes on. The shipped roles that list no signals may send
+it; the reviewers may not.
+
 When a task merges, the S3 and S4 findings of its reviews become findings,
 once per task (ADR-0045 section 2): for each review step, its last approving
 verdict that Foreman accepted, from before the merge. A later deny, steer or
@@ -1100,7 +1111,8 @@ foreman gateway set-key anthropic [--url URL]              # keep a model key on
 foreman gateway remove-key anthropic
 foreman gateway usage [<project>]                          # tokens the gateway counted, by task (or sprint) and model
 foreman resource add <name> [--project P | --worker W] [--holders N | --manager NAME] [--description D] [--where W] [--secret-ref env:NAME] [--made-by-task KEY] [--remove-how TEXT]
-foreman resource change <name> [--project P | --worker W] [--made-by-task KEY | --made-by-me] [--remove-how TEXT]  # who made it, how to remove it
+foreman resource change <name> [--project P | --worker W] [--made-by-task KEY | --made-by-me] [--where W] [--secret-ref env:NAME] [--remove-how TEXT]  # correct its record
+foreman resource confirm <name> --project P                # a resource an agent reported it made is right as recorded
 foreman resource list [--server | --project P | --worker W] [--json]  # with their number and who holds them
 foreman resource show <name> [--project P | --worker W] [--json]
 foreman resource remove <name> [--project P | --worker W]  # a project cannot remove the server's
@@ -1631,6 +1643,9 @@ ADR-0053 decision 7):
   is filed, open, planned, in progress, blocked or declined is refused,
   and the `signal.rejected` event names the task it repeats. A title that
   repeats only a done or cancelled task is filed.
+- **Resources have a count of their own.** One task's agents may report
+  `max_filings_per_task` resources they made (`signal.resource`), whatever
+  they filed besides, so that a thing left outside is not lost to a full count.
 - **Once.** The same signal sent again (a resumed stream, a retried step)
   files nothing new, and a refused one is recorded once.
 
@@ -3852,7 +3867,7 @@ not name, is refused.
 | `parallel_tasks` | 1 | how many of the project's tasks may be under way at once (ADR-0051): each holds a place from its start until it is done, cancelled, blocked or waiting for an answer; a task at a gate keeps its place; a blocked or asking task still holds what depends on it or conflicts with it, and a block of the project's scope holds the queue (ADR-0053 decision 6); "Run next" waits for a free place. Above 1, a value at or above `max_live_worktrees` is refused. `docs/guide/several-tasks-at-once.md` |
 | `max_parallel_tasks` | 3 | the ceiling on `parallel_tasks` on this server: a project's value above it is cut to it. Host-level |
 | `max_step_visits` | 5 | loop-limit per workflow step |
-| `max_filings_per_task` | 10 | the most findings, tasks and notes one task's agents may file by signal, over all its runs (0 to 1000; 0 lets them file none; see "What agents may file") |
+| `max_filings_per_task` | 10 | the most findings, tasks and notes one task's agents may file by signal, over all its runs (0 to 1000; 0 lets them file none; see "What agents may file"); the same number, counted apart, for the resources they report |
 | `notes` | `false` | notes for whoever works next (ADR-0053 decision 7, `docs/guide/notes.md`): on, steps receive standing notes about their project, backend, held resources and claiming worker (up to `max_notes_per_step`), and a role that may send `note` is told what a note is for and may write one, and `note_wrong`; off, those signals (and a finding that carries a note) are refused and the prompt is unchanged character for character |
 | `note_acceptance` | `reported` | which notes a step may be shown: `reported`, an agent's note at once; `kept`, only those a person kept |
 | `max_notes_per_step` | `8` | the most notes one agent step is given, kept ones first, then newest (0 to 100; 0 gives none) |
@@ -4221,11 +4236,13 @@ Events are the append-only truth of what happened. Families:
   `token_name` — never the secret.
 - **`gate.*`** — `cost_exceeded`, `time_exceeded`.
 - **`signal.*`** — agent-emitted signals the engine consumes: `task_created`,
-  `blocker`, `finding`, `note`, `note_wrong`; `invalid` (with `signal` and
+  `blocker`, `finding`, `resource`, `note`, `note_wrong`; `invalid` (with `signal` and
   `reason`), `rejected`.
 - **`engine.note_written`** (`note_key`, `about_kind`, `about_id`, `state`,
   and `finding_key` for a finding's note) / **`engine.note_reported_wrong`**
   (`note_key`, `reason`) — on the run that sent the signal.
+- **`engine.resource_reported`** (`resource_id`, `name`, `where`) — on the run
+  that sent `signal.resource`, when it was recorded.
 - **`engine.finding_reported`** / **`engine.finding_sighted`** — on the run
   that sent `signal.finding`: the finding's key, title and severity.
   **`engine.review_findings_collected`** (`count`, `reported`, `sighted`,

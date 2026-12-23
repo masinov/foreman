@@ -17,10 +17,10 @@ command (FOR-250, below), and a backend's steps are capped as a resource
 of the server (FOR-254, below). The dashboard shows them (FOR-341, below): a
 project's on its Resources page, the server's and the workers' under Machines
 and workers. A resource says which task or person made it and how to remove
-it, and a task lists what it made (FOR-366, below). Not yet: an agent's step
-that says itself what it made outside the repository (today a person records
-it), a policy that gates such a step, and anything that removes a resource
-where it is; a worker's one step as a resource (R4), how long each
+it, and a task lists what it made (FOR-366, below). An agent's step reports
+what it made outside the repository, and an owner confirms it (FOR-367,
+below). Not yet: asking for approval before a step makes something in a
+shared system; a worker's one step as a resource (R4), how long each
 resource kept steps waiting (the rest of R5: the wait is recorded, no page
 reads it), and a job submitted to a manager outside (R6).
 
@@ -76,11 +76,12 @@ name a step asks for means one thing. Two workers may each have a `gpu`.
 foreman resource add demo-bucket --project alpha --where s3://alpha-demo \
     --made-by-task ALP-12 --remove-how "aws s3 rb s3://alpha-demo --force"
 
-# Later: set or correct either, by whoever may change that resource
+# Later: set or correct any of them, by whoever may change that resource
 foreman resource change demo-bucket --project alpha --remove-how "Ask Ana, who owns the account"
 foreman resource change demo-bucket --project alpha --made-by-task ALP-14
 foreman resource change demo-bucket --project alpha --made-by-me       # no task made it
 foreman resource change demo-bucket --project alpha --remove-how ""    # nothing is recorded any more
+foreman resource change demo-bucket --project alpha --where s3://alpha-2 --secret-ref env:DEMO_KEY
 ```
 
 - **Foreman only records and shows how to remove it. Nothing in Foreman runs
@@ -94,7 +95,9 @@ foreman resource change demo-bucket --project alpha --remove-how ""    # nothing
   its value (`PASSWORD=...`, `--token ...`, `Authorization: Bearer ...`, a
   login in an address), or that holds a token of a well known shape, is
   refused. Foreman cannot tell every secret: one that nothing in the text says
-  is a secret is taken.
+  is a secret is taken. Where a resource is (`--where`) follows the same rule,
+  and a `--secret-ref` that is the secret itself (`password:...`, an address
+  with a login) is refused.
 - **A change is recorded** on the resource: who made the last one and when
   (`changed_by`, `changed_at`), also when a worker's number or a backend's cap
   is set again. `foreman resource show` prints it. Only the last is kept.
@@ -110,6 +113,46 @@ foreman resource change demo-bucket --project alpha --remove-how ""    # nothing
   there".
 - A project's `merge` and a backend's cap are Foreman's own: `resource change`
   refuses them.
+
+## What an agent reports it made
+
+An agent that makes something outside its working copy which stays after its
+step (a database, a bucket, a service account, a container) reports it, from
+any backend, on the server or on a worker
+(`docs/adr/new-agents-report-resources.md`):
+
+    FOREMAN_SIGNAL: {"type": "resource", "name": "demo-db", "where": "db.example, database demo", "remove_how": "dropdb -h db.example demo", "secret_ref": "env:DEMO_PASSWORD"}
+
+`name`, `where` and `remove_how` are required; `secret_ref` is where its
+secret is kept, when it has one. A throwaway thing removed within the step is
+not reported. The shipped developer and planner may send it; a role whose
+`[signals] allowed` does not name `resource` may not.
+
+- **Recorded at the project, and not yet confirmed.** It is recorded only
+  (nobody decides its use, it caps nothing), made by the task. It stops
+  neither the task nor its merge.
+- **An owner of the project decides**, at the terminal:
+
+  ```bash
+  foreman resource list --project alpha                        # what waits, with the command for each
+  foreman resource confirm demo-db --project alpha             # it is right as recorded
+  foreman resource change demo-db --project alpha --where ...  # correct it, which confirms it too
+  foreman resource remove demo-db --project alpha              # take the record away; the database stays where it is
+  ```
+
+  A wrong name is corrected by removing the record and adding it again
+  (`foreman resource add ... --made-by-task KEY`). The project's Resources
+  page shows what waits too.
+- **Until then no step may name it** in `needs` or `label_needs`, nor hold it
+  for a command: the refusal says who confirms it, and how.
+- **Refused, and the step goes on:** a report with a field missing or too
+  long, a name already used (the project's, the server's or a worker's), or a
+  secret written out. The task's Activity has the refused signal with the
+  reason, never the value. One task's agents report at most
+  `max_filings_per_task` resources, counted apart from findings, tasks and
+  notes.
+- **The same report again**, from any step of the task, changes nothing, also
+  after an owner corrected or removed the record.
 
 ## Commands
 

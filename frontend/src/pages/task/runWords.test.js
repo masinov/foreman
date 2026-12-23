@@ -78,6 +78,10 @@ describe("what a run recorded, in words", () => {
       body: "The cache never expires",
       prose: true,
     });
+    expect(sayEntry(entry("signal.resource", { name: "demo-db" }))).toBeNull();
+    expect(sayEntry(entry("engine.resource_reported", { name: "demo-db", where: "db.example" }))).toEqual({
+      says: "Reported a resource it made: demo-db. An owner confirms it.", body: "db.example", prose: true,
+    }); // prettier-ignore
     expect(sayEntry(entry("engine.finding_reported", { finding_key: "FOR-F9", severity: "S2", title: "t", came_back: "FOR-F3" })).says).toBe(
       "Reported a finding: FOR-F9 (S2), FOR-F3 came back",
     );

@@ -92,10 +92,13 @@ needs while it runs since FOR-249; a project's merges are taken one at a
 time as its built-in `merge` resource since FOR-251; an agent holds one for a
 single command (`foreman resource hold`) since FOR-250; a resource
 says which task or person made it and how to remove it, in words Foreman
-shows and never runs, and a task lists what it made, since FOR-366. Still to
-come: an agent's step that reports what it made outside the repository, the
-policy that gates it when it touches shared systems, per-run environments,
-and a resource removed by Foreman itself.
+shows and never runs, and a task lists what it made, since FOR-366; an
+agent's step reports what it made outside the repository, and an owner
+confirms the record, since FOR-367
+(`docs/adr/new-agents-report-resources.md`). Still to come: asking for
+approval before something is made in a shared system (the policy that gates
+such a step), and per-run environments. Foreman does not remove a resource
+itself: a person does.
 
 ### Stage 5 — navigation: a left bar
 
