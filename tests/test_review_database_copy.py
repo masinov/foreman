@@ -30,7 +30,13 @@ from foreman.engine.step_given import Handover
 from foreman.engine.agent_step import AgentStepRunner
 from foreman.store import ForemanStore
 from foreman.store.addresses import is_database_address
-from foreman.store.review_copy import TABLES_EMPTIED_IN_A_COPY, copy_failure, make_review_copy
+from foreman.store.review_copy import (
+    COLUMNS_EMPTIED_IN_A_COPY,
+    ROWS_LEFT_OUT_OF_A_COPY,
+    TABLES_EMPTIED_IN_A_COPY,
+    copy_failure,
+    make_review_copy,
+)
 from foreman.store.postgres import redacted_address
 from foreman.store.postgres_container import (
     IMAGE,
@@ -868,3 +874,74 @@ def test_a_failed_copy_is_reported_without_depending_on_the_loggers_propagation(
         logger.removeHandler(handler)
         logger.setLevel(level)
     assert any("could not be made" in message for message in messages)
+
+
+# --- Rows that name a row the copy leaves out (FOR-F298) ---
+
+
+def _resources(store: ForemanStore) -> None:
+    """A worker with a resource of its own; each project with one, and with one of the server's it names."""
+
+    from foreman.domain.resources import Resource
+
+    at = "2026-12-23T00:00:00Z"
+    store._connection.execute("INSERT INTO workers (id, name, created_at) VALUES ('w1', 'w1', %s)", (at,))
+    store._connection.commit()
+    store.save_resource(Resource(id="r-worker", name="gpu", place="worker", worker_id="w1", decided_by="nobody"))
+    store.save_resource(Resource(id="r-unnamed", name="spare", place="server", decided_by="nobody"))
+    for pid in ("mine", "theirs"):
+        store.save_resource(
+            Resource(id=f"r-{pid}", name="env", place="project", project_id=pid, decided_by="nobody")
+        )
+        store.save_resource(Resource(id=f"r-server-{pid}", name=f"port-{pid}", place="server", decided_by="nobody"))
+        store.name_server_resource(pid, f"r-server-{pid}", added_by="test", at=at)
+
+
+@pytest.mark.parametrize(
+    ("project", "resources", "named"),
+    [
+        (
+            None,
+            {"r-unnamed", "r-mine", "r-theirs", "r-server-mine", "r-server-theirs"},
+            {"r-server-mine", "r-server-theirs"},
+        ),
+        ("mine", {"r-mine", "r-server-mine"}, {"r-server-mine"}),
+    ],
+)
+def test_a_database_with_resources_in_every_place_is_copied_without_the_workers(
+    store: ForemanStore, tmp_path: Path, factory, project, resources, named
+) -> None:
+    """A worker's resource broke the copy's foreign key to ``workers``, and a server's the one to ``resources``."""
+
+    fill(store)
+    _resources(store)
+    copy = copy_of(store, project, tmp_path / ".review", factory)
+    assert copy is not None, copy_failure(tmp_path / ".review")
+    try:
+        with ForemanStore(copy.location) as held:
+            found = {r.id for r in held.list_resources() if not r.id.startswith("resource-merge-")}
+            assert found == resources
+            rows = held._connection.execute("SELECT resource_id FROM project_resources").fetchall()
+            assert {row[0] for row in rows} == named
+            assert count(held, "workers") == 0
+    finally:
+        copy.drop()
+
+
+def test_every_reference_to_an_emptied_table_is_left_out_of_a_copy(store: ForemanStore) -> None:
+    """A new column that names a row of an emptied table must be emptied, or its rows left out, or no copy is made."""
+
+    references = store._connection.execute(
+        "SELECT c.conrelid::regclass::text, a.attname, c.confrelid::regclass::text "
+        "FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) "
+        "WHERE c.contype = 'f' AND c.connamespace = current_schema()::regnamespace"
+    ).fetchall()
+    unhandled = [
+        (table, column, parent)
+        for table, column, parent in (tuple(row) for row in references)
+        if parent in TABLES_EMPTIED_IN_A_COPY
+        and table not in TABLES_EMPTIED_IN_A_COPY
+        and column not in COLUMNS_EMPTIED_IN_A_COPY.get(table, ())
+        and column not in ROWS_LEFT_OUT_OF_A_COPY.get(table, ())
+    ]
+    assert references and unhandled == []

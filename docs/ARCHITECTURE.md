@@ -862,8 +862,10 @@ The current runtime supports:
   (`failure_type` `sandbox`). It also runs when the step is killed.
   For a project with `sandbox_database_copy`, `AgentStepRunner._give_database_copy`
   puts a copy of the database in `.review/` (a database and role of its own in a container of Foreman's, reached by a unix socket, its address in `live.url`, dropped when the step ends; `foreman/store/review_copy.py`), with only that
-  project's rows and without tokens, notification destinations or the
-  manager's conversations. The step runs with `--setting-sources
+  project's rows (and the server's resources it names) and without tokens,
+  notification destinations, the manager's conversations, or workers and their
+  resources. A new column that references a table the copy empties is listed in
+  `COLUMNS_EMPTIED_IN_A_COPY` or `ROWS_LEFT_OUT_OF_A_COPY`; a test checks it. The step runs with `--setting-sources
   user` and `disableAllHooks` (the branch's `.claude/settings.json` sets
   nothing), a short temporary directory of its own (`SandboxPolicy.temp_dir`),
   and without the variables of the Claude Code session the engine runs in
