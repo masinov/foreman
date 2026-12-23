@@ -334,8 +334,19 @@ the third since FOR-335):
      only while the task still names that path. An engine that stopped before
      the removal, during it or before that write finishes it at the start of
      its next pass with maintenance (`Recovery.finish_done_tasks`). It leaves
-     the tree of a task a person closed, one whose removal failed and says so,
-     and one that holds work the branch does not.
+     the tree of a task a person closed and one whose removal failed and says so.
+   - **A tree that holds work on no branch is kept** (FOR-368), by the `done`
+     step, by that start of the engine, by the reclaim under
+     `max_live_worktrees` and by `foreman worktree prune`; all remove through
+     `WorktreeManager.remove_unless_held`. Such work is a commit the tree's HEAD
+     holds that no local branch reaches (made with HEAD detached), or a file
+     that is uncommitted and not ignored. A half-removed tree (its `.git` file,
+     or the administration folder that file names, is gone) has no HEAD to read:
+     its files are compared with the task's branch, and one that differs is such
+     work. The task still names the tree, and `engine.worktree_kept` says where
+     it is and what it holds, once for the same tree holding the same. Each
+     later start and reclaim looks again: once the commits are on a branch and
+     the files are gone or committed, the tree is removed.
 
 So a task cancelled while its `done` step works is not announced as completed
 and keeps its worktree, and a `done` step run again after an error announces

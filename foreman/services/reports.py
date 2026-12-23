@@ -13,6 +13,7 @@ from dataclasses import asdict
 from typing import Any
 
 from ..history.blocks import blocked_kind, blocked_kind_counts
+from ..history.worktree_kept import kept_worktree_of
 from ..definitions.task_workflow import describe_task_workflow
 from ..definitions.workflows import text_conditional_routes
 from ..domain.given import STEP_SENT, given_by_run
@@ -363,6 +364,8 @@ class ReportService(Service):
                 "responsible": PeopleShown(self.store).of(task.responsible_id),
                 "branch_name": task.branch_name,
                 "worktree_path": task.worktree_path,
+                # A finished task's copy that was not removed, and the work on no branch it holds.
+                "worktree_kept": kept_worktree_of(self.store, task),
                 "assigned_role": task.assigned_role,
                 "blocked_reason": task.blocked_reason,
                 "blocked_kind": kind,

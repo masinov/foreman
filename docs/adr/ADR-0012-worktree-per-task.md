@@ -237,6 +237,19 @@ the task's branch instead: when all are there or ignored, the folder is deleted,
 by the reclaim or when its own task starts; otherwise it is kept as uncommitted
 work is.
 
+**No removal the engine decides on takes work that is on no branch (amended
+2026-12-23, FOR-368).** A clean tree can still hold a commit its branch does not:
+one made with HEAD detached. So the done step, its completion after a restart,
+the reclaim and the prune check that the tree's HEAD is reachable from a local
+branch, as well as that nothing is uncommitted, and keep the tree otherwise,
+finished task or not; before, a finished task's tree was reclaimed whatever it
+held. `engine.worktree_kept`, on the task, names the tree and what it holds. A
+person's cancel or delete still gives up uncommitted files, but not such a
+commit. A tree on such a commit is not checked out back to its branch either:
+the task blocks and names it. A tree whose `.git` file names an administration
+folder that is gone counts as half removed too: git 2.25 drops that folder when
+it could not delete the whole tree.
+
 ### Operator surfaces
 
 `foreman worktree list` and `foreman worktree prune` cover the CLI. The

@@ -332,6 +332,8 @@ export function sayEntry(entry) {
       return { says: "Stopped by the account's usage limit. The task keeps its place.", body: d.error || "", tone: "failed" };
     case "engine.worktree_removed":
       return { says: "Working copy removed" };
+    case "engine.worktree_kept":
+      return { says: `Kept the working copy at ${d.path}: it holds work that is on no branch`, body: d.holds || "", tone: "attention" };
     case "engine.attention_needed":
       return { says: `Needs a user: ${humanize(d.trigger).toLowerCase()}` };
     case "engine.document_changed":

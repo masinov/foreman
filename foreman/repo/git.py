@@ -144,6 +144,24 @@ def is_worktree_clean(repo_path: str | Path) -> bool:
     return result.stdout == ""
 
 
+def commits_on_no_branch(tree: str | Path) -> tuple[str, ...]:
+    """The commits only the HEAD of the worktree ``tree`` holds, newest first: ``<short sha> <subject>``.
+
+    Made with HEAD detached, they are on no local branch, and go with the
+    tree. A remote's branch or a tag does not count. Raises ``GitError`` when
+    git cannot say.
+    """
+
+    if head_sha(tree) is None:
+        # A branch with no commit yet, or one deleted under the tree: HEAD holds nothing.
+        run_git(tree, "symbolic-ref", "-q", "HEAD")
+        return ()
+    found = run_git(
+        tree, "log", "--no-show-signature", "--no-color", "--format=%h %s", "HEAD", "--not", "--branches"
+    )
+    return tuple(found.stdout.splitlines())
+
+
 def work_not_in_ref(repo_path: str | Path, tree: str | Path, ref: str) -> tuple[str, ...]:
     """The files in the folder ``tree`` that the commit ``ref`` does not hold as they are.
 

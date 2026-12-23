@@ -17,8 +17,6 @@ from pathlib import Path
 
 from ..domain.models import Event, Lease, Project, Run, Task, utc_now_text
 from ..history.logs import get_logger
-from ..repo.git import is_worktree_clean
-from ..repo.worktrees import WorktreeManager
 from ..store import ForemanStore
 from .builtins.base import BuiltinEventRecord
 from .builtins.done import WORKTREE_REMOVE_FAILED_EVENT, MarkDoneStep
@@ -26,6 +24,7 @@ from .errors import LeaseLostError
 from .leasing import TaskLeases
 from .limits import active_run_recovery_timeout_seconds
 from ..history.records import RunRecords
+from ..history.worktree_kept import WORKTREE_KEPT_EVENT, is_on_record
 from .task_writes import TaskWrites
 
 #: A lease whose heartbeat is older than this no longer vouches for its holder.
@@ -47,7 +46,8 @@ def record_worktree_removal(
     ``recorded`` is the worktree the task named before it; ``task`` names none
     now when it was removed. The task forgets that path, and only that, with
     the event that says so, or neither: written already (another engine
-    finished it), nothing is written again.
+    finished it), nothing is written again. Nor is a tree that was kept, for
+    what it was last said to hold.
     """
 
     removed = recorded is not None and task.worktree_path is None
@@ -57,6 +57,10 @@ def record_worktree_removal(
             if removed and not store.clear_task_worktree(task.id, recorded):
                 return
             for record in events:
+                if record.event_type == WORKTREE_KEPT_EVENT and is_on_record(
+                    store, task.project_id, record.payload["path"], record.payload["holds"]
+                ):
+                    continue
                 payload = {**record.payload, "schema_version": record.schema_version}
                 saved.append(store.save_event(records.run_event(run, record.event_type, payload)))
     except BaseException:
@@ -150,7 +154,8 @@ class Recovery:
 
         Left as they are: the tree of a task a person closed, one whose
         removal failed and says so (it is reclaimed as any finished task's
-        is), and one that holds work its branch does not.
+        is), and one that holds work on no branch: that is said once
+        (``engine.worktree_kept``), and it is looked at again at each start.
         """
 
         moves = self.store.transitions(task.id)
@@ -159,16 +164,10 @@ class Recovery:
             return
         recorded = task.worktree_path
         assert recorded is not None
-        path = Path(recorded)
-        if path.exists():
-            if self.store.has_event(task_id=task.id, event_type=WORKTREE_REMOVE_FAILED_EVENT, run_id=run.id):
-                return
-            manager = WorktreeManager(project)
-            if manager.is_half_removed(path):
-                if not task.branch_name or manager.clear_half_removed(path, task.branch_name):
-                    return
-            elif not is_worktree_clean(path):
-                return
+        if Path(recorded).exists() and self.store.has_event(
+            task_id=task.id, event_type=WORKTREE_REMOVE_FAILED_EVENT, run_id=run.id
+        ):
+            return
         events = MarkDoneStep().after_done(project, task)
         record_worktree_removal(self.store, self.records, run, task, recorded, events)
 

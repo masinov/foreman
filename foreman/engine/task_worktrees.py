@@ -14,6 +14,7 @@ from ..store import ForemanStore
 from ..repo.worktrees import WorktreeError, WorktreeManager, enforce_worktree_limit, repository_lock, task_slug
 from .errors import OrchestratorError
 from ..history.records import RunRecords
+from ..history.worktree_kept import record_kept_entries
 from .task_writes import TaskWrites
 
 
@@ -104,6 +105,10 @@ class TaskWorktrees:
             )
             return
 
+        # A tree that holds work on no branch: its own task's record says
+        # where it is and what it holds, also when the cap was met without it.
+        record_kept_entries(self.store, project.id, outcome.retained_dirty)
+
         # A tree that is there and could not be checked or removed: recorded,
         # and the others were still tried.
         for entry, error in outcome.failed:
@@ -128,7 +133,7 @@ class TaskWorktrees:
                 },
             )
         if outcome.over_limit:
-            # Not a failure: the alternative was destroying uncommitted work,
+            # Not a failure: the alternative was destroying work on no branch,
             # or taking a tree another task of the project is working in.
             self.records.emit_project_event(
                 project.id,

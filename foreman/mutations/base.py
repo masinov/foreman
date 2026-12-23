@@ -33,11 +33,12 @@ from ..domain.rests_on import DocumentRef, RestsOnError
 from ..domain.settings import SettingsError, settings_of
 from ..domain.transitions import OVERRIDE, move_task
 from ..history.subjects import move_subject
+from ..history.worktree_kept import record_kept
 from ..notifications.delivery import NotificationDispatcher
 from ..repo.frozen import forget_frozen
-from ..repo.git import run_git
+from ..repo.git import GitError, run_git
 from ..repo.rests_on import name_documents
-from ..repo.worktrees import WorktreeError, WorktreeManager
+from ..repo.worktrees import WorktreeError, WorktreeManager, keep_advice
 from ..store import ForemanStore
 from ..store.leases import TaskAsRead
 from . import authority
@@ -455,7 +456,9 @@ class MutationBase:
         """Remove a finished task's worktree. Returns (removed path, warning).
 
         Failing to remove it must not fail the change: the row is what
-        matters, and `foreman worktree prune` can clean up later.
+        matters, and `foreman worktree prune` can clean up later. A person
+        who cancels or deletes a task gives up its uncommitted files, not its
+        commits: a tree that holds one on no branch is kept, and said.
         """
 
         recorded = task.worktree_path
@@ -464,6 +467,9 @@ class MutationBase:
         project = self.store.get_project(task.project_id)
         if project is None:
             return None, None
+        kept = self._kept_for_its_commits(project, task, recorded)
+        if kept is not None:
+            return None, kept
         if self.defer_side_effects:
             self.deferred.append(lambda: self._remove_worktree(project, recorded))
             task.worktree_path = None
@@ -473,6 +479,21 @@ class MutationBase:
             return None, warning
         task.worktree_path = None
         return recorded, None
+
+    def _kept_for_its_commits(self, project: Project, task: Task, recorded: str) -> str | None:
+        """The warning that a tree is kept for a commit on no branch, once recorded; else None."""
+
+        try:
+            holds = WorktreeManager(project).commits_held(Path(recorded))
+        except (WorktreeError, GitError, OSError) as exc:
+            return f"Warning: kept worktree {recorded}: could not tell which commits it holds: {exc}."
+        if not holds:
+            return None
+        record_kept(self.store, project.id, task.id, recorded, holds)
+        return (
+            f"Warning: kept worktree {recorded}: it holds {holds}. {keep_advice(recorded)}. "
+            f"Then run `foreman worktree prune {project.id}`."
+        )
 
     @staticmethod
     def _remove_worktree(project: Project, recorded: str) -> str | None:

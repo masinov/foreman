@@ -223,6 +223,10 @@ function Details({ task, workflow, onChanged }) {
     task.worktree_path
       ? { key: "copy", term: "Working copy", value: <Mono className="task-details__branch">{task.worktree_path}</Mono> }
       : null,
+    // A finished task's copy that was not removed, for what only it holds.
+    task.worktree_kept
+      ? { key: "copy-kept", term: "Copy kept", value: `It holds ${task.worktree_kept.holds}. Save what you want from it, then remove unused working copies in Settings.` }
+      : null,
     {
       key: "spend",
       term: "Spend",

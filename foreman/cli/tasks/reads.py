@@ -12,6 +12,7 @@ from ...domain.rests_on import DocumentRef
 from ...services import Services
 from ...store import ForemanStore, redacted_address
 from ..common import (
+    describe_kept_worktree,
     BLOCKED_KIND_HINTS,
     describe_block,
     format_step_visits,
@@ -210,6 +211,8 @@ def handle_task_show(args: argparse.Namespace) -> int:
         lines.append(f"Branch: {task['branch_name']}")
     if task["worktree_path"]:
         lines.append(f"Worktree: {task['worktree_path']}")
+    if task.get("worktree_kept"):
+        lines.append(describe_kept_worktree(task["worktree_kept"]))
     if task["assigned_role"]:
         lines.append(f"Assigned role: {task['assigned_role']}")
     lines.append(describe_workflow_line(task["workflow"]))

@@ -1137,12 +1137,10 @@ class WorktreeLimitTests(unittest.TestCase):
     def test_several_registered_half_removed_trees_are_cleared_in_one_go(self) -> None:
         project = self.outside_project(limit=1)
         manager = WorktreeManager(project)
-        # Finished tasks: their trees go whatever they hold.
         paths = [
             self.make_tree(manager, self.seed_task(name, status="done")) for name in ("one", "two")
         ]
         for path in paths:
-            (path / "left.txt").write_text("left\n", encoding="utf-8")
             self.half_remove(path)
 
         outcome = enforce_worktree_limit(self.store, project, keep_slug="arriving", in_use=())

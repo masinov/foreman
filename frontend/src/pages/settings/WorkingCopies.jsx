@@ -61,9 +61,12 @@ export function WorkingCopies({ projectId }) {
     try {
       const result = await removeUnusedWorkingCopies(client, projectId);
       const removed = result?.removed?.length ?? 0;
+      // Unused, but it holds work that is on no branch: kept, and said.
+      const held = (result?.kept ?? []).filter((copy) => copy.holds).map((copy) => `Kept ${copy.slug}: it holds ${copy.holds}.`);
+      const nothing = held.length ? "Nothing removed." : "Nothing to remove: every working copy is in use.";
       setNotice({
         error: false,
-        text: removed ? `Removed ${plural(removed, "working copy", "working copies")}.` : "Nothing to remove: every working copy is in use.",
+        text: [removed ? `Removed ${plural(removed, "working copy", "working copies")}.` : nothing, ...held].join(" "),
       });
       list.reload();
     } catch (error) {

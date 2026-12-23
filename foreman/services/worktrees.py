@@ -16,6 +16,7 @@ from ..repo.worktrees import (
     prune_project_worktrees,
     worktree_root,
 )
+from ..history.worktree_kept import record_kept_entries
 from .base import Service
 from .errors import InvalidRequestError
 
@@ -59,8 +60,9 @@ class WorktreeService(Service):
         """Remove the worktrees of done, cancelled, and vanished tasks.
 
         The same policy as ``foreman worktree prune``: it never touches the
-        integration tree or a live task's tree, so it is safe to offer as a
-        one-click control.
+        integration tree, a live task's tree, or one that holds work on no
+        branch, so it is safe to offer as a one-click control. A tree kept for
+        what it holds says so in ``holds``, and so does the record.
         """
 
         project = self._require_project(project_id)
@@ -68,6 +70,7 @@ class WorktreeService(Service):
             removed, kept = prune_project_worktrees(self.store, project)
         except WorktreeError as exc:
             raise InvalidRequestError(str(exc)) from exc
+        record_kept_entries(self.store, project.id, kept)
 
         return {
             "ok": "pruned",
@@ -75,7 +78,9 @@ class WorktreeService(Service):
             "root": str(worktree_root(project)),
             "requested_by": self._requester(requested_by),
             "removed": [self._serialize_worktree(entry, None) for entry in removed],
-            "kept": [self._serialize_worktree(entry, None) for entry in kept],
+            "kept": [
+                {**self._serialize_worktree(entry, None), "holds": entry.holds} for entry in kept
+            ],
         }
 
     @staticmethod
