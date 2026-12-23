@@ -4,7 +4,7 @@ import { wrapTab } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import { Logo } from "../ui/Logo";
 import { Bar, useOpened } from "./Bar";
-import { BAR_HIDDEN_KEY, usePhone } from "./frame";
+import { BAR_HIDDEN_KEY, SideOverContext, usePhone, useSideOver } from "./frame";
 import { Path } from "./Path";
 import { paths } from "./paths";
 import { useRememberedFlag } from "./remembered";
@@ -37,6 +37,7 @@ export function Shell({
   const [opened, toggle] = useOpened();
   const drawer = phone && drawerOpen && !sideOpen;
   const barShown = phone ? drawer : !hidden;
+  const sideOver = useSideOver(barShown);
 
   const barRef = useRef(null);
   const closeRef = useRef(null);
@@ -143,8 +144,8 @@ export function Shell({
             {children}
           </main>
           {side && sideOpen ? (
-            <aside className="manager-slot" aria-label={sideLabel} data-open="true">
-              {side}
+            <aside className={sideOver ? "manager-slot manager-slot--over" : "manager-slot"} aria-label={sideLabel} data-open="true">
+              <SideOverContext.Provider value={sideOver}>{side}</SideOverContext.Provider>
             </aside>
           ) : null}
         </div>

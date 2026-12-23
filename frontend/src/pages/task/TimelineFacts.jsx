@@ -6,12 +6,14 @@ import { Mono } from "../../ui/Mono";
 import { formatDayTime, humanize, plural, shortSha } from "../../ui/format";
 import { outcomeTone, outcomeWord } from "../shared/activityWords";
 import {
+  againWords,
   checkedWords,
   checkWords,
   commitWord,
   countWords,
   criteriaWords,
   exitWords,
+  seenOnce,
   LEVEL_WORDS,
   personWord,
   valueWords,
@@ -24,6 +26,9 @@ export function Level({ level }) {
 
 const Sha = ({ sha }) => (sha ? <Mono title={sha}>{shortSha(sha)}</Mono> : <span className="quiet">a commit not on record</span>);
 
+/** The lines a command keeps before it is cut. */
+const COMMAND_LINES = 2;
+
 /** Someone's own words, folded when they are long. */
 export function Quote({ children }) {
   return (
@@ -33,32 +38,59 @@ export function Quote({ children }) {
   );
 }
 
-function CommandResult({ fact }) {
+/**
+ * A command and what came of it. A long command is cut after its second line,
+ * and what came of it is under it, never cut with it.
+ */
+function Command({ command, ran = false, times = 1, children }) {
+  return (
+    <div className="timeline__command">
+      <LongText lines={COMMAND_LINES}>
+        {ran ? "ran " : ""}
+        <Mono>{command}</Mono>
+        {ran ? ":" : ""}
+      </LongText>{" "}
+      <span>
+        {children}
+        {times > 1 ? ` · ${againWords(times)}` : ""}
+      </span>
+    </div>
+  );
+}
+
+function CommandResult({ fact, facts }) {
   const value = fact.value;
+  const outputs = facts.map((item) => item.value.output_tail).filter(Boolean);
   const passed = value.exit_code === 0 && !value.timed_out;
   const counted = countWords(value);
   return (
     <>
-      <Mono>{value.command}</Mono> at <Sha sha={fact.subject.commit} /> ·{" "}
-      <span className={passed ? "tone-passed" : "tone-failed"}>{exitWords(value)}</span>
-      {counted ? ` · ${counted}` : ""}
-      {value.uncommitted ? " · in a tree with uncommitted changes, so not a result of the commit alone" : ""}
-      {value.output_tail ? (
-        <Disclosure className="timeline__output" summary="The end of its output">
-          <pre className="run-output__text">{value.output_tail}</pre>
+      <Command command={value.command} times={facts.length}>
+        at <Sha sha={fact.subject.commit} /> · <span className={passed ? "tone-passed" : "tone-failed"}>{exitWords(value)}</span>
+        {counted ? ` · ${counted}` : ""}
+        {value.uncommitted ? " · in a tree with uncommitted changes, so not a result of the commit alone" : ""}
+      </Command>
+      {outputs.map((output, index) => (
+        <Disclosure
+          key={index}
+          className="timeline__output"
+          summary={outputs.length > 1 ? `The end of its output, ${index + 1} of ${outputs.length}` : "The end of its output"}
+        >
+          <pre className="run-output__text">{output}</pre>
         </Disclosure>
-      ) : null}
+      ))}
     </>
   );
 }
 
 function ReviewTests({ checks }) {
   if (!checks.length) return "it names no test it ran";
-  return checks.map((check, index) => (
-    <span key={index} className="timeline__line">
-      ran <Mono>{check.command}</Mono>: {check.said ? humanize(check.said).toLowerCase() : "no result given"}{" "}
+  const lines = seenOnce(checks, (check) => [check.command, check.said, check.check, checkedWords(check)]);
+  return lines.map(([check, ...again], index) => (
+    <Command key={index} ran command={check.command} times={again.length + 1}>
+      {check.said ? humanize(check.said).toLowerCase() : "no result given"}{" "}
       <span className={check.check === "contradicted" ? "tone-failed" : "quiet"}>({checkedWords(check)})</span>
-    </span>
+    </Command>
   ));
 }
 
@@ -77,12 +109,12 @@ function Claims({ value }) {
 }
 
 /** What a fact says, in words, by its name; one with no words of its own is shown field by field. */
-function FactValue({ fact }) {
+function FactValue({ fact, facts }) {
   const value = fact.value ?? {};
   switch (fact.name) {
     case "tests.result":
     case "command.result":
-      return <CommandResult fact={fact} />;
+      return <CommandResult fact={fact} facts={facts} />;
     case "step.changes":
       return (
         <>
@@ -94,9 +126,9 @@ function FactValue({ fact }) {
       );
     case "review.command":
       return (
-        <>
-          ran <Mono>{value.command}</Mono> · {exitWords(value)}
-        </>
+        <Command ran command={value.command} times={facts.length}>
+          {exitWords(value)}
+        </Command>
       );
     case "review.verdict":
       return (
@@ -143,12 +175,14 @@ function FactValue({ fact }) {
   }
 }
 
-export function FactLine({ fact }) {
+/** One line of a visit: a fact, or a command's facts when it was seen more than once (`factLines`). */
+export function FactLine({ facts }) {
+  const [fact] = facts;
   return (
     <li className="timeline__fact">
       <Level level={fact.level} />{" "}
       <div className="timeline__fact-value">
-        <FactValue fact={fact} />
+        <FactValue fact={fact} facts={facts} />
       </div>
     </li>
   );

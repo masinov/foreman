@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 
 // How the frame sits in the window: whether the bar on the left is part of
-// the page or a drawer over it, and whether the person has hidden it.
+// the page or a drawer over it, whether the person has hidden it, and whether
+// the side bar on the right sits beside the page or covers it.
 
 /** Up to this width the bar is a drawer (shell.css repeats it; tokens.css records it). */
 export const PHONE_QUERY = "(max-width: 760px)";
@@ -33,4 +34,26 @@ export function useMedia(query) {
 
 export function usePhone() {
   return useMedia(PHONE_QUERY);
+}
+
+/**
+ * Up to this width the side bar covers the page instead of sitting beside it.
+ * While the bar on the left is shown it takes its own width of the window, so
+ * the side bar covers the page up to that much more (tokens.css records both).
+ */
+export const OVERLAY_QUERY = "(max-width: 960px)";
+export const OVERLAY_WITH_BAR_QUERY = "(max-width: 1212px)";
+
+/** Whether the side bar covers the page, given whether the bar on the left is shown. */
+export function useSideOver(barShown) {
+  const narrow = useMedia(OVERLAY_QUERY);
+  const narrowWithBar = useMedia(OVERLAY_WITH_BAR_QUERY);
+  return narrow || (barShown && narrowWithBar);
+}
+
+/** What the frame decided, for the panel in the side bar: covering the page, it is a dialog. */
+export const SideOverContext = createContext(false);
+
+export function useOverlay() {
+  return useContext(SideOverContext);
 }

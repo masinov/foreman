@@ -35,16 +35,14 @@
   display: none;
 }
 
-@media (max-width: 960px) {
-  .manager .manager__close {
-    display: inline-flex;
-    align-items: center;
-    margin-left: auto;
-  }
+.manager-slot--over .manager__close {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+}
 
-  .manager__where {
-    margin-left: 0;
-  }
+.manager-slot--over .manager__where {
+  margin-left: 0;
 }
 
 .manager__thread {

@@ -144,6 +144,11 @@ API returns. Its words are in `timelineWords.js`:
 - A run pruning removed no longer names its role: an agent's fact of the visit
   still does, or a fact only a built-in step writes (`tests.result`), else the
   tab says who ran it is not on record.
+- A command is cut after its second line, with Show all. In one visit, the same
+  command that ended the same way is one line with how many times ("3 times"):
+  one that differs in anything its line says (who established it, its exit, its
+  commit, its counts) keeps a line of its own, and each output is kept
+  (`factLines`). The document the API returns still lists every fact.
 - A fact with no words of its own is shown field by field, so a new name in
   the registry is never hidden.
 - Of a `before_ledger` run the tab says only that it started before the task's

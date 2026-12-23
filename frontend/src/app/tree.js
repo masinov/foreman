@@ -124,6 +124,8 @@ export function projectNodes(project, { queue = null, tasks = {}, finished = nul
 
 function sprintTrail(sprintId, sprint, queue) {
   const queued = (queue ?? []).some((entry) => entry.id === sprintId);
+  // Not loaded, or there is no such sprint: it is not known to be this project's.
+  if (!queued && !sprint) return [];
   if (!queued && sprint?.status === SPRINT_STATUSES.completed) return ["sprints", "finished", sprintNode(sprintId)];
   return ["sprints", sprintNode(sprintId)];
 }

@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
+import { MILESTONE_FILTERS } from "../../api/milestones";
 import { createFakeFetch, renderApp, reply } from "../../testing/fakeApi";
 import {
   ACTIVE,
@@ -506,6 +507,16 @@ describe("the sprint queue", () => {
     expect(await screen.findByRole("table", { name: "Finished sprints" })).toBeInTheDocument();
     fireEvent.click(fold);
     expect(screen.queryByRole("table", { name: "Finished sprints" })).toBeNull();
+  });
+
+  it("has the headings and the Activity filter that the design reference names", async () => {
+    const reference = readFileSync(join(process.cwd(), "..", "docs", "design", "dashboard-v7", "README.md"), "utf8").replace(/\s+/g, " ");
+    const pages = reference.slice(reference.indexOf("### The pages"));
+    expect(pages).toContain(`its filter (${MILESTONE_FILTERS.map((filter) => filter.label).join(" | ")}) sits on the title row`);
+    expect(pages).toContain('"Active and planned", which is the queue, and "Finished", folded until opened');
+    renderApp("/dashboard/projects/foreman/activity", createFakeFetch(projectRoutes()));
+    const title = await screen.findByRole("heading", { level: 1, name: "Activity" });
+    expect(within(title.parentElement).getByRole("group", { name: "Show" })).toBeInTheDocument();
   });
 
   it("puts New sprint on the line that heads the queue", async () => {

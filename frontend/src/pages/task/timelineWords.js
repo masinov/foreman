@@ -211,6 +211,36 @@ export function exitWords(value) {
   return `exit ${value.exit_code}`;
 }
 
+/** The items grouped by what `keyOf` says of each, in the order each group was first seen. */
+export function seenOnce(items, keyOf) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = JSON.stringify(keyOf(item));
+    groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+  return [...groups.values()];
+}
+
+/** "3 times": how often a command was seen with the same end. */
+export function againWords(times) {
+  return `${times} times`;
+}
+
+const COMMAND_FACTS = new Set(["tests.result", "command.result", "review.command"]);
+
+/**
+ * A visit's facts as lines, each a list of facts. The same command that ended
+ * the same way is one line; one that differs in anything its line says (who
+ * established it, its exit, its commit, what it counted) is a line of its own.
+ */
+export function factLines(facts) {
+  return seenOnce(facts, (fact) => {
+    if (!COMMAND_FACTS.has(fact.name)) return [fact.id];
+    const { command, uncommitted } = fact.value;
+    return [fact.name, fact.level, command, exitWords(fact.value), fact.subject?.commit ?? null, countWords(fact.value), Boolean(uncommitted)];
+  });
+}
+
 /** What a test command counted, where its report was read: "2 of 1,412 tests failed". */
 export function countWords(value) {
   const words = testCountWords(value.counts);

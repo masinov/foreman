@@ -12,8 +12,9 @@ export function sprintStep(title) {
 
 /**
  * The steps to a page, from the project, or from the workspace on a page that
- * is in no project: `[{ key, label, href, title? }]`, the last one the page
- * itself. A tab is not a place, so it is never a step.
+ * is in no project: `[{ key, label, href, title?, long? }]`, the last one the page
+ * itself. A tab is not a place, so it is never a step. `long` is a title, which
+ * gives way before the names and keys beside it.
  *
  * A step shows a name or nothing: an id standing in for a name that has not
  * loaded would flash on screen and then change.
@@ -47,7 +48,7 @@ export function pathSteps(route, params, { ownProjectId, ownProject, sprint, tas
     if (task?.in_backlog) {
       below.push({ key: "backlog", label: "Backlog", href: paths.projectBacklog(task.project_id) });
     } else if (sprint) {
-      below.push({ key: "sprint", label: sprintStep(sprint.title), title: sprint.title, href: paths.sprint(sprint.id) });
+      below.push({ key: "sprint", label: sprintStep(sprint.title), title: sprint.title, href: paths.sprint(sprint.id), long: true });
     }
     if (route.level === "task") {
       below.push({
@@ -70,7 +71,7 @@ export function Path({ route, params, navigation }) {
         {steps.map((step, index) => {
           const last = index === steps.length - 1;
           return (
-            <li key={step.key} className="path__step">
+            <li key={step.key} className={step.long ? "path__step path__step--title" : "path__step"}>
               {last ? (
                 <span className="path__here" aria-current="page" title={step.title}>
                   {step.label}

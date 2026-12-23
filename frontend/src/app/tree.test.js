@@ -121,7 +121,8 @@ describe("the place of a page", () => {
     expect(at("/dashboard/sprints/p9", { sprint: beyond, queue: [...queue, beyond] })).toEqual({ id: "sprints", exact: false });
   });
 
-  it("is no node while a task has not loaded, or for an address with no page", () => {
+  it("is no node while a task has not loaded, or for an address with no page or no such sprint", () => {
+    expect(at("/dashboard/sprints/nope")).toEqual({ id: null, exact: false });
     expect(at("/dashboard/tasks/a")).toEqual({ id: null, exact: false });
     expect(at("/dashboard/nope")).toEqual({ id: null, exact: false });
   });
