@@ -13,7 +13,9 @@ role and database, and the container when the copy made it.
 
 Another project's rows are taken out, and so is every table that
 holds a credential, a destination, a conversation or a lease
-(``TABLES_EMPTIED_IN_A_COPY``). Only ``foreman/store`` imports the drivers.
+(``TABLES_EMPTIED_IN_A_COPY``). What names a row of such a table goes too: the
+column is emptied (``COLUMNS_EMPTIED_IN_A_COPY``) or the row left out
+(``ROWS_LEFT_OUT_OF_A_COPY``). Only ``foreman/store`` imports the drivers.
 """
 
 from __future__ import annotations
@@ -55,6 +57,12 @@ TABLES_EMPTIED_IN_A_COPY: tuple[str, ...] = (
 #: Columns that name a row of a table a copy does not carry: left empty.
 COLUMNS_EMPTIED_IN_A_COPY: dict[str, tuple[str, ...]] = {
     "tasks": ("responsible_id",),
+}
+
+#: The same, where the row is nothing without the one it names: a row with a value there is left out.
+ROWS_LEFT_OUT_OF_A_COPY: dict[str, tuple[str, ...]] = {
+    # A worker's own resource (ADR-0051 decision 9); its place needs the worker.
+    "resources": ("worker_id",),
 }
 
 #: Where a copy is written in the directory it is given (``.review/``).
@@ -293,12 +301,7 @@ def _copy_rows(source, target, project_id: str | None, schema: str = "public") -
         ]
         if not columns:
             continue
-        where, params = "", ()
-        if project_id is not None:
-            if table == "projects":
-                where, params = " WHERE id = %s", (project_id,)
-            elif "project_id" in columns:
-                where, params = " WHERE project_id = %s", (project_id,)
+        where, params = _rows_wanted(table, columns, project_id, schema)
         listed = ", ".join(f'"{name}"' for name in columns)
         # A column the database numbers itself (a ledger's ``seq``) keeps the
         # source's numbers: the copy reads in the same order as the source.
@@ -323,6 +326,30 @@ def _copy_rows(source, target, project_id: str | None, schema: str = "public") -
                 target.executemany(insert, [tuple(row) for row in batch])
         for name in numbered:
             _number_after_the_copied(target, table, name)
+
+
+def _rows_wanted(
+    table: str, columns: list[str], project_id: str | None, schema: str
+) -> tuple[str, tuple[str, ...]]:
+    """The ``WHERE`` (or nothing) that picks the rows of ``table`` a copy carries, and its parameters."""
+
+    conditions = [f'"{name}" IS NULL' for name in ROWS_LEFT_OUT_OF_A_COPY.get(table, ()) if name in columns]
+    params: tuple[str, ...] = ()
+    if project_id is not None:
+        if table == "projects":
+            conditions.append("id = %s")
+            params = (project_id,)
+        elif table == "resources":
+            # The server's resources belong to no project; ``project_resources`` names the project's.
+            named = _qualified(schema, "project_resources")
+            conditions.append(
+                f"(project_id = %s OR id IN (SELECT resource_id FROM {named} WHERE project_id = %s))"
+            )
+            params = (project_id, project_id)
+        elif "project_id" in columns:
+            conditions.append("project_id = %s")
+            params = (project_id,)
+    return (" WHERE " + " AND ".join(conditions) if conditions else ""), params
 
 
 def _identity_columns(connection, table: str) -> list[str]:
