@@ -13,11 +13,14 @@ from typing import Any
 from .roles import RoleDefinition, WriteScope, scopes_may_overlap, write_scope_text
 from .routes import CHANGE_FACTS, FROZEN_TOUCHED, VISITS, FactError, parse_fact, project_route_errors
 from ..domain.errors import ForemanError
+from ..domain.facts import PERSON_SAID
 from ..domain.hand_merge import MERGE_ROLE
 from ..domain.merge_requirements import (
+    MERGE_APPROVED,
     TESTS_PASSED,
     MergeRequirement,
     MergeRequirementError,
+    level_meets,
     parse_requirement,
     requires_tests,
 )
@@ -311,6 +314,78 @@ class WorkflowDefinition:
             f"on passed tests: add {TESTS_PASSED!r} to its requires."
             for step in self.steps_of_role(MERGE_ROLE)
             if step.requires is not None and not requires_tests(step.requires)
+        ]
+
+    def unapproved_merge_errors(self) -> list[str]:
+        """Where a merge step requires an approval no gate can give; empty when each can be met.
+
+        ``merge_approved`` is met only by a decision at one of the merge's own
+        gates (:meth:`merge_gates`), and a gate gives a person's word at most.
+        A task of a workflow without such a gate would stop at its merge for
+        good, so the workflow is refused as an untested merge is (FOR-F310).
+        """
+
+        errors: list[str] = []
+        for step in self.steps_of_role(MERGE_ROLE):
+            asked = next((req for req in step.requires or () if req.name == MERGE_APPROVED), None)
+            if asked is None:
+                continue
+            where = f"step {step.id!r}: requires names {asked.to_toml()!r}"
+            if not level_meets(PERSON_SAID, asked.effective_level):
+                errors.append(
+                    f"{where}, and a human gate's approval is {PERSON_SAID!r} at most, so no gate can "
+                    f"give it: ask for {MERGE_APPROVED!r}."
+                )
+                continue
+            if self.merge_gates(step.id):
+                continue
+            before = dict.fromkeys(
+                repr(t.from_step) for t in self.transitions if t.to_step == step.id and t.from_step != step.id
+            )
+            too_early = [
+                repr(gate.id)
+                for gate in self.steps_of_role(HUMAN_GATE_ROLE)
+                if step.id
+                in self._reachable(
+                    [t.to_step for t in self.routes_from(gate.id, "completion:approve")], avoiding=""
+                )
+            ]
+            errors.append(
+                f"{where}, and no gate gives that approval: a human gate ({HUMAN_GATE_ROLE}) is missing "
+                f"between {' or '.join(before) or 'the steps before it'} and {step.id!r}, its "
+                "completion:approve leading to the merge directly or through built-in steps alone."
+                + (
+                    f" An approval at {' or '.join(too_early)} is not the merge's: an agent's step or "
+                    "another gate comes after it."
+                    if too_early
+                    else ""
+                )
+                + f" Add the gate, or take {MERGE_APPROVED!r} out of requires."
+            )
+        return errors
+
+    def merge_requires_errors(self) -> list[str]:
+        """Why a merge step's ``requires`` is refused: it leaves out the tests, or asks for what no gate gives."""
+
+        return self.untested_merge_errors() + self.unapproved_merge_errors()
+
+    def warnings(self) -> list[str]:
+        """What the workflow's author should know, and is not refused: shown wherever it is saved or edited.
+
+        A test step before a merge that routes no conflict: when the branch
+        conflicts with the default branch there, the tests run on the branch
+        as it is and only the merge step meets the conflict (FOR-F235).
+        """
+
+        merges = {step.id for step in self.steps_of_role(MERGE_ROLE)}
+        return [
+            f"Step {step.id!r} ({RUN_TESTS_ROLE}) has no route for a conflict: when the branch conflicts "
+            "with the default branch there, the tests run on the branch as it is, and the merge step "
+            f"meets the conflict. Add a completion:conflict transition from {step.id!r} to the step that "
+            "reconciles the branch, with carry_output = true, to have it resolved before the tests."
+            for step in self.steps_of_role(RUN_TESTS_ROLE)
+            if not self.routes_from(step.id, "completion:conflict")
+            and merges & self._reachable([step.id], avoiding="")
         ]
 
     def merge_gates(self, merge_step: str | None = None) -> frozenset[str]:
@@ -1475,7 +1550,8 @@ def parse_workflow(
 ) -> WorkflowDefinition:
     """Build one workflow definition from decoded TOML.
 
-    A merge step whose ``requires`` leaves out the tests is refused. With
+    A merge step whose ``requires`` leaves out the tests, or asks for an
+    approval no gate gives, is refused. With
     ``kept`` (text a project or a task's instance keeps, which may have been
     saved before that was refused) it loads: the project's other work and the
     tasks already started with it go on, no task starts with it
@@ -1617,9 +1693,9 @@ def parse_workflow(
             if step.role == MERGE_ROLE and step.requires is None:
                 step.requires = default_requires
 
-    untested = definition.untested_merge_errors()
-    if untested and not kept:
-        raise WorkflowLoadError(f"{workflow_path}: {' '.join(untested)}")
+    refused = definition.merge_requires_errors()
+    if refused and not kept:
+        raise WorkflowLoadError(f"{workflow_path}: {' '.join(refused)}")
 
     validation_errors = definition.validate(
         role_outcomes=role_outcomes, branch_roles=branch_roles, write_scopes=write_scopes,

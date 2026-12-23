@@ -67,6 +67,13 @@ def _broken_line(definition_id: str, reason: str) -> str:
     return f"{definition_id} | cannot be used: {reason}"
 
 
+def _print_warnings(warnings) -> None:
+    """What a workflow's author should know, apart from the output: it refuses nothing."""
+
+    for warning in warnings or ():
+        print(f"Warning: {warning}", file=sys.stderr)
+
+
 def _parts(definitions, kind: str):
     if kind == ROLE:
         return definitions.roles, definitions.own_roles, definitions.shipped_roles
@@ -200,6 +207,7 @@ def handle_show(args: argparse.Namespace) -> int:
         sys.stdout.write(text if text.endswith("\n") else text + "\n")
         if match.get("reason"):
             print(f"It cannot be used: {match['reason']}", file=sys.stderr)
+        _print_warnings(match.get("warnings"))
         return 0
 
     store = _open(args)
@@ -240,6 +248,8 @@ def handle_show(args: argparse.Namespace) -> int:
         if broken is not None:
             # Not in the text, which may be sent to a file to correct and set.
             print(f"It cannot be used: {broken.reason}", file=sys.stderr)
+        elif args.kind == WORKFLOW:
+            _print_warnings(loaded[args.definition_id].warnings())
     return 0
 
 
@@ -320,6 +330,9 @@ def handle_set(args: argparse.Namespace) -> int:
             f"Saved {args.kind} {definition_id} for {_label(args)}.",
             "The engine uses it from the next task it starts.",
         )
+        if args.kind == WORKFLOW:
+            items = saved.get("workflows") or []
+            _print_warnings(next((item.get("warnings") for item in items if item["id"] == definition_id), None))
         return 0
 
     store = _open(args)
@@ -340,6 +353,8 @@ def handle_set(args: argparse.Namespace) -> int:
             f"Saved {args.kind} {saved.id} for {_label(args)}.",
             "The engine uses it from the next task it starts.",
         )
+        if args.kind == WORKFLOW:
+            _print_warnings(saved.warnings())
     return 0
 
 

@@ -17,6 +17,7 @@ from foreman.api.app import create_dashboard_app
 from foreman.api.sessions import CSRF_HEADER
 from foreman.cli import main
 from foreman.cli import remote as cli_remote
+from foreman.data import WORKFLOWS_DIR
 from foreman.domain.credentials import Credentials, credentials_path, write_credentials
 from foreman.mutations import Mutations, people
 from foreman.store import ForemanStore
@@ -428,6 +429,20 @@ def test_secondary_cli_commands_over_api(
 
     assert main(["workflow", "list", alpha.id, "--json"]) == 0
     assert any(w["id"] == "development" for w in json.loads(capsys.readouterr().out)["workflows"])
+
+    # A workflow the server warns about is saved, and the warning is printed (FOR-371)
+    text = (WORKFLOWS_DIR / "development.toml").read_text(encoding="utf-8")
+    text = text.replace('id = "development"', 'id = "plain"', 1)
+    text = text.replace(
+        '[[transitions]]\nfrom = "test"\ntrigger = "completion:conflict"\nto = "develop"\ncarry_output = true\n', ""
+    )
+    (tmp_path / "plain.toml").write_text(text, encoding="utf-8")
+    assert main(["workflow", "set", alpha.id, "--file", str(tmp_path / "plain.toml")]) == 0
+    said = capsys.readouterr()
+    assert "Saved workflow plain" in said.out
+    assert "Warning: Step 'test' (_builtin:run_tests) has no route for a conflict" in said.err
+    assert main(["workflow", "show", alpha.id, "plain"]) == 0
+    assert "Warning: Step 'test'" in capsys.readouterr().err
 
     # Workers
     assert main(["worker", "add", "win-box", "--label", "windows", "--project", alpha.id]) == 0

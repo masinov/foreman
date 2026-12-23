@@ -32,6 +32,28 @@ means and what to change.
    (x -> m)." Put a `_builtin:run_tests` step on the path, its `success`
    leading on.
 
+6. **A merge that needs an approval has a gate that gives it.** When the merge
+   step's `requires` names `merge_approved`, a `_builtin:human_gate` step's
+   `completion:approve` leads to the merge directly or through built-in steps
+   alone (`WorkflowDefinition.unapproved_merge_errors`). Refusal: "step 'merge':
+   requires names 'merge_approved', and no gate gives that approval: a human
+   gate (_builtin:human_gate) is missing between 'review' and 'merge' ...". Put
+   the gate there, or take `merge_approved` out of `requires`. A gate followed
+   by an agent's step does not count, and the refusal names it. Stored text and
+   a task's pinned workflow still load, as with a `requires` without the tests;
+   no task starts with such a workflow.
+
+## What is only warned about
+
+`WorkflowDefinition.warnings` refuses nothing. It is shown by `foreman workflow
+set` and `show` (on standard error), in the API's `warnings` of a workflow, on
+the dashboard's workflow settings and in the editor.
+
+- **A test step before the merge has no route for a conflict.** "Step 'test'
+  (_builtin:run_tests) has no route for a conflict: ...". The tests run on the
+  branch as it is and the merge step meets the conflict (FOR-322). Add a
+  `completion:conflict` transition to the step that reconciles the branch.
+
 ## Which step is the merge step
 
 The step whose role is `_builtin:merge`, whatever its id
@@ -62,6 +84,7 @@ nothing there (`tests/test_workflow_without_merge.py`).
 
 ## Tests
 
-`tests/test_workflows.py` (`SoundnessTests`) has a case for each rule, both
+`tests/test_workflows_that_cannot_finish.py` has rule 6 and the warning.
+`tests/test_workflows.py` (`SoundnessTests`) has a case for each other rule, both
 ways for a workflow with and without a merge step;
 `tests/test_workflow_without_merge.py` runs a task through one end to end.

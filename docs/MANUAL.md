@@ -2228,6 +2228,18 @@ step called `land` is. A workflow without one is sound when rules 1 to 3 hold.
 The guide's topic, `docs/guide/a-sound-workflow.md`, gives each refusal's
 words and what to change.
 
+A workflow with a test step before its merge that has no `completion:conflict`
+transition is saved with a **warning**: a conflict with the default branch is
+then met only at the merge step, after the tests ran on the branch as it was.
+`foreman workflow set` and `foreman workflow show` print it to standard error,
+the definitions API gives it in the workflow's `warnings`, and the dashboard
+shows it on the workflow settings and in the editor.
+
+Going back to the version below (`foreman workflow reset`, "Back to the default
+workflow") is checked as saving that version is: it is refused when the
+project's `label_needs` names a step it does not have, or its routes and steps
+name labels, path groups or resources the project does not have.
+
 ### A workflow without a merge step
 
 A task is a unit of work with its own workflow, whether or not it merges
@@ -3280,7 +3292,13 @@ commit, pass over that check by name (§14); the tests are read all the same.
 
 `merge_approved` is met only by a decision at a gate before the merge: a human
 gate whose approval leads to the merge step directly or through built-in steps
-alone. The approval of a plan does not count.
+alone. The approval of a plan does not count. A workflow whose merge step
+names `merge_approved` while no such gate leads to it (there is none, or an
+agent's step comes between the approval and the merge), or asks for it at a
+level above `person_said`, could never merge: it is refused when it is saved,
+and the refusal says between which steps the gate is missing. One stored
+before this was checked is treated as one without the tests: it loads, and no
+task starts with it.
 
 Shipped workflows declare what the guard required of them before:
 

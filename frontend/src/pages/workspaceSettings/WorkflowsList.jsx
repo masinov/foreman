@@ -15,6 +15,7 @@ import { DEFAULT_ORIGIN } from "../settings/definitionWords";
 import { BLANK, StartFrom } from "../settings/StartFrom";
 import { ADMINISTRATORS_ONLY } from "../settings/useCanChangeProject";
 import { WorkflowEditor } from "../settings/WorkflowEditor";
+import { WorkflowWarnings } from "../settings/WorkflowWarnings";
 import { WorkflowDrawing } from "../workflow/WorkflowDrawing";
 import { StepsTable } from "../workflow/WorkflowTables";
 
@@ -77,6 +78,7 @@ export function WorkflowsList() {
       />
       {session.data && !canEdit ? <p className="notice">{ADMINISTRATORS_ONLY}</p> : null}
       <BrokenDefinitions kind="workflow" broken={broken} canEdit={canEdit} onSaved={definitions.reload} />
+      <WorkflowWarnings workflows={workflows} />
       <Table
         caption="Workflows"
         rows={workflows}

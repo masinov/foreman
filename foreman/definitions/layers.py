@@ -482,11 +482,15 @@ def save_role(
 def _check_projects_using(
     store: ForemanStore, project_id: str | None, workflow: WorkflowDefinition
 ) -> None:
-    """Refuse a workflow whose routes name a label or path group a project using it does not.
+    """Refuse a workflow, saved or gone back to, that does not fit a project using it.
+
+    Its routes name a label or path group the project does not, its steps need
+    a resource the project may not use, or it lacks the last step the
+    project's ``label_needs`` names.
 
     Every project that would run it: this project, or for the workspace every
     project on that workflow without its own of the same id. Checked here, when
-    it is saved, because a project's engine refuses to start on such a
+    it is put in force, because a project's engine refuses to start on such a
     workflow (sprint 69 review: saving one stopped a project's engine).
     """
 
@@ -522,8 +526,8 @@ def _check_projects_using(
             problems.append(f"Project {project.id}: {error}")
     if problems:
         raise DefinitionError(
-            f"Workflow {workflow.id!r} cannot be saved: projects use it whose settings "
-            f"do not name what its routes do, or that may not use what its steps need. "
+            f"Workflow {workflow.id!r} cannot be used: projects use it whose settings "
+            f"do not fit its routes and steps, or that may not use what its steps need. "
             f"{' '.join(problems)}"
         )
 
@@ -605,8 +609,9 @@ def remove_definition(
 ) -> bool:
     """Drop the scope's own text for one definition.
 
-    An id the layer below defines goes back to that definition; any other
-    id is gone. Returns whether a definition is left under the id.
+    An id the layer below defines goes back to that definition, which must fit
+    the projects that use it as one that is saved must; any other id is gone.
+    Returns whether a definition is left under the id.
     """
 
     project = _require_project(store, project_id)
@@ -625,6 +630,8 @@ def remove_definition(
                 f"Project {project_id!r} uses workflow {definition_id!r} "
                 f"({', '.join(users)}). {_change_first(users)}"
             )
+    if kind == WORKFLOW and left:
+        _check_projects_using(store, project_id, definitions.workflows[definition_id])
     store.add_definition_revision(
         project_id=project_id,
         kind=kind,

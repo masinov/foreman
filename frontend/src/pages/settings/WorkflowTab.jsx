@@ -22,6 +22,7 @@ import { BACKEND_NAMES, ORIGIN } from "./definitionWords";
 import { decider } from "./settingsWords";
 import { BLANK, StartFrom } from "./StartFrom";
 import { WorkflowEditor } from "./WorkflowEditor";
+import { WorkflowWarnings } from "./WorkflowWarnings";
 import { OWNERS_ONLY, useCanChangeProject } from "./useCanChangeProject";
 
 /** A rule that chooses a workflow, in words: "type docs, label security → docs_only". */
@@ -316,6 +317,7 @@ export function WorkflowTab({ projectId }) {
       ) : null}
       {canChange ? null : <p className="notice">{OWNERS_ONLY}</p>}
       {brokenOnes}
+      <WorkflowWarnings workflows={definitions.data?.workflows} />
       <Chosen projectId={projectId} workflow={definition} effective={effective} />
       {(settings.data.workflow_rule_warnings ?? []).map((warning) => (
         <p key={warning} className="notice">

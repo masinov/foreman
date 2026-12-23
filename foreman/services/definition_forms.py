@@ -335,6 +335,8 @@ def _describe_workflow(
         # The form edits one route per outcome; a workflow with routes chosen
         # by facts is shown, and edited as text.
         "routes_on_facts": any(transition.when for transition in workflow.transitions),
+        # What its author should know, and no reason to refuse it.
+        "warnings": workflow.warnings(),
         "text": _text(workflow.id, definitions.own_workflows, definitions.default_workflows, workflow.source_path),
     }
 

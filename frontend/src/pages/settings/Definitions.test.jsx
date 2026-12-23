@@ -857,3 +857,43 @@ describe("Definitions that cannot be used", () => {
     expect(await screen.findByRole("dialog", { name: "development" })).toBeInTheDocument();
   });
 });
+
+describe("A workflow with a warning", () => {
+  const WARNING = "Step 'test' (_builtin:run_tests) has no route for a conflict.";
+
+  function warned() {
+    const payload = definitionsPayload();
+    payload.workflows[0].warnings = [WARNING];
+    return payload;
+  }
+
+  it("is saved, and the page says the warning after the editor has closed", async () => {
+    const fetchImpl = createFakeFetch(settingsRoutes());
+    renderApp(WORKFLOW, fetchImpl);
+    await screen.findByRole("table", { name: "Steps of the workflow" });
+    expect(screen.queryByText(/has no route for a conflict/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit steps" }));
+    const dialog = await screen.findByRole("dialog", { name: "Standard Development" });
+    fetchImpl.routes[`PUT ${WORKFLOW_URL}/development`] = warned();
+    fetchImpl.routes[DEFINITIONS_URL] = warned();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText(/has no route for a conflict/)).toHaveTextContent(
+      `Warning for Standard Development development: ${WARNING}`,
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent(fetchImpl, "PUT")).toHaveLength(1);
+  });
+
+  it("says it in the editor, as a form and as text", async () => {
+    const routes = settingsRoutes();
+    routes[DEFINITIONS_URL] = warned();
+    renderApp(WORKFLOW, createFakeFetch(routes));
+    await screen.findByText(/has no route for a conflict/);
+    fireEvent.click(screen.getByRole("button", { name: "Edit steps" }));
+    const dialog = await screen.findByRole("dialog", { name: "Standard Development" });
+    expect(within(dialog).getByText(/has no route for a conflict/)).toHaveTextContent("as last saved");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Edit as text" }));
+    expect(within(dialog).getByText(/has no route for a conflict/)).toBeInTheDocument();
+  });
+});
