@@ -2,15 +2,42 @@ import React, { useState } from "react";
 
 import { getSession } from "../../api/access";
 import { getProjectDefinitions } from "../../api/definitions";
+import { listWorkflows } from "../../api/projects";
 import { useResource } from "../../api/useResource";
 import { Button } from "../../ui/Button";
+import { Caret } from "../../ui/Caret";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
+import { plural } from "../../ui/format";
 import { DEFAULT_ORIGIN } from "../settings/definitionWords";
 import { BLANK, StartFrom } from "../settings/StartFrom";
 import { ADMINISTRATORS_ONLY } from "../settings/useCanChangeProject";
 import { WorkflowEditor } from "../settings/WorkflowEditor";
+import { WorkflowDrawing } from "../workflow/WorkflowDrawing";
+import { StepsTable } from "../workflow/WorkflowTables";
+
+/** One shared workflow, drawn as a project's Settings draw its own, with its steps in words. */
+function Drawn({ id }) {
+  const described = useResource(["workflows"], listWorkflows);
+  const workflow = described.data?.find((entry) => entry.id === id) ?? null;
+  if (!workflow) {
+    if (described.error) {
+      return (
+        <p className="notice notice--error" role="alert">
+          {described.error}
+        </p>
+      );
+    }
+    return <p className="notice">{described.data ? "This workflow cannot be drawn: it is not in use or does not load." : "Loading the workflow…"}</p>;
+  }
+  return (
+    <div className="wf-page">
+      <WorkflowDrawing workflow={workflow} label={`The workflow ${workflow.id}`} />
+      <StepsTable workflow={workflow} />
+    </div>
+  );
+}
 
 /** The workspace's workflows: the ones every project can use, each editable. */
 export function WorkflowsList() {
@@ -19,6 +46,7 @@ export function WorkflowsList() {
   );
   const [editing, setEditing] = useState(null);
   const [starting, setStarting] = useState(false);
+  const [drawn, setDrawn] = useState(null);
   // The workspace's workflows and roles are an administrator's to change (ADR-0050).
   const session = useResource(["session"], getSession);
   const canEdit = Boolean(session.data?.is_administrator);
@@ -50,6 +78,8 @@ export function WorkflowsList() {
       <Table
         caption="Workflows"
         rows={workflows}
+        isExpanded={(workflow) => drawn === workflow.id}
+        renderExpanded={(workflow) => <Drawn id={workflow.id} />}
         columns={[
           {
             key: "workflow",
@@ -67,7 +97,20 @@ export function WorkflowsList() {
           {
             key: "steps",
             header: "Steps",
-            render: (workflow) => workflow.steps.length,
+            className: "definition__nowrap",
+            render: (workflow) => (
+              <Button
+                variant="quiet"
+                inRow
+                className="expander"
+                aria-expanded={drawn === workflow.id}
+                aria-label={`${plural(workflow.steps.length, "step")} of ${workflow.name}`}
+                onClick={() => setDrawn(drawn === workflow.id ? null : workflow.id)}
+              >
+                <Caret direction={drawn === workflow.id ? "up" : "down"} />
+                {plural(workflow.steps.length, "step")}
+              </Button>
+            ),
           },
           {
             key: "used",

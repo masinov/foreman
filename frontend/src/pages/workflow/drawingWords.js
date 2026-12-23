@@ -1,0 +1,220 @@
+// A workflow's drawing in words: what each step is, what each edge says, and
+// where one task or sprint went (docs/design/navigation-draft/10 and 11).
+
+import { humanize, plural } from "../../ui/format";
+import { shortOutcome } from "../settings/definitionWords";
+import { stepLabel, whenWords } from "../settings/workflowWords";
+
+const BUILTIN = "_builtin:";
+export const RUN_TASKS = "_builtin:run_tasks";
+export const CREATE_TASKS = "_builtin:create_tasks";
+const MARK_DONE = "_builtin:mark_done";
+const ROUTE = "_builtin:route";
+export const MERGE = "_builtin:merge";
+
+// The ways a step ends that take a task on, when all goes well.
+const ONWARD = new Set(["done", "success", "approve", "go"]);
+
+const KINDS = {
+  run_tests: () => ["command", "tests"],
+  command: (step) => ["command", step.command],
+  human_gate: (step) => ["gate", step.policy ?? "a person"],
+  merge: (step) => ["merge", step.requires?.length ? plural(step.requires.length, "requirement") : null],
+  route: () => ["route", "no agent"],
+  mark_done: () => ["end", null],
+  run_tasks: () => ["tasks", null],
+  create_tasks: (step) => ["creates tasks", step.max_tasks ? `at most ${step.max_tasks}` : null],
+  close_sprint: () => ["close", "tag, copies"],
+};
+
+/** What a step is, as `[kind, detail]`: an agent and its role, a command, a gate, a merge. `detail` may be null. */
+export function stepKind(step) {
+  if (!step.role.startsWith(BUILTIN)) return ["agent", humanize(step.role).toLowerCase()];
+  const name = step.role.slice(BUILTIN.length);
+  return KINDS[name]?.(step) ?? [humanize(name).toLowerCase(), null];
+}
+
+/** The most characters of a step's kind the drawing holds; the table under it has the whole. */
+const KIND_CHARS = 26;
+const short = (text) => (text.length > KIND_CHARS ? `${text.slice(0, KIND_CHARS - 1)}…` : text);
+
+/** What one way out of a step says: its outcome, and the condition it holds under. */
+export function routeLabel(role, transition) {
+  const when = transition.when?.length ? `when ${whenWords(transition.when)}` : "";
+  if (role === ROUTE) return when || "otherwise";
+  const outcome = shortOutcome(role, transition.outcome);
+  return when ? `${outcome}, ${when}` : outcome;
+}
+
+/** The ways out of a step that a drawing or a table can name: those an outcome takes. */
+const routesFrom = (workflow, id) => workflow.transitions.filter((route) => route.from === id && route.outcome);
+
+/** Every edge once, with each route it stands for: `{ from, to, routes }`. */
+function edgesOf(workflow) {
+  const edges = new Map();
+  for (const step of workflow.steps) {
+    for (const route of routesFrom(workflow, step.id)) {
+      const key = `${route.from}>${route.to}`;
+      if (!edges.has(key)) edges.set(key, { from: route.from, to: route.to, role: step.role, routes: [] });
+      edges.get(key).routes.push(route);
+    }
+  }
+  return edges;
+}
+
+/**
+ * Where a task or a sprint went, read from its timeline's entries and the rows
+ * they make (`timelineRows`): `steps`, by step id, `{ visits, now, overrides,
+ * passedOver, why }` (`now` is the number of the visit it is at, `overrides`
+ * the moves a person made that left it there); `moves`, by "from>to",
+ * `{ taken, overrides }`.
+ */
+export function pathOf(rows) {
+  const steps = {};
+  const moves = {};
+  const step = (id) => (steps[id] ??= { visits: 0, now: null, overrides: 0, passedOver: 0, why: [] });
+  const went = (move) => {
+    if (!move?.from_step || !move.to_step || move.from_step === move.to_step) return;
+    const made = (moves[`${move.from_step}>${move.to_step}`] ??= { taken: 0, overrides: 0 });
+    made.taken += 1;
+    if (move.made_by === "override") made.overrides += 1;
+  };
+  for (const row of rows) {
+    if (row.kind === "visit") {
+      const { visit } = row;
+      const seen = step(visit.step);
+      seen.visits += 1;
+      if (visit.open) seen.now = visit.visit;
+      seen.overrides += visit.moves.filter((move) => move.made_by === "override").length;
+      went(visit.move_out);
+    } else if (row.kind === "move") {
+      went(row.move);
+    } else if (row.kind === "passed-over" && row.step) {
+      const over = step(row.step);
+      over.passedOver += 1;
+      const why = whenWords(row.why.map((item) => item.condition));
+      const words = row.held ? `because ${why}` : `it runs when ${why}`;
+      if (!over.why.includes(words)) over.why.push(words);
+    }
+  }
+  return { steps, moves };
+}
+
+/**
+ * The nodes and edges to lay out, for `workflow` with `path` (`pathOf`) over
+ * it, or none. `details` replaces what a step's kind says after its first
+ * word, by step id ("12 of 13 done"). A person's move between two steps no
+ * route joins is an edge of its own.
+ */
+export function drawingOf(workflow, { path = null, details = {} } = {}) {
+  const roles = Object.fromEntries(workflow.steps.map((step) => [step.id, step.role]));
+  const nodes = workflow.steps.map((step) => {
+    const [kind, detail] = stepKind(step);
+    const said = details[step.id] ?? detail;
+    return {
+      id: step.id,
+      title: stepLabel(step.id),
+      kind: short(said ? `${kind} · ${said}` : kind),
+      end: step.role === MARK_DONE,
+      ...(path?.steps[step.id] ?? { visits: 0, now: null, overrides: 0, passedOver: 0 }),
+    };
+  });
+  const edges = edgesOf(workflow);
+  for (const key of Object.keys(path?.moves ?? {})) {
+    const [from, to] = key.split(">");
+    if (!edges.has(key) && roles[from] && roles[to]) edges.set(key, { from, to, role: roles[from], routes: [] });
+  }
+  // A step's way on: its first onward route no condition chooses.
+  const mainOf = {};
+  for (const edge of edges.values()) {
+    if (edge.routes.some((route) => ONWARD.has(route.outcome) && !route.when?.length)) mainOf[edge.from] ??= edge;
+  }
+  return {
+    nodes,
+    edges: [...edges.values()].map((edge) => {
+      const plain = edge.routes.filter((route) => !route.when?.length).map((route) => routeLabel(edge.role, route));
+      const chosen = edge.routes.filter((route) => route.when?.length).map((route) => routeLabel(edge.role, route));
+      const made = path?.moves[`${edge.from}>${edge.to}`] ?? { taken: 0, overrides: 0 };
+      return {
+        from: edge.from,
+        to: edge.to,
+        main: mainOf[edge.from] === edge,
+        forward: edge.routes.some((route) => ONWARD.has(route.outcome)),
+        taken: made.taken > 0,
+        // Only a person's moves went this way; else one of several did.
+        override: made.overrides > 0 && made.overrides === made.taken,
+        label: [
+          ...(plain.length ? [{ text: plain.join(", "), condition: false }] : []),
+          ...chosen.map((text) => ({ text, condition: true })),
+          ...(made.overrides ? [{ text: made.overrides > 1 ? `${made.overrides} overrides` : "override", condition: true }] : []),
+        ],
+      };
+    }),
+  };
+}
+
+/** A step's caps, in words. */
+export function capWords(step) {
+  return [
+    step.max_visits ? `at most ${plural(step.max_visits, "visit")}` : "",
+    step.max_tasks ? `at most ${plural(step.max_tasks, "task")}` : "",
+    step.freeze ? "freezes the files it commits" : "",
+  ].filter(Boolean);
+}
+
+/** Where a step leads, a line for each of its ends: `{ outcome, when, otherwise, to, carries }`. */
+export function leavesOn(workflow, step) {
+  const routes = routesFrom(workflow, step.id);
+  return routes.map((route) => ({
+    outcome: step.role === ROUTE ? "" : shortOutcome(step.role, route.outcome),
+    when: route.when?.length ? whenWords(route.when) : "",
+    otherwise: !route.when?.length && routes.some((other) => other.outcome === route.outcome && other.when?.length),
+    to: stepLabel(route.to),
+    carries: Boolean(route.carry_output),
+  }));
+}
+
+/** What a path did at one step, in words, for the table and for who does not see the drawing; [] for nothing. */
+export function stepPathWords(path, id) {
+  const seen = path?.steps[id];
+  if (!seen) return [];
+  const left = Object.entries(path.moves).filter(([key, made]) => key.startsWith(`${id}>`) && made.overrides);
+  return [
+    seen.visits ? plural(seen.visits, "visit") : "",
+    ...left.map(([key]) => `a person's override moved it on to ${stepLabel(key.split(">")[1])}`),
+    seen.overrides ? `${plural(seen.overrides, "override")} by a person here` : "",
+    seen.passedOver ? `passed over${seen.passedOver > 1 ? ` ${seen.passedOver} times` : ""}: ${seen.why.join("; ")}` : "",
+  ].filter(Boolean);
+}
+
+const REQUIREMENTS = {
+  tests_passed: { fact: "The tests passed" },
+  code_review: { fact: "The code review approved", note: "a judgement, shown as one" },
+  security_review: { fact: "The security review approved", note: "a judgement, shown as one" },
+  merge_approved: { fact: "The merge was approved", note: "or the policy merge_approval" },
+};
+
+/**
+ * What the merge steps require, a row for each: `{ id, fact, level, note }`.
+ * A merge step that declares nothing is held to the proof its workflow's own
+ * steps give (`requirements`): tests the engine ran, reviews an agent gave.
+ */
+export function mergeRequirements(workflow) {
+  const merges = workflow.steps.filter((step) => step.role === MERGE);
+  if (merges.length && merges.every((step) => !step.requires)) {
+    return (workflow.requirements ?? []).map((item) => ({
+      id: item.id,
+      fact: item.text,
+      level: item.kind === "fact" ? "engine_ran" : "agent_said",
+      note: "",
+    }));
+  }
+  const seen = new Map();
+  for (const step of workflow.steps) {
+    for (const item of step.requires ?? []) {
+      const words = REQUIREMENTS[item.name] ?? { fact: humanize(item.name) };
+      if (!seen.has(item.name)) seen.set(item.name, { id: item.name, fact: words.fact, level: item.level, note: words.note ?? "" });
+    }
+  }
+  return [...seen.values()];
+}

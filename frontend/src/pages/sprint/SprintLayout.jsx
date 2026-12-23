@@ -17,6 +17,7 @@ import { NewTaskDialog } from "../project/NewTaskDialog";
 import { AddFromBacklogDialog } from "./AddFromBacklogDialog";
 import { SprintActivity } from "./SprintActivity";
 import { SprintHead } from "./SprintHead";
+import { SprintWorkflow } from "./SprintWorkflow";
 import { useProjectEngine } from "../shared/useProjectEngine";
 import { TaskBoard } from "./TaskBoard";
 import { TaskList } from "./TaskList";
@@ -25,8 +26,8 @@ import { approvalVersion } from "./taskStage";
 import "../../styles/lists.css";
 import "../../styles/sprint.css";
 
-// What the page shows under its head: the tasks as a list or a board, or the activity.
-export const VIEWS = { list: "list", board: "board", activity: "activity" };
+// What the page shows under its head: the tasks as a list or a board, the activity, or its workflow.
+export const VIEWS = { list: "list", board: "board", activity: "activity", checks: "checks" };
 
 /** List | Board: two links, so each view has an address. */
 function ViewToggle({ sprintId, view }) {
@@ -52,8 +53,9 @@ function ViewToggle({ sprintId, view }) {
 
 /**
  * The sprint page (docs/design/dashboard-v7/04 and 07): the head (title,
- * goal, details), then two tabs. Tasks shows them as a list or a board;
- * Activity is what happened to them. Each tab's controls are on the tab
+ * goal, details), then three tabs. Tasks shows them as a list or a board;
+ * Activity is what happened to them; Checks and releases is the sprint's own
+ * workflow (navigation-draft/11). Each tab's controls are on the tab
  * line. Only what is under the tabs changes with `view`.
  */
 export function SprintLayout({ sprintId, view }) {
@@ -122,9 +124,10 @@ export function SprintLayout({ sprintId, view }) {
           href: view === VIEWS.board ? paths.sprintBoard(sprintId) : paths.sprint(sprintId),
           label: "Tasks",
           count: tasks.data ? taskList.length : undefined,
-          current: view !== VIEWS.activity,
+          current: view === VIEWS.list || view === VIEWS.board,
         },
         { href: paths.sprintActivity(sprintId), label: "Activity" },
+        { href: paths.sprintChecks(sprintId), label: "Checks and releases" },
       ]}
     />
   );
@@ -134,6 +137,13 @@ export function SprintLayout({ sprintId, view }) {
       <SprintHead sprint={current} onChanged={changed} />
       {view === VIEWS.activity ? (
         <SprintActivity sprintId={sprintId} tabLine={tabLine} />
+      ) : view === VIEWS.checks ? (
+        <div className="sprint__tabs">
+          {tabLine(null)}
+          <div className="sprint__tab">
+            <SprintWorkflow sprint={current} tasks={taskList} engine={engine} />
+          </div>
+        </div>
       ) : (
         <div className="sprint__tabs">
           {tabLine(

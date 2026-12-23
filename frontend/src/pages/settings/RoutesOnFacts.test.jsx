@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { createFakeFetch, renderApp } from "../../testing/fakeApi";
 import { DEFINITIONS_URL, definitionsPayload, PLANNED, settingsRoutes, VOCABULARY } from "../../testing/settingsFixture";
-import { factWords, routeWords, shortFactWords, shortRouteWords, whenWords } from "./workflowWords";
+import { factWords, shortFactWords, shortRouteWords, whenWords } from "./workflowWords";
 
 const WORKFLOW = "/dashboard/projects/foreman/settings/workflow";
 const WORKFLOW_PUT = "/api/v1/projects/foreman/workflows/development_planned";
@@ -23,14 +23,6 @@ describe("the words for a route chosen by facts", () => {
     expect(factWords("frozen_touched")).toBe("a frozen file was changed");
     expect(factWords("changed_only:docs,tests")).toBe("it changed only files in docs or tests");
     expect(whenWords(["label:unclear", "not:planned"])).toBe("it is labelled unclear and it was not planned yet");
-  });
-
-  it("says a routing step's routes by their facts, and the one without any as otherwise", () => {
-    expect(routeWords("_builtin:route", { outcome: "go", when: ["no_criteria"] })).toBe("if the task has no criteria");
-    expect(routeWords("_builtin:route", { outcome: "go", when: [] })).toBe("otherwise");
-    expect(routeWords("developer", { outcome: "done", when: ["frozen_touched"] })).toBe(
-      "it reports the work done and a frozen file was changed",
-    );
   });
 
   it("provides compact labels for the workflow graph", () => {
@@ -59,16 +51,15 @@ describe("a workflow with routes chosen by facts", () => {
     const route = within(table).getAllByRole("row")[1];
     const cells = within(route).getAllByRole("cell").map((cell) => cell.textContent);
     expect(cells[0]).toBe("Route");
-    expect(cells[1]).toBe("Foreman");
-    expect(cells[2]).toBe("chooses the next step from the task's facts; no agent runs");
-    expect(cells[3]).toBe(
-      "If the task has no criteria: Plan; If it is labelled unclear and it was not planned yet: Plan; Otherwise: Develop",
-    );
+    expect(cells[1]).toBe("route · no agent");
+    expect(route).toHaveTextContent("when the task has no criteria → : goes to Plan");
+    expect(route).toHaveTextContent("when it is labelled unclear and it was not planned yet → : goes to Plan");
+    expect(route).toHaveTextContent("otherwise → : goes to Develop");
     expect(table).not.toHaveTextContent("_builtin:route");
     expect(table).not.toHaveTextContent("its outcome is go");
     // Develop back to Plan is said with the fact that chooses it.
     const develop = within(table).getAllByRole("row")[3];
-    expect(develop).toHaveTextContent("If it reports the work done and a frozen file was changed: back to Plan");
+    expect(develop).toHaveTextContent("done, when a frozen file was changed → : goes to Plan");
   });
 
   it("draws concise labels with a legend and lets the user edit conditions, steps, and destinations", async () => {

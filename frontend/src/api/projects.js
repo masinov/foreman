@@ -13,6 +13,13 @@ export function getProjectWorkflow(client, projectId, options) {
   return client.get(`/projects/${segment(projectId)}/workflow`, options);
 }
 
+/** Every task of the project's sprints: `{ sprints, tasks }`, each task with its key, title, status and sprint. */
+export function listProjectTasks(client, projectId, options) {
+  return client
+    .get(`/projects/${segment(projectId)}/tasks`, options)
+    .then((payload) => ({ sprints: payload?.sprints ?? [], tasks: payload?.tasks ?? [] }));
+}
+
 /**
  * A project's settings: `settings` as stored, `effective` with every default
  * filled in, and `host_level_settings`, the keys the dashboard shows but

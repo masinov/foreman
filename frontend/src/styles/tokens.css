@@ -95,6 +95,13 @@
   --graph-dash: 4 3;
   --graph-legend-swatch-width: 18px;
   --graph-legend-swatch-height: 10px;
+  /* A workflow's drawing: the least it shrinks to, and its lines and words */
+  --wf-drawing-min-width: 960px;
+  --color-line-drawing: #4a4a52;
+  --wf-taken-width: 1.8px;
+  --wf-halo-width: 8px;
+  --wf-kind-size: 10px;
+  --wf-swatch-width: 24px;
   --wf-rule-number-width: 56px;
   --wf-rule-lead-width: 32px;
   --label-column-width: 160px;

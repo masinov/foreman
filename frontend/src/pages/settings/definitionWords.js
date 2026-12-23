@@ -64,12 +64,14 @@ const SHORT = {
   "_builtin:run_tests": { success: "passed", failure: "failed", conflict: "conflict" },
   "_builtin:merge": { success: "merged", conflict: "conflict", failure: "failed", updated: "out of date" },
   "_builtin:human_gate": { approve: "approved", deny: "denied", steer: "steered" },
-  agent: { done: "done", approve: "approved", deny: "denied", steer: "steered", escalate: "escalated" },
+  "_builtin:run_tasks": { done: "all done" },
+  "_builtin:create_tasks": { created: "created", capped: "at its cap" },
+  agent: { capped: "at its cap", done: "done", approve: "approved", deny: "denied", steer: "steered", escalate: "escalated" },
 };
 
 /** One way a step can end in a word or two, for the drawing of a workflow. */
 export function shortOutcome(role, outcome) {
-  return (SHORT[role] ?? SHORT.agent)[outcome] ?? humanize(outcome).toLowerCase();
+  return (SHORT[role] ?? SHORT.agent)[outcome] ?? SHORT.agent[outcome] ?? humanize(outcome).toLowerCase();
 }
 
 export const GATE_POLICY = {

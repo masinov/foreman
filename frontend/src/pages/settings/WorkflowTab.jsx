@@ -1,89 +1,190 @@
-import React, { useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 
 import { getProjectDefinitions } from "../../api/definitions";
-import { getProjectSettings, getProjectWorkflow } from "../../api/projects";
+import { getProjectSettings, getProjectWorkflow, listProjectTasks } from "../../api/projects";
+import { getTaskTimeline, getTaskWorkflow } from "../../api/tasks";
 import { useResource } from "../../api/useResource";
+import { getWorkspace } from "../../api/workspace";
+import { paths } from "../../app/paths";
+import { Link, useNavigate, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Mono } from "../../ui/Mono";
 import { SectionHeading } from "../../ui/SectionHeading";
 import { Table } from "../../ui/Table";
+import { humanize, plural } from "../../ui/format";
+import { timelineRows } from "../task/timelineWords";
+import { mergeRequirements, pathOf } from "../workflow/drawingWords";
+import { WorkflowDrawing } from "../workflow/WorkflowDrawing";
+import { RequirementsTable, shortDigest, StepsTable, WorkflowFacts } from "../workflow/WorkflowTables";
 import { ChangeWorkflowDialog } from "./ChangeWorkflowDialog";
 import { BACKEND_NAMES, ORIGIN } from "./definitionWords";
 import { decider } from "./settingsWords";
 import { BLANK, StartFrom } from "./StartFrom";
 import { WorkflowEditor } from "./WorkflowEditor";
 import { OWNERS_ONLY, useCanChangeProject } from "./useCanChangeProject";
-import { REQUIREMENT_SOURCES, stepRows } from "./workflowWords";
 
-function How({ how }) {
-  return (
-    <>
-      {how.text}
-      {how.model !== undefined ? how.model ? <Mono>{how.model}</Mono> : how.fallback : null}
-    </>
-  );
+/** A rule that chooses a workflow, in words: "type docs, label security → docs_only". */
+function ruleWords(rule) {
+  const named = (word, names) => (names?.length ? `${word} ${names.join(word === "type" ? ", " : " and ")}` : "");
+  return `${[named("type", rule.types), named("label", rule.labels)].filter(Boolean).join(", ")} → ${rule.workflow}`;
 }
 
-function Steps({ rows }) {
+/** Which workflow the project's tasks get and why, and its sprints' own. */
+function Chosen({ projectId, workflow, effective }) {
+  const workspace = useResource(["workspace"], getWorkspace);
+  const sprint = workspace.data?.projects.find((project) => project.id === projectId)?.active_sprint ?? null;
+  const rules = effective.workflow_rules ?? [];
+  const others = workflow.tasks_on_other_versions ?? 0;
   return (
-    <Table
-      caption="Steps of the workflow"
-      rows={rows}
-      columns={[
-        { key: "step", header: "Step", render: (row) => row.label },
-        { key: "by", header: "Done by", render: (row) => row.doneBy },
-        { key: "how", header: "How", render: (row) => (
-            <>
-              <How how={row.how} />
-              {row.limits.map((line) => (
-                <p key={line} className="workflow__line">
-                  {line}
-                </p>
-              ))}
-            </>
-          ),
-        },
-        {
-          key: "moves",
-          header: "Moves on when",
-          render: (row) => (row.final ? <span className="setting-row__none">The last step</span> : row.movesOn),
-        },
-        {
-          key: "otherwise",
-          header: "Otherwise",
-          render: (row) =>
-            row.otherwise.map((line) => (
-              <p key={line} className="workflow__line">
-                {line}
-              </p>
-            )),
-        },
+    <WorkflowFacts
+      rows={[
+        [
+          "Tasks' workflow",
+          <>
+            {workflow.id} <Mono quiet>{shortDigest(workflow.digest)}</Mono>
+            {others ? (
+              <span className="quiet">
+                {" "}
+                · {plural(others, "open task")} started with another version and {others === 1 ? "keeps" : "keep"} it
+              </span>
+            ) : null}
+          </>,
+        ],
+        [
+          "Chosen by",
+          rules.length ? `${rules.map(ruleWords).join(" · ")} · else ${workflow.id}` : "the project: every task that names no other",
+        ],
+        effective.sprint_workflow
+          ? [
+              "Sprints' workflow",
+              <>
+                {effective.sprint_workflow}
+                {sprint ? (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <Link className="wf-link" href={paths.sprintChecks(sprint.id)}>
+                      where the active sprint is in its own
+                    </Link>
+                  </>
+                ) : null}
+              </>,
+            ]
+          : null,
       ]}
     />
   );
 }
 
-function Requirements({ workflow }) {
-  if (workflow.requirements.length === 0) {
+/** Whether a task has a path to show: it has started. */
+const started = (task) => Boolean(task.workflow_current_step) || !["todo", "triage", "cancelled"].includes(task.status);
+
+/** "FOR-246 · done": a task as the choice names it. */
+const optionWords = (task) => `${task.key || task.title} · ${humanize(task.status).toLowerCase()}`;
+
+/** The choice of the task whose path is laid over the workflow. It is the page's address, so a link opens it. */
+function TaskChoice({ projectId, taskId, laid }) {
+  const id = useId();
+  const navigate = useNavigate();
+  const listed = useResource(["project-tasks", projectId], (client, options) => listProjectTasks(client, projectId, options));
+  const tasks = (listed.data?.tasks ?? []).filter(started);
+  const groups = (listed.data?.sprints ?? [])
+    .map((sprint) => ({ ...sprint, tasks: tasks.filter((task) => task.sprint_id === sprint.id).reverse() }))
+    .filter((sprint) => sprint.tasks.length)
+    .reverse();
+  const known = groups.some((sprint) => sprint.tasks.some((task) => task.id === taskId));
+  return (
+    <span className="wf-choice">
+      <label className="tabs__label" htmlFor={id}>
+        Lay a task's path over it
+      </label>
+      <select
+        id={id}
+        className="field__input tabs__select"
+        value={taskId ?? ""}
+        onChange={(event) => navigate(paths.projectSettingsWorkflow(projectId, event.target.value || null), { keepPlace: true })}
+      >
+        <option value="">None</option>
+        {taskId && !known ? (
+          <option value={taskId}>{laid ? optionWords({ ...laid, key: laid.task_key }) : "The task in the address"}</option>
+        ) : null}
+        {groups.map((sprint) => (
+          <optgroup key={sprint.id} label={sprint.title}>
+            {sprint.tasks.map((task) => (
+              <option key={task.id} value={task.id}>
+                {optionWords(task)}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </span>
+  );
+}
+
+/**
+ * One task's path: `{ name, task, instance, workflow, path }` once it is read,
+ * with the workflow at the version the task started with; else `error` or neither.
+ */
+function useTaskPath(projectId, taskId) {
+  const enabled = Boolean(taskId);
+  const ran = useResource(["task-workflow", taskId], (client, options) => getTaskWorkflow(client, taskId, options), { enabled });
+  const timeline = useResource(["task-timeline", taskId], (client, options) => getTaskTimeline(client, taskId, options), { enabled });
+  const entries = timeline.data?.entries;
+  const path = useMemo(() => (entries ? pathOf(timelineRows(entries)) : null), [entries]);
+  if (!enabled) return { laid: null, error: null };
+  if (!ran.data || !path) return { laid: null, error: ran.error || timeline.error };
+  if (timeline.data.task.project_id !== projectId) return { laid: null, error: "That task is not one of this project's." };
+  const { task, instance, workflow } = ran.data;
+  return { laid: { name: task.task_key || task.title, task, instance, workflow, path }, error: ran.error || timeline.error };
+}
+
+/** What the drawing is of, when a task's path is laid over it. */
+function Laid({ laid, current }) {
+  const { name, task, instance, workflow, path } = laid;
+  const digest = <Mono>{shortDigest(workflow.digest)}</Mono>;
+  let version = null;
+  if (instance && workflow.id !== current.id) {
+    version = <> It runs through {workflow.id} {digest}, which is drawn here, not the project's {current.id}.</>;
+  } else if (instance && workflow.digest !== current.digest) {
+    version = <> It started with another version, {digest}, which is drawn here; the project's is <Mono>{shortDigest(current.digest)}</Mono> now.</>;
+  }
+  return (
+    <p className="wf-about">
+      {Object.keys(path.steps).length ? `The path of ${name}, ` : `No step of ${name} is on record: `}
+      <Link className="wf-link" href={paths.task(task.id)}>
+        {task.title}
+      </Link>
+      .{version}{" "}
+      <Link className="wf-link" href={paths.taskTimeline(task.id)}>
+        Open its timeline
+      </Link>
+    </p>
+  );
+}
+
+function Requirements({ workflow, enforced }) {
+  if (!mergeRequirements(workflow).length) {
     return (
       <p className="notice">
-        This workflow has no test or review step, so finishing a task needs neither.
+        {workflow.steps.some((step) => step.role === "_builtin:merge")
+          ? "The merge requires no test and no review."
+          : "This workflow has no merge step, so its tasks end without a merge."}
       </p>
     );
   }
   return (
-    <Table
-      caption="What finishing requires"
-      rows={workflow.requirements}
-      columns={[
-        { key: "needs", header: "To finish, a task needs", render: (row) => row.text },
-        { key: "kind", header: "Kind", render: (row) => REQUIREMENT_SOURCES[row.kind]?.kind ?? row.kind },
-        { key: "source", header: "Where it comes from", render: (row) => REQUIREMENT_SOURCES[row.kind]?.source ?? "" },
-      ]}
-    />
+    <>
+      {enforced ? null : (
+        <p className="notice">The completion guard is off for this project, so a merge is not held to these.</p>
+      )}
+      <RequirementsTable workflow={workflow} />
+      <p className="wf-about">
+        A person may pass over one of them by an override with a reason. It is then shown as passed over, never as met.
+      </p>
+    </>
   );
 }
-
 
 function roleModels(role) {
   const list = role.model_ladder?.length ? role.model_ladder : role.model ? [role.model] : [];
@@ -128,6 +229,8 @@ export function WorkflowTab({ projectId }) {
   // null, or the step editor: `{ id }` on a workflow, `{ id, isNew }` on a new one started from it.
   const [editing, setEditing] = useState(null);
   const [starting, setStarting] = useState(false);
+  const taskId = useRoute().query.get("task");
+  const { laid, error: pathError } = useTaskPath(projectId, taskId);
 
   const error = workflow.error || settings.error;
   if (error && !(workflow.data && settings.data)) {
@@ -145,7 +248,9 @@ export function WorkflowTab({ projectId }) {
     merge_approval: decider(effective.merge_approval),
     plan_approval: decider(effective.plan_approval),
   };
-  const rows = stepRows(definition, { decidedBy, defaultBranch: settings.data.default_branch });
+  // What is drawn: the workflow a task's path was laid over, as the task started with it, else the project's.
+  const shown = laid?.workflow ?? definition;
+  const isProjects = shown.id === definition.id && shown.digest === definition.digest;
   const own = definitions.data?.workflows.find((entry) => entry.id === definition.id) ?? null;
   const edited = !editing
     ? null
@@ -169,46 +274,70 @@ export function WorkflowTab({ projectId }) {
         </p>
       ) : null}
       {canChange ? null : <p className="notice">{OWNERS_ONLY}</p>}
-      <section className="settings-section" aria-labelledby="workflow-steps">
+      <Chosen projectId={projectId} workflow={definition} effective={effective} />
+      <section className="settings-section" aria-labelledby="workflow-drawn">
         <SectionHeading
-          id="workflow-steps"
+          id="workflow-drawn"
           title={
             <>
-              {definition.name} <Mono quiet>{definition.id}</Mono>
+              {shown.name} <Mono quiet>{shown.id}</Mono>
             </>
           }
-          note={ORIGIN[own?.origin] || undefined}
+          note={(isProjects && ORIGIN[own?.origin]) || undefined}
           actions={
-            canChange ? (
-              <>
-                <Button disabled={!own} onClick={() => setEditing({ id: definition.id })}>
-                  Edit steps
-                </Button>
-                <Button disabled={!definitions.data} onClick={() => setStarting(true)}>
-                  New workflow
-                </Button>
-                <Button onClick={() => setChanging(true)}>Use another workflow</Button>
-              </>
-            ) : null
+            <>
+              <TaskChoice projectId={projectId} taskId={taskId} laid={laid?.task} />
+              {canChange ? (
+                <>
+                  {isProjects ? (
+                    <Button disabled={!own} onClick={() => setEditing({ id: definition.id })}>
+                      Edit steps
+                    </Button>
+                  ) : null}
+                  <Button disabled={!definitions.data} onClick={() => setStarting(true)}>
+                    New workflow
+                  </Button>
+                  <Button onClick={() => setChanging(true)}>Use another workflow</Button>
+                </>
+              ) : null}
+            </>
           }
         />
-        <Steps rows={rows} />
+        {pathError ? (
+          <p className="notice notice--error" role="alert">
+            The task's path could not be shown. {pathError}
+          </p>
+        ) : null}
+        <div role="status">
+          {laid ? <Laid laid={laid} current={definition} /> : taskId && !pathError ? <p className="wf-about">Reading the task's path…</p> : null}
+        </div>
+        <WorkflowDrawing
+          workflow={shown}
+          path={laid?.path ?? null}
+          label={laid ? `The workflow ${shown.id} with the path of ${laid.name}` : `The workflow ${shown.id}`}
+          pathWords={laid ? `the path ${laid.name} took` : ""}
+        />
+      </section>
+
+      <section className="settings-section" aria-labelledby="workflow-steps">
+        <SectionHeading id="workflow-steps" title="Its steps" />
+        <StepsTable
+          workflow={shown}
+          path={laid?.path ?? null}
+          pathHeader={laid ? `What ${laid.name} did` : ""}
+          decidedBy={decidedBy}
+          testCommand={effective.test_command}
+        />
       </section>
 
       <section className="settings-section" aria-labelledby="workflow-finishing">
-        <SectionHeading
-          id="workflow-finishing"
-          title="What finishing requires"
-        />
-        {definition.requirements_enforced ? null : (
-          <p className="notice">The completion guard is off for this project, so a merge is not held to these.</p>
-        )}
-        <Requirements workflow={definition} />
+        <SectionHeading id="workflow-finishing" title="What the merge requires" />
+        <Requirements workflow={shown} enforced={definition.requirements_enforced} />
       </section>
 
       <section className="settings-section" aria-labelledby="workflow-roles">
         <SectionHeading id="workflow-roles" title="Roles in this workflow" />
-        <Roles roles={definition.roles} />
+        <Roles roles={shown.roles} />
       </section>
 
       {otherWorkflows.length ? (

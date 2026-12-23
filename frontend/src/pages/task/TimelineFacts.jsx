@@ -1,5 +1,7 @@
 import React from "react";
 
+import { paths } from "../../app/paths";
+import { Link } from "../../app/router";
 import { Disclosure } from "../../ui/Disclosure";
 import { LongText } from "../../ui/LongText";
 import { Mono } from "../../ui/Mono";
@@ -168,6 +170,35 @@ function FactValue({ fact, facts }) {
               , carried by <Sha sha={value.carried_by} />
             </>
           ) : null}
+        </>
+      );
+    case "tasks.created":
+      return (
+        <>
+          created{" "}
+          {(value.tasks ?? []).map((task, index) => (
+            <React.Fragment key={task.id}>
+              {index ? ", " : ""}
+              <Link className="timeline__link" href={paths.task(task.id)}>
+                {task.key || task.title}
+              </Link>
+            </React.Fragment>
+          ))}
+          {value.cap ? ` · ${(value.created_before ?? 0) + (value.tasks ?? []).length} of at most ${value.cap}` : ""}
+          {value.failed_step ? ` · from the failure of ${humanize(value.failed_step)}` : ""}
+        </>
+      );
+    case "sprint.tag":
+      return (
+        <>
+          tagged <Mono>{value.tag}</Mono> at <Sha sha={value.sha} />
+          {value.remote ? `, pushed to ${value.remote}` : ""}
+        </>
+      );
+    case "sprint.commit":
+      return (
+        <>
+          committed <Sha sha={value.sha} />: <Mono>{(value.paths ?? []).join(", ")}</Mono>
         </>
       );
     default:

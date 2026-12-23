@@ -61,6 +61,9 @@ const BUILTIN_WORDS = {
   human_gate: "gate",
   merge: "merge",
   mark_done: "closes the task",
+  run_tasks: "the sprint's tasks",
+  create_tasks: "creates tasks",
+  close_sprint: "closes the sprint",
 };
 
 const builtinOf = (role) => (String(role ?? "").startsWith(BUILTIN) ? role.slice(BUILTIN.length) : null);
@@ -84,6 +87,7 @@ const same = (list) => [...new Set(list.filter(Boolean))];
 
 /** Whether every run of a visit was a built-in step's: it has no agent, so nothing said is not a gap. */
 export function hasNoAgent(visit) {
+  if (builtinOf(visit.role)) return true;
   if (!visit.runs.length) return false;
   return visit.runs.every((run) => (run.role_id ? builtinOf(run.role_id) : factBuiltin(visit)));
 }
@@ -111,6 +115,9 @@ export function whoRan(visit) {
   if (words.length) return [words.join(", then "), worker ? `on ${worker}` : ""].filter(Boolean).join(" · ");
   const builtin = factBuiltin(visit);
   if (builtin) return [BUILTIN_WORDS[builtin], worker ? `on ${worker}` : ""].filter(Boolean).join(" · ");
+  // A sprint's step may have no run of its own: what it is comes from its workflow.
+  const step = builtinOf(visit.role);
+  if (step) return BUILTIN_WORDS[step] ?? humanize(step).toLowerCase();
   const said = same(visit.said.filter((fact) => fact.level === "agent_said").map((fact) => fact.actor));
   if (said.length) return said.map(humanize).join(", then ");
   return visit.runs.length ? "Who ran it is not on record" : "No run on record";

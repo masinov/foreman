@@ -181,6 +181,13 @@ export const ROUTES = [
     title: "Sprint, Activity",
   },
   {
+    name: "sprint-checks",
+    cli: () => ["foreman sprint list"],
+    pattern: "/sprints/:sprintId/checks",
+    level: "sprint",
+    title: "Sprint, Checks and releases",
+  },
+  {
     name: "task",
     cli: ({ taskId }) => [`foreman task show ${taskId}`, `foreman approve ${taskId}`, `foreman deny ${taskId}`],
     pattern: "/tasks/:taskId",
