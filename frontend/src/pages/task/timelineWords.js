@@ -4,7 +4,7 @@
 
 import { formatDayTime, humanize, plural, shortSha } from "../../ui/format";
 import { BACKEND_NAMES } from "../settings/definitionWords";
-import { outcomeTone, testCountWords, userName } from "../shared/activityWords";
+import { ORCHESTRATOR, outcomeTone, testCountWords, userName } from "../shared/activityWords";
 
 /** Who established a fact, in two words (navigation question 30). */
 export const LEVEL_WORDS = {
@@ -23,6 +23,36 @@ export const LEGEND = [
 ];
 
 const BUILTIN = "_builtin:";
+
+/**
+ * The task's runs that no visit holds. `ran` is false when the record holds
+ * only the filing and Foreman's own records about the task (a document it rests
+ * on changed, say): those are not steps, so the task has not started.
+ */
+export function runsApart({ entries, runs_apart: runs = [] }) {
+  const listed = runs.filter((run) => run.as !== "filing");
+  return {
+    filed: runs.find((run) => run.as === "filing") ?? null,
+    listed,
+    ran: entries.length > 0 || listed.some((run) => run.role_id !== ORCHESTRATOR),
+  };
+}
+
+/** What those runs are, saying only what the record shows of them. */
+export function runsApartWords(timeline) {
+  const { listed, ran } = runsApart(timeline);
+  if (!listed.length) return "";
+  if (!ran) return `Foreman made ${plural(listed.length, "record")} about this task.`;
+  if (!timeline.entries.length) return `${plural(listed.length, "run")} of this task ${listed.length === 1 ? "is" : "are"} on record.`;
+  const before = listed.filter((run) => run.as === "before_ledger").length;
+  const other = listed.length - before;
+  return [
+    before ? `${plural(before, "run")} of this task started before its first record.` : "",
+    other ? `${plural(other, "run")} ${other === 1 ? "belongs" : "belong"} to no visit.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 /** What a built-in step is, where there is no agent to name. */
 const BUILTIN_WORDS = {

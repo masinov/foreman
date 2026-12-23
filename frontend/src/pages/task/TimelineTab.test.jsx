@@ -222,6 +222,32 @@ describe("a task's timeline", () => {
     expect(reads(fetchImpl)).toBe(0);
   });
 
+  const apart = (id, role, step, as = "before_ledger") => ({ id, role_id: role, step, as, status: "completed", started_at: "2026-11-10T12:00:00Z", named_by: [], kept: { run: true } });
+  const documentChanged = apart("doc", "_builtin:orchestrator", "document_changed");
+  const filingRun = apart("f", "_builtin:orchestrator", "file", "filing");
+
+  it("says of a run before the first record only that, whether a step or Foreman's own record", async () => {
+    await renderTimeline(timelinePayload(storyEntries(), { runs_apart: [filingRun, documentChanged] }));
+    const line = screen.getByText(/^1 run of this task started before its first record\./);
+    expect(within(line).getByRole("link", { name: "Open Activity" })).toHaveAttribute("href", `/dashboard/tasks/${TASK_ID}/activity`);
+    expect(document.body).not.toHaveTextContent(/steps? ran|were kept/);
+  });
+
+  it("reads a task with only its filing and Foreman's own records as not started", async () => {
+    renderApp(PATH, createFakeFetch({ ...taskRoutes(), [TIMELINE_URL]: timelinePayload([], { instance: null, runs_apart: [filingRun, documentChanged] }) }));
+    expect(await screen.findByText(/^Nothing has run on this task yet\. Filed 10 Nov/)).toBeInTheDocument();
+    expect(screen.getByText(/^Foreman made 1 record about this task\./)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/steps? ran|were kept|No move or fact|before its first record/);
+  });
+
+  it("says of a task that ran with no move or fact on record that there is none, not why", async () => {
+    const runs = [apart("old-dev", "developer", "develop"), apart("old-test", "_builtin:run_tests", "test")];
+    renderApp(PATH, createFakeFetch({ ...taskRoutes(), [TIMELINE_URL]: timelinePayload([], { instance: null, runs_apart: runs }) }));
+    expect(await screen.findByText("No move or fact of this task is on record.")).toBeInTheDocument();
+    expect(screen.getByText(/^2 runs of this task are on record\./)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Nothing has run|were kept/);
+  });
+
   it("says when nothing has run, and shows a refusal as a sentence", async () => {
     const filing = { id: "f", as: "filing", started_at: "2026-11-10T09:00:00Z", kept: { run: true } };
     const first = renderApp(PATH, createFakeFetch({ ...taskRoutes(), [TIMELINE_URL]: timelinePayload([], { instance: null, runs_apart: [filing] }) }));

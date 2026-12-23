@@ -146,6 +146,10 @@ API returns. Its words are in `timelineWords.js`:
   tab says who ran it is not on record.
 - A fact with no words of its own is shown field by field, so a new name in
   the registry is never hidden.
+- Of a `before_ledger` run the tab says only that it started before the task's
+  first record, not why: Foreman's own records (role `_builtin:orchestrator`,
+  such as `document_changed`) are made on tasks that have not started. A task
+  with only those and its filing reads "Nothing has run on this task yet".
 
 ## Runs apart
 

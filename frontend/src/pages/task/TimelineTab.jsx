@@ -8,7 +8,7 @@ import { Caret } from "../../ui/Caret";
 import { Mono } from "../../ui/Mono";
 import { formatDayTime, humanize, plural } from "../../ui/format";
 import { TimelineRow } from "./TimelineRow";
-import { LEGEND, LEVEL_WORDS, overridesIn, timelineRows } from "./timelineWords";
+import { LEGEND, LEVEL_WORDS, overridesIn, runsApart, runsApartWords, timelineRows } from "./timelineWords";
 
 import "../../styles/timeline.css";
 
@@ -55,14 +55,11 @@ function Pinned({ timeline }) {
 
 /** The task's runs that no visit holds, so that every run is accounted for. */
 function RunsApart({ timeline, taskId }) {
-  const runs = timeline.runs_apart ?? [];
-  const before = runs.filter((run) => run.as === "before_ledger");
-  const other = runs.filter((run) => run.as === "of_no_visit");
-  if (!before.length && !other.length) return null;
+  const words = runsApartWords(timeline);
+  if (!words) return null;
   return (
     <p className="timeline__about">
-      {before.length ? `${plural(before.length, "step")} ran before moves and facts were kept, so what they rested on is not on record. ` : ""}
-      {other.length ? `${plural(other.length, "run")} ${other.length === 1 ? "belongs" : "belong"} to no visit. ` : ""}
+      {words}{" "}
       <Link className="timeline__link" href={paths.taskActivity(taskId)}>
         Open Activity
       </Link>
@@ -122,7 +119,7 @@ export function TimelineTab({ task, revision }) {
     return placeholder ? <Placeholder /> : null;
   }
 
-  const filed = (data.runs_apart ?? []).find((run) => run.as === "filing");
+  const { filed, ran } = runsApart(data);
   const shown = all ? rows : rows.slice(hidden);
   const overrides = overridesIn(rows.slice(0, hidden));
   const ended = ["done", "cancelled"].includes(data.task.status);
@@ -160,7 +157,7 @@ export function TimelineTab({ task, revision }) {
         </>
       ) : (
         <p className="empty">
-          {data.runs_apart?.some((run) => run.as !== "filing")
+          {ran
             ? "No move or fact of this task is on record."
             : `Nothing has run on this task yet.${filed ? ` Filed ${formatDayTime(filed.started_at)}.` : ""}`}
         </p>
