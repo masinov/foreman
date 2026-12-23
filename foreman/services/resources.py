@@ -29,11 +29,11 @@ class _Owners:
 
     def __init__(self, store: ForemanStore) -> None:
         self._store = store
-        self._tasks: dict[str, tuple[str, str, str | None]] = {}
+        self._tasks: dict[str, tuple[str | None, str | None, str | None]] = {}
         self._sprints: dict[str, tuple[str, str, str | None] | None] = {}
 
     def task(self, task_id: str | None) -> tuple[str | None, str | None, str | None]:
-        """A task's key (else its id), its title and the step it is at."""
+        """A task's key (else its id), its title and the step it is at; none of a task no longer there."""
 
         if not task_id:
             return None, None, None
@@ -42,7 +42,7 @@ class _Owners:
             self._tasks[task_id] = (
                 (task.task_key or task.id, task.title, task.workflow_current_step or None)
                 if task is not None
-                else (task_id, "", None)
+                else (None, None, None)
             )
         return self._tasks[task_id]
 

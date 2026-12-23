@@ -52,6 +52,14 @@ describe("a project's Resources", () => {
     expect(within(held).queryByRole("link")).toBeNull();
   });
 
+  it("says a task is no longer there instead of linking to it", async () => {
+    const gone = { ...STAGING, held_by: [by("FOR-13", { task_key: null, task_title: null, step: null })] };
+    renderApp(LIST, createFakeFetch(resourceRoutes({ resources: projectResources({ uses: [gone] }) })));
+    const held = within(row(await table(), "staging")).getAllByRole("cell")[4];
+    expect(held).toHaveTextContent(/^A task no longer there since /);
+    expect(within(held).queryByRole("link")).toBeNull();
+  });
+
   it("opens a row in place to show the order", async () => {
     renderApp(LIST, createFakeFetch(resourceRoutes()));
     const toggle = within(await table()).getByRole("button", { name: "Who holds staging and who waits, in order" });

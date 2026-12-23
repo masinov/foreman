@@ -358,6 +358,20 @@ def test_a_resource_says_who_holds_it_and_who_waits_and_names_no_other_project(d
         assert "ALP" not in json.dumps(of_beta) and alpha.id not in json.dumps(of_beta["held_by"])
 
 
+def test_a_hold_of_a_task_no_longer_there_makes_up_no_key(database: str) -> None:
+    with ForemanStore(database) as store:
+        store.initialize()
+        alpha = _project(store, "Alpha")
+        lab = resources.add_resource(store, "lab", holders=1, project_id=alpha.id, host_level=True)
+        assert store.take_resources(
+            project_id=alpha.id, task_id="gone", step="test", holder_id="a-person",
+            lease_token="t", needs=["lab"], plans=[[lab.id]],
+        ).ready  # fmt: skip
+        listed = resource_reads.list_resources(store, project_id=alpha.id)["resources"]
+        held = next(item for item in listed if item["name"] == "lab")["held_by"][0]
+        assert (held["task_id"], held["task_key"], held["holder_id"]) == ("gone", None, "a-person")
+
+
 def test_a_project_lists_the_workers_resources_it_may_use_and_the_caps(database: str) -> None:
     with ForemanStore(database) as store:
         store.initialize()

@@ -19,6 +19,7 @@ import { whenSet } from "./workWords";
 function Who({ entry, titled = false, projectNames = null }) {
   if (entry.another_project) return <span className="secondary">Another project</span>;
   const project = projectNames ? <span className="quiet"> · {projectNames[entry.project_id] ?? entry.project_id}</span> : null;
+  if (entry.task_id && !entry.task_key) return <span className="secondary">A task no longer there</span>;
   if (entry.task_id) {
     return (
       <span>
