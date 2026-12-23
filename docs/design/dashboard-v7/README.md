@@ -4,6 +4,18 @@ The UI reference for the Foreman dashboard, agreed with the owner on
 2026-11-12 (ADR-0020). It replaces `docs/mockups/foreman-mockup-v6.html` as
 the authority for the dashboard's structure, wording and look.
 
+**The frame was revised on 2026-12-23** (FOR-338): the left bar, the strip and
+the tree below replace the breadcrumb as the structure, the project page's two
+tabs and the two buttons in its title row. Claude decided it as Foreman's
+steward, for the owner to confirm or change, under the owner's words of
+2026-12-22: "You are to be the steward of Foreman until 9 in the morning, moving it forward towards the generally agreed direction [...]
+Decisions that I would be prompted to take will be approved by yourself
+(unless ABSOLUTELY critical [...]) following your own advice and
+recommendation." "Question N" below is a question of
+`docs/design/navigation-draft/README.md`, which keeps the alternatives; 1 to 18,
+20, 21, 23, 24 and 26 to 30 are decided. **Waiting for the owner**, and so not
+in this structure: goals (19), links between projects (22) and systems (25).
+
 Each file is one screen as a standalone page. Open it in a browser. The
 pages are drawings: they show structure, wording and style with inline
 styles. They are **not** markup to copy. The product is built from tokens,
@@ -12,70 +24,220 @@ primitives and class-based CSS (see ADR-0020).
 Text in `[square brackets]` is a placeholder for a value the drawing did not
 have. It is never a literal string to render.
 
+The screens in this directory were drawn before the left bar. Read them for
+what a page holds, its wording and its look; their top bar, breadcrumb, project
+tabs and title-row buttons are history. The frame and the newer views are drawn
+in `docs/design/navigation-draft/` ("The drawings of the frame and the newer
+views", below).
+
 ## Screens
 
 | File | Screen |
 |---|---|
-| `00-screen-map.html` | The four levels, what each page shows and does (text only) |
+| `00-screen-map.html` | The four levels, what each page shows and does (text only; its navigation is history) |
 | `01-workspace.html` | Workspace: needs you across projects, projects, recent milestones |
-| `02-project-sprints.html` | Project, Sprints tab: the work's status and controls, needs you, the sprint queue |
-| `03-project-backlog.html` | The backlog (now a page of its own): filed work, accepted work, plan into a sprint |
+| `02-project-sprints.html` | Sprints, the project's page: the work's status and controls, needs you, the sprint queue |
+| `03-project-backlog.html` | The backlog (a node of its own, not a tab): filed work, accepted work, plan into a sprint |
 | `04-sprint-list.html` | Sprint, list view |
 | `05-task-overview.html` | Task, Overview tab, with the manager side bar open (superseded for the side bar: on a task it is the agents', ADR-0029) |
 | `06-manager-open.html` | Project page with the manager side bar open |
 | `07-sprint-board.html` | Sprint, board view |
 | `08-project-settings-workflow.html` | Project settings, Workflow |
-| `09-project-activity.html` | Project, Activity tab |
+| `09-project-activity.html` | The project's Activity (a node, not a tab) |
 | `10-project-settings-general.html` | Project settings, General |
-| `11-project-finished-sprints.html` | Project, Sprints tab with finished sprints open |
+| `11-project-finished-sprints.html` | Sprints, the project's page, with finished sprints open |
 | `12-task-changes.html` | Task, Changes tab |
 | `13-task-checks.html` | Task, Checks tab |
 | `14-task-activity.html` | Task, Activity tab |
 | `15-workspace-settings.html` | Workspace settings |
-| `16-identity-and-motion.html` | The mark, top bar options, motion samples |
+| `16-identity-and-motion.html` | Motion samples; its mark and top bar options are history |
+
+### The drawings of the frame and the newer views
+
+In `docs/design/navigation-draft/`, each at 1440 and 390 wide; its
+`prototype.html` joins them into one thing to click through.
+
+| File | What it is the reference for |
+|---|---|
+| `01-project-with-path.html` | The frame, and a project's page |
+| `03-phone-drawer.html` | The bar as a drawer on a phone |
+| `04-task-with-path.html` | A task page in the frame, a task that waits for a resource |
+| `06-project-resources.html` | A project's Resources |
+| `07-workspace-machines.html` | Machines and workers |
+| `08-sprint-several-running.html` | A sprint's board with several tasks running, and why one waits |
+| `09-task-timeline.html` | A task's Timeline tab |
+| `10-workflow-graph.html` | A workflow as a graph, with a task's path over it |
+| `11-sprint-workflow.html` | A sprint's Checks and releases tab |
+| `12-project-notes.html` | Backlog, the Notes tab |
+| `13-worker-notes.html` | A machine's page, with the notes about it |
+| `14-resource-notes.html` | A resource's page, with the notes about it |
+| `15-workflow-editor-command.html` | The command step's fields in the workflow editor |
+
+`02` and `05` there draw a wide screen without the path, which was not chosen
+(question 1). The nodes Code and History in these drawings are not in the bar
+(question 9). What each view says is in that directory's README ("The views of
+ADR-0053"). Not drawn yet: Tests, Docs, Statistics, the Backends tab, the find
+field and the switcher's open list; each gets a drawing before it is built.
 
 ## Structure
 
-Four levels, one page each, and a breadcrumb that says which you are on:
-Workspace / Project / Sprint / Task.
+Four levels: workspace, project, sprint, task. The **bar** on the left is a
+tree of them and is the navigation; the **path** in the strip says where the
+page is in that tree.
 
-- **Workspace** is the only place that spans projects. No manager here.
-- **Project** has two tabs: Sprints and Activity. A tab changes what the
-  page shows; it is never a place. As on every tabbed page, a tab's own
-  controls (New sprint on Sprints, All | Sprints | Pauses and blocks | Worker on Activity) sit on
-  the tab line at its right, never in a heading row under it; a heading stays
-  only where it marks one group off from another (Sprints: "Active and
-  planned" and "Finished", folded) (owner, 2026-11-24). The **Backlog** and **Project settings**
-  (General and Workflow) are pages of their own, each with a breadcrumb step,
-  reached from two buttons in the project's title row. (Revised 2026-11-13;
-  `03-project-backlog.html` still draws the backlog as a tab and is kept for
-  its content, not its placement. Backlog tables also show each task's monospace
-  `Key` column alongside its title, and the sprint page's wide "Add from
-  backlog" picker aligns task keys, loads up to 100 tasks per page with search,
-  puts `Load more (N remaining)` at the bottom of the scroll list, and keeps a
-  steady count in the dialog footer without `Show fewer`, owner 2026-12-01.
-  The Backlog page has two tabs, **Backlog** (with `New task` on the tab line)
-  and **Findings** (counting open findings on the tab, with `Report finding`
-  on the tab line): one dense list ordered open first then by severity, with
-  search, state, severity and `Only escapes` filters, expandable row details,
-  multi-select acceptance into a single new fix task, decline/duplicate/
-  severity/undo and escape/check dialogs; read-only viewers see no controls,
-  ADR-0045 section 6.)
+### The frame
+
+- **The bar** (252px, the bar tone, a structural line on its right), from the
+  top: the wordmark, which leads to the workspace's home, and the control that
+  hides the bar; the find field; the **Workspace** group; the project's name,
+  which is the switcher, and the project's tree; at its foot, who you are
+  signed in as, with sign out. It scrolls on its own. Hidden, it is gone, with
+  no rail of icons, and that is remembered per browser (question 6).
+- **The find field** (question 18) is also opened by `/` or Ctrl+K. A key
+  (FOR-246, FOR-F62, N-12, "Sprint 58") opens the thing at once; words search
+  titles, this project's first, then the workspace's.
+- **The switcher** (question 5): the bar shows one project at a time. The
+  project's name heads its tree as a plain row, not a boxed control. It opens a
+  list of the projects, each with its Work line and its Needs you count, a
+  field to find one, and All projects.
+- **The strip** (40px, the bar tone, over the page) holds the path at its left
+  and, at its right, the **Work** menu and the **Manager** or **Agents**
+  toggle. On a workspace page the Work menu is the workspace's ("Working · 2
+  projects · 4 tasks") and there is no toggle.
+- **The path** (question 1) is there on every page and at every width: on
+  a project's pages it starts at the project ("Foreman / Sprint 58 /
+  FOR-260"), on a workspace page at the workspace ("Workspace / Machines and
+  workers"). Each step is a link but the last, which is the page itself.
+- **On a phone** (up to 760px) the bar is a **drawer**: the menu button at the
+  left of the strip opens it over the dimmed page, and a choice, its ×, a tap
+  outside or Escape closes it. Its rows are 36px and the find field is its
+  first row. The strip keeps the menu button, the wordmark, the Work dot (its
+  line on a tap) and the toggle; the path has a row of its own under them. The
+  side bar is a sheet over the whole page, closed by its ×, and the drawer and
+  the sheet are never open at once.
+
+### The tree
+
+A **node** is a place: it has an address and a path, and is selected in the bar
+when it is shown. A **tab** changes what a page shows; it is never a place and
+never in the bar.
+
+**A node appears in the bar only when its page exists**, and a tab only when
+there is something behind it. The tree below is the whole of what is agreed,
+not what is built: until a node's page is built, what it will hold stays where
+it is today.
+
+```
+Workspace
+  Projects               the workspace's home
+  Machines and workers   tabs: Workers | Resources | Backends | Activity
+  Roles and workflows    the shared ones
+  People
+  Settings               Access, Channels, Own tokens, Machine
+[project's name]         the switcher
+  Sprints                the project's page
+    Sprint 58 (active)   tabs: Tasks | Activity | Checks and releases
+      FOR-257 ...        tabs: Overview | Timeline | Changes | Checks | Activity
+      All N tasks        leads to the sprint
+    Sprint 59 (planned)  closed until opened
+    Finished sprints     their list, a page
+  Backlog                tabs: Backlog | Findings | Notes
+  Activity
+  Tests                  tabs: What must be tested | Suites | Tiers
+  Docs                   the documents' own tree is inside the page
+  Resources              tabs: Now | Waits
+  Statistics
+  Settings               tabs: General | Workflow | Roles | People
+```
+
+- **Tasks in the bar** (question 2): under the active sprint, those under way
+  (running, waiting, paused at a step) or needing you, at most eight, then "All
+  N tasks". A task's dot is its status: blue running, gold needs you, grey
+  waiting or paused. Planned sprints are there, closed, up to five (question 3).
+- **A page that is not in the bar** selects its nearest node: a queued or done
+  task its sprint, a finished sprint's task Finished sprints, a backlog item
+  Backlog. The path says the rest.
+- **What never appears in the bar:** a page's tabs, and long lists: backlog
+  items, findings and notes; finished sprints one by one; a sprint's other
+  tasks; activity lines; tests and suites; documents; commits, branches and
+  tags; workers; resources one by one; people. Each stays on its page.
+- **The repository** (question 9): once its files or its history are built, one
+  node, Repository, with tabs Files and History. Until then neither is in the
+  bar.
+- **Counts:** gold for what needs you, quiet for the rest. Projects counts
+  Needs you across projects. Backlog counts the filed work to accept, the S1
+  and S2 findings to decide and the reported notes (questions 12 and 29), never
+  accepted work.
+- **Empty** (question 21): a node whose page exists stays in the bar when it
+  has nothing yet, without a count, and its page is one sentence that says what
+  would be there and how it comes, with the one action that starts it. No
+  pictures.
+- **Less access** (question 23): the same tree without what a member cannot
+  open (a viewer has no Settings and no People). Actions they cannot take are
+  not shown, and Needs you counts only what they may decide.
+- **Addresses** (question 24) follow the tree and use keys:
+  `/dashboard/<project>/sprints/58/FOR-246`, a tab as `?tab=timeline`. A key
+  alone (`/dashboard/FOR-246`) leads to its page, and the older addresses keep
+  working.
+
+### The pages
+
+- **Workspace** is the only level that spans projects. No manager here
+  (question 14). Its home, Projects, has Needs you across projects, the
+  projects and recent milestones.
+- **Machines and workers** has the machines and what each worker does; the
+  resources of the server and the workers (question 10); and each backend's
+  usage window, cap, what holds it and its spend today per project, on
+  **Backends** (question 16). It also lists each project's engine on its
+  machine (question 20). A machine's page has the notes about it.
+- **Sprints** is the project's page (question 7): Work, Needs you, the sprint
+  queue. It has no tabs, and its title row has no buttons to other pages.
+  New sprint sits on the line that heads the queue, at its right.
+- **A tab's own controls** sit on the tab line at its right, never in a
+  heading row under it; a heading stays only where it marks one group off
+  from another (owner, 2026-11-24).
+- **Backlog** has three tabs. **Backlog** has `New task` on the tab line. Its
+  tables show each task's monospace `Key` column alongside its title, and the
+  sprint page's wide "Add from backlog" picker aligns task keys, loads up to 100
+  tasks per page with search, puts `Load more (N remaining)` at the bottom of
+  the scroll list, and keeps a steady count in the dialog footer without `Show
+  fewer` (owner, 2026-12-01). **Findings** counts the open ones on the tab, with
+  `Report finding` on the tab line: one dense list ordered open first then by
+  severity, with search, state, severity and `Only escapes` filters, expandable
+  row details, multi-select acceptance into a single new fix task,
+  decline/duplicate/severity/undo and escape/check dialogs; read-only viewers
+  see no controls (ADR-0045 section 6). **Notes** (question 29) has the
+  reported notes that wait for a person first (Keep, Make a fix, Discard), then
+  the kept ones (ADR-0053 decision 7).
+- **Resources** lists the project's own and those of the server and the
+  workers it names, each with its number, who holds it and who waits. A
+  resource's page has the notes about it, and the jobs when an outside manager
+  decides its use (question 17); there is no node for jobs.
+- **Docs** is one node; the documents' tree is a column in the page, and a spec
+  editor would be reached from there or be its own app (question 8).
+  **Statistics** is the project's (question 11).
+- **Settings**, the project's, has the tabs General, Workflow, Roles and
+  People (question 15). Workflow draws the workflow as a graph, and a task's
+  timeline links to its path on it; the shared workflows are drawn the same
+  way in Roles and workflows (question 27).
 - **Sprint** has its goal (four lines, then "Show all") beside its
   details (state, tasks, spend), as a task's Overview sets what it is
-  beside its facts, then two tabs: Tasks, as a list or a board (one column
-  per workflow step, with Queued first and Done last), and Activity. A
-  tab's own controls sit on the tab line at its right, never in a row of
-  their own under it (owner, 2026-11-21).
-- **Task** shows the pending decision first, then four tabs: Overview,
-  Changes, Checks, Activity. Overview is the steps, the description and
+  beside its facts, then three tabs: Tasks, as a list or a board (one column
+  per workflow step, with Queued first and Done last), Activity, and Checks
+  and releases, the sprint's own workflow as a graph with its visits
+  (question 28).
+- **Task** shows the pending decision first, then five tabs: Overview,
+  Timeline, Changes, Checks, Activity. Timeline (question 26) is its visits,
+  who made each move and the facts each rested on; the Steps table stays the
+  summary. A job on an outside manager is shown in the step that started it,
+  there and in Checks (question 17). Overview is the steps, the description and
   the acceptance criteria as filed (formatted), and every detail beside
   them at once, including any findings the task fixes and findings reported
   while it ran. It has no checks summary and no "More details" (owner,
   2026-11-22): the Steps table and the Checks tab say it.
 - **Manager** is one conversation per project. It is a side bar on the
   right of a project's pages and its sprints, toggled from the same place in
-  the top bar, and it stays open as you move. It proposes changes; nothing
+  the strip, and it stays open as you move. It proposes changes; nothing
   happens until the person confirms. Its finished replies are
   formatted text; your own messages stay as typed.
 - **Agent** is the same side bar on a task page (ADR-0029, owner
@@ -86,14 +248,23 @@ Workspace / Project / Sprint / Task.
   the next visit, remembered apart from the manager's (owner, 2026-11-24).
 - **Work** (ADR-0043, owner 2026-11-26) replaces the engine on the page. A
   user holds the work, not a program. Its status line is one short line
-  with no name in it, the same on the project page's Work row, the sprint's
-  Details and title row, the top bar below project level (a menu; at phone
-  width only its dot) and the workspace's projects table: "Working · FOR-65
+  with no person's name in it, the same on the project page's Work row, the
+  sprint's Details and title row, the strip's Work menu (at phone width only
+  its dot), the switcher's list and the workspace's projects table: "Working · FOR-65
   Develop · 1 paused", "Pausing · Develop finishing", "Stopping · Develop",
   "Paused · 14:02", "Stopped · 14:02", "2 paused", "Blocked · 14:02",
-  "Blocked · workspace", "Ready to finish", "Waiting", "Not started", each
-  with "· no worker" when no worker runs a project with work to do. Who, why
-  and when are its detail: on hover, and on a tap.
+  "Blocked · workspace", "Ready to finish", "Waiting", "Waiting for a usage
+  window", "Waiting for you", "Not started". Who, why and when are its detail:
+  on hover, and on a tap.
+  - **Several tasks** (question 13): it names each running task up to three
+    ("Working · FOR-257 Develop, FOR-258 Test, FOR-259 Review · 1 waiting") and
+    counts beyond ("Working · 5 tasks · 2 waiting"). The strip may leave out
+    the steps for room.
+  - **The engine's own state** (question 20): "No engine running", in red, when
+    none runs a project with work to do. The menu tells where the engine runs,
+    since when, its last heartbeat and the places it has taken. A spent usage
+    window is also said on the task that waits for it, with Try again
+    (question 16).
   - **Pause** lets a running step finish, then nothing after it starts;
     **Stop** (the one red button) cuts the step, which runs again on
     Resume, and is offered only while a step runs; **Resume** lifts pauses.
@@ -111,8 +282,10 @@ Workspace / Project / Sprint / Task.
     Unblock where it was set. A sprint's Block is in its More; Unblock is
     beside its title. A task under a block shows a disabled "Sprint
     blocked" or "Workspace blocked" in place of Resume.
-  - **Start worker** appears only beside "no worker": a fault to fix, not a
-    switch for the work. **Start sprint** replaces Activate.
+  - **Start worker** starts that engine, and appears only beside "No engine
+    running": a fault to fix, not a switch for the work. Its label, and the
+    older sentences that say "worker" for a project's engine, are as the
+    product has them; question 20 does not rename them. **Start sprint** replaces Activate.
 - **The workflow editor's command step** (owner, 2026-12-22; fields approved in
   `docs/design/navigation-draft/15-workflow-editor-command.html`, fields only):
   when a step's **Done by** is **A command** (`_builtin:command`, ADR-0053
@@ -134,12 +307,14 @@ Workspace / Project / Sprint / Task.
   block is lifted from above its projects (Unblock all). Each project with
   undecided S1 or S2 findings also has one line ("N findings to decide",
   linking to the Findings tab filtered to open S1/S2; S3 and S4 never ask
-  for attention, ADR-0045 section 6).
+  for attention, ADR-0045 section 6), and each with reported notes that wait
+  for a person has one too, linking to the Notes tab (question 29).
 - **Work flows one way:** filed, accepted, planned into a sprint. Foreman
   runs only the active sprint. A task an agent creates goes to the backlog.
 - **History is one click away, not in the way.** The project shows the
   sprint queue (active, then planned in run order); finished sprints are a
-  closed line that opens in place. A sprint shows all its tasks, done last.
+  closed line that opens in place, and the node Finished sprints is their
+  whole list. A sprint shows all its tasks, done last.
 - **Activity is one stream at three depths:** project shows its sprints,
   the pauses and blocks put on its work and the workspace's (ADR-0043), and
   its worker (started, stopped, died), sprint shows what
@@ -160,7 +335,10 @@ Workspace / Project / Sprint / Task.
   a block on its sprint or the workspace, "Blocking · Develop" for a Block
   waiting for the step to end; who, when and why on hover. A task in
   progress waiting its turn is "Waiting · Develop" ("Foreman runs it after
-  FOR-53", or "No worker runs this project.", on hover); one not started
+  FOR-53", or "No worker runs this project.", on hover); one that waits for a
+  resource says why on its card and in the task's status band, not only on
+  hover: "Waiting · Test", then "Staging environment in use by FOR-258 · since
+  14:06" (question 13); one not started
   that waits for another, "Waiting · FOR-65". A "Run next" not started yet
   reads "Runs next · Develop" and its button is a disabled "Runs next". The
   task's Overview lists "Needed by" beside "Depends on": what holding it
@@ -241,8 +419,8 @@ Workspace / Project / Sprint / Task.
 - **Controls:** 26px high (24px inside rows), radius 3px, 12px text. An
   approval in a list is an outlined gold button. The one filled gold button
   is the decision on the task page.
-- **Lines have three weights** (see the table). Structural lines sit under
-  the top bar, under a tab row and around the manager side bar. A table has
+- **Lines have three weights** (see the table). Structural lines sit at
+  the bar's right, under the strip, under a tab row and around the side bar. A table has
   one line under its column headers and faint lines between rows, none
   above the first row or below the last. Sections are separated by space.
 - **A panel holds a group of things one may act on:** Needs you, the
@@ -261,7 +439,7 @@ Workspace / Project / Sprint / Task.
 - **Status** is a 6px dot and a word, never a pill.
 - **Lists are capped:** Needs you 5, planned sprints 5, finished sprints 10,
   backlog 25, activity 25, each with a way to see the rest.
-- **Width:** the page is at most 1200px wide and must work down to phone
+- **Width:** the page, beside the bar, is at most 1200px wide and must work down to phone
   width without sideways scrolling of the page (tables may scroll inside
   their own container).
 
@@ -269,15 +447,17 @@ Workspace / Project / Sprint / Task.
 
 Plain words, no engine jargon on the page. "Needs you", "Who decides",
 "A user" or "Foreman" (owner, 2026-11-21: "user", not "person", wherever the page names someone), "Fact" and "Claim". A fact is something the engine
-measured; a claim is something an agent reported (ADR-0018). Empty states
+measured; a claim is something an agent reported (ADR-0018). Before each fact
+of a timeline, who established it is said in two words: "Engine ran", "Engine
+saw", "Agent said", "Person said" (question 30; there it is "Person", the one
+exception to "user"). Empty states
 say what is true and what happens next.
 
 ## Mark and motion
 
-`16-identity-and-motion.html`. The mark is an F drawn as a task list with
-one square, the task in hand. On the workspace page the top bar shows the
-mark and the word; inside a project it shows the mark alone, and the square
-breathes while a step of that project's work runs.
+The mark is the word "Foreman" alone, in Source Serif 4, at the top of the bar
+and, on a phone, in the strip. (The F of `16-identity-and-motion.html` was not
+taken: the owner found it unclear.) The motion samples are in that file.
 
 Something moves only when something is happening: the status dot while a
 step runs, a thin line under a step in progress, placeholder rows if loading
@@ -292,7 +472,7 @@ motion is off under `prefers-reduced-motion`.
 - The files changed by a task and their diff, served by the API.
 - Evidence files (screenshots, recordings, traces). Phase 5; the screens say
   "none required".
-- Identity. The top bar shows who is acting; until a provider is plugged in
+- Identity. The foot of the bar shows who is acting; until a provider is plugged in
   that is the name of the access token in use.
 
 ## Spend, written one way (owner, 2026-11-24)

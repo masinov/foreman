@@ -245,3 +245,11 @@ were then.
   finding FOR-F91, ADR-0053 decision 5) deleting a sprint with a task that ran
   or merged is refused, naming the tasks. The action is still shown, its dialog
   says so, and the refusal comes back as its error. Decided by ADR-0053.
+- 2026-12-23, FOR-338: the design is ahead of the dashboard. The v7 README now
+  describes the left bar, the strip and the tree; the dashboard still has the
+  top bar with the breadcrumb, the project's tabs Sprints and Activity, and the
+  Backlog and Project settings buttons, and its Work line says "no worker"
+  where the design says "No engine running". Each view closes its part when it
+  is built. Decided by Claude as Foreman's steward, for the owner to confirm or
+  change (`docs/directions/the-views-as-one-system.md`; ADR-0020, amendment of
+  2026-12-23).

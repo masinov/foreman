@@ -140,3 +140,19 @@ on the result: "the base is ready for implementation".
   at a readable line length, and fold to twelve lines until "Show all" is
   pressed. Overrides for this task, a few short controls, takes their
   place under Details.
+
+## Amendment, 2026-12-23 (the left bar)
+
+Decided by Claude as Foreman's steward, for the owner to confirm or change
+(`docs/directions/the-views-as-one-system.md`, 2026-12-23). The structure is in
+`docs/design/dashboard-v7/README.md`; this says what it changes here.
+
+- The shell is a left bar (a tree, the navigation), a strip over the page (the
+  path, the Work menu, the side bar's toggle) and the page. The breadcrumb is
+  the path in the strip: a project's pages start at the project, a workspace
+  page at "Workspace".
+- The project page has no tabs: its Activity is a page of its own, as the
+  backlog is. Backlog and Project settings are reached from the bar, not from
+  buttons in the title row.
+- Addresses will follow the tree and use keys; those of decision 6 keep
+  working.
