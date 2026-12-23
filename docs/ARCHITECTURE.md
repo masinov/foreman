@@ -993,6 +993,15 @@ uses one reading, handed down to everything it calls. When the project changed,
 `_project_now` also loads its definitions and checks its workflow again, as at
 the start of a pass. A change the pass cannot run with ends it as it would
 stop it from starting; with several places, once the running tasks have ended.
+An edited role or workflow does not change the project's row, so the engine
+compares the stored texts with those its definitions were loaded from
+(`stored_texts`, `foreman/definitions/layers.py`; FOR-F263) and loads them
+again when they differ: `_project_now` before a task is chosen, with the
+workflow check, and `OrchestratorBase.refresh_definitions` before each step of a
+task or a sprint. Never during a step: a place has definitions of its own and
+reloads them between its task's steps. A task's workflow stays the one it
+pinned, loaded with the roles of the moment. Stored definitions that do not load
+leave a task under way on those in force, and the pass starts no other.
 A pass with one place whose project now has more goes on in `_run_in_places`.
 
 ### Resident engine and the project engine lock

@@ -219,7 +219,9 @@ class TaskRun(OrchestratorBase):
             self._refuse_blocked(current_task)
         # A step starts: the task's workflow is the one it started with, and
         # its first step (a task under way before instances were kept: its
-        # next one) pins the project's as it is now.
+        # next one) pins the project's as it is now: read after the task, so
+        # a workflow made just before the task that names it is known.
+        self.refresh_definitions(project.id)
         workflow = self._pin_task_workflow(project, current_task)
         resume_step = workflow.entry_step
         resume_carried_output: str | None = None

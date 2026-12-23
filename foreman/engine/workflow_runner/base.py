@@ -8,8 +8,8 @@ from typing import Any
 
 from ...definitions.roles import RoleDefinition
 from ...definitions.gate_steps import ROUTE_UNREADABLE_EVENT, engine_block
-from ...definitions.task_workflow import task_workflow
-from ...definitions.workflows import WorkflowDefinition, WorkflowStep
+from ...definitions.task_workflow import TASK, task_workflow
+from ...definitions.workflows import WorkflowDefinition, WorkflowLoadError, WorkflowStep
 from ...domain.blocks import ENGINE_SCOPE_SETTER, PROJECT_SCOPED_KINDS, Block
 from ...domain.errors import EngineCommandInterrupt
 from ...domain.models import CompletionEvidence, Project, Run, Task, utc_now_text
@@ -109,6 +109,7 @@ class WorkflowRunnerBase:
         builtin_executor: BuiltinExecutor,
         poll_commands: Callable[[str], None],
         build_evidence: Callable[[Task, Project], CompletionEvidence | None],
+        refresh_definitions: Callable[[str], bool] | None = None,
     ) -> None:
         self.store = store
         self.roles = roles
@@ -123,6 +124,10 @@ class WorkflowRunnerBase:
         self.evidence = evidence
         self.builtin_executor = builtin_executor
         self._poll_commands = poll_commands
+        #: Asked with the project's id before each step: puts in ``roles`` and
+        #: ``workflows`` what a person changed, and says whether it did. None
+        #: when the definitions never change.
+        self._refresh_definitions = refresh_definitions
         #: The engine's entry point for building evidence (see ``PromptBuilder``).
         self.build_completion_evidence = build_evidence
         #: Set by a resident engine: asked with a backend (``codex``,
@@ -401,7 +406,8 @@ class WorkflowRunnerBase:
         branch, run the step, record what happened, and follow the
         transition. Each of those is a method below. The project is read
         again for each step, so a setting a person changed while the task
-        ran is used from its next step (FOR-F174); one step uses one reading.
+        ran is used from its next step (FOR-F174), and so are the project's
+        roles (FOR-F263); one step uses one reading.
         """
 
         current_task = self.store.get_task(task.id) or task
@@ -428,6 +434,11 @@ class WorkflowRunnerBase:
                 return self._park_held_task(
                     project, current_task, step=current_step, carried_output=carried_output
                 )
+
+            # A role a person changed is the next step's; the workflow stays
+            # the one the task started with, loaded with the roles of now.
+            if self._refresh_definitions is not None and self._refresh_definitions(project.id):
+                workflow = self._workflow_with_roles_of_now(current_task, workflow)
 
             step_def = workflow.get_step(current_step)
             if step_def is None:
@@ -1266,6 +1277,26 @@ class WorkflowRunnerBase:
             )
             task.workflow_carried_output = None
         self.tasks.save(task)
+
+    def _workflow_with_roles_of_now(
+        self, task: Task, workflow: WorkflowDefinition
+    ) -> WorkflowDefinition:
+        """The definition the task pinned, loaded again after its project's roles changed.
+
+        ``workflow`` when it has none pinned. Raises
+        :class:`OrchestratorError` when it no longer loads (a role it names
+        was removed): the engine blocks the task at the step it was to run.
+        """
+
+        if self.store.workflow_instance(TASK, task.id) is None:
+            return workflow
+        try:
+            return (
+                task_workflow(self.store, task, roles=self.roles, workflows=self.workflows)
+                or workflow
+            )
+        except WorkflowLoadError as exc:
+            raise OrchestratorError(str(exc)) from exc
 
     def _task_workflow_or_none(self, task: Task) -> WorkflowDefinition | None:
         """The task's workflow (the one it started with), or None when it cannot be read."""

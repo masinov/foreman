@@ -52,6 +52,14 @@ class DefinitionError(ForemanError):
         self.field = field
 
 
+#: A scope's own texts, by id: its roles' and its workflows'.
+Texts = tuple[dict[str, str], dict[str, str]]
+
+#: What a project's definitions are laid from over the shipped ones: its own
+#: texts, and the workspace's under them.
+StoredTexts = tuple[Texts, Texts]
+
+
 @dataclass(slots=True)
 class ProjectDefinitions:
     """What one project runs with, and which of it is the project's own."""
@@ -69,6 +77,12 @@ class ProjectDefinitions:
     default_roles: dict[str, str] = field(default_factory=dict)
     default_workflows: dict[str, str] = field(default_factory=dict)
 
+    @property
+    def texts(self) -> StoredTexts:
+        """The stored texts these were loaded from, as :func:`stored_texts` reads them."""
+
+        return (self.own_roles, self.own_workflows), (self.default_roles, self.default_workflows)
+
 
 def _source(project_id: str | None, kind: str, definition_id: str) -> str:
     if project_id is None:
@@ -78,9 +92,6 @@ def _source(project_id: str | None, kind: str, definition_id: str) -> str:
 
 def _role_outcomes(roles: dict[str, RoleDefinition]) -> dict[str, tuple[str, ...]]:
     return {role_id: role.completion.outcomes for role_id, role in roles.items()}
-
-
-Texts = tuple[dict[str, str], dict[str, str]]
 
 
 def _assemble(project_id: str | None, own: Texts, default: Texts = ({}, {})) -> ProjectDefinitions:
@@ -165,6 +176,17 @@ def _default_texts(store: ForemanStore, project_id: str | None) -> Texts:
     return ({}, {}) if project_id is None else _own_texts(store, None)
 
 
+def stored_texts(store: ForemanStore, project_id: str | None) -> StoredTexts:
+    """The texts a project's definitions would be loaded from now, without loading them.
+
+    Equal to the ``texts`` of definitions loaded before exactly when nobody
+    has changed a role or a workflow of the project or the workspace since:
+    a running engine asks this before each step (FOR-F263).
+    """
+
+    return _own_texts(store, project_id), _default_texts(store, project_id)
+
+
 def project_definitions(store: ForemanStore, project_id: str | None) -> ProjectDefinitions:
     """Return the roles and workflows a project runs with (the workspace's for ``None``).
 
@@ -172,7 +194,8 @@ def project_definitions(store: ForemanStore, project_id: str | None) -> ProjectD
     definition does not load.
     """
 
-    return _assemble(project_id, _own_texts(store, project_id), _default_texts(store, project_id))
+    own, default = stored_texts(store, project_id)
+    return _assemble(project_id, own, default)
 
 
 def workspace_definitions(store: ForemanStore) -> ProjectDefinitions:

@@ -52,6 +52,19 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
 - A changed `workflow_id` or `workflow_rules` counts for the tasks that start
   after it; a task under way keeps the workflow it started with (below).
 
+## A role or workflow edited while the engine runs counts too (FOR-F263, 2026-12-23)
+
+- An edited role, the project's own or the workspace's, is used by the next
+  step that starts, in tasks under way too; a step that is running keeps the
+  role it started with. Before, a running pass kept the roles and workflows it
+  began with until it ended or a project setting changed.
+- An edited or new workflow is used by the tasks that start after it. A task
+  that names a workflow made a moment ago starts with it.
+- A stored role or workflow that does not load (a save refuses one, so it was
+  written another way) stops no task under way: the engine logs
+  `definitions.change_refused`, starts no other task, and its pass ends with
+  the error.
+
 ## A branch is brought up to date before its test step (FOR-315, 2026-12-15)
 
 - When a task enters its test step (`_builtin:run_tests`) in a workflow that

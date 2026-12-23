@@ -9,8 +9,9 @@ one assignment. A dictionary once put in is never changed, so a reader in
 another thread (ADR-0051: several tasks at once) sees the old definitions or
 the new ones, never an empty or half-filled one.
 
-A task that must keep what it started with, whatever is loaded after, takes a
-:meth:`EngineDefinitions.snapshot`: the roles and the workflows of one moment.
+A place that runs one task beside others takes a
+:meth:`EngineDefinitions.snapshot`, the roles and the workflows of one moment,
+into an engine of its own, and reloads there between its task's steps.
 """
 
 from __future__ import annotations
