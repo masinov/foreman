@@ -205,14 +205,17 @@ over lets the merge past that check alone; every other check is still
 read. The proof is three checks (`PROOF_CHECKS`), so that each part of it a
 person passes over is named in the ledger: `missing_acceptance_criteria`
 (no criteria), `tests_not_run` (the test step never ran) and `proof` (the
-rest: tests that failed or ran on an older commit, a review's approval of
-an older commit, criteria no approving review covers yet). Before FOR-300 a
+rest: tests that failed, or ran on an older commit or with uncommitted
+changes, a review's approval of an older commit, criteria no approving review covers yet). Before FOR-300 a
 pass-over of `missing_acceptance_criteria` also let through tests that never
 ran (FOR-F167): when nothing but the criteria was a failure, the tests not
 run were outstanding, and the guard named only the criteria.
 
 A branch whose tests and review are only out of date refuses nothing: the
-merge step sends it to be tested and reviewed again, as before. With the
+merge step sends it to be tested and reviewed again, as before. The merge
+step does the same when the tests ran with uncommitted changes, but a move
+to the merge is then refused by `proof`: a test command that always changes
+tracked files is marked every time, and only a pass-over ends that. With the
 completion guard switched off, only `frozen_files_touched` is read.
 
 ### A merge waiver is such a move

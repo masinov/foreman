@@ -197,7 +197,9 @@ from the step facts of sprint 62 (ADR-0038). Moved from `docs/STATUS.md` on
   no route reads a step's recorded result today.
 - **A run on a tree that is not the commit alone says so.** When the task's
   tree had changes that were not committed, or the command changed files git
-  tracks, the result's fact has `uncommitted: true`.
+  tracks, the result's fact has `uncommitted: true`. The completion evidence
+  then has `tests_status` `uncommitted`, pass or fail, and the merge step sends
+  the task back through its test step instead of counting the run (FOR-334).
 - **In the dashboard.** The workflow editor's form edits a command step's
   **Command** (one line) and **Time limit, seconds** (empty for the 1800s
   default, `0` for no limit) directly under **Done by** when a step is

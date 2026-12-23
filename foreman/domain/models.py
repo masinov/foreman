@@ -604,8 +604,10 @@ class CompletionEvidence:
     # Structured test record
     test_command: str = ""
     test_exit_code: int | None = None
-    # passed | failed | not_run | stale. "stale" means the tests ran, but on a
-    # commit that is no longer the head of the task branch.
+    # passed | failed | not_run | stale | uncommitted. "stale" means the tests
+    # ran, but on a commit that is no longer the head of the task branch;
+    # "uncommitted" that they ran at the head in a tree that was not that
+    # commit alone, so the result is not the commit's.
     tests_status: str = "not_run"
     tested_sha: str = ""
     test_duration_seconds: float | None = None
@@ -664,6 +666,11 @@ class CompletionEvidence:
             return (
                 f"Tests: ran{at} (exit {self.test_exit_code}), but the branch is now "
                 f"at {self.head_sha[:8]}"
+            )
+        if self.tests_status == "uncommitted":
+            return (
+                f"Tests: ran{at} (exit {self.test_exit_code}), but with uncommitted "
+                "changes: not a result of the commit"
             )
         return f"Tests: {self.tests_status}{at} (exit {self.test_exit_code})"
 

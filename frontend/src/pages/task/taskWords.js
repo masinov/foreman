@@ -246,6 +246,8 @@ export function testsWords(tests) {
       return { tone: "failed", word: "Failed", detail: said };
     case "stale":
       return { tone: "attention", word: "Out of date", detail: `${said}; the branch has moved since` };
+    case "uncommitted":
+      return { tone: "attention", word: "Not of the commit", detail: `${said}; there were uncommitted changes` };
     default:
       return { tone: "idle", word: "Not run", detail: "" };
   }

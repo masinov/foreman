@@ -2376,7 +2376,8 @@ record showed runs worth sparing
 **The record says what the result is of.** On the server a command runs in
 the task's tree. When that tree had changes that were not committed, or the
 command itself changed files git tracks, its fact says `uncommitted: true`:
-a result of that tree, not of the commit it names.
+a result of that tree, not of the commit it names. The merge does not count
+such a test run: the task goes back through its test step.
 
 ### Outcomes
 
@@ -3614,8 +3615,8 @@ most pressing part that refuses first.
 | `no_code_delta` | a feature, fix or refactor task whose branch has no file changes |
 | `docs_only_impl_task` | a feature, fix or refactor task whose change is only documentation or tests |
 | `missing_acceptance_criteria` | a feature, fix or refactor task with no acceptance criteria, and nothing else of its proof |
-| `tests_not_run` | a feature, fix or refactor task whose tests have not run at all; not tests that failed, nor tests that ran on an older commit |
-| `proof` | the rest of the proof: tests that failed or ran on an older commit than the branch's head, a code review's approval of an older commit, acceptance criteria no approving review covers yet; not missing criteria nor tests that never ran |
+| `tests_not_run` | a feature, fix or refactor task whose tests have not run at all; not tests that failed, nor tests that ran on an older commit or with uncommitted changes |
+| `proof` | the rest of the proof: tests that failed, or ran on an older commit than the branch's head or with uncommitted changes, a code review's approval of an older commit, acceptance criteria no approving review covers yet; not missing criteria nor tests that never ran |
 | `code_review` | a code review whose outcome is not an approval, or no code review |
 | `security_review` | a security review the task's workflow declares whose outcome is not an approval, or none |
 | `merge_approved` | a merge approval the task's workflow requires that neither a person nor policy gave for the commit |
@@ -3623,6 +3624,15 @@ most pressing part that refuses first.
 A branch whose tests and review are only out of date is not refused: the
 merge step sends it to be tested and reviewed again. With the completion
 guard off, only `frozen_files_touched` applies.
+
+Tests that ran in a tree with uncommitted changes (`uncommitted: true` on
+their result) are not the tests of the branch's head, whether they passed or
+failed. The merge step sends such a task to be tested and reviewed again too:
+discard or commit the files and unblock it. A move straight to the merge is
+refused by `proof`, which you may pass over by name. Do that when the test
+command itself always changes files git tracks, since running it again gives
+the same mark; the better cure is to commit what it changes, or to stop it
+changing them.
 
 **Merge waivers** are the same override for one check, given without moving
 the task: `foreman waive-merge <task-id> --project P --type CHECK --reason

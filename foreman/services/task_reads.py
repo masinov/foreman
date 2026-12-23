@@ -361,6 +361,8 @@ class TaskReads:
         tested = str(latest.get("head_sha") or "") or None
         if tested and live_head and tested != live_head:
             status = "stale"
+        elif latest.get("uncommitted"):
+            status = "uncommitted"
         else:
             status = "passed" if exit_code == 0 else "failed"
         tail = str(latest.get("output_tail") or "")

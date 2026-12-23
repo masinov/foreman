@@ -359,6 +359,8 @@ def test_requires_on_non_merge_step_is_refused() -> None:
         ("feature", ("app.py",), True, "failed", "approve", "", "development", (), False, ["proof"]),
         ("feature", ("app.py",), False, "failed", "approve", "", "development", (), False, ["missing_acceptance_criteria", "proof"]),
         ("feature", ("app.py",), True, "stale", "approve", "", "development", (), False, ["proof"]),
+        ("feature", ("app.py",), True, "uncommitted", "approve", "", "development", (), False, ["proof"]),
+        ("feature", ("app.py",), True, "uncommitted", "approve", "", "development", ("proof",), False, []),
         ("feature", ("app.py",), True, "passed", "stale", "", "development", (), False, ["proof"]),
         ("feature", ("app.py",), False, "passed", "stale", "", "development", (), False, ["missing_acceptance_criteria", "proof"]),
         ("feature", ("app.py",), True, "passed", "deny", "", "development", (), False, ["proof", "code_review"]),
@@ -448,6 +450,16 @@ def test_guard_decisions_match_expected_matrix(
         )
         tests_status, tested_sha, exit_code = "stale", old_sha, 0
         failure_reasons.append(f"Tests ran on {old_sha[:7]}; the branch is now at {head[:7]}.")
+    elif tests_state == "uncommitted":
+        facts.append(
+            make_fact(
+                project_id=project.id, owner_id=task.id, name="tests.result",
+                value={"command": "pytest", "exit_code": 0, "timed_out": False, "uncommitted": True},
+                level=ENGINE_RAN, actor="_builtin:run_tests", step="test", visit=1, subject=head,
+            )
+        )
+        tests_status, tested_sha, exit_code = "uncommitted", head, 0
+        failure_reasons.append("The tests ran with uncommitted changes.")
     else:
         tests_status, tested_sha, exit_code = "not_run", "", None
         outstanding.append("Tests have not run.")

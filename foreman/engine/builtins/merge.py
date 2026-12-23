@@ -753,18 +753,25 @@ class MergeStep(BuiltinExecutorBase):
             and bool(evidence.head_sha)
             and evidence.head_sha != merge_commit
         )
-        if moved or only_stale(evidence):
+        if moved or (
+            only_stale(evidence)
+            and not self._uncommitted_tests_passed_over(store, project, task, evidence)
+        ):
             # The branch moved after its tests and review (a commit while the
-            # task waited at its gate): it goes back to be tested and
-            # reviewed, as a branch brought up to date does, not to a person.
+            # task waited at its gate), or its tests ran with changes that
+            # were not committed: it goes back to be tested and reviewed, as a
+            # branch brought up to date does, not to a person.
+            why = (
+                f"Branch {task.branch_name!r} was tested with uncommitted changes, not as it is "
+                f"at {evidence.head_sha[:7]}."
+                if evidence.tests_status == "uncommitted" and not moved
+                else f"Branch {task.branch_name!r} changed after it was tested and reviewed "
+                f"(it is now at {evidence.head_sha[:7]})."
+            )
             return (
                 BuiltinResult(
                     outcome="updated",
-                    detail=(
-                        f"Branch {task.branch_name!r} changed after it was tested and reviewed "
-                        f"(it is now at {evidence.head_sha[:7]}). It is tested and reviewed again "
-                        "before it is merged."
-                    ),
+                    detail=f"{why} It is tested and reviewed again before it is merged.",
                     events=(
                         BuiltinEventRecord(
                             event_type="engine.completion_guard",

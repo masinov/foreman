@@ -47,21 +47,21 @@ from .base import BuiltinExecutorBase
 
 
 def only_stale(evidence: CompletionEvidence) -> bool:
-    """Whether the evidence falls short only because the branch moved since it was checked.
+    """Whether the evidence falls short only because its checks are not of the branch's head.
 
-    The checks passed on a commit the branch has since left: nothing failed,
-    the new commits are just unchecked. Such a task is checked again rather
-    than blocked.
+    The checks ran on a commit the branch has since left, or the tests ran in
+    a tree with uncommitted changes (FOR-F203): the head itself is just
+    unchecked. Such a task is checked again rather than blocked.
     """
 
     head = evidence.head_sha
     if not head or evidence.review_outcome != "approve":
         return False
-    tests_stale = evidence.tests_status == "stale"
+    tests_stale = evidence.tests_status in {"stale", "uncommitted"}
     review_stale = bool(evidence.reviewed_sha and evidence.reviewed_sha != head)
     if not (tests_stale or review_stale):
         return False
-    if evidence.tests_status not in {"stale", "passed"}:
+    if evidence.tests_status not in {"stale", "uncommitted", "passed"}:
         return False
     return not any("no acceptance criteria" in r.lower() for r in evidence.failure_reasons)
 
@@ -522,6 +522,20 @@ class CompletionGuard(BuiltinExecutorBase):
                 return passed
         return None
 
+    def _uncommitted_tests_passed_over(
+        self, store: ForemanStore | None, project: Project, task: Task, evidence: CompletionEvidence
+    ) -> bool:
+        """Whether a person let the merge past tests that ran with uncommitted changes.
+
+        A test command that itself changes tracked files is marked every time
+        it runs, so testing again would never satisfy the merge: the person's
+        pass-over of the proof is what ends it.
+        """
+
+        return evidence.tests_status == "uncommitted" and self._waiver_applies(
+            store, task, evidence.head_sha, "proof", project=project
+        )
+
     def _waiver_applies(
         self,
         store: ForemanStore | None,
@@ -569,8 +583,10 @@ def merge_refusals(store: ForemanStore, project: Project, task: Task) -> list[tu
     What the guard would read if it ran now (:meth:`CompletionGuard.refused_checks`),
     for a person's move (``mutations/moves.py``): a check a person already passed
     over, and that still holds, does not refuse. A branch whose evidence is only
-    out of date refuses nothing: it is checked again. With the completion guard
-    switched off only the frozen files are read.
+    out of date refuses nothing: it is checked again. Tests that ran with
+    uncommitted changes do refuse, so that a person can pass them over: testing
+    again does not help when the test command itself changes tracked files.
+    With the completion guard switched off only the frozen files are read.
     Raises :class:`ForemanError` when the evidence cannot be built.
     """
 
@@ -579,7 +595,7 @@ def merge_refusals(store: ForemanStore, project: Project, task: Task) -> list[tu
     evidence = guard._build_completion_evidence(project=project, task=judged, store=store)
     if evidence is None:
         raise ForemanError("the completion evidence could not be built")
-    if only_stale(evidence):
+    if only_stale(evidence) and evidence.tests_status != "uncommitted":
         return []
     return guard.refused_checks(
         judged,
