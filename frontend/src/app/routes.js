@@ -1,3 +1,4 @@
+import { FOUND, readKey } from "../api/find";
 import { DASHBOARD, normalizePath } from "./paths";
 
 /**
@@ -9,6 +10,8 @@ import { DASHBOARD, normalizePath } from "./paths";
  *
  * `signedOut` marks a page for someone who is not signed in: it is drawn
  * outside the sign-in and the shell, and loads nothing of the workspace.
+ *
+ * `only` narrows a pattern that would take any word to the ones it is for.
  *
  * Which routes have a page is decided in pages.js, not here.
  */
@@ -222,6 +225,13 @@ export const ROUTES = [
     level: "task",
     title: "Task, Activity",
   },
+  {
+    name: "key",
+    pattern: "/:key",
+    level: "workspace",
+    title: "Find",
+    only: ({ key }) => ![undefined, FOUND.sprint].includes(readKey(key)?.kind),
+  },
 ];
 
 export const NOT_FOUND = { name: "not-found", level: "workspace", title: "Not found" };
@@ -255,7 +265,7 @@ export function matchRoute(pathname) {
   const parts = normalizePath(pathname).split("/").filter(Boolean);
   for (const { route, match } of MATCHERS) {
     const params = match(parts);
-    if (params) return { route, params };
+    if (params && (route.only?.(params) ?? true)) return { route, params };
   }
   return { route: NOT_FOUND, params: {} };
 }

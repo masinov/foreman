@@ -3866,6 +3866,22 @@ constructed per request and
 holds no process handles: everything Run and Pause do survives request
 boundaries because it lives in the database, not in the web process.
 
+### Finding a thing by its key
+
+The field at the top of the bar finds a task, sprint, finding or note from any
+page. `/` or Ctrl+K (Cmd+K) goes to it, except while you type in a field.
+
+- **A key** (`FOR-246`, `FOR-F62`, `FOR-N3`, or `Sprint 58` for a sprint whose
+  title begins so) and Enter opens the thing.
+- **Words** list the titles that have all of them (a note's text stands for its
+  title), the current project's first, at most eight of each project. The arrow
+  keys move in the list and Enter opens; Escape empties the field, then goes
+  back to where you were. Backlog work closed by hand without a sprint is found
+  by its key only.
+
+`/dashboard/<key>` (`/dashboard/FOR-246`) leads to the same page. A key of a
+project you cannot see answers as one that does not exist.
+
 ### Run, Pause, and the engine header
 
 The header reports the engine, not a subprocess: **resident** (an engine holds

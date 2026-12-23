@@ -5,6 +5,7 @@ import { Icon } from "../ui/Icon";
 import { Logo } from "../ui/Logo";
 import { Bar, useOpened } from "./Bar";
 import { BAR_HIDDEN_KEY, SideOverContext, usePhone, useSideOver } from "./frame";
+import { asksToFind } from "./findKeys";
 import { Path } from "./Path";
 import { paths } from "./paths";
 import { useRememberedFlag } from "./remembered";
@@ -19,6 +20,10 @@ import { Link } from "./router";
  * browser. On a phone it is a drawer over the page, opened from the strip, and
  * nothing about it is remembered. `onDrawerOpen` lets the application put the
  * side bar's sheet away first: the two are never open at once.
+ *
+ * `/` and Ctrl+K go to the find field at the top of the bar. A bar that is
+ * hidden is laid over the page for as long as the person is in it, and what is
+ * remembered does not change.
  */
 export function Shell({
   route,
@@ -36,13 +41,17 @@ export function Shell({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [opened, toggle] = useOpened();
   const drawer = phone && drawerOpen && !sideOpen;
-  const barShown = phone ? drawer : !hidden;
-  const sideOver = useSideOver(barShown);
+  const [peek, setPeek] = useState(false);
+  const peeking = peek && hidden && !phone;
+  const barShown = phone ? drawer : !hidden || peeking;
+  // Laid over the page, the bar takes no room of it.
+  const sideOver = useSideOver(barShown && !peeking);
 
   const barRef = useRef(null);
   const closeRef = useRef(null);
   const menuRef = useRef(null);
   const mainRef = useRef(null);
+  const findRef = useRef(null);
   // Where the focus goes once the bar has come or gone: what had it may be gone.
   const focusNext = useRef(null);
   useEffect(() => {
@@ -67,9 +76,72 @@ export function Shell({
 
   function closeBar(focus = menuRef) {
     focusNext.current = focus;
+    setPeek(false);
     if (phone) setDrawerOpen(false);
     else setHidden(true);
   }
+
+  // What had the focus when a key took it to the find field, to give it back.
+  const cameFrom = useRef(null);
+
+  function goToFind() {
+    const active = document.activeElement;
+    cameFrom.current = active && active !== document.body ? active : null;
+    if (barShown) {
+      findRef.current?.focus();
+      return;
+    }
+    focusNext.current = findRef;
+    if (phone) {
+      onDrawerOpen?.();
+      setDrawerOpen(true);
+    } else {
+      setPeek(true);
+    }
+  }
+
+  /** Escape in the empty find field: back to where the person was. Says whether it was done. */
+  function leaveFind() {
+    // The drawer closes on Escape itself.
+    if (drawer) return false;
+    const from = cameFrom.current?.isConnected ? cameFrom.current : null;
+    cameFrom.current = null;
+    if (peeking) {
+      focusNext.current = from ? { current: from } : menuRef;
+      setPeek(false);
+      return true;
+    }
+    from?.focus();
+    return Boolean(from);
+  }
+
+  const goToFindNow = useRef(goToFind);
+  goToFindNow.current = goToFind;
+  useEffect(() => {
+    function onKeyDown(event) {
+      if (!asksToFind(event)) return;
+      // A dialog, or the side bar's sheet, holds the keyboard while it is open.
+      const modal = [...document.querySelectorAll("[aria-modal='true']")].some((element) => element !== barRef.current);
+      if (modal) return;
+      event.preventDefault();
+      goToFindNow.current();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!peeking) return undefined;
+    function onElsewhere(event) {
+      if (!barRef.current?.contains(event.target)) setPeek(false);
+    }
+    document.addEventListener("mousedown", onElsewhere);
+    document.addEventListener("focusin", onElsewhere);
+    return () => {
+      document.removeEventListener("mousedown", onElsewhere);
+      document.removeEventListener("focusin", onElsewhere);
+    };
+  }, [peeking]);
 
   useEffect(() => {
     if (!drawer) return undefined;
@@ -90,9 +162,19 @@ export function Shell({
 
   function onBarClick(event) {
     // A choice: a link the application followed. A new tab leaves the drawer.
-    if (drawer && event.defaultPrevented && event.target.closest("a")) closeBar(mainRef);
+    if (!event.defaultPrevented || !event.target.closest("a")) return;
+    if (drawer) {
+      closeBar(mainRef);
+    } else if (peeking) {
+      focusNext.current = mainRef;
+      setPeek(false);
+    } else if (event.target.closest(".find")) {
+      // The list it was chosen from is gone: on to the page.
+      mainRef.current?.focus({ preventScroll: true });
+    }
   }
 
+  const barKind = drawer ? "bar bar--drawer" : peeking ? "bar bar--over" : "bar";
   const asDrawer = drawer
     ? { role: "dialog", "aria-modal": "true", "aria-label": "Menu", onKeyDown: (event) => wrapTab(event, barRef.current) }
     : {};
@@ -104,7 +186,7 @@ export function Shell({
       </a>
       {drawer ? <div className="drawer-backdrop" onClick={() => closeBar()} /> : null}
       {barShown ? (
-        <div className={drawer ? "bar bar--drawer" : "bar"} ref={barRef} onClick={onBarClick} {...asDrawer}>
+        <div className={barKind} ref={barRef} onClick={onBarClick} {...asDrawer}>
           <Bar
             navigation={navigation}
             opened={opened}
@@ -112,6 +194,8 @@ export function Shell({
             drawer={drawer}
             onClose={() => closeBar()}
             closeRef={closeRef}
+            findRef={findRef}
+            onLeaveFind={leaveFind}
           />
         </div>
       ) : null}

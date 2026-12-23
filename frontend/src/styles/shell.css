@@ -28,6 +28,7 @@
 .bar {
   position: sticky;
   top: 0;
+  z-index: var(--layer-bar);
   flex: 0 0 var(--bar-width);
   display: flex;
   flex-direction: column;
@@ -109,6 +110,104 @@
   flex: none;
   padding: var(--space-2);
   border-top: var(--line-width) solid var(--color-line-structural);
+}
+
+/* The find field: the first row under the wordmark, and what it found under it,
+   wider than the bar so that titles can be read. */
+.find {
+  position: relative;
+  flex: none;
+  padding: var(--space-2) var(--space-2) 0;
+}
+
+.find .find__field {
+  width: 100%;
+  height: var(--node-height);
+}
+
+.find__key {
+  position: absolute;
+  inset-block: var(--space-2) 0;
+  right: calc(var(--space-2) + var(--space-1));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--find-key-width);
+  color: var(--color-text-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-table-header);
+  pointer-events: none;
+}
+
+.find__list {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: var(--space-2);
+  z-index: var(--layer-menu);
+  width: var(--find-list-width);
+  max-height: var(--menu-max-height);
+  padding: var(--space-1);
+  overflow-y: auto;
+  background: var(--color-bar);
+  border: var(--line-width) solid var(--color-border-control);
+  border-radius: var(--radius);
+}
+
+.find__group + .find__group {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: var(--line-width) solid var(--color-line-structural);
+}
+
+.find__project {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-table-header);
+}
+
+.find__note {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-control);
+  overflow-wrap: anywhere;
+}
+
+.find__note.tone-failed {
+  color: var(--color-red);
+}
+
+.found {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.found__link {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+}
+
+.found__link:hover,
+.found__link:focus,
+.found__link[aria-current] {
+  background: var(--color-selected);
+  color: var(--color-text);
+}
+
+/* A note's whole text stands for its title: two lines of it say which one it is. */
+.found__title {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.found__what {
+  color: var(--color-text-quiet);
+  font-size: var(--font-size-control);
 }
 
 .tree__list {
@@ -488,6 +587,13 @@
   background: var(--color-backdrop);
 }
 
+/* A hidden bar, for as long as something is looked for in it. */
+.bar--over {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: var(--layer-drawer);
+}
+
 .bar--drawer {
   position: fixed;
   inset: 0 auto 0 0;
@@ -499,6 +605,16 @@
 @media (max-width: 760px) {
   .bar {
     --node-height: var(--node-height-touch);
+  }
+
+  .find__list {
+    right: var(--space-2);
+    width: auto;
+  }
+
+  /* No keyboard to press it on. */
+  .find__key {
+    display: none;
   }
 
   .bar__close,

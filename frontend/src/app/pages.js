@@ -1,5 +1,6 @@
 import { DevicePage } from "../pages/account/DevicePage";
 import { SetPasswordPage } from "../pages/account/SetPasswordPage";
+import { KeyPage } from "../pages/find/KeyPage";
 import { MachineResourcePage, MachinesPage, WorkerPage } from "../pages/machines/MachinesPage";
 import {
   FinishedSprintsPage,
@@ -54,6 +55,7 @@ export const BUILT_PAGES = {
   "task-changes": TaskPage,
   "task-checks": TaskPage,
   "task-activity": TaskPage,
+  key: KeyPage,
 };
 
 // Pages for someone who is not signed in (the routes marked `signedOut`).

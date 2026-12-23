@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { getSession } from "../../api/access";
 import { ABOUT, listNotes, NOTE_STATES } from "../../api/notes";
@@ -7,7 +7,7 @@ import { listProjectResources, PLACES } from "../../api/resources";
 import { useResource } from "../../api/useResource";
 import { listWorkers } from "../../api/workers";
 import { paths } from "../../app/paths";
-import { Link } from "../../app/router";
+import { Link, useRoute } from "../../app/router";
 import { Button } from "../../ui/Button";
 import { Disclosure } from "../../ui/Disclosure";
 import { Mono } from "../../ui/Mono";
@@ -142,6 +142,20 @@ export function NotesTab({ projectId, projects, tabLine }) {
   const { decide, dialogs, notice, done } = useNoteDecisions();
   const [filter, setFilter] = useState("all");
   const [writing, setWriting] = useState(false);
+  // One note by its key, opened from the find field: its row, wherever it is in the list.
+  const named = (useRoute().query.get("note") ?? "").toUpperCase();
+  const namedId = (named && list.data?.notes.find((note) => note.note_key.toUpperCase() === named)?.id) || null;
+  const shownOnce = useRef(null);
+  useEffect(() => {
+    if (!namedId || shownOnce.current === namedId) return;
+    // The filter may leave it out: this runs again with the whole list on screen.
+    setFilter("all");
+    if (filter !== "all") return;
+    shownOnce.current = namedId;
+    const row = [...root.current.querySelectorAll("[data-place]")].find((entry) => entry.dataset.place === namedId);
+    row?.scrollIntoView?.({ block: "center" });
+    row?.focus({ preventScroll: true });
+  }, [namedId, filter, root]);
   const subjects = useSubjects(projectId, { enabled: writing, seesMachines: administrator });
 
   const projectNames = Object.fromEntries(projects.map((project) => [project.id, project.name]));
@@ -157,6 +171,7 @@ export function NotesTab({ projectId, projects, tabLine }) {
         <NoteRow
           key={note.id}
           note={note}
+          current={note.id === namedId}
           subject={<Subject note={note} seesMachines={administrator} />}
           reach={settings?.notes ? stepsWords(note, projectNames, { onlyKept: settings.note_acceptance === "kept" }) : ""}
           decide={canDecide && isStanding(note) ? decide(note) : null}
@@ -225,7 +240,14 @@ export function NotesTab({ projectId, projects, tabLine }) {
           </p>
         ) : null}
         {earlier.length ? (
-          <Disclosure summary={`${plural(earlier.length, "earlier note")}, discarded or ended, kept on record`}>{rows(earlier)}</Disclosure>
+          // A new key opens it for a note that was just looked up and is in it.
+          <Disclosure
+            key={earlier.some((note) => note.id === namedId) ? namedId : "earlier"}
+            defaultOpen={earlier.some((note) => note.id === namedId)}
+            summary={`${plural(earlier.length, "earlier note")}, discarded or ended, kept on record`}
+          >
+            {rows(earlier)}
+          </Disclosure>
         ) : null}
       </div>
       <WriteNoteDialog

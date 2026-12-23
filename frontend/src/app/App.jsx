@@ -32,6 +32,7 @@ function StripRight({ route, params, projectId, toggle }) {
 
 function titleOf(route, params, { ownProject, sprint, task }) {
   const name = ownProject?.name ?? "";
+  if (route.name === "key") return params.key;
   if (route.name === "worker") return params.workerName;
   if (route.name === "machine-resource") return params.resourceName;
   if (route.name === "project-resource") return [params.resourceName, name].filter(Boolean).join(" · ");

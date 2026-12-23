@@ -72,13 +72,14 @@ function Meta({ note, subject, reach }) {
  * One note: whether it is kept, its text and what is known of it, with what a
  * person may do with it at its end. `subject` is what it is about, where the
  * page does not say it already; `reach` whom it is given to; `decide` what
- * `useNoteDecisions` answers for it, or null where nothing may be done.
+ * `useNoteDecisions` answers for it, or null where nothing may be done;
+ * `current` that it is the one the address names.
  */
-export function NoteRow({ note, subject = null, reach = "", decide = null }) {
+export function NoteRow({ note, subject = null, reach = "", decide = null, current = false }) {
   const { kept, text } = noteState(note);
   const wrong = note.state === NOTE_STATES.reportedWrong;
   return (
-    <li className="note" data-place={note.id} tabIndex={-1}>
+    <li className="note" data-place={note.id} tabIndex={-1} aria-current={current ? "true" : undefined}>
       <div className="note__words">
         <p className={kept ? "note__state" : "note__state note__state--reported"}>
           <span className={kept ? "note__mark" : "note__mark note__mark--open"} aria-hidden="true" />

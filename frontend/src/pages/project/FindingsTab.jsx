@@ -322,6 +322,8 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
   const navigate = useNavigate();
   const { query } = useRoute();
   const queryKey = query.toString();
+  // One finding by its key, opened from the find field: it alone, with its details open.
+  const named = query.get("finding") || "";
 
   const [stateFilter, setStateFilter] = useState(() => query.get("state") || "");
   const [severityFilter, setSeverityFilter] = useState(() => query.get("severity") || "");
@@ -366,8 +368,15 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
   const states = useMemo(() => splitParam(stateFilter), [stateFilter]);
   const severities = useMemo(() => splitParam(severityFilter), [severityFilter]);
   const list = usePagedList(
-    ["findings", projectId, stateFilter, severityFilter, onlyEscapes, q],
-    (apiClient, options) => listFindings(apiClient, projectId, { states, severities, onlyEscapes, q, ...options }),
+    named ? ["finding", projectId, named] : ["findings", projectId, stateFilter, severityFilter, onlyEscapes, q],
+    (apiClient, options) =>
+      named
+        ? getFinding(apiClient, projectId, named, { signal: options.signal }).then((finding) => ({
+            items: [finding],
+            total: 1,
+            meta: { canDecide: finding.can_decide !== false },
+          }))
+        : listFindings(apiClient, projectId, { states, severities, onlyEscapes, q, ...options }),
     { pageSize: FINDINGS_PAGE },
   );
   const placeholder = useDelayedFlag(list.loading && !list.items);
@@ -388,7 +397,15 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
   const [editingEscape, setEditingEscape] = useState(null);
   const [recordingCheck, setRecordingCheck] = useState(null);
 
+  // The link that shows every finding goes with what it ends: the focus goes to the list's filter.
+  const root = useRef(null);
+  const toTheFilter = () => root.current?.querySelector("input[type='search']")?.focus();
+
   const items = useMemo(() => list.items ?? [], [list.items]);
+  const namedId = named ? items[0]?.id : null;
+  useEffect(() => {
+    if (namedId) setExpanded((prev) => new Set(prev).add(namedId));
+  }, [namedId]);
   const canDecide = list.meta?.canDecide ?? false;
   const selectable = useMemo(() => items.filter((item) => UNDECIDED_FINDING_STATES.has(item.state)), [items]);
   const chosen = useMemo(() => selectable.filter((item) => selected.has(item.id)), [selectable, selected]);
@@ -641,7 +658,7 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
   ) : null;
 
   return (
-    <div className="findings">
+    <div className="findings" ref={root}>
       {tabLine ? tabLine(tabControl) : tabControl ? <div className="findings__standalone">{tabControl}</div> : null}
 
       <div className="findings__bar">
@@ -652,7 +669,11 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
             type="search"
             placeholder="Filter findings"
             value={filterText}
-            onChange={(event) => setFilterText(event.target.value)}
+            onChange={(event) => {
+              setFilterText(event.target.value);
+              // Filtering is of the whole list again.
+              if (named) navigate(paths.projectFindings(projectId, { q: event.target.value }), { keepPlace: true });
+            }}
             className="backlog__filter"
           />
           <select
@@ -707,6 +728,14 @@ export function FindingsTab({ projectId, revision, onChanged, tabLine = null }) 
         ) : null}
       </div>
 
+      {named ? (
+        <p className="notice">
+          Only {named.toUpperCase()} is shown.{" "}
+          <Link className="section-link" href={paths.projectFindings(projectId)} onClick={toTheFilter}>
+            Show every finding
+          </Link>
+        </p>
+      ) : null}
       {notice ? (
         <p className="notice notice--error" role="alert">
           {notice.text}

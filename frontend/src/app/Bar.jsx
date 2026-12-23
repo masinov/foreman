@@ -2,6 +2,7 @@ import React, { useCallback, useState } from "react";
 
 import { Icon } from "../ui/Icon";
 import { Logo } from "../ui/Logo";
+import { Find } from "./Find";
 import { paths } from "./paths";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { Link } from "./router";
@@ -18,11 +19,11 @@ export function useOpened() {
 
 /**
  * The bar (docs/design/dashboard-v7/README.md, "The frame"): the wordmark and
- * the control that puts the bar away, the Workspace group, the project and its
+ * the control that puts the bar away, the find field, the Workspace group, the project and its
  * tree, and who is signed in at its foot. It is the navigation: a tree of the
  * places there are, on every page.
  */
-export function Bar({ navigation, opened, onToggle, drawer, onClose, closeRef }) {
+export function Bar({ navigation, opened, onToggle, drawer, onClose, closeRef, findRef, onLeaveFind }) {
   const { projects, project, workspaceTree, projectTree, trail, reloadProjects } = navigation;
   const visible = visibleIds(projectTree, opened, visibleIds(workspaceTree, opened));
   const selected = nearest(trail, visible);
@@ -44,6 +45,7 @@ export function Bar({ navigation, opened, onToggle, drawer, onClose, closeRef })
           <Icon name={drawer ? "close" : "panel-left"} />
         </button>
       </div>
+      <Find projects={projects} project={project} fieldRef={findRef} onLeave={onLeaveFind} />
       <nav className="bar__scroll" aria-label="Foreman">
         <p className="bar__group" id="bar-workspace">
           Workspace

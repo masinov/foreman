@@ -2162,7 +2162,7 @@ The frontend was rebuilt to `docs/design/dashboard-v7/` in sprint 58.
 
 | Path | Holds |
 |---|---|
-| `app/` | `main.jsx` (entry), `mountApp.jsx`, `router.jsx` (History API router and `Link`), `routes.js` (the route table), `paths.js` (every address), `pages.js` (which routes have a built page), and the frame: `Shell.jsx` (the bar or the drawer, the strip, the side bar), `Bar.jsx`, `Tree.jsx`, `ProjectSwitcher.jsx`, `Path.jsx`, `tree.js` (which nodes there are, as pure functions), `useNavigation.js` (what they are made from) |
+| `app/` | `main.jsx` (entry), `mountApp.jsx`, `router.jsx` (History API router and `Link`), `routes.js` (the route table), `paths.js` (every address), `pages.js` (which routes have a built page), and the frame: `Shell.jsx` (the bar or the drawer, the strip, the side bar), `Bar.jsx`, `Tree.jsx`, `ProjectSwitcher.jsx`, `Find.jsx` (the find field), `Path.jsx`, `tree.js` (which nodes there are, as pure functions), `useNavigation.js` (what they are made from) |
 | `api/` | `client.js` (the `/api/v1` client; errors are `ApiError` from the ADR-0019 envelope; `queryString`; `stream()` follows an SSE stream with the token in the query), one module per resource (`projects`, `sprints`, `tasks`, `workspace`, `needsYou`, `milestones`, `engine`, `backlog`), `useResource.js` (`{data, error, loading, reload}`, stale responses ignored), `usePagedList.js` (server paging: first page, `loadMore`, `reload`, stale pages ignored), `useEventStream.js` (one stream while a path is given) and `ApiProvider.jsx` |
 | `ui/` | primitives: `Button`, `Table`, `Surface`, `StatusDot`, `Tabs`, `SectionHeading`, `Mono`, `Menu`, `Dialog`, `Field`, `Disclosure`, and `format.js` |
 | `pages/` | `workspace/`, `project/` (the project's page with its sprints, and Finished sprints, Backlog, Activity and Resources, each a page of its own), `machines/` (Machines and workers, a worker, a resource of the server or a worker; an administrator's), `sprint/` (list and board), `task/` (Overview, Changes, Checks and Activity over one shared head and decision, `TaskLayout`; wording in `taskWords.js`, the diff parser in `diff.js`), `settings/` (project settings: General with Advanced and Working copies, Workflow), `workspaceSettings/` (the workspace's Settings, People, and Roles and workflows, each a page), `manager/`, `shared/` (Needs you, the table of resources, notes about a machine or a resource, the milestone table, the engine menu, task counts, the confirm dialog, shared wording), `status/` (the shared "being rebuilt" page and not-found) |
@@ -2216,6 +2216,18 @@ workspace page shows the project last looked at. That, whether the bar is hidden
 and which side bar is open are kept in `localStorage`. Up to 760px the bar is a
 drawer (`app/frame.js`), and opening it closes the side bar's sheet and the
 other way round.
+
+The find field (`app/Find.jsx`, FOR-344) asks nothing until something is typed.
+`api/find.js` looks up from the routes there are, so only what the person may
+see is found: a task's key from `GET /tasks/{key}`, a finding's or a note's from
+each of the person's projects, and words from each project's tasks, backlog and
+notes, read once per search, and its findings (`q`). `app/useFound.js` puts the
+current project first, drops an answer that something newer typed has
+overtaken, and keeps the result that has the focus in the list when a later
+answer (the backlog's, the slowest) puts closer ones before it; `app/findKeys.js` says which key presses open the field, never one
+made in a field. `/dashboard/<key>` is the route `key` (`pages/find/KeyPage.jsx`):
+it looks the key up the same way and puts the thing's own address in its place.
+A finding is at `.../findings?finding=<key>`, a note at `.../notes?note=<key>`.
 
 The addresses of one thing's tabs (a task's five, a sprint's
 list, board, activity and checks, the project settings' four) are one page: `app/pages.js` maps

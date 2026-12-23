@@ -416,7 +416,8 @@ The current suite covers:
   and linking nowhere, `/dashboard/legacy` rendering not-found, anchors,
   in-app navigation and back; `tree.test.js` for the bar's nodes, their caps
   and the node nearest to a page; `Frame.test.jsx` for the bar, the path, the
-  switcher and the drawer (`testing/phone.js` gives jsdom a width)
+  switcher and the drawer (`testing/phone.js` gives jsdom a width);
+  `Find.test.jsx` for the find field, its keys and the address of a key alone
 - `frontend/src/ui/` one test file per primitive
 - `frontend/src/pages/workspace/WorkspacePage.test.jsx` for rows from API
   data, the empty Needs you, Approve calling the approve endpoint and
