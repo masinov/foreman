@@ -37,11 +37,11 @@ from ..limits import resolve_project_settings
 from ...repo.facts import step_changes_payload
 from ...domain.step_reads import STEP_READS_EVENT, reads_before_first_change
 from ..output_contract import (
-    REASONS_TOLD,
     UNREAD_APPROVAL_DETAIL,
     UNREAD_CORRECTION_DETAIL,
     approved_without_reading,
     contract_retry_reason,
+    refusal_told,
     retry_correction,
 )
 from .base import WorkflowRunnerBase
@@ -709,10 +709,9 @@ class AgentSteps(WorkflowRunnerBase):
             retry_reason = "approved_unread"
         if retry_reason is None:
             return run, result
-        # Why it was refused goes into the retry's prompt: the review, the
-        # plan or the record is given again knowing it, and blocks only if
-        # refused again.
-        refusal = result.detail if retry_reason in REASONS_TOLD else None
+        # Why it was refused goes into the retry's prompt: the answer is given
+        # again knowing it, and blocks only if refused again.
+        refusal = refusal_told(retry_reason, result.detail)
         self.records.emit_event(
             run,
             "engine.output_contract_retry",
