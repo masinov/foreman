@@ -46,7 +46,10 @@ class GitMergeResult:
 
 
 def run_git(repo_path: str | Path, *args: str, check: bool = True) -> GitCommandResult:
-    """Run one git command in the target repository."""
+    """Run one git command in the target repository.
+
+    A hook it starts carries the mark of an agent's step (``run_clean`` says why).
+    """
 
     result = run_clean(
         ["git", *args],

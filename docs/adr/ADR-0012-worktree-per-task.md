@@ -147,6 +147,12 @@ there, with the tree as its working directory and these variables exported:
 | `FOREMAN_REPO_PATH` | the operator's checkout |
 | `FOREMAN_WORKTREE_BRANCH` | the branch checked out in the tree |
 | `FOREMAN_DEFAULT_BRANCH` | the project's default branch |
+| `FOREMAN_AGENT_STEP` | `1`: the mark of an agent's step, since the command runs the branch's code (FOR-357) |
+
+The repository's git hooks that Foreman's own git commands start (creating the
+tree, a checkout, a commit, the merge, a push) get `FOREMAN_AGENT_STEP` too, and
+none of the other variables (FOR-358): with `core.hooksPath` naming a tracked
+folder they are the branch's code.
 
 `FOREMAN_REPO_PATH` matters: a project needs *some* base interpreter to build
 an environment from, and pointing at the operator's is how a tree bootstraps

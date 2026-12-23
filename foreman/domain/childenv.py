@@ -22,9 +22,10 @@ DASHBOARD_DATABASE_ENV = "FOREMAN_DASHBOARD_DB_PATH"
 DATABASE_ENV_NAMES: tuple[str, ...] = (DATABASE_ENV, DATABASE_URL_ENV, DASHBOARD_DATABASE_ENV)
 
 #: Set in the environment of every agent's step (``runner.env.agent_environment``)
-#: and of what runs code an agent wrote: the project's tests (``engine.commands``) and
-#: the ``worktree_setup_command`` (``repo.worktrees``). A ``foreman`` command run there
-#: then knows it, whatever directory it runs in.
+#: and of what runs code an agent wrote: the project's tests (``engine.commands``),
+#: the ``worktree_setup_command`` (``repo.worktrees``) and git with its hooks
+#: (``run_clean``). A ``foreman`` command run there then knows it, whatever directory
+#: it runs in.
 AGENT_STEP_ENV = "FOREMAN_AGENT_STEP"
 
 #: The addresses of the databases this process opened: registered by the store's
@@ -80,7 +81,7 @@ def _holds(value: str, known: set[str]) -> bool:
 
 
 def in_agent_step(environ: Mapping[str, str] | None = None) -> bool:
-    """Whether an agent's step, the project's tests or a worktree's setup command started this process."""
+    """Whether an agent's step, or something else that runs an agent's code, started this process."""
 
     return bool(((os.environ if environ is None else environ).get(AGENT_STEP_ENV) or "").strip())
 
@@ -123,7 +124,22 @@ def child_environment() -> dict[str, str]:
 
 
 def run_clean(*args: Any, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":
-    """``subprocess.run`` with an environment that has no database in it."""
+    """``subprocess.run`` for Foreman's own git: no database in its environment, and marked.
 
-    kwargs.setdefault("env", child_environment())
-    return subprocess.run(*args, **kwargs)
+    Git starts the repository's hooks, and where ``core.hooksPath`` names a
+    tracked folder those are the branch's, which an agent may have written. So
+    they get the mark of an agent's step, as the project's tests do (FOR-F348).
+
+    Every git command is marked, not a list of those known to start a hook:
+    ``git status`` starts one too (``post-index-change``), and a filter or a diff
+    driver is also a program of the repository's. That is safe: git does not
+    read the variable, only the ``foreman`` command line does. It is set on the child
+    alone, so neither this process nor a person's own git carries it.
+
+    An ``env`` given by the caller is cleaned and marked in the same way.
+    """
+
+    given = kwargs.pop("env", None)
+    env = without_database_env(os.environ if given is None else given)
+    env[AGENT_STEP_ENV] = "1"
+    return subprocess.run(*args, env=env, **kwargs)

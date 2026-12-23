@@ -165,11 +165,12 @@ you may do is your role's, and records name you.
 - **An agent's worktree under `.foreman/` or a manager session never acts as
   you,** whatever sign-in file it can read on the machine, with `--db` too: a
   command you give there yourself with `--db` acts as the server. Nor does a
-  command that an agent's step, the project's tests or the
-  `worktree_setup_command` start from any other directory: Foreman marks all
-  three (`FOREMAN_AGENT_STEP`), and the command line
+  command that an agent's step, the project's tests, the
+  `worktree_setup_command` or a git hook started by Foreman's own git (at a
+  worktree's creation, a commit, a merge, a push) starts from any other directory:
+  Foreman marks all four (`FOREMAN_AGENT_STEP`), and the command line
   refuses a person's commands there. A workflow's command step is not marked:
-  its command is the project's own.
+  its command is the project's own. Nor are the hooks your own git starts.
 
 ## Tokens for scripts
 

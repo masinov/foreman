@@ -230,6 +230,10 @@ rule on them):
   2026-12-23).** It runs the branch's install scripts and build hooks, so it
   carries the mark wherever Foreman prepares a tree. One that ran `foreman` on
   purpose is refused; that belongs in a command step.
+- **So do the repository's git hooks, when Foreman's own git starts them
+  (FOR-358, 2026-12-23).** With `core.hooksPath` naming a tracked folder they are
+  the branch's code. They still run; a `foreman` command in one is refused.
+  Hooks that a person's own git starts carry no mark.
 - **The command line's sign-in is a person's own:** it may decide a gate. A
   token a person makes for a script may not, makes no other token and
   approves no device code.
