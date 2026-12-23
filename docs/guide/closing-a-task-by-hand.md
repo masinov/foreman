@@ -30,6 +30,23 @@ it (the OS user), so run it as the person who merged.
 
 The dashboard's Mark done does not take a commit yet.
 
+## The recorded merge names the wrong commit
+
+A task's merge is recorded once, and a merged task is not reopened. When the
+recorded commit is wrong, whoever merged, a person corrects it:
+
+    foreman task correct-merge FOR-178 --merged b8c0097 --reason "The commit recorded was a later one."
+
+Foreman checks the commit as `task done --merged` does and refuses it
+otherwise, changing nothing. The correction is an event of its own
+(`human.merge_corrected`) with your name, the reason and the earlier record,
+which is kept but no longer counts as the task's merge: its commit can then be
+recorded for the task it did carry. The task stays done, and its runs, moves
+and close stay as they were; the merge step's row keeps the commit it recorded.
+`foreman task show` gives both commits. A task closed without a merge has
+nothing to correct: record its merge with `task done --merged`
+(`docs/adr/new-a-merge-record-is-corrected-by-its-own-act.md`).
+
 ## Work in the backlog built by hand
 
 An accepted task that never left the backlog, because a person built and

@@ -526,6 +526,60 @@ def handle_task_done(args: argparse.Namespace) -> int:
     return 0
 
 
+def handle_task_correct_merge(args: argparse.Namespace) -> int:
+    """Handle ``foreman task correct-merge``."""
+
+    reason, merged = (args.reason or "").strip(), (args.merged or "").strip()
+    if not reason:
+        print("Say why the recorded merge is corrected with --reason.", file=sys.stderr)
+        return 1
+    if not merged:
+        print("Name the commit the task was merged as with --merged.", file=sys.stderr)
+        return 1
+
+    client = resolve_api_client(args)
+    if client is not None:
+        result = api_call_or_print(
+            lambda: client.post(
+                f"/tasks/{quote_segment(args.task_id)}/correct-merge",
+                {"merged": merged, "reason": reason},
+            )
+        )
+        if result is None:
+            return 1
+        where = f"Server: {client.server}"
+        label, title, status = result.get("task_key") or result["id"], result["title"], result["status"]
+        correction = result["correction"]
+    else:
+        db_path = resolve_db_path_or_print(args.db)
+        if db_path is None:
+            return 1
+        with ForemanStore(db_path) as store:
+            store.initialize()
+            task = resolve_task_or_print(store, args.task_id)
+            if task is None:
+                return 1
+            try:
+                correction = cli_mutations(store).correct_merge(task, merged, reason).payload
+            except MutationError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            where = f"Database: {redacted_address(str(store.db_path))}"
+            label, title, status = task.task_key or task.id, task.title, task.status
+
+    print_lines(
+        "Corrected the task's recorded merge",
+        where,
+        f"Task: {label} | {title}",
+        f"Status: {status}",
+        f"Merge: {correction['sha']} into {correction['target']}",
+        f"Earlier record, kept: {correction['earlier'].get('sha') or '(no commit)'}",
+        f"By: {correction.get('by') or correction.get('via')}",
+        f"Reason: {correction['reason']}",
+    )
+    return 0
+
+
 def handle_task_reopen(args: argparse.Namespace) -> int:
     """Handle ``foreman task reopen``."""
 

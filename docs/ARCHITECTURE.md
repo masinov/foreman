@@ -232,7 +232,11 @@ Primary persisted entities:
   (backend `human`, record `hand_merge`) and its `engine.merge` event (`by`,
   `by_hand`), so the merge triggers and every reader of merges count it.
   `services/task_finish.py` says how a done task finished (`finished`) and who
-  did a run a person did (`actor`).
+  did a run a person did (`actor`). A wrong commit is corrected by
+  `correct_merge` there (`docs/adr/new-a-merge-record-is-corrected-by-its-own-act.md`):
+  the same check, its own event (`human.merge_corrected`) and fact
+  (`merge.corrected`), a new `task_merges` row, and the earlier row kept with
+  `superseded_by` (migration 81).
 - a task whose work another task's merge already carried (that task merged
   this task's branch into its own and was merged first) finishes at its merge
   step without merging (FOR-F2): `repo/git.py` `carried_by_merge` finds the
@@ -1726,7 +1730,8 @@ task key). Only the decision is stored; the state is worked out.
   the time, `sha` and `target_before`; no foreign key to the task, so
   retention (which prunes run by run and event by event, leaving part of a
   task that spans the cutoff) and deleting a task or a sprint leave it.
-  `task_merges()` reads a task's rows; FOR-131's escapes read them too. A
+  `task_merges()` reads a task's rows that stand (not `superseded_by` a
+  person's correction; `merge_records()` reads those too); FOR-131's escapes read them too. A
   task given its key after its merge (`_backfill_task_keys`, after the
   migrations) has its merges recorded then (rule E).
 - `foreman/mutations/findings.py` — report (a one-line title; an exact

@@ -15,6 +15,7 @@ from typing import Any
 
 from ..domain.hand_merge import (
     ENDED_WITHOUT_MERGE_EVENT,
+    MERGE_CORRECTED_EVENT,
     MERGE_EVENT,
     MERGE_ROLE,
     PERSON_BACKEND,
@@ -57,7 +58,9 @@ def task_finish(store: ForemanStore, task: Task) -> dict[str, Any] | None:
     (a person moved it past its merge, ``foreman task move``, and its
     workflow ended without one: ``by`` is that person, ``reason`` the
     move's, ``sha`` its branch's commit as it ended). ``reason`` is the
-    person's, when one closed it.
+    person's, when one closed it. A merge whose recorded commit a person
+    corrected (``foreman task correct-merge``) has the corrected ``sha`` and
+    ``at``, and ``corrected``: ``{by, at, reason, earlier_sha}``.
     """
 
     if task.status != "done":
@@ -66,15 +69,29 @@ def task_finish(store: ForemanStore, task: Task) -> dict[str, Any] | None:
     merged = _since(store.latest_task_event(task.id, MERGE_EVENT), reopened)
     closed = _since(store.latest_task_event(task.id, CLOSED_EVENT), reopened)
     reason = closed.payload.get("reason") if closed is not None else None
-    if merged is not None:
-        by_hand = is_hand_merge_payload(merged.payload)
-        return {
+    correction = _since(store.latest_task_event(task.id, MERGE_CORRECTED_EVENT), reopened)
+    if merged is not None or correction is not None:
+        # Retention may have pruned the merge's event and left its
+        # correction, whose earlier record says who merged by hand.
+        payload = merged.payload if merged is not None else correction.payload.get("earlier") or {}
+        by_hand = is_hand_merge_payload(payload)
+        finish = {
             "how": MERGED_BY_HAND if by_hand else MERGED,
-            "by": merged.payload.get("by") if by_hand else None,
-            "at": merged.timestamp,
-            "sha": merged.payload.get("sha"),
-            "reason": reason or (merged.payload.get("reason") if by_hand else None),
+            "by": payload.get("by") if by_hand else None,
+            "at": merged.timestamp if merged is not None else None,
+            "sha": payload.get("sha"),
+            "reason": reason or (payload.get("reason") if by_hand else None),
         }
+        if correction is not None:
+            finish["at"] = correction.payload.get("merged_at") or finish["at"]
+            finish["sha"] = correction.payload.get("sha")
+            finish["corrected"] = {
+                "by": correction.payload.get("by"),
+                "at": correction.timestamp,
+                "reason": correction.payload.get("reason"),
+                "earlier_sha": (correction.payload.get("earlier") or {}).get("sha"),
+            }
+        return finish
     ended = _since(store.latest_task_event(task.id, ENDED_WITHOUT_MERGE_EVENT), reopened)
     passed_over = ended.payload.get("merge_passed_over") if ended is not None else None
     if isinstance(passed_over, dict):

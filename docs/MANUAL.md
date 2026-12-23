@@ -496,6 +496,7 @@ foreman task block <task-id> --reason "..."  # only a task that has not started;
 foreman task unblock <task-id> [--reset-visits]
 foreman task done <task-id> --reason "..."   # finished outside the engine; nothing is checked
 foreman task done <task-id> --merged COMMIT --reason "..."  # merged by hand: checked, recorded as the task's merge
+foreman task correct-merge <task-id> --merged COMMIT --reason "..."  # the recorded merge commit was wrong
 foreman task move <task-id> --to STEP --reason "..." [--pass-over CHECK ...]
                                       # a person's move to a step of the task's workflow (§14)
 foreman task reopen <task-id>         # done or cancelled → todo, workflow from the start; never a merged task
@@ -627,7 +628,7 @@ the advice to cancel it (`foreman task cancel <task>`), and its runs and
 events stay. Filing, accepting and planning a task write records, but they are
 not a step, and do not stop a delete. Both refusals come back from the API as
 any refused change does (400, with `error`). Correcting which commit is
-recorded as a task's merge is unchanged (ADR-0049).
+recorded as a task's merge is its own command, `task correct-merge`, below.
 
 Deleting a sprint (`DELETE /api/sprints/{id}`, the sprint page's More →
 Delete) deletes its tasks with it, so it follows the same rule: when a step has
@@ -651,6 +652,14 @@ already marked done by hand can have its merge recorded the same way; its
 close stays as it was. A task's merge is recorded once: a second is refused.
 The person is the one running the command (the OS user), as on every CLI
 change. See `docs/guide/closing-a-task-by-hand.md`.
+
+`task correct-merge --merged COMMIT --reason "..."` (the API's
+`POST /tasks/{id}/correct-merge`, with `merged` and `reason`) corrects which
+commit is recorded as a finished task's merge, whoever merged it. The commit is
+checked as `task done --merged` checks one. The correction is recorded as
+`human.merge_corrected`, naming the person, the reason and the earlier record,
+which is kept and no longer counts; the task is not reopened. Only a person may
+do it, not an agent, a manager's proposal or a script's token.
 
 ### Backlog
 

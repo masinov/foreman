@@ -661,6 +661,30 @@ class TaskService(Service):
             payload["merge"] = dict(merge.payload) if merge is not None else None
         return payload
 
+    def correct_merge(
+        self,
+        task_id: str,
+        *,
+        merged: str,
+        reason: str,
+        requested_by: str | None = None,
+    ) -> dict[str, Any]:
+        """Correct a merged task's recorded merge commit (see ``Mutations.correct_merge``).
+
+        The task as it is, with the correction recorded (``correction``).
+        """
+
+        task = self._require_task(task_id)
+        if not (reason or "").strip():
+            raise InvalidRequestError("Say why the recorded merge is corrected: a reason is required.")
+        if not (merged or "").strip():
+            raise InvalidRequestError("Name the commit the task was merged as.")
+        try:
+            event = self._mutations(requested_by).correct_merge(task, merged.strip(), reason)
+        except MutationError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return {**self.get_task(task.id), "correction": dict(event.payload)}
+
     def waive_merge(
         self,
         task_id: str,

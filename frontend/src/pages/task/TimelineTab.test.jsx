@@ -242,6 +242,14 @@ describe("a task's timeline", () => {
     expect(row("On record outside a visit")).toHaveTextContent("Person said olga: merged into main as 3f9c2a1");
   });
 
+  it("says a correction of the recorded merge, from which commit to which, and why", async () => {
+    const value = { sha: "b8c0097000", target: "main", reason: "A later commit was named.", earlier: { sha: "3f9c2a1000" } };
+    const { row } = await renderTimeline(timelinePayload([{ kind: "fact", ...fact("merge.corrected", "person_said", value, { actor: "olga" }) }]));
+    expect(row("On record outside a visit")).toHaveTextContent(
+      "olga: corrected the recorded merge from 3f9c2a1 to b8c0097“A later commit was named.”",
+    );
+  });
+
   it("opens a long timeline on its last rows, marks where the task is, and keeps focus when the rest is shown", async () => {
     const count = ROWS_SHOWN + 30;
     const { rows, list } = await renderTimeline(timelinePayload(manyVisits(count)));

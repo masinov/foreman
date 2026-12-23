@@ -19,6 +19,9 @@ from .findings import parse_time
 
 #: The event that records a task's merge, whoever made it.
 MERGE_EVENT = "engine.merge"
+#: The event that records a person's correction of which commit is a task's
+#: merge (``docs/adr/new-a-merge-record-is-corrected-by-its-own-act.md``).
+MERGE_CORRECTED_EVENT = "human.merge_corrected"
 #: The event that records a task ended through a workflow without a merge
 #: step (ADR-0053 decision 4): done, nothing merged, its branch kept.
 ENDED_WITHOUT_MERGE_EVENT = "engine.task_ended_without_merge"

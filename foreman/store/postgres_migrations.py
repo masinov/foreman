@@ -1521,4 +1521,15 @@ ORDER BY n.wrong_at, n.id;
 CREATE INDEX idx_facts_step_given ON facts (run_id, seq DESC) WHERE name = 'step.given';
 """,
     ),
+    (
+        81,
+        "a corrected merge record is kept beside the one that replaces it: "
+        "task_merges.superseded_by (docs/adr/new-a-merge-record-is-corrected-by-its-own-act.md, FOR-287)",
+        """
+-- The event (human.merge_corrected) whose row replaces this one; NULL for a
+-- merge that stands. Additive only: an engine of the version before writes
+-- rows without it, which stand, and reads the replaced ones as merges too.
+ALTER TABLE task_merges ADD COLUMN superseded_by TEXT;
+""",
+    ),
 ]

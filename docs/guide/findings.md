@@ -68,7 +68,9 @@ a key gets its rows when it is given one. Retention and
 deleting the task or its sprint never remove a row, and a later task that
 reuses the id has none of them (its key is new). So a fixed finding stays
 fixed, and a task that merged before a report and again after still shows
-both merges.
+both merges. When a person corrects which commit is a task's merge
+(`foreman task correct-merge`), the correction adds a row and the earlier one
+is kept with `superseded_by`; findings read only the rows that stand.
 
 Retention never prunes a finding's events (they have no run or task). It
 prunes a task's history run by run and event by event, as it always has: a

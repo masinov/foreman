@@ -110,6 +110,9 @@ def _links_json(links: Iterable[TaskLink | None]) -> str:
 #: number, and is older than any that has one.
 _MERGE_EVENT = "LEFT JOIN events mev ON mev.id = m.event_id"
 _MERGE_ORDER = "mev.seq NULLS FIRST, m.merged_at, m.event_id"
+#: A merge record that stands: one a person corrected is kept, and read only
+#: as history (``merge_records``).
+_STANDS = "m.superseded_by IS NULL"
 
 
 def _linked_tasks(store: StoreBase) -> str:
@@ -294,6 +297,7 @@ class FindingStore(StoreBase):
                 FROM task_merges m JOIN {fragments.json_pairs('%s')} AS j
                   ON m.project_id = j.first AND m.task_key = j.second
                 {_MERGE_EVENT}
+                WHERE {_STANDS}
                 ORDER BY {_MERGE_ORDER}
                 """,
                 (pairs,),
@@ -310,11 +314,21 @@ class FindingStore(StoreBase):
         }
 
     def task_merges(self, project_id: str, task_key: str) -> list[TaskMerge]:
-        """Every merge recorded for a task, by its key, in the order they were recorded.
+        """Every merge that stands for a task, by its key, in the order they were recorded.
 
         Kept for good (ADR-0045 section 3): retention and deleting the task
-        or its sprint leave them, and a later task never has another's.
+        or its sprint leave them, and a later task never has another's. A
+        record a person corrected is not among them (``merge_records``).
         """
+
+        return [
+            merge
+            for merge in self.merge_records(project_id, task_key)
+            if merge.superseded_by is None
+        ]
+
+    def merge_records(self, project_id: str, task_key: str) -> list[TaskMerge]:
+        """Every merge record of a task, those a correction replaced included, in the order they were recorded."""
 
         rows = self._connection.execute(
             "SELECT m.* FROM task_merges m "
@@ -330,14 +344,46 @@ class FindingStore(StoreBase):
                 merged_at=row["merged_at"],
                 sha=row["sha"],
                 target_before=row["target_before"],
+                superseded_by=row["superseded_by"],
             )
             for row in rows
         ]
 
+    def replace_task_merge(self, earlier: TaskMerge, corrected: TaskMerge) -> bool:
+        """Put ``corrected`` in the place of ``earlier``, which is kept, marked as replaced by it.
+
+        False, writing nothing, when ``earlier`` no longer stands (another
+        correction came first). Inside the caller's transaction, with the
+        correction's event (``corrected.event_id``).
+        """
+
+        connection = self._connection
+        if not connection._atomic:
+            raise RuntimeError("replace_task_merge runs inside the correction's own transaction (atomic).")
+        replaced = connection.execute(
+            "UPDATE task_merges SET superseded_by = %s WHERE event_id = %s AND superseded_by IS NULL",
+            (corrected.event_id, earlier.event_id),
+        )
+        if replaced.rowcount != 1:
+            return False
+        connection.execute(
+            "INSERT INTO task_merges (event_id, project_id, task_key, merged_at, sha, target_before) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (
+                corrected.event_id,
+                corrected.project_id,
+                corrected.task_key,
+                corrected.merged_at,
+                corrected.sha,
+                corrected.target_before,
+            ),
+        )
+        return True
+
     def merges_since(self, project_id: str, since: str | None = None) -> list[TaskMerge]:
         """The project's merges on record, in the order they were recorded; with ``since``, those after it."""
 
-        where = "WHERE m.project_id = %s"
+        where = f"WHERE m.project_id = %s AND {_STANDS}"
         params: list[Any] = [project_id]
         if since:
             where += " AND m.merged_at >= %s"
@@ -366,8 +412,8 @@ class FindingStore(StoreBase):
         """The keys of the project's tasks that have ``sha`` on record as their merge."""
 
         rows = self._connection.execute(
-            "SELECT DISTINCT task_key FROM task_merges WHERE project_id = %s AND sha = %s "
-            "ORDER BY task_key",
+            "SELECT DISTINCT m.task_key FROM task_merges m WHERE m.project_id = %s AND m.sha = %s "
+            f"AND {_STANDS} ORDER BY m.task_key",
             (project_id, sha),
         ).fetchall()
         return [row["task_key"] for row in rows]
@@ -415,6 +461,7 @@ class FindingStore(StoreBase):
             FROM task_merges m JOIN {fragments.json_pairs('%s')} AS j
               ON m.project_id = j.first AND m.task_key = j.second
             {_MERGE_EVENT}
+            WHERE {_STANDS}
             ORDER BY {_MERGE_ORDER}
             """,
             (links,),

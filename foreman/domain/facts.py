@@ -127,6 +127,7 @@ _NUMBER = (int, float, _NONE)
 _BOOL = (bool,)
 _OPT_BOOL = (bool, _NONE)
 _LIST = (list, tuple)
+_MAP = (dict,)
 _OPT_MAP = (dict, _NONE)
 
 
@@ -420,6 +421,27 @@ REGISTRY: dict[str, FactEntry] = {
             (ENGINE_RAN, PERSON_SAID),
             "when the merge step lands the branch (`engine_ran`), or a person records "
             "a hand merge (`person_said`); its subject is the merge commit",
+        ),
+        FactEntry(
+            "merge.corrected",
+            "A person's correction of which commit is recorded as the task's merge: the "
+            "commit it is now, with what `merge.landed` says of one, the reason, and the "
+            "earlier record it replaces (its commit, time and event), which is kept.",
+            Shape(
+                fields={"sha": _TEXT, "target": _TEXT, "reason": _TEXT, "earlier": _MAP},
+                optional={
+                    "merged_at": _OPT_TEXT,
+                    "target_before": _OPT_TEXT,
+                    "branch": _OPT_TEXT,
+                    "branch_head": _OPT_TEXT,
+                    "commits": _LIST,
+                    "commits_total": _INT,
+                    "changes": _OPT_MAP,
+                },
+            ),
+            (PERSON_SAID,),
+            "when a person corrects a merged task's recorded merge (`foreman task "
+            "correct-merge`); its subject is the merge commit it names",
         ),
         FactEntry(
             "sprint.tag",

@@ -172,6 +172,20 @@ function FactValue({ fact, facts }) {
           ) : null}
         </>
       );
+    case "merge.corrected":
+      return (
+        <>
+          {personWord(fact.actor)}: corrected the recorded merge
+          {value.earlier?.sha ? (
+            <>
+              {" "}
+              from <Sha sha={value.earlier.sha} />
+            </>
+          ) : null}{" "}
+          to <Sha sha={value.sha} />
+          <Quote>{value.reason}</Quote>
+        </>
+      );
     case "tasks.created":
       return (
         <>
