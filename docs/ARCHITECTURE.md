@@ -2402,6 +2402,10 @@ The current CLI watch baseline now includes:
   `foreman db setup`.
 - `foreman init` registers the project in the configured database and creates
   no database file.
+- A new project names the label `alone` (`foreman/repo/scaffold.py`
+  `NEW_PROJECT_LABELS`; the name is `foreman/domain/labels.py`
+  `ALONE_LABEL`, which the task choice reads). `foreman init` run again
+  changes no project's labels (FOR-256).
 - A new project's test command, from `foreman init` or the dashboard, is
   taken from the stacks the repository shows (`foreman/repo/scaffold.py`
   `default_test_command`: several are run one after another), and only from

@@ -183,6 +183,19 @@ class NewProjectDefaultsTests(unittest.TestCase):
         # Re-running `foreman init` on a project fills in only these, which set no policy.
         self.assertNotIn("merge_approval", default_project_settings())
 
+    def test_a_new_project_names_the_label_the_task_choice_reads(self) -> None:
+        from foreman.domain.settings import ProjectSettings
+        from foreman.engine.selection import ALONE_LABEL
+        from foreman.repo.scaffold import default_project_settings, new_project_settings
+
+        first = new_project_settings()
+        self.assertEqual(list(ProjectSettings.from_raw(first).labels), [ALONE_LABEL])
+        # Each project has labels of its own to change.
+        first["labels"]["ui"] = "changes what a person sees"
+        self.assertEqual(list(new_project_settings()["labels"]), [ALONE_LABEL])
+        # Re-running `foreman init` changes no project's labels.
+        self.assertNotIn("labels", default_project_settings())
+
 
 class InitFitsTheRepositoryStackTests(unittest.TestCase):
     """What `foreman init` writes follows the stacks the repository shows (FOR-F1)."""

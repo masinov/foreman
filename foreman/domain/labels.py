@@ -17,6 +17,11 @@ from functools import lru_cache
 #: A name is lowercase words (letters and digits) joined by ``-`` or ``_``.
 _NAME = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*")
 
+#: The project label of a task that must see nothing else move while it runs:
+#: a schema migration, a dependency upgrade, a rename across the repository
+#: (ADR-0051 decision 3). The task choice reads it; a new project names it.
+ALONE_LABEL = "alone"
+
 
 class LabelError(ValueError):
     """Raised when a label, a path group or a pattern is not valid."""

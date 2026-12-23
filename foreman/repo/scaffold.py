@@ -11,6 +11,7 @@ import shlex
 from typing import Any, Literal
 
 from ..domain.errors import ForemanError
+from ..domain.labels import ALONE_LABEL
 from ..data import TEMPLATES_DIR
 from .adrs import MARKER as ADR_INDEX_MARKER
 
@@ -39,6 +40,15 @@ DEFAULT_TASK_SELECTION_MODE = "directed"
 #: waits for a person until the project's settings say otherwise. Applied to
 #: new projects only, so re-running `foreman init` changes no project's policy.
 NEW_PROJECT_POLICY: dict[str, str] = {"merge_approval": "human"}
+
+#: The labels a new project names (ADR-0041), so a task can carry them from the
+#: start. New projects only: `foreman init` run again changes no project's labels.
+NEW_PROJECT_LABELS: dict[str, str] = {
+    ALONE_LABEL: (
+        "nothing else runs beside it: a schema migration, a dependency upgrade, "
+        "a rename across the repository"
+    ),
+}
 
 ArtifactAction = Literal["created", "updated", "unchanged"]
 
@@ -94,6 +104,7 @@ def new_project_settings(
     return {
         **default_project_settings(test_command=test_command, default_model=default_model),
         **NEW_PROJECT_POLICY,
+        "labels": dict(NEW_PROJECT_LABELS),
     }
 
 

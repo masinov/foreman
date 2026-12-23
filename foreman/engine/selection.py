@@ -13,6 +13,7 @@ from ..history.subjects import move_subject
 from ..store import ForemanStore
 from .errors import OrchestratorError
 from ..domain.holds import task_hold
+from ..domain.labels import ALONE_LABEL
 from .holds import sprint_block_over
 from .leasing import TaskLeases
 from .limits import resolve_project_settings
@@ -22,11 +23,6 @@ from .task_writes import TaskWrites
 #: The event that records Foreman taking a backlog task into a sprint itself.
 PULLED_EVENT = "engine.task_pulled"
 
-
-#: The project label of a task that must see nothing else move while it runs:
-#: a schema migration, a dependency upgrade, a rename across the repository
-#: (ADR-0051, proposal section 2).
-ALONE_LABEL = "alone"
 
 #: Why a task that could be chosen is not started (ADR-0051, proposal section 2;
 #: ADR-0053 decision 6): every place is taken, it depends on a task not done or
