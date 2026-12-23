@@ -8,22 +8,32 @@ references to it are rewritten) and the index, ``README.md``, is regenerated
 from each ADR's title and status. The hand-written part of the index, above
 the generated list, is kept. Two ADRs with one number are refused: git never
 reports that clash, since the files have different names.
+
+Only documents are rewritten. The merge commit is not tested, so a file of
+code is never changed in it: code names a decision by its slug, ``ADR <slug>``,
+which numbering leaves true. :func:`code_references` finds the places where it
+names the file instead, for the task to change before its tests run.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import posixpath
 import re
 
-from .git import run_git
+from .git import GitError, git_bytes, run_git
 
 INDEX_FILE = "README.md"
 
 #: The generated list starts at this line. Everything above it is the
 #: folder's hand-written introduction.
 MARKER = "<!-- foreman:adr-index - generated from each ADR's title and status; edit the ADRs, not this list -->"
+
+#: The files numbering may rewrite, by their suffix. Any other file is code: a
+#: project's tests may depend on what it says, down to the length of a line.
+DOCUMENT_SUFFIXES = frozenset({".md", ".markdown", ".rst", ".adoc"})
 
 _NEW = re.compile(r"^new-(?P<slug>[^/\s]+)\.md$")
 _NUMBERED = re.compile(r"^ADR-(?P<number>\d{4,})-(?P<slug>[^/\s]+)\.md$")
@@ -66,6 +76,21 @@ class Settlement:
             "Give one of them another number, or rename it to new-<slug>.md in the same folder "
             "so that the merge numbers it, then merge again."
         )
+
+
+@dataclass(frozen=True, slots=True)
+class CodeReference:
+    """A place where code names a decision's file by the name it loses at the merge."""
+
+    path: str
+    line: int
+    #: What it says, and what to write instead.
+    text: str
+    instead: str
+
+
+def is_document(path: str) -> bool:
+    return PurePosixPath(path).suffix.lower() in DOCUMENT_SUFFIXES
 
 
 def title_and_status(text: str) -> tuple[str, str]:
@@ -140,56 +165,105 @@ def render_index(existing: str, adrs: list[Adr]) -> str:
 
 
 def _new_files(folder: Path) -> list[str]:
-    return sorted(path.name for path in folder.iterdir() if _NEW.match(path.name) and path.is_file())
+    return sorted(path.name for path in folder.iterdir() if _NEW.match(path.name) and path.is_file() and not path.is_symlink())
 
 
-def _rewrite_references(
-    root: Path, adr_dir: str, old: str, new: str, files: frozenset[str]
-) -> list[str]:
-    """Point the branch's own files that name ``old`` at ``new``; returns the files.
+def _mentions(text: str, name: str, adr_dir: str, old: str) -> Iterator[re.Match[str]]:
+    """Where ``text``, the file ``name``'s, names the decision ``old`` of ``adr_dir``.
 
-    Only ``files`` (what the branch changed) are rewritten, and only a mention
-    of the decision itself: its name alone, or a path that leads to it in
-    ``adr_dir`` (from the repository's root or from the file's own folder).
-    A file of the same name in another folder is left alone.
+    That is its name alone, or a path that leads to it (from the repository's
+    root or from the file's own folder), the group ``path``. A file of the same
+    name in another folder is not it.
     """
 
     folder = posixpath.normpath(adr_dir.strip("/"))
-    pattern = re.compile(r"(?<![\w.-])(?P<path>[\w./-]*/)?" + re.escape(old) + r"(?![\w-])")
-    changed = []
+    here = posixpath.dirname(name)
+    for match in re.finditer(r"(?<![\w.-])(?P<path>[\w./-]*/)?" + re.escape(old) + r"(?![\w-])", text):
+        prefix = match.group("path")
+        if prefix:
+            leads = {
+                posixpath.normpath(prefix.lstrip("/")),
+                posixpath.normpath(posixpath.join(here, prefix)),
+            }
+            if not any(lead == folder or lead.endswith(f"/{folder}") for lead in leads):
+                continue
+        yield match
+
+
+def _rewrite_references(root: Path, adr_dir: str, old: str, new: str, files: frozenset[str]) -> None:
+    """Point the branch's own documents that name ``old`` at ``new``.
+
+    Only ``files`` (what the branch changed) are rewritten, and of them only
+    the documents. A symbolic link is left alone: what it leads to may be code.
+    """
+
     for name in sorted(files):
         path = root / name
-        if not path.is_file():
+        if not is_document(name) or path.is_symlink() or not path.is_file():
             continue
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        here = posixpath.dirname(name)
+        rewritten, end = "", 0
+        for match in _mentions(text, name, adr_dir, old):
+            rewritten += f"{text[end:match.start()]}{match.group('path') or ''}{new}"
+            end = match.end()
+        if end:
+            path.write_text(rewritten + text[end:], encoding="utf-8")
 
-        def point(match: re.Match[str]) -> str:
-            prefix = match.group("path")
-            if prefix:
-                leads = {
-                    posixpath.normpath(prefix.lstrip("/")),
-                    posixpath.normpath(posixpath.join(here, prefix)),
-                }
-                if not any(lead == folder or lead.endswith(f"/{folder}") for lead in leads):
-                    return match.group(0)
-            return f"{prefix or ''}{new}"
 
-        rewritten = pattern.sub(point, text)
-        if rewritten != text:
-            path.write_text(rewritten, encoding="utf-8")
-            changed.append(name)
-    return changed
+def code_references(repo: Path | str, commit: str, base: str, adr_dir: str) -> tuple[CodeReference, ...]:
+    """Where the code at ``commit`` names a decision that its merge into ``base`` will number.
+
+    In the files the commit's branch changed, any mention counts. In the
+    others only a path to the decision does: one that a merge by hand left on
+    the default branch is numbered by the next merge that brings a decision.
+    Raises ``GitError`` when git cannot say.
+    """
+
+    if not adr_dir:
+        return ()
+
+    def names(*args: str, none: int = 0) -> list[str]:
+        code, output = git_bytes(repo, list(args))
+        if code not in (0, none):
+            raise GitError(f"git {args[0]} failed in {repo} at {commit}")
+        return [name for name in output.decode("utf-8", "surrogateescape").split("\0") if name]
+
+    changed = names("diff", "--name-only", "-z", f"{base}...{commit}")
+    if not touches_adrs(changed, adr_dir):
+        return ()
+    in_folder = names("ls-tree", "--name-only", "-z", commit, f"{adr_dir}/")
+    new = {name: found.group("slug") for path in in_folder if (found := _NEW.match(name := posixpath.basename(path)))}
+    if not new:
+        return ()
+    patterns = [arg for name in new for arg in ("-e", name)]
+    # git grep exits with 1 when nothing matches.
+    listed = names("grep", "-l", "-z", "-I", "-F", "--full-name", *patterns, commit, none=1)
+    references = []
+    for path in sorted(entry.removeprefix(f"{commit}:") for entry in listed):
+        if is_document(path):
+            continue
+        code, content = git_bytes(repo, ["show", f"{commit}:{path}"])
+        if code != 0:
+            raise GitError(f"git could not read {path} at {commit} in {repo}")
+        shown = path.encode("utf-8", "replace").decode()
+        for number, line in enumerate(content.decode("utf-8", "replace").split("\n"), start=1):
+            for name, slug in new.items():
+                references.extend(
+                    CodeReference(shown, number, match.group(0), f"ADR {slug}")
+                    for match in _mentions(line, path, adr_dir, name)
+                    if match.group("path") or path in changed
+                )
+    return tuple(references)
 
 
 def settle(root: Path, adr_dir: str, changed: list[str] | None = None) -> Settlement | None:
     """Number the new ADRs and regenerate the index, in the tree ``root``.
 
     ``changed`` is what the branch brings (the merge's staged paths): only
-    those files have their references rewritten. Nothing is staged or written
+    those files, and of them the documents, have their references rewritten. Nothing is staged or written
     when two ADRs share a number or a new one is not UTF-8 text (the returned
     settlement says why). ``None``: the project has no such folder, and is
     left alone. Everything changed is staged, for the caller to commit.
