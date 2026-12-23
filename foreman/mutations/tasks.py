@@ -4,7 +4,6 @@ done and reopen, delete, edit, and guidance for its next step.
 
 from __future__ import annotations
 
-import copy
 import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -299,11 +298,13 @@ class TaskMutations(MutationBase):
     ) -> MutationError:
         """Block the task with what the check of its cut-off step found; the refusal of ``verb`` to raise.
 
-        A task blocked already keeps its block's kind, with what the checks
-        found added to it.
+        A task blocked already keeps its block, with what the checks found
+        added to it: the block as it is stored now, after the hold, since
+        another person may have changed its scope since ``task`` was read.
         """
 
         reason = account.reason or ""
+        self._take_stored(task)
         block = block_of(self.store, task) or Block(kind="step_start", step=step)
         task.status = "blocked"
         task.blocked_reason = with_reason(task.blocked_reason, StartAccount(reason=reason))
@@ -402,6 +403,9 @@ class TaskMutations(MutationBase):
         instead, and the task carries on where it is: that takes no hold,
         since the engine has the task. Everything else is written under one:
         a task that changed since it was read is refused, and is left as it is.
+        Where the task stays blocked, only what was found is added, to the
+        block as it is stored under the hold: a scope another person set
+        meanwhile (:meth:`set_block_scope`) is kept.
         """
 
         if task.block_requested and task.status != "blocked":
@@ -450,9 +454,8 @@ class TaskMutations(MutationBase):
         accepted = block.write_scope
         # Every decision that git can fail is made first, on the task in
         # memory: an error leaves the task, its step start and its records as
-        # they were, and only the reason says what could not be read. What
-        # the person accepted is used up only by the change made after.
-        before = copy.deepcopy(task)
+        # they are stored, and only the reason says what could not be read.
+        # What the person accepted is used up only by the change made after.
 
         def hold() -> None:
             # First in each transaction that writes the task below.
@@ -461,11 +464,10 @@ class TaskMutations(MutationBase):
             self.store.withdraw_task_block_request(task.id)
 
         def stays_blocked(why: str) -> Task:
-            for field in dataclasses.fields(task):
-                setattr(task, field.name, getattr(before, field.name))
-            task.blocked_reason = with_reason(reason, StartAccount(reason=why))
             with self._one_transaction():
                 hold()
+                self._take_stored(task)
+                task.blocked_reason = with_reason(task.blocked_reason, StartAccount(reason=why))
                 self._write_change(task)
             return self.store.get_task(task.id) or task
 
@@ -481,11 +483,12 @@ class TaskMutations(MutationBase):
             # The checks found something (or could not run): the task stays
             # blocked, with that added to its reason, and it is recorded;
             # unblocking again accepts it.
-            task.blocked_reason = with_reason(reason, StartAccount(reason=account.reason))
-            task.block = account.on(block)
             with self._one_transaction():
                 hold()
                 self._record_step_start(task, start_step, account)
+                self._take_stored(task)
+                task.blocked_reason = with_reason(task.blocked_reason, StartAccount(reason=account.reason))
+                task.block = account.on(block_of(self.store, task) or block)
                 self._write_change(task)
             return self.store.get_task(task.id) or task
         past: PastCap | None = None

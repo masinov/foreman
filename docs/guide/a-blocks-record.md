@@ -72,6 +72,12 @@ on this task's prompt, a branch). A person's change is checked against the
 block as it was read (its kind and scope) and recorded as a
 `human.block_scope_changed` event, with who and how (`via`).
 
+A person's change that leaves the task blocked (an Unblock where git still
+fails or the checks of a cut-off step find something, or a close, move or
+reopening those checks refuse) adds what it found to the block as it is stored
+under the task's hold, never to the one it read before: a scope another person
+set in between is kept, with who set it and when.
+
 ## Blocks made before the record
 
 A task blocked before migration 64, or by an engine of the version before it

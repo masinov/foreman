@@ -20,7 +20,8 @@ from foreman.domain.blocks import Block
 from foreman.domain.frozen import Frozen, FrozenPin
 from foreman.domain.models import Event, Run, Task, utc_now_text
 from foreman.domain.outcome_numbers import STEP_STARTED
-from foreman.history.step_start import StartAccount
+from foreman.history.capped import PastCap
+from foreman.history.step_start import VIOLATION_EVENT, StartAccount
 from foreman.mutations import MutationError
 from foreman.store import ForemanStore
 from test_change_under_one_hold import _row, _with_step_start
@@ -187,7 +188,7 @@ def test_a_task_nobody_else_touched_is_changed_and_the_hold_given_back(
 # --- Unblock, where it leaves the task blocked ---------------------------------------
 
 
-@pytest.mark.parametrize("leaves", ["what the checks found", "past its cap"])
+@pytest.mark.parametrize("leaves", ["what the checks found", "its route unread"])
 def test_an_unblock_that_leaves_the_task_blocked_is_written_under_the_hold(
     store: ForemanStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, leaves: str
 ) -> None:
@@ -199,7 +200,7 @@ def test_an_unblock_that_leaves_the_task_blocked_is_written_under_the_hold(
             people, "_check_step_start", lambda task: StartAccount(reason="It wrote outside its scope.")
         )
     else:
-        task.block = Block(kind="route_unreadable", step="review")
+        task.block = Block(kind="route_unreadable", step="review", route={"trigger": "completion:done"})
         store.save_task(task)
         monkeypatch.setattr(people, "_resume_at_route", lambda *args: ("git still fails.", None, None))
     left: dict = {}
@@ -223,6 +224,83 @@ def test_an_unblock_that_leaves_the_task_blocked_is_written_under_the_hold(
         with pytest.raises(MutationError, match=REFUSED):
             people.unblock_task(store.get_task(task.id))
         assert left and _row(other, task.id) == left
+
+
+#: Each way an unblock leaves the task blocked, and what it adds to the reason.
+LEFT_BLOCKED = {
+    "what the checks found": "It wrote outside its scope.",
+    "past its cap": "git still fails at the cap.",
+    "its route unread": "git still fails.",
+}
+
+
+@pytest.mark.parametrize("leaves", list(LEFT_BLOCKED))
+def test_an_unblock_that_leaves_the_task_blocked_keeps_a_scope_set_before_its_write(
+    store: ForemanStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, leaves: str
+) -> None:
+    """FOR-F290: it writes its reason, never the block it read before its transaction."""
+
+    olga, mia, task = _stored(store, tmp_path, "unblock")
+    people = _as(store, mia)
+    why = LEFT_BLOCKED[leaves]
+    violation = {"step": "review", "role": "code_reviewer", "paths": ["app.py"], "path_count": 1}
+    kind, route = "person", None
+    if leaves == "what the checks found":
+        task = _with_step_start(store, tmp_path / "alpha", task)
+        account = StartAccount(reason=why, events=((VIOLATION_EVENT, violation),))
+        monkeypatch.setattr(people, "_check_step_start", lambda task: account)
+    elif leaves == "past its cap":
+        kind = "step_cap"
+        monkeypatch.setattr(people, "_still_capped", lambda *args: True)
+        monkeypatch.setattr(people, "_past_cap", lambda *args: PastCap(blocked=why))
+    else:
+        kind, route = "route_unreadable", {"trigger": "completion:done"}
+        monkeypatch.setattr(people, "_resume_at_route", lambda *args: (why, None, None))
+    task.block = Block(kind=kind, step="review", route=route)
+    store.save_task(task)
+
+    with ForemanStore(store.location) as other:
+        hers = _as(other, olga)
+        hers.actor = olga.name
+        done = _before_the_write(people, lambda: hers.set_block_scope(other.get_task(task.id), "project"))
+        after = people.unblock_task(store.get_task(task.id))
+        assert done
+        scoped = other.latest_task_event(task.id, "human.block_scope_changed")
+    assert scoped is not None
+    assert (after.status, after.blocked_reason) == ("blocked", f"Wait. {why}")
+    assert (after.block.kind, after.block.scope) == (kind, "project")
+    assert after.block.scope_set_by == olga.name and after.block.scope_set_at
+    # What the checks found is still added to the block's record.
+    found = after.block.write_scope
+    assert (found and found["paths"]) == (["app.py"] if leaves == "what the checks found" else None)
+
+
+@pytest.mark.parametrize("change", ["mark done", "move"])
+def test_a_close_or_move_the_checks_refuse_keeps_a_scope_set_before_its_write(
+    store: ForemanStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """The block these leave is the stored one too, with what the checks found added."""
+
+    olga, mia, task = _stored(store, tmp_path, "unblock")
+    task = _with_step_start(store, tmp_path / "alpha", task)
+    people = _as(store, mia)
+    why = "It wrote outside its scope."
+    monkeypatch.setattr(people, "_check_step_start", lambda task: StartAccount(reason=why))
+
+    with ForemanStore(store.location) as other:
+        hers = _as(other, olga)
+        hers.actor = olga.name
+        done = _before_the_write(people, lambda: hers.set_block_scope(other.get_task(task.id), "project"))
+        with pytest.raises(MutationError, match="was blocked, not"):
+            if change == "move":
+                people.move_task_to_step(task, "develop", reason="Again.")
+            else:
+                people.complete_task(task, "Done by hand.")
+        assert done
+    after = store.get_task(task.id)
+    assert (after.status, after.blocked_reason) == ("blocked", f"Wait. {why}")
+    assert (after.block.kind, after.block.scope) == ("person", "project")
+    assert after.block.scope_set_by == olga.name and after.block.scope_set_at
 
 
 # --- Delete --------------------------------------------------------------------------
