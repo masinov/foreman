@@ -50,6 +50,18 @@ _DECISION_OPTION_TEMPLATES = {
 }
 
 
+#: What a retry is told when the final message gave no decision at all.
+NO_DECISION_LINE = "No line of the final message gives a decision."
+
+
+#: The problems :func:`extract_decision_output` words itself. Any other error
+#: detail of a decision is the final message, returned when no line decides.
+_DECISION_PROBLEM_RE = re.compile(
+    r"Ambiguous decision: found [A-Z, ]+\. Return exactly one verdict\."
+    r"|Decision [A-Z]+ is not valid for this role; expected one of [\w, ]+\."
+)
+
+
 def decision_option_lines(outcomes: tuple[str, ...]) -> list[str]:
     lines = [_DECISION_OPTION_TEMPLATES[o] for o in outcomes if o in _DECISION_OPTION_TEMPLATES]
     return lines or list(_DECISION_OPTION_TEMPLATES.values())[:3]
@@ -110,10 +122,12 @@ def extract_decision_output(
         )
     verdict, reason = found[-1]
     if allowed and verdict not in allowed:
+        # Only what a decision line may say: `ask` is an outcome, not a verdict.
+        expected = [o for o in allowed if o in _DECISION_OPTION_TEMPLATES] or allowed
         return (
             ERROR,
             f"Decision {verdict.upper()} is not valid for this role; expected one of "
-            + ", ".join(o.upper() for o in allowed)
+            + ", ".join(o.upper() for o in expected)
             + ".",
         )
     return (verdict, reason or verdict.upper())
@@ -283,8 +297,25 @@ def extract_completion_output(
     return (reading.outcome, reading.detail)
 
 
-#: The retry reasons whose correction is told why the answer was refused, word for word.
-REASONS_TOLD = frozenset({"verdict_agreement", "plan_too_long", "record_format"})
+#: The retry reasons whose correction is told why the answer was refused (:func:`refusal_told`).
+REASONS_TOLD = frozenset(
+    {"verdict_agreement", "plan_too_long", "record_format", "question_format", "decision_format"}
+)
+
+
+def refusal_told(reason: str, detail: str) -> str | None:
+    """Why the answer was refused, as its retry is told and the retry's event keeps it.
+
+    The step's error detail word for word, for the reasons in ``REASONS_TOLD``;
+    None for the others. A message with no decision line has itself as its
+    detail, so that is said in a sentence instead (FOR-F331).
+    """
+
+    if reason not in REASONS_TOLD:
+        return None
+    if reason == "decision_format" and not _DECISION_PROBLEM_RE.fullmatch(detail):
+        return NO_DECISION_LINE
+    return detail
 
 
 def contract_retry_reason(
@@ -406,11 +437,13 @@ def with_retry_instruction(
 def retry_correction(role: RoleDefinition, reason: str, *, refusal: str | None = None) -> str | None:
     """What one corrective retry is told, as a message of its own; None for a reason it has no words for.
 
-    ``refusal`` is why the answer was refused, for the reasons in
-    ``REASONS_TOLD``. For a plan over the limit on its length it gives the size
-    it had and the size allowed. For a record that is not usable it is each
+    ``refusal`` is why the answer was refused (:func:`refusal_told`). For a
+    plan over the limit on its length it gives the size it had and the size
+    allowed. For a record that is not usable it is each
     problem found (an absolute expected path, an undeclared field): told only
     the shape again, the agent had to guess what it broke (FOR-326). For a
+    question it is each problem found, and for a decision that it was unclear,
+    not the role's to give, or not there (FOR-F331). For a
     review it is the guard's (a verdict that disagrees with its decision, cites
     a command it did not run, or approves without the tests run): the retry is told it word for word, and may do the
     review work it needs, since a guard's refusal is usually about work not
@@ -427,15 +460,17 @@ def retry_correction(role: RoleDefinition, reason: str, *, refusal: str | None =
     if reason == "decision_format":
         if declaration is None:
             correction = (
-                "Your previous response did not follow the required final output format.\n"
-                "Do not do more review work.\n"
+                "Foreman could not read one decision in your previous response.\n"
+                + told
+                + "Do not do more review work.\n"
                 "Return exactly one line and nothing else:\n"
                 f"{options}"
             )
         else:
             correction = (
-                "Your previous response did not follow the required final output format.\n"
-                "Do not do more review work.\n"
+                "Foreman could not read one decision in your previous response.\n"
+                + told
+                + "Do not do more review work.\n"
                 + declaration.instructions(marker)
                 + "\nThen, as the last line of your message, exactly one of:\n"
                 + options
@@ -497,8 +532,9 @@ def retry_correction(role: RoleDefinition, reason: str, *, refusal: str | None =
         )
     elif reason == "question_format":
         correction = (
-            "Your question did not follow the required form.\n"
-            "Do not do more work.\n"
+            "Foreman could not use the question in your previous response.\n"
+            + told
+            + "Do not do more work: ask again with that put right, in this form.\n"
             + question_instructions(marker)
             + "\nIf you do not need to ask, return your result instead."
         )

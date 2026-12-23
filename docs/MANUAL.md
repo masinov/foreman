@@ -1568,7 +1568,10 @@ decision line) is still asked for once again without more work. For a record
 that is not usable, of a review or of any other step, that request says what
 was wrong with it, word for word (an undeclared field, an absolute expected
 path), and the task page shows the same text (the event's `refusal`, with the
-reason `record_format`).
+reason `record_format`). A decision that cannot be read (`decision_format`) and
+a question that is not usable (`question_format`) are treated the same way: the
+request names the problem (two different verdicts, a verdict the role does not
+declare, one option only), or says that no line of the message gives a decision.
 
 What the first attempt read counts for the second one's approval when the
 second resumed its session, as its commands do: a review sent back for a
@@ -1592,8 +1595,8 @@ state exactly one verdict there: `APPROVE`, `DENY: <reason>`,
 `STEER: <action>`, or `ESCALATE: <why>`, optionally prefixed with
 `Decision:` or `Verdict:`. Two different verdicts in one message, or a verdict
 the role does not declare, are errors; the engine replays the step once with
-a correction that lists the role's own options. A verdict a review guard
-refused is replayed once with the guard's reason (see
+a correction that says which it was and lists the role's own options. A verdict
+a review guard refused is replayed once with the guard's reason (see
 [What a code review does](#what-a-code-review-does)). A developer that ends
 without the marker is asked once the same way. The replay resumes the
 agent's session, so it is sent the correction alone, not the task again;
@@ -2747,8 +2750,8 @@ as the other records are, marked by `"outcome": "ask"`:
 `question` is text, `options` are two or more different texts, and
 `recommendation.option` is the number (from 1) of one of them, with `why`. Anything
 else is a malformed record: the step ends as an `error` outcome ("The step's
-question is not usable: ..."), is asked once to return it again, and is routed
-like any error. The record is kept on the step's run.
+question is not usable: ..."), is asked once, with that reason, to return it
+again, and is routed like any error. The record is kept on the step's run.
 
 **Waiting.** The task waits `blocked` at the step that asked (kind
 `question`, see [Dead-letter kinds](#dead-letter-kinds)), its lease released,

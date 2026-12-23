@@ -187,6 +187,13 @@ describe("what a run recorded, in words", () => {
     expect(said.body).toBe(refusal);
   });
 
+  it("shows what was wrong with a question when it was asked for again", () => {
+    const refusal = "The step's question is not usable: `options` needs at least 2 options, got 1";
+    const said = sayEntry(entry("engine.output_contract_retry", { reason: "question_format", refusal }));
+    expect(said.says).toBe("The question was not in the required form. Asked again.");
+    expect(said.body).toBe(refusal);
+  });
+
   it("leaves to the step's facts what they say: its model, its tools, how it started and ended, what came next", () => {
     for (const kind of [
       "workflow.step_started",
