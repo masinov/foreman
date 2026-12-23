@@ -9,8 +9,11 @@ It builds the frontend, copies Foreman's database into a copy of its own
 the review in a Postgres container Foreman starts, removed when the script ends), serves this checkout's dashboard
 from that copy on a free port on localhost, and writes ``.review/<page>-1440.png`` and
 ``.review/<page>-390.png`` for each path. The live database and the live
-dashboard are never touched. Needs the ``e2e`` extra (Playwright) and a
-Chromium-family browser: Playwright's own, or one found on the PATH.
+dashboard are never touched. In a review sandbox the copy is the one the review
+was given (``.review/live.url``) and stays: run the script as often as you like,
+one run at a time. A picture stays until its own page is taken again.
+Needs the ``e2e`` extra (Playwright) and a Chromium-family browser: Playwright's
+own, or one found on the PATH.
 """
 
 from __future__ import annotations
@@ -191,12 +194,18 @@ def main() -> int:
         drop()
 
 
+#: Who the pages are opened as, in the copy.
+PREVIEW_LOGIN = "review"
+
+
 def preview_session(location: str) -> str:
     """Sign a person in on the copy and return their session's secret.
 
     Every dashboard route needs a session (ADR-0050), and a copy carries no
     people: one is made for the pictures, in the copy alone, with a password
-    nobody keeps.
+    nobody keeps. A review's copy outlives the run, so a later run finds that
+    person there and signs them in again, with a new password; the session of
+    the run before ends.
     """
 
     import secrets
@@ -205,9 +214,12 @@ def preview_session(location: str) -> str:
     from foreman.mutations import people
 
     with ForemanStore(location) as store:
-        issued = people.add_person(
-            store, login="review", name="Review", administrator=True, actor="review_screenshots"
-        )
+        if store.get_person_by_login(PREVIEW_LOGIN) is None:
+            issued = people.add_person(
+                store, login=PREVIEW_LOGIN, name="Review", administrator=True, actor="review_screenshots"
+            )
+        else:
+            issued = people.reset_password(store, PREVIEW_LOGIN, actor="review_screenshots")
         signed = people.set_password_with_link(store, issued.secret, secrets.token_urlsafe(24))
     return f"{SESSION_COOKIE}={signed.secret}"
 
